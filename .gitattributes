@@ -36,6 +36,7 @@
 /tools/pdf_chapters.py -export-ignore
 /tools/pdf_guard.py  -export-ignore
 /tools/pdf_layout.py -export-ignore
+/tools/pdf_spells.py -export-ignore
 /tools/split_pdf.py  -export-ignore
 /tools/table.py      -export-ignore
 /tools/together.py   -export-ignore

@@ -19,7 +19,7 @@ from pdf_layout import ANY_CLASS, SPELL_LIST, Section, _slug, markdown, shown
 
 SIZES = r"tiny|small|medium|large|huge|gargantuan"
 TYPES = r"aberration|beast|celestial|construct|dragon|elemental|fey|fiend|giant|humanoid|monstrosity|ooze|plant|undead"
-TYPE_LINE = re.compile(rf"^({SIZES})(?:(?:\s+or\s+|/)(?:{SIZES}))?\s+((?:swarm of (?:{SIZES})\s+)?(?:{TYPES}))(?:e?s)?\b\s*(\(([^)]*)\))?\s*(?:,\s*(.+))?$", re.I)
+TYPE_LINE = re.compile(rf"^({SIZES})(?:(?:\s+or\s+|/)(?:{SIZES}|smaller|larger))?\s+((?:swarm of (?:{SIZES})\s+)?(?:{TYPES}))(?:e?s)?\b\s*(\(([^)]*)\))?\s*(?:,\s*(.+))?$", re.I)
 AC_LINE = re.compile(r"^(?:Armor Class|AC)\b\s*:?\s*\d", re.I)
 FIELDS = {"armor class": "ac", "ac": "ac", "initiative": "initiative", "hit points": "hp", "hp": "hp", "speed": "speed",
           "saving throws": "saves", "skills": "skills", "damage vulnerabilities": "vulnerabilities", "vulnerabilities": "vulnerabilities",

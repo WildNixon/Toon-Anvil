@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import copy
 import re
-from difflib import get_close_matches
 
 from pdf_book import AC_LINE, FIELD, HEADS, TYPE_LINE
 from pdf_layout import BULLET, CLASSES, NTH, ORDINALS, _slug, markdown, shown
@@ -33,7 +32,7 @@ LABELS = {
 }
 LABEL = re.compile("|".join(f"(?P<{k}>{v})" for k, v in LABELS.items()), re.I)
 AT_LABEL = re.compile(rf"^(?:{'|'.join(LABELS.values())})\s*(?P<mark>[:.])?(?=\s|$)", re.I)
-INSIDE = re.compile(rf"(?<=[\w).])\s+(?=(?:{'|'.join(LABELS[k] for k in CORE)})\s*:)", re.I)
+INSIDE = re.compile(rf"(?:\s*[,;|\u2022]\s*|(?<=[\w).])\s+)(?=(?:{'|'.join(LABELS[k] for k in CORE)})\s*:)", re.I)
 OTHER = re.compile(r"^([A-Z][\w'/ -]{2,24}):\s+(\S.*)$")
 HIGHER = re.compile(r"^(?:at higher(?: spell)?(?: slot)? levels?|(?:using|with) a higher[- ]level (?:spell )?slot|using a higher[- ]level spell slot|"
                     r"higher[- ]levels?|upcast(?:ing)?|(?P<cantrip>cantrip (?:upgrade|scaling)))\s*(?:[.:\u2013\u2014-]|$)\s*", re.I)
@@ -47,7 +46,15 @@ ABILITIES = re.compile(r"^STR\W+DEX\W+CON\W+INT\W+WIS\W+CHA$", re.I)
 # "Str 19 +4 +4 Dex 14 +2 +2 Con 17 +3 +3": the abilities as the 2024 books set them, over two lines.
 SCORES = re.compile(r"\b(str|dex|con|int|wis|cha)\w*\s+(\d+)\s+([+\u2212\u2013-]?\d+)\s+([+\u2212\u2013-]?\d+)", re.I)
 WORDS = {"spell", "level", "lvl", "of", "the", "school", "ritual", "a", "magic"}
-NO_SCHOOL = {"slot", "slots", "spells", "feature", "features", "feat", "power", "powers", "character", "ability", "cantrips", "and", "or", "to", "at", "by", *CLASSES}
+# What else has a level: powers of a class, things, places, folk.
+NO_SCHOOL = {"slot", "slots", "spells", "feature", "features", "feat", "power", "powers", "character", "ability", "cantrips", "and", "or", "to", "at", "by", *CLASSES,
+             "technique", "maneuver", "manoeuvre", "discipline", "invocation", "convocation", "infusion", "talent", "trait", "trick", "stance", "strike", "exploit", "mutation",
+             "prayer", "rite", "rune", "domain", "trap", "hazard", "dungeon", "adventure", "encounter", "elixir", "potion", "formula", "item", "monster", "creature", "npc", "party",
+             "archetype", "subclass", "class", "psionic", "song", "hex", "curse", "blessing", "boon", "upgrade", "perk", "skill", "action", "reaction"}
+UNITS = {"instantaneous", "permanent", "special", "round", "rounds", "turn", "turns", "minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "month", "months", "year", "years",
+         "dispelled", "triggered", "destroyed", "ends"}
+A_TIME = re.compile(r"\d|action|minute|hour|round|turn|instant|special|ritual|attack|rest\b|varies|see |\b(?:one|two|ten)\b", re.I)
+OPEN_END = {"or", "and", "to", "of", "up", "until", "the", "a", "an", "per", "for", "your", "by", "in", "with", "from", "bonus", "long", "concentration", "within", "which"}
 NAME_LEVEL = re.compile(rf"\s*[(\[]\s*(?:{NTH}|cantrip|level\s*\d)(?:[- ]level)?\s*[)\]]$", re.I)
 
 
@@ -82,6 +89,23 @@ def _is_class(name):
     return name.lower() in CLASSES
 
 
+def _school(word):
+    """The school a word is, a slip of one or two letters aside. "Invocation" is no slip."""
+    word = word.lower()
+    if word in SCHOOLS or word in NO_SCHOOL:
+        return word if word in SCHOOLS else None
+    for s in SCHOOLS:
+        if word[0] == s[0] and abs(len(word) - len(s)) < 3:
+            row = list(range(len(s) + 1))
+            for i, a in enumerate(word, 1):
+                row, was = [i], row
+                for j, b in enumerate(s, 1):
+                    row.append(min(was[j] + 1, row[-1] + 1, was[j - 1] + (a != b)))
+            if row[-1] < 3:
+                return s
+    return None
+
+
 def head_of(text) -> dict | None:
     """{level, school, classes, tags, ritual, odd} of a line that says level and school, in any order."""
     text = _plain(text).strip("*_ ")
@@ -102,9 +126,9 @@ def head_of(text) -> dict | None:
     ritual = bool(re.search(r"\britual\b", f"{rest} {beside}", re.I))
     # Outside the brackets there is nothing but the school. A slip of a letter in it is no other school.
     for word in re.findall(r"[^\W\d_]+", rest):
-        near = get_close_matches(word.lower(), SCHOOLS, 1, 0.8)
+        near = _school(word)
         if near and school is None:
-            school, odd = near[0], None if near[0] == word.lower() else word
+            school, odd = near, None if near == word.lower() else word
         elif word.lower() not in WORDS:
             strange.append(word)
     said = _named(beside)
@@ -142,15 +166,48 @@ def labels_of(ln, free=False) -> list[tuple[str, str]]:
         m = AT_LABEL.match(part)
         if not m:
             break
-        value = part[m.end():].strip(" :*_")
+        value = part[m.end():].strip(" :*_|")
         which = next(k for k, v in LABEL.match(part).groupdict().items() if v)
         apart = len(getattr(ln, "cells", ())) > 1 or (getattr(ln, "runs", None) and _lead(ln))
+        cells = getattr(ln, "cells", ())
+        if not m.group("mark") and which not in CORE and len(cells) == 2 and _plain(cells[0][0]).lower() == m.group().strip().lower() and _says(which, value):
+            out.append((which, value))                  # "Classes" in one cell of a table and its words in the next
+            break
         if not m.group("mark") and (which not in CORE or AT_LABEL.match(value) or not value or not (free or apart)):
             break
         if m.group("mark") == "." and which not in ("classes", "source"):
             break
         out.append((which, value))
     return out
+
+
+def _says(which, value):
+    """Are these the words of such a label? Asked where it has no colon."""
+    if which == "classes":
+        return any(map(_is_class, _named(value)))
+    if which == "school":
+        return bool(_school((value.split() or ["-"])[0]))
+    return which == "level" and bool(re.match(r"\d|cantrip", value, re.I) or value.lower().split()[0] in ORDINALS)
+
+
+def _goes_on(which, value, nxt):
+    """Do the words of a label, which fill their line, go on in the next one? Not when they are whole and a new sentence begins."""
+    last = (re.findall(r"[\w'-]+", value.lower()) or [""])[-1]
+    if not value or not _balanced(value) or value[-1] in ",;&/-" or last in OPEN_END:
+        return True
+    if which == "classes" and _is_class(_named(value)[-1]) or which == "duration" and last in UNITS:
+        return bool(re.match(r"(?:and|or|until|unless|as|if|see)\b|\(", nxt))
+    if not nxt[:1].isupper() and not nxt[:1].isdigit():
+        return True
+    if which == "duration":
+        return not value.endswith(")")
+    if which == "classes":                              # a name of two words, cut between them
+        return len(nxt) < 60 and not re.search(r"[.!?:]", nxt) and all(w[0].isupper() for w in re.findall(r"[^\W\d_]+", nxt) if w not in ("and", "of", "the"))
+    if which == "components":
+        return bool(re.match(r"(?:[VSM]|Verbal|Somatic|Material)\b", nxt)) or not re.search(r"\b(?:[VSM]|verbal|somatic|material)\W*$|\)$", value, re.I)
+    if which == "time":
+        return bool(re.search(r"\b(?:which|when|if)\b", value))
+    return which == "range" and last.isdigit()
 
 
 def _lead(ln):
@@ -206,7 +263,7 @@ def _paragraphs(doc, lines, block=False):
             rows, after = doc._table(lines, i)
         # "Damage" beside "2d6 fire" is a table. A label and its words are not, nor is prose with a wide space in it.
         if rows and not any(len(r) == 1 for r in rows[:1]):
-            rows = [[re.sub(r"(?<=[a-z])- (?!(?:and|or|to)\b)(?=[a-z])", "", re.sub(r"\s+", " ", c).strip()) for c in r] for r in rows]
+            rows = [[_mended(doc, c) for c in r] for r in rows]
             half = len(rows[0]) // 2
             if len(rows[0]) in (4, 6) and rows[0][:half] == rows[0][half:]:         # it goes on beside itself
                 rows = [r[:half] for r in rows] + [r[half:] for r in rows[1:] if any(r[half:])]
@@ -235,6 +292,14 @@ def _paragraphs(doc, lines, block=False):
     return out
 
 
+def _mended(doc, cell):
+    """The words of a cell, those that were cut at the end of a line made whole."""
+    first, *rest = re.split(r"(?<=[a-z]-) (?!(?:and|or|to)\b)(?=[a-z])", re.sub(r"\s+", " ", cell).strip())
+    for part in rest:
+        first = doc._join(first, part)
+    return first
+
+
 def _dice_table(lines, i):
     """(rows, the line after) of a table under "1d10 Behavior", whose cells stand too close together to be told apart by the gap."""
     ln = lines[i]
@@ -251,7 +316,7 @@ def _dice_table(lines, i):
             rows.append([row.group(1), row.group(2)] if many == 2 or len(ln.cells) != many else [c[0] for c in ln.cells])
             left = ln.x0
         elif left is not None and many == 2 and ln.x0 > (left if same else ln.left) + 11 and (not same or ln.gap < 1.45 * ln.size) and ln.size == prev.size:
-            rows[-1][1] = re.sub(r"(?<=[a-z])-\s(?=[a-z])", "", f"{rows[-1][1]} {ln.text}")
+            rows[-1][1] = f"{rows[-1][1]} {ln.text}"
         else:
             break
         at += 1
@@ -387,6 +452,56 @@ def _all_lines(doc):
     return made
 
 
+def _under_labels(lines):
+    """The lines, with each row of labels that stand over their words (a card, a page of the web) set as "Label: words";
+    and the lines as printed, by the id of the line that has them now."""
+    out, printed, i = [], {}, 0
+
+    def labels(ln, after=False):
+        cells = [_plain(c[0]).rstrip(" :") for c in ln.cells]
+        known = [m for m in (AT_LABEL.match(c) for c in cells) if m and m.end() == len(m.string)]
+        whole = all(len(c) < 26 and re.match(r"[A-Z]", c) and not re.match(r"(?:spells?|name|title)\b", c, re.I) for c in cells)
+        if whole and after and all(c.isupper() for c in cells):          # beside or under labels that are known
+            return cells
+        return cells if whole and 2 * len(known) >= len(cells) and any(LABEL.match(m.group()).lastgroup in CORE for m in known) else None
+
+    while i < len(lines):
+        heads = labels(lines[i], bool(out) and id(out[-1]) in printed) if i + 1 < len(lines) else None
+        top = lines[i]
+        rows, k = [], i + 1
+        while heads and k < len(lines) and len(rows) < 6:
+            ln = lines[k]
+            if (ln.page, ln.col) != (top.page, top.col) or ln.y - lines[k - 1].y > 1.7 * max(ln.size, top.size) or labels(ln, True) or labels_of(ln) or len(ln.cells) > len(heads):
+                break
+            # A cell is under the last label that begins at or before it.
+            at = [max([n for n, c in enumerate(top.cells) if c[1] < x0 + 6], default=0) for _, x0, _ in ln.cells]
+            if rows and (len(at) == 1 and len(heads) > 1 and ln.cells[0][2] > (top.cells[at[0] + 1][1] if at[0] + 1 < len(heads) else 1e9) or 0 in at and len(heads) == 1):
+                break
+            if len(set(at)) < len(at) or not rows and len(at) < len(heads):
+                break
+            rows.append((ln, at))
+            k += 1
+        # More rows, each of them whole, are a list of spells.
+        if not rows or len(heads) > 1 and len(rows) > 1 and len(rows[1][1]) == len(heads) and re.match(r"[A-Z\d]", rows[1][0].cells[0][0]) and not any(
+                c[0].rstrip().endswith((",", "(")) for c in rows[0][0].cells):
+            out.append(top)
+            i += 1
+            continue
+        words = [""] * len(heads)
+        for ln, at in rows:
+            for n, c in zip(at, ln.cells):
+                words[n] = f"{words[n]} {_plain(c[0])}".strip()
+        for n, (name, value) in enumerate(zip(heads, words)):
+            new = copy.copy(top)
+            new.text = f"{name}: {value}"
+            printed[id(new)] = [x.text for x in (top, *(r[0] for r in rows))] if n == 0 else []
+            new.runs, new.cells = [(new.text, False, False)], [(new.text, top.cells[n][1], top.cells[n][2])]
+            new.x1, new.gap = top.left, top.gap if n == 0 else 0
+            out.append(new)
+        i = k
+    return out, printed
+
+
 def _flow(doc, lines, dots):
     """(the running lines, [(name, lines)] of stat blocks)."""
     for ln in lines:
@@ -431,9 +546,9 @@ def _flow(doc, lines, dots):
 def _header(doc, lines, i, floor):
     """The spell whose casting time is said in line i: its title, its lines and where its text begins."""
     free = not re.match(r"[^:]{0,20}:", _plain(lines[i].text))
-    said, head, at, first, long = {}, None, None, i, 1
+    said, head, at, first, long, beside = {}, None, None, i, 1, {}
     # Up to the level and the title. There is nothing between them and here but labels, and a line of classes or of flavour.
-    j, loose = i - 1, 0
+    j, loose, seen = i - 1, 0, set()
     while j >= floor and j >= i - 12 and head is None:
         labs = labels_of(lines[j], free)
         if any(k == CASTING for k, _ in labs):
@@ -452,11 +567,14 @@ def _header(doc, lines, i, floor):
                 head, at, first, title = both, j, j, m.group(1)
                 break
         if head is None and not labs:
+            if "level" in seen and doc._rank(lines[j]):
+                break                                           # the title, over a level with a label
             loose += 1
             if loose > 3:
                 break
         elif labs:
             first, loose = j, 0
+            seen.update(k for k, _ in labs)
         if head:
             at = j
             first = min(first, j)
@@ -474,6 +592,20 @@ def _header(doc, lines, i, floor):
     # Down over the rest.
     k, now, order = first if title is None else first + 1, None, []
     head_at = at if title is None else None
+
+    def another(at, after=5):
+        """A label that is still to be read, a few lines on."""
+        return any(x[0] not in said and x[0] in (*CORE, "classes") for y in lines[at + 1:at + 1 + after] for x in labels_of(y, free))
+
+    def take(part):
+        """More words of the label that was read last. In a running line the next label is among them."""
+        nonlocal now
+        part, *rest = INSIDE.split(part)
+        said[now] = f"{said[now]} {part}".strip()
+        for which, value in (x for p in rest for x in labels_of(p)):
+            if which not in said:
+                said[which], now = value, which
+
     while k < len(lines) and k < i + 30:
         ln = lines[k]
         if k == head_at:
@@ -499,18 +631,26 @@ def _header(doc, lines, i, floor):
                     said["classes"] = _plain(lines[k].text)
                     k += 1
                 continue
-        if k > i and not set(CORE) - set(said) or k > i:
+        other = OTHER.match(_plain(ln.text))
+        if other and not labs and (k < i or another(k)):
+            # A label of the book's own, among the others.
+            now = other.group(1)
+            said[now] = other.group(2)
+            beside[now] = True
+            k += 1
+            continue
+        if k > i:
             # It is the end of the label's words, or the text begins.
-            if now is None:
+            if now is None or other:
                 break
             more = any(x[0] in CORE and x[0] not in said for y in lines[k + 1:k + 5] for x in labels_of(y, free))
             prev = lines[k - 1]
             same = (prev.page, prev.col) == (ln.page, ln.col)
-            wraps = not doc._fits(prev, ln) and (not same or ln.gap < 1.3 * doc.step) and not (said[now].endswith(".") and now != "range")
-            other = OTHER.match(_plain(ln.text))
-            if not (more or not _balanced(said[now]) and len(said[now]) < 400 or wraps) or other:
+            wraps = not doc._fits(prev, ln) and (not same or ln.gap < 1.3 * doc.step) and not (said[now].endswith(".") and now != "range") and _goes_on(now, said[now], _plain(ln.text))
+            inside = len(INSIDE.split(ln.text)) > 1
+            if not (more or inside or not said[now] or not _balanced(said[now]) and len(said[now]) < 400 or wraps):
                 break
-            said[now] = f"{said[now]} {ln.text}"
+            take(ln.text)
         elif now and (not _balanced(said[now]) or not doc._fits(lines[k - 1], ln)) and (head_at is None or not head_at <= k - 1 < head_at + long):
             said[now] = f"{said[now]} {ln.text}"
         else:
@@ -518,6 +658,7 @@ def _header(doc, lines, i, floor):
             if names and all(map(_is_class, names)) and "classes" not in said:
                 said["classes"] = _plain(ln.text)
         k += 1
+    others = [(name, said.pop(name)) for name in beside]
     if CASTING not in said or sum(x in said for x in CORE) < 2:
         return None
     if head is None and "level" in said:
@@ -526,14 +667,26 @@ def _header(doc, lines, i, floor):
                                          else f"level {level} {said.get('school', '')}" if level.isdigit() else f"{level}-level {said.get('school', '')}")
         if not head:
             return None
-    if head is None:
+    # "Casting Time: how long you need" is said of spells, and is no spell.
+    if said[CASTING] and not A_TIME.search(said[CASTING]):
         return None
+    # Not one of the eight schools: a school of the book's own, or a power of some class. Only a spell has components.
+    if head is None or not (head["school"] or _school((said.get("school", "").split() or ["-"])[0])) and "components" not in said:
+        return None
+    flavour = [k for k in range(first + 1, i) if title is None and not (head_at is not None and head_at <= k < head_at + long) and not labels_of(lines[k], free) and not OTHER.match(_plain(lines[k].text))
+               and _tells(lines[k])]
     if title is None:
         t = first - 1
+        # A line of flavour may stand between the title and the level.
+        up = t
+        while up > floor and up > t - 3 and _tells(lines[up]) and _near(lines[up - 1], lines[up]):
+            up -= 1
+        if floor <= up < t and _over(doc, lines[up], lines[t]):
+            flavour, t = [*range(up + 1, t + 1), *flavour], up
         if t < floor or len(lines[t].cells) > 1 or labels_of(lines[t], free) or len(lines[t].text) > 90 or lines[t].text.endswith((".", ",", ";")):
             return None
         title, top = lines[t].text, t
-        while t - 1 >= floor and doc._rank(lines[t]) and doc._style(lines[t - 1]) == doc._style(lines[t]) and lines[t - 1].page == lines[t].page \
+        while t - 1 >= floor and len(_plain(lines[t - 1].text)) > 1 and doc._rank(lines[t]) and doc._style(lines[t - 1]) == doc._style(lines[t]) and lines[t - 1].page == lines[t].page \
                 and lines[t - 1].col == lines[t].col and 0 < lines[t].gap <= 1.45 * lines[t].size and doc._runs_on(lines[t - 1], lines[t]):
             t -= 1
             title = f"{lines[t].text} {title}"
@@ -543,7 +696,24 @@ def _header(doc, lines, i, floor):
     title = shown(NAME_LEVEL.sub("", title.strip("*_# ")))
     if not re.search(r"[^\W\d_]", title):
         return None
-    return {"title": title, "head": head, "said": said, "start": first, "text": k, "rank": doc._rank(lines[top]), "size": lines[top].size, "page": lines[first].page}
+    return {"title": title, "head": head, "said": said, "start": first, "text": k, "rank": doc._rank(lines[top]), "size": lines[top].size, "page": lines[first].page,
+            "others": others, "flavour": " ".join(_plain(lines[k].text) for k in flavour)}
+
+
+def _near(a, b):
+    return (a.page, a.col) == (b.page, b.col) and 0 < b.y - a.y < 2.2 * max(a.size, b.size)
+
+
+def _tells(ln):
+    """A line that says something, as no title does: most of its words begin small."""
+    words = [w for w in re.findall(r"[^\W\d_][\w']*", ln.text)[1:] if len(w) > 3 or w[0].isupper()]
+    return len(ln.cells) == 1 and sum(w[0].islower() for w in words) * 2 > len(words) and (ln.italic or len(words) > 2) and not re.search(r"level|cantrip", ln.text, re.I)
+
+
+def _over(doc, a, b):
+    """Is a the title, and b no more than a line under it?"""
+    return bool(doc._rank(a)) and (a.size > b.size + 0.9 or a.bold and not b.bold or a.caps and not b.caps) and len(a.cells) == 1 and not labels_of(a) \
+        and not re.search(r"\b(?:levels?|spells|cantrips|chapter|part)\b", a.text, re.I)
 
 
 def _ends(doc, lines, s, stop):
@@ -555,6 +725,9 @@ def _ends(doc, lines, s, stop):
         if ln.page > last + 1 or ln.page > s["page"] + 4:        # a page of nothing but a picture, or too long for one spell
             return k
         last = ln.page
+        # The B over all that begins with B.
+        if k > s["text"] and re.fullmatch(r"[A-Z]", _plain(ln.text)) and ln.size > doc.body + 0.9 and not (k + 1 < stop and re.match(r"[a-z]", lines[k + 1].text)):
+            return k
         if rank and rank >= s["rank"] - 0.05 and not HIGHER.match(ln.text) and (rank > s["rank"] + 0.5 or ln.bold or ln.caps or ln.size > doc.body + 0.9):
             # Not the first row of a table, however bold.
             if s["size"] > doc.body + 0.9 or not (k + 1 < stop and len(lines[k + 1].cells) > 1):
@@ -593,15 +766,19 @@ def _record(doc, s, lines, blocks, document):
     school = head["school"]
     odd = head["odd"]
     if not school and said.get("school"):
-        near = get_close_matches(said["school"].split()[0].lower(), SCHOOLS, 1, 0.8)
-        school = near[0] if near else None
+        school = _school(said["school"].split()[0])
     text, higher, upgrade, to = [], [], [], None
+    components, material = _components(said.get("components", ""))
     for what, part in _paragraphs(doc, lines):
         t = markdown(part) if what == "table" else part
         bare = re.sub(r"\*\*", "", t) if what != "table" else ""
         m = HIGHER.match(bare)
         slot = SLOT.match(bare)
         lists = re.match(r"^(?:classes|(?:spell|class) lists?|available (?:to|for))\s*[.:]\s*(.+)$", bare, re.I)
+        star = re.fullmatch(r"(?:- |[*\u2013-]\s*)+\((.+)\)\.?", bare)
+        if star and not material and components.endswith("M"):               # "V, S, M *", and the note of the star at the foot
+            material = star.group(1)
+            continue
         if lists and any(map(_is_class, _named(lists.group(1)))):
             classes = classes or _named(lists.group(1))
             continue
@@ -621,8 +798,13 @@ def _record(doc, s, lines, blocks, document):
             t = f"**{part}**"
         if t:
             (text if to is None else to).append(t)
+    if not classes and (text + higher + upgrade):
+        end = upgrade if upgrade else higher if higher else text
+        names = _named(end[-1])
+        if names and all(map(_is_class, names)):         # the classes alone, at the foot of a card
+            classes = names
+            end.pop()
     flags = " ".join([said.get("time", ""), said.get("duration", "")])
-    components, material = _components(said.get("components", ""))
     stats = [{"title": name, "text": _block_text(doc, [copy.copy(ln) for ln in mine])} for name, mine in blocks]
     record = {
         "id": _slug(s["title"]), "name": s["title"], "level": head["level"], "school": school.capitalize() if school else None, "classes": classes,
@@ -642,12 +824,14 @@ def _record(doc, s, lines, blocks, document):
     whole += [f"Cantrip Upgrade. {record['cantripUpgrade']}"] if upgrade else []
     body = "\n\n".join(x for x in whole if x)
     pages = [s["page"], max([ln.page for ln in lines] + [s["page"]])]
-    row = {"title": s["title"], "text": body, "page": s["page"], "pages": pages, "chars": len(body), "kind": "spell", "confidence": 0.95 if not set(missing) - {"classes"} else 0.7,
+    row = {"title": s["title"], "text": body, "page": s["page"], "pages": pages, "chars": len(body), "kind": "spell", "confidence": 0.5 if not school else 0.95 if not set(missing) - {"classes"} else 0.7,
            "evidence": "level, school and Casting Time under a title", "record": record, "missing": missing}
     if head["tags"]:
         row["tags"] = head["tags"]
     if stats:
         row["statBlocks"] = stats
+    if s["flavour"]:
+        row["flavour"] = s["flavour"]
     if odd and school:
         row["note"] = f'The page says "{odd}".'
     elif odd:
@@ -655,17 +839,25 @@ def _record(doc, s, lines, blocks, document):
     return row
 
 
+def _rated(mine):
+    """A stat block with a challenge of its own is a creature of the book, whatever spell speaks of it."""
+    return any(re.match(r"(?:challenge(?: rating)?|cr)\W*\d", _plain(ln.text), re.I) for ln in mine)
+
+
 def _owners(spells, blocks):
-    """{which spell: its stat blocks}. The spell that names a block has it, or else the one before it that speaks of one."""
-    out, free = {}, []
+    """({which spell: its stat blocks}, the names of the rest). The spell that names a block has it, or else the one before it that speaks of one."""
+    out, free, left = {}, [], []
     for name, mine in blocks:
+        if _rated(mine):
+            left.append(name)
+            continue
         page = mine[0].page
-        near = [(abs(s["page"] - page), n) for n, s in enumerate(spells) if abs(s["page"] - page) < 4 and _flat(name) in s["flat"]]
+        whole = re.compile(rf"(?<!\w){re.escape(name)}(?:e?s)?(?!\w)", re.I)
+        near = [(abs(s["page"] - page), n) for n, s in enumerate(spells) if abs(s["page"] - page) < 4 and BY_BLOCK.search(s["words"]) and whole.search(s["words"])]
         if near:
             out.setdefault(min(near)[1], []).append((name, mine))
         else:
             free.append((name, mine, page))
-    left = []
     for name, mine, page in free:
         before = [n for n, s in enumerate(spells) if s["at"] < (page, mine[0].col, mine[0].y) and page - s["last"] < 2]
         n = before[-1] if before else None
@@ -677,9 +869,9 @@ def _owners(spells, blocks):
 
 
 def read_spells(doc, dots=None, document="") -> dict:
-    """{spells, lines, blocks}: the rows for spell.json, every printed line that is in one, and the names of the stat blocks among them."""
+    """{spells, lines, blocks}: the rows for spell.json, (page, words) of every printed line that is in one, and (name, page) of the stat blocks among them."""
     nothing = {"spells": [], "lines": [], "blocks": []}
-    lines = _all_lines(doc)
+    lines, printed = _under_labels(_all_lines(doc))
     if not any(k == CASTING for ln in lines for k, _ in labels_of(ln)):
         return nothing
     lines, blocks = _flow(doc, lines, dots or {})
@@ -694,19 +886,22 @@ def read_spells(doc, dots=None, document="") -> dict:
         s["end"] = _ends(doc, lines, s, nxt["start"] if nxt else len(lines))
         mine = lines[s["text"]:s["end"]]
         first = lines[s["start"]]
-        s["words"] = " ".join(ln.text for ln in mine)
-        s["flat"], s["at"], s["last"] = _flat(s["words"]), (first.page, first.col, first.y), max([ln.page for ln in mine] + [s["page"]])
+        s["words"] = ""
+        for ln in mine:
+            s["words"] = doc._join(s["words"], ln.text)
+        s["at"], s["last"] = (first.page, first.col, first.y), max([ln.page for ln in mine] + [s["page"]])
     has, _ = _owners(starts, blocks)
     spells, used, seen = [], [], {}
     for n, s in enumerate(starts):
         mine = lines[s["text"]:s["end"]]
-        extra = []
+        extra = [f"**{name}:** {value}" for name, value in s["others"]]
         # "Replaces: ..." under the four lines is a line of its own.
-        while mine and OTHER.match(_plain(mine[0].text)) and len(mine[0].cells) == 1 and (len(mine) == 1 or doc._fits(mine[0], mine[1])) and mine[0].gap < 1.3 * doc.step:
-            extra.append(mine.pop(0))
+        while mine and OTHER.match(_plain(mine[0].text)) and len(mine[0].cells) == 1 and (
+                id(mine[0]) in printed or (len(mine) == 1 or doc._fits(mine[0], mine[1])) and mine[0].gap < 1.3 * doc.step):
+            extra.append("**{}:** {}".format(*OTHER.match(_plain(mine.pop(0).text)).groups()))
         row = _record(doc, s, mine, has.get(n, []), document)
         if extra:
-            said = "\n\n".join("**{}:** {}".format(*OTHER.match(_plain(ln.text)).groups()) for ln in extra)
+            said = "\n\n".join(extra)
             was = row["record"]["text"]
             row["record"]["text"] = f"{said}\n\n{was}".strip()
             row["text"] = row["text"].replace(was, row["record"]["text"], 1) if was else f"{row['text']}\n\n{said}"
@@ -717,27 +912,50 @@ def read_spells(doc, dots=None, document="") -> dict:
             row["record"]["id"] = f"{key}-{seen[key]}"
         row["id"] = row["record"]["id"]
         spells.append(row)
-        used += [ln.text for ln in lines[s["start"]:s["end"]]] + [ln.text for _, part in has.get(n, []) for ln in part]
-    return {"spells": spells, "lines": used, "blocks": [name for part in has.values() for name, _ in part]}
+        for ln in [*lines[s["start"]:s["end"]], *(ln for _, part in has.get(n, []) for ln in part)]:
+            used += [(ln.page, t) for t in printed.get(id(ln), [ln.text])]
+    return {"spells": spells, "lines": used, "blocks": [(name, part[0].page) for own in has.values() for name, part in own]}
 
 
 def without(blocks, used):
-    """The blocks of words that are left when the lines of the spells are gone, so that no part of a spell is listed beside it."""
-    whole = {_flat(t) for t in used}
-    run = "\n".join(_flat(t) for t in used)
-    joined = run.replace("\n", "")
-    out = []
-    for b in blocks:
-        kept, gone = [], 0
-        for line in f"{b['title']}\n{b['text']}".split("\n"):
+    """The blocks of words that are left when the lines of the spells are gone, so that no part of a spell is listed beside it.
+
+    `used` is (page, words). A line goes only on the page where the spell has it, and only as often as the spell has it:
+    where the same words stand elsewhere on the page too, those go that have more of the spell round them."""
+    spells = {}
+    for page, t in used:
+        spells.setdefault(page, []).append(_flat(t))
+    left, run = {}, {}
+    for page, all_ in spells.items():
+        run[page] = "".join(all_)
+        for f in all_:
+            left[page, f] = left.get((page, f), 0) + 1
+    rows = [f"{b['title']}\n{b['text']}".split("\n") for b in blocks]
+    at = {}
+    for n, (b, mine) in enumerate(zip(blocks, rows)):
+        # A stat block that was put together may go on over the next pages.
+        pages = [p for p in range(b["page"], b["page"] + (4 if b.get("stitched") else 1)) if p in spells]
+        for m, line in enumerate(mine):
             f = _flat(line)
-            if f and (f in whole or len(f) > 14 and f in joined):
-                gone += 1
-            elif f:
-                kept.append(line.strip())
-        if not gone:
+            here = [p for p in pages if f and ((p, f) in left or len(f) > 14 and f in run[p])]
+            if here:
+                at[n, m] = f, here
+    gone = set()
+    for n, m in sorted(at, key=lambda x: (len(at[x][1]), -sum((x[0], x[1] + d) in at for d in (-3, -2, -1, 1, 2, 3)))):
+        f, here = at[n, m]
+        for p in here:
+            # Cut otherwise than the spell's own line, or as often as it has it.
+            many = left.setdefault((p, f), run[p].count(f))
+            if many:
+                left[p, f] = many - 1
+                gone.add((n, m))
+                break
+    out = []
+    for n, (b, mine) in enumerate(zip(blocks, rows)):
+        if not any((n, m) in gone for m in range(len(mine))):
             out.append(b)
             continue
+        kept = [line.strip() for m, line in enumerate(mine) if (n, m) not in gone and _flat(line)]
         text = "\n".join(kept)
         if len(text) < 60:
             continue

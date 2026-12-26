@@ -1711,8 +1711,8 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
     if spells["spells"]:
         # What the words alone took for a spell, and the page does not, stays in the list.
         buckets["spell"] = spells["spells"] + buckets.get("spell", [])
-        mine = {pdf_layout._flat(name) for name in spells["blocks"]}
-        beasts = [m for m in buckets.get("monster", []) if pdf_layout._flat(m["title"]) not in mine]
+        mine = {(pdf_layout._flat(name), page) for name, page in spells["blocks"]}
+        beasts = [m for m in buckets.get("monster", []) if (pdf_layout._flat(m["title"]), m.get("page")) not in mine]
         buckets.pop("monster", None)
         if beasts:
             buckets["monster"] = beasts
