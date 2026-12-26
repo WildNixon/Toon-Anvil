@@ -10,7 +10,7 @@
  */
 
 import { compendium } from './db.js';
-import { isVeiled } from './veil.js';
+import { isVeiled, newId } from './veil.js';
 
 let book = null;
 
@@ -114,17 +114,22 @@ function together(heaps, asked, counts) {
     .map(({ h: { index, entry, worth }, units }) => ({ index, entry, worth, units }));
 }
 
-function without(pack, { index, units }) {
-  const left = howMany(pack[index]) - units;
-  return left > 0 ? pack.map((e, i) => (i === index ? { ...e, qty: left } : e)) : pack.filter((_, i) => i !== index);
+/** The pack without them, and what went: { pack, went }. */
+function takeOut(pack, { index, units }) {
+  const left = Math.max(0, howMany(pack[index]) - units);
+  // An old pack may hold entries without an id. This one gets one, so that what went finds its heap again.
+  const entry = { ...pack[index], id: pack[index].id ?? newId() };
+  return { went: { ...entry, qty: (Number(entry.qty) || 1) - left },
+    pack: left ? pack.map((e, i) => (i === index ? { ...entry, qty: left } : e)) : pack.filter((_, i) => i !== index) };
 }
 
 /**
  * Take what a casting uses up: { pack, used: [{ name, qty }], without: [what],
- * found: [what findMaterial() said of each part] }. The pack given is not touched.
+ * found: [what findMaterial() said of each part], took: [the entries that went,
+ * each with how many of it as its qty] }. The pack given is not touched.
  */
 export function takeMaterials(pack, parts) {
-  const out = { pack: pack || [], used: [], without: [], found: [] };
+  const out = { pack: pack || [], used: [], without: [], found: [], took: [] };
   for (const part of parts) {
     const found = findMaterial(out.pack, part);
     out.found.push(found);
@@ -133,7 +138,13 @@ export function takeMaterials(pack, parts) {
       const heaps = [found, ...found.more];
       out.used.push(...heaps.map((h) => ({ name: h.entry.name, qty: h.units })));
       // The last of the pack first, so that no index moves under another.
-      out.pack = heaps.reduceRight(without, out.pack);
+      const took = [];
+      for (const h of [...heaps].reverse()) {
+        const { pack: rest, went } = takeOut(out.pack, h);
+        out.pack = rest;
+        took.unshift(went);
+      }
+      out.took.push(...took);
     }
   }
   return out;

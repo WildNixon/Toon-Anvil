@@ -882,6 +882,9 @@ This design's "forge" is the DM's item maker (`modes/shop/making.js`), which is 
 
 **Built** after 3.12.0, as below. The heaps are listed in the order of the pack: `entry` is the first
 of them there, and `more` the others. Of two heaps that are worth the same, the later one stays in the sum.
+Two things differ from the text below. The key of several heaps names how much of each goes
+(`material:uses:a*1+b*3`), so a pack that changed meanwhile is asked about again. And `tookBy()` no longer
+compares two packs by id: `castNow()` says what went (`took`), and a heap without an id gets one when it is used.
 
 Changelog: 3.10.0. Small. No hard-rule file.
 

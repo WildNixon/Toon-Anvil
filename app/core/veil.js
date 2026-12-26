@@ -80,7 +80,8 @@ const OF_BASE = ['kind', 'category', 'weight', 'damage', 'properties', 'mastery'
 /** The book writes "--" in these where the armour asks nothing. */
 const ASKS = ['strength', 'stealth'];
 
-const newId = () => `it-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+/** An id for an entry of a pack. */
+export const newId = () => `it-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 
 /** The entry that goes into a pack in the thing's place. `equipment` is the book of plain things. */
 export function veiledEntry(thing, cover, equipment, token) {

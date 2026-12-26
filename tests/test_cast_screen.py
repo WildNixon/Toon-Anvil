@@ -402,6 +402,24 @@ class Materials(Casting):
         self.assertEqual(self.spells()[0]["used"], [{"name": "Diamond Dust", "qty": 1}, {"name": "Powdered Diamond", "qty": 3}])
         self.assertEqual(page.crashed, [])
 
+    def test_a_heap_that_shrank_before_the_yes_is_asked_again(self):
+        dust = [{"id": "a", "name": "Diamond Dust", "kind": "gem", "qty": 2, "valueGp": 20},
+                {"id": "b", "name": "Diamond Dust", "kind": "gem", "qty": 3, "valueGp": 30}]
+        self.caster("wizard", 7, ["stoneskin"], inventory=dust)
+        page = self.book()
+        self.cast(page, "Stoneskin")
+        self.assertEqual(self.asked(page), ["This uses up: 2 x Diamond Dust (20 GP each) and 2 x Diamond Dust (30 GP each)."])
+        less = [{**dust[0], "qty": 1}, dust[1]]
+        self.assertEqual(self.put("/api/characters/kim", {**self.kim(), "inventory": less}).status, 200)
+        page.click(f"{SHEET} button:text-is('Cast it')")
+        # It is paid for once they have said who it is for.
+        page.locator(f"{SHEET} .give-one:has-text('Kim Ironhand') input").check()
+        page.click(f"{SHEET} button:text-is('Give it')")
+        page.wait_for_selector(f"{SHEET}:has-text('Something changed while you were asked')")
+        self.assertEqual(self.asked(page), ["This uses up: Diamond Dust (20 GP) and 3 x Diamond Dust (30 GP each)."])
+        self.assertEqual((self.kim()["inventory"], self.spells()), (less, []))
+        self.answer(page, "Not now")
+
     def test_a_pearl_is_asked_about_once(self):
         self.caster("wizard", 5, ["identify"])
         page = self.book()

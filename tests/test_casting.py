@@ -286,9 +286,40 @@ class Materials(unittest.TestCase):
           const ev = casting.castEvent(yes.hero, spell('stoneskin'), yes);
           say([keys(first), casting.questionWords(first.questions[0], spell('stoneskin')), yes.used, yes.hero.inventory.map((e) => [e.id, e.qty]),
             took.things.map((e) => [e.id, e.qty]), JSON.stringify(h) === was, events.describe(ev.type, ev.payload)]);""")
-        self.assertEqual(got, [["material:uses:a+b"], "This uses up: Diamond Dust (30 GP) and 3 x Powdered Diamond (24 GP each).",
+        self.assertEqual(got, [["material:uses:a*1+b*3"], "This uses up: Diamond Dust (30 GP) and 3 x Powdered Diamond (24 GP each).",
                                [{"name": "Diamond Dust", "qty": 1}, {"name": "Powdered Diamond", "qty": 3}], [["r", 1], ["b", 1]],
                                [["a", 1], ["b", 3]], True, "Cast Stoneskin at level 4, using up Diamond Dust and 3 x Powdered Diamond"])
+
+    def test_a_yes_covers_how_much_of_each_heap(self):
+        """One unit of a heap went on another device: the same heaps now pay otherwise, and that is asked."""
+        got = rules(self.PILES + """
+          const h = hero('wizard', 9, { inventory: [dust('a', 2, 20), dust('b', 3, 30)] });
+          const agreed = keys(cast(h, 'stoneskin'));
+          const at = (...inventory) => { const g = cast({ ...h, inventory }, 'stoneskin', {}, { agreed });
+            return [g.ok, g.questions.map((q) => casting.questionWords(q, spell('stoneskin'))), g.used.map((u) => u.qty)]; };
+          say([at(...h.inventory), at(dust('a', 1, 20), dust('b', 3, 30))]);""")
+        self.assertEqual(got, [[True, [], [2, 2]],
+                               [False, ["This uses up: Diamond Dust (20 GP) and 3 x Diamond Dust (30 GP each)."], []]])
+
+    def test_a_heap_without_an_id_comes_back_too(self):
+        """An old pack may have entries without one. What is not used up is left as it was."""
+        got = rules(self.PILES + """
+          const owed = await import(app + 'core/owed.js');
+          const run = (...inventory) => {
+            const h = hero('wizard', 9, { inventory });
+            const was = JSON.stringify(h);
+            const yes = agree(h, 'stoneskin');
+            const paid = owed.owe(yes.hero, { act: 'x', name: 'Stoneskin', took: casting.tookBy(h, yes, {}, sheet(h)) });
+            const back = owed.giveBack(JSON.parse(JSON.stringify(paid)), 'x').hero.inventory;
+            const list = (pack) => pack.map((e) => [e.name, e.valueGp ?? null, e.qty]).sort();
+            return [list(yes.hero.inventory), list(back), back.filter((e) => e.name === 'Rope').map((e) => 'id' in e), JSON.stringify(h) === was];
+          };
+          const rope = { name: 'Rope', qty: 1 };
+          say([run(dust(undefined, 1, 30), dust(undefined, 4, 24)), run(rope, dust(undefined, 3, 100)), run(dust(undefined, 1, 100), rope)]);""")
+        d, r = "Diamond Dust", ["Rope", None, 1]
+        self.assertEqual(got, [[[[d, 24, 1]], [[d, 24, 4], [d, 30, 1]], [], True],
+                               [[[d, 100, 2], r], [[d, 100, 3], r], [False], True],
+                               [[r], [[d, 100, 1], r], [False], True]])
 
     def test_a_thing_nobody_has_named_yet_is_not_used_up(self):
         """A look called "Pearl" may be shown. Used up, it would be gone and the DM's record would say that somebody has it."""

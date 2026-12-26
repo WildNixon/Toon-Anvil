@@ -84,6 +84,8 @@ What a player does reaches the fight. Reload any page that is still open.
 - **Small heaps of one material count together.** Diamond dust worth 30 GP and more
   of it worth 80 GP pay for Stoneskin. The question names each heap that goes and
   how much of it, the cheapest first. Four ivory strips may lie in two entries.
+  If the pack changes before your yes, so that other amounts would go, it asks
+  again. A casting taken back gives every heap back, in an old pack too.
   Where a spell asks for one diamond, two small ones are still not one.
 
 ### Changed
