@@ -1066,5 +1066,80 @@ class OnTheScreen(Kept, words.Screens):
         self.assertNotIn("That sound would not play", page.evaluate("() => window.said"))
 
 
+class PretendOllama(BaseHTTPRequestHandler):
+    """An Ollama on a port of its own. What it answers is in the server's `answer`."""
+
+    log_message = StandIn.log_message
+    say = StandIn.say
+
+    def do_GET(self):
+        self.say({"models": [{"name": "small:1b"}]})
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.asked.append((self.path, body))
+        self.say(*self.server.answer)
+
+
+class Ollama(Kept, LiveServer):
+    """The model on this computer, told apart from one that said nothing."""
+
+    NOTHING = "The model sent no words back. Try again, or choose another in Settings."
+
+    def setUp(self):
+        super().setUp()
+        self.local = ThreadingHTTPServer(("127.0.0.1", 0), PretendOllama)
+        self.local.asked, self.local.answer = [], ({"response": ""},)
+        threading.Thread(target=self.local.serve_forever, kwargs={"poll_interval": .05}, daemon=True).start()
+        self.addCleanup(self.local.server_close)
+        self.addCleanup(self.local.shutdown)
+        self.at = f"http://127.0.0.1:{self.local.server_address[1]}"
+        self.patch(mock.patch.dict(os.environ, {"OLLAMA_URL": self.at, "OLLAMA_MODEL": "small:1b"}))
+        self.patch(mock.patch.object(connectors, "_reachable_all", lambda urls, **_k: {u: u.startswith(self.at) for u in urls}))
+
+    def ask(self, job="social_cue"):
+        res = self.post("/api/llm", {"prompt": "x", "capability": job, "provider": "ollama"})
+        return res.status, res.body
+
+    def jobs(self):
+        got = [c["id"] for c in connectors.catalogue()["capabilities"] if "ollama" in (c.get("providers") or [])]
+        self.assertGreaterEqual(set(got), {"social_cue", "session_recap", "npc_voice", "connector_test"})
+        return got
+
+    def test_ollama_with_no_words_is_no_answer(self):
+        for said in ({"response": ""}, {"response": " \n "}, {}, {"response": None}, {"response": 7}):
+            self.local.answer = (said,)
+            status, body = self.ask()
+            self.assertEqual((status, body["ok"], body["error"], body["provider"]), (502, False, self.NOTHING, "ollama"), said)
+            self.assertNotIn("text", body)
+
+    def test_no_words_is_no_answer_for_every_ollama_job(self):
+        for job in self.jobs():
+            status, body = self.ask(job)
+            self.assertEqual((status, body["ok"], body.get("error")), (502, False, self.NOTHING), job)
+
+    def test_ollama_with_words_is_as_before(self):
+        self.local.answer = ({"response": " words ", "prompt_eval_count": 3, "eval_count": 2},)
+        for job in self.jobs():
+            status, body = self.ask(job)
+            self.assertEqual((status, body["ok"], body["text"], body["model"]), (200, True, "words", "small:1b"), job)
+            self.assertEqual(body["usage"], {"inTokens": 3, "outTokens": 2, "measured": True}, job)
+            self.assertNotIn("cut", body)
+
+    def test_ollama_cut_short_says_so(self):
+        self.local.answer = ({"response": "words", "done_reason": "length"},)
+        self.assertIs(self.ask()[1]["cut"], True)
+
+    def test_the_answer_says_whether_ollama_is_here(self):
+        for said in ({"response": "words"}, {"response": ""}):
+            self.local.answer = (said,)
+            self.assertIs(self.ask()[1].get("here"), True)
+        for url, here in (("http://127.0.0.1:1", True), ("http://localhost:1", True), ("http://LOCALHOST", True), ("http://[::1]:1", True),
+                          ("http://192.168.1.4:11434", False), ("http://127.0.0.1.example.com", False), ("http://localhost@far.example", False),
+                          ("http://[", False), ("nothing", False)):
+            with mock.patch.dict(os.environ, {"OLLAMA_URL": url}):
+                self.assertIs(connectors._ollama_here(), here, url)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -11,14 +11,18 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import re
+import subprocess
 import unittest
 from unittest import mock
 
-from tests._harness import ROOT, connectors, serve, table
+from tests._harness import LiveServer, ROOT, connectors, serve, table
 from tests.test_private import Seated
 
 SECRET = "WAXSEAL"
+RULES = {k: v for name in ("social.json", "social-dm.json") if (ROOT / "app/data" / name).exists()
+         for k, v in json.loads((ROOT / "app/data" / name).read_text(encoding="utf-8")).items()}
 AT = "2026-12-24T10:00:00.000Z"
 KEPT = re.compile(SECRET)
 
@@ -509,6 +513,93 @@ class WhatItLeaves(Talks):
         self.file({"id": "camp-x", "name": "X", "talks": {"f1": ["scn-abc"]}}, "campaigns")
         self.assertNotIn("talks", self.get("/api/campaigns/camp-x", token=self.ann).body)
         self.assertIn("talks", self.get("/api/campaigns/camp-x", token=self.dm).body)
+
+
+class TheTrial(LiveServer):
+    """tools/cue_trial.mjs: "Say it another way", asked of a real model for a person to read."""
+
+    KINDS = RULES["archetypes"]
+    MOVES = RULES["moves"]
+
+    def setUp(self):
+        super().setUp()
+        self.out = self.sandbox.dir / "out"
+        self.asked = []
+        self.up = True
+        self.says = lambda n: {"response": f"Words {n}."}
+
+        def post(url, payload, headers, timeout=0):
+            self.asked.append((url, payload))
+            return self.says(len(self.asked))
+        for p in (mock.patch.object(connectors, "_reachable_all", lambda urls, **_k: {u: self.up and "/api/tags" in u for u in urls}),
+                  mock.patch.object(connectors, "_post_json", post),
+                  mock.patch.dict(os.environ, {"OLLAMA_URL": "http://127.0.0.1:11434", "OLLAMA_MODEL": "small/one:1b", "ANTHROPIC_API_KEY": "k-paid"})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def trial(self, *more):
+        return subprocess.run(["node", "tools/cue_trial.mjs", "--server", f"http://127.0.0.1:{self.port}", "--out", str(self.out), *more],
+                              cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
+
+    def nothing_written(self, run, *words):
+        self.assertNotEqual(run.returncode, 0, run.stdout)
+        for w in words:
+            self.assertIn(w, run.stderr)
+        self.assertNotIn(" at ", re.sub(r"[^\n]*Nothing was written\.", "", run.stderr), "a plain line and no stack")
+        self.assertFalse(self.out.exists())
+
+    def test_every_kind_of_person_and_every_reaction_is_asked_once(self):
+        self.says = lambda n: ({"response": ""} if n == 2 else {"response": "Sure! 3 nods", "done_reason": "length"} if n == 3
+                               else {"response": f"KEPT{chr(65 + n % 26)} looks away."})
+        run = self.trial()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(len(self.asked), len(self.KINDS) * len(self.MOVES))
+        self.assertEqual(len(self.asked), 48)
+        self.assertEqual({u for u, _ in self.asked}, {"http://127.0.0.1:11434/api/generate"})
+        prompts = [p["prompt"] for _, p in self.asked]
+        self.assertEqual(len(set(prompts)), 48)
+        for kind in self.KINDS.values():
+            self.assertEqual(sum(f"a {kind['name'].lower()} in a talk" in p for p in prompts), 8, kind["name"])
+        page = (self.out / "small-one-1b.md").read_text(encoding="utf-8")
+        for want in ("small/one:1b", "Ollama ran on this computer", "Answers: 48", "With a fault: 2 of 48", "No words: 1", "A number in it: 1",
+                     "An opening of its own: 1", "Stopped in the middle: 1", "KEPT", "Sure! 3 nods", "What was asked"):
+            self.assertIn(want, page)
+        for kind in self.KINDS.values():
+            self.assertIn(kind["name"], page)
+        for move in self.MOVES.values():
+            self.assertEqual(page.count(f"**{move['name']}**"), 6)
+        self.assertIn("small-one-1b.md", run.stdout)
+
+    def test_another_machine_is_named(self):
+        with mock.patch.dict(os.environ, {"OLLAMA_URL": "http://10.0.0.9:11434"}):
+            self.assertEqual(self.trial().returncode, 0)
+        self.assertIn("Ollama ran on another computer", next(self.out.iterdir()).read_text(encoding="utf-8"))
+
+    def test_the_trial_is_refused_without_a_local_model(self):
+        self.up = False
+        self.nothing_written(self.trial(), "No model on this computer answered. Start Ollama and pull a model, then run the trial again.")
+        self.assertEqual(self.asked, [])
+
+    def test_the_trial_stops_at_an_open_table(self):
+        self.open_table()
+        self.nothing_written(self.trial(), "A table is open. Close it, then run the trial.")
+        self.assertEqual(self.asked, [])
+
+    def test_it_stops_when_the_model_cannot_be_asked(self):
+        def gone(_n):
+            raise OSError("no such model")
+        self.says = gone
+        self.nothing_written(self.trial(), "Nothing was written.")
+        self.assertEqual(len(self.asked), 1)
+
+    def test_it_asks_no_server_but_one_on_this_computer(self):
+        for far in ("http://10.0.0.9:7801", "https://example.com", "http://127.0.0.1.example.com", "nothing"):
+            self.nothing_written(self.trial("--server", far), "on this computer")
+        self.assertEqual(self.asked, [])
+
+    def test_with_no_app_running_it_says_so(self):
+        self.srv.server_close()
+        self.nothing_written(self.trial("--server", "http://127.0.0.1:9"), "Start Toon Anvil first")
 
 
 if __name__ == "__main__":

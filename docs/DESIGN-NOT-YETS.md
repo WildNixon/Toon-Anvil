@@ -1,7 +1,8 @@
 # The Not yets: every one in the changelog, and a design for each that is open
 
-Read against the code at `da55e07` (version 3.12.0). Nothing in this file is
-built. The drawings are in `docs/NOT-YETS-WIRING.html`: a wiring diagram for
+Read against the code at `da55e07` (version 3.12.0). Nothing in this file was
+built then. What has been built since says so at the head of its section and in
+the table below. The drawings are in `docs/NOT-YETS-WIRING.html`: a wiring diagram for
 every group, and a flow map of an evening with a strip for each item.
 
 The skill and tool checks (3.13/3.14) have their own design and their own plan,
@@ -21,18 +22,18 @@ large is more than one step.
 
 | Version | The line as written | Open? | Size | Section |
 |---|---|---|---|---|
-| 3.12.0 | "No table of people has played a talk. The odds are worked out and simulated, and whether it feels right only a table can say." | Open. Code cannot close it | small (the kit) | TABLE |
-| 3.12.0 | ""Say it another way" asks a model on your own computer for other words. It has not been tried with a real one." | Open | small, and a trial by a person | TALK-C |
+| 3.12.0 | "No table of people has played a talk. The odds are worked out and simulated, and whether it feels right only a table can say." | Open. Code cannot close it. **The kit is built** | small (the kit) | TABLE |
+| 3.12.0 | ""Say it another way" asks a model on your own computer for other words. It has not been tried with a real one." | **The code and the trial are built.** The trial is open | small, and a trial by a person | TALK-C |
 | 3.12.0 | "The words that come with the app for each kind of person can be looked up by a player who opens its files. What you write yourself cannot." | Open | middle | TALK-B |
 | 3.12.0 | "Composure is left out." | Open, by your own decision D7 | large, if built at all | TALK-A |
 | 3.12.0 | "Reloading the DM's screen in the moment after Apply can still leave a hero unhurt: the fight and each sheet are saved one after the other." | Open | middle | SAVE-1 |
 | 3.11.0 | "An unidentified thing cannot be sold in a shop, only handed over or traded." | Open. In the code it can be sold today, at one press, for its plain base's price or for nothing; the line is not true as written | small | LOOT-a |
 | 3.11.0 | "The app has no rules for curses. It shows the words you wrote." | Open | middle to large | LOOT-b |
-| 3.11.0 | "No table of people has played a night on this version yet." | Open | with the kit | TABLE |
+| 3.11.0 | "No table of people has played a night on this version yet." | Open. **The kit is built** | with the kit | TABLE |
 | 3.10.0 | "A failed save does not set the condition by itself, and the DM says who stands near a Hobgoblin Captain." | Open, both halves | middle; small | FIGHT-A1, FIGHT-A2 |
 | 3.10.0 | "A cast made while no fight runs is not kept for a later one." | Open | small | FIGHT-B |
 | 3.10.0 | "Several small stacks of one material are not added together." | Open | small | LOOT-c |
-| 3.10.0 | "No table of people has played a night on this version yet." | Open | with the kit | TABLE |
+| 3.10.0 | "No table of people has played a night on this version yet." | Open. **The kit is built** | with the kit | TABLE |
 | 3.7.0 | "A magic weapon spell counts on every weapon of the hero, and the temporary hit points of Heroism are a reminder each turn." | Open, both halves | middle; middle | FIGHT-C1, FIGHT-C2 |
 | 3.6.1 | "Species, backgrounds, feats and whole classes of your own are recognised, and cannot be used in Build." | Open, all four | middle; small; large | BREW-H1, BREW-H1s, BREW-H2 |
 | 3.6.1 | "An adventure is read into its parts. Its own screen comes with 3.8." | **Done in 3.7.0**, earlier than promised: `CHANGELOG.md:398-400`; `app/modes/dm/adventure.js:26` `openReview`, `:173` `reviewPanel`; `app/core/adventure.js:298`, `:359`; `tests/test_v361_adventure.py` | none | none |
@@ -210,6 +211,13 @@ Not measured by any of these: a player who has the app from elsewhere. Said in t
 ---
 
 ## TALK-C. "Say it another way", with a real model
+
+**Built, under Unreleased after 3.12.0; the trial itself is open.** An empty answer
+is refused in words for every Ollama job (decision 5, the default), the cut mark
+shows under the box, and `tools/cue_trial.mjs` is there to run. `serve.py` was not
+touched: it already passed the cut mark on. The trial reads TALK-B's DM-only words
+when that file is there. Decision 6 stands as proposed: at most 4 faulty of 48.
+Nobody has run it with a model yet.
 
 Changelog: 3.12.0. Small to build. The trial needs a person, Ollama and three models. Same builder as TALK-B.
 
@@ -2453,6 +2461,21 @@ baseline for it), and the look of a class with no `basedOn` on every screen.
 ---
 
 ## TABLE. No table of people has played it: the play-test kit
+
+**The kit is built, under Unreleased after 3.12.0. No table has played it.** It is for
+the version with the checks (decision 21), so it differs from the text below:
+
+- Step 4 asks the phones, for the party and for one hero; the third check is asked
+  aloud. `checks_of` counts by `call`. Its waits are the server's own clock.
+- The fight step has the hit that waits for the DM, healing for others, and a save
+  that carries a condition. `fights_of` counts hits and what landed, `healing_of`
+  is new.
+- A test plays a short evening in browsers and holds the tool to what the app
+  wrote. The text below said no browser.
+
+Decisions 22 to 24 stand on their defaults: a clone only, a night file is
+committed only by the one whose table it is, and only that person says a table
+has played it.
 
 Changelog: 3.12.0, 3.11.0, 3.10.0 and the checks. Small. Outside the app: no file under `app/`, no change to `serve.py` or `tools/table.py`. Waits only for your answer on which version the first evening is played on.
 

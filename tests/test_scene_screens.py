@@ -11,7 +11,9 @@ import os
 import re
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from tests._harness import connectors
 import tests.test_words as words
 from tests.test_link import hero
 from tests.test_words import Screens
@@ -802,6 +804,73 @@ class ALongSecret(Evening):
         self.press(page, "Roll and send", ".talk-card")
         self.shows(page, "Sent. The DM has it.", ".talk-card")
         self.assertEqual([e["payload"]["token"]["text"] for e in self.story("social_move")], ["x" * 199])
+
+
+class AnotherWay(Evening):
+    """"Say it another way", with the model's answer written here."""
+
+    def setUp(self):
+        super().setUp()
+        up = mock.patch.object(connectors, "_reachable_all", lambda urls, **_k: {u: "11434" in u for u in urls})
+        up.start()
+        self.addCleanup(up.stop)
+
+    def reworded(self, answer, status=200):
+        """The desk after one turn, and the button pressed."""
+        dm = self.opened()
+        self.asked = []
+
+        def model(route):
+            self.asked.append(route.request.post_data_json)
+            route.fulfill(status=status, json=answer)
+        dm.route("**/api/llm", model)
+        self.total(dm, 18)
+        dm.wait_for_selector("[data-talk-cue]")
+        self.press(dm, "Say it another way", ".talk-panel")
+        self.came(lambda: len(self.asked), 1)
+        return dm
+
+    box = "[data-keep^='talk:other:']"
+
+    def test_an_empty_rewording_shows_no_box(self):
+        dm = self.reworded({"ok": True, "text": " \n "})
+        self.told(dm, "It wrote nothing. Try again.")
+        self.shows(dm, "Say it another way", ".talk-other")
+        self.assertEqual(dm.locator(self.box).count(), 0)
+        self.assertEqual(dm.locator(".talk-other button").count(), 1)
+
+    def test_a_refusal_is_said_in_its_own_words(self):
+        dm = self.reworded({"ok": False, "error": "The model sent no words back. Try again, or choose another in Settings."}, 502)
+        self.told(dm, "The model sent no words back. Try again, or choose another in Settings.")
+        self.assertEqual(dm.locator(self.box).count(), 0)
+
+    def test_a_cut_rewording_says_it_stopped(self):
+        dm = self.reworded({"ok": True, "text": "Tom looks at the door and", "cut": True})
+        self.shows(dm, "It stopped in the middle. Change it, or ask again.", ".talk-other")
+        self.assertEqual(dm.input_value(self.box), "Tom looks at the door and")
+        shoot(dm, "another-way-cut", ".talk-now")
+        dm.set_viewport_size({"width": 360, "height": 780})
+        self.assertEqual(dm.evaluate(WIDE, ".talk-other"), [])
+        shoot(dm, "another-way-cut-360", ".talk-now")
+
+    def test_one_that_is_longer_than_fits_says_so_too(self):
+        dm = self.reworded({"ok": True, "text": "x" * 301})
+        self.shows(dm, "It stopped in the middle. Change it, or ask again.", ".talk-other")
+        self.assertEqual(dm.input_value(self.box), "x" * 300)
+
+    def test_keep_saves_the_words_and_a_reload_has_them(self):
+        dm = self.reworded({"ok": True, "text": "Tom  looks at\nthe door."})
+        self.shows(dm, "Another way to say it", ".talk-other")
+        self.assertNotIn("It stopped", dm.inner_text(".talk-other"))
+        self.assertEqual(self.asked[0]["maxTokens"], 120)
+        self.assertIn(dm.inner_text("[data-talk-cue]"), self.asked[0]["prompt"])
+        dm.fill(self.box, "Tom looks at the door, twice.")
+        self.press(dm, "Keep", ".talk-other")
+        self.came(lambda: self.scene()["turns"][-1]["replies"]["npc-old-tom"]["cue"], "Tom looks at the door, twice.")
+        self.shows(dm, "Tom looks at the door, twice.", "[data-talk-cue]")
+        dm.reload()
+        self.shows(dm, "Tom looks at the door, twice.", "[data-talk-cue]")
+        self.assertEqual(dm.crashed, [])
 
 
 if __name__ == "__main__":

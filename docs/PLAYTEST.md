@@ -1,0 +1,227 @@
+For Toon Anvil 3.12, with the checks: what stands under "Unreleased" in the changelog.
+
+# One evening to try it out
+
+A script for the DM. Print it. Seven steps, about two and a half hours, in any
+order you like: a step that does not fit your evening is left out and written
+down as left out. Words in **bold** are on the screen as they are written here.
+Nothing leaves your computer: the app writes what happens as it always does,
+and one tool at the end counts it.
+
+It needs a clone of the repository. The ZIP has no `docs/` and no `tools/tried.py`.
+
+## The day before
+
+1. Take the newest code, start the app and reload every page that is still open.
+2. On the Stage, open "A talk". Press **New talk**, pick who and what it is about,
+   press **Get it ready**. Make a second one the same way, and under "More" tick
+   **One roll decides**.
+3. World, "The drawer". Under "Make a thing" pick what it is, what it does and
+   its quirk. Press **Put it in the drawer**.
+4. Think of a fight with something in it that asks for a save, and of a hero who can
+   heal. If the fight is prepared on Prep, the Stage shows **To the fight** beside it.
+5. Print the note sheet below. Copy `docs/playtest/TEMPLATE.md` if you want to type.
+
+## Step 1. Everybody in (10 minutes)
+
+Lobby: **Host a game**. The players join on their phones and pick their hero.
+Press **Start the session**: the night is counted from here.
+
+*Look for:* a phone that does not get in, and what it says.
+
+## Step 2. A talk that matters (30 minutes)
+
+Press **Open it**, and once more in the box that comes. One player's phone at a
+time goes on with the talk: they pick a way and a manner and press **Roll and send**.
+Ask one of them to roll real dice, type the total and press **Send my total**.
+At your screen press **Use it**. Once, open "Change it first", type **Another total**
+and then use it. Once, press **Take the last one back** and play it again. Let
+somebody use **Play something**. When it has come to something, **End the talk**, pick
+the end, **End it**.
+
+*Look for:* how long a player waits for you. Whether two clocks help you or only
+give you something to look at. Whether you knew what to have the person say.
+
+*Against the book:* "The GM chooses the check, which has a default DC equal to 15 or the monster's Intelligence score, whichever is higher."
+Wrong is a DC that begins with neither. What is added to it, and the clocks in
+place of the 24 hours, are the app's own: they can feel off, and are not wrong.
+
+## Step 3. A thing nobody can name (10 minutes)
+
+In "The drawer", choose the hero beside the thing and press **Give veiled**. Say what
+they see and press **Give it as this**. Let the player carry it, look it up, try it on.
+Near the end of the evening, under "Out in the world", press **Say what it is**.
+
+*Look for:* anything on any phone that tells what it is before you do.
+
+*Against the book* (checked by hand: no file of the app has this sentence): "you
+can focus on one magic item during a Short Rest while being in physical contact
+with the item. At the end of the rest, you learn its properties". Wrong is a
+player who knows before that, or who learns of a curse from it.
+
+## Step 4. A check, on every phone (20 minutes)
+
+On the Stage, in "The party", open "A check". Three times:
+
+1. The whole party sneaks. Pick Stealth, choose a DC, tick **As a group**, leave
+   **Tell them the DC** off, press **Ask their phones**. Each phone shows **The DM asks**;
+   they press **Roll it**, or type what real dice came to and press **Send**. For a hero
+   nobody plays, type the total and press **Count it**. Read the line that says whether
+   the group passes, then **Finish the check**. A total of 15 or more offers
+   **They are hidden, with** that number: take it once.
+2. One hero alone, with a DC you do tell. First somebody presses **Help another hero**
+   on their own sheet.
+3. One you ask for aloud: **Watch for it**, and they roll on their sheets as always.
+
+*Look for:* whether a kept DC shows on any phone. Whether the players knew what to
+do without being told. Whether you would rather have asked aloud.
+
+*Against the book:* it has no rule for a group. "At least half" is a choice of this
+house. Ask whether the table took it as fair.
+
+## Step 5. A talk in one roll (5 minutes)
+
+Open the second talk. One player rolls, you press **Use it**, and one roll has decided
+it. Then **End the talk**, **End it**.
+
+*Look for:* whether you would have done it without the app, and quicker.
+
+## Step 6. A fight (50 minutes)
+
+Press **To the fight**, or **Everyone** and add the foes. **Roll initiative & start**, then
+**Next turn** as you go. In it, at least once each:
+
+1. **A save.** **Call for a save**, choose who, type a DC and the damage, and pick a
+   **Condition on a failure** with its end. Press **Ask**. The phones press **Roll it**, or type
+   the total of real dice and press **Send**. For the rest press **Made it** or **Failed**.
+   Read who failed, by name, and press **Apply to** so many.
+2. **A reaction.** A player presses **Reaction!** in somebody else's turn. You press
+   **They react** or **Not now**.
+3. **A hit.** A player rolls an attack on their sheet and says nothing. It waits on
+   your screen with a button for each foe, and each says **hits** or **misses**. Press the
+   one it was for. Use **Somebody else** once, and **Missed** once.
+4. **Healing.** A healing spell on another hero: the phone asks who, then **Heal**. Then a
+   potion with **Give to…**, or **Heal with Lay On Hands**.
+
+End it with **Clear**.
+
+*Look for:* a hit that landed twice, or not at all. A hero whose hit points are
+not what the table thinks. Something you did by hand because it was quicker.
+
+*Against the book:* "The result of a save is detailed in the effect that allowed it."
+Wrong is another result than the effect's. And: "Once you take a Reaction, you can't take another one until the start of your next turn."
+Wrong is a second one let through before that.
+
+## Step 7. The end (20 minutes)
+
+Say what the thing is, if you have not (step 3). Then ask the three questions
+of the note sheet aloud. Somebody who would rather not say it writes it on paper.
+Lobby: **Close the table**.
+
+Then, on this computer, tonight or tomorrow:
+
+- Windows: double-click `docs\playtest\WHAT-WAS-TRIED.bat`.
+- Anywhere else: `python3 tools/tried.py`.
+
+It counts the last night: the turns of each talk, about how long a move waited for
+you, how many saves and checks came from phones and how many were real dice, what
+landed, what was healed, and what it saw nothing of. It writes the same to
+`data/tried/`, a folder that git leaves alone. The page has no name in it.
+For another night, `--nights` lists them and `--night` with that id counts one.
+
+Whether this was "a table has played it" is for you to say, and for nobody else.
+
+<div style="page-break-before: always"></div>
+
+# Note sheet
+
+No names of people. Tick one box, and write a sentence where it was not the first.
+
+| Step | Went well | Got stuck | Went wrong | A sentence |
+|---|---|---|---|---|
+| 1. Everybody in | | | | |
+| 2. A talk that matters | | | | |
+| 3. A thing nobody can name | | | | |
+| 4. A check, the group | | | | |
+| 4. A check, one hero, with help | | | | |
+| 4. A check, asked aloud | | | | |
+| 5. A talk in one roll | | | | |
+| 6. The save | | | | |
+| 6. The reaction | | | | |
+| 6. The hit | | | | |
+| 6. The healing | | | | |
+| 7. The end | | | | |
+
+A red message on a screen, word for word:
+
+A screen that was slow, and which:
+
+**Ask at the end:**
+
+1. Where did you wait and not know what for?
+2. What did your phone say that you did not understand?
+3. What did you do with dice or paper that the app could have done, or the other way round?
+
+It went well when nobody lost anything, nobody was stuck, and nothing that went
+wrong would stop you from playing it again next week.
+
+# Where each word stands
+
+For whoever changes a screen. `tests/test_playtest_words.py` holds each bold word
+of the steps to this table, and this table to the code.
+
+| Word | File | Function |
+|---|---|---|
+| Host a game | `app/modes/lobby/lobby.js` | `drawHost` |
+| Start the session | `app/modes/lobby/lobby.js` | `dmControls` |
+| Close the table | `app/modes/lobby/lobby.js` | `dmControls` |
+| New talk | `app/modes/dm/social.js` | `paint` |
+| Get it ready | `app/modes/dm/social.js` | `form` |
+| One roll decides | `app/modes/dm/social.js` | `form` |
+| Open it | `app/modes/dm/social.js` | `readyRow` |
+| Use it | `app/modes/dm/social.js` | `moveCard` |
+| Another total | `app/modes/dm/social.js` | `moveCard` |
+| Take the last one back | `app/modes/dm/social.js` | `byTheHand` |
+| End the talk | `app/modes/dm/social.js` | `onNow` |
+| End it | `app/modes/dm/social.js` | `endCard` |
+| Roll and send | `app/ui/components/sceneside.js` | `rolling` |
+| Send my total | `app/ui/components/sceneside.js` | `ownDice` |
+| Play something | `app/ui/components/sceneside.js` | `hand` |
+| Put it in the drawer | `app/modes/dm/drawer-panel.js` | `makerPanel` |
+| Give veiled | `app/modes/dm/drawer-panel.js` | `waitingCard` |
+| Give it as this | `app/modes/dm/drawer-panel.js` | `askCover` |
+| Say what it is | `app/modes/dm/drawer-panel.js` | `outRow` |
+| As a group | `app/modes/dm/party.js` | `weighPart` |
+| Tell them the DC | `app/modes/dm/party.js` | `weighPart` |
+| Ask their phones | `app/modes/dm/party.js` | `weighPart` |
+| Watch for it | `app/modes/dm/party.js` | `weighPart` |
+| Count it | `app/modes/dm/party.js` | `watchPart` |
+| Finish the check | `app/modes/dm/party.js` | `watchPart` |
+| They are hidden, with | `app/modes/dm/party.js` | `watchPart` |
+| The DM asks | `app/ui/components/checkside.js` | `askCard` |
+| Roll it | `app/ui/components/checkside.js` | `askCard` |
+| Send | `app/ui/components/checkside.js` | `askCard` |
+| Help another hero | `app/modes/sheet/sheet.js` | `skillsPanel` |
+| To the fight | `app/modes/dm/tonight.js` | `stagePrep` |
+| Everyone | `app/modes/dm/runner.js` | `builder` |
+| Roll initiative & start | `app/modes/dm/runner.js` | `runnerPanel` |
+| Next turn | `app/modes/dm/runner.js` | `runnerPanel` |
+| Clear | `app/modes/dm/runner.js` | `runnerPanel` |
+| Call for a save | `app/modes/dm/fightdesk.js` | `top` |
+| Condition on a failure | `app/modes/dm/fightdesk.js` | `callForm` |
+| Ask | `app/modes/dm/fightdesk.js` | `callForm` |
+| Made it | `app/modes/dm/fightdesk.js` | `callPanel` |
+| Failed | `app/modes/dm/fightdesk.js` | `callPanel` |
+| Apply to | `app/modes/dm/fightdesk.js` | `callPanel` |
+| They react | `app/modes/dm/fightdesk.js` | `reactionLines` |
+| Not now | `app/modes/dm/fightdesk.js` | `reactionLines` |
+| hits | `app/modes/dm/fightdesk.js` | `hitLines` |
+| misses | `app/modes/dm/fightdesk.js` | `hitLines` |
+| Somebody else | `app/modes/dm/fightdesk.js` | `hitLines` |
+| Missed | `app/modes/dm/fightdesk.js` | `hitLines` |
+| Roll it | `app/ui/components/fightside.js` | `askCard` |
+| Send | `app/ui/components/fightside.js` | `askCard` |
+| Reaction! | `app/ui/components/fightside.js` | `reactBar` |
+| Heal | `app/ui/components/effects.js` | `healWho` |
+| Give to… | `app/modes/sheet/use.js` | `useRow` |
+| Heal with Lay On Hands | `app/modes/sheet/heal.js` | `handsButton` |

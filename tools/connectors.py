@@ -456,6 +456,14 @@ def _ollama_base() -> str:
     return setting("OLLAMA_URL", "http://127.0.0.1:11434")
 
 
+def _ollama_here() -> bool:
+    """Is that Ollama on this computer? The address is the DM's own to set."""
+    try:
+        return urlsplit(_ollama_base()).hostname in ("127.0.0.1", "localhost", "::1")
+    except ValueError:
+        return False
+
+
 def _sd_base() -> str:
     return setting("SD_URL", "http://127.0.0.1:7860")
 
@@ -1131,15 +1139,13 @@ def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens:
                             # Past its window Ollama drops the beginning without a word.
                             **({"num_ctx": room} if room > 4000 else {})},
             }, {})
-            return {"ok": True, "provider": chosen, "model": model,
-                    "capability": cap_id,
-                    "text": (data.get("response") or "").strip(),
-                    **({"cut": True} if data.get("done_reason") == "length" else {}),
-                    # Ollama counts too, and it costs nothing - recording it
-                    # keeps the ledger's arithmetic honest across providers
-                    # instead of only where money changed hands.
-                    "usage": _usage(data.get("prompt_eval_count"),
-                                    data.get("eval_count"))}
+            return _told({"provider": chosen, "model": model, "capability": cap_id, "here": _ollama_here(),
+                          # Ollama counts too, and it costs nothing - recording it
+                          # keeps the ledger's arithmetic honest across providers
+                          # instead of only where money changed hands.
+                          "usage": _usage(data.get("prompt_eval_count"),
+                                          data.get("eval_count"))},
+                         data.get("response"), cut=data.get("done_reason") == "length")
 
         if chosen == "anthropic":
             # No temperature: this version of the API refuses one.

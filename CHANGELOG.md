@@ -76,7 +76,21 @@ What a player does reaches the fight. Reload any page that is still open.
   save fills it in where its text says it plainly. Whoever is immune is left out
   and named.
 
+- **A script for the first evening at a table**, `docs/PLAYTEST.md`: seven steps with
+  the button to press at each, a note sheet and three questions for the players.
+  Afterwards `tools/tried.py` (on Windows `docs\playtest\WHAT-WAS-TRIED.bat`)
+  counts from what the app wrote how much of it was tried: talks, checks, saves,
+  hits, healing and things named. Its page holds numbers and times and no name,
+  and nothing leaves the computer. For a clone; the ZIP has none of it.
+- **A trial for "Say it another way"**, `node tools/cue_trial.mjs`: with the app and
+  Ollama running it asks your model for 48 lines, says which look faulty, and
+  writes them side by side for you to read.
+
 ### Changed
+- An empty answer from Ollama is said in words, "The model sent no words back", for
+  every job a model on your computer does. It was taken for an answer before.
+- "Say it another way" puts up no empty box, and says when a line stopped in the
+  middle or is too long to keep whole.
 - Heavy armour's disadvantage on Stealth is counted in a check, which it was not.
 - In a talk, Reliable Talent counts. A Help for the next check is not used up by a
   talk, which has its own.
@@ -111,7 +125,13 @@ What three reviews of the joined checks found, each with a test, and False Life.
 - A thing made for no materials names no price in the Story.
 
 ### Not yet
-- No table of people has played a night with any of this.
+- No table of people has played a night with any of this, nor a talk of 3.12. The
+  script for that evening is ready; whether it fits in one, only the first shows.
+- "Say it another way" has still not been tried with a real model. The trial is
+  ready and needs somebody with Ollama. No model is recommended until then.
+- `WHAT-WAS-TRIED.bat` has not been started on Windows.
+- The play-test page cannot tell a move you put aside from one its player sent
+  anew, nor see a total you changed. It says so.
 - A phone hears a call through the notice every phone is sent for a page it may
   not read, so each phone reads the log once more whenever the DM saves a hidden
   page. Nothing is shown by it.
