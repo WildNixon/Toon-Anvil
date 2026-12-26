@@ -201,6 +201,40 @@ class ThePickupGame(Ruled):
         self.assertRegex(want, r"\A[0-9a-f]{12}\Z")
 
 
+    def test_a_campaign_made_active_later_is_the_one_that_is_played(self):
+        """The table was opened with `camp`. Another is made active in the DM's Campaign: the phones play by that one."""
+        def stamp():
+            return self.get("/api/table", token=self.kim).body["rules"]
+        first = stamp()
+        rules = {"v": 1, "seen": 3, "set": {"flanking": {"on": True, "settings": {"gives": "adv"}}}, "own": []}
+        self.sandbox.write_record("campaigns", "two", {"id": "two", "name": "Two", "active": True, "tableRules": rules})
+        now = stamp()
+        self.assertNotEqual(now, first)
+        rules["set"]["flanking"]["settings"]["gives"] = "plus2"
+        self.assertEqual(self.put("/api/campaigns/two?changed=tableRules", {"tableRules": rules}, token=self.dm).status, 200)
+        self.assertNotIn(stamp(), (first, now))
+        self.sandbox.write_record("campaigns", "two", {"id": "two", "name": "Two", "tableRules": rules})
+        self.assertEqual(stamp(), first, "none is marked: the one the table was opened with")
+
+
+class TheTickForFlanking(Played):
+    def test_it_stands_beside_its_words_on_a_narrow_screen(self):
+        self.change("flanking", "Fighting", "Turn it on")
+        dm = self.desk()
+        self.fight(dm, ("Ogre", 1))
+        dm.set_viewport_size({"width": 360, "height": 780})
+        tick = dm.locator(".acts-aim input[type=checkbox]:visible")
+        for _ in range(5):
+            if tick.count():
+                break
+            dm.click("button:text-is('Next turn')")
+            dm.wait_for_timeout(600)
+        wide, high = tick.first.evaluate("(n) => [n.getBoundingClientRect().width, n.closest('label').getBoundingClientRect().height]")
+        self.assertLessEqual(wide, 24)
+        self.assertLess(high, 40, "its words are on one line")
+        self.assertEqual(dm.evaluate("() => document.documentElement.scrollWidth <= 360"), True)
+
+
 class SecretInPlay(Played):
     def blow(self, dm, who, n):
         row = self.line(dm, who)

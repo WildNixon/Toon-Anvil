@@ -976,6 +976,11 @@ async function watchTheTable() {
 
   // A spell the DM made or changed: whoever has it reads and casts the new one.
   live.subscribe(['custom-spells'], async () => {
+    // A class may list one that the DM kept back until now: the server sends a player its name only with the spell.
+    if (db.mode === 'server' && !session.isDm()) {
+      const homebrew = await db.list('homebrew').catch(() => null);
+      if (homebrew) setState({ homebrew }); else askAgainFor('homebrew');
+    }
     await nameSpells();
     if (['sheet', 'build'].includes(getState().mode)) await renderMode();
   });

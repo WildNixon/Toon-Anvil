@@ -278,6 +278,16 @@ class TheStory(Ruled):
             {"rule": "own-k3x9", "dice": "1d6", "total": 3}])
         self.assertNotIn(b"PLANTED", got.raw)
 
+    def test_a_line_names_a_hero_and_nobody_else(self):
+        self.sandbox.write_record("npcs", "npc-baron-vex", {"id": "npc-baron-vex", "name": "Baron Vex", "shown": False})
+        self.write({**line(1, "rule_step", "own-k3x9", hero="npc-baron-vex", to=4), "characterId": "npc-baron-vex"},
+                   {**line(2, "rule_step", "own-k3x9", hero="kim", to=4), "characterId": "kim"})
+        for token in (self.kim, None):
+            got = self.get("/api/events", token=token)
+            self.assertNotIn(b"baron", got.raw)
+            self.assertEqual([(e["payload"], e.get("characterId")) for e in got.body],
+                             [({"rule": "own-k3x9", "to": 4}, None), ({"rule": "own-k3x9", "hero": "kim", "to": 4}, "kim")])
+
     def test_no_notice_of_a_secret_rule(self):
         step = {"counts": {"own-q7ra": {"table": 5}}}
         for token in (self.kim, None):
@@ -405,6 +415,43 @@ class TheStamp(Ruled):
         rules["set"]["flanking"]["settings"]["gives"] = "adv"
         self.put("/api/campaigns/camp?changed=tableRules", {"tableRules": rules}, token=self.dm)
         self.assertNotEqual(self.stamp(), first)
+
+
+    def lay(self, change):
+        rules = copy.deepcopy(RULES)
+        change(rules)
+        self.assertEqual(self.put("/api/campaigns/camp?changed=tableRules", {"tableRules": rules}, token=self.dm).status, 200)
+
+    def test_nobody_can_guess_at_a_hidden_person_by_it(self):
+        """A player has all that it is made of, so a guess at a hidden id could be tried until the stamp fits."""
+        stamps, seen = set(), []
+        for who in ("npc-baron-vex", "npc-old-tom"):
+            self.sandbox.write_record("npcs", who, {"id": who, "name": who, "shown": False})
+            self.lay(lambda r, w=who: (r["own"][0].update(says=f"Beware of [](people/{w}) here."), r["set"]["own-k3x9"].update({"not": ["bo", w]})))
+            stamps.add(self.stamp())
+            seen.append(self.rules())
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual((seen[0]["own"][0]["says"], seen[0]["set"]["own-k3x9"]["not"]), ("Beware of ... here.", ["bo"]))
+        self.assertEqual(len(stamps), 1)
+
+    def test_rules_that_go_too_deep_stop_nobody(self):
+        deep = '{"a":' * 3000 + '"[x](people/npc-x)"' + "}" * 3000
+        whole = json.dumps({"id": "camp", "name": "Camp", "tableRules": {"v": 1, "set": {}, "own": [{"id": "own-k3x9", "x": "DEEP"}]}})
+        (self.sandbox.data / "campaigns" / "camp.json").write_text(whole.replace('"DEEP"', deep), encoding="utf-8")
+        got = self.get("/api/table", token=self.kim)
+        self.assertEqual((got.status, got.body["rules"]), (200, None))
+
+    def test_it_changes_when_somebody_in_it_is_shown_or_is_gone(self):
+        self.sandbox.write_record("npcs", "npc-baron-vex", {"id": "npc-baron-vex", "name": "Baron Vex", "shown": False})
+        self.lay(lambda r: (r["own"][0].update(says="Beware of [](people/npc-baron-vex) here."), r["set"]["own-k3x9"].update({"not": ["bo"]})))
+        hidden = self.stamp()
+        self.assertEqual(self.put("/api/npcs/npc-baron-vex?changed=shown", {"shown": True}, token=self.dm).status, 200)
+        shown = self.stamp()
+        self.assertIn("Baron Vex", self.rules()["own"][0]["says"])
+        self.assertNotEqual(shown, hidden)
+        (self.sandbox.data / "characters" / "bo.json").unlink()
+        self.assertEqual(self.rules()["set"]["own-k3x9"]["not"], [])
+        self.assertNotEqual(self.stamp(), shown)
 
 
 class ThePlacesThatAsk(unittest.TestCase):

@@ -311,6 +311,18 @@ class OnTheSheet(unittest.TestCase):
         self.assertEqual(got, ["Choose any 2 skills", "Choose 2: Arcana"])
 
 
+    def test_a_spell_that_is_kept_back_is_said(self):
+        got = run("""const o = bench(PAGE); o.spells = '1: Tin Lance, Shield, Old Lance, Zap\\n3: Fly';
+          const made = [{ id: 'a', name: 'Tin Lance', level: 1 }, { id: 'called-b', name: 'Old Lance', sameAs: 'Tin Lance' }, { id: 'f', name: 'Fly', dmOnly: true }];
+          const about = (rows) => cls.classWarns(o, rows).filter((w) => /spells:|see/.test(w));
+          const out = [about(made), about(made.map((r) => (r.id === 'f' ? r : { ...r, dmOnly: true })))];
+          o.spells = ''; o.features[1].suggestions.push({ accepted: true, effect: { type: 'always_prepared_spells', byLevel: { 5: ['Tin Lance'] } } });
+          say([...out, about([{ ...made[0], dmOnly: true }])]);""", PAGE=TINKER)
+        odd = "Not in the app's spells: Zap. They work once they are among your own spells."
+        self.assertEqual(got, [[odd], [odd, "The players do not see Tin Lance and Old Lance yet, so what they are sent of this class does not name them. Show the spells to the players when it is time."],
+                               ["The players do not see Tin Lance yet, so what they are sent of this class does not name it. Show the spell to the players when it is time."]])
+
+
 class InTheReview(Origins):
     def tinker(self, page):
         self.drop(page, ("tinker.md", TINKER))
@@ -350,6 +362,15 @@ class InTheReview(Origins):
         self.assertEqual({k: v for k, v in kept.items() if k not in ("updatedAt", "columns", "sourceFile", "version")},
                          {k: v for k, v in record("tinker").items() if k not in ("columns", "sourceFile")})
         self.assertIn("d6 \u00b7 5 features", page.locator(".hb-row").inner_text())
+        self.assertEqual(page.crashed, [])
+
+    def test_the_review_knows_which_spells_are_kept_back(self):
+        self.keep("custom-spells", {"id": "tin-lance", "name": "Tin Lance", "level": 1, "dmOnly": True, "custom": True})
+        self.keep("homebrew", {**record("tinker"), "spellList": [{"name": "Tin Lance", "level": 1}]})
+        page = self.bench()
+        page.locator(".hb-row button:text-is('Edit')").click()
+        self.shows(page, "The players do not see Tin Lance yet", ".hb-origin")
+        self.assertNotIn("Not in the app's spells", page.locator(".hb-origin").inner_text())
         self.assertEqual(page.crashed, [])
 
     def test_what_the_table_does_not_name_is_kept_beside_it(self):
@@ -502,6 +523,20 @@ class AtTheTable(Origins):
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
         self.assertEqual(page.crashed, [])
 
+    def test_a_phone_learns_of_a_spell_of_the_class_once_it_is_shown(self):
+        self.keep("homebrew", {**record("tinker"), "spellList": [{"name": "Shield", "level": 1}, {"name": "Tin Lance", "level": 1}]})
+        lance = {"id": "tin-lance", "name": "Tin Lance", "level": 1, "school": "Evocation", "classes": [], "text": "Tin.", "custom": True}
+        self.keep("custom-spells", {**lance, "dmOnly": True})
+        self.keep("characters", kim(5))
+        self.host()
+        page = self.open("sheet", token=self.seat("Kim", "kim"))
+        self.shows(page, "Coils", "main")
+        names = "async () => (await import('/core/store.js')).getState().homebrew[0].spellList.map((s) => s.name)"
+        self.assertEqual(page.evaluate(names), ["Shield"])
+        self.assertEqual(self.put("/api/custom-spells/tin-lance", lance, token=self.dm).status, 200)
+        self.came(lambda: page.evaluate(names), ["Shield", "Tin Lance"])
+        self.assertEqual(page.crashed, [])
+
     def test_the_phone_without_the_class_says_so_and_writes_nothing(self):
         self.keep("characters", kim(5, hp={"max": 32, "current": 20, "temp": 0}, resourceState={"Coils": 1}))
         page = self.open("sheet")
@@ -519,6 +554,41 @@ class AtTheServer(Seats):
         self.assertEqual((got.status, "only the DM can change homebrew" in got.body["error"]), (403, True))
         self.assertEqual(self.put("/api/homebrew/tinker", record("tinker"), token=dm).status, 200)
         self.assertEqual(self.get("/api/homebrew", token=token).body[0]["columns"], record("tinker")["columns"])
+
+    def test_a_spell_that_is_kept_back_is_named_to_no_player(self):
+        """In the class's list, in what a feature gives, in the table of a subclass: by its name and by its other one."""
+        dirge, table_ = "Dirge of the Drowned King", {"3": ["Fly", "dirge of the drowned  king"], "5": ["Old Dirge"], "7": []}
+        rec = {**record("tinker"), "spellList": [{"name": "Shield", "level": 1}, {"name": dirge, "level": 3}, {"name": "Tin Song", "level": 1}, {"name": "Fly", "level": 3}]}
+        rec["features"][1]["effects"] = [{"type": "always_prepared_spells", "byLevel": table_}]
+        rec["options"]["knacks"][0]["effects"] = [{"type": "always_prepared_spells", "byLevel": {"1": [dirge]}}]
+        sub = {**BRASS, "spellTable": {"byLevel": table_, "source": "table"}}
+        self.sandbox.write_record("homebrew", "tinker", rec)
+        self.sandbox.write_record("homebrew", "brass-hand", sub)
+        # Fly is in the book, and Tin Song is shown to the players: neither name is a secret.
+        spells = {"spell-dirge": {"name": dirge, "level": 3, "dmOnly": True}, "called-old": {"name": "Old Dirge", "sameAs": dirge}, "fly-own": {"name": "Fly", "level": 3, "dmOnly": True},
+                  "tin-song": {"name": "Tin Song", "level": 1}, "tin-song-2": {"name": "Tin Song", "level": 2, "dmOnly": True}}
+        for sid, spell in spells.items():
+            self.sandbox.write_record("custom-spells", sid, {"id": sid, **spell})
+        dm, token = self.seats(kim(5))
+        for seat, more in ((token, ""), (None, ""), ("nonsense", ""), (token, "?whole=1"), (token, "?light=1"), (dm, "?as=kim")):
+            for path in ("/api/homebrew", "/api/homebrew/tinker", "/api/homebrew/brass-hand"):
+                got = self.get(path + more, token=seat)
+                self.assertEqual(got.status, 200)
+                self.assertNotIn(b"dirge", got.raw.lower(), (path, more))
+        told = self.get("/api/homebrew/tinker", token=token).body
+        self.assertEqual([s["name"] for s in told["spellList"]], ["Shield", "Tin Song", "Fly"])
+        self.assertEqual(told["features"][1]["effects"][0]["byLevel"], {"3": ["Fly"], "7": []})
+        self.assertEqual({k: v for k, v in told.items() if k not in ("spellList", "features", "options")}, {k: v for k, v in rec.items() if k not in ("spellList", "features", "options")})
+        self.assertEqual(self.get("/api/homebrew/tinker", token=dm).body, rec)
+        # A file that nobody can read may be one that is kept back: it is named after its spell.
+        self.sandbox.write_record("custom-spells", "tin-song", {"id": "tin-song", "name": "Tin Song", "level": 1, "dmOnly": True})
+        (self.sandbox.data / "custom-spells" / "dirge-of-the-drowned-king.json").write_text("{", encoding="utf-8")
+        (self.sandbox.data / "custom-spells" / "spell-dirge.json").unlink()
+        self.assertEqual([s["name"] for s in self.get("/api/homebrew/tinker", token=token).body["spellList"]], ["Shield", "Fly"])
+        # Shown, it is there.
+        (self.sandbox.data / "custom-spells" / "dirge-of-the-drowned-king.json").unlink()
+        self.assertEqual(self.put("/api/custom-spells/spell-dirge", {"id": "spell-dirge", **spells["spell-dirge"], "dmOnly": False}, token=dm).status, 200)
+        self.assertIn(dirge, [s["name"] for s in self.get("/api/homebrew/tinker", token=token).body["spellList"]])
 
 
 if __name__ == "__main__":

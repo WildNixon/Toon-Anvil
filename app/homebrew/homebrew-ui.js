@@ -1670,10 +1670,15 @@ function libraryPanel() {
 /* a species, a background, a feat                                     */
 /* ------------------------------------------------------------------ */
 
+/* The DM's own spells, for a class that lists one: read again with each review
+   that is opened. Without them the review only says less. */
+let ownSpells = [];
+const readSpells = () => db.list('custom-spells').then((rows) => { ownSpells = rows.filter((r) => !r._error); if (origins.some((o) => o.kind === 'class')) draw(); }, () => {});
+
 /** Onto the bench, once: `from` is the row or the record it was opened from. */
 function stageOrigin(from, make, focus = 'h3') {
   let o = origins.find((x) => x._from === from);
-  if (!o) { o = { ...make(), _from: from }; origins = [...origins, o]; }
+  if (!o) { o = { ...make(), _from: from }; origins = [...origins, o]; if (o.kind === 'class') readSpells(); }
   draw();
   const panel = panelOf(o);
   panel?.scrollIntoView({ block: 'start' });
@@ -1696,7 +1701,7 @@ async function openRow(kind, url, at, book) {
 function originPanel(o) {
   const { compendium } = getState();
   const have = { ...whatItHas(acceptSuggestions({ ...o, class: null }), rules()), called: o.kind };
-  return originReview(o, { draw, redrawAt, lists: listsHere(), tools: toolsHere(compendium.equipment),
+  return originReview(o, { draw, redrawAt, lists: listsHere(), tools: toolsHere(compendium.equipment), spells: ownSpells,
     rules: (f, id, more) => rulesPart(f, id, { ...have, ...more }),
     save: () => saving(() => saveOrigin(o), 'save'),
     discard: () => {

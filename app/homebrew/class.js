@@ -549,7 +549,7 @@ function orphans(o) {
 
 const nameOf = (id) => borrowedClass(id)?.name || upper(id);
 /** What was not found, or does not fit: said, and never refused. */
-export function classWarns(o) {
+export function classWarns(o, made = []) {
   const out = [...(o._warn || [])];
   const own = o.features.filter((f) => !isEntry(f) && f.name.trim());
   if (o._table) {
@@ -577,9 +577,18 @@ export function classWarns(o) {
     out.push('It pays for spells with points, and nothing here gives it a spell yet. Add the rule "Spells that are always prepared" to what gives them, here or in a subclass.');
   }
   if (Object.values(o.great).some(Boolean) && !spellsSaid(o.spells).spells.length && o.cast.how !== 'as') out.push('No spell list is here. The spells cast once a long rest are chosen from it.');
-  const have = new Set([...(getState().compendium?.spells || []), ...listsHere().classes.filter((c) => !c.custom).flatMap((c) => c.spellList || [])].map((s) => s.name));
-  const odd = have.size ? spellsSaid(o.spells).spells.filter((s) => !have.has(s.name)).map((s) => s.name) : [];
+  const book = new Set([...(getState().compendium?.spells || []), ...listsHere().classes.filter((c) => !c.custom).flatMap((c) => c.spellList || [])].map((s) => slug(s.name)));
+  const mine = new Map(made.map((s) => [slug(s.name), s]));
+  const typed = spellsSaid(o.spells).spells.map((s) => s.name);
+  const odd = book.size ? typed.filter((n) => !book.has(slug(n)) && !mine.has(slug(n))) : [];
   if (odd.length) out.push(`Not in the app's spells: ${inWords(odd.slice(0, 8))}${odd.length > 8 ? ` and ${odd.length - 8} more` : ''}. They work once they are among your own spells.`);
+  // The server leaves them out for everybody but the DM (redact_homebrew in tools/table.py).
+  const given = o.features.flatMap((f) => (f.suggestions || []).filter((s) => s.accepted).flatMap((s) => Object.values(s.effect?.byLevel || {}).flat()));
+  const back = [...new Set([...typed, ...given])].filter((n) => !book.has(slug(n)) && mine.get(slug(n))?.dmOnly);
+  if (back.length) {
+    out.push(`The players do not see ${inWords(back.slice(0, 8))}${back.length > 8 ? ` and ${back.length - 8} more` : ''} yet, so what they are sent of this class does not name ${back.length > 1 ? 'them' : 'it'}. `
+      + `Show the ${back.length > 1 ? 'spells' : 'spell'} to the players when it is time.`);
+  }
   if (o.startingEquipment && !parseStartingEquipment(o.startingEquipment, getState().compendium?.equipment)) out.push('The starting equipment is not in the form "Choose A or B: (A) ...; or (B) ...", so Build offers none.');
   if (/increases? by 1|\+1\b/i.test(own.filter((f) => f.level === 1 && /ability score/i.test(f.text)).map((f) => f.text).join(' '))) out.push('This class raises an ability at level 1. In the 2024 rules the background does that, so it is not counted.');
   if (o.ruleset === '2014') out.push('A class of the 2014 rules gets its subclass at another level. Look at the levels.');

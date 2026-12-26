@@ -29,7 +29,8 @@ What a player does reaches the fight. Reload any page that is still open.
   words and looks over what the app read. The card says in plain sentences what a
   casting will do. A made spell is cast like one of the book: slot, attack, save,
   damage, Concentration, higher slots, what it leaves on somebody, the simulator.
-  It can be kept from the players until it is shown to them.
+  It can be kept from the players until it is shown to them. A class or a feature of
+  yours that names it is sent to them without that name, and the class's review says so.
 - **How strong a made spell is.** Under the maker's card: which level the spell
   plays like beside the spells of the rules, what that is made of, what could not
   be measured, and what would bring it to its own level. A note says when to look
@@ -95,7 +96,7 @@ What a player does reaches the fight. Reload any page that is still open.
   and taking a set drops what waits and says so first.
 - **Whose phone is behind.** When a player's last roll was by the rules as they were,
   a line above the DM's order says whose, and to load the app again there. Also at a
-  table that was opened without a campaign.
+  table that was opened without a campaign, or where another one was made active since.
 - **The chance of a check.** A skill or a tool on the sheet says its chance against
   a DC in words and as a figure, with what lies on the hero counted in. What it
   cannot count it names beside the number.

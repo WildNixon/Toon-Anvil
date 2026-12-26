@@ -21,7 +21,7 @@ const hint = (box, words) => { if (words) box.append(el('small', { class: 'muted
 /** "2 from level 1, 3 from level 5" for the closed fold of a row of twenty. */
 const stepWords = (c) => columnsOn({ columns: [{ ...c, name: c.name || 'x' }] })[0].steps.map(([l, n]) => `${String(n).replace(/^1(?=d)/, '')} from level ${l}`).join(', ') || 'No numbers yet';
 
-/** @param hooks as originReview's */
+/** @param hooks as originReview's, and `spells`: the DM's own ones */
 export function classReview(o, hooks) {
   const { draw } = hooks;
   const at = `origin:${o._uid}`;
@@ -149,7 +149,7 @@ export function classReview(o, hooks) {
   const features = box('Features', null, ...own.map(([f, i]) => partRow(o, f, i, 'feature', parts, { shut: true, more: [levelField(f)], counted: counted(f),
     lead: el('span', { class: 'lvl ghost' }, `L${f.level}${f._guess ? ', a guess' : ''}`) })), row);
 
-  const warns = classWarns(o);
+  const warns = classWarns(o, hooks.spells);
   const panel = el('div', { class: 'panel rivets hb-review hb-origin hb-class-review', 'data-brew': o._uid },
     el('h3', { tabindex: '-1' }, o.name || 'A new class'), el('p', { class: 'muted' }, `${cap('whole class')} \u00b7 ${o.ruleset}`),
     o._saved ? el('p', { class: 'muted' }, 'This is in your library. Saving changes it for every hero who has it.') : null,

@@ -452,7 +452,8 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
         "campaignId": data.get("campaignId"),
         "campaignName": data.get("campaignName"),
         # Which rules this table plays by, for a phone to say which it has. None: as the app plays.
-        "rules": _shown(data.get("campaignId") or (campaign_marked() if data.get("open") else None))[1],
+        # The screens play by the campaign that is marked, also when the table was opened with another.
+        "rules": _shown(data.get("open") and campaign_marked() or data.get("campaignId"))[1],
         "grants": visible_grants,
         # For the DM, who is told when a recap opens (app/core/recap.js).
         **({"sessionId": session_now(data)} if me and me.get("role") == "dm" else {}),
@@ -720,7 +721,7 @@ def what_decides(path: Path) -> dict | None:
             rec = read_record(path)
             if not isinstance(rec, dict):
                 return None
-            brief = {k: rec[k] for k in ("id", "name", "shown", "kind", "pictureWho", "dmOnly",
+            brief = {k: rec[k] for k in ("id", "name", "shown", "kind", "pictureWho", "dmOnly", "sameAs",
                                        "state", "campaignId", "counts") if k in rec}      # for a talk, and for counts
             # Whether a handout is there for a reader is in who reads what is on it.
             parts = rec.get("parts")
@@ -1419,8 +1420,9 @@ def _secret_rules(campaign_id) -> frozenset | None:
 
 
 def campaign_marked() -> str | None:
-    """The id of the campaign marked as the one being played. A pickup game names
-    none when it opens, and its phones play by the rules of that one."""
+    """The id of the campaign marked as the one being played, the first of the
+    list as pickActive() in app/core/campaign.js has it. The screens play by the
+    rules of that one, whatever the table was opened with."""
     for path in sorted((ROOT / "data" / "campaigns").glob("*.json")):
         try:
             if _file_kept(path, lambda c: isinstance(c, dict) and bool(c.get("active"))):
@@ -1484,15 +1486,27 @@ def player_rules(record: dict, steps: bool = True) -> dict:
     return {**{k: rules[k] for k in ("v", "seen") if _whole(rules.get(k), 0, 10**9)}, "set": laid, "own": list(own.values())}
 
 
-_rules_shown: dict = {}           # path of a campaign: (what the files looked like, ids, stamp)
+def _rules_sent(record: dict, profile: dict, names: dict, steps: bool = True) -> dict:
+    """The rules of a campaign as this reader is really sent them. Its links are
+    read before its texts are cut to length: half a link looks like none, and
+    keeps its name."""
+    out = player_rules({**record, "tableRules": without_links(record["tableRules"], profile, names)}, steps)
+    for state in out.get("set", {}).values():
+        state.update((k, _heroes_among(state[k])) for k in ("only", "not") if state.get(k))
+    return out
+
+
+# path of a campaign: (what the files looked like, names of its links, ids in only/not, the heroes among them, ids of the rules, stamp)
+_rules_shown: dict = {}
 
 
 def _shown(campaign_id) -> tuple[frozenset, str | None]:
     """(the ids of the rules a player is shown in this campaign, their stamp).
 
-    The stamp is for a phone to say which rules it has. It changes with what a
-    player may read of them and with nothing else, so it tells of no secret; and
-    not with a count, or every step would say that the rules had changed."""
+    The stamp is for a phone to say which rules it has. It is made of what a
+    player is sent, as somebody who plays nobody reads it, and of nothing else:
+    a hidden name in it could be guessed at until the stamp fits. It is not made
+    of the counts, or every step would say that the rules had changed."""
     if not isinstance(campaign_id, str) or not _LINK_ID.match(campaign_id):
         return frozenset(), None
     path = ROOT / "data" / "campaigns" / f"{campaign_id}.json"
@@ -1505,16 +1519,25 @@ def _shown(campaign_id) -> tuple[frozenset, str | None]:
             return None
     sig = (looks(path), looks(ROOT / "data" / "rules-dm" / path.name), looks(RULE_BOOK))
     had = _rules_shown.get(path)
-    if had is None or had[0] != sig:
+    # What it says of others goes by them: a person who is shown, a hero who is gone.
+    if had is None or had[0] != sig or _heroes_among(had[2]) != had[3] \
+            or any(_link_name(kind, rid, EVERYBODY) != name for (kind, rid), name in had[1].items()):
         record = _read_by_id("campaigns", campaign_id)
         if record is None or _secret_rules(campaign_id) is None:
             return frozenset(), None           # not kept: a file that is in use is read the next time
-        view = player_rules({**record, "id": campaign_id}, steps=False) if "tableRules" in record else None
+        names, rules = {}, record.get("tableRules")
+        laid = rules.get("set") if isinstance(rules, dict) else None
+        asked = [h for s in (laid.values() if isinstance(laid, dict) else ()) if isinstance(s, dict)
+                 for k in ("only", "not") if isinstance(s.get(k), list) for h in s[k]]
+        try:
+            view = _rules_sent({**record, "id": campaign_id}, EVERYBODY, names, steps=False) if "tableRules" in record else None
+        except RecursionError:                 # as deep as this nobody is sent the campaign either
+            return frozenset(), None
         ids = frozenset([*view.get("set", {}), *(r["id"] for r in view.get("own", []))]) if view else frozenset()
         text = json.dumps(view, sort_keys=True, ensure_ascii=False)
-        had = (sig, ids, None if view is None else hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:12])
+        had = (sig, names, asked, _heroes_among(asked), ids, None if view is None else hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:12])
         _rules_shown[path] = had
-    return had[1], had[2]
+    return had[4], had[5]
 
 
 def rules_in_sight() -> list:
@@ -1542,7 +1565,7 @@ def _rule_heard(ev: dict) -> dict:
     out = {"rule": rid}
     if isinstance(said.get("on"), bool):
         out["on"] = said["on"]
-    if isinstance(said.get("hero"), str) and _LINK_ID.match(said["hero"]):
+    if _heroes_among([said.get("hero")]):
         out["hero"] = said["hero"]
     if isinstance(said.get("dice"), str) and re.fullmatch(r"[0-9d+ -]{1,20}", said["dice"]):
         out["dice"] = said["dice"]
@@ -1555,7 +1578,8 @@ def _rule_heard(ev: dict) -> dict:
         settings = _values_seen(said["settings"], _settings_seen(rec.get("settings")))
         if settings:
             out["settings"] = settings
-    return {**{k: ev[k] for k in ("id", "ts", "type", "cat", "v", "characterId", "campaignId", "sessionId", "fightId") if k in ev},
+    return {**{k: ev[k] for k in ("id", "ts", "type", "cat", "v", "characterId", "campaignId", "sessionId", "fightId")
+               if k in ev and (k != "characterId" or _heroes_among([ev[k]]))},
             "payload": out}
 
 
@@ -1719,10 +1743,7 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     if "board" in record:
         out["board"] = player_board(record)
     if "tableRules" in record:
-        # Its links are read before its texts are cut to length: half a link looks like none, and keeps its name.
-        out["tableRules"] = player_rules({**record, "tableRules": without_links(record["tableRules"], profile, {})})
-        for state in out["tableRules"].get("set", {}).values():
-            state.update((k, _heroes_among(state[k])) for k in ("only", "not") if state.get(k))
+        out["tableRules"] = _rules_sent(record, profile, {})
     # Only a hidden map's id: one that is gone was never a secret.
     if hidden_map(record.get("mapId"), profile):
         out["mapId"] = None
@@ -2358,6 +2379,88 @@ def redact_custom(record: dict, profile: dict | None) -> dict | None:
     return record if isinstance(record, dict) and not record.get("dmOnly") else None
 
 
+SPELL_BOOK = Path(__file__).resolve().parent.parent / "app" / "data" / "compendium" / "spells.json"
+
+
+def _spell_key(name) -> str:
+    """slug() in app/core/rules2024.js, by which every screen finds a spell. A
+    name with no such letter in it goes by itself."""
+    said = " ".join(str(name).lower().split())
+    return re.sub(r"[^a-z0-9]+", "-", said).strip("-") or said
+
+
+_book_spells: list = []
+
+
+def _spells_of_the_book() -> frozenset:
+    if not _book_spells:
+        try:
+            _book_spells.append(frozenset(_spell_key(r["name"]) for r in json.loads(SPELL_BOOK.read_text(encoding="utf-8"))))
+        except (OSError, ValueError, KeyError, TypeError):
+            return frozenset()
+    return _book_spells[0]
+
+
+def _spells_held_back() -> set:
+    """What the spells that the DM keeps back are called, as keys: by their own
+    name and by every other (`sameAs`). A name that the book or a shown spell
+    has too tells nothing, and stays."""
+    held, shown, called = set(), set(_spells_of_the_book()), []
+    for path in (ROOT / "data" / "custom-spells").glob("*.json"):
+        rec = what_decides(path)
+        if rec is None:                        # nobody can say what it is called: its file is named after it
+            held.add(_spell_key(path.stem))
+            continue
+        key, other = _spell_key(rec.get("name") or ""), _spell_key(rec.get("sameAs") or "")
+        if other:
+            called.append((key, other))
+        if rec.get("dmOnly"):
+            held |= {key, other}
+        elif not other:
+            shown.add(key)
+    held -= shown
+    for _ in called:                           # another name of another name is one of it too
+        more = {a for a, b in called if b in held} - shown - held
+        if not more:
+            break
+        held |= more
+    return held - {""}
+
+
+def _names_spells(value) -> bool:
+    if isinstance(value, dict):
+        return bool(value.get("spellList") or value.get("byLevel")) or any(_names_spells(v) for v in value.values())
+    return isinstance(value, list) and any(_names_spells(v) for v in value)
+
+
+def _without_spells(value, held: set):
+    """`value` with no spell of `held` in a class's list or in a table of the
+    spells that come by level, wherever in it they are."""
+    def kept(rows):
+        return [r for r in rows if _spell_key((r.get("name") if isinstance(r, dict) else r) or "") not in held]
+    if isinstance(value, list):
+        return [_without_spells(v, held) for v in value]
+    if not isinstance(value, dict):
+        return value
+    out = {k: _without_spells(v, held) for k, v in value.items()}
+    if isinstance(out.get("spellList"), list):
+        out["spellList"] = kept(out["spellList"])
+    if isinstance(out.get("byLevel"), dict):   # a level that is left with nothing would say that there is something
+        out["byLevel"] = {at: rows for at, names in out["byLevel"].items()
+                          if (rows := kept(names) if isinstance(names, list) else names) or not names}
+    return out
+
+
+@reads_links
+def redact_homebrew(record: dict, profile: dict | None) -> dict | None:
+    """The rules everybody plays by, open to all, but for the names of spells
+    that the DM keeps back: a class or a feature may list one. What the DM wrote
+    in a text of it is as they wrote it."""
+    if profile is None or profile.get("role") == "dm" or not _names_spells(record):
+        return record
+    return _without_spells(record, held) if (held := _spells_held_back()) else record
+
+
 # --------------------------------------------------------------------------
 # a talk
 # --------------------------------------------------------------------------
@@ -2566,7 +2669,7 @@ PLAYER_SEES = {
     "rules-dm": redact_rules_dm,
     "rule-counts": redact_rule_counts,
     "shops": redact_shop,        # the shelf and its prices, less what is kept for friends
-    "homebrew": OPEN,            # the rules everybody plays by
+    "homebrew": redact_homebrew,  # the rules everybody plays by, less the spells kept back
     "custom-monsters": redact_custom,     # a shared bestiary, like the bundled one
     "custom-items": redact_custom,
     "custom-spells": redact_custom,
