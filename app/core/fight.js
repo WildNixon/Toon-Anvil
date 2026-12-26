@@ -14,7 +14,8 @@
 
 import { conditionRules } from './conditions.js';
 import { addedWords, parse, rollOwn } from './dice.js';
-import { concentrationDc, endConcentration, mitigate, oweSave } from './engine.js';
+import { CONDITIONS } from './rules2024.js';
+import { DAMAGE_TYPES, concentrationDc, endConcentration, mitigate, oweSave } from './engine.js';
 import { bends, counted } from './laid.js';
 import { defaultRng } from './rng.js';
 import { readRolls } from './tilts.js';
@@ -133,7 +134,7 @@ function nameAndUse(raw) {
 /**
  * Everything a monster can do, as far as its prose can be read:
  *   { key, name, from, kind, text, recharge, note, ... }
- * kind 'attack' has { bonus, parts }, 'save' has { ability, dc, parts, half },
+ * kind 'attack' has { bonus, parts }, 'save' has { ability, dc, parts, half, puts },
  * 'multi' and 'other' have the words only. Nothing is left out: what cannot
  * be read can still be read by the DM.
  */
@@ -159,11 +160,35 @@ export function readActions(monster) {
         act.dc = Number(save[2]);
         act.parts = damageParts(after(text, /_(?:First )?Failure:_/i));
         act.half = /_Success:_\s*Half damage/i.test(text);
+        act.puts = failureDoes(text);
       }
       out.push(act);
     }
   }
   return out;
+}
+
+/**
+ * What a failed save puts on somebody, out of the monster's own text, or null:
+ * { names: ['Poisoned'], ends }. `ends` is { at, whose, turns }, where `whose`
+ * is 'self' for whoever failed and 'source' for the monster, or null for no
+ * end that can be read. What hangs on something ("If the target is Large or
+ * smaller ...") is left for the DM.
+ */
+export function failureDoes(text) {
+  const all = after(String(text || ''), /_(?:First )?Failure:_/i).split(/_[^_]+:_/)[0];
+  const said = all.split(/\b(?:If|While|Until|When)\b/)[0];
+  const names = [];
+  let rest = '';
+  for (const m of said.matchAll(/\bha(?:s|ve) the ([A-Z][a-z]+)(?: and ([A-Z][a-z]+))? conditions?\b/g)) {
+    names.push(...[m[1], m[2]].filter((n) => CONDITIONS.includes(n) && !names.includes(n)));
+    rest = said.slice(m.index + m[0].length);
+  }
+  if (!names.length) return null;
+  const turn = /^[^.]*?\buntil the (start|end) of (its|the [^.]*?['’]s) next turn/.exec(rest);
+  const minute = /^\s+for 1 minute\b/.test(rest);
+  return { names, ends: turn ? { at: turn[1], whose: turn[2] === 'its' ? 'self' : 'source', turns: 1 }
+    : minute ? { at: 'end', whose: 'self', turns: 10 } : null };
 }
 
 const COUNT = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
@@ -679,6 +704,13 @@ const isWhole = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
 const isSound = (ask) => Boolean(ask) && Object.hasOwn(ABILITY_NAMES, ask.save) && isWhole(ask.dc, 1, 40)
   && (ask.damage === undefined || Array.isArray(ask.damage));
 
+/** Says of a cast whether its caster took it back since: nobody got it, and it cost nothing. */
+function takenBack(events) {
+  const back = new Set((events || []).filter((ev) => ev?.type === 'journal' && typeof ev.payload?.back === 'string')
+    .map((ev) => `${ev.characterId} ${ev.payload.back}`));
+  return (ev) => Boolean(ev.payload?.act) && back.has(`${ev.characterId} ${ev.payload.act}`);
+}
+
 /**
  * The casts of this fight that ask for a save and that the DM has not seen
  * to: [{ id, characterId, spell, ask }], oldest first. One that is being asked
@@ -689,9 +721,8 @@ export function openAsks(events, fight) {
   if (!fight?.started || !fight.fightId) return [];
   const done = new Set(fight.asked || []);
   const now = fight.call?.from?.event;
-  const back = new Set((events || []).filter((ev) => ev?.type === 'journal' && typeof ev.payload?.back === 'string')
-    .map((ev) => `${ev.characterId} ${ev.payload.back}`));
-  return (events || []).filter((ev) => ev?.type === 'spell_cast' && !(ev.payload?.act && back.has(`${ev.characterId} ${ev.payload.act}`)) && ev.fightId === fight.fightId
+  const back = takenBack(events);
+  return (events || []).filter((ev) => ev?.type === 'spell_cast' && !back(ev) && ev.fightId === fight.fightId
     && typeof ev.id === 'string' && ev.id && !done.has(ev.id) && ev.id !== now && isSound(ev.payload?.ask))
     .map((ev) => ({ id: ev.id, characterId: ev.characterId || null,
       spell: String(ev.payload.spell || 'a spell').slice(0, 60), ask: ev.payload.ask }));
@@ -701,6 +732,49 @@ export function openAsks(events, fight) {
 export const callFrom = (open, { targets, inAura = [] }) => ({ ability: open.ask.save, dc: open.ask.dc,
   half: open.ask.half === true, label: open.spell, showDc: false, parts: open.ask.damage || [], targets, inAura,
   from: { event: open.id, spellId: open.ask.spellId || null, characterId: open.characterId } });
+
+/* ---------- a hit a player rolled ---------- */
+
+/** After this long nobody waits for it: it was put on by hand, or it missed. */
+const HIT_KEEPS_MS = 10 * 60 * 1000;
+const soundParts = (parts) => Array.isArray(parts) && parts.length > 0 && parts.length <= 12
+  && parts.every((p) => isWhole(p?.amount, 0, 999) && (p.type === null || p.type === undefined || DAMAGE_TYPES.includes(p.type)));
+
+/** One line for each kind: two dice of fire are one amount of fire. */
+function byKind(parts) {
+  const out = [];
+  for (const { amount, type = null } of parts) {
+    const same = out.find((p) => p.type === type);
+    if (same) same.amount += amount; else out.push({ amount, type });
+  }
+  return out;
+}
+
+/**
+ * What the players of this fight rolled to hit, or cast without a save, and
+ * the DM has not seen to: [{ id, characterId, what, total, crit, parts }],
+ * oldest first. `total` is null for one that never misses. A natural 1 is not
+ * among them: it missed whoever it was for.
+ */
+export function openHits(events, fight, now = Date.now()) {
+  if (!fight?.started || !fight.fightId) return [];
+  const done = new Set(fight.struck || []);
+  const back = takenBack(events);
+  const out = [];
+  for (const ev of events || []) {
+    const p = ev?.payload;
+    if (!p || ev.fightId !== fight.fightId || typeof ev.id !== 'string' || !ev.id || !(now - Date.parse(ev.ts) < HIT_KEEPS_MS)) continue;
+    const swing = ev.type === 'attack' && !p.target && p.hit !== false;
+    const hits = swing ? [p] : ev.type === 'spell_cast' && Array.isArray(p.hits) && !back(ev) ? p.hits.slice(0, 20) : [];
+    hits.forEach((h, i) => {
+      const id = swing ? ev.id : `${ev.id}:${i}`;
+      if (done.has(id) || !soundParts(h?.parts) || (h.total !== null && !isWhole(h.total, -20, 99))) return;
+      out.push({ id, at: ev.ts, characterId: ev.characterId || null, what: String((swing ? p.weapon : p.spell) || 'An attack').slice(0, 60),
+        total: h.total, crit: h.crit === true, parts: byKind(h.parts) });
+    });
+  }
+  return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+}
 
 /* ---------- the call ---------- */
 
@@ -712,10 +786,11 @@ export const callFrom = (open, { targets, inAura = [] }) => ({ ability: open.ask
  *
  * Given, it also keeps `parts` ([{ amount, type }], and `damage` is their
  * sum), `inAura`, and `from`, the cast that asks: { event, spellId,
- * characterId }. None of the three is ever sent to a player.
+ * characterId }, and `puts`, the conditions on whoever fails: { names, ends }.
+ * None of the four is ever sent to a player.
  */
 export function newCall({ ability, dc, targets, label = '', showDc = false, damage = null, type = null, half = true,
-  parts = null, inAura = null, from = null }) {
+  parts = null, inAura = null, from = null, puts = null }) {
   const kinds = parts && parts.map((p) => ({ amount: Math.floor(Number(p?.amount)) || 0, type: p?.type || null }))
     .filter((p) => p.amount > 0);
   const n = kinds ? kinds.reduce((sum, p) => sum + p.amount, 0) : Math.floor(Number(damage));
@@ -724,7 +799,8 @@ export function newCall({ ability, dc, targets, label = '', showDc = false, dama
     damage: Number.isFinite(n) && n > 0 ? n : null,
     type: (kinds ? kinds.length === 1 && kinds[0].type : type) || null, half: Boolean(half),
     targets: [...new Set(targets)], answers: {},
-    ...(kinds ? { parts: kinds } : {}), ...(inAura ? { inAura: [...new Set(inAura)] } : {}), ...(from ? { from: { ...from } } : {}) };
+    ...(kinds ? { parts: kinds } : {}), ...(inAura ? { inAura: [...new Set(inAura)] } : {}), ...(from ? { from: { ...from } } : {}),
+    ...(puts?.names?.length ? { puts: { names: [...new Set(puts.names)], ends: puts.ends || null } } : {}) };
 }
 
 /** A total came in. The first one stands: a second is not a second try. */
@@ -761,6 +837,10 @@ export function rollCall(call, rows, modOf, rng = defaultRng, edgeOf = null, lai
     answerCall(call, c.id, { total: r.total, nat: r.nat, by: 'app', ...(edgeOf ? { faces: r.faces, why: r.why } : {}) });
   }
 }
+
+/** Which conditions this kind of creature never has: the words after the ";" in its immunities. */
+export const neverHas = (stat) => (typeof stat?.immunities === 'string' ? stat.immunities : '').replace(/_/g, '')
+  .split(';').slice(1).join(',').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
 /** Who has not answered yet. */
 export const callWaiting = (call) => call.targets.filter((id) => !call.answers[id]);

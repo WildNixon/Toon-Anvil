@@ -878,7 +878,7 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
     # whatever is decided about hit points. Nor is what the DM was told at the
     # start of a turn: a recharge is rolled there.
     # Which casts the DM has asked a save for says that a foe was asked.
-    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "heard")}
+    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "heard", "struck")}
     heroes = {c.get("id") for c in record.get("combatants") or []
               if isinstance(c, dict) and c.get("kind") == "pc"}
     if isinstance(record.get("call"), dict):
@@ -2540,6 +2540,10 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             why = _refuse_ask(ev, others)
             if why:
                 return why
+        # The DM's fight puts a hit on whoever it was for, in that hero's name.
+        if ev.get("type") in ("attack", "spell_cast") and isinstance(ev.get("payload"), dict) \
+                and (ev["payload"].get("parts") or ev["payload"].get("hits")) and str(ev.get("characterId")) in others:
+            return "only the player of that hero rolls their hits"
         if ev.get("type") == READERS_CHANGED:
             line = ev.get("payload")
             if not isinstance(line, dict) or line.get("for") not in READERS \

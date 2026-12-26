@@ -4,7 +4,8 @@
  * the word on the bearer's phone. Fetched with the first effect.
  */
 
-import { el, getState, inWords, sign, toast, watch } from '../../core/store.js';
+import { el, getState, inWords, sign, sources, toast, watch } from '../../core/store.js';
+import { derive } from '../../core/derive.js';
 import { logAfter } from '../../core/events.js';
 import { roll } from '../../core/dice.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
@@ -181,6 +182,59 @@ export const givenBy = (what, giver) => Object.entries(list).find(([, s]) => !s.
 const takers = (spec, giver, fight) => people(giver.id, fight).filter((p) => (spec.harm ? !p.to.hero
   : (spec.any || !p.foe) && !(spec.others && p.to.hero === giver.id)));
 const nobodyHere = (spec) => (spec.harm ? `${spec.name} can be given in a fight.` : `Nobody else is here to get ${spec.name}.`);
+
+/* ---------- hit points ---------- */
+
+/** Beyond healing: three death saves failed. */
+const isDead = (hero) => Number(hero.hp?.current) <= 0 && Number(hero.deathSaves?.failures) >= 3;
+
+/**
+ * Who gets the hit points: { to, amount }, or 'off', or 'nobody' when it is for
+ * somebody the app does not know. `most` is how many it reaches. With `left`,
+ * what a pool still has, the healer says how much of it.
+ */
+export const healWho = (by, name, { most = 1, left = null, live = null, says = null, alone = 'Cast it for nobody here' } = {}) => once(`heal:${name}`, async () => {
+  const { characters = [] } = getState();
+  const all = people(by, fightOf(null, live)).filter((p) => !p.foe && (p.to.hero || session.isOpen())).flatMap((p) => {
+    const hero = p.to.hero && characters.find((c) => c.id === p.to.hero);
+    if (!hero) return [p];
+    if (isDead(hero)) return [];
+    const { hp } = derive(hero, sources());
+    return [{ to: p.to, name: `${p.name}, ${hp.current} of ${hp.max}` }];
+  });
+  const picked = [];
+  let amount = left && 1;
+  const said = await askSheet(name, (done) => {
+    const go = el('button', { type: 'button', class: 'act sheet-act', disabled: true, onClick: () => done('give') }, 'Heal');
+    return [says ? el('p', { class: 'fine' }, says) : null,
+      left ? field(`How many of the ${left}?`, el('input', { type: 'number', min: 1, max: left, value: 1, inputmode: 'numeric',
+        onInput: (e) => { amount = Math.max(1, Math.min(left, Math.trunc(Number(e.target.value)) || 1)); } })) : null,
+      whoBoxes(all, picked, most, () => { go.disabled = !picked.length; }), go,
+      alone ? el('button', { type: 'button', class: 'act ghost sheet-act', onClick: () => done('nobody') }, alone) : null].filter(Boolean);
+  });
+  return said === 'give' ? { to: picked, amount } : said || 'off';
+}).then((said) => said ?? 'off');
+
+/**
+ * Heal them: { by, to, amount, name }. It is paid for, so when it does not
+ * arrive the player is told what to say. True when it did.
+ */
+export async function heal(ask) {
+  // Only the browser has the rules for a hero's maximum: whoever they are picked by, it goes along.
+  const { characters = [] } = getState();
+  const to = ask.to.map((t) => {
+    const hero = characters.find((c) => c.id === t.hero);
+    return hero ? { hero: hero.id, max: derive(hero, sources()).hp.max } : t;
+  });
+  const out = await sent({ ...ask, to, do: 'heal' }, null);
+  if (out.done) {
+    const got = out.done.healed || [];
+    toast(got.map((x) => (x.amount ? `${x.name} regains ${some(x.amount, 'hit point')}` : `${x.name} had no need of it`)).join('. ') || 'Healed already', 'ok');
+    return true;
+  }
+  toast(`${out.words ? `${out.words.replace(/\.?$/, '.')} ` : 'Nobody knows if it arrived. '}Tell the DM: ${some(ask.amount, 'hit point')} from ${ask.name}`, 'bad');
+  return false;
+}
 
 const inHand = new Set();         // acts this page is busy with; the panel is silent about them
 

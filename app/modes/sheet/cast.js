@@ -10,6 +10,7 @@
 import { el, getState, toast } from '../../core/store.js';
 import { describe, logAfter } from '../../core/events.js';
 import { dataFile } from '../../core/db.js';
+import { gainTemp } from '../../core/engine.js';
 import { payFor, planSpell, rollSpell, slotChoices } from '../../core/spellcast.js';
 import {
   askOf, askWords, canRitual, castEvent, castWords, loadMaterials, needsFocus, ritualMinutes, targetsAt,
@@ -18,6 +19,7 @@ import { MADE, fontEvent, fontOffers, pointsFromSlot, slotFromPoints } from '../
 import { saveWorked } from '../../app.js';
 import { actionSheet, askSheet } from '../../ui/kit.js';
 import { askFirst, fightRuns, paidAlready, payCast } from './agree.js';
+import { heal, healWho, reaches } from './heal.js';
 import { newTap, oneAtATime, secondTap, stillBusy, tapped } from '../../ui/taps.js';
 
 /**
@@ -93,6 +95,13 @@ async function castOnce(spell, how, screen) {
         return false;
       }
     }
+    // Hit points: who gets them is asked before they are paid for as well.
+    const heals = planSpell(spell, mech, getState().derived)?.kind === 'healing';
+    let whom = null;
+    if (heals && !one) {
+      whom = await healWho(spell.name, { most: reaches(spell) });
+      if (whom === 'off') return false;
+    }
     const act = one?.act || fx?.newAct();
     // With nobody here to get it, and no Concentration to give it from later, it is owed as well.
     const owes = (level) => (one ? said !== 'nobody' && { act, name: one.spec.name }
@@ -109,6 +118,11 @@ async function castOnce(spell, how, screen) {
       }
     }
     if (one && (said !== 'nobody' || done.owed)) await fx.finish(one, said || await fx.choose(one, done.level));
+    // False Life: the caster's own, and they do not add up.
+    const lasts = !one && spell.range === 'Self' && planSpell(spell, mech, getState().derived)?.kind === 'temp' && done.rolled?.sum;
+    if (lasts) await saveWorked((c) => { Object.assign(c, gainTemp(c, lasts)); });
+    const to = whom?.to || (heals && one && said?.to);
+    if (to && done.rolled?.sum > 0) await heal(to, done.rolled.sum, spell.name);
     return true;
   } finally { fx?.release(one); screen.draw(); }
 }
@@ -145,7 +159,7 @@ async function castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes
   if (was.condition.idle.length) toast(`${was.condition.idle[0]}: by the rules you can take no action`, 'warn');
   if (was.hampered.length) toast('By the rules nobody casts in armour they are not trained in', 'warn');
   screen.draw();
-  return done;
+  return { ...done, rolled: res };
 }
 
 /** Who asks for the save: the DM has the line, or has to be told. */

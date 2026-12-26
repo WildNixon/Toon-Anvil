@@ -153,10 +153,11 @@ def collect(tree: Path, run: Path | None, **env) -> subprocess.CompletedProcess:
 
 
 def told(row: dict) -> dict:
-    """A line without what no two servers say alike: the hour, the run, the folder, the port and the code of the table."""
+    """A line without what no two servers say alike: the hour, the run, the folder, the port and the code of the table.
+    And the date a copy was kept on, for two runs with midnight between them. A campaign's day is a number, and stays."""
     if not isinstance(row.get("raw"), str):
         return row
-    return {**row, "raw": re.sub(r'"(at|run|updatedAt|createdAt|time|ts|ms|uptime\w*|started\w*|savedAt|dataDir|code)": ?("[^"]*"|[\d.]+)|"addresses": ?\[[^]]*]', "", row["raw"])}
+    return {**row, "raw": re.sub(r'"(at|run|updatedAt|createdAt|time|ts|ms|uptime\w*|started\w*|savedAt|dataDir|code)": ?("[^"]*"|[\d.]+)|"day": ?"\d{4}-\d\d-\d\d"|"addresses": ?\[[^]]*]', "", row["raw"])}
 
 
 def read(run: Path) -> dict:
@@ -220,6 +221,15 @@ class Collector(unittest.TestCase):
             for word, files in SPOILS.items():
                 with self.subTest(word):
                     self.assertEqual(differs(self.sound, jobs[word].result()), files)
+
+    def test_midnight_between_two_runs_is_no_difference(self):
+        kept = [r for r in self.sound["routes"] if r["path"] == "/api/copies" and '"day"' in (r["raw"] or "")]
+        self.assertTrue(kept, "the copies are listed by their date")
+        for row in kept:
+            later = re.sub(r'("day": ?)"\d{4}-\d\d-\d\d"', r'\1"2031-01-01"', row["raw"])
+            self.assertNotEqual(later, row["raw"])
+            self.assertEqual(told({**row, "raw": later}), told(row))
+        self.assertNotEqual(told({"raw": '{"day": 3}'}), told({"raw": '{"day": 4}'}))
 
     def test_a_rule_taken_out_of_the_engine_is_seen(self):
         with ThreadPoolExecutor(3) as hands:

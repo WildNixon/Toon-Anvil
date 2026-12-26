@@ -123,7 +123,13 @@ class Asked(Casting):
         page = self.book()
         self.cast(page, "Cure Wounds")
         page.click(f"{SHEET} button:has-text('Level 1')")
+        # Who it heals is all that is asked, and of nothing it would cost.
+        page.wait_for_selector(f"{SHEET} .give-who")
+        self.assertEqual(page.locator(f"{SHEET} .cast-asks").count(), 0)
+        page.locator(f"{SHEET} .give-one:has-text('Kim Ironhand') input").check()
+        page.click(f"{SHEET} button:text-is('Heal')")
         self.came(lambda: [p["spell"] for p in self.spells()], ["Cure Wounds"])
+        page.wait_for_selector(SHEET, state="detached")
         self.assertEqual((page.locator(SHEET).count(), self.kim()["concentration"]), (0, "Bless"))
 
     def test_the_same_spell_again_says_that_the_first_one_ends(self):
