@@ -1,0 +1,186 @@
+/**
+ * A hero of a class of your own, for the simulator: how its ability scores
+ * lie, what it carries, what it chose from its lists, how it pays for spells,
+ * and which of its features a simulated fight never sees.
+ *
+ * The twelve standard classes have all of that written out in campaign.js. For
+ * another class it was the fighter's, and a mage fought with a Greatsword.
+ *
+ * Pure but for derive().
+ */
+
+import { derive } from '../core/derive.js';
+import { ABILITIES, atSteps } from '../core/rules2024.js';
+import { inWords } from '../core/store.js';
+import { COMMON, mainAbilities, traitsOf } from './closest.js';
+import { EXECUTABLE, reactionVerdict } from './executable.js';
+
+const uniq = (list) => [...new Set(list)];
+const effectsOf = (thing) => (thing?.features || []).flatMap((f) => (f.effects || []).map((e) => ({ ...e, level: f.level })));
+const early = (cls, sub) => [...effectsOf(cls), ...effectsOf(sub)].filter((e) => (e.level || 1) <= 3);
+
+/** Does it live by weapons, and not by magic with a dagger for the worst? */
+const fightsByHand = (t) => t.strikes || (t.weapons >= 2 && !['full', 'short'].includes(t.magic));
+
+/**
+ * Its six abilities, the best score first. "Wisdom or Charisma" is one of the
+ * two, and a subclass may say which. Null when the record names no main ability.
+ */
+export function priorityOf(cls, sub = null) {
+  const t = traitsOf({ custom: true, ...cls });
+  const named = mainAbilities(cls);
+  if (!named.length) return null;
+  const main = t.needs > 1 ? named : [named.includes(sub?.casting?.ability) ? sub.casting.ability : named[0]];
+  const hand = !fightsByHand(t) ? [] : named.filter((a) => a === 'str' || a === 'dex').slice(0, 1);
+  const strike = fightsByHand(t) && !hand.length ? [t.armour >= 2 ? 'str' : 'dex'] : hand;
+  return uniq([...main, ...strike, 'con', 'dex', ...(t.saves || []), 'wis', 'cha', 'int', 'str'])
+    .filter((a) => ABILITIES.includes(a));
+}
+
+/**
+ * What it carries, of the same few plain things the standard classes carry in
+ * campaign.js, by its own training. A shield is left out, as it is for them.
+ */
+export function kitOf(cls, sub = null) {
+  const given = (kind) => early(cls, sub).filter((e) => e.type === 'proficiency' && e.kind === kind).flatMap((e) => e.values || []).join(', ');
+  const t = traitsOf({ custom: true, ...cls,
+    armorTraining: `${cls.armorTraining || ''}, ${given('armor')}`, weaponProficiencies: `${cls.weaponProficiencies || ''}, ${given('weapon')}` });
+  const order = priorityOf(cls, sub) || [];
+  const strong = order.indexOf('str') < order.indexOf('dex');
+  const has = (type) => early(cls, sub).some((e) => e.type === type);
+  const weapon = has('unarmed_strike') ? null
+    : strong ? (t.weapons === 3 ? 'Greatsword' : 'Mace')
+      : ['Dagger', 'Dagger', 'Shortsword', 'Rapier'][t.weapons || 0];
+  const armor = early(cls, sub).some((e) => e.type === 'ac_formula' && e.requiresNoArmor) ? null
+    : [null, 'Leather Armor', 'Chain Shirt', order.indexOf('str') < 3 ? 'Chain Mail' : 'Chain Shirt'][t.armour || 0];
+  return { weapon, armor };
+}
+
+/** The rules of the app with this class among them, for the simulator and for tune(). */
+export const withClass = (sources, cls) => ({ ...sources, classes: [...(sources.classes || []).filter((c) => c.id !== cls.id), cls] });
+
+/**
+ * The rules of the class where derive() looks for the rules of a class: beside
+ * the bundled ones. A class derive() reads by itself has the same ones twice
+ * over, and it takes one of them.
+ */
+export function withOwnRules(sources, cls) {
+  const here = sources.srdEffects || {};
+  const features = Object.fromEntries((cls.features || []).filter((f) => f.effects?.length).map((f) => [f.name, f.effects]));
+  const lists = Object.fromEntries(Object.entries(cls.options || {}).map(([list, entries]) => [list,
+    { ...here.options?.[list], ...Object.fromEntries(entries.map((o) => [o.name, o.effects || []])) }]));
+  return { ...sources, srdEffects: { ...here, [cls.id]: { ...here[cls.id], ...features }, options: { ...here.options, ...lists } } };
+}
+
+/** A spell the simulator can cast for damage or for healing. */
+export function playable(name, { spells, mechanics }) {
+  const spell = spells.find((s) => s.name.toLowerCase() === String(name).toLowerCase());
+  const m = spell && mechanics[spell.id];
+  return Boolean(m?.executable && (m.damage || m.rider || m.healing));
+}
+
+/** Does a fight show this rule? A pool alone does nothing: what spends it does. */
+export function shows(e, book) {
+  if (e.type === 'resource') return false;
+  if (e.type === 'reaction_option') return reactionVerdict(e).executable;
+  if (e.type === 'always_prepared_spells') return Object.values(e.byLevel || {}).flat().some((n) => playable(n, book));
+  return EXECUTABLE.has(e.type) || e.type === 'extra_attacks';
+}
+
+/**
+ * What it chose from its class's own lists: of what is allowed, first what a
+ * fight shows, then the order of the page. The standard heroes choose nothing.
+ * Skills, tools and the like stay open here too.
+ */
+export function chosen(character, sources, cls, book) {
+  const own = (c) => c.from_ && ((c.from_.e.from === 'class options' && c.from_.e.class === cls.id)
+    || (c.from_.e.from === 'spells' && c.from_.e.lists?.includes(cls.id)));
+  const worth = (o) => ((o.effects || []).some((e) => shows(e, book)) ? 1 : 0);
+  const open = (hero) => derive(hero, sources).choices.find((c) => own(c) && !c.value && c.options.length);
+  const hero = { ...character, choices: { ...character.choices } };
+  // One at a time, because one answer can open or close another.
+  for (let c = open(hero), n = 0; c && n < 60; c = open(hero), n += 1) {
+    hero.choices[c.key] = c.options.reduce((a, b) => (worth(b) > worth(a) ? b : a)).key;
+  }
+  return hero.choices;
+}
+
+/** How its magic is paid for, at this level: { pool, most, cost(level) }, or null. */
+export function pointsOf(cls, level, sheet) {
+  const points = cls.casting?.points;
+  if (!points?.pool) return null;
+  const column = (cls.columns || []).find((c) => c.key === points.most);
+  const told = sheet?.saveDcs?.find((x) => x.class === cls.id)?.points?.most;
+  const most = Number(told ?? (column?.steps?.length ? atSteps(column.steps, level) : points.most));
+  return { pool: points.pool, most: most || Infinity,
+    cost: (lvl) => (points.cost && typeof points.cost === 'object' ? points.cost[lvl] ?? Infinity : lvl) };
+}
+
+/* ------------------------------------------------------------------ */
+/* what no fight shows                                                 */
+/* ------------------------------------------------------------------ */
+
+const FOR_OTHERS = /\b(?:all(?:y|ies)|friendly creatures?|another creature|willing creatures?)\b/i;
+
+/** Why a fight shows nothing of this feature, or null when it shows something. */
+function unseen(f, cls, book) {
+  if (/^((two|three) )?extra attacks?\b/i.test(f.name)) return null;
+  // What it may wear and wield is on it from the start: kitOf().
+  if (f.level <= 3 && (f.effects || []).some((e) => e.type === 'proficiency' && /^(armor|weapon)$/.test(e.kind))) return null;
+  const effects = (f.effects || []).flatMap((e) => (e.type !== 'choice' ? [e]
+    : [e, ...(e.from === 'class options' ? cls.options?.[e.list] || [] : e.options || []).flatMap((o) => o.effects || []),
+      ...(e.from === 'spells' ? cls.spellList || [] : []).map((s) => ({ type: 'always_prepared_spells', byLevel: { 1: [s.name] } }))]));
+  if (effects.some((e) => shows(e, book))) return null;
+  if (FOR_OTHERS.test(f.text || '')) return 'others';
+  const rules = effects.filter((e) => e.type !== 'narrative_only');
+  if (!rules.length) return 'words';
+  return rules.every((e) => e.type === 'resource') ? 'pool' : 'quiet';
+}
+
+const WHY = {
+  others: ['helps others, and the others in a simulated fight have no sheet', 'help others, and the others in a simulated fight have no sheet'],
+  words: ['has no rule yet, only words', 'have no rule yet, only words'],
+  pool: ['is only a pool, and nothing measured spends it', 'are only pools, and nothing measured spends them'],
+  quiet: ['has a rule no fight shows, such as a skill', 'have rules no fight shows, such as a skill'],
+};
+
+/**
+ * How much of a class, with or without a subclass, a simulated fight sees.
+ *
+ * @returns {{ all, seen, share, parts, magic, words }}
+ *   share  of its features, what is NOT in the measure, 0 to 1
+ *   parts  [{ name, level, why }], why 'others', 'words', 'pool' or 'quiet'
+ *   magic  false when it has magic and not one spell of it can be cast here
+ *   words  for the screen; '' when everything is in the measure
+ */
+export function notJudged(cls, sub, book) {
+  const features = [...(cls.features || []), ...(sub?.features || [])].filter((f) => !COMMON.test(f.name || '') || /extra attack/i.test(f.name));
+  const magic = magicPlayed(cls, sub, book);
+  // A pool counts when something in the measure is paid from it.
+  const spent = new Set(features.flatMap((f) => f.effects || []).flatMap((e) => [shows(e, book) && e.cost?.resource, e.usesPool]));
+  if (magic) spent.add(cls.casting?.points?.pool);
+  const paid = (f) => (f.effects || []).every((e) => e.type !== 'resource' || spent.has(e.name));
+  const parts = features.map((f) => ({ f, why: unseen(f, cls, book) })).filter(({ f, why }) => why && !(why === 'pool' && paid(f)))
+    .map(({ f, why }) => ({ name: f.name, level: f.level, why }));
+  const said = Object.keys(WHY).map((why) => [why, parts.filter((p) => p.why === why).map((p) => p.name)]).filter(([, n]) => n.length)
+    .map(([why, n]) => `${inWords(uniq(n))} ${WHY[why][uniq(n).length > 1 ? 1 : 0]}.`);
+  if (magic === false) said.unshift('It has magic, and the simulator can cast none of its spells.');
+  return { all: features.length, seen: features.length - parts.length, share: features.length ? parts.length / features.length : 1,
+    parts, magic, words: said.join(' ') };
+}
+
+/** Can it cast a spell of level 1 or more at level 5? Null when it has no magic. */
+function magicPlayed(cls, sub, book) {
+  const how = traitsOf({ custom: true, ...cls }).magic;
+  if (how === 'none') return null;
+  const character = { id: 'sim-ask', name: 'ask', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+    classes: [{ class: cls.id, subclass: sub?.id || null, level: 5 }], hp: {}, inventory: [] };
+  const sources = { ...withOwnRules(withClass(book.sources, cls), cls), ...(sub ? { homebrew: [...(book.sources.homebrew || []).filter((h) => h.id !== sub.id), sub] } : {}) };
+  const sheet = derive({ ...character, choices: chosen(character, sources, cls, book) }, sources);
+  const level = (name) => book.spells.find((s) => s.name.toLowerCase() === name.toLowerCase())?.level;
+  const has = (list) => list.some((s) => level(s.name) > 0 && playable(s.name, book));
+  const given = sheet.grantedSpells || [];
+  if (cls.casting?.points) return has(given.filter((s) => !s.pool));
+  const top = Math.max((sheet.spellcasting?.slots || []).length, sheet.spellcasting?.pact?.lvl || 0);
+  return top > 0 && has([...given, ...(cls.spellList || []).filter((s) => s.level <= top)]);
+}

@@ -184,7 +184,9 @@ export async function tune(cfg) {
   } = cfg;
 
   const classId = String(brew.class || '').toLowerCase();
-  const siblingId = SIBLING[classId];
+  // `against` names what a subclass of your own class is measured against, the
+  // level of that class. Its numbers come in `measured`, siblingB too (across.js).
+  const siblingId = cfg.against || SIBLING[classId];
   if (!siblingId) throw new Error(`no SRD sibling known for class "${classId}"`);
 
   const seedSetA = Array.from({ length: seeds }, (_, i) => i);
@@ -193,7 +195,7 @@ export async function tune(cfg) {
   const base = { sources, monsters, spells, mechanics, maxLevel };
   const measureSibling = (set) => measure({ ...base, classId, subclassId: siblingId }, set);
   const sibling = measured?.sibling || measureSibling(seedSetA);
-  let siblingB = null;      // the sibling never changes, so once is enough
+  let siblingB = measured?.siblingB || null;      // the sibling never changes, so once is enough
 
   // Work on a deep copy. The stored record is never mutated.
   let current = structuredClone(brew);

@@ -111,6 +111,32 @@ function slotToSpend(character, derived, level, over) {
 }
 
 /**
+ * What this spell costs and at which level it is cast: { level, pay }, or null
+ * when it cannot be paid. `pay` is null for a slot. A class of your own may pay
+ * from a pool, by the level of the spell; and what one of its features gives
+ * free, or free while a pool lasts, is cast so. For the standard classes
+ * everything is a slot, as it always was here.
+ */
+function priceOf(ctx, entry, spell, over) {
+  const { character, derived, own } = ctx;
+  if (own && entry.pool && entry.pool !== own.points?.pool) {
+    const pay = { resource: entry.pool, amount: 1 };
+    return canAfford(derived, pay) ? { level: spell.level, pay } : null;
+  }
+  if (own && entry.atWill) return { level: spell.level, pay: { amount: 0 } };
+  if (own?.points) {
+    const { pool, most, cost } = own.points;
+    for (let level = Math.min(9, spell.level + over); level >= spell.level; level -= 1) {
+      const pay = { resource: pool, amount: cost(level) };
+      if (pay.amount <= most && canAfford(derived, pay)) return { level, pay };
+    }
+    return null;
+  }
+  const level = slotToSpend(character, derived, spell.level, over);
+  return level === null ? null : { level, pay: null };
+}
+
+/**
  * Best damaging spell we can pay for.
  *
  * Slot choice is deliberately conservative: never burn a slot bigger than the
@@ -118,8 +144,7 @@ function slotToSpend(character, derived, level, over) {
  * would do. Otherwise a simulated caster empties its book on the first goblin.
  */
 function bestDamageSpell(ctx, target, living, serious) {
-  const { character, derived, spells, mechanics } = ctx;
-  const sc = derived.spellcasting;
+  const { spells, mechanics } = ctx;
   const known = preparedList(ctx);
   let best = null;
 
@@ -131,11 +156,13 @@ function bestDamageSpell(ctx, target, living, serious) {
 
     // Cantrips are free; levelled spells need a slot.
     let slotLevel = null;
+    let pay = null;
     if (spell.level > 0) {
       if (!serious) continue;
       // Do not overcast: cap the slot at 2 above the base level.
-      slotLevel = slotToSpend(character, derived, spell.level, 2);
-      if (slotLevel === null) continue;
+      const price = priceOf(ctx, entry, spell, 2);
+      if (!price) continue;
+      ({ level: slotLevel, pay } = price);
     }
 
     const targetsHit = mech.area ? Math.min(living.length, 4) : 1;
@@ -148,14 +175,14 @@ function bestDamageSpell(ctx, target, living, serious) {
     if (slotLevel) score *= 1 - 0.06 * slotLevel;
 
     if (!best || score > best.score) {
-      best = { kind: 'spell', spell, mech, slotLevel, target, score };
+      best = { kind: 'spell', spell, mech, slotLevel, pay, target, score };
     }
   }
   return best;
 }
 
 function bestHealingSpell(ctx) {
-  const { character, derived, spells, mechanics } = ctx;
+  const { spells, mechanics } = ctx;
   const known = preparedList(ctx);
   let best = null;
   for (const entry of known) {
@@ -164,11 +191,11 @@ function bestHealingSpell(ctx) {
     const mech = mechanics[spell.id];
     if (!mech?.executable || !mech.healing) continue;
     if (spell.level > 0) {
-      const slotLevel = slotToSpend(character, derived, spell.level, 1);
-      if (slotLevel === null) continue;
+      const price = priceOf(ctx, entry, spell, 1);
+      if (!price) continue;
       const score = average(String(mech.healing));
       if (!best || score > best.score) {
-        best = { spell, mech, slotLevel, score };
+        best = { spell, mech, slotLevel: price.level, pay: price.pay, score };
       }
     }
   }

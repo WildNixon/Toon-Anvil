@@ -206,6 +206,9 @@ const SHELL = [
   // "Measure balance & playstyle" in Homebrew, which has to work on a train too.
   './sim/campaign.js',
   './sim/tune.js',
+  './sim/closest.js',
+  './sim/ownhero.js',
+  './sim/across.js',
   './sim/playguide.js',
   './sim/vectors.js',
   './sim/policy.js',
