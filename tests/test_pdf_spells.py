@@ -677,6 +677,21 @@ class LevelOverTheChapter(unittest.TestCase):
         _, files = read(p.done())
         self.assertEqual([(r["title"], r["record"]["level"]) for r in files.get("spell", [])], [("'Ard Luck", 2), ("Lantern Ward", 2)])
 
+    def test_the_list_of_those_who_cast_it_runs_on_into_a_second_line(self):
+        p = Press(cols=1, size=9.5, font=ITALIC)
+        p.head("2nd Level", 30, font=BODY)
+        p.words([("Smoke Between - Illusion (Bards, Kiln Clerics, Druids,", ITALIC)], size=11)
+        p.words([("Rangers, Weir Wardens [Only By Night], Wizards)", ITALIC)], size=11)
+        for line in ("Casting Time: 1 action", "Range: Self", "Components: V, S", "Duration: 1 minute"):
+            p.words([(line, ITALIC)], indent=30, size=11)
+        p.para(SMOKE["text"][0])
+        set_under_chapter(p, WARD)
+        _, files = read(p.done())
+        got = files["spell"][0]
+        self.assertEqual((got["title"], got["record"]["level"], got["record"]["text"]), ("Smoke Between", 2, SMOKE["text"][0]))
+        self.assertEqual(got["record"]["classes"], ["Bard", "Kiln Clerics", "Druid", "Ranger", "Weir Wardens [Only By Night]", "Wizard"])
+        self.assertEqual(files["spell"][1]["title"], "Lantern Ward")
+
     def test_a_label_printed_twice_by_a_slip(self):
         """"Duration: V, S" over "Duration: 1 minute": the first is the components."""
         p = Press(cols=1, size=9.5, font=ITALIC)

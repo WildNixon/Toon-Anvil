@@ -24,7 +24,7 @@ ABOUT = re.compile(r"\b(?:by class|creation|multiclassing|class(?:es)? (?:featur
 
 def _progression(text):
     """The table of levels: [{"level": 1, "cells": {column: text}}], from the longest table that counts them."""
-    best = []
+    best, named = [], False
     for table in re.findall(r"(?:^\|.*\|[ ]*(?:\n|$))+", text, re.M):
         rows = [[c.strip() for c in line.strip().strip("|").split("|")] for line in table.strip().split("\n")]
         if len(rows) < 4 or not re.search(r"\blevel\b", rows[0][0], re.I):
@@ -35,9 +35,11 @@ def _progression(text):
             if m:
                 made.append({"level": int(m.group(1)) if m.group(1) else ORDINALS.index(m.group(2).lower()) + 1,
                              "cells": {h or f"Column {n + 2}": c for n, (h, c) in enumerate(zip(rows[0][1:], r[1:])) if c}})
-        # A class has its levels from the 1st to the 20th. A table of the parties of levels 21 to 30 is none of a class.
-        if len(made) > len(best) and [m["level"] for m in made] == sorted({m["level"] for m in made}) and made[-1]["level"] <= 20:
-            best = made
+        # A class has its levels from the 1st on, in some books past the 20th. A table that begins above the 20th, of the parties of levels 21 to 30, is none of a class.
+        # The table that names the features of each level is the class's own, before a longer one of its spell slots.
+        features = any(re.search(r"\bfeatures?\b", h, re.I) for h in rows[0][1:])
+        if made and (features, len(made)) > (named, len(best)) and [m["level"] for m in made] == sorted({m["level"] for m in made}) and made[0]["level"] <= 20:
+            best, named = made, features
     return best
 
 

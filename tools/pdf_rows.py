@@ -138,7 +138,6 @@ def _of_things(s, above, keys, table):
     return bool(A_THING.search(s.title or above)) or some > 1 and some >= 0.3 * len(names) or not OF_A_CREATURE & {k for c in keys for k in c}
 
 
-PAIR = re.compile(r"([A-Za-z.]+(?: \d)?)\s*/\s*([A-Za-z.]+(?: \d)?)")
 LETTER = {"T": "Tiny", "S": "Small", "M": "Medium", "L": "Large", "H": "Huge", "G": "Gargantuan"}
 FIRST = re.compile(r"^(?P<name>[A-Z][A-Za-z ,.'\"\u2019\u201c\u201d-]{1,40}?)\s+(?P<n>\d{1,3})(?:\s*/\s*\d{1,3})?(?=\s|$)(?P<rest>.*)$")
 SECOND = re.compile(rf"^(?:(?P<size>(?-i:[TSMLHG])|{SIZE})\s+)?(?P<kind>[A-Za-z][A-Za-z ,()'-]{{2,30}}?)\s*(?P<n>\d{{1,4}})\b(?P<rest>.*)$", re.I)
@@ -146,11 +145,27 @@ DICE = r"\d+\s*d\s*\d+(?:\s*[+\u2212-]\s*\d+)?"
 AT_END = {"hd": re.compile(rf"(?:^|\s)(?P<hd>{DICE})\s*$"), "xp": re.compile(r"(?:\((?P<cr>\d+(?:/\d+)?)\)\s*)?(?P<xp>\d[\d,]*)\s*$"), "cr": re.compile(r"(?P<cr>\d+(?:/\d+)?)\s*$")}
 
 
+def _side(words, last):
+    """What the words beside a stroke name: the longest run of them that is the head of a column, read from the stroke."""
+    for n in (3, 2, 1):
+        said = " ".join(words[-n:] if last else words[:n])
+        key = next((k for part in re.split(r"\s+(?:and|or)\s+", said) for k in _keys(part) if k), None) if len(words) >= n else None
+        if key:
+            return key
+    return None
+
+
+def _pairs(text):
+    """[[first, second]] for each stroke of a head: of two things named in one cell, the first stands in the first line."""
+    parts = [p.split() for p in re.split(r"\s*/\s*", text)]
+    return [[_side(a, True), _side(b, False)] for a, b in zip(parts, parts[1:]) if a and b]
+
+
 def _paired_head(doc):
-    """NAME / TYPE  AC/hp ... HD / XP: a head that names two things in each cell, for creatures set in two lines each."""
+    """A head that names two things in each cell, a name with a kind and armour with hits, for creatures set in two lines each."""
     for text in [*doc.furniture, *(ln.text for page in doc.pages for ln in page["lines"][:12])]:
-        pairs = [_keys(f"{a}/{b}") for a, b in PAIR.findall(text)]
-        if len(pairs) > 1 and pairs[0][0] == "name" and set(pairs[1]) in ({"ac", "hp"}, {"ac", "hd"}):
+        pairs = _pairs(text) if len(text) < 200 and text.count("/") > 1 else []
+        if len(pairs) > 1 and pairs[0] == ["name", "type"] and set(pairs[1]) in ({"ac", "hp"}, {"ac", "hd"}):
             return pairs
     return None
 
@@ -163,7 +178,7 @@ def two_lined(doc, document=""):
     head = _paired_head(doc) if doc is not None else None
     if not head:
         return []
-    out = []
+    out, alone, sure = [], 0, 0
     for page in doc.pages:
         lines = [ln for ln in page["lines"] if ln.text not in doc.furniture]
         left = min((ln.x0 for ln in lines), default=0)
@@ -173,19 +188,22 @@ def two_lined(doc, document=""):
             a = FIRST.match(lines[i].text) if i + 1 < len(lines) and lines[i].x0 <= left + 3 else None
             # A cell of the first line that ran on stands between the two.
             k = i + 2 if a and i + 2 < len(lines) and lines[i + 1].x0 > left + 60 >= lines[i + 2].x0 else i + 1
-            b = SECOND.match(lines[k].text) if a else None
+            # The second line stands under the first, set in from the edge: a line at the edge is the next creature.
+            b = SECOND.match(lines[k].text) if a and lines[k].x0 > left + 3 else None
             return (a, b, k) if b else None
 
         i = 0
         while i + 1 < len(lines):
             found = pair(i)
             if not found:
+                alone += bool(lines[i].x0 <= left + 3 and FIRST.match(lines[i].text))
                 i += 1
                 continue
             a, b, stop = found[0], found[1], found[2] + 1
             while stop < len(lines) and not pair(stop) and lines[stop].x0 > left + 3:
                 stop += 1                                # lines of notes
             name, kind = a.group("name"), b.group("kind").strip()
+            sure += bool(b.group("size") or re.search(KIND, kind, re.I))
             if not b.group("size") and not re.search(KIND, kind, re.I) and all(w[:1].isupper() for w in kind.split()) and not re.match(r"(?:fe)?male\b", kind, re.I):
                 name, kind = f"{name} {kind}", ""        # a second name, and no kind
             got = {"name": name, "attacks": [], head[1][0]: a.group("n"), head[1][1]: b.group("n"),
@@ -198,7 +216,8 @@ def two_lined(doc, document=""):
                 made["text"] = "\n".join(ln.text for ln in lines[i:stop])
                 out.append({**made, "last": page["number"]})
             i = stop
-    return out if len(out) > 2 else []
+    # The page must show it: most second lines say a size or a kind, and few names stand without a line under them.
+    return out if len(out) > 2 and sure >= 0.6 * len(out) and alone <= 0.25 * len(out) else []
 
 
 def read_rows(secs, document="", refused=None, doc=None):

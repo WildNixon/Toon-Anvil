@@ -50,13 +50,32 @@ def in_copper(text):
     return round(sum(float(n.replace(",", "")) * COIN[coin.split()[0].lower()] for n, coin in found))
 
 
-OVER_FIRST = re.compile(r"^((?i:(?:item |thing |product )?names?|items?))\s+([A-Z][^\d]{2,40})$")        # the first heading among the rows stood in the cell of the column's name
+def _over_first(cell):
+    """(the column's name, the first group's name) of a head cell that took in the heading of the first rows, or None."""
+    t = cell.strip(" *:.")
+    words = t.split()
+    if NAME.match(t) or any(re.fullmatch(p, t, re.I) for p in COLUMN.values()):
+        return None
+    for k in (3, 2, 1):
+        head, rest = " ".join(words[:k]), " ".join(words[k:])
+        if not NAME.match(head) or not 2 < len(rest) <= 40 or not rest[0].isupper() or re.search(r"\d", rest):
+            continue
+        if any(re.fullmatch(p, w, re.I) for w in (rest, *rest.split()) for p in (r"names?", *COLUMN.values())):
+            continue
+        return head, rest
+    return None
 
 
-def first_group(cell):
-    """"Item Name Short Blades": the name of the first group, which the table's head took in."""
-    m = OVER_FIRST.match(cell.strip(" *:."))
-    return shown(m.group(2)) if m and not any(re.fullmatch(p, m.group(2), re.I) for p in (r"names?", *COLUMN.values())) else None
+def first_group(cell, rows=None):
+    """"Thing Short Blades": the name of the first group, which the table's head took in.
+
+    With the rows of the table: only where other groups stand among them, each alone in its row, or each row has a price."""
+    m = _over_first(cell)
+    if m and rows is not None and not any(r and r[0].strip() and not any(c.strip() for c in r[1:]) for r in rows):
+        full = [r for r in rows if sum(bool(c.strip()) for c in r) > 1]
+        if not full or sum(1 for r in full if any(PRICE.search(c) for c in r[1:])) < 0.7 * len(full):
+            return None                                  # one group alone: then the rows are of things with their prices
+    return shown(m[1]) if m else None
 
 
 def glued(cells):
@@ -66,12 +85,12 @@ def glued(cells):
     return marks > 0 or twice > 1
 
 
-def _columns(cells):
+def _columns(cells, rows=None):
     out = []
     for n, c in enumerate(cells):
         t = c.strip(" *:.")
-        if n == 0 and first_group(t):
-            t = OVER_FIRST.match(t).group(1)
+        if n == 0 and first_group(t, rows):
+            t = _over_first(t)[0]
         m = re.match(r"^(names?|weapons?|items?|armou?r)\s+(damage|cost|price|weight|ac|armou?r class(?: \(ac\))?)$", t, re.I)
         for word in (m.groups() if m else (t,)):         # "Name Damage" stood too near one another
             out.append(next((k for k, p in COLUMN.items() if re.fullmatch(p, word, re.I)), None) or ("name" if NAME.match(word) else word.lower()))
@@ -95,14 +114,29 @@ def _is_found(table, cols, n, s, named, above):
     return worth and bool(GENERAL.match(heads[0])) and not any(FOR_SALE.search(t) for t in (s.title or "", named, *above))
 
 
+def _by_coins(cols, rows):
+    """A column of prices is known by its coins, whatever word stands over it: the first is what a thing costs, a second what is paid for it."""
+    known = {*COLUMN, "name"}
+    for at, col in enumerate(cols):
+        if at == 0 or col in known:
+            continue
+        cells = [r[at].strip() for r in rows if at < len(r) and r[at].strip() and sum(bool(c.strip()) for c in r) > 1]
+        if len(cells) > 1 and sum(1 for c in cells if PRICE.fullmatch(c)) >= 0.7 * len(cells):
+            free = next((k for k in ("cost", "sell") if k not in cols), None)
+            if free:
+                cols = [*cols[:at], free, *cols[at + 1:]]
+    return cols
+
+
 def _header(rows):
     """(names of the columns, the row they stand in) of a table of goods, or None."""
     for n, cells in enumerate(rows[:3]):
         if re.match(r"^\d*d\d+$", cells[0].strip(), re.I):
             return None
-        cols = _columns(cells)
+        cols = _columns(cells, rows[n + 1:])
         if cols[0] != "name" or len(cols) < 2:
             continue
+        cols = _by_coins(cols, rows[n + 1:])
         what = NAME.match(re.split(r"\s+(?=damage|cost|price|weight|ac$|armou?r class)", cells[0].strip(" *:."), flags=re.I)[0])
         general = not what or GENERAL.match(what.group("what"))
         if "cost" not in cols and "sell" in cols:           # the one price that is printed
@@ -144,7 +178,7 @@ def _thing(cells, cols, group, kind):
 def _from_table(rows, cols, start, title, group=None):
     """(the things of one table, the last heading among its rows); no things when most rows are none."""
     over_all = rows[start - 1][0] if start else ""
-    kind = _kind(f"{title} {OVER_FIRST.match(over_all.strip(' *:.')).group(1) if first_group(over_all) else over_all}")
+    kind = _kind(f"{title} {_over_first(over_all)[0] if first_group(over_all, rows[start:]) else over_all}")
     goods, seen, bad = [], set(), 0
     for cells in rows[start:]:
         filled = [c for c in cells if c.strip()]
@@ -233,7 +267,7 @@ def read_goods(secs, document=""):
                 continue
             if head:
                 cols, n = head
-                goods, group = _from_table(table, cols, n + 1, f"{named} {s.title}", first_group(table[n][0]))
+                goods, group = _from_table(table, cols, n + 1, f"{named} {s.title}", first_group(table[n][0], table[n + 1:]))
             elif before and before["row"] is None and s.page - before["page"] <= 1 and _goes_on(table, before["cols"]):
                 # The heading stood alone at the end of a page or a column.
                 cols, n = before["cols"], -1

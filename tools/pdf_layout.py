@@ -33,7 +33,7 @@ class Line:
 
     __slots__ = ("cells", "runs", "text", "size", "bold", "italic", "caps", "x0", "x1", "y", "page", "col",
                  "left", "right", "gap", "margin", "box", "grid", "row", "head",
-                 "parts", "cut")
+                 "parts", "cut", "drawn")
 
     def __init__(self, cells, page, col):
         self.cells = [c["text"] for c in cells]
@@ -53,6 +53,7 @@ class Line:
         self.grid, self.row, self.head = None, None, False
         self.parts = cells
         self.cut = False           # it runs off the paper
+        self.drawn = None          # a title that is a drawing of its letters: (how it looks, the line under it, that line's gap before)
         # Where each cell begins, for a table's columns.
         self.cells = [(c["text"], c["x0"], c["x1"]) for c in cells]
 
@@ -515,6 +516,9 @@ def _gutters(spans, left, right):
             continue
         # One table over the whole width: every row has all its cells, the first ones stand in two columns, and the last is no line of prose.
         if both > 5 and both >= 0.85 * max(lefts, rights) and short > 0.8 * both and firsts and firsts.most_common(1)[0][1] > 0.7 * both:
+            continue
+        # A short table without drawn lines: its rows stand on both sides, and their last cells are no lines of prose. A title and the end of a paragraph over it may stand on one side.
+        if 3 <= both <= 5 and lefts + rights - 2 * both <= 2 and short >= both and firsts and firsts.most_common(1)[0][1] > 0.7 * both:
             continue
         # The widest clear band wins, and its middle is the cut.
         if best is None or blocked < best[0]:
@@ -991,16 +995,28 @@ def _drawn_titles(page, lines, number) -> int:
             continue
         if any(ln.x0 < x1 + 2 and ln.x1 > x0 - 2 and ln.y - 0.75 * ln.size < foot and ln.y > top for ln in lines):
             continue                                   # a drawing behind or beside written words
+        # A title is set larger than the running words, begins where its column begins, and heads the lines under it.
+        # A divider between two paragraphs is small or stands in the middle, and reads the same from both ends.
+        look = tuple((round((a[1] - a[0]) / tall, 1), round((a[3] - a[2]) / tall, 1)) for a in row)
+        under = [ln for ln in lines if ln.y > foot and ln.x0 < x1 and ln.x1 > x0 and not _untold(ln.text[:1])]
+        nxt = min(under, key=lambda ln: ln.y) if under else None
+        if tall < 0.74 * body or look == look[::-1] or not nxt or nxt.y - foot > 2.6 * max(tall / 0.7, body):
+            continue
+        edge = min(ln.x0 for ln in lines if ln.col == nxt.col)
+        if abs(x0 - edge) > max(3.0, 0.3 * tall):
+            continue
         text = ""
         for a, b in zip(row, [*row[1:], None]):
             text += LOST + (" " if b and b[0] - a[1] > 0.3 * tall else "")
-        found.append((x0, x1, foot, tall, text))
+        found.append((x0, x1, foot, tall, text, look))
+    # The same drawing twice on a page is an ornament: two titles are not letter for letter alike.
+    found = [f for f in found if not any(g is not f and _same_look(f[5], g[5]) for g in found)]
     if not found or len(found) > 30:
         return 0
-    for x0, x1, foot, tall, text in sorted(found, key=lambda f: f[2]):
+    for x0, x1, foot, tall, text, look in sorted(found, key=lambda f: f[2]):
         size = round(tall / 0.7 * 2) / 2
         new = Line([{"text": text, "runs": [(text, False, False)], "size": size, "bold": False, "italic": False, "caps": False, "x0": x0, "x1": x1, "y": foot}], number, 0)
-        new.parts = None
+        new.parts, new.drawn = None, (look, None, 0.0)
         # Its place among the lines: over the first written line under it in its column, or after the last one over it.
         under = [ln for ln in lines if ln.y > foot and ln.x0 < x1 and ln.x1 > x0 and not _untold(ln.text[:1])]
         over = [ln for ln in lines if ln.y <= foot and ln.x0 < x1 and ln.x1 > x0]
@@ -1010,6 +1026,7 @@ def _drawn_titles(page, lines, number) -> int:
             new.col = nxt.col
             before = lines[at - 1] if at and lines[at - 1].col == nxt.col and lines[at - 1].y < foot else None
             new.gap = foot - before.y if before else 0.0
+            new.drawn = (look, nxt, nxt.gap)
             nxt.gap = nxt.y - foot
             lines.insert(at, new)
         elif over:
@@ -1017,6 +1034,24 @@ def _drawn_titles(page, lines, number) -> int:
             new.col, new.gap = prev.col, foot - prev.y
             lines.insert(next(i for i, ln in enumerate(lines) if ln is prev) + 1, new)
     return sum(f[4].count(LOST) for f in found)
+
+
+def _same_look(a, b) -> bool:
+    """Two rows of shapes that are one drawing: as many shapes, each as wide and as tall as its fellow."""
+    return len(a) == len(b) and all(abs(x - y) < 0.15 for s, t in zip(a, b) for x, y in zip(s, t))
+
+
+def _no_ornaments(pages):
+    """The same drawing in several places of a book is its ornament, and no title of letters: it is taken out again."""
+    rows = [ln for p in pages for ln in p["lines"] if getattr(ln, "drawn", None)]
+    again = {id(ln) for ln in rows if any(b is not ln and _same_look(ln.drawn[0], b.drawn[0]) for b in rows)}
+    for p in pages:
+        for ln in [ln for ln in p["lines"] if id(ln) in again]:
+            _, nxt, gap = ln.drawn
+            if nxt is not None:
+                nxt.gap = gap
+            p["lines"].remove(ln)
+            p["lost"] = max(0, p.get("lost", 0) - ln.text.count(LOST))
 
 
 def read_page(page, number: int) -> dict:
@@ -1567,6 +1602,7 @@ OF_A_THING = re.compile(r"(?:Tiny|Small|Medium|Large|Huge|Gargantuan)(?: or (?:T
 class Document:
     def __init__(self, pages: list[dict], name: str = "", title: str = "", made_by: str = ""):
         self.name, self.meta = name, title
+        _no_ornaments(pages)
         # A scan whose letters a program has read has a picture under its words.
         self._joined(pages)
         # Paper that a web page or a publisher lays under all pages is one picture.

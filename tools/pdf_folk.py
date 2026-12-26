@@ -20,7 +20,7 @@ from pdf_parts import bold_entries, end_of, is_title, labels_in, over, paragraph
 
 SPECIES = {
     "increase": r"ability score (?:increases?|improvements?|modifiers?)|ability scores? increases?", "creatureType": r"creature type|type", "size": r"size", "speed": r"speed",
-    "age": r"age|life ?span", "alignment": r"alignment", "languages": r"languages?", "vision": r"(?:superior )?darkvision",
+    "age": r"age|life ?span", "alignment": r"alignment", "languages": r"languages?|language proficienc(?:y|ies)", "vision": r"(?:superior )?darkvision",
 }
 TRAITS = re.compile(r"\s+(?:racial |species |heritage |lineage )?(?:traits?|features?)$", re.I)
 # Over a whole chapter of them, and the name of none.
@@ -33,7 +33,7 @@ CLASS_ONLY = re.compile(r"(?i:\b(?:Armou?r|Weapons?|Armor Training|Weapon Traini
 BACKGROUND = {
     "abilityScores": r"ability scores?(?: increases?)?", "feat": r"(?:origin )?feat|talent",
     "skillProficiencies": r"skill proficienc(?:y|ies)|skills", "toolProficiency": r"tool proficienc(?:y|ies)|tools?|additional proficienc(?:y|ies)",
-    "languages": r"languages?", "equipment": r"(?:suggested |starting )?equipment", "feature": r"(?:background )?feature",
+    "languages": r"languages?|language proficienc(?:y|ies)", "equipment": r"(?:suggested |starting )?equipment", "feature": r"(?:background )?feature",
 }
 # How such a thing is made up, and none of them.
 CREATING = re.compile(r"\bparts of\b|^(?:creating|customi[sz]ing|building|choosing|using|about)\b|\ban? (?:background|species|race)\b", re.I)
@@ -104,8 +104,28 @@ def read_species(secs, document=""):
     return rows, taken
 
 
-# "Ash Wight [Template: Acquired]": what is laid over a creature that somebody plays already.
-TEMPLATE = re.compile(r"^(?P<name>.{2,50}?)\s*(?:[\[(]\s*template\b\s*:?\s*(?P<how>[^\])]*)[\])]|\btemplate)$", re.I)
+# What is laid over a creature that somebody plays already. The word stands after the name, before it, or in brackets with how it is come by.
+TEMPLATE = (re.compile(r"^(?P<name>.{2,50}?)\s*[\[(]\s*(?:(?P<how>[^\])]*?)\s+)?template\b\s*:?\s*(?P<got>[^\])]*)[\])]$", re.I),
+            re.compile(r"^(?:(?P<how>[A-Za-z][\w' -]{0,24}?)\s+)?template\s*[:\u2013\u2014-]\s*(?P<name>.{2,50})$", re.I),
+            re.compile(r"^(?P<name>.{2,50}?)\s+template$", re.I))
+A_STEP = re.compile(r"^\W*(?:level\b|\d{1,2}(?:st|nd|rd|th)\b)", re.I)
+
+
+def _template(title):
+    """(name, how it is come by) of a title that names a template, or None."""
+    for form in TEMPLATE:
+        m = form.match(title.strip())
+        if m:
+            said = m.groupdict()
+            return m.group("name").strip(" :-\u2013\u2014"), shown(said.get("got") or said.get("how") or "")
+    return None
+
+
+def _for_a_player(mine, traits):
+    """Does the template speak to whoever plays the creature? One for the DM's foes speaks of "the creature", and has no levels to grow by."""
+    leveled = any(kind == "table" and sum(1 for r in p[1:] if r and A_STEP.match(r[0])) > 1 for x in mine for kind, p in x.parts)
+    to_you = [e for e in traits if re.search(r"\byour?\b", e["text"], re.I)]
+    return leveled or bool(traits) and len(to_you) >= 0.5 * len(traits)
 
 
 def read_templates(secs, document=""):
@@ -121,7 +141,7 @@ def _templates(secs, taken, document):
     """A template is told by its tag, and by the traits it adds under a title of their own."""
     rows = []
     for i, s in enumerate(secs):
-        m = TEMPLATE.match(s.title.strip()) if is_title(s) and i not in taken else None
+        m = _template(s.title) if is_title(s) and i not in taken else None
         stop = end_of(secs, i) if m else i
         if not m or any(k in taken for k in range(i, stop)) or stop - i > 80 or not any(is_title(k) and TRAITS.search(k.title) for k in secs[i + 1:stop]):
             continue
@@ -129,8 +149,10 @@ def _templates(secs, taken, document):
         parts = paragraphs(mine)
         entries = bold_entries(parts)
         first = next((n for n, e in enumerate(entries) if TRAITS.search(e["name"])), -1)
-        record = {"template": shown(m.group("how") or "") or True, "creatureType": None, "size": None, "speed": None, "traits": entries[first + 1:], "text": text_of(parts), "ruleset": "2014"}
-        rows.append({**row(m.group("name").strip(" :-\u2013\u2014"), record["text"], s.page, record, [], document), "last": max(x.ends for x in mine), "at": i})
+        if not _for_a_player(mine, entries[first + 1:]):
+            continue
+        record = {"template": m[1] or True, "creatureType": None, "size": None, "speed": None, "traits": entries[first + 1:], "text": text_of(parts), "ruleset": "2014"}
+        rows.append({**row(m[0], record["text"], s.page, record, [], document), "last": max(x.ends for x in mine), "at": i})
         taken.update(k for k in range(i, stop) if secs[k] in mine)
     return rows
 

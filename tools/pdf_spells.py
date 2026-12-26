@@ -619,12 +619,18 @@ def _header(doc, lines, i, floor, over=None):
                 head, at, first, title = both, j, j, m.group(1)
                 break
             # The school alone beside the title: the level is that of the chapter, or nobody says it.
-            m = None if labs or len(lines[j].cells) > 1 else TITLE_SCHOOL.match(_plain(lines[j].text).strip("*_ "))
+            whole = _plain(lines[j].text).strip("*_ ")
+            # The list of those who cast it may run on into the next line: a bracket that is open at the line's end is read to where it closes.
+            if whole.count("(") > whole.count(")") and j + 1 < i and not labels_of(lines[j + 1], free) and ")" in lines[j + 1].text and "(" not in lines[j + 1].text.split(")")[0]:
+                # A note in square brackets inside the list stays with the name it stands beside.
+                more = re.sub(r"\[([^\[\]]*)\]", "{\\1}", _plain(lines[j + 1].text).strip("*_ "))
+                whole = f"{whole} {more}"
+            m = None if labs or len(lines[j].cells) > 1 else TITLE_SCHOOL.match(whole)
             if m and not head_of(m.group("name")):
                 above = over[j] if over else None
                 if above is None or above[1] < lines[j].size + 0.9:
                     return None
-                who = _named(m.group("who") or "")
+                who = [w.replace("{", "[").replace("}", "]") for w in _named(m.group("who") or "")]
                 known = [_one(w) for w in who if re.match(r"[A-Z]", w)] if any(map(_is_class, who)) else []
                 head = {"level": above[0], "school": m.group("school").lower(), "classes": known, "tags": [] if known else [w for w in who if not re.fullmatch(r"ritual", w, re.I)],
                         "ritual": any(re.fullmatch(r"ritual", w, re.I) for w in who), "odd": None, "chapter": True}

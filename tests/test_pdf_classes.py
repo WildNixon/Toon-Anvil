@@ -277,7 +277,7 @@ class OneClassBooks(unittest.TestCase):
         p.title("Class Features", 15)
         p.text(f"As a {name.lower()}, you gain the following class features:")
         p.title("Hit Points", 13)
-        p.field("Hit Dice:", "d8 (see the Lamp Oil class feature)")
+        p.field("Hit Dice:", "d8, or what Lamp Oil makes of it")
         p.field("Hit Points at 1st Level:", "8 + your Constitution modifier")
         p.title("Proficiencies", 13)
         p.field("Armor:", "None")
@@ -429,3 +429,31 @@ class OneClassBooks(unittest.TestCase):
             p.text(p.w.rule(), p.w.rule())
         got = made(p)
         self.assertEqual((named(got, "spell"), named(got, "subclasses")), (["Soot Halo", "Kiln Brand", "Wall of Slate"], []))
+
+
+class TableOfLevels(unittest.TestCase):
+    """Which table of a class's text is its table of levels."""
+
+    @staticmethod
+    def table(levels, *columns):
+        head = "| Level | " + " | ".join(name for name, _ in columns) + " |"
+        return "\n".join([head, "|" + "---|" * (len(columns) + 1), *("| " + " | ".join([f"{n}th", *(cell(n) for _, cell in columns)]) + " |" for n in levels)])
+
+    def test_a_class_that_goes_on_past_the_twentieth_level_keeps_its_table(self):
+        import pdf_class
+        text = "Words.\n\n" + self.table(range(1, 31), ("Bonus", lambda n: f"+{2 + (n - 1) // 4}"), ("Features", lambda n: "Weir Sense"))
+        self.assertEqual([r["level"] for r in pdf_class._progression(text)], list(range(1, 31)))
+
+    def test_a_table_that_begins_past_the_twentieth_level_is_none_of_a_class(self):
+        import pdf_class
+        text = "Words.\n\n" + self.table(range(21, 31), ("Foes", lambda n: str(n * 3)), ("Coin", lambda n: f"{n}00 gp"))
+        self.assertEqual(pdf_class._progression(text), [])
+
+    def test_the_table_that_names_the_features_comes_before_a_longer_one_of_slots(self):
+        import pdf_class
+        own = self.table(range(1, 11), ("Bonus", lambda n: f"+{2 + (n - 1) // 4}"), ("Features", lambda n: "Weir Sense" if n % 2 else "\u2014"))
+        slots = self.table(range(1, 21), ("1st", lambda n: "4"), ("2nd", lambda n: "3" if n > 2 else "\u2014"))
+        for text in (f"{own}\n\nWords between.\n\n{slots}", f"{slots}\n\nWords between.\n\n{own}"):
+            got = pdf_class._progression(text)
+            self.assertEqual(len(got), 10)
+            self.assertIn("Features", got[0]["cells"])

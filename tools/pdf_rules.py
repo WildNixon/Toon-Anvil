@@ -21,7 +21,11 @@ SORTS = (
 # A new score is known by what is done with it, not by its name.
 SCORE = re.compile(r"\b(?:has|have|gains?|adds?|roll|begins? with|starts? with|track)\b[^.]{0,60}\b(?:new|seventh|additional|extra|another) (?:ability )?(?:score|ability|statistic)\b"
                    r"|\b(?:this|the) (?:new |seventh |additional )(?:ability )?(?:score|ability|statistic)\b|\bseventh ability\b", re.I)
-GROUP = re.compile(r"^(?:(?:the |new |additional |special |setting |house |home ?brew |optional |variant |table |campaign |extra )*rules?(?: (?:options|variants|modules)| (?:and|&) (?:rules? |rulings? )?(?:clarifications?|changes|options|variants|additions))?|(?:new|optional|variant) (?:mechanics|systems|conditions|actions|skills))$", re.I)
+# The title of a chapter of rules is made of words for rules and for what was done to them, and of nothing else: "Rules", "New Rules and Changes".
+A_RULE = r"rul(?:es?|ings?)|mechanics|systems"
+CHANGED = r"chang\w+|clarif\w+|updat\w+|errata|tweak\w*|rulings?|additions?|revis\w+|modif\w+|amend\w+|adjust\w+|expan\w+|options|variants|modules"
+GROUP = re.compile(rf"^(?:(?:the|new|additional|special|setting|house|home ?brew|homebrew|optional|variant|table|campaign|extra|other|more|and|&|or|{CHANGED})\W+)*(?:{A_RULE})(?:\W+(?:and|&|or|new|other|{A_RULE}|{CHANGED}))*$"
+                   r"|^(?:new|optional|variant) (?:mechanics|systems|conditions|actions|skills)$", re.I)
 TO_A_PLAYER = re.compile(r"\byour?\b|\bd(?:4|6|8|10|12|20|100)\b|\bDC\b|\b(?:ability|saving throws?|scores?|checks?|bonus action|initiative|advantage|proficien\w+|short rest|long rest)\b", re.I)
 SORT_WORDS = {"optional": "Optional rule", "variant": "Variant rule", "house": "House rule", "new": "New rule", "score": "New score"}
 # "Variant: Feral Elf" under a species, and "Variant Human", are kinds of a thing.
@@ -30,6 +34,19 @@ OF_ELSE = re.compile(r"\b(?:species|races?|lineages?|backgrounds?|monsters?|best
 
 def _sort(title):
     return next((name for name, at in SORTS if at.search(title)), None)
+
+
+def _chapter_sort(secs, home):
+    """What the rules under a chapter's title are, where the title says it: the book's own, when the title speaks of new or changed rules and most of its parts speak in rules."""
+    title = home.title.strip(" .:")
+    if not GROUP.match(title):
+        return None
+    sort = _sort(title)
+    if sort or not re.search(rf"\b(?:{CHANGED})\b", title, re.I):
+        return sort
+    at = next(k for k, s in enumerate(secs) if s is home)
+    parts = [secs[k] for k in range(at + 1, end_of(secs, at)) if is_title(secs[k]) and not secs[k].box]
+    return "new" if len(parts) > 1 and sum(1 for x in parts if TO_A_PLAYER.search(x.text)) >= 0.6 * len(parts) else None
 
 
 def read_rules(secs, document="", taken=()):
@@ -44,8 +61,8 @@ def read_rules(secs, document="", taken=()):
         inner = [k for k in range(i + 1, stop) if is_title(secs[k]) and not secs[k].box]
         if GROUP.match(s.title.strip(" .:")) and inner:
             continue                                      # a chapter of rules: each of them is taken by itself
-        if not sort and home and GROUP.match(home.strip(" .:")) and _sort(home):
-            sort = _sort(home)
+        if not sort and home:
+            sort = _chapter_sort(secs, above[0])
         if not sort and re.search(r"\b(?:score|abilit(?:y|ies)|statistics?)\b", f"{s.title} {home}", re.I) or not sort and SCORE.search(s.text[:600]):
             sort = "score" if SCORE.search(s.text[:900]) else None
         if not sort or sort == "variant" and any(OF_ELSE.search(a.title) for a in above[:2]) or stop - i > 60:

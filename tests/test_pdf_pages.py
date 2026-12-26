@@ -919,6 +919,40 @@ class DrawnTitles(unittest.TestCase):
         self.assertNotIn("\ufffd", everything(files))
         self.assertEqual(report["lostLetters"]["count"], 0)
 
+    def test_a_divider_of_unequal_leaves_parts_nothing(self):
+        """Between the paragraphs of one part stands a row of leaves, small to large to small, or a short uneven sprig twice on a page, or one smaller than the words."""
+        for name, leaves, at, height in (("in the middle, the same from both ends", "ilWli", 80, 9.0), ("the same sprig over and over", "Wlimo", 0, 9.0),
+                                         ("smaller than the words", "Wlimo", 0, 6.0)):
+            with self.subTest(name):
+                p, said = Press(cols=2, size=10), pdf_kinds.Words(11)
+                firsts = []
+                for n in range(4):
+                    p.head(f"The {('Ash', 'Salt', 'Reed', 'Tar')[n]} Quarter", 14)
+                    p.para(said.prose(5))
+                    p.y -= 16
+                    drawn_word(p, p.x + at, p.y, leaves, height)
+                    p.y -= 8
+                    firsts.append(f"The quarter keeps {n + 2} wells besides.")
+                    p.para(firsts[-1] + " " + said.prose(4))
+                report, files = read(p.done())
+                self.assertNotIn("\ufffd", everything(files))
+                self.assertEqual(report["lostLetters"]["count"], 0)
+
+    def test_a_divider_leaves_the_part_whole(self):
+        p, said = Press(cols=2, size=10), pdf_kinds.Words(11)
+        for n in range(4):
+            p.head(f"The {('Ash', 'Salt', 'Reed', 'Tar')[n]} Quarter", 14)
+            p.para(said.prose(5))
+            p.y -= 16
+            drawn_word(p, p.x + 80, p.y, "ilWli")
+            p.y -= 8
+            p.para(f"The quarter keeps {n + 2} wells besides. " + said.prose(4))
+        doc, secs = sections_of(p.done())
+        titled = [(title, text) for _, title, text in secs if title]
+        self.assertEqual([t for t, _ in titled], ["The Ash Quarter", "The Salt Quarter", "The Reed Quarter", "The Tar Quarter"])
+        for n, (_, text) in enumerate(titled):
+            self.assertIn(f"The quarter keeps {n + 2} wells besides.", text)
+
 
 def sections_of(data):
     """The titles of a book with what stands under each, as the page reader gives them."""

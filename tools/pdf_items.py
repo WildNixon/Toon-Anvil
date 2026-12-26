@@ -175,14 +175,15 @@ def read_items(secs, document=""):
     return rows, taken
 
 
-# "Shield, Requires Attunement" and no rarity: it stands at the tiers, "Uncommon:", "Level 5 (Becomes Rare):".
+# A line that says "requires attunement" and no rarity: the rarity stands at each tier. A tier is a short label before a colon
+# that is a rarity, or holds one in brackets, with a level or a name of its own on either side.
 BOND_ONLY = re.compile(r"^[*_]*(?:(?P<kind>[A-Z][\w'\u2019-]*(?: [\w'\u2019-]+){0,3}(?:\s*\([^)]*\))?),\s*)?(?P<bond>requires attunement)\b[*_]*", re.I)
-TIER = re.compile(rf"(?:^|(?<=\n\n)|(?<=[.!?]\s)|(?<=[.!?]\s\s))[*_]*(?P<at>(?P<rare>{RARE})(?:\s*\((?:at\s+)?level\s+(?P<when>\d{{1,2}})\))?|(?:at\s+)?level\s+(?P<level>\d{{1,2}})(?:\s*\((?:becomes\s+|now\s+)?(?P<then>{RARE})\))?)"
+TIER = re.compile(rf"(?:^|(?<=\n\n)|(?<=[.!?]\s)|(?<=[.!?]\s\s))[*_]*(?P<at>(?P<rare>{RARE})(?:\s*\((?P<when>[^()\n]{{1,30}})\))?|(?P<label>[A-Za-z0-9][\w'\u2019 -]{{0,30}}?)\s*\((?:(?!very\b)[a-z]+\s+){{0,2}}(?P<then>{RARE})\))"
                   r"[*_]*(?::|(?<=\))(?=\s+[A-Z]))[*_]*\s*", re.I)
 
 
 def _bond(text):
-    """(what the line says of attunement, where it ends): "by a Druid or a Ranger" runs until the sentence after it begins."""
+    """(what the line says of attunement, where it ends): "by a Reedcutter or a Ferryman" runs until the sentence after it begins."""
     m = re.match(r"\s+by\b", text)
     if not m:
         return "", 0
@@ -212,13 +213,14 @@ def _tiered(secs, taken, document):
         first.parts = [("p", s.parts[0][1][m.end() + more:].lstrip(" .*_")), *s.parts[1:]]
         whole = text_of([x for x in paragraphs([first, *secs[i + 1:stop]]) if not (x[0] == "p" and not x[1])])
         marks = list(TIER.finditer(whole))
-        marks = [t for t in marks if t.group("at")[0].isupper()]
-        if len(marks) < 2 or not any(t.group("rare") or t.group("then") for t in marks):
+        marks = [t for t in marks if not t.group("at")[0].islower()]
+        if len(marks) < 2:
             continue
         steps = []
         for n, t in enumerate(marks):
             rarity = t.group("rare") or t.group("then")
-            steps.append({"at": shown(re.sub(r"\s*\(.*", "", t.group("at"))), "level": int(t.group("level") or t.group("when") or 0) or None, "rarity": rarity.title() if rarity else None,
+            level = re.search(r"\blevel\s+(\d{1,2})\b|\b(\d{1,2})(?:st|nd|rd|th)[ -]level\b", t.group("label") or t.group("when") or "", re.I)
+            steps.append({"at": shown(re.sub(r"\s*\(.*", "", t.group("at"))), "level": int(level.group(1) or level.group(2)) if level else None, "rarity": rarity.title() if rarity else None,
                           "text": whole[t.end():marks[n + 1].start() if n + 1 < len(marks) else len(whole)].strip()})
         kind = (m.group("kind") or "").strip().capitalize() or None
         bond = f"requires attunement{note}"
@@ -296,8 +298,12 @@ def _stock(secs, taken, document):
             gone = {(i, k) for i, k, _ in found}
             for i in {i for i, _, _ in found}:
                 secs[i].parts = [x for k, x in enumerate(secs[i].parts) if (i, k) not in gone]
-        elif len(priced) > 1:
-            things = [(i, shown(got["name"]), got["rarity"], got.get("text", ""), got.get("cost")) for i, got in priced.values()]
+        else:
+            # A rarity alone makes no magic thing: herbs and gems are rare too. The table must say of each what it does.
+            does = [(i, got, " ".join(x for x in (got.get("text"), got.get("properties")) if x)) for i, got in priced.values()]
+            does = [(i, got, text) for i, got, text in does if re.search(r"[A-Za-z]{3}", text)]
+            if len(does) > 1 and len(does) >= 0.5 * len(priced):
+                things = [(i, shown(got["name"]), got["rarity"], text, got.get("cost")) for i, got, text in does]
         for i, name, rarity, text, cost in things:
             same = seen.setdefault(_flat(name), [])
             if (shop, rarity.lower(), _flat(text)) in same:

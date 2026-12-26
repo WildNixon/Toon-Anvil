@@ -33,6 +33,11 @@ ABOUT = re.compile(r"^(?:(?:using|about|choosing|gaining|taking|what (?:is|are)|
 BOONS = re.compile(r"^(?:(?P<kind>new|epic|mythic|legendary|divine|greater|lesser|other|more)\s+)*boons$", re.I)
 
 
+GIVEN_LATE = ("epic", "mythic", "legendary", "divine")
+IN_RULES = re.compile(r"\b\d*d\d+\b|\bsaving throws?\b|\bability (?:scores?|checks?)\b|\b(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)\b|\bhit points?\b|\bproficien\w+|\bspeed\b|\bprerequisites?\b"
+                      r"|\b(?:dis)?advantage\b|\bresistan\w+ to\b|\b(?:attack|damage) rolls?\b|\b(?:bonus action|reaction)\b|\b(?:long|short) rest\b|\bDC \d|\bArmor Class\b|\bspell slots?\b|\bcantrips?\b")
+
+
 def _group(title):
     """Is this the title over a chapter of feats?"""
     return FEATS.match(title.strip(" :")) or BOONS.match(title.strip(" :"))
@@ -98,6 +103,10 @@ def read_feats(secs, document=""):
             left = [j for j in range(i + 1, end_of(secs, i)) if j in told and is_title(secs[j]) and secs[j].text.strip()]
             kids = [j for j in left if secs[j].rank >= max(secs[k].rank for k in left) - 0.1]
         good = [j for j in kids if _is_feat(secs, j, told[j])]
+        boons = BOONS.match(s.title.strip(" :"))
+        if boons and (boons.group("kind") or "").lower() not in GIVEN_LATE:
+            # The boons of a story are its thanks, and they speak to "you" as well: a boon that is a feat is named one, or speaks in rules.
+            good = [j for j in good if re.match(r"(?:\w+ )?boon\b", secs[j].title, re.I) or IN_RULES.search(_all(secs, j))]
         if len(good) > 4 and len(good) >= 0.8 * len(kids):
             # Among so many feats, one that speaks of cantrips or of a casting time is a feat too, and no spell.
             good = [j for j in kids if _is_feat(secs, j, told[j], among=True)]
@@ -125,6 +134,11 @@ def read_feats(secs, document=""):
         said = told[i]
         body = whole[len(secs[i].text) - len(said["text"]):].strip() if whole.endswith(said["text"]) or whole.startswith(secs[i].text) else whole
         benefits = bold_entries([("p", x) for x in body.split("\n\n")])
+        # What a feat asks may be a paragraph of its own under the first sentence, with its label in bold.
+        asked_for = next((e for e in benefits if re.match(r"(?:prerequisites?|requirements?)$", e["name"].strip(" .:"), re.I)), None)
+        if asked_for and not said["needs"] and len(asked_for["text"]) < 200:
+            said = {**said, "needs": asked_for["text"].strip().rstrip(".")}
+            benefits = [e for e in benefits if e is not asked_for]
         repeat = next((e for e in benefits if re.match(r"repeatable$", e["name"], re.I)), None)
         kind = said["kind"].title() if said["kind"] else _chapter_kind(secs, i)
         record = {"category": kind, "prerequisite": said["needs"] or None, "benefits": benefits or [{"name": "", "text": x[2:]} for x in body.split("\n\n") if x.startswith("- ")],
