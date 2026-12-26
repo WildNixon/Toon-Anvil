@@ -151,6 +151,7 @@ class File:
         self.exports: set[str] = set()
         self.taken: dict[str, tuple[str, str]] = {}           # name here -> (file, name there), "*" for the whole
         self.passes: list[tuple[str, str, str]] = []          # export { a as b } from
+        self.beside_me: set[str] = set()                      # import './x.js': it only runs, and gives no name
         # Files it fetches when it needs them. Who keeps one asks it as `fx.name`.
         self.later = {self.beside(x) for x in re.findall(r"\bimport\(\s*['\"]([^'\"]+)['\"]", self.code)}
         for a, b in pieces(self.bare):
@@ -162,6 +163,11 @@ class File:
             m = re.match(r"import\s*['\"]([^'\"]+)['\"]", code)
             if m:
                 self.parts.setdefault("", []).append((a, b))
+                self.beside_me.add(self.beside(m[1]))
+                continue
+            if re.match(r"export\s+default\b", bare) and not told_names(bare):
+                self.parts.setdefault("default", []).append((a, b))
+                self.exports.add("default")
                 continue
             m = re.match(r"export\s*\{(.*?)\}", bare, re.S)
             if m:
@@ -180,6 +186,9 @@ class File:
         star = re.search(rf"\*\s*(?:as\s+({NAME}))?", what)
         braces = re.search(r"\{(.*)\}", what, re.S)
         if how == "import":
+            alone = re.match(rf"({NAME})\s*(?:,|$)", what)
+            if alone:                                         # import NUMBERS from
+                self.taken[alone[1]] = (there, "default")
             if star:
                 self.taken[star[1]] = (there, "*")
             for a, b in names_in(braces[1]) if braces else []:
@@ -265,6 +274,8 @@ class Front:
             todo += [x for x in self.uses[at] if x in self.uses]
             if (at[0], "") in self.uses:         # what a file does as it loads
                 todo.append((at[0], ""))
+            for there in self.files[at[0]].beside_me & self.files.keys():
+                todo += [x for x in [(there, "")] if x in self.uses]
         return seen
 
     @lru_cache(maxsize=None)                     # noqa: B019 - one of these is made in a run

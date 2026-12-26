@@ -352,7 +352,7 @@ class OlderTab(Screens):
         new.goto(f"{self.base}/#table")
         self.shows(new, "Close the other Toon Anvil tab", "main")
         page.close()
-        self.shows(new, "Far Rider", "main")
+        self.shows(new, "Far Rider")
         got = new.evaluate("""async () => { const { db } = await import('/core/db.js');
           const { moveLore } = await import('/core/pages.js');
           await moveLore(await db.get('campaigns', 'old')); await moveLore(await db.get('campaigns', 'old'));

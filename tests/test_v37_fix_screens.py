@@ -52,7 +52,7 @@ class Table(effects.Effects):
         return {k: v for k, v in (self.disk("characters", hid).get("slotState") or {}).items() if v}
 
     def overview(self, page):
-        page.click("#modes [data-place='hero']")
+        page.click("#modes [data-place='now']")
 
 
 class SoloFight(Table):

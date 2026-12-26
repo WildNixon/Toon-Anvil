@@ -16,7 +16,7 @@ class HeldSpells(fx.Effects):
         ann.click(".action-sheet button:has-text('Level 1')")
         self.pick(ann, "Bob")
         self.came(lambda: self.has("bob"), ["Bless"])
-        ann.click("#modes [data-place='hero']")
+        ann.click("#modes [data-place='now']")
         self.next(dm, 50)
         self.shows(ann, "The time of Bless is over", "main .focus-note")
         self.press(ann, "OK")

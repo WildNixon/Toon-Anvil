@@ -98,8 +98,8 @@ class Evening(Screens):
         page.expose_function("kept", lambda way, text: self.raw.append((who, way, text)))
         page.add_init_script(TAPPED)
         page.set_viewport_size({"width": 360, "height": 780})
-        page.goto(f"{self.base}/#sheet")
-        page.wait_for_selector("main [data-rendered='sheet'] button:visible")
+        page.goto(f"{self.base}/#now")
+        page.wait_for_selector("main button:visible")
         return page
 
     def look(self, page, name, where):
@@ -319,7 +319,7 @@ class Evening(Screens):
 
         # And for all of the evening, on every way there is.
         kim.reload()
-        kim.wait_for_selector("main [data-rendered='sheet'] button:visible")
+        kim.wait_for_selector("main button:visible")
         for mode in ("rp", "chronicle", "table"):
             kim.goto(f"{self.base}/#{mode}")
             kim.wait_for_selector(f"main [data-rendered='{mode}']")
