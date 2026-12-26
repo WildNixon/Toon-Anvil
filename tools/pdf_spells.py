@@ -304,8 +304,8 @@ def _dice_table(lines, i):
     """(rows, the line after) of a table under "1d10 Behavior", whose cells stand too close together to be told apart by the gap."""
     ln = lines[i]
     m = re.match(r"^(\d?d\d{1,3})\s+([A-Z].*)$", ln.text)
-    if not m or not (ln.bold or ln.caps) or len(ln.text) > 70:
-        return None, i
+    if ln.grid or not m or not (ln.bold or ln.caps) or len(ln.text) > 70:
+        return None, i                         # cells that are drawn say for themselves where they end
     many = len(ln.cells) if len(ln.cells) > 2 else 2
     rows, at, left = [[m.group(1), m.group(2)] if many == 2 else [c[0] for c in ln.cells]], i + 1, None
     while at < len(lines):
@@ -768,6 +768,7 @@ def _record(doc, s, lines, blocks, document):
     if not school and said.get("school"):
         school = _school(said["school"].split()[0])
     text, higher, upgrade, to = [], [], [], None
+    printed = {}                                             # what the page calls the part on higher levels
     components, material = _components(said.get("components", ""))
     for what, part in _paragraphs(doc, lines):
         t = markdown(part) if what == "table" else part
@@ -784,6 +785,7 @@ def _record(doc, s, lines, blocks, document):
             continue
         if m:
             to = upgrade if m.group("cantrip") or head["level"] == 0 else higher
+            printed.setdefault(id(to), re.sub(r"[\s.:\u2013\u2014-]+$", "", m.group()))
             t = bare[m.end():].strip()
         elif slot and head["level"]:
             to = higher
@@ -820,8 +822,8 @@ def _record(doc, s, lines, blocks, document):
     asks = components + (f" ({material})" if material else "")
     top = [first + (f" ({beside})" if beside else ""), f"Casting Time: {record['castingTime']}", *(f"{k}: {v}" for k, v in (("Range", record["range"]), ("Components", asks), ("Duration", record["duration"])) if v)]
     whole = ["\n".join(top), record["text"]]
-    whole += [f"At Higher Levels. {record['higherLevel']}"] if higher else []
-    whole += [f"Cantrip Upgrade. {record['cantripUpgrade']}"] if upgrade else []
+    whole += [f"{printed.get(id(higher), 'At Higher Levels')}. {record['higherLevel']}"] if higher else []
+    whole += [f"{printed.get(id(upgrade), 'Cantrip Upgrade')}. {record['cantripUpgrade']}"] if upgrade else []
     body = "\n\n".join(x for x in whole if x)
     pages = [s["page"], max([ln.page for ln in lines] + [s["page"]])]
     row = {"title": s["title"], "text": body, "page": s["page"], "pages": pages, "chars": len(body), "kind": "spell", "confidence": 0.5 if not school else 0.95 if not set(missing) - {"classes"} else 0.7,

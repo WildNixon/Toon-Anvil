@@ -26,7 +26,7 @@ State: **to do**, **fixed** (a test was red, and is green), **partly**, **needs 
 
 | No. | What goes wrong | What it should do | State |
 |---|---|---|---|
-| LIB-10 | A book with classes and creatures loses its creatures | Both are kept | to do |
+| LIB-10 | A book with classes and creatures loses its creatures | Both are kept | **fixed**: `test_pdf_spells` (a book of classes, spells and creatures keeps all three) and the kind `rulebook` of `test_pdf_kinds`, both red before. The open 2024 rules document gave 0 monsters and now gives 325 |
 | LIB-11 | Stat blocks set as a tight table (NAME/TYPE, AC/hp, ATT) are not seen | Each row is a creature, with what is missing named | to do |
 | LIB-12 | Stat blocks of the 2024 form (AC and HP on one line) | Read as well as the older form | to do |
 | LIB-13 | Feats in bulk: only those with "Prerequisite" are found | Found by a title and its place, in both editions | to do |
@@ -38,7 +38,7 @@ State: **to do**, **fixed** (a test was red, and is green), **partly**, **needs 
 | LIB-19 | Shop lists, prices, materials, poisons and tools in tables | Read as tables of goods with a price where one is printed | to do |
 | LIB-20 | Another game's pages (D&D 3.5, Old School Essentials) are filed as fifth edition | Known for what they are, said so, and not filed unless the user says to | to do |
 | LIB-21 | The same book twice under two names | Said, and not filed twice | to do |
-| LIB-22 | Spells: the spell pages and the class pages use one reader | All 53 spells of the two example books after the join | to do |
+| LIB-22 | Spells: the spell pages and the class pages use one reader | All 53 spells of the two example books after the join | **fixed**: 33 of 53 after the bare join, 53 of 53 now. `test_pdf_looks` (a drawn piece of a letter is no dot; paper written once for each page is no scan) and `test_pdf_spells` (`Drawn`: a table in two halves, and the name of the part on higher slots), all red before |
 | LIB-23 | A book's own rules (optional, variant, a new score) are passed over | Listed as rules the book brings; nothing is switched on | to do |
 
 ## In the app

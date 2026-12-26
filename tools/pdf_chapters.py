@@ -143,6 +143,10 @@ def _end(parts, i, rank=None):
     return next((j for j in range(i + 1, len(parts)) if not parts[j].inside and parts[j].rank >= rank - 0.1), len(parts))
 
 
+# "Classes" over the one class of a book is the chapter's title, and no class.
+OVER_ALL = re.compile(r"^(?:(?:chapter|part)\s+\w+\s*[:.\u2013\u2014-]?\s*)?(?:the\s+)?(?:(?:new|base|core|character|player|homebrew)\s+)*class(?:es)?(?:\s+options?)?$", re.I)
+
+
 def _chapters(parts):
     """[(first, end, name, body)] of every whole class."""
     bodies = []
@@ -160,6 +164,8 @@ def _chapters(parts):
                 continue
             if sum(1 for b, _ in bodies if j <= b < _end(parts, j)) > 1:
                 break                            # it holds another class too
+            if best is not None and OVER_ALL.match(p.title.strip(" :")):
+                break
             best, rank = j, p.rank
         if best is None:
             continue

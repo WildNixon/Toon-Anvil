@@ -40,11 +40,10 @@ SHORT = "blocks_from() drops up to 59 letters that stand before the first title 
 CROPPED = "extract_pages() cuts the page at the gutter, so a title over both columns loses its letters after it"
 HYPHEN = "normalise() joins a word over a line end only when the next line has no space before it, and each has one"
 ZIPPED = "_pick_gutter() finds one gutter at most, and none when words of the usual size cross it: the columns are mixed line by line"
-SPELLS = "a spell is known by the plain text of one block, under 600 letters, with a title that blocks_from() must have seen; pdf_layout's titles are not used"
+CARDS = "_gutters() looks for a third column only on a page wider than 700 points, so the cards of the second and third column are one line each"
 FEATS = "classify() takes only a block with \"Prerequisite:\" in its text for a feat, and blocks_from() makes a title of such a line"
 SPECIES = "classify() asks for Ability Score Increase with Age, Size or Speed: the block under \"... Traits\", and nothing of 2024"
 BACKGROUND = "no reader for backgrounds"
-NEW_CLASS = "pdf_layout knows the classes by a fixed list, so the class of a book's own class is None"
 SENTENCE = "the sentence counts what was found, so it is wrong as long as the finds are"
 
 GAPS: dict[tuple[str, str], str] = {
@@ -53,9 +52,8 @@ GAPS: dict[tuple[str, str], str] = {
     ("one_page_dungeon", "finds"): "read_book() asks for 3 signs of an adventure: a short one says it is one, and has no more than that",
     ("one_page_dungeon", "says"): SENTENCE,
     ("monsters_2014", "kept"): REPLACED,
-    ("spells_2014", "finds"): SPELLS, ("spells_2014", "kept"): f"{CROPPED}; {HYPHEN}", ("spells_2014", "says"): SENTENCE,
-    ("spells_2024", "finds"): SPELLS, ("spells_2024", "kept"): SHORT, ("spells_2024", "says"): SENTENCE,
-    ("spell_cards", "finds"): SPELLS, ("spell_cards", "kept"): ZIPPED, ("spell_cards", "order"): ZIPPED, ("spell_cards", "says"): SENTENCE,
+    ("spells_2014", "kept"): CROPPED,
+    ("spell_cards", "finds"): CARDS, ("spell_cards", "kept"): ZIPPED, ("spell_cards", "order"): ZIPPED, ("spell_cards", "says"): SENTENCE,
     ("magic_items", "finds"): "ITEM_LINE in pdf_layout does not know \"rarity varies\", so that line runs into the text and is no item line any more",
     ("magic_items", "whole"): "_items() takes the text of a section and leaves its table",
     ("magic_items", "kept"): REPLACED, ("magic_items", "says"): SENTENCE,
@@ -67,28 +65,19 @@ GAPS: dict[tuple[str, str], str] = {
     ("backgrounds_2014", "finds"): BACKGROUND, ("backgrounds_2014", "says"): SENTENCE,
     ("backgrounds_2024", "finds"): BACKGROUND, ("backgrounds_2024", "says"): SENTENCE,
     ("backgrounds_2024", "order"): "blocks_from() takes \"9 gp; or (B) 50 gp\" for a title and cuts the sentence there",
-    ("class_2014", "finds"): f"{NEW_CLASS}; and \"Hit Points\" of a class is taken for a subclass",
-    ("class_2014", "whole"): "_group() writes a class from its first feature on, so its lore and its table are only in the \"not recognised\" list",
-    ("class_2014", "kept"): f"{DROPPED}; {HYPHEN}",
-    ("class_2024", "finds"): f"_group() knows a class by \"Hit Die\" and prose about proficiencies, not by the 2024 table of core traits; {NEW_CLASS}",
-    ("rulebook", "finds"): f"{NEW_CLASS}; and \"Hit Points\" of a class is taken for a subclass",
-    ("rulebook", "whole"): "_group() writes a class from its first feature on, as in class_2014", ("rulebook", "kept"): SHORT,
-    ("mixed_playtest", "finds"): f"{SPELLS}; {SPECIES}; {FEATS}",
+    ("rulebook", "kept"): SHORT,
+    ("mixed_playtest", "finds"): f"{SPECIES}; {FEATS}",
     ("mixed_playtest", "kept"): SHORT,
-    **{(n, "kept"): DROPPED for n in ("columns_1", "columns_2", "columns_3", "turned_pages", "spread", "by_gm_binder", "by_indesign", "no_spaces", "rules_only")},
+    **{(n, "kept"): DROPPED for n in ("columns_1", "columns_2", "columns_3", "turned_pages", "spread", "by_indesign", "no_spaces", "rules_only")},
     ("sidebar_across", "kept"): ZIPPED, ("sidebar_across", "order"): ZIPPED,
     ("table_over_pages", "whole"): "a table outside a subclass or an adventure is written as plain lines",
     ("sideways_table", "kept"): f"_letters() leaves out letters that stand on their side, and nothing says so; {DROPPED}",
-    ("private_codes", "finds"): "a title font that calls \"A\" U+F041 is read as signs of no meaning",
-    ("private_codes", "kept"): f"the same; and {DROPPED}", ("private_codes", "says"): SENTENCE,
     ("drop_caps", "kept"): CROPPED, ("setting_only", "kept"): CROPPED,
     ("not_dnd", "kept"): SHORT,
     ("character_sheet", "kept"): "what a person typed into a form is in the form's fields, and only the page itself is read",
     ("character_sheet", "says"): "sentence() has no words for a character sheet",
     ("other_language", "kept"): SHORT,
     ("other_language", "says"): "sentence() does not say that only English is understood",
-    ("very_long", "finds"): f"{SPELLS}; _without_furniture() takes a title that stands at the head of 3 pages for a running head, and the subclass then moves up by one title",
-    ("very_long", "whole"): "the text of the one spell is mixed with the other column",
     ("very_long", "kept"): f"{DROPPED}; {HYPHEN}", ("very_long", "order"): f"{ZIPPED}. A running head in the middle is enough",
 }
 

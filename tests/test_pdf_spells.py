@@ -275,6 +275,32 @@ def beast(p, name, ac="Armor Class 12 + the level of the spell", challenge=None,
     p.words([("Hot Oil.", BOTH), ("Melee Weapon Attack: your spell attack modifier to hit, reach 5 ft., one target. Hit: 1d8 + 2 fire damage.", SANS_)])
 
 
+@NEEDS
+class Drawn(unittest.TestCase):
+    def test_a_table_in_two_halves_with_drawn_cells_is_one_table_of_its_spell(self):
+        from tests.test_pdf_looks import shaded
+        p, rows = Press(cols=2, size=9.5), [["d8", "Mood"], *([str(i), w] for i, w in enumerate("Glad Grim Calm Homesick Proud Shy Loud Sleepy".split(), 1))]
+        whole = {**MOOD, "table": rows}
+        set_spell(p, {**whole, "text": whole["text"][:1]})
+        at = p.y
+        shaded(p, [rows[0], *rows[1:5]], (24, 80))
+        p.y = at
+        shaded(p, [rows[0], *rows[5:]], (24, 80), x=113)
+        p.y -= 4
+        p.para(whole["text"][2])
+        set_spell(p, SMOKE)
+        _, files = read(p.done())
+        self.assertEqual([(s["title"], s["record"]["text"]) for s in files["spell"]], [(s["name"], text_of(s)) for s in (whole, SMOKE)])
+
+    def test_the_part_on_higher_slots_keeps_the_name_the_page_gives_it(self):
+        for way, words in (("2024", "Using a Higher-Level Spell Slot. When"), ("2014", "At Higher Levels. When")):
+            p = Press(cols=2, size=9.5)
+            set_spell(p, WARD, way)
+            _, files = read(p.done())
+            self.assertIn(words, files["spell"][0]["text"])
+            self.assertEqual(files["spell"][0]["record"]["higherLevel"], WARD["higherLevel"])
+
+
 SANS_, SANS_B = "Helvetica", "Helvetica-Bold"
 CALL = spell("Call the Lamp", 2, "Conjuration", ["You call a spirit of light into an open space. It uses the Walking Lamp stat block, and it goes when the spell ends."], duration="Concentration, up to 1 hour",
              higher="When you cast this spell using a spell slot of 3rd level or higher, use the higher level wherever the spell's level is in the stat block.")
@@ -282,6 +308,27 @@ CALL = spell("Call the Lamp", 2, "Conjuration", ["You call a spirit of light int
 
 @NEEDS
 class StatBlocks(unittest.TestCase):
+    def test_a_book_of_classes_spells_and_creatures_keeps_all_three(self):
+        from tests.test_pdf_looks import whole
+        p = Press(cols=2, size=10)
+        p.head("Classes", 30, wide=True)
+        whole(p)
+        p.next_page()
+        p.head("Spells", 30, wide=True)
+        set_spell(p, CALL)
+        beast(p, "Walking Lamp")
+        set_spell(p, SMOKE)
+        p.next_page()
+        p.head("Creatures", 30, wide=True)
+        beast(p, "Salt Hound", ac="Armor Class 13", challenge="1 (200 XP)", kind="Medium beast, unaligned")
+        beast(p, "Tar Hen", ac="Armor Class 11", challenge="1/4 (50 XP)", kind="Small beast, unaligned")
+        report, files = read(p.done())
+        self.assertEqual([c["title"] for c in files["class"]], ["Mariner"])
+        self.assertEqual({(s["name"], s["class"]) for s in files["subclasses"]}, {("Path of the Kiln", "mariner"), ("Path of the Reed", "mariner")})
+        self.assertEqual([s["title"] for s in files["spell"]], ["Call the Lamp", "Smoke Between"])
+        self.assertEqual([(m["title"], m["record"]["ac"], m["record"]["crText"]) for m in files["monster"]], [("Salt Hound", 13, "1"), ("Tar Hen", 11, "1/4")])
+        self.assertIn("2 monsters", report["say"])
+
     def test_a_block_belongs_to_the_spell_that_names_it(self):
         """It stands after the next spell, and is still the first one's."""
         p = Press(cols=2, size=9.5, indent=9)

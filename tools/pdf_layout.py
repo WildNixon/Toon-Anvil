@@ -11,6 +11,7 @@ of every line, and puts titles over their text the way the page does.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from collections import Counter
 from statistics import median
@@ -287,6 +288,8 @@ def _dots(page, chars):
     solid = [c for c in chars if c["t"].strip()]
     for x0, x1, top, foot in marks:
         middle = (top + foot) / 2
+        if any(c["x0"] - 0.5 < (x0 + x1) / 2 < c["x1"] + 0.5 and c["y"] - 0.9 * c["size"] < middle < c["y"] + 0.3 * c["size"] for c in solid):
+            continue                           # a piece of a letter that is drawn as well as written
         row = [c for c in solid if 0 <= c["y"] - middle < 0.8 * c["size"]]
         after = min((c for c in row if c["x0"] >= x1 - 0.5), key=lambda c: c["x0"], default=None)
         if after is None or after["x0"] - x1 > 1.6 * after["size"] or x1 - x0 > 0.7 * after["size"] \
@@ -451,8 +454,13 @@ def _shaded_tables(page, chars, body):
 
 
 def _which(image):
-    """The number a picture has in its file: the same picture has the same."""
-    return getattr(image.get("stream"), "objid", None) or id(image)
+    """What tells one picture from another: its own bytes. A browser writes the
+    same paper into the file once more for every page, each under a new number."""
+    stream = image.get("stream")
+    data = getattr(stream, "rawdata", None) or getattr(stream, "data", None)
+    if data:
+        return hashlib.sha1(data).hexdigest()
+    return getattr(stream, "objid", None) or id(image)
 
 
 def read_page(page, number: int) -> dict:

@@ -1651,6 +1651,18 @@ def sentence(report: dict) -> tuple[str, str | None]:
             f'"At 3rd level" to make a subclass of.{look}'), "nothing"
 
 
+def _creatures(book: list[dict], chapters: list[dict]) -> list[dict]:
+    """The creatures of a book that has whole classes too. Those among the features
+    of a class are cut out best by the chapters; all the others only pdf_book knows,
+    and what it knows has its numbers. Where both have one, pdf_book's is taken,
+    unless it ran on into the text after it."""
+    flat = lambda m: (pdf_layout._flat(m["title"]), m.get("page"))        # noqa: E731
+    among = {flat(m): m for m in chapters}
+    known = {flat(m): m for m in book if flat(m) not in among or len(m["text"]) < 1.5 * len(among[flat(m)]["text"]) + 100}
+    out = [*known.values(), *(m for at, m in among.items() if at not in known)]
+    return sorted(out, key=lambda m: m.get("page") or 0)
+
+
 def split(path: Path, out_dir: Path | None = None, digest: str | None = None, tick=lambda at: None) -> dict:
     """Read one PDF into a folder of its own. What the folder held before stays
     until all of the new is there, so a failed run costs nothing."""
@@ -1708,7 +1720,7 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
     # A stat block found by its looks is whole; one found by its words often is not.
     if book["adventure"]:
         buckets = {}
-    for kind, items in (("monster", chapters["monsters"] if chapters else book["monsters"]), ("magic_item", book["items"])):
+    for kind, items in (("monster", _creatures(book["monsters"], chapters["monsters"]) if chapters else book["monsters"]), ("magic_item", book["items"])):
         if items and len(items) >= len(buckets.get(kind, [])):
             buckets[kind] = items
     if not subclasses and not whole and not book["adventure"]:

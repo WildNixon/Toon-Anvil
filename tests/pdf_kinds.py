@@ -1257,14 +1257,16 @@ def _whole(key, got):
         entry = next((x for n, _, x in have.get(k, []) if flat(n) == flat(e["name"])), None)
         if entry is None or e["name"] is None:
             continue
-        told = Told(strings(entry))
+        told, own = Told(strings(entry)), Told(e["pieces"])
         total, gone, _ = told.missing(e["pieces"])
         if len(gone) > 0.02 * total:
             wrong.append(f"{e['name']} lacks {len(gone)} of its {total} words")
         for k2, other in every:
             if other is not e and k2 != "class" and other["pieces"]:
-                n, not_here, _ = told.missing([t for t in other["pieces"] if len(tokens(t)) > 9])
-                if n and len(not_here) < 0.5 * n:
+                theirs = [t for t in other["pieces"] if len(tokens(t)) > 9]
+                n, not_here, _ = told.missing(theirs)
+                # Two made spells share half of their sentences: only words that are the other's alone tell.
+                if n and len(not_here) < 0.5 * n and len(not_here) < 0.5 * len(own.missing(theirs)[1]):
                     wrong.append(f"{e['name']} holds {other['name']} too")
         if e.get("features") and "features" not in entry:         # a class kept as one text: the titles are in it
             absent = [n for n, _ in e["features"] if told.missing([n])[1]]
