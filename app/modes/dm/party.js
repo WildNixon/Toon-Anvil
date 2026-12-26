@@ -14,19 +14,24 @@
  * player's.
  */
 
-import { el, inWords, keeping, sign, toast } from '../../core/store.js';
+import { el, getState, inWords, keeping, sign, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
 import { countedWords } from '../../core/items.js';
 import { ABILITIES, ABILITY_NAMES, SKILLS, fromCopper, slug, toCopper } from '../../core/rules2024.js';
 import { title, toolFacts } from '../../core/feats.js';
-import { DC_LADDER, chanceWords, checkChance, groupChance } from '../../core/fight.js';
+import { DC_LADDER, chanceWords, groupChance } from '../../core/fight.js';
+import {
+  CHECK_TYPES, askWords, callLines, chanceOf, closeLine, heroCheck, isCheck, newCall, readCalls, takeCheckRolls, tally, usualAbility,
+} from '../../core/checks.js';
 import { tiltWords } from '../../core/tilts.js';
-import { query, subscribe as onLogged } from '../../core/events.js';
+import { logAll, logOf, query, subscribe as onLogged } from '../../core/events.js';
 import * as live from '../../core/live.js';
+import * as session from '../../core/session.js';
 import { isVeiled } from '../../core/veil.js';
 import { aboutItem } from '../shop/describe.js';
 import { smithy } from '../shop/magic.js';
-import { colourOf } from '../../core/session.js';
+import { callButtons, onCall, takeCall } from './callit.js';
+import { HIDE_DC, endHiding, hideAs, hideOf } from './hidden.js';
 import { classOf, crest } from '../../ui/classes.js';
 
 /**
@@ -73,7 +78,7 @@ export function partyRow(character, sources, d = derive(character, sources)) {
 const part = (hp) => (hp.max ? hp.current / hp.max : 1);
 
 function heroCell(character, r) {
-  const seat = colourOf(r.id);
+  const seat = session.colourOf(r.id);
   const look = classOf(character);
   const cell = el('th', {
     scope: 'row', class: 'party-who', dataset: seat ? { colour: seat } : {}, title: r.classes,
@@ -176,7 +181,7 @@ function packsFold(characters) {
         el('strong', {}, it.name), (it.qty || 1) > 1 ? ` ×${it.qty}` : '',
         [it.equipped ? 'in use' : null, it.attuned ? 'attuned' : null, counts[it.id], it.rarity, isVeiled(it) ? 'veiled' : null].filter(Boolean)
           .map((w) => el('small', {}, ` ${w}`)),
-        aboutItem(`party-pack:${c.id}:${it.id || n}`, it, books)))));
+        aboutItem(`party-pack:${c.id}:${it.id || n}`, it, books, { after: callButtons })))));
     }
     fold.append(body);
   };
@@ -201,11 +206,25 @@ function passiveLine(party) {
 /* a check                                                             */
 /* ------------------------------------------------------------------ */
 
-// The check the DM is thinking of. It is in this module and nowhere else: a DC
-// that was kept is in no roll, no record and no address, and is gone on reload.
-const check = { skill: 'perception', tool: null, ability: '', dc: '15', out: new Set(), open: false, curve: false };
-// The check that was asked aloud: { mark, seen, got: Map(hero -> { total, note }) }.
+// Worked out in core/checks.js, with what the phones do. Asked for here by the tests.
+export { heroCheck, isCheck, takeCheckRolls };
+
+// What this tab keeps of a check, until the tab is closed: whether the DC is
+// told, and the DC of the call that is out. A DC the DM keeps is in no roll, no
+// record, no address and no request: it is here and on this screen, no more.
+const KEPT = 'toonanvil.kept';
+const keptRead = () => { try { return JSON.parse(sessionStorage.getItem(KEPT)) || {}; } catch { return {}; } };
+const keptWrite = (patch) => { try { sessionStorage.setItem(KEPT, JSON.stringify({ ...keptRead(), ...patch })); } catch { /* a tab that keeps nothing */ } };
+
+// The check the DM is thinking of.
+const check = { skill: 'perception', tool: null, ability: '', save: null, dc: '15', out: new Set(), open: false, curve: false,
+  said: keptRead().tell === true, group: true };
+// The check that was asked: { mark, seen, got: Map(hero -> { total, note }) } for
+// the rolls of the log. Asked of the phones it has as well { call, said, dc,
+// group, asked: [hero], calls: Map(hero -> what readCalls() says), gone: Set }.
 let watch = null;
+let pressed = null;     // { key, call }: the call's name, kept until its lines are through
+let looked = null;      // the table whose open calls were read
 let asking = false;     // the press is on its way
 let atDesk = [];        // the heroes as the desk last drew them
 let gear = null;
@@ -214,99 +233,90 @@ let stops = [];
 let charts = null;
 
 const dcNow = () => (/^\s*\d{1,2}\s*$/.test(check.dc) && Number(check.dc) > 0 ? Number(check.dc) : null);
-const usualAbility = (ask, equipment) => (ask.tool && toolFacts(ask.tool, equipment)?.ability) || SKILLS[ask.skill] || null;
+/** The DC totals are weighed against: the one that was told, or the one the DM holds. */
+const dcOf = (w) => (w?.said ? w.dc : dcNow());
+/** This server takes the lines of a check, and a table is open: the phones can be asked. */
+const phones = () => session.isOpen() && session.current()?.checks === true;
+const played = (id) => (session.current()?.profiles || []).some((p) => p.role !== 'dm' && (p.characterIds || []).includes(id));
+const heroOf = (id) => (getState().characters || []).find((c) => c.id === id) || null;
 
-/** What the DM says aloud: "Thieves' Tools with Sleight of Hand". */
-function askWords(ask, equipment) {
-  const beside = [ask.tool && ask.skill && title(ask.skill),
-    ask.ability && ask.ability !== usualAbility(ask, equipment) && ABILITY_NAMES[ask.ability]].filter(Boolean).join(' and ');
-  return `${ask.tool || title(ask.skill)}${beside ? ` with ${beside}` : ''}`;
-}
-
-/**
- * One hero at a check { skill, tool, ability }: { own, lacks, names }, or null
- * when no ability is known for it. `own` is what checkChance() and rollOwn()
- * take. Who is not proficient with the tool tries with the same ability and
- * whatever the skill gives, and the tool adds nothing. `names` are the rolls of
- * the sheet that are this check. Which of two abilities is the better one goes
- * by the `dc`, where there is one: a higher bonus reaches what advantage cannot.
- */
-export function heroCheck(d, ask, equipment, dc = null) {
-  const { skill = null, tool = null, ability = '' } = ask;
-  const usual = usualAbility(ask, equipment);
-  let own = tool ? d.checkFor({ skill, tool, ability }) : null;
-  const lacks = Boolean(tool) && !own;
-  own = own || d.checkFor({ skill, ability: ability || usual });
-  if (!own) return null;
-  const ways = [own];
-  // Rage lets five skills be rolled with Strength. They will, when it is better.
-  const other = !tool && !ability && d.skills[skill]?.other;
-  if (other) {
-    ways.push(d.checkFor({ skill, ability: other.ability }));
-    const worth = (w) => (dc ? checkChance(w, dc) : w.passive);
-    if (worth(ways[1]) > worth(own)) [, own] = ways;
-  }
-  return { own, lacks, names: ways.map((w) => ({ kind: w.tool ? 'tool' : w.skill ? 'skill' : 'check', label: w.label })) };
-}
-
-/**
- * Is this roll the check that was asked? 'roll' for the roll itself, the words
- * after it for a die added to one ("Stealth, with Bardic Inspiration"), else null.
- */
-export function isCheck(payload, names) {
-  const said = String(payload?.label || '').toLowerCase();
-  for (const { kind, label } of names) {
-    const want = label.toLowerCase();
-    if (said === want && payload.kind === kind) return 'roll';
-    if (said.startsWith(`${want}, `) && [kind, 'effect'].includes(payload.kind)) return String(payload.label).slice(want.length + 2);
-  }
-  return null;
-}
-
-/**
- * Take in the rolls of the log, oldest first. `namesOf(hero id)` is what that
- * hero's check is called. The order of the log says what came after the press,
- * not the clocks, because every phone has its own. True when a total changed.
- */
-export function takeCheckRolls(w, events, namesOf) {
-  let changed = false;
-  // Not found: so much was rolled since that it is further back than was read.
-  for (const ev of events.slice(events.findIndex((e) => e.id === w.mark) + 1)) {
-    if (w.seen.has(ev.id)) continue;
-    w.seen.add(ev.id);
-    const total = ev.payload?.total;
-    const how = Number.isFinite(total) && isCheck(ev.payload, namesOf(ev.characterId) || []);
-    const had = w.got.get(ev.characterId);
-    // A die added to a roll from before the press belongs to that roll.
-    if (!how || (how !== 'roll' && !had)) continue;
-    w.got.set(ev.characterId, { total, note: [had && 'rolled again', how !== 'roll' && how].filter(Boolean).join(', ') });
-    changed = true;
-  }
-  return changed;
-}
-
-const inIt = () => atDesk.filter((h) => !check.out.has(h.id));
+const goneFrom = (w, id) => w.gone.has(id) || (w.calls.get(id)?.call === w.call && w.calls.get(id).closed);
+const inIt = () => (watch?.call ? atDesk.filter((h) => watch.asked.includes(h.id) && !goneFrom(watch, h.id)) : atDesk.filter((h) => !check.out.has(h.id)));
 const checkNames = (id) => { const h = atDesk.find((x) => x.id === id); return h && heroCheck(h.d, check, gear)?.names; };
+
+/** What the phones say of this call. 'rows' when somebody left it, true when a total moved. */
+function takeCalls(w, lines) {
+  const was = JSON.stringify([...w.calls]);
+  const out = w.asked.filter((id) => goneFrom(w, id)).length;
+  const now = readCalls(lines, { heroes: w.asked, since: session.current()?.createdAt || null });
+  w.calls = new Map(now.map((c) => [c.hero, c]));
+  // Out of it for good: asked something else later, they do not come back into this one.
+  for (const c of now) if (c.call === w.call && c.closed) w.gone.add(c.hero);
+  if (w.asked.filter((id) => goneFrom(w, id)).length !== out) return 'rows';
+  return JSON.stringify([...w.calls]) !== was;
+}
 
 async function hear() {
   const mine = watch;
   if (!mine) return;
-  const events = await query({ type: 'roll', limit: 200 }).catch(() => null);
+  const [events, lines] = await Promise.all([query({ type: 'roll', limit: 200 }).catch(() => null),
+    mine.call ? logOf(CHECK_TYPES).catch(() => null) : null]);
   // Not read: the next roll reads it as well.
-  if (events && watch === mine && takeCheckRolls(mine, events, checkNames)) shown?.fresh();
+  if (watch !== mine) return;
+  const rolled = Boolean(events) && takeCheckRolls(mine, events, checkNames);
+  const said = lines ? takeCalls(mine, lines) : false;
+  if (said === 'rows') shown?.paint();
+  else if (rolled || said) shown?.fresh();
 }
+
+// The players' rolls and answers, and what is written in this very window. A
+// line of a check is one that not everybody may read, and the stream knows no
+// seat: there it is told as `pages` with no name, as every hidden page is.
+function listen() {
+  stops.forEach((stop) => stop());
+  stops = [live.subscribe(['events', 'pages'], (news) => { if (news.gap || news.changes.some((c) => c.kind === 'events' || !c.id)) hear(); }),
+    onLogged((ev) => { if (ev.type === 'roll' || CHECK_TYPES.includes(ev.type)) hear(); })];
+}
+
+const lastRoll = async () => (await query({ type: 'roll', limit: 1 })).slice(-1)[0]?.id ?? null;
 
 async function startWatch() {
   if (asking || watch) return;
   asking = true;
   try {
-    const [last] = (await query({ type: 'roll', limit: 1 })).slice(-1);
-    watch = { mark: last?.id ?? null, seen: new Set(), got: new Map() };
-    // The players' rolls, and those made in this very window.
-    stops = [live.subscribe(['events'], hear), onLogged((ev) => { if (ev.type === 'roll') hear(); })];
+    watch = { mark: await lastRoll(), seen: new Set(), got: new Map(), call: null, group: true };
+    listen();
   } catch (err) { toast(`Not watching yet. ${err.message}`, 'bad'); }
   asking = false;
   shown?.paint();
+}
+
+/** One call to the phones of everybody who tries. The DC goes with it only when it is told. */
+async function askPhones() {
+  if (asking || watch) return;
+  const dc = dcNow();
+  if (check.said && !dc) { toast('Type the DC first, or do not tell it.', 'warn'); return; }
+  const asked = inIt().filter((h) => heroCheck(h.d, check, gear)).map((h) => h.id);
+  if (!asked.length) return;
+  const ask = { skill: check.skill, tool: check.tool, ability: check.ability, save: check.save };
+  const group = check.group && asked.length > 1;
+  // The same press again, after a reply that was lost, sends the same lines: the
+  // server leaves out what it has. Anything changed is another call.
+  const key = JSON.stringify([ask, asked, check.said, check.said ? dc : null, group]);
+  if (pressed?.key !== key) pressed = { key, call: newCall() };
+  const { call } = pressed;
+  asking = true;
+  try {
+    const mark = await lastRoll();
+    await logAll(callLines(call, ask, asked, { dc, said: check.said, group }));
+    pressed = null;
+    watch = { mark, seen: new Set(), got: new Map(), call, said: check.said, dc: check.said ? dc : null, group, asked, calls: new Map(), gone: new Set() };
+    keptWrite({ call, dc: check.dc, group });
+    listen();
+  } catch (err) { toast(`Nobody was asked. ${err.message}`, 'bad'); }
+  asking = false;
+  shown?.paint();
+  if (watch) hear();
 }
 
 function stopWatch() {
@@ -315,6 +325,70 @@ function stopWatch() {
   watch = null;
   shown?.paint();
 }
+
+/** The check is over, for everybody still in it. If the phones cannot be told, the next call takes its place. */
+async function finishCheck() {
+  const mine = watch;
+  if (!mine?.call) { stopWatch(); return; }
+  if (asking) return;
+  asking = true;
+  const still = mine.asked.filter((id) => !goneFrom(mine, id) && (mine.calls.get(id)?.call ?? mine.call) === mine.call);
+  try {
+    if (still.length) await logAll(still.map((id) => closeLine(mine.call, id)));
+  } catch (err) { toast(`The phones were not told that it is over. ${err.message}`, 'warn'); }
+  asking = false;
+  keptWrite({ call: null, dc: null, group: null });
+  if (watch === mine) stopWatch();
+}
+
+/**
+ * The DM left with a check out, or loaded the page again: it is taken up
+ * where it was. Once for each table. The DC of a kept one is in this tab or
+ * nowhere.
+ */
+function takeUp() {
+  const at = session.current()?.createdAt || '';
+  if (!phones() || watch || asking || looked === at) return;
+  looked = at;
+  (async () => {
+    const lines = await logOf(CHECK_TYPES);
+    const open = readCalls(lines, { since: at || null }).filter((c) => !c.closed);
+    const names = new Set(open.map((c) => c.call));
+    const last = [...lines].reverse().find((e) => e.type === 'check_called' && names.has(e.payload?.call));
+    if (!last || watch || asking) return;
+    const mine = open.filter((c) => c.call === last.payload.call);
+    const [{ call, ask, said, dc, group }] = mine;
+    const mark = await lastRoll();
+    if (watch || asking) return;
+    const kept = keptRead();
+    Object.assign(check, ask, { dc: said ? String(dc) : kept.call === call && kept.dc ? String(kept.dc) : '', open: true });
+    watch = { mark, seen: new Set(), got: new Map(), call, said, dc, group, asked: mine.map((c) => c.hero),
+      calls: new Map(mine.map((c) => [c.hero, c])), gone: new Set(), again: true };
+    listen();
+    shown?.paint();
+  })().catch(() => { looked = null; });
+}
+
+/** A check out of a book ("Call it"): into the fold, and asked of nobody. */
+function fillFrom(called) {
+  if (!called || watch) return false;
+  Object.assign(check, called.ask, { open: true, out: new Set() });
+  if (called.dc) check.dc = String(called.dc);
+  return true;
+}
+
+/** Open the fold and bring it into view, with whatever folds it away. */
+function bringUp(fold) {
+  for (let at = fold; at; at = at.parentElement?.closest('details')) at.open = true;
+  fold.scrollIntoView({ block: 'nearest' });
+  fold.querySelector('summary').focus({ preventScroll: true });
+}
+
+onCall(() => {
+  if (watch || asking) return false;
+  if (shown?.fold.isConnected && fillFrom(takeCall())) { shown.paint(); bringUp(shown.fold); }
+  return true;
+});
 
 /** "55% about even": the figure, and what it means. */
 const chanceSaid = (p) => { const { figure, words } = chanceWords(p); return [el('strong', { class: 'mono' }, figure), el('small', {}, ` ${words}`)]; };
@@ -326,7 +400,7 @@ const dcField = (then) => el('label', {}, 'DC', el('input', { type: 'text', inpu
 
 /** The words under a name: what is in the number, and what is not. */
 const besideName = ({ own, lacks }) => [lacks && 'not proficient with the tool, so no bonus from it', ...tiltWords(own.tilt),
-  ...own.dice.map((x) => `${x.less ? '-' : '+'}${x.dice} ${x.from}`), own.floor && `${own.floor.from}: at least ${own.floor.at} on the die`,
+  ...(own.dice || []).map((x) => `${x.less ? '-' : '+'}${x.dice} ${x.from}`), own.floor && `${own.floor.from}: at least ${own.floor.at} on the die`,
   own.unsaid && `not counted: ${inWords(own.unsaid)}`,
   own.skill && !check.ability && own.ability !== usualAbility(check, gear) && `with ${ABILITY_NAMES[own.ability]}`].filter(Boolean).join(', ');
 
@@ -346,16 +420,17 @@ function oddsPart(setDc) {
       able.map((h) => {
         const beside = besideName(h.at);
         return el('tr', { 'data-hero': h.id }, el('th', { scope: 'row' }, h.name, beside ? el('div', { class: 'muted fine' }, beside) : null),
-          el('td', { class: 'mono' }, sign(h.at.own.mod)), el('td', {}, dc ? chanceSaid(checkChance(h.at.own, dc)) : 'no DC'));
+          el('td', { class: 'mono' }, sign(h.at.own.mod)),
+          el('td', {}, h.at.own.fails ? 'fails by the rules' : dc ? chanceSaid(chanceOf(h.at, dc)) : 'no DC'));
       }));
     const parts = [table];
     if (!dc) parts.push(el('p', { class: 'fine' }, 'Type a DC from 1 to 99, or choose one below.'));
     else if (able.length > 1) {
       parts.push(el('p', { 'data-group': '' }, `At least half pass (${Math.ceil(able.length / 2)} of ${able.length}): `,
-        chanceSaid(groupChance(able.map((h) => checkChance(h.at.own, dc))))));
+        chanceSaid(groupChance(able.map((h) => chanceOf(h.at, dc))))));
     }
     parts.push(el('div', { class: 'btnrow call-who', role: 'group', 'aria-label': 'How hard it is' }, DC_LADDER.map((step) => {
-      const ps = able.map((h) => checkChance(heroCheck(h.d, check, gear, step.dc).own, step.dc));
+      const ps = able.map((h) => chanceOf(heroCheck(h.d, check, gear, step.dc), step.dc));
       const [best, worst] = [Math.max(...ps), Math.min(...ps)].map((p) => chanceWords(p).figure);
       return el('button', { class: 'act ghost small', type: 'button', 'aria-pressed': String(step.dc === dc), onClick: () => setDc(step.dc) },
         `${step.words}, DC ${step.dc}`, el('small', {}, best === worst ? ` ${best}` : ` best ${best}, worst ${worst}`));
@@ -378,13 +453,13 @@ function curveFold() {
     const curves = new Map();
     for (const h of inIt()) {
       if (!heroCheck(h.d, check, gear)) continue;
-      const points = dcs.map((dc) => ({ x: dc, y: drawnAt(checkChance(heroCheck(h.d, check, gear, dc).own, dc)) }));
+      const points = dcs.map((dc) => ({ x: dc, y: drawnAt(chanceOf(heroCheck(h.d, check, gear, dc), dc)) }));
       const key = points.map((p) => p.y).join();
       curves.set(key, { points, who: [...(curves.get(key)?.who || []), h] });
     }
     fold.append(charts.lines({ id: 'party-check-curve', title: `${askWords(check, gear)}: the chance at each DC`,
       xLabel: 'DC', unit: '%', yMin: 0, yMax: 100, empty: 'Nobody tries it.',
-      series: [...curves.values()].map(({ who, points }) => ({ label: inWords(who.map((h) => h.name)), colour: colourOf(who[0].id), points })) }));
+      series: [...curves.values()].map(({ who, points }) => ({ label: inWords(who.map((h) => h.name)), colour: session.colourOf(who[0].id), points })) }));
   };
   if (check.curve && charts) fill();
   fold.addEventListener('toggle', () => {
@@ -399,92 +474,170 @@ function curveFold() {
 
 /** Before it is asked: which check, how hard, and who tries. */
 function weighPart(paint) {
-  const tools = [...new Map(atDesk.flatMap((h) => h.d.tools || []).map((t) => [slug(t.name), t.name])).values()].sort();
+  const held = [...new Map(atDesk.flatMap((h) => h.d.tools || []).map((t) => [slug(t.name), t.name])).values()].sort();
+  // One out of a book, that nobody here is proficient with, may be tried all the same.
+  const known = check.tool && !held.some((t) => slug(t) === slug(check.tool)) ? toolFacts(check.tool, gear)?.name : null;
   // The last hero with it may have left. Skills are always there.
-  if (check.tool && !tools.some((t) => slug(t) === slug(check.tool))) Object.assign(check, { tool: null, skill: check.skill || 'perception', ability: '' });
+  if (check.tool && !known && !held.some((t) => slug(t) === slug(check.tool))) Object.assign(check, { tool: null, skill: check.skill || 'perception', ability: '' });
+  else if (known) check.tool = known;
   const option = (value, words, on) => el('option', { value, selected: on }, words);
   const what = el('select', { 'data-keep': 'party:check:what', onChange: () => {
     const [kind, name] = [what.value.slice(0, 1), what.value.slice(2)];
-    Object.assign(check, { skill: kind === 's' ? name : null, tool: kind === 't' ? name : null, ability: '' });
+    Object.assign(check, { skill: kind === 's' ? name : null, tool: kind === 't' ? name : null, save: kind === 'v' ? name : null, ability: '' });
     paint();
-  } }, el('optgroup', { label: 'Skills' }, Object.keys(SKILLS).map((s) => option(`s:${s}`, title(s), !check.tool && check.skill === s))),
-  tools.length ? el('optgroup', { label: 'Tools somebody is proficient with' }, tools.map((t) => option(`t:${t}`, t, check.tool === t))) : null);
-  const withSkill = check.tool ? el('select', { 'data-keep': 'party:check:skill', onChange: () => { check.skill = withSkill.value || null; paint(); } },
+  } }, el('optgroup', { label: 'Skills' }, Object.keys(SKILLS).map((s) => option(`s:${s}`, title(s), !check.save && !check.tool && check.skill === s))),
+  held.length ? el('optgroup', { label: 'Tools somebody is proficient with' }, held.map((t) => option(`t:${t}`, t, !check.save && check.tool === t))) : null,
+  known ? el('optgroup', { label: 'A tool nobody here is proficient with' }, option(`t:${known}`, known, !check.save)) : null,
+  el('optgroup', { label: 'Saving throws' }, ABILITIES.map((a) => option(`v:${a}`, `${ABILITY_NAMES[a]} save`, check.save === a))));
+  const withSkill = check.tool && !check.save ? el('select', { 'data-keep': 'party:check:skill', onChange: () => { check.skill = withSkill.value || null; paint(); } },
     option('', 'No skill', !check.skill), Object.keys(SKILLS).map((s) => option(s, title(s), check.skill === s))) : null;
   const usual = usualAbility(check, gear);
-  const ability = el('select', { 'data-keep': 'party:check:ability', onChange: () => { check.ability = ability.value; paint(); } },
+  const ability = check.save ? null : el('select', { 'data-keep': 'party:check:ability', onChange: () => { check.ability = ability.value; paint(); } },
     option('', usual ? `${ABILITY_NAMES[usual]}, as usual` : 'Choose one', !check.ability),
     ABILITIES.filter((a) => a !== usual).map((a) => option(a, ABILITY_NAMES[a], check.ability === a)));
 
-  const odds = oddsPart((dc) => {
+  const setDc = (dc) => {
     check.dc = String(dc);
     const field = typed.querySelector('input');
     field.value = check.dc;
     field.defaultValue = check.dc;
     odds.paint();
-  });
+  };
+  const odds = oddsPart(setDc);
   const typed = dcField(() => odds.paint());
   const who = atDesk.length < 2 ? null : el('div', { class: 'btnrow', role: 'group', 'aria-label': 'Who tries' }, atDesk.map((h) => {
     const on = !check.out.has(h.id);
     return el('button', { class: 'act ghost small', type: 'button', 'aria-pressed': String(on), 'aria-label': `${h.name} tries`, style: 'min-width:44px',
       onClick: () => { if (on) check.out.add(h.id); else check.out.delete(h.id); paint(); } }, h.name);
   }));
-  const parts = [el('div', { class: 'call-line' }, el('label', {}, 'Skill or tool', what),
-    withSkill && el('label', {}, 'With a skill', withSkill), el('label', {}, 'Ability', ability), typed),
+  // What the book does with the tool, each with its DC.
+  const tasks = check.tool && !check.save ? toolFacts(check.tool, gear)?.tasks || [] : [];
+  const fromBook = tasks.length ? el('div', { class: 'btnrow call-who', role: 'group', 'aria-label': 'What the book does with it' },
+    el('span', { class: 'fine' }, 'What the book does with it:'),
+    tasks.map((t) => el('button', { class: 'act ghost small', type: 'button', onClick: () => setDc(t.dc) }, `${t.what}, DC ${t.dc}`))) : null;
+  // To hide at all takes 15. The total is then what it takes to find them.
+  const hide = !check.save && check.skill === 'stealth' ? [el('div', { class: 'btnrow call-who' },
+    el('button', { class: 'act ghost small', type: 'button', onClick: () => setDc(HIDE_DC) }, `Hide: DC ${HIDE_DC}`)),
+  el('p', { class: 'fine' }, "Only while Heavily Obscured or behind Three-Quarters or Total Cover, and out of every enemy's sight.")] : [];
+  const able = inIt().filter((h) => heroCheck(h.d, check, gear)).length;
+  const tick = (key, words, on, set) => el('label', { class: 'call-tick', style: 'display:flex;flex-direction:row;align-items:center;gap:6px;min-height:44px' },
+    el('input', { type: 'checkbox', checked: on, 'data-keep': key, onChange: (e) => set(e.target.checked) }), ` ${words}`);
+  const toPhones = phones();
+  const parts = [el('div', { class: 'call-line' }, el('label', {}, 'Skill, tool or save', what),
+    withSkill && el('label', {}, 'With a skill', withSkill), ability && el('label', {}, 'Ability', ability), typed),
+  fromBook, ...hide,
   who && el('p', { class: 'fine' }, 'Who tries'), who, odds.box,
-  el('div', { class: 'btnrow call-who' }, el('button', { class: 'act small', type: 'button', disabled: !inIt().length, onClick: startWatch }, 'Watch for it')),
-  el('p', { class: 'fine' }, 'Ask for the roll aloud, then watch. Each total is weighed here, and no player is sent the DC.'),
+  toPhones ? el('div', { class: 'btnrow call-who' },
+    tick('party:check:said', 'Tell them the DC', check.said, (on) => { check.said = on; keptWrite({ tell: on }); }),
+    atDesk.length > 1 ? tick('party:check:group', 'As a group', check.group, (on) => { check.group = on; }) : null) : null,
+  el('div', { class: 'btnrow call-who' },
+    toPhones ? el('button', { class: 'act small', type: 'button', disabled: !able, onClick: askPhones }, 'Ask their phones') : null,
+    el('button', { class: toPhones ? 'act ghost small' : 'act small', type: 'button', disabled: !inIt().length, onClick: startWatch }, 'Watch for it')),
+  toPhones ? el('p', { class: 'fine' }, 'A DC you do not tell stays on this screen. Asked aloud instead, watch for it: each roll of theirs is weighed here.')
+    : el('p', { class: 'fine' }, 'Ask for the roll aloud, then watch. Each total is weighed here, and no player is sent the DC.'),
   curveFold()];
   return { parts, fresh: () => {} };
 }
 
+/** What stands behind a total: "was 12, with Tactical Mind", "typed by you". */
+const answerNote = (a) => [a.first !== a.total && `was ${a.first}`, a.with && `with ${a.with}`, a.by === 'dm' && 'typed by you'].filter(Boolean).join(', ');
+
 /** After it is asked: who rolled what, and whether that is enough. */
 function watchPart(paint) {
+  const mine = watch;
+  const sent = Boolean(mine.call);
+  const stealth = !check.save && check.skill === 'stealth';
   const rows = inIt().map((h) => {
     const said = el('span', { class: 'call-said' });
+    const hides = el('span', { class: 'btnrow', 'data-hide': '' });
     const line = el('li', { 'data-hero': h.id });
     const field = el('input', { type: 'text', inputmode: 'numeric', maxlength: '3', autocomplete: 'off', class: 'is-short', placeholder: 'Total',
       'aria-label': `Total ${h.name} rolled with real dice`, 'data-keep': `party:check:total:${h.id}`,
       onKeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); count(); } } });
-    const count = () => {
+    const count = async () => {
       const n = field.value.trim();
       if (!/^-?\d+$/.test(n)) { toast('Type the total as a number', 'warn'); field.focus(); return; }
-      field.value = '';
-      watch.got.set(h.id, { total: Number(n), note: 'typed by you' });
-      fresh();
+      if (!sent) {
+        field.value = '';
+        mine.got.set(h.id, { total: Number(n), note: 'typed by you' });
+        fresh();
+        return;
+      }
+      if (Number(n) < -20 || Number(n) > 99) { toast('A total is from -20 to 99', 'warn'); field.focus(); return; }
+      // Written down, so that their phone stops asking for it.
+      try {
+        await logAll([['check_answered', { call: mine.call, throw: null, n: 0, total: Number(n), nat: null, by: 'dm', with: null },
+          { id: `ans-${newCall().slice(4)}`, characterId: h.id }]]);
+        if (field.value.trim() === n) field.value = '';
+      } catch (err) { toast(`Not counted. ${err.message}`, 'bad'); }
     };
-    line.append(el('strong', {}, h.name), said, el('span', { class: 'btnrow' }, field,
-      el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Count the total typed for ${h.name}`, onClick: () => count() }, 'Count it'),
-      el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Take ${h.name} out of the check`,
-        onClick: () => { check.out.add(h.id); paint(); } }, 'Take out')));
-    return { h, line, said };
+    const takeOut = async () => {
+      if (!sent) { check.out.add(h.id); paint(); return; }
+      // Their newest call is another desk's: only this list lets go of them.
+      if (gotOf(h)?.other) { mine.gone.add(h.id); paint(); return; }
+      try {
+        await logAll([closeLine(mine.call, h.id)]);
+      } catch (err) { toast(`${h.name} is still asked. ${err.message}`, 'bad'); return; }
+      mine.gone.add(h.id);
+      if (watch === mine) paint();
+    };
+    const counts = el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Count the total typed for ${h.name}`, onClick: () => count() }, 'Count it');
+    line.append(el('strong', {}, h.name), said, hides, el('span', { class: 'btnrow' }, field, counts,
+      el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Take ${h.name} out of the check`, onClick: takeOut }, 'Take out')));
+    return { h, line, said, hides, typing: [field, counts] };
   });
-  const tally = el('p', { role: 'status', 'data-tally': '' });
+  /** What this hero's total is: the answer of the call, or else their roll in the log. */
+  const gotOf = (h) => {
+    const one = sent ? mine.calls.get(h.id) : null;
+    if (one && one.call !== mine.call) return { other: true };
+    return one?.answer ? { total: one.answer.total, note: answerNote(one.answer) } : mine.got.get(h.id) || null;
+  };
+  /** A Stealth total of 15 or more may be kept as what it takes to find them. Never by itself. */
+  const hideButtons = (h, got) => {
+    if (!stealth || !got || got.other) return [];
+    const hero = heroOf(h.id);
+    const now = hero && hideOf(hero);
+    const button = (words, go) => el('button', { class: 'act ghost small', type: 'button', 'aria-label': `${h.name}: ${words}`, onClick: go }, words);
+    if (got.total < HIDE_DC) return now ? [button(`Under ${HIDE_DC}: they are not hidden`, () => endHiding(hero))] : [];
+    if (got.total > 99 || !hero) return [];
+    if (now?.dc === got.total) return [el('small', {}, `hidden, DC ${now.dc} to find`)];
+    return [button(now ? `Keep ${got.total}` : `They are hidden, with ${got.total}`, () => hideAs(hero, got.total))];
+  };
+  const count = el('p', { role: 'status', 'data-tally': '' });
   // Words are changed where they stand, so that a roll coming in takes nothing
   // from the field the DM is typing in.
   const fresh = () => {
-    const dc = dcNow();
-    let [made, missed] = [0, 0];
-    for (const { h, line, said } of rows) {
-      const got = watch.got.get(h.id);
-      const pass = got && dc ? got.total >= dc : null;
-      if (pass) made += 1; else if (pass === false) missed += 1;
+    const dc = dcOf(mine);
+    const marks = [];
+    for (const { h, line, said, hides, typing } of rows) {
+      const got = gotOf(h);
+      const has = got && !got.other;
+      // Asked something else since: a total for this check would be refused.
+      for (const node of typing) node.hidden = Boolean(got?.other);
+      const pass = has && dc ? got.total >= dc : null;
+      marks.push(pass);
       line.className = `call-one ${pass ? 'is-made' : pass === false ? 'is-failed' : 'is-waiting'}`;
-      said.replaceChildren(...(got ? [el('strong', { class: 'mono' }, String(got.total)), [pass === null ? '' : pass ? ' passed' : ' failed', got.note].filter(Boolean).join(', ')]
-        : [`still to roll ${checkNames(h.id)?.[0].label || ''}`]));
+      said.replaceChildren(...(has ? [el('strong', { class: 'mono' }, String(got.total)), [pass === null ? '' : pass ? ' passed' : ' failed', got.note].filter(Boolean).join(', ')]
+        : [got?.other ? 'asked for something else since' : sent && !played(h.id) ? `nobody plays ${h.name} here: type the total`
+          : `still to roll ${checkNames(h.id)?.[0].label || ''}`]));
+      hides.replaceChildren(...hideButtons(h, got));
     }
-    const need = Math.ceil(rows.length / 2);
-    const left = rows.length - made - missed;
-    tally.textContent = !dc ? 'With no DC only the totals are shown.' : rows.length < 2 ? ''
-      : `${made} of ${rows.length} passed. ${made >= need ? 'At least half: the group passes.'
-        : made + left < need ? 'Fewer than half: the group fails.' : `At least half is ${need}, and ${left} still to roll.`}`;
+    const t = tally(marks);
+    count.textContent = !dc ? (mine.again && !mine.said ? 'The DC was kept on another screen. Type it here to see who passed.' : 'With no DC only the totals are shown.')
+      : rows.length < 2 ? '' : `${t.made} of ${t.asked} passed.${!mine.group ? '' : t.group === 'passes' ? ' At least half: the group passes.'
+        : t.group === 'fails' ? ' Fewer than half: the group fails.' : ` At least half is ${t.need}, and ${t.left} still to roll.`}`;
   };
-  const back = atDesk.filter((h) => check.out.has(h.id));
-  const parts = [el('h4', {}, `Watching for ${askWords(check, gear)}`), el('div', { class: 'call-line' }, dcField(() => fresh())),
-    rows.length ? el('ul', { class: 'call-list' }, rows.map((r) => r.line)) : el('p', { class: 'fine' }, 'Nobody is left in it.'), tally,
+  const back = sent ? [] : atDesk.filter((h) => check.out.has(h.id));
+  const parts = [el('h4', {}, `Watching for ${askWords(check, gear)}`),
+    // A DC that was told is told: the phones weigh their totals against it.
+    el('div', { class: 'call-line' }, mine.said ? el('p', {}, `DC ${mine.dc}, told to the players`)
+      : dcField(() => { if (sent) keptWrite({ call: mine.call, dc: check.dc }); fresh(); })),
+    rows.length ? el('ul', { class: 'call-list' }, rows.map((r) => r.line)) : el('p', { class: 'fine' }, 'Nobody is left in it.'), count,
     back.length ? el('div', { class: 'btnrow' }, back.map((h) => el('button', { class: 'act ghost small', type: 'button',
       onClick: () => { check.out.delete(h.id); paint(); } }, `Put ${h.name} back`))) : null,
-    el('div', { class: 'btnrow' }, el('button', { class: 'act small', type: 'button', onClick: stopWatch }, 'Stop watching'))];
+    el('div', { class: 'btnrow' }, sent ? el('button', { class: 'act small', type: 'button', onClick: finishCheck }, 'Finish the check')
+      : el('button', { class: 'act small', type: 'button', onClick: stopWatch }, 'Stop watching')),
+    sent ? el('p', { class: 'fine' }, 'Who is taken out is asked no more. To ask somebody again, finish this check and ask anew.') : null];
   fresh();
   return { parts, fresh };
 }
@@ -496,10 +649,12 @@ function watchPart(paint) {
 function checkFold(party, equipment) {
   atDesk = party;
   gear = equipment;
+  const came = fillFrom(takeCall());
   const fold = el('details', { class: 'desk-fold', open: check.open, 'data-keep': 'party:check', 'data-opened': String(check.open) });
   fold.addEventListener('toggle', () => { check.open = fold.open; });
-  const mine = { fresh: () => {}, paint: () => {
+  const mine = { fold, fresh: () => {}, paint: () => {
     const inside = fold.contains(document.activeElement);
+    fold.open = check.open || fold.open;
     keeping(fold, draw);
     // The button that was pressed may be gone with its half of the fold.
     if (inside && !fold.contains(document.activeElement)) fold.querySelector('summary').focus({ preventScroll: true });
@@ -512,5 +667,8 @@ function checkFold(party, equipment) {
   };
   draw();
   shown = mine;
+  takeUp();
+  // Called from a book on another screen: the fold is opened and shown once it is on this one.
+  if (came) requestAnimationFrame(() => { if (fold.isConnected) bringUp(fold); });
   return fold;
 }

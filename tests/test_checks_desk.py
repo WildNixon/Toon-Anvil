@@ -132,7 +132,8 @@ ROGUE = {**hero("ada", "Ada Reed"), "classes": [{"class": "rogue", "subclass": N
 FOLD = "[data-keep='party:check']"
 
 
-class AtTheTable(Screens):
+class Table(Screens):
+    """A DM's desk and the phones at one table. The helpers of every class below, and of tests/test_checks_phones.py."""
     PACK = []
 
     def setUp(self):
@@ -179,6 +180,21 @@ window.EventSource = class extends Own { constructor(...a) { super(...a); this.a
 
     def line(self, page, who):
         return page.locator(f"{FOLD} li[data-hero='{who}']")
+
+    def story(self, kind="check_"):
+        """The lines of the log whose type begins so, oldest first."""
+        path = self.sandbox.data / "events.jsonl"
+        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        return [e for e in map(json.loads, lines) if e["type"].startswith(kind)]
+
+    def stage(self, page):
+        page.wait_for_selector("main [data-rendered='dm-stage'] button:visible")
+        return page.evaluate(f"""() => {{ const f = document.querySelector("{FOLD}");
+          return [f.open, f.closest('.rail-fold').open, f.querySelector("[data-keep='party:check:what']").value,
+            f.querySelector("[data-keep='party:check:dc']").value, f.querySelector("[data-keep='party:check:skill']")?.value ?? null]; }}""")
+
+
+class AtTheTable(Table):
 
     def test_the_player_rolls_and_the_desk_scores_it(self):
         desk, phone = self.desk(), self.opened("sheet", self.kim, "player")
@@ -344,6 +360,211 @@ window.EventSource = class extends Own { constructor(...a) { super(...a); this.a
         current = self.disk("encounters", "current")
         self.assertFalse({"skill", "skills", "checks"} & {k for c in current["combatants"] for k in c})
         self.assertEqual(desk.crashed + phone.crashed, [])
+
+LOCK = {"id": "it-lock", "name": "Lock", "qty": 1}
+WHAT, DC = f"{FOLD} [data-keep='party:check:what']", f"{FOLD} [data-keep='party:check:dc']"
+
+
+class CallIt(Table):
+    """A check read in a book goes into the fold with one press, and nobody is asked."""
+
+    def setUp(self):
+        super().setUp()
+        self.keep("characters", {**ROGUE, "inventory": [LOCK]})
+
+    def world(self, page, tab):
+        page.evaluate("() => { location.hash = 'dm-world'; }")
+        page.wait_for_selector("main [data-rendered='dm-world'] button:visible")
+        page.locator("main .world-bar button", has_text=tab).first.click()
+
+    def test_each_call_it_fills_the_fold_and_sends_nothing(self):
+        desk = self.desk()
+        # A lock in a hero's pack: the tool stands in the same sentence as the check.
+        desk.click("summary:text-is('What they carry')")
+        desk.click("[data-keep='party-pack:ada:it-lock'] > summary")
+        self.press(desk, "Call it: Thieves' Tools with Sleight of Hand, DC 15", "[data-keep='party-pack:ada:it-lock']")
+        self.assertEqual(self.stage(desk), [True, True, "t:Thieves' Tools", "15", "sleight of hand"])
+        self.shows(desk, "Pick a lock, DC 15", FOLD)
+
+        # A rule of the book.
+        self.world(desk, "Rules reference")
+        desk.fill("[data-keep='reference']", "hide")
+        desk.click(".rule-row summary:has(strong:text-is('Hide'))")
+        self.press(desk, "Call it: Stealth, DC 15", ".rule-row[open]")
+        self.assertEqual(self.stage(desk), [True, True, "s:stealth", "15", None])
+        self.shows(desk, "Hide: DC 15", FOLD)
+
+        # A trap out of the generator has a SAVE, and a save is what is filled in.
+        self.world(desk, "Improvise")
+        for _ in range(12):
+            self.press(desk, "Roll everything", "main")
+            if desk.locator("main button:text-matches('^Call it: .* save, DC')").count():
+                break
+            self.press(desk, "New seed", "main")
+        self.assertEqual(desk.locator("main button:text-is(\"Call it: Thieves' Tools, DC 15 to disarm a trap\")").count(), 1)
+        save = desk.locator("main button:text-matches('^Call it: .* save, DC')")
+        words = re.fullmatch(r"Call it: (\w+) save, DC (\d+)", save.inner_text())
+        self.assertIn(f"DC {words[2]} {words[1][:3].upper()} save", desk.inner_text("main"))
+        save.click()
+        got = self.stage(desk)
+        self.assertEqual(got[:2] + got[3:], [True, True, words[2], None])
+        self.assertEqual(got[2], f"v:{words[1][:3].lower()}")
+        self.assertEqual(desk.locator(f"{FOLD} [data-keep='party:check:ability']").count(), 0, "a save has no other ability")
+        self.shows(desk, f"{words[1]} save", f"{FOLD} caption")
+
+        # A monster's own words.
+        self.world(desk, "Bestiary")
+        desk.fill("[data-keep='bestiary']", "Gelatinous Cube")
+        self.shows(desk, "Transparent.", ".statblock")
+        self.assertEqual(desk.locator(".statblock button[data-callit]").all_inner_texts(),
+                         ["Call it: Athletics, DC 12", "Call it: Perception, DC 15", "Call it: Athletics, DC 12"])
+        desk.locator(".statblock button:text-is('Call it: Perception, DC 15')").click()
+        self.assertEqual(self.stage(desk), [True, True, "s:perception", "15", None])
+
+        # The DM's Find has it too, and closes when it is pressed.
+        self.world(desk, "Bestiary")
+        desk.keyboard.press("Control+k")
+        desk.wait_for_selector(".find input:focus")
+        desk.fill(".find input", "Climbing")
+        desk.wait_for_selector(".find-row:has-text('Climbing')")
+        desk.keyboard.press("Enter")                             # a narrow screen reads it in a second step
+        desk.wait_for_selector(".find button[data-callit]")
+        self.press(desk, "Call it: Athletics, DC 15", ".find")
+        self.assertEqual(self.stage(desk), [True, True, "s:athletics", "15", None])
+        self.assertEqual(desk.locator(".find").count(), 0)
+
+        # While a check is out, nothing is put over it.
+        self.press(desk, "Watch for it", FOLD)
+        self.shows(desk, "Watching for Athletics", FOLD)
+        self.world(desk, "Rules reference")
+        desk.fill("[data-keep='reference']", "hide")
+        desk.click(".rule-row summary:has(strong:text-is('Hide'))")
+        self.press(desk, "Call it: Stealth, DC 15", ".rule-row[open]")
+        self.shows(desk, "Finish the check that is on first.")
+        self.assertEqual(desk.evaluate("() => location.hash"), "#dm-world")
+
+        # Nobody was asked by any of it.
+        self.assertEqual(self.story(), [])
+        self.assertEqual([x[:200] for x in desk.asked if '"check_' in x], [], "a line of a check was sent")
+        self.assertEqual(desk.crashed, [])
+
+    def test_a_player_is_drawn_no_call_it(self):
+        phone = self.opened("sheet", self.kim, "player")
+        phone.keyboard.press("Control+k")
+        phone.wait_for_selector(".find input:focus")
+        phone.fill(".find input", "Climbing")
+        phone.wait_for_selector(".find-row:has-text('Climbing')")
+        phone.keyboard.press("Enter")
+        self.shows(phone, "DC 15 Strength (Athletics) check", ".find-read")
+        phone.wait_for_timeout(400)
+        self.assertEqual(phone.locator("[data-callit]").count(), 0)
+        self.assertNotIn("Call it", phone.inner_text("body"))
+        self.assertEqual(phone.crashed, [])
+
+
+SPY = """async () => { const r = await import('/modes/dm/runner.js');
+  const list = await (await fetch('/data/compendium/monsters.json')).json();
+  r.addMonsters((list.monsters || list).find((m) => m.id === 'spy'), 1); location.hash = 'dm-deck'; }"""
+HIDDEN = "[data-hidden]"
+
+
+class Hiding(Table):
+    """A Stealth total of 15 or more may be kept as the DC to find that hero. The DM says when, and when it ends."""
+
+    def hidden(self, who="kim"):
+        return [(e["key"], e.get("amount")) for e in self.disk("characters", who).get("effects", []) if not e.get("over")]
+
+    def count(self, desk, who, total):
+        desk.fill(f"{FOLD} [data-keep='party:check:total:{who}']", str(total))
+        desk.keyboard.press("Enter")
+        self.shows(desk, f"{total} ", f"{FOLD} li[data-hero='{who}']")
+
+    def test_a_stealth_total_is_kept_as_the_dc_to_find_them(self):
+        desk, phone = self.opened("dm-stage", self.dm, "dm"), self.opened("sheet", self.kim, "player")
+        desk.evaluate(SPY)
+        desk.wait_for_selector("main [data-rendered='dm-deck'] button:visible")
+        desk.evaluate("() => { location.hash = 'dm-stage'; }")
+        desk.wait_for_selector("main [data-rendered='dm-stage'] .combatant")
+        desk.click(f"{FOLD} > summary")
+        desk.select_option(WHAT, "s:stealth")
+        desk.fill(DC, "3")
+        self.press(desk, "Hide: DC 15", FOLD)
+        self.assertEqual(desk.input_value(DC), "15")
+        self.shows(desk, "Only while Heavily Obscured or behind Three-Quarters or Total Cover, and out of every enemy's sight.", FOLD)
+        desk.fill(DC, "3")                                       # whatever the DC field says, 15 is what it takes to hide
+        self.press(desk, "Watch for it", FOLD)
+        self.assertEqual(desk.locator(HIDDEN).count(), 0)
+
+        self.count(desk, "kim", 14)
+        self.shows(desk, "14 passed", f"{FOLD} li[data-hero='kim']")
+        self.assertEqual(self.line(desk, "kim").locator("button:has-text('hidden')").count(), 0)
+        self.count(desk, "kim", 22)
+        self.press(desk, "They are hidden, with 22", f"{FOLD} li[data-hero='kim']")
+        self.came(lambda: self.hidden(), [("own:hidden", 22)])
+        self.shows(desk, "Kim Ironhand, DC 22 to find", HIDDEN)
+        self.shows(desk, "Invisible", ".party-now")
+        self.shows(phone, "Invisible")
+        self.shows(phone, "It takes a DC 22 Wisdom (Perception) check to find you.")
+
+        # A second try stands in its place: 16 where it was 22, and the Spy's passive 16 is enough. A tie finds.
+        self.shows(desk, "Spy: passive Perception 16, does not notice.", HIDDEN)
+        self.count(desk, "kim", 16)
+        self.press(desk, "Keep 16", f"{FOLD} li[data-hero='kim']")
+        self.came(lambda: self.hidden(), [("own:hidden", 16)])
+        self.shows(desk, "Spy: passive Perception 16, would notice.", HIDDEN)
+        # Poisoned: disadvantage on its checks, so 5 less.
+        desk.evaluate("""async () => { const r = await import('/modes/dm/runner.js');
+          r.toggleCondition(r.state.combatants.find((c) => c.name.startsWith('Spy')).id, 'Poisoned'); }""")
+        self.count(desk, "ada", 15)                              # any redraw of the desk
+        self.press(desk, "They are hidden, with 15", f"{FOLD} li[data-hero='ada']")
+        self.shows(desk, "Spy: passive Perception 11, does not notice.", f"{HIDDEN} [data-hides='kim']")
+        self.shows(desk, "Ada Reed, DC 15 to find", HIDDEN)
+
+        # The foe looks: its roll is on this screen, and in no line.
+        self.heard_all(desk)
+        before = (self.sandbox.data / "events.jsonl").read_text(encoding="utf-8")
+        desk.click(f"{HIDDEN} [data-hides='kim'] button:text-is('Roll Perception')")
+        self.shows(desk, "Only you see it.", f"{HIDDEN} [data-hides='kim']")
+        said = desk.inner_text(f"{HIDDEN} [data-hides='kim'] [data-rolled]")
+        total = int(re.search(r"Spy rolled (\d+): ", said)[1])
+        self.assertIn(f"Spy rolled {total}: {'finds' if total >= 16 else 'does not find'} Kim Ironhand.", said)
+        self.assertIn("with disadvantage", said)
+        self.heard_all(phone)
+        self.assertEqual((self.sandbox.data / "events.jsonl").read_text(encoding="utf-8"), before, "the Story was told")
+        for words in self.reached(phone) + [phone.inner_text("body")]:
+            self.assertNotRegex(words, r"Spy rolled|passive Perception|does not notice|would notice")
+        self.assertEqual(self.hidden(), [("own:hidden", 16)], "nothing ends by itself")
+
+        # Under 15 a hidden hero is hidden no more, when the DM says so.
+        self.count(desk, "ada", 9)
+        self.press(desk, "Under 15: they are not hidden", f"{FOLD} li[data-hero='ada']")
+        self.came(lambda: self.hidden("ada"), [])
+
+        # Invisible by a spell as well: found, the spell is still on them.
+        rec = self.disk("characters", "kim")
+        rec["conditions"] = ["Invisible"]
+        self.assertEqual(self.put("/api/characters/kim?changed=conditions", rec, token=self.dm).status, 200)
+        self.press(desk, "Kim Ironhand is found", HIDDEN)
+        self.came(lambda: self.hidden(), [])
+        self.until(desk, "() => !document.querySelector('[data-hidden]')")
+        self.assertIn("Invisible", desk.inner_text(".party-now"))
+        self.assertEqual(desk.locator(f"{HIDDEN} button, {FOLD} button:has-text('made a noise')").count(), 0)
+        self.assertEqual(desk.crashed + phone.crashed, [])
+
+    def test_hiding_with_no_fight_and_no_table(self):
+        self.post("/api/table/close", {}, token=self.dm)
+        desk = self.opened("dm-stage", None, "dm")
+        desk.click(f"{FOLD} > summary")
+        desk.select_option(WHAT, "s:stealth")
+        self.press(desk, "Watch for it", FOLD)
+        self.count(desk, "kim", 18)
+        self.press(desk, "They are hidden, with 18", f"{FOLD} li[data-hero='kim']")
+        self.shows(desk, "Kim Ironhand, DC 18 to find", HIDDEN)
+        self.shows(desk, "No foes are in a fight.", HIDDEN)
+        self.press(desk, "Kim Ironhand attacked or cast aloud", HIDDEN)
+        self.until(desk, "() => !document.querySelector('[data-hidden]')")
+        self.assertEqual(self.hidden(), [])
+        self.assertEqual(desk.crashed, [])
 
 
 if __name__ == "__main__":
