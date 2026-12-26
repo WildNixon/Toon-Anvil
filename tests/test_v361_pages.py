@@ -175,6 +175,7 @@ class EveryKind(Door):
         self.drop(page, ("b.pdf", b"%PDF-1.4"))
         self.shows(page, "These are pictures of pages", ".hb-report")
         page.locator(".hb-report", has_text="b.pdf").get_by_text("Write it by hand").click()
+        self.press(page, "A subclass")
         self.assertTrue(page.locator(".hb-name").evaluate("(n) => n === document.activeElement"))
 
 
@@ -182,6 +183,7 @@ class Correcting(Door):
     def test_by_hand_from_nothing(self):
         page = self.bench()
         self.press(page, "Start from nothing")
+        self.press(page, "A subclass")
         self.press(page, "Save to library")
         self.told(page, "Give the subclass a name first.")
         page.fill(".hb-name", "Order of the Bent Spoon")
@@ -350,7 +352,7 @@ class Answers(Door):
         self.drop(page, "gmbinder.html", "links.html", "species.html", ("notes.docx", b"PK\x03\x04"), "several.html", "monster.md", "empty.md")
         page.wait_for_function("() => document.querySelectorAll('.hb-review').length === 4")
         said = " ".join(page.locator(".hb-door").inner_text().split())
-        for words in ("notes.docx cannot be read here", "Web Page, Filtered", "list of names or links", "It is empty.", "Puddlefolk is a species. Build cannot use a species of your own yet",
+        for words in ("notes.docx cannot be read here", "Web Page, Filtered", "list of names or links", "It is empty.", "Puddlefolk is a species. Look it over before it is saved.",
                       "College of Echoes: bard, 4 features", "Ditch Warden Conclave: ranger, 2 features", "Lamp Heron: challenge 1"):
             self.assertIn(words, said)
         # The sentence stays, and says what to do next.

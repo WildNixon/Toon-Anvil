@@ -100,7 +100,7 @@ export function ruleLine(effect, have) {
 /** What the sheet does not do with this rule, in words, or null. */
 export function idleWords(e, have) {
   if (!EFFECT_TYPES[e.type]) return 'This kind of rule cannot be changed here';
-  if (e.requiresToggle && !stanceWords(e.requiresToggle, have)) return 'It waits for a stance that this subclass does not have, so it does nothing';
+  if (e.requiresToggle && !stanceWords(e.requiresToggle, have)) return `It waits for a stance that this ${have.called || 'subclass'} does not have, so it does nothing`;
   switch (e.type) {
     case 'proficiency': {
       if (e.kind === 'tool' && have.tools) return null;
@@ -233,7 +233,7 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
   const select = (options, value, onPick, attrs = {}) => {
     const known = options.some(([k]) => k === (value ?? ''));
     return el('select', { ...attrs, onChange: (ev) => onPick(ev.target.value) },
-      (known ? options : [...options, [value, `${value} (not in this subclass)`]])
+      (known ? options : [...options, [value, `${value} (not in this ${have.called || 'subclass'})`]])
         .map(([k, label]) => el('option', { value: k, selected: k === (value ?? '') }, label)));
   };
   const input = (attrs, onType) => el('input', { type: 'text', autocomplete: 'off', ...attrs,

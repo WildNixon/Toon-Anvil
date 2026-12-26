@@ -12,9 +12,6 @@ import { reguess } from './rules.js';
 
 /** Kinds nothing in the app can use yet. Saying so is better than saving something dead. */
 export const DEAD_WORDS = {
-  species: { called: 'species', say: 'is a species. Build cannot use a species of your own yet, so it cannot be saved here.' },
-  background: { called: 'background', say: 'is a background. Build cannot use a background of your own yet, so it cannot be saved here.' },
-  feat: { called: 'feat', say: 'is a feat. Build cannot use a feat of your own yet, so it cannot be saved here.' },
   class: { called: 'whole class', say: 'is a whole class. Build cannot use a class of your own yet, only a subclass for one of the twelve, so it cannot be saved here.' },
 };
 const KIND_NAMES = { subclass: 'Subclass', monster: 'Monster', 'magic-item': 'Magic item', spell: 'Spell' };
@@ -26,18 +23,18 @@ let waiting = null;
 const settled = () => { pressed = false; const fn = waiting; waiting = null; if (fn) setTimeout(fn, 30); };
 document.addEventListener('pointerdown', () => { pressed = true; }, true);
 for (const over of ['pointerup', 'pointercancel']) document.addEventListener(over, settled, true);
-function afterPress(fn) { if (pressed) waiting = fn; else setTimeout(fn); }
+export function afterPress(fn) { if (pressed) waiting = fn; else setTimeout(fn); }
 
 /** The record has every letter already, so the redraw has nothing of its own to bring back. */
-const typed = (fn) => (e) => { e.target.defaultValue = e.target.value; fn(e); };
+export const typed = (fn) => (e) => { e.target.defaultValue = e.target.value; fn(e); };
 
 let n = 0;
-const field = (label, input, wide = false) => {
+export const field = (label, input, wide = false) => {
   const id = `hb-f${n += 1}`;
   input.id = id;
   return el('div', { class: `field${wide ? ' is-wide' : ''}` }, el('label', { for: id }, label), input);
 };
-const select = (options, value, onChange, keep) => {
+export const select = (options, value, onChange, keep) => {
   const s = el('select', { 'data-keep': keep, onChange: (e) => onChange(e.target.value) },
     options.map(([v, label]) => el('option', { value: v, selected: String(v) === String(value) }, label)));
   s.value = String(value);

@@ -25,6 +25,7 @@ import { conditionRules } from './conditions.js';
 import { keysOf, readRolls, tiltsOf } from './tilts.js';
 import { asFeatures, sound } from './given.js';
 import { DAMAGE_TYPES } from './engine.js';
+import { NEW_KINDS } from './store.js';
 import {
   applyIncreases, backgroundGifts, brewSkills, capstones, castingNote, heroFeats, rulesHere, skillsDue, skillTrait, title, toolFacts, toolGrants, toolNames, toolsHeld,
 } from './feats.js';
@@ -1182,7 +1183,7 @@ function collectFeatures(ch, sources, worn = []) {
       // brew whose id matched a bundled subclass, so the simulator measured
       // the compendium's empty effect lists while claiming to measure the
       // mapper's output.
-      const brewed = (sources.homebrew || []).find((h) => h.id === entry.subclass);
+      const brewed = (sources.homebrew || []).find((h) => h.id === entry.subclass && !NEW_KINDS.includes(h.kind));
       const sub = brewed || (cls.subclasses || []).find((s) => s.id === entry.subclass);
       if (sub) {
         for (const [i, f] of (sub.features || []).entries()) {

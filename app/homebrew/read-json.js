@@ -7,6 +7,7 @@
  */
 
 import { slug } from '../core/rules2024.js';
+import { NEW_KINDS } from '../core/store.js';
 import { validateEffect } from './effects.js';
 import { fromMarkdown, plain, tidy } from './blocks.js';
 import { CLASS_NAMES, feature, findEdition, firstLevel, idFor, understand } from './reader.js';
@@ -75,7 +76,7 @@ function plainBrew(data, meta) {
 /* ------------------------------------------------------------------ */
 
 /** "{@damage 2d6}" -> "2d6", "{@spell fireball|PHB}" -> "fireball". */
-const untag = (s) => {
+export const untag = (s) => {
   let t = String(s);
   for (let i = 0; i < 4 && /\{@/.test(t); i += 1) {
     t = t.replace(/\{@(\w+) ?([^{}]*)\}/g, (_, tag, arg) => {
@@ -89,7 +90,7 @@ const untag = (s) => {
 };
 
 /** One of their entries as a text. */
-function entry(e) {
+export function entry(e) {
   if (typeof e === 'string' || typeof e === 'number') return tidy(untag(e));
   const x = obj(e);
   const inner = () => [...list(x.entries), ...(x.entry ? [x.entry] : [])].map(entry).filter(Boolean).join('\n\n');
@@ -100,7 +101,7 @@ function entry(e) {
   if (/^ref|^image|^gallery/.test(x.type || '')) return '';
   return [x.name ? `**${tidy(untag(x.name)).replace(/[.:]$/, '')}.**` : '', inner()].filter(Boolean).join(' ');
 }
-const entries = (v) => list(v).map(entry).filter(Boolean).join('\n\n');
+export const entries = (v) => list(v).map(entry).filter(Boolean).join('\n\n');
 
 function toolsSubclass(sub, data, meta) {
   const mine = (f) => str(f.subclassShortName || f.subclassName).toLowerCase() === str(sub.shortName || sub.name).toLowerCase()
@@ -218,6 +219,8 @@ const NEEDS = { monster: ['ac', 'hp', 'speed', 'cr'], spell: ['school', 'casting
 
 function one(data, meta) {
   const d = obj(data);
+  // A species, a background or a feat that this app exported.
+  if (NEW_KINDS.includes(d.kind) && str(d.name)) return [{ kind: d.kind, name: str(d.name), _json: d, _meta: meta }];
   if (list(d.features).length) return [{ kind: 'subclass', brew: plainBrew(d, meta) }];
   if (d.challenge_rating !== undefined || (d.armor_class !== undefined && d.hit_points !== undefined)) return [content('monster', open5eMonster(d), NEEDS.monster)];
   if (d.casting_time !== undefined) return [content('spell', open5eSpell(d), NEEDS.spell)];
@@ -259,7 +262,7 @@ export function fromJson(text, meta = {}) {
   const lists = { subclass: (x) => ({ kind: 'subclass', brew: toolsSubclass(x, d, meta) }), monster: (x) => content('monster', toolsMonster(x), NEEDS.monster),
     spell: (x) => content('spell', toolsSpell(x), NEEDS.spell), item: (x) => content('magic-item', toolsItem(x), NEEDS['magic-item']) };
   for (const [key, make] of Object.entries(lists)) if (Array.isArray(d[key])) results.push(...d[key].filter((x) => x?.name).map(make));
-  for (const [key, kind] of Object.entries(DEAD)) if (Array.isArray(d[key])) results.push(...d[key].filter((x) => x?.name).map((x) => ({ kind, name: str(x.name) })));
+  for (const [key, kind] of Object.entries(DEAD)) if (Array.isArray(d[key])) results.push(...d[key].filter((x) => x?.name).map((x) => ({ kind, name: str(x.name), _json: x, _meta: meta })));
   if (!results.length) {
     const many = Array.isArray(data) ? data : list(d.results).length ? d.results : list(d.homebrew).length ? d.homebrew : list(d.subclasses).length ? d.subclasses : [data];
     for (const x of many.slice(0, 500)) results.push(...one(x, meta));

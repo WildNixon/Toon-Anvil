@@ -464,8 +464,10 @@ Reload any page that is still open from 3.6.0.
   more.
 
 ### Not yet
-- Species, backgrounds, feats and whole classes of your own are recognised, and
-  cannot be used in Build.
+- Whole classes of your own are recognised, and cannot be used in Build. Species,
+  backgrounds and feats can, since the version after 3.12.0. Not read out of a
+  PDF book: backgrounds, and species of the 2024 rules. Drop such a page by
+  itself, or write it by hand.
 - An adventure is read into its parts. Its own screen comes with 3.8.
 
 ## [3.6.0] - 2026-12-24

@@ -9,7 +9,7 @@
 import { initDb, db, changeRecord, compendia, compendium as book, openRealStore, again, dataFile, listTogether,
   ownComputer } from './core/db.js';
 import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onListenerTime,
-  cap, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
+  cap, listsHere, notHere, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
 import { setContext, subscribe as onEvent } from './core/events.js';
 import { activeCampaign } from './core/campaign.js';
@@ -267,6 +267,8 @@ function reconcileHp(character, state = getState()) {
   if (!character?.classes?.length || !compendium?.classes) return character;
   // A damaged homebrew file may be what this hero's hit points rest on.
   if (homebrew?.some((h) => h._error)) return character;
+  // So may a species or a feat that this screen does not have.
+  if (notHere(character, listsHere(state), homebrew).length) return character;
   const storedMax = Number(character.hp?.max || 0);
   const d = derive(character, sources(state));
   if (storedMax === d.hp.max) return character;

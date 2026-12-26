@@ -46,14 +46,78 @@ let state = {
 
 export function getState() { return state; }
 
+/**
+ * The kinds of homebrew that are not a subclass. A record says so in `kind`;
+ * one with no kind, or one nobody knows, may be a subclass of an older version.
+ */
+export const NEW_KINDS = ['species', 'background', 'feat', 'class'];
+const LIST_OF = { species: 'species', background: 'backgrounds', feat: 'feats', class: 'classes' };
+
+/**
+ * The table's own of one kind, in the shape of the bundled ones. Left out: a
+ * damaged file, and one with the id of a bundled one or of a bundled subclass,
+ * for then an id would mean two things.
+ */
+export function ownOf(homebrew, kind, compendium = getState().compendium) {
+  const taken = new Set([...(compendium?.[LIST_OF[kind]] || []),
+    ...(compendium?.classes || []).flatMap((c) => c.subclasses || [])].map((x) => x.id));
+  return (homebrew || []).filter((h) => h?.kind === kind && !h._error && h.id && h.name && !taken.has(h.id));
+}
+
 /** What derive() needs, out of the state: the rules, and the homebrew beside them. */
 export function sources({ compendium: c, homebrew } = getState()) {
+  const and = (list, kind) => {
+    const own = ownOf(homebrew, kind, c);
+    return own.length ? [...(list || []), ...own] : list || [];
+  };
   return {
-    classes: c.classes || [], species: c.species || [],
-    backgrounds: c.backgrounds || [], feats: c.feats || [],
+    classes: c.classes || [], species: and(c.species, 'species'),
+    backgrounds: and(c.backgrounds, 'background'), feats: and(c.feats, 'feat'),
     srdEffects: c.srdEffects || {}, equipment: c.equipment,
     homebrew: homebrew || [],
   };
+}
+
+/** The lists a screen picks from: the bundled ones, and the table's own after them. */
+export function listsHere(state = getState()) {
+  const { species, backgrounds, feats, classes } = sources(state);
+  return { species, backgrounds, feats, classes };
+}
+
+// Where a hero's feats are named: a slot, or a fighting style. Two styles are
+// the class's own and no feat.
+const FEAT_SLOT = /^feat:(?:background|species|[^:]+:\d+)$|^fighting-style-\w+$/;
+const NO_FEAT = new Set(['blessed-warrior', 'druidic-warrior']);
+
+/**
+ * What this hero has that is in no list here, as [{ what, id }]: removed by the
+ * DM, or this screen has the hero and not the table's rules.
+ */
+export function notHere(hero, lists, homebrew) {
+  const has = (list, id) => (list || []).some((x) => x.id === id);
+  const out = [];
+  const ask = (what, id, there) => {
+    if (typeof id === 'string' && id && !there && !out.some((x) => x.what === what && x.id === id)) out.push({ what, id });
+  };
+  ask('species', hero?.species, has(lists.species, hero?.species));
+  ask('background', hero?.background, has(lists.backgrounds, hero?.background));
+  for (const e of hero?.classes || []) {
+    const cls = (lists.classes || []).find((c) => c.id === String(e.class).toLowerCase());
+    ask('class', e.class, cls);
+    ask('subclass', e.subclass, has(cls?.subclasses, e.subclass)
+      || (homebrew || []).some((h) => h.id === e.subclass && !h._error && !NEW_KINDS.includes(h.kind)));
+  }
+  const slots = Object.entries(hero?.choices || {}).filter(([k, v]) => FEAT_SLOT.test(k) && !NO_FEAT.has(v)).map(([, v]) => v);
+  for (const id of [...(Array.isArray(hero?.feats) ? hero.feats : []), ...slots]) ask('feat', id, has(lists.feats, id));
+  return out;
+}
+
+/** The same in words, or null when all of it is here. */
+export function notHereLine(gone) {
+  if (!gone.length) return null;
+  const [one] = gone;
+  const said = gone.length > 1 ? `${inWords(gone.map((x) => `${x.what} (${x.id})`))} are` : `${one.what}, ${one.id}, is`;
+  return `This hero's ${said} not among the rules here. Choose another, or open this hero where the table is.`;
 }
 
 /** Shallow-merge a patch and notify. Never mutate `state` directly. */

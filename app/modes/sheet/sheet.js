@@ -5,7 +5,7 @@
  * Chronicle is only rich because the sheet is honest about what happened.
  */
 
-import { cap, getState, el, inWords, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
+import { cap, getState, el, inWords, listsHere, notHere, notHereLine, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
 import { log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { askMade, byName, entriesNamed, smithy, unmade } from '../shop/magic.js';
@@ -227,6 +227,13 @@ function paint() {
     active: tab,
     onSelect: (id) => { tab = id; draw(); },
   }));
+
+  // What this screen does not have of the hero is not counted, and not written down.
+  const gone = notHere(character, listsHere(), getState().homebrew);
+  if (gone.length) {
+    main.append(el('p', { class: 'panel said not-here' },
+      `${notHereLine(gone)} Hit points are left as they were until ${gone.length > 1 ? 'they are' : 'it is'}.`));
+  }
 
   // Armed is armed wherever you are: the act bar and the spells roll from
   // other tabs, and advantage nobody can see is a wrong roll.

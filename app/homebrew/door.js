@@ -11,6 +11,7 @@ import { authHeaders, serverBase } from '../core/db.js';
 import { CATEGORY_LABELS, uploadPdf, verdictLine } from '../core/shelf.js';
 import { ACCEPT, READS, insteadOf, readBrought } from './read-file.js';
 import { contentRow, DEAD_WORDS } from './correct.js';
+import { ORIGINS } from './origin.js';
 import { cap } from '../core/store.js';
 
 const MOST = 200;        // files of one drop
@@ -18,8 +19,10 @@ let reports = [];        // { id, name, busy, results, why, note, pdf, book }, n
 let paste = null;        // { text, html }: the open field; html is what the clipboard had beside the words
 let left = null;         // files that are not read here, in one sentence
 let nextId = 1;
+let asking = null;       // where "What is it?" is asked: the button that was pressed
 
-/** `app` is what the bench gives: { draw, stageAll(brews), stateOf(brew), openBook(doc), openDeck(slug), blank(), saved() }. */
+/** `app` is what the bench gives: { draw, stageAll(brews), stateOf(brew), openBook(doc), openDeck(slug), blank(kind), saved(),
+ * openOrigin(x), originState(x) }. */
 let app = null;
 export function useDoor(hooks) { app = hooks; }
 
@@ -171,7 +174,7 @@ function choose(folder) {
 
 export function doorPanel(extra = []) {
   const panel = el('div', { class: 'panel rivets accent hb-door' }, el('span', { class: 'lvl accent' }, 'Import'), el('h3', {}, 'Ingest a homebrew page'),
-    el('p', { class: 'muted' }, 'Bring a subclass, a monster, an item or a spell from anywhere: a saved web page, a Homebrewery or GM Binder file, notes in Markdown or text, JSON, or a PDF. '
+    el('p', { class: 'muted' }, 'Bring a subclass, a species, a background, a feat, a monster, an item or a spell from anywhere: a saved web page, a Homebrewery or GM Binder file, notes in Markdown or text, JSON, or a PDF. '
       + 'You then see what was found, put right what is wrong, and save it.'));
   const drop = el('div', { class: 'empty hb-drop', role: 'button', tabindex: '0', 'aria-label': 'Drop homebrew pages or PDF books', onClick: () => choose(false),
     onKeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(false); } } },
@@ -198,7 +201,8 @@ export function doorPanel(extra = []) {
   panel.append(drop, el('div', { class: 'btnrow' },
     el('button', { type: 'button', class: 'act ghost', 'aria-expanded': String(Boolean(paste)), onClick: () => openPaste(!paste) }, 'Paste text'),
     'webkitdirectory' in HTMLInputElement.prototype ? el('button', { type: 'button', class: 'act ghost', onClick: () => choose(true) }, 'Choose a folder') : null,
-    el('button', { type: 'button', class: 'act ghost', onClick: () => app.blank() }, 'Start from nothing'), ...extra));
+    el('button', { type: 'button', class: 'act ghost', 'aria-expanded': String(asking === 'top'), onClick: () => ask('top') }, 'Start from nothing'), ...extra));
+  if (asking === 'top') panel.append(whatIsIt());
   if (paste) panel.append(pasteBox());
   if (left) panel.append(el('div', { class: 'note warn hb-report', role: 'status' }, left));
   if (reports.length) panel.append(el('div', { class: 'hb-reports', role: 'status', 'aria-live': 'polite' }, reports.map(reportRow)));
@@ -264,7 +268,7 @@ function reportRow(r) {
   if (r.why) {
     box.append(el('p', {}, r.pdf ? r.why : `Nothing was found. ${r.why}`));
     if (r.fix?.length) box.append(el('ul', { class: 'mono' }, r.fix.map((line) => el('li', {}, line))));
-    if (!r.pdf) box.append(byHand());
+    if (!r.pdf) box.append(byHand(r.id));
     return box;
   }
   const brews = r.results.filter((x) => x.brew);
@@ -278,6 +282,7 @@ function reportRow(r) {
   }
   const swap = (x, results) => { r.results = r.results.flatMap((y) => (y === x ? results : [y])); };
   for (const x of rest) {
+    if (ORIGINS.includes(x.kind)) { box.append(originRow(x, name, swap)); continue; }
     box.append(DEAD_WORDS[x.kind] ? el('div', { class: 'hb-found' }, el('span', { class: 'chip' }, cap(DEAD_WORDS[x.kind].called)),
       el('span', { class: 'hb-info' }, `${x.name || 'It'} ${DEAD_WORDS[x.kind].say}`),
       x._part ? small('It is a subclass', () => app.readAs(x._part, 'subclass', (results) => { swap(x, results); app.stageAll(results.filter((y) => y.brew).map((y) => y.brew)); }), { class: 'act ghost small', 'aria-label': `Read ${x.name || name} as a subclass` }) : null)
@@ -286,8 +291,32 @@ function reportRow(r) {
   return box;
 }
 
-function byHand() {
-  return el('div', { class: 'btnrow' }, small('Paste the text', () => openPaste()), small('Write it by hand', () => app.blank(), { class: 'act ghost small' }));
+function byHand(at) {
+  return el('div', {}, el('div', { class: 'btnrow' }, small('Paste the text', () => openPaste()),
+    small('Write it by hand', () => ask(at), { class: 'act ghost small', 'aria-expanded': String(asking === at) })),
+  asking === at ? whatIsIt() : null);
+}
+
+/** Before writing by hand: which of the four. */
+function ask(at) {
+  asking = asking === at ? null : at;
+  app.draw();
+  document.querySelector('.hb-what button')?.focus();
+}
+function whatIsIt() {
+  const pick = (kind, label) => small(label, () => { asking = null; app.blank(kind); }, { class: 'act ghost small' });
+  return el('div', { class: 'hb-what', role: 'group', 'aria-label': 'What is it?' }, el('p', {}, 'What is it?'),
+    el('div', { class: 'btnrow' }, pick('subclass', 'A subclass'), pick('species', 'A species'), pick('background', 'A background'), pick('feat', 'A feat')));
+}
+
+/** A species, a background or a feat: looked over in its own review. */
+function originRow(x, name, swap) {
+  const called = x.name || 'It';
+  const state = app.originState(x);
+  return el('div', { class: 'hb-found' }, el('span', { class: 'chip' }, cap(x.kind)),
+    el('span', { class: 'hb-info' }, `${called} is a ${x.kind}. ${{ open: 'It is open below.', saved: 'It is in your library.' }[state] || 'Look it over before it is saved.'}`),
+    state === 'saved' ? null : small(state ? 'Go to it' : 'Open the review', () => app.openOrigin(x), { 'aria-label': state ? `Go to ${called}` : `Open the review of ${called}` }),
+    !state && x._part ? small('It is a subclass', () => app.readAs(x._part, 'subclass', (results) => { swap(x, results); app.stageAll(results.filter((y) => y.brew).map((y) => y.brew)); }), { class: 'act ghost small', 'aria-label': `Read ${x.name || name} as a subclass` }) : null);
 }
 
 const KINDS = { subclasses: ['subclass', 'subclasses'], monster: ['monster', 'monsters'], magic_item: ['magic item', 'magic items'], spell: ['spell', 'spells'], feat: ['feat', 'feats'], species: ['species', 'species'],
@@ -312,7 +341,7 @@ function bookRows(r) {
     out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, `Also in it: ${kindWords(Object.fromEntries(kinds.map((k) => [k.kind, k.count])))}.`),
       small('Show them in the library', () => app.openBook(r.book), { class: 'act ghost small' })));
   }
-  if (!subs.length && !kinds.length) out.push(byHand());
+  if (!subs.length && !kinds.length) out.push(byHand(r.id));
   if (pdf.adventure) {
     out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, 'It is an adventure. Its pages, people, monsters and items come in after you have looked them over.'),
       small('Open this adventure', async () => (await import('../modes/dm/shared.js')).openAdventure(pdf.document || pdf.slug, pdf.name))));
