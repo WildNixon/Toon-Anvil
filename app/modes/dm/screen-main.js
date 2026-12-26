@@ -129,8 +129,11 @@ const RULES = [
 function rulesPanel() {
   const list = el('div', {}, fine('Looking them up...'));
   const fill = () => list.replaceChildren(...conditions.map((c) => fold(`cond:${c.id}`, c.name, el('p', { class: 'fine scr-rule' }, c.text.replace(/_/g, '')))));
-  if (conditions) fill(); else compendium('conditions').then((all) => { conditions = all; fill(); }, () => { list.replaceChildren(fine('They could not be read. Open this tab again.')); });
-  return box('Rules at a glance', ...RULES.map(([id, name, rows]) => fold(`rule:${id}`, name, table(rows), id === 'dc')), fold('rule:conditions', 'Conditions', list));
+  const book = fold('rule:conditions', 'Conditions', list);
+  // The file is asked for when the fold is opened, not at the start of every evening.
+  const look = () => compendium('conditions').then((all) => { conditions = all; fill(); }, () => { list.replaceChildren(fine('They could not be read. Close this and open it again.')); });
+  if (conditions) fill(); else book.addEventListener('toggle', () => { if (book.open && !conditions) look(); });
+  return box('Rules at a glance', ...RULES.map(([id, name, rows]) => fold(`rule:${id}`, name, table(rows), id === 'dc')), book);
 }
 
 /* ------------------------------------------------------------------ */

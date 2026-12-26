@@ -208,6 +208,13 @@ class OneScreen(Bell):
         self.assertIn(line["text"][:40], self.words(page))
         self.assertEqual(page.crashed, [])
 
+    def test_the_conditions_are_looked_up_when_the_fold_is_opened(self):
+        page = self.at("ch1", "Main")
+        book = page.locator("details", has=page.locator("> summary", has_text=re.compile("^Conditions$")))
+        book.locator("> summary").click()
+        self.until(page, "() => [...document.querySelectorAll('.scr-body details details > summary')].some((s) => s.textContent === 'Grappled')")
+        self.assertEqual(page.crashed, [])
+
     def test_a_scene_opens_on_its_tab_while_it_runs(self):
         page = self.at("ch1", "Main", run=True)
         page.select_option("[data-keep='scr:scene']", "cellar")

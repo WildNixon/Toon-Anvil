@@ -210,15 +210,17 @@ class Sending(Phone):
         # The second phone has not heard of the first one's answer when it rolls.
         other.route("**/api/changes**", lambda r: r.abort())
         other.route("**/api/stream**", lambda r: r.abort())
+        # A wait that was open already may still answer: then it cannot read the log.
+        other.route("**/api/events?**", lambda r: r.abort() if r.request.method == "GET" else r.fallback())
         self.fall(page, 12)
         self.roll(page)
         self.shows(page, "Stealth: 17, made it.", SAID)
-        if other.locator(ASK).count():
-            self.fall(other, 2)
-            self.roll(other)
-            self.told(other, "You have sent a total for this already")
-        other.unroute("**/api/changes**")
-        other.unroute("**/api/stream**")
+        self.fall(other, 2)
+        self.roll(other)
+        self.told(other, "You have sent a total for this already")
+        for road in ("**/api/changes**", "**/api/stream**", "**/api/events?**"):
+            other.unroute(road)
+        self.post("/api/table/giving", {"open": True}, token=self.dm)     # the next news of any kind reads again
         self.shows(other, "Stealth: 17, made it.", SAID)
         self.assertEqual(self.answers(), [(17, 0, "player", None)])
 
