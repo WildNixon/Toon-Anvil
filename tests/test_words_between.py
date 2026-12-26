@@ -45,6 +45,24 @@ class Words(Table):
         self.send("/api/table/close", {}, self.dm)
         self.assertNotIn(SECRET, json.dumps(self.get("/api/events?own=*").body))
 
+    def test_a_backup_put_back_makes_no_second_line_and_takes_no_text(self):
+        self.word("ann", "bob")
+        held = self.get("/api/events?own=*", token=self.dm).body
+        held = held if isinstance(held, list) else held["events"]
+        self.send("/api/table/close", {}, self.dm)
+        res = self.request("POST", "/api/events/restore", held)
+        self.assertEqual((res.status, res.body.get("added")), (200, 0), res.body)
+        kept = [json.loads(x) for f in self.sandbox.data.glob("events*.jsonl") for x in f.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([e["payload"]["text"] for e in kept if e["type"] == "word"], [SECRET])
+
+    def test_a_recap_for_everybody_reads_no_word_to_one(self):
+        self.word("ann", "bob")
+        self.word("ann", "dm", "I took the ring")
+        self.word("dm", "bob", "You are followed")
+        self.word("dm", "party", "A bell rings")
+        got = self.log("dm", "?as=p-everybody&limit=0")
+        self.assertEqual([e["payload"].get("text") for e in got], [], "and it asks for none")
+
     def test_the_feed_says_nothing_to_a_third(self):
         rev = self.get("/api/changes?since=0", token=self.seats["cid"]).body["rev"]
         self.word("ann", "bob")

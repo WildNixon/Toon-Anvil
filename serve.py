@@ -449,7 +449,8 @@ def restore_events(events: list[dict]) -> int:
     Compared whole rather than by id, because ids start again at e1 every time
     a page loads and two different nights share them."""
     def key(ev: dict) -> str:
-        return json.dumps(ev, sort_keys=True, ensure_ascii=False)
+        # A word between two players has no text in a backup, and is the same line.
+        return json.dumps(table.closed_word(ev), sort_keys=True, ensure_ascii=False)
 
     DATA.mkdir(parents=True, exist_ok=True)
     with _write_lock:
