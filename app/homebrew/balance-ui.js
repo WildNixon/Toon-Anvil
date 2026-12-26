@@ -13,16 +13,18 @@
 import { el, inWords, selfPainting, repaint, toast } from '../core/store.js';
 import { isDm } from '../core/session.js';
 import { VERSION } from '../version.js';
-import { BAND, changesOf, groupOf, inKeepAll, isThin, isUnseen, countsOf, makeRun, mostly, newBooks, offWords, seenWords } from './balance.js';
+import { afterPress } from './correct.js';
+import { changesOf, countsOf, doubtsOf, groupOf, inKeepAll, isThin, isUnseen, makeRun, mostly, newBooks, offWords, seenWords } from './balance.js';
 import { openLanes } from './balance-lanes.js';
 
 const HOST = 'data-balance';
 const KEPT = 'toonanvil.balanced';        // what was measured: { version, rows: [[key, result]] }
-const SEEN = 'toonanvil.balanceSeen';     // the books that were asked about
+const SEEN = 'toonanvil.balanceSeen';     // the books that are no news any more
+const ASKED = 'toonanvil.balanceAsked';   // until the shelf was listed once: { book: was the card answered }
 const ALWAYS = 'toonanvil.balanceAlways';
 const MOST = 1500;                        // answers that are kept; one is about 300 letters
 
-/** What the bench gives: { draw, onScreen(), booksOf(doc), bench(), keep(item), back(item), open(item) }. */
+/** What the bench gives: { draw, onScreen(), booksOf(doc), bench(), keep(item, books), back(item), open(item) }. */
 let app = null;
 export function useBalance(hooks) { app = hooks; }
 
@@ -72,6 +74,10 @@ let anew = false;         // the next that is ready begins a new list, and those
 let asked = [];           // what was asked for together, in that order, whichever is read first
 let keeping = null;       // { n, of } while Keep all saves
 
+// Never between the press and the letting go of a button: it would be another button, and the press lost.
+const paintAgain = () => repaint(HOST);
+const drawAgain = () => app.draw();
+
 const what = () => inWords(titles.length > 3 ? [...titles.slice(0, 2), `${titles.length - 2} more`] : titles);
 const count = (group) => run.items.filter((x) => groupOf(x) === group).length;
 
@@ -80,7 +86,7 @@ function changed(step) {
     const n = count('change');
     toast(`Measured: ${what()}. ${n ? `${n} would change. Nothing is changed until you say so in the workshop.` : 'No number would change.'}`, 'ok');
   }
-  repaint(HOST);
+  afterPress(paintAgain);
 }
 
 /** Measure these: `items` as balance.js has them. While one run is on, they join it. */
@@ -104,7 +110,7 @@ async function begin(title, get) {
     toast(`${title} could not be measured: ${err.message}`, 'bad');
   }
   wanted -= 1;
-  app.draw();
+  await new Promise((drawn) => { afterPress(() => { app.draw(); drawn(); }); });
 }
 
 const toPanel = () => { const p = document.querySelector('.hb-balance'); p?.scrollIntoView({ block: 'start' }); p?.querySelector('h3')?.focus({ preventScroll: true }); };
@@ -121,12 +127,23 @@ export const balanceButton = (title, get) => el('button', { type: 'button', clas
 function ask(news) {
   if (!isDm() || !news.length) return;
   if (isAlways()) {
+    answered(news);
     news.forEach((x) => begin(x.title, x.get));
     toast(`Measuring the subclasses of ${inWords(news.map((x) => x.title))}. Nothing is changed by it.`, 'ok');
     return;
   }
   offer = [...(offer || []).filter((x) => !news.some((y) => y.title === x.title)), ...news];
-  app.draw();
+  afterPress(drawAgain);
+}
+
+/** The card was answered for these, so they are asked about no more. Until then a reload asks again. */
+function answered(news) {
+  const books = news.filter((x) => x.book).map((x) => x.title);
+  if (!books.length) return;
+  const seen = recall(SEEN);
+  // With no list yet the rest of the shelf is not known: libraryRead() sets it down.
+  if (seen) remember(SEEN, [...new Set([...seen, ...books])]);
+  else remember(ASKED, { ...recall(ASKED), ...Object.fromEntries(books.map((b) => [b, true])) });
 }
 
 /**
@@ -135,19 +152,20 @@ function ask(news) {
  */
 export function bookRead(book) {
   const seen = recall(SEEN);
-  if (seen?.includes(book.document) || !book.subclasses?.length) return;
-  // With no list yet the rest of the shelf is not known either: libraryRead() sets it down.
-  if (seen) remember(SEEN, [...seen, book.document]);
+  const asked = recall(ASKED) || {};
+  if (seen?.includes(book.document) || asked[book.document] || !book.subclasses?.length) return;
+  if (!seen) remember(ASKED, { ...asked, [book.document]: false });
   ask([asBook(book)]);
 }
 
 /** The whole library was listed: what is new in it, `fresh` being the names of what was read just now. */
 export function libraryRead(documents, fresh = []) {
-  const { news, seen } = newBooks(recall(SEEN), documents, fresh);
+  const { news, seen } = newBooks(recall(SEEN), documents, fresh, recall(ASKED) || {});
   remember(SEEN, seen);
+  remember(ASKED, {});
   ask(news.map(asBook));
 }
-const asBook = (b) => ({ title: b.document, found: b.found || { subclasses: b.subclasses.length }, get: () => app.booksOf(b.document) });
+const asBook = (b) => ({ title: b.document, book: true, found: b.found || { subclasses: b.subclasses.length }, get: () => app.booksOf(b.document) });
 
 /** Pages that lie on the bench now. One alone has its own button in front of it, so only several are asked about. */
 export function pagesRead(n) {
@@ -158,7 +176,7 @@ export function pagesRead(n) {
 export function offerCard(kindWords) {
   if (!offer || !isDm()) return null;
   const news = offer;
-  const close = () => { offer = null; app.draw(); };
+  const close = () => { offer = null; answered(news); app.draw(); };
   const found = {};
   for (const x of news) for (const [k, n] of Object.entries(x.found)) found[k] = (found[k] || 0) + n;
   return el('div', { class: 'panel hb-offer', role: 'dialog', 'aria-label': 'Balance what was read?', onKeydown: (e) => { if (e.key === 'Escape') close(); } },
@@ -169,6 +187,7 @@ export function offerCard(kindWords) {
     el('div', { class: 'btnrow' },
       el('button', { type: 'button', class: 'act', onClick: async () => {
         offer = null;
+        answered(news);
         app.draw();
         await Promise.all(news.map((x) => begin(x.title, x.get)));
         toPanel();
@@ -186,7 +205,7 @@ function paint() {
   if (!run) return [el('span', { class: 'lvl' }, 'Balance'), el('p', { class: 'muted' }, 'Getting it ready...')];
   const { n, of, now, left } = run.progress();
   const by = (g) => run.items.filter((x) => groupOf(x) === g);
-  const [change, level, thin, off, cannot, failed] = ['change', 'level', 'thin', 'off', 'cannot', 'failed'].map(by);
+  const [change, unsure, level, thin, off, cannot, failed] = ['change', 'unsure', 'level', 'thin', 'off', 'cannot', 'failed'].map(by);
   const all = change.filter(inKeepAll);
   const alone = change.filter((x) => !x.kept && !inKeepAll(x)).length;
   return [
@@ -203,8 +222,9 @@ function paint() {
     change.length ? el('div', { class: 'btnrow' },
       el('button', { type: 'button', class: 'act', disabled: !all.length || Boolean(keeping), onClick: () => keepAll(all) },
         keeping ? `Keeping ${keeping.n} of ${keeping.of}...` : all.length ? `Keep all ${all.length}` : 'Keep all')) : null,
-    alone ? el('p', { class: 'muted fine' }, `${alone} ${alone === 1 ? 'is' : 'are'} not in Keep all: you set the number yourself, or too little of the subclass was measured. Look at ${alone === 1 ? 'it' : 'them'} one by one.`) : null,
+    alone ? el('p', { class: 'muted fine' }, `${alone} ${alone === 1 ? 'is' : 'are'} not in Keep all, and the reason stands there. Look at ${alone === 1 ? 'it' : 'them'} one by one.`) : null,
     section('change', 'Would change', change, true),
+    section('unsure', 'Not sure, so no change is offered', unsure),
     section('off', 'Not level, and no number that would help', off, true),
     section('level', 'Balanced already', level),
     section('thin', 'Too little was measured to say', thin),
@@ -218,6 +238,9 @@ function paint() {
 const section = (id, title, items, open = false) => (items.length ? el('details', { 'data-keep': `balance:${id}`, open, 'data-opened': String(open) },
   el('summary', {}, `${title} (${items.length})`), items.map(row)) : null);
 
+/** A number as it is read out: [1, 2, 3] is "1 to 3". */
+const numbers = (v) => (Array.isArray(v) ? [...new Set([Math.min(...v), Math.max(...v)])].join(' to ') : String(v));
+
 const small = (label, item, onClick, cls = 'act ghost small') => el('button', { type: 'button', class: cls, 'aria-label': `${label}: ${item.name}`, disabled: Boolean(keeping || item.busy), onClick }, label);
 
 function row(item) {
@@ -227,19 +250,20 @@ function row(item) {
   const say = (words, cls = 'fine') => lines.push(el('p', { class: cls }, words));
   if (item.why) say(item.why);
   if (result) {
-    const moves = group === 'change' ? changesOf(item.brew, result) : [];
-    if (moves.length) {
-      lines.push(el('ul', {}, moves.map((c) => el('li', {}, `${c.feature}: ${c.what} `, el('s', {}, String(c.from)), ' ', el('strong', {}, String(c.to)),
+    const moves = group === 'change' || group === 'unsure' ? changesOf(item.brew, result) : [];
+    if (group === 'unsure') {
+      say(`Against ${result.against}: ${offWords(result.before)}. ${inWords(moves.map((c) => `${c.feature}: ${c.what} ${numbers(c.to)} and not ${numbers(c.from)}`))} looked better, but played again with other dice it was ${offWords(result.check?.before || 0)} before and ${offWords(result.check?.after || 0)} after. So that was the dice, and nothing is offered.`);
+    } else if (moves.length) {
+      lines.push(el('ul', {}, moves.map((c) => el('li', {}, `${c.feature}: ${c.what} `, el('span', { class: 'hb-move' }, `${numbers(c.from)}, would be `, el('strong', {}, numbers(c.to))),
         c.hand ? el('span', { class: 'chip warn' }, 'you set this one yourself') : null))));
-      say(`Against ${result.against}: ${offWords(result.before)} before, ${offWords(result.after)} after.${Math.abs(result.after) > BAND ? ' That is still not level.' : ''}`);
+      say(`Against ${result.against}: ${offWords(result.before)} before, ${offWords(result.after)} after. Played again with other dice: ${offWords(result.check.before)} before, ${offWords(result.check.after)} after.`);
     } else say(`Against ${result.against}: ${offWords(result.after)}.`);
-    if (mostly(result)) say(mostly(result));
+    if (group !== 'unsure' && mostly(result)) say(mostly(result));
     say(seenWords(item.brew), 'muted fine');
-    if (isUnseen(result)) say('It played every fight just as the other did, so no rule of it was ever used. This does not say that it is balanced.', 'is-warn fine');
-    else if (isThin(countsOf(item.brew))) {
-      say(moves.length ? 'Less than half of it was measured. A change may only make up for what is missing, so read it before you keep it.'
-        : 'Less than half of it was measured, so this does not say that it is balanced.', 'is-warn fine');
-    }
+    if (!moves.length && isUnseen(result)) say('It played every fight just as the other did, so no rule of it was ever used. This does not say that it is balanced.', 'is-warn fine');
+    else if (!moves.length && isThin(countsOf(item.brew))) say('Less than half of it was measured, so this does not say that it is balanced.', 'is-warn fine');
+    const doubts = group === 'change' && !item.kept ? doubtsOf(item) : [];
+    if (doubts.length) say(`Not in Keep all. ${doubts.join(' ')}`, 'is-warn fine');
   }
   if (item.brew?.features?.some((f) => f._guess)) say('Some of its levels are a guess of the reader. Open it to put them right.', 'is-warn fine');
   if (item.said) say(item.said, 'is-warn fine');
@@ -247,7 +271,7 @@ function row(item) {
     el('div', { class: 'hb-info' }, el('strong', {}, item.name || 'No name'), el('span', { class: 'chip' }, item.brew?.class || 'class not known'),
       titles.length > 1 ? el('span', { class: 'chip' }, item.from) : null,
       item.kept ? el('span', { class: 'chip ok' }, 'Kept') : null, lines),
-    item.kept ? small('Go back to your own numbers', item, () => one(item, async () => { if (await app.back(item)) item.kept = false; }))
+    item.kept ? small('Go back to your own numbers', item, () => one(item, async () => { if (await app.back(item)) setBack(item, true); }))
       : group === 'change' ? small('Keep', item, () => one(item, () => keep(item)), 'act small') : null,
     item.kept ? null : small('Open', item, () => app.open(item)));
 }
@@ -260,15 +284,23 @@ function row(item) {
 async function one(item, work) {
   item.busy = true;
   repaint(HOST);
-  try { await work(); } finally { item.busy = false; app.draw(); }
+  try { await work(); } finally { item.busy = false; afterPress(drawAgain); }
+}
+
+/** Somebody went back to the own numbers, or kept the others after all. The next list knows it too. */
+function setBack(item, back) {
+  item.kept = !back;
+  if (Boolean(item.result.back) === back) return;
+  item.result = { ...item.result, back };
+  cache.set(item.key, item.result);
 }
 
 /** False, with the reason on the row, when it was not kept. */
-async function keep(item, quiet = false) {
+async function keep(item, quiet = false, books = undefined) {
   item.said = null;
   try {
-    await app.keep(item);
-    item.kept = true;
+    await app.keep(item, books);
+    setBack(item, false);
     if (!quiet) toast(`${item.name} is saved with the balanced numbers.`, 'ok');
     return true;
   } catch (err) {
@@ -280,17 +312,22 @@ async function keep(item, quiet = false) {
 
 async function keepAll(items) {
   keeping = { n: 0, of: items.length };
+  const books = new Map();
   let kept = 0;
+  let away = false;
   for (const item of items) {
     keeping.n += 1;
-    repaint(HOST);
+    afterPress(paintAgain);
     // eslint-disable-next-line no-await-in-loop
-    const did = await keep(item, true);
+    const did = await keep(item, true, books);
     if (did) kept += 1;
-    if (did === null) break;              // the server is away, and it is for the others too
+    away = did === null;
+    if (away) break;                      // for the others too
   }
+  const left = items.length - keeping.n;
   keeping = null;
-  toast(kept === items.length ? `${kept === 1 ? 'One subclass is' : `${kept} subclasses are`} saved with the balanced numbers. Your own numbers stay beside them.`
+  if (away) toast(`The server is not answering. ${kept} of ${items.length} are saved${left ? `, and ${left} ${left === 1 ? 'was' : 'were'} not tried` : ''}. Press Keep all again.`, 'warn');
+  else toast(kept === items.length ? `${kept === 1 ? 'One subclass is' : `${kept} subclasses are`} saved with the balanced numbers. Your own numbers stay beside them.`
     : `${kept} of ${items.length} are saved. What stopped the others stands with them.`, kept === items.length ? 'ok' : 'warn');
-  app.draw();
+  afterPress(drawAgain);
 }

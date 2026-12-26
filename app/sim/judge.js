@@ -27,12 +27,12 @@ export async function judge(brew, { sibling = null, pause = null } = {}) {
   rules ||= load().catch((err) => { rules = null; throw err; });
   const { sources, ...rest } = await rules;
   const got = await tune({ ...HOW, ...rest, brew, sources: { ...sources, homebrew: [brew] }, pause,
-    measured: sibling ? { sibling: sibling.a, siblingB: sibling.b } : null });
+    measured: sibling ? { sibling: sibling.a, siblingB: sibling.b, siblingC: sibling.c } : null });
   const cls = sources.classes.find((c) => c.id === got.classId);
   return {
     against: cls?.subclasses?.find((s) => s.id === got.siblingId)?.name || got.siblingId,
-    before: got.baselineScore.composite, after: got.finalScore.composite, axes: got.finalScore.axes,
+    before: got.baselineScore.composite, after: got.finalScore.composite, axes: got.finalScore.axes, check: got.check,
     applied: got.applied.map(({ knob, from, to, at }) => ({ knob, from, to, at })),
-    sibling: { a: got.sibling, b: got.siblingB },
+    sibling: { a: got.sibling, b: got.siblingB, c: got.siblingC },
   };
 }

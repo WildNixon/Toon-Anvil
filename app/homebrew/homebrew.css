@@ -93,6 +93,7 @@
 .hb-balance .hb-row .chip { margin-left: 8px; }
 .hb-balance .hb-row p { margin: 4px 0 0; overflow-wrap: anywhere; }
 .hb-balance .hb-row ul { margin: 4px 0; padding-left: 20px; }
+.hb-move { white-space: nowrap; }
 .hb-balance .is-warn, .hb-offer .is-warn { color: var(--warn); }
 .hb-progress { display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
 .hb-progress progress { flex: 1 1 160px; min-width: 0; height: 12px; accent-color: var(--accent); }

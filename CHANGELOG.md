@@ -20,11 +20,16 @@ and are left as they are.
   several pages that were imported together. Every subclass is measured against one
   from the rules, and a list shows which are balanced already, which would change and
   from what number to what, and which cannot be measured and why. Nothing is changed
-  until you press Keep, on a row or for all. A number you set by hand, and a subclass
-  of which less than half was measured, are left out of Keep all. Going back to your
-  own numbers stays possible for each.
+  until you press Keep, on a row or for all. Left out of Keep all, with the reason on
+  the row: a number you set or a text you put right by hand, one you went back from, a
+  subclass of which less than half was measured, a change that goes the wrong way, and
+  one after which it is still not level. Going back to your own numbers stays possible
+  for each.
+- **A change is played again** with twelve campaigns of other dice before it is
+  offered, in the list and beside "Measure + auto-balance". When it did no good there,
+  the list says so and offers nothing.
 - **A card after an import** says what was found and asks whether to balance it. It
-  asks once for each book. "Always do this after an import" starts the measuring by
+  asks for each book until you answer. "Always do this after an import" starts the measuring by
   itself, and never the keeping.
 - It runs beside the page: you can go on working, leave the screen, stop it and go on
   later. What was measured is kept on the device and not measured again.

@@ -6,7 +6,7 @@
  * A thing to measure is { key, id, name, brew, where, ... }, `brew` as it lies
  * on the bench, and its `status` goes from 'waits' over 'runs' to 'done',
  * 'cannot' (with `why`) or 'failed' (with `why`). Its `result` is judge()'s:
- * { against, before, after, axes, applied, sibling }. Nothing here changes a brew.
+ * { against, before, after, axes, applied, check, sibling }. Nothing here changes a brew.
  *
  * Pure but for the lanes it is given.
  */
@@ -19,6 +19,8 @@ import { hashString } from '../core/rng.js';
 
 /** As in tune.js: this far from its sibling is as good as level with it. */
 export const BAND = 0.10;
+/** And this much nearer is no more than the dice. */
+const DEADBAND = 0.02;
 
 const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 
@@ -74,8 +76,10 @@ const ruleAt = (brew, at) => brew.features[at.featureIndex].suggestions.filter((
 function byHand(brew, at) {
   const feature = brew.features[at.featureIndex];
   const rule = ruleAt(brew, at);
+  // Read from words a person wrote: the page said something else, or nothing.
+  const written = feature.byHand?.text || feature.byHand?.added || feature._new || (feature._was && (feature.text ?? null) !== feature._was.text);
   if (rule.effect.ownNumbers && at.path in rule.effect.ownNumbers) return false;     // the last balance did
-  if (rule.was) return true;                                                       // changed on the bench just now
+  if (rule.was || written) return true;                                                       // changed on the bench just now
   if (feature.mappingStatus !== 'hand') return Boolean(rule.own && rule.added);
   return !rule.guess ? Boolean(rule.own) : !same(readAt(rule.guess, at.path), readAt(rule.effect, at.path));
 }
@@ -99,9 +103,31 @@ export function tunedOf(brew, result) {
   return { applied: result.applied, variant };
 }
 
+/** Does this number make a subclass stronger as it grows? Average of the dice, and a cost counts the other way. */
+function strength(path, value) {
+  if (path === 'cost.amount') return -value;
+  if (Array.isArray(value)) return value.length;
+  const dice = /^(\d+)d(\d+)$/.exec(value);
+  return dice ? (dice[1] * (Number(dice[2]) + 1)) / 2 : Number(value);
+}
+/** Too strong and made stronger, or too weak and made weaker. The dice of a few campaigns do that. */
+export const isWrongWay = ({ before, applied }) => {
+  const ends = new Map();
+  for (const { at, from, to } of applied) { const key = JSON.stringify(at); ends.set(key, { path: at.path, from: ends.get(key)?.from ?? from, to }); }
+  return [...ends.values()].some((c) => (strength(c.path, c.to) - strength(c.path, c.from)) * before > 0);
+};
+/**
+ * Did the change do any good in campaigns the search never saw? It was off
+ * there too, the same way, and is nearer to level with the new numbers.
+ */
+export const isConfirmed = ({ before, check }) => Boolean(check) && Math.abs(check.before) > BAND && check.before * before > 0
+  && Math.abs(check.before) - Math.abs(check.after) > DEADBAND;
+export const isStillOff = ({ after, check }) => Math.max(Math.abs(after), Math.abs(check?.after || 0)) > BAND;
+
 /**
  * Where a thing stands in the list:
  *   change    numbers would move
+ *   unsure    numbers moved in the search, and played again it did no good
  *   level     balanced already, and enough of it was in the measure to say so
  *   thin      nothing to move, and too little of it was measured, or none, to call it balanced
  *   off       not level, and no number that would help
@@ -110,18 +136,23 @@ export function tunedOf(brew, result) {
 export function groupOf(item) {
   if (item.status === 'cannot' || item.status === 'failed') return item.status;
   if (item.status !== 'done') return 'waits';
-  if (changesOf(item.brew, item.result).length) return 'change';
+  if (changesOf(item.brew, item.result).length) return isConfirmed(item.result) ? 'change' : 'unsure';
   if (isThin(countsOf(item.brew)) || isUnseen(item.result)) return 'thin';
   return Math.abs(item.result.after) <= BAND ? 'level' : 'off';
 }
 
-/**
- * May "Keep all" take it? Not a number somebody set by hand, and not one that
- * would make up for features the measure never saw: those are for a person to
- * keep one at a time.
- */
-export const inKeepAll = (item) => !item.kept && groupOf(item) === 'change' && !isThin(countsOf(item.brew))
-  && !changesOf(item.brew, item.result).some((c) => c.hand);
+/** Why a change is for a person to look at, and not for "Keep all": sentences, or none. */
+export function doubtsOf({ brew, result }) {
+  return [
+    result.back && 'You went back to your own numbers.',
+    changesOf(brew, result).some((c) => c.hand) && 'A number in it is your own.',
+    isThin(countsOf(brew)) && 'Less than half of it was measured, so the change may only make up for what is missing.',
+    isWrongWay(result) && (result.before > 0 ? 'It came out too strong, and this should make it stronger still.' : 'It came out too weak, and this should make it weaker still.'),
+    isStillOff(result) && 'It is still not level after the change.',
+  ].filter(Boolean);
+}
+/** May "Keep all" take it? */
+export const inKeepAll = (item) => !item.kept && groupOf(item) === 'change' && !doubtsOf(item).length;
 
 /** 0.39 -> "39% over". The average of damage, survival and control, so it is no 39% more damage. */
 export function offWords(n) {
@@ -193,16 +224,22 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {} }) {
       const cls = classOf(item);
       const asks = !known.has(cls);
       if (asks) asking.add(cls);
+      // An answer goes by the rules it was asked for, so they may not move under it.
+      const moved = () => keyOf(item.brew) !== item.key && Object.assign(item, { status: 'failed', why: 'It was changed while the list was worked off. Balance it again.' });
+      if (moved()) { if (asks) asking.delete(cls); wake(); changed('step'); continue; }
       item.status = 'runs';
       changed('step');
       const t0 = Date.now();
       try {
         // eslint-disable-next-line no-await-in-loop
         const { sibling, ...result } = await lane.measure(acceptSuggestions(item.brew), known.get(cls) || null);
-        known.set(cls, { ...sibling, b: sibling.b || known.get(cls)?.b || null });
-        cache.set(item.key, result);
-        Object.assign(item, { status: 'done', result });
+        const had = known.get(cls);
+        known.set(cls, { ...sibling, b: sibling.b || had?.b || null, c: sibling.c || had?.c || null });
         took.push(Date.now() - t0);
+        if (!moved()) {
+          cache.set(item.key, result);
+          Object.assign(item, { status: 'done', result });
+        }
       } catch (err) {
         if (err.message === STOPPED || err.message === CLOSED) item.status = 'waits';
         else Object.assign(item, { status: 'failed', why: `The measure broke off: ${err.message}` });
@@ -260,10 +297,12 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {} }) {
 /**
  * Which books of the library are new, and what to remember of it. `seen` is
  * null the first time: then the shelf that was there already is not news, but
- * what was read just now is (`fresh`, by name).
+ * what was read just now is (`fresh`, by name), and what the card asked about
+ * before, `asked`: { name: was it answered }. News is not seen before somebody
+ * answers the card.
  */
-export function newBooks(seen, documents, fresh = []) {
-  const all = documents.map((d) => d.document);
-  const isNew = (d) => (seen ? !seen.includes(d.document) : fresh.includes(d.document));
-  return { news: documents.filter((d) => isNew(d) && d.subclasses?.length), seen: all };
+export function newBooks(seen, documents, fresh = [], asked = {}) {
+  const isNew = ({ document: d }) => asked[d] !== true && (seen ? !seen.includes(d) : fresh.includes(d) || d in asked);
+  const news = documents.filter((d) => isNew(d) && d.subclasses?.length);
+  return { news, seen: documents.filter((d) => !news.includes(d)).map((d) => d.document) };
 }

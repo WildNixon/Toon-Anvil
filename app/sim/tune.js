@@ -157,7 +157,7 @@ export function score(mine, sib) {
  * How a subclass is balanced, on the bench and in "Balance all" alike: another
  * number here would be another answer there.
  */
-export const HOW = { band: 0.10, seeds: 6, maxRounds: 4 };
+export const HOW = { band: 0.10, seeds: 6, maxRounds: 4, check: 12 };
 
 /** Average metrics over a seed set. `pause` is waited for after each campaign. */
 async function measure(cfg, seeds, pause = null) {
@@ -187,13 +187,17 @@ async function measure(cfg, seeds, pause = null) {
  *   `measured` is {mine, sibling, siblingB}, for a caller who has some of them
  *   already, at seeds 0 to seeds - 1 and, for siblingB, 1000 and on: a campaign
  *   with the same seed comes out the same. The answer has the sibling's back.
+ *   `check` is how many campaigns more, from seed 2000 on, are played with the
+ *   first numbers and with the last when any moved. The search chose its
+ *   numbers by its own seeds, so only these say what the change is worth:
+ *   { before, after } in the answer's `check`, and siblingC is theirs.
  *   `pause` is waited for after each campaign, so that a page can draw. When it
  *   throws, the whole search ends with that.
  */
 export async function tune(cfg) {
   const {
     brew, sources, monsters, spells, mechanics,
-    band = 0.10, seeds = 10, maxRounds = 6, deadband = 0.02,
+    band = 0.10, seeds = 10, maxRounds = 6, deadband = 0.02, check = 0,
     maxLevel = 20, onProgress = () => {}, measured = null, pause = null,
   } = cfg;
 
@@ -208,6 +212,7 @@ export async function tune(cfg) {
   const measureSibling = (set) => measure({ ...base, classId, subclassId: siblingId }, set, pause);
   const sibling = measured?.sibling || await measureSibling(seedSetA);
   let siblingB = measured?.siblingB || null;      // the sibling never changes, so once is enough
+  let siblingC = measured?.siblingC || null;
 
   // Work on a deep copy. The stored record is never mutated.
   let current = structuredClone(brew);
@@ -306,10 +311,17 @@ export async function tune(cfg) {
 
   if (!converged && !reason) reason = `hit the ${maxRounds}-round limit`;
 
+  let checked = null;
+  if (check && applied.length) {
+    const seedSetC = Array.from({ length: check }, (_, i) => 2000 + i);
+    siblingC ||= await measureSibling(seedSetC);
+    checked = { before: score(await at(brew, seedSetC), siblingC).composite, after: score(await at(current, seedSetC), siblingC).composite };
+  }
+
   return {
     brewId: brew.id, brewName: brew.name, classId, siblingId,
     band, seeds, deadband,
-    sibling, siblingB, baseline: history[0].metrics, baselineScore: history[0].score,
+    sibling, siblingB, siblingC, check: checked, baseline: history[0].metrics, baselineScore: history[0].score,
     final: currentMetrics, finalScore: currentScore,
     converged, reason, applied, history,
     variant: current,

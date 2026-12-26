@@ -10,7 +10,7 @@ import json
 import unittest
 
 from tests.test_items import NODE, ROOT, ask
-from tests.test_v36_homebrew import GUARD, GUIDE, QUICK, Bench
+from tests.test_v36_homebrew import GUARD, GUIDE, PAGE, QUICK, Bench
 from tests.test_words import setUpModule, tearDownModule  # noqa: F401
 
 LOAD = """
@@ -24,7 +24,7 @@ const skill = { id: 's', level: 3, name: 'Knack', text: '', suggestions: [{ effe
 const brew = (id, cls, features) => ({ id, name: id, class: cls, features });
 const item = (x, more = {}) => ({ key: b.keyOf(x), id: x.id, name: x.name, brew: x, where: 'saved', from: 'here', ...more });
 const at = { featureIndex: 0, effectIndex: 0, path: 'base' };
-const answer = (after, applied = [], before = after) => ({ against: 'Champion', before, after, applied });
+const answer = (after, applied = [], before = after) => ({ against: 'Champion', before, after, applied, check: applied.length ? { before, after } : null });
 const kept = () => { const m = new Map(); return { get: (k) => m.get(k) || null, set: (k, v) => m.set(k, v), size: () => m.size }; };
 const out = {};
 """
@@ -58,6 +58,7 @@ out.skill = why(brew('a', 'rogue', [skill, words(1)]));
         got = rules("""
 const g = (features, res) => { const x = item(brew('a', 'fighter', features), { status: 'done', result: res }); return [b.groupOf(x), b.inKeepAll(x)]; };
 const moved = answer(0.04, [{ at, from: 14, to: 13 }], 0.39);
+const page = plate(14, { text: 'It is 14.' });
 out.level = g([plate(14)], answer(0.05));
 out.off = g([plate(14)], answer(-0.4));
 out.change = g([plate(14), words(1)], moved);
@@ -67,6 +68,11 @@ out.unseen = g([plate(14)], { ...answer(0), axes: { dDmg: 0, dSurv: 0, dCtl: 0 }
 out.hand = g([plate(14, { mappingStatus: 'hand', suggestions: [{ effect: { type: 'ac_formula', base: 14 }, guess: { type: 'ac_formula', base: 13 }, on: true, confidence: 1 }] })], moved);
 out.elsewhere = g([plate(14, { mappingStatus: 'hand', suggestions: [{ effect: { type: 'ac_formula', base: 14 }, on: true, confidence: 1 }] })], moved);
 out.balanced = g([plate(14, { mappingStatus: 'hand', suggestions: [{ effect: { type: 'ac_formula', base: 14, ownNumbers: { base: 16 } }, guess: { type: 'ac_formula', base: 16 }, on: true, confidence: 1 }] })], moved);
+out.corrected = g([{ ...page, byHand: { text: true } }], moved);
+out.renamed = g([{ ...page, byHand: { name: true } }], moved);
+out.typed = g([{ ...page, _key: 'p', _was: { name: 'Frost Plate', level: 3, text: 'It is 11.' } }], moved);
+out.untyped = g([{ ...page, _key: 'p', _was: { name: 'Frost', level: 3, text: 'It is 14.' } }], moved);
+out.added = [g([{ ...page, _new: 'new1' }], moved), g([{ ...page, byHand: { added: true } }], moved)];
 out.round = g([plate(14)], answer(0.3, [{ at, from: 14, to: 13 }, { at, from: 13, to: 14 }]));
 out.seen = b.seenWords(brew('a', 'rogue', [plate(14), skill, words(1), words(2)]));
 out.words = [0.391, -0.12, 0.001].map(b.offWords);
@@ -82,10 +88,38 @@ out.mostly = [b.mostly({ after: 0.9, axes }), b.mostly({ after: 0.05, axes })];
         self.assertEqual(got["hand"], ["change", False], "a number set by hand is not in Keep all")
         self.assertEqual(got["elsewhere"], ["change", True], "the number is the page's own")
         self.assertEqual(got["balanced"], ["change", True], "the last balance set it, and nobody else")
+        self.assertEqual(got["corrected"], ["change", False], "a person put the words right, and the number is read from them")
+        self.assertEqual(got["typed"], ["change", False], "on the bench too, before it is saved")
+        self.assertEqual((got["renamed"], got["untyped"]), (["change", True], ["change", True]), "another name leaves the number the page's")
+        self.assertEqual(got["added"], [["change", False], ["change", False]])
         self.assertEqual(got["round"], ["off", False])
         self.assertEqual(got["seen"], "1 of its 4 features is in the measure. Left out: 2 not mapped and 1 with rules no fight shows.")
         self.assertEqual(got["mostly"], ["Most of that is how much it holds foes back.", None])
         self.assertEqual(got["words"], ["39% over", "12% under", "level"])
+
+    def test_a_change_the_wrong_way_or_one_the_dice_made_is_not_in_keep_all(self):
+        got = rules("""
+const strike = { id: 'fist', level: 3, name: 'Fist', text: '', suggestions: [
+  { effect: { type: 'unarmed_strike', die: '1d8' }, confidence: 1 }, { effect: { type: 'action_option', name: 'X', cost: { amount: 2 } }, confidence: 1 }] };
+const g = (path, from, to, before, after, check = { before, after }) => {
+  const x = item(brew('a', 'monk', [path === 'base' ? plate(from) : strike]), { status: 'done',
+    result: { ...answer(after, [{ at: { featureIndex: 0, effectIndex: path === 'cost.amount' ? 1 : 0, path }, from, to }], before), check } });
+  return [b.groupOf(x), b.inKeepAll(x), b.groupOf(x) === 'change' ? b.doubtsOf(x).join(' ') : ''];
+};
+out.right = [g('base', 14, 13, 0.3, 0.04), g('base', 14, 15, -0.3, 0.04), g('die', '1d8', '1d6', 0.3, 0.04), g('cost.amount', 2, 3, 0.3, 0.04), g('cost.amount', 2, 1, -0.3, 0)];
+out.wrong = [g('base', 14, 15, 0.3, 0.04), g('base', 14, 13, -0.3, 0.04), g('die', '1d12', '2d6', 0.3, 0.04), g('cost.amount', 2, 1, 0.3, 0.04), g('cost.amount', 2, 3, -0.3, 0)];
+out.far = [g('base', 13, 14, -1.88, -1.79), g('base', 14, 13, 0.3, 0.04, { before: 0.3, after: 0.2 })];
+out.luck = [g('base', 14, 15, 0.195, 0.02, { before: -0.19, after: -0.32 }), g('base', 14, 13, 0.2, 0.02, { before: 0.05, after: 0.01 }), g('base', 14, 13, 0.3, 0.02, { before: 0.3, after: 0.3 }), g('base', 14, 13, 0.3, 0.02, null)];
+""")
+        for x in got["right"]:
+            self.assertEqual(x, ["change", True, ""])
+        for x, words in zip(got["wrong"], ("stronger", "weaker", "stronger", "stronger", "weaker")):
+            self.assertEqual(x[:2], ["change", False])
+            self.assertIn(words, x[2])
+        for x in got["far"]:
+            self.assertEqual(x[:2], ["change", False])
+            self.assertIn("still not level", x[2])
+        self.assertEqual([x[:2] for x in got["luck"]], [["unsure", False]] * 4)
 
     def test_kept_numbers_have_the_own_one_beside_them(self):
         got = rules("""
@@ -105,11 +139,13 @@ out.untouched = x.features[0].suggestions[0].effect.base;
         got = rules("""
 const d = (document, n = 1) => ({ document, subclasses: Array(n).fill({}) });
 const names = (x) => [x.news.map((y) => y.document), x.seen];
+out.asked = names(b.newBooks(null, [d('old'), d('open'), d('said')], ['said'], { open: false, said: true }));
 out.first = names(b.newBooks(null, [d('old'), d('now')], ['now']));
 out.later = names(b.newBooks(['old', 'gone'], [d('old'), d('new'), d('maps', 0)]));
 """)
-        self.assertEqual(got["first"], [["now"], ["old", "now"]])
-        self.assertEqual(got["later"], [["new"], ["old", "new", "maps"]])
+        self.assertEqual(got["first"], [["now"], ["old"]])
+        self.assertEqual(got["later"], [["new"], ["old", "maps"]], "and it is news until the card is answered")
+        self.assertEqual(got["asked"], [["open"], ["old", "said"]])
 
 
 @unittest.skipUnless(NODE, "node is not installed")
@@ -158,6 +194,20 @@ out.known = again.items.map((x) => x.status);
         self.assertEqual(got["whole"], ["done"] * 4)
         self.assertEqual(got["seen"], ["a", "b", "c", "d"], "none is measured twice")
         self.assertEqual(got["known"], ["done", "waits"])
+
+    def test_rules_that_move_under_the_measure_give_no_answer(self):
+        got = rules(self.LANES + """
+const cache = kept();
+const list = few([['a', 'fighter'], ['b', 'fighter'], ['c', 'fighter']]);
+const turn = (x) => { x.brew.features[0].suggestions[0].effect.base = 17; };
+const run = b.makeRun({ openLanes: lanes(1), siblings: SIBLING, cache, changed: () => { if (run.items[0].status === 'runs') { turn(run.items[0]); turn(run.items[2]); } } });
+run.add(list);
+await run.start();
+out.is = run.items.map((x) => x.status); out.why = run.items[2].why; out.kept = [cache.size(), Boolean(cache.get(list[1].key))]; out.seen = seen.map((x) => x[0]);
+""")
+        self.assertEqual(got["is"], ["failed", "done", "failed"])
+        self.assertIn("It was changed", got["why"])
+        self.assertEqual((got["kept"], got["seen"]), ([1, True], ["a", "b"]), "nothing is remembered under the old rules")
 
     def test_stopped_in_the_middle_of_one(self):
         got = rules(self.LANES + """
@@ -220,14 +270,15 @@ console.log(JSON.stringify(out));
         got = rules("""
 const { tune, HOW } = await import(app + 'sim/tune.js');
 const { judge } = await import(app + 'sim/judge.js');
-const x = { id: 'hot', name: 'Hot', class: 'fighter', features: [{ id: 'p', level: 3, name: 'P', effects: [{ type: 'damage_rider', dice: '1d6', damageType: 'Cold' }] }] };
+const x = { id: 'hot', name: 'Hot', class: 'fighter', features: [{ id: 'p', level: 3, name: 'P', effects: [{ type: 'damage_rider', dice: '2d10', damageType: 'Cold', trigger: 'on_hit' }] }] };
 let breaths = 0;
 const one = await judge(x, { pause: async () => { breaths += 1; } });
 const two = await judge(x, { sibling: one.sibling });
-out.same = JSON.stringify(one) === JSON.stringify({ ...two, sibling: { ...two.sibling, b: two.sibling.b } });
-out.breaths = breaths; out.against = one.against; out.how = HOW;
+out.same = JSON.stringify(one) === JSON.stringify({ ...two, sibling: { ...two.sibling } });
+out.breaths = breaths; out.check = one.check; out.against = one.against; out.how = HOW;
 """)
-        self.assertEqual((got["same"], got["against"], got["how"]), (True, "Champion", {"band": 0.1, "seeds": 6, "maxRounds": 4}))
+        self.assertEqual((got["same"], got["against"], got["how"]), (True, "Champion", {"band": 0.1, "seeds": 6, "maxRounds": 4, "check": 12}))
+        self.assertEqual(sorted(got["check"]), ["after", "before"], "what moved is played again with other dice")
         self.assertGreaterEqual(got["breaths"], 12)
 
 
@@ -314,7 +365,7 @@ class OnTheScreen(Bench):
         self.library(page)
         self.all_in(page)
         said = self.section(page, "Would change")
-        for words in ("Would change (3)", "Hot One", "the armour class starts at 14 12", "% over before", "Against Champion",
+        for words in ("Would change (3)", "Hot One", "the armour class starts at 14, would be 12", "% over before", "Against Champion",
                       "Thin One", "1 of its 4 features is in the measure. Left out: 3 not mapped.", "Warm One"):
             self.assertIn(words, said)
         self.assertIn("Level One", self.section(page, "Balanced already (1)"))
@@ -359,6 +410,125 @@ class OnTheScreen(Bench):
         page.wait_for_function("() => /changed after it was measured|Another screen changed it/.test(document.querySelector('.hb-balance').innerText)")
         self.assertEqual(self.disk("homebrew", "storm-guard")["features"][0]["effects"][0]["base"], 17)
 
+    def guards(self, page, *names):
+        """Invented pages dropped together: they lie on the bench, and nothing is saved."""
+        page.evaluate("""(pages) => { const dt = new DataTransfer(); for (const [n, html] of pages) dt.items.add(new File([html], `${n}.html`, { type: 'text/html' }));
+          document.querySelector('.hb-drop').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); }""",
+                      [[n, PAGE.replace("Storm Guard", n).replace("equals 13", "equals 14")] for n in names])
+        self.until(page, f"() => document.querySelectorAll('.hb-review').length === {len(names)}")
+        page.crashed.clear()        # the harness's own scripts, refused in the page's sandbox
+
+    def on_bench(self, page, name, feature):
+        fold = page.locator(".hb-review", has=page.locator(f"h3:text-is('{name}')")).locator(".hb-feature", has=page.locator(f"summary strong:text-is('{feature}')"))
+        if not fold.evaluate("(n) => n.open"):
+            fold.locator("> summary").click()
+        return fold
+
+    def test_the_bench_is_worked_on_while_the_list_stands(self):
+        page = self.bench()
+        self.guards(page, "Alpha Guard", "Beta Guard")
+        self.press(page, "Balance them now", CARD)
+        self.done(page)
+        self.on_bench(page, "Alpha Guard", "Frost Plate").locator("input[type=checkbox]").first.uncheck()
+        page.wait_for_timeout(200)
+        beta = self.on_bench(page, "Beta Guard", "Frost Plate")
+        beta.get_by_text("Change name, level or text").click()
+        beta.get_by_role("button", name="Remove Frost Plate").click()
+        page.wait_for_timeout(200)
+        self.assertEqual(page.crashed, [])
+        self.assertEqual((page.locator(".hb-review").count(), page.locator(LIST).count()), (2, 1))
+        self.assertIn("Your homebrew", page.inner_text("main"))
+        self.assertIn("Alpha Guard", self.section(page, "Would change (2)"))
+        page.click("button[aria-label='Keep: Alpha Guard']")
+        self.shows(page, "It was changed after it was measured. Balance it again.", LIST)
+        self.assertEqual(self.homebrew(), [])
+
+    def test_a_page_changed_while_the_list_is_worked_off(self):
+        page = self.bench(slow=60)
+        self.guards(page, "Alpha Guard", "Beta Guard", "Gamma Guard")
+        self.press(page, "Balance them now", CARD)
+        page.wait_for_selector(".hb-progress")
+        gamma = self.on_bench(page, "Gamma Guard", "Frost Plate")
+        gamma.get_by_text("Change", exact=True).click()
+        page.fill(".rule-form input[type=number]", "17")
+        self.press(page, "Use this rule")
+        self.done(page)
+        gamma.get_by_text("Take back the change").click()
+        self.assertEqual(self.section(page, "Would change (3)").count("14, would be 12"), 3)
+        page.click("button[aria-label='Keep: Gamma Guard']")
+        self.told(page, "Gamma Guard is saved with the balanced numbers")
+        self.assertEqual(self.disk("homebrew", "gamma-guard")["features"][0]["effects"][0]["base"], 12)
+
+    def test_a_book_read_again_since_is_not_kept_as_it_was(self):
+        page = self.bench()
+        self.library(page)
+        self.all_in(page)
+        warm = ALMANAC[5]
+        self.books["Rime Almanac"] = [{**ALMANAC[0], "features": [plate(16), plain(1)]},
+                                      {**warm, "features": [{**plate(13), "text": plate(13)["text"] + " It is cold."}]}]
+        self.section(page, "Would change")
+        page.click("button[aria-label='Keep: Hot One']")
+        self.shows(page, "It was changed after it was measured", LIST)
+        page.click("button[aria-label='Keep: Warm One']")
+        self.until(page, "() => (document.querySelector('.hb-balance').innerText.match(/It was changed after it was measured/g) || []).length === 2")
+        page.click("button[aria-label='Keep: Thin One']")
+        self.shows(page, "It is no longer in the book", LIST)
+        self.assertEqual(self.homebrew(), [])
+
+    def test_a_press_is_not_lost_while_the_list_grows(self):
+        many = book_of(*[sub(f"Number {i:02}", ("fighter", "monk", "rogue")[i % 3], plate(14)) for i in range(40)])
+        page = self.bench(books={"Rime Almanac": many}, slow=10)
+        self.library(page)
+        page.click("button[aria-label='Balance all in Rime Almanac']")
+        self.until(page, "() => document.querySelectorAll('.hb-balance [data-balanced]').length > 5", timeout=60)
+        for i in range(5):
+            # In one go: the list is drawn anew while a slower hand looks for the button.
+            page.mouse.move(*page.evaluate("""(n) => { const b = document.querySelector(`button[aria-label='Keep: ${n}']`); b.scrollIntoView({ block: 'center' });
+              const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }""", f"Number {i:02}"))
+            page.mouse.down()
+            page.wait_for_timeout(400)       # a few are measured meanwhile
+            page.mouse.up()
+            self.came(lambda n=i + 1: len(self.homebrew()), i + 1)
+        self.assertRegex(page.inner_text(".hb-progress"), r"^\s*\d+ of 40", "it was still at work")
+        self.press(page, "Stop", LIST)
+
+    def test_a_change_the_dice_made_is_not_offered(self):
+        page = self.bench()
+        # Over on the first dice, and level on those it is played again with.
+        body = QUICK.replace("{ classId, subclassId, sources }", "{ classId, subclassId, sources, seed }").replace("* 0.35)", "* (classId === 'monk' && seed >= 2000 ? 0.01 : 0.35) + (brew ? 0.01 : 0))")
+        page.context.route("**/sim/campaign.js", lambda r: r.fulfill(content_type="text/javascript", body=body))
+        self.library(page)
+        self.all_in(page)
+        said = self.section(page, "Not sure, so no change is offered (1)")
+        for words in ("Warm One", "the armour class starts at 12 and not 13 looked better", "12% over", "it was 1% over before and level after", "nothing is offered"):
+            self.assertIn(words, said)
+        self.assertEqual(page.locator("button[aria-label='Keep: Warm One']").count(), 0)
+        said = self.section(page, "Would change (2)")
+        self.assertIn("Played again with other dice: 24% over before, level after.", said)
+        self.assertIn("Not in Keep all. Less than half of it was measured", said)
+        self.shows(page, "Keep all 1", LIST)
+
+    def test_gone_back_or_with_no_server(self):
+        page = self.bench()
+        self.library(page)
+        self.all_in(page)
+        self.cut(page)
+        self.press(page, "Keep all 2", LIST)
+        self.told(page, "The server is not answering. 0 of 2 are saved, and 1 was not tried. Press Keep all again.")
+        self.mend(page)
+        self.press(page, "Keep all 2", LIST)
+        self.told(page, "2 subclasses are saved")
+        self.section(page, "Would change")
+        page.click("button[aria-label='Go back to your own numbers: Hot One']")
+        self.shows(page, "You went back to your own numbers.", LIST)
+        self.assertRegex(page.inner_text(LIST), r"Keep all\n")
+        # Another list on another day knows it too, and one by one it can still be kept.
+        self.press(page, "Close", LIST)
+        self.all_in(page)
+        self.assertIn("You went back to your own numbers.", self.section(page, "Would change"))
+        page.click("button[aria-label='Keep: Hot One']")
+        self.told(page, "Hot One is saved with the balanced numbers")
+
     def test_two_new_books_make_one_list(self):
         page = self.bench(books={"Old Almanac": ALMANAC})
         self.library(page)
@@ -383,6 +553,9 @@ class OnTheScreen(Bench):
         self.shows(page, "Read: Rime Almanac", CARD)
         self.shows(page, "Found: 6 subclasses and 2 monsters.", CARD)
         self.assertEqual(page.locator(LIST).count(), 0)
+        page.reload()                 # nobody answered, so it asks again
+        self.library(page)
+        self.shows(page, "Read: Rime Almanac", CARD)
         self.press(page, "Not now", CARD)
         page.reload()
         self.library(page)
@@ -418,6 +591,11 @@ class OnTheScreen(Bench):
         self.shows(page, "Read: Rime Almanac", CARD)
         self.press(page, "Balance them now", CARD)
         self.done(page)
+        # Answered before the shelf was ever listed: the list does not ask again.
+        self.fresh.append("Rime Almanac")
+        self.library(page)
+        page.wait_for_timeout(300)
+        self.assertEqual(page.locator(CARD).count(), 0)
         answer["alreadyKnown"] = True
         page.evaluate(drop)
         self.shows(page, "It is read.", ".hb-report")
@@ -472,11 +650,13 @@ class OnTheScreen(Bench):
           const mine = await lane.measure(acceptSuggestions(one), null);
           lane.close();
           const { analysis, tuned } = await ui.analyse(one, { seeds: 6, autoBalance: true });
-          return { a: [analysis.composite, analysis.sibling.name, (tuned?.applied || []).map((x) => [x.from, x.to, x.at, x.compositeAfter])],
+          return { a: [analysis.composite, analysis.sibling.name, (tuned?.applied || []).map((x) => [x.from, x.to, x.at, x.compositeAfter])], again: analysis.again, check: mine.check,
             b: [mine.before, mine.against, mine.applied.map((x) => [x.from, x.to, x.at]), mine.after] }; }""", one)
         a, b = got["a"], got["b"]
         self.assertEqual((a[0], a[1], [x[:3] for x in a[2]]), (b[0], b[1], b[2]))
         self.assertEqual(a[2][-1][3] if a[2] else a[0], b[3])
+        off = lambda n: f"{abs(n) * 100:.0f}% {'over' if n > 0 else 'under'}" if round(abs(n) * 100) else "level"  # noqa: E731
+        self.assertIn(f"Played again with other dice: {off(got['check']['before'])} before, {off(got['check']['after'])} after.", got["again"])
         self.assertTrue(b[2], "a case in which a number moves says more")
         print(f"\nCold Hand: off by {b[0]:.3f}, moved {b[2]}, then {b[3]:.3f}")
 
