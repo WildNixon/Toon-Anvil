@@ -14,6 +14,8 @@
  * A balanced number sits where the sheet reads it, and the number it was sits
  * beside it in `ownNumbers`: { 'cost.amount': 2 }. So it moves with the rule,
  * goes when the rule goes, and can go back in any store and with no network.
+ * `balancedBy` on the record says which campaign and which measure moved them
+ * (sim/measured.js). Without it, it was a measure before that was written down.
  *
  * The words are a person's too: a name, a level, a text, the class, features
  * added, joined and removed. What was put right is named in `byHand` (true for
@@ -26,6 +28,7 @@
  */
 
 import { acceptSuggestions, isOn, suggestAll } from './mapping.js';
+import { MEASURED_BY } from '../sim/measured.js';
 
 /** JSON with its keys in order, so that two rules that say the same are the same. */
 const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x)
@@ -286,7 +289,7 @@ function ontoNewest(now, brew, { done, keys, theirs, joined }) {
   });
   // One that is there already was saved by a press whose answer was lost.
   const added = done.filter((f, i) => keys[i] === null && !now.features.some((n) => WORDS.every((k) => same(n[k], f[k]))));
-  const next = write({ ...now, features: added.length || features.some((f, i) => f.level !== now.features[i]?.level) ? inOrder([...features, ...added]) : features },
+  const next = write({ ...now, ...(brew._balancedNow ? { balancedBy: brew.balancedBy } : {}), features: added.length || features.some((f, i) => f.level !== now.features[i]?.level) ? inOrder([...features, ...added]) : features },
     brew, headChanged(brew), `the ${headChanged(brew)[0]} of the subclass`);
   if (over.length && !brew._insist) {
     throw Object.assign(new Error(`Not saved yet: another screen changed ${[...new Set(over)].map((n) => (n.startsWith('the ') ? n : `"${n}"`)).join(' and ')} too. `
@@ -373,15 +376,23 @@ export function withBalance(brew, { applied, variant }) {
     rule.effect = moved(rule.effect, at.path,
       readAt(variant.features[at.featureIndex].effects[at.effectIndex], at.path));
   }
-  return { ...brew, features };
+  return { ...brew, features, balancedBy: { ...MEASURED_BY }, _balancedNow: true };
 }
 
 /** Back to the author's numbers, in a saved record or on the bench. */
-export const withOwnNumbers = (brew) => ({ ...brew, features: (brew.features || []).map((f) => ({ ...f,
+export const withOwnNumbers = ({ balancedBy, ...brew }) => ({ ...brew, features: (brew.features || []).map((f) => ({ ...f,
   ...(f.effects ? { effects: f.effects.map(ownBack) } : {}),
   ...(f.suggestions ? { suggestions: f.suggestions.map((s) => ({ ...s, effect: ownBack(s.effect),
     ...(s.opened ? { opened: ownBack(s.opened) } : {}),
     ...(s.was ? { was: { ...s.was, effect: ownBack(s.was.effect) } } : {}) })) } : {}) })) });
+
+/**
+ * A saved one on the bench with the author's numbers, to be balanced from there
+ * and not from where an older measure left it. What was opened stays known, so
+ * that a save finds the rules it belongs to.
+ */
+export const fromOwnNumbers = (brew) => ({ ...brew, features: brew.features.map((f) => ({ ...f,
+  suggestions: (f.suggestions || []).map((s) => ({ ...s, effect: ownBack(s.effect) })) })) });
 
 const NUMBER_NAMES = { base: 'the armour class starts at', die: 'the unarmed strike is', dice: 'the extra damage is',
   'cost.amount': 'it costs', natRange: 'it happens on' };
@@ -394,6 +405,9 @@ export function balancedNumbers(brew) {
     .map(([path, own]) => ({ feature: f.name, what: NUMBER_NAMES[path] || path,
       now: String(readAt(e, path)), own: String(own) }))));
 }
+
+/** Were its numbers moved by a measure that is not used any more? They stay as they are until somebody says so. */
+export const isOldBalance = (brew) => (brew.balancedBy?.measure || 0) < MEASURED_BY.measure && balancedNumbers(brew).length > 0;
 
 /**
  * The newest record with the author's numbers back, from a screen that showed

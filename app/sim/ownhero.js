@@ -85,11 +85,11 @@ export function withOwnRules(sources, cls) {
     srdEffects: { ...here, [cls.id]: { ...here[cls.id], ...features }, options: { ...here.options, ...lists } } };
 }
 
-/** A spell the simulator can cast for damage or for healing. */
+/** A spell the simulator can cast for something: damage. One that heals takes the turn there and heals nobody. */
 export function playable(name, { spells, mechanics }) {
   const spell = spells.find((s) => s.name.toLowerCase() === String(name).toLowerCase());
   const m = spell && mechanics[spell.id];
-  return Boolean(m?.executable && (m.damage || m.rider || m.healing));
+  return Boolean(m?.executable && (m.damage || m.rider));
 }
 
 /** Does a fight show this rule? A pool alone does nothing: what spends it does. */

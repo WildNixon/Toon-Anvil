@@ -111,6 +111,8 @@
 
 /* Balance all: the list, and the card after a book was read. */
 .hb-title { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.hb-old { margin: 10px 0 14px; padding: 12px 14px; border-left: 4px solid var(--warn); background: var(--paper); }
+.hb-old p { margin: 0 0 6px; overflow-wrap: anywhere; }
 .hb-balance { scroll-margin-top: 76px; }
 .hb-balance > details > summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
 .hb-balance .hb-row .chip { margin-left: 8px; }
@@ -125,4 +127,4 @@
 .hb-always input { width: 20px; height: 20px; margin: 0; flex: none; }
 .hb-offer { position: fixed; z-index: 180; right: 14px; bottom: max(72px, calc(var(--notice, 0px) + 22px + env(safe-area-inset-bottom)));
   width: min(420px, calc(100vw - 28px)); max-height: 70vh; overflow-y: auto; box-sizing: border-box; margin: 0; box-shadow: 0 6px 24px rgba(0, 0, 0, .3); }
-@media (max-width: 980px) { .hb-balance button, .hb-balance summary, .hb-offer button, .hb-title button { min-height: 44px; } }
+@media (max-width: 980px) { .hb-balance button, .hb-balance summary, .hb-offer button, .hb-old button, .hb-title button { min-height: 44px; } }

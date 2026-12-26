@@ -6,15 +6,16 @@
  * for Champion, subclasses that play nothing alike. This replaces that with
  * four axes the simulator actually produces.
  *
- * The axes are on wildly different scales - stDpr runs 5-25 while wipeRate runs
- * 0.003-0.03 - so raw Euclidean distance is just stDpr wearing a disguise.
+ * The axes are on wildly different scales - stDpr runs 5-25 while fallRate runs
+ * 0.2-0.8 - so raw Euclidean distance is just stDpr wearing a disguise.
  * Every axis is z-scored across the corpus before any distance is taken. That
  * was the real defect in the old proxy, and fixing the inputs without fixing
  * the metric would have reproduced it exactly.
  */
 
-import { runCampaign } from './campaign.js';
 import { executableSplit } from './executable.js';
+import { playFitted } from './fitted.js';
+import { CAMPAIGN, MEASURE_VERSION } from './measured.js';
 import { hashString } from '../core/rng.js';
 import { serverBase } from '../core/db.js';
 
@@ -29,29 +30,25 @@ import { serverBase } from '../core/db.js';
  *
  * `dtpr` replaced it because it is driven by mechanics no other axis sees -
  * AC formulas, resistances and immunities - and it measures damage MITIGATION,
- * where wipeRate measures the outcome. Their correlation is checked at build
+ * where fallRate measures the outcome. Their correlation is checked at build
  * time and reported in `diagnostics`, so a future change that makes them
  * redundant shows up rather than hiding.
  */
-export const AXES = ['stDpr', 'wipeRate', 'cpa', 'dtpr'];
+export const AXES = ['stDpr', 'fallRate', 'cpa', 'dtpr'];
 
 export const AXIS_LABEL = {
   stDpr: 'single-target damage',
-  wipeRate: 'fragility',
-  cpa: 'control',
+  fallRate: 'fragility',
+  cpa: 'use of actions that hold or push a foe',
   dtpr: 'damage taken',
 };
 
 /**
- * Version of the MEASUREMENT SEMANTICS, stored on every record and checked
- * alongside the content hash. The hash sees the brew; it cannot see a change
- * in how the simulator resolves it. v1 records were measured while bundled
- * SRD subclasses shadowed same-id corpus brews (derive resolved SRD first),
- * so their numbers describe the compendium's effect lists, not the mapper's.
- * v2 warlocks never cast with a slot, and hit points from a class feature
- * (Primal Champion) were missing.
+ * Which measure a record came from (measured.js), stored on every record and
+ * checked alongside the content hash. The hash sees the brew; it cannot see a
+ * change in how the simulator resolves it or in what is counted.
  */
-export const MEASURE_VERSION = 3;
+export { MEASURE_VERSION };
 
 /**
  * Stable content hash of a mapped brew.
@@ -70,7 +67,7 @@ export function brewHash(brew) {
 /** Measure one subclass over `seeds` INDEPENDENT campaigns (seeds 0..n-1).
  *  Nothing here is paired - pairing is the ablation harness's job. */
 export function measure(classId, subclassId, base, seeds = 6) {
-  const runs = Array.from({ length: seeds }, (_, s) => runCampaign({
+  const runs = Array.from({ length: seeds }, (_, s) => playFitted({
     classId, subclassId, seed: s, ...base,
   }));
   const mean = (k) => runs.reduce((n, r) => n + r.metrics[k], 0) / runs.length;
@@ -81,6 +78,7 @@ export function measure(classId, subclassId, base, seeds = 6) {
   const reactionUses = runs.reduce((n, r) => n + (r.metrics.reactionsUsed || 0), 0);
   return {
     stDpr: mean('stDpr'),
+    fallRate: mean('fallRate'),
     wipeRate: mean('wipeRate'),
     cpa: mean('cpa'),
     dtpr: mean('dtpr'),
@@ -304,7 +302,7 @@ export async function buildCorpusVectors(cfg) {
 
     const hash = brewHash(r.brew);
     const cached = cache?.[r.id];
-    if (cached && cached.hash === hash && cached.mv === MEASURE_VERSION) {
+    if (cached && cached.hash === hash && cached.mv === MEASURE_VERSION && cached.campaign === CAMPAIGN) {
       records.push({ ...cached, cached: true });
       cacheHits.push(r.id);
     } else {
@@ -317,7 +315,7 @@ export async function buildCorpusVectors(cfg) {
       };
       records.push({
         id: r.id, name: r.name, class: r.class,
-        document: r.document, hash, mv: MEASURE_VERSION,
+        document: r.document, hash, mv: MEASURE_VERSION, campaign: CAMPAIGN,
         coverage: r.coverage,
         metrics: measure(r.class, r.id, base, seeds),
       });
@@ -362,11 +360,16 @@ export async function saveVectors(payload) {
   return res.json();
 }
 
+/**
+ * Those of another measure or another campaign are none: a subclass measured now
+ * would be laid beside numbers that mean something else.
+ */
 export async function loadVectors() {
   try {
     const res = await fetch(`${serverBase()}/api/vectors`);
     if (!res.ok) return null;
-    return await res.json();
+    const got = await res.json();
+    return got?.vectors?.every((v) => v.mv === MEASURE_VERSION && v.campaign === CAMPAIGN) ? got : null;
   } catch {
     return null;
   }

@@ -37,10 +37,10 @@ const read = async (f) => JSON.parse(await readFile(process.argv[1] + '/app/data
 """
 
 
-def ask(script):
+def ask(script, timeout=60):
     """What a script says of the shipped modules: it logs one line of JSON."""
     out = subprocess.run([NODE, "--input-type=module", "-e", READER + script, str(ROOT)], capture_output=True,
-                         text=True, encoding="utf-8", timeout=60)
+                         text=True, encoding="utf-8", timeout=timeout)
     if out.returncode:
         raise AssertionError(out.stderr[-800:])
     return json.loads(out.stdout)

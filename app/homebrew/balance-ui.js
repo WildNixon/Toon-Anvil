@@ -13,16 +13,20 @@
 import { compendia, dataFile } from '../core/db.js';
 import { el, inWords, selfPainting, repaint, toast } from '../core/store.js';
 import { isDm } from '../core/session.js';
+import { MEASURE_VERSION } from '../sim/measured.js';
 import { VERSION } from '../version.js';
 import { afterPress } from './correct.js';
-import { answerKey, changesOf, countsOf, doubtsOf, groupOf, inKeepAll, isThin, isUnseen, makeRun, mostly, newBooks, offWords, seenWords, useSpells } from './balance.js';
+import { answerKey, changesOf, doubtsOf, groupOf, inKeepAll, makeRun, mostly, newBooks, offWords, seenWords, thinWords, useSpells } from './balance.js';
 import { openLanes } from './balance-lanes.js';
+import { notWeighedWords } from '../sim/executable.js';
+import { isOldBalance } from './rules.js';
 
 const HOST = 'data-balance';
-const KEPT = 'toonanvil.balanced';        // what was measured: { version, rows: [[key, result]] }
+const KEPT = 'toonanvil.balanced';        // what was measured: { version, measure, rows: [[key, result]] }, the key with its campaign
 const SEEN = 'toonanvil.balanceSeen';     // the books that are no news any more
 const ASKED = 'toonanvil.balanceAsked';   // until the shelf was listed once: { book: was the card answered }
 const ALWAYS = 'toonanvil.balanceAlways';
+const OLD = 'toonanvil.balanceOld';       // the notice of the old measure was answered for these: { measure, ids }
 const MOST = 1500;                        // answers that are kept; one is about 300 letters
 
 /** What the bench gives: { draw, onScreen(), booksOf(doc), bench(), keep(item, books), back(item), open(item),
@@ -43,8 +47,8 @@ const cache = {
   all() {
     if (!answers) {
       const had = recall(KEPT);
-      // Another version may play a fight differently.
-      answers = new Map(had?.version === VERSION && Array.isArray(had.rows) ? had.rows : []);
+      // Another version may play a fight differently, and another measure weighs it differently.
+      answers = new Map(had?.version === VERSION && had.measure === MEASURE_VERSION && Array.isArray(had.rows) ? had.rows : []);
     }
     return answers;
   },
@@ -55,7 +59,7 @@ const cache = {
     all.set(key, result);
     while (all.size > MOST) all.delete(all.keys().next().value);
     clearTimeout(writing);
-    writing = setTimeout(() => remember(KEPT, { version: VERSION, rows: [...all] }), 200);
+    writing = setTimeout(() => remember(KEPT, { version: VERSION, measure: MEASURE_VERSION, rows: [...all] }), 200);
   },
 };
 
@@ -84,6 +88,7 @@ const what = () => inWords(titles.length > 3 ? [...titles.slice(0, 2), `${titles
 const count = (group) => run.items.filter((x) => groupOf(x) === group).length;
 
 function changed(step) {
+  measuredOld();
   if (step === 'end' && !app.onScreen()) {
     const n = count('change');
     toast(`Measured: ${what()}. ${n ? `${n} would change. Nothing is changed until you say so in the workshop.` : 'No number would change.'}`, 'ok');
@@ -108,6 +113,7 @@ async function begin(title, get) {
     if (!titles.includes(title)) titles.push(title);
     titles.sort((a, b) => asked.indexOf(a) - asked.indexOf(b));
     run.add(app.withOwn(items, SIBLING));
+    measuredOld();
     run.start();
   } catch (err) {
     toast(`${title} could not be measured: ${err.message}`, 'bad');
@@ -121,6 +127,52 @@ const toPanel = () => { const p = document.querySelector('.hb-balance'); p?.scro
 /** The button of a book, of the saved homebrew, or of several pages on the bench. */
 export const balanceButton = (title, get) => el('button', { type: 'button', class: 'act small', 'aria-label': `Balance all in ${title}`, disabled: wanted > 0,
   onClick: async (e) => { e.stopPropagation(); await begin(title, get); toPanel(); } }, 'Balance all');
+
+/* ------------------------------------------------------------------ */
+/* those balanced by a measure that is not used any more               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Said once in the library, with their names, until it is answered. Their numbers
+ * stay as they are: measuring them again changes none, and Keep is asked for each.
+ * `get` gives the items to measure for these ids.
+ */
+export function oldNotice(homebrew, get) {
+  if (!isDm()) return null;
+  const seen = recall(OLD);
+  const told = seen?.measure === MEASURE_VERSION ? seen.ids || [] : [];
+  const old = homebrew.filter((b) => b && !b._error && b.features && !told.includes(b.id) && !hushed.has(b.id) && !inHand(b.id) && isOldBalance(b));
+  if (!old.length) return null;
+  const one = old.length === 1;
+  return el('div', { class: 'hb-old', role: 'group', 'aria-label': 'Balanced by an older measure' },
+    el('p', {}, `${one ? 'This one was' : `These ${old.length} were`} balanced by a measure that counted toughness the wrong way round and took any button for strength: `,
+      el('strong', {}, inWords(old.map((b) => b.name || b.id))), '. ', one ? 'Balance it again?' : 'Balance them again?'),
+    el('p', { class: 'muted fine' }, `${one ? 'Its numbers stay as they are' : 'Their numbers stay as they are'} until you keep others. "Go back to your own numbers" stands with ${one ? 'it' : 'each'} below, as before.`),
+    el('div', { class: 'btnrow' },
+      el('button', { type: 'button', class: 'act small', disabled: wanted > 0, onClick: async () => {
+        const ids = old.map((b) => b.id);
+        ids.forEach((id) => starting.add(id));
+        await begin('those balanced before', async () => get(ids));
+        starting.clear();
+        app.draw();
+        toPanel();
+      } }, one ? 'Balance it again' : 'Balance them again'),
+      el('button', { type: 'button', class: 'act ghost small', onClick: () => { answerOld(old.map((b) => b.id)); app.draw(); } }, 'Leave the numbers as they are')));
+}
+const hushed = new Set();                 // answered on this page, where a browser keeps nothing
+const starting = new Set();               // asked for just now, and not in the list yet
+/** In the list on the screen: not asked about meanwhile. Closed or reloaded before it was measured, it is asked about again. */
+const inHand = (id) => starting.has(id) || Boolean(run?.items.some((x) => x.old && x.id === id));
+function answerOld(ids) {
+  const seen = recall(OLD);
+  ids.forEach((id) => hushed.add(id));
+  remember(OLD, { measure: MEASURE_VERSION, ids: [...new Set([...(seen?.measure === MEASURE_VERSION ? seen.ids || [] : []), ...hushed])] });
+}
+/** Those of the list that have an answer now, or never get one, are answered. */
+function measuredOld() {
+  const ids = (run?.items || []).filter((x) => x.old && ['done', 'cannot'].includes(x.status) && !hushed.has(x.id)).map((x) => x.id);
+  if (ids.length) answerOld(ids);
+}
 
 /* ------------------------------------------------------------------ */
 /* after an import                                                     */
@@ -208,14 +260,15 @@ function paint() {
   if (!run) return [el('span', { class: 'lvl' }, 'Balance'), el('p', { class: 'muted' }, 'Getting it ready...')];
   const { n, of, now, left } = run.progress();
   const by = (g) => run.items.filter((x) => groupOf(x) === g);
-  const [change, unsure, level, thin, off, held, unjudged, cannot, failed] = ['change', 'unsure', 'level', 'thin', 'off', 'held', 'unjudged', 'cannot', 'failed'].map(by);
+  const [change, unsure, level, atleast, thin, off, held, unjudged, cannot, failed] = ['change', 'unsure', 'level', 'atleast', 'thin', 'off', 'held', 'unjudged', 'cannot', 'failed'].map(by);
   const all = change.filter(inKeepAll);
   const alone = change.filter((x) => !x.kept && !inKeepAll(x)).length;
   return [
     el('span', { class: 'lvl' }, 'Balance'),
     el('h3', { tabindex: '-1' }, `Balance: ${what()}`),
     el('p', { class: 'muted fine' }, 'Each subclass plays the same simulated campaigns to level 20 as one from the rules of its class. One of a class of your own is measured by the other subclasses of that class, beside the closest standard class. '
-      + 'Only what the app could map to a rule is in it, and only what counts in a fight. 10% over or under is level. It is a hint, and your table knows better.'),
+      + 'The number is the average of two things: the damage it does, and how often the hero goes down in a fight. Only what the app could map to a rule is in it, and what no fight weighs is named and not counted. '
+      + 'Within 10% no large difference was seen, which is not the same as none. It is a hint, and your table knows better.'),
     of ? el('div', { class: 'hb-progress' },
       el('progress', { max: String(of), value: String(n), 'aria-label': 'Measured' }),
       el('span', { role: 'status' }, run.running ? `${n} of ${of}${now.length ? `: ${inWords(now)}` : ''}${left ? `. About ${left === 1 ? 'a minute' : `${left} minutes`} left` : ''}`
@@ -230,7 +283,8 @@ function paint() {
     section('unsure', 'Not sure, so no change is offered', unsure),
     section('off', 'Not level, and no number that would help', off, true),
     section('held', 'Not level, and left as it is on purpose', held, true),
-    section('level', 'Balanced already', level),
+    section('level', 'No large difference seen', level),
+    section('atleast', 'At least level, and something is not weighed', atleast),
     section('thin', 'Too little was measured to say', thin),
     section('unjudged', 'Not judged', unjudged),
     section('cannot', 'Cannot be measured', cannot),
@@ -254,21 +308,29 @@ function row(item) {
   const lines = [];
   const say = (words, cls = 'fine') => lines.push(el('p', { class: cls }, words));
   if (item.why) say(item.why);
+  if (item.old && result) {
+    const [was, single] = [inWords(item.old.map((n) => `${n.feature}: ${n.what} ${n.own}, and ${n.now} since an older measure moved it`)), item.old.length === 1];
+    say(`Measured with your own ${single ? 'number' : 'numbers'}. ${was}.`);
+    if (group === 'level') say(`Your own ${single ? 'number is' : 'numbers are'} level, so there is no need for the ${single ? 'one' : 'ones'} in use now.`);
+  }
+  if (item.returned) say('It has your own numbers again.');
   if (result) {
     const moves = group === 'change' || group === 'unsure' ? changesOf(item.brew, result) : [];
     if (group === 'unsure') {
-      say(`Against ${result.against}: ${offWords(result.before)}. ${inWords(moves.map((c) => `${c.feature}: ${c.what} ${numbers(c.to)} and not ${numbers(c.from)}`))} looked better, but played again with other dice it was ${offWords(result.check?.before || 0)} before and ${offWords(result.check?.after || 0)} after. So that was the dice, and nothing is offered.`);
+      say(`Against ${result.against}: ${offWords(result.before, result.left)}. ${inWords(moves.map((c) => `${c.feature}: ${c.what} ${numbers(c.to)} and not ${numbers(c.from)}`))} looked better, but played again with other dice it was ${offWords(result.check?.before || 0, result.left)} before and ${offWords(result.check?.after || 0, result.left)} after. So that was the dice, and nothing is offered.`);
     } else if (moves.length) {
       lines.push(el('ul', {}, moves.map((c) => el('li', {}, `${c.feature}: ${c.what} `, el('span', { class: 'hb-move' }, `${numbers(c.from)}, would be `, el('strong', {}, numbers(c.to))),
         c.hand ? el('span', { class: 'chip warn' }, 'you set this one yourself') : null))));
-      say(`Against ${result.against}: ${offWords(result.before)} before, ${offWords(result.after)} after. Played again with other dice: ${offWords(result.check.before)} before, ${offWords(result.check.after)} after.`);
-    } else if (!result.own) say(`Against ${result.against}: ${offWords(result.after)}.`);
+      say(`Against ${result.against}: ${offWords(result.before, result.left)} before, ${offWords(result.after, result.left)} after. Played again with other dice: ${offWords(result.check.before, result.left)} before, ${offWords(result.check.after, result.left)} after.`);
+    } else if (!result.own) say(`Against ${result.against}: ${offWords(result.after, result.left)}.`);
     if (result.own) [result.own.line, ...result.own.parts, result.own.notJudged].filter(Boolean).forEach((words) => say(words));
     if (result.own?.why.length) lines.push(el('details', { 'data-keep': `balance-why:${item.key}` }, el('summary', {}, 'Why this class'), result.own.why.map((words) => el('p', { class: 'fine' }, words))));
     if (!['unsure', 'unjudged'].includes(group) && mostly(result)) say(mostly(result));
+    if (!result.own && result.left?.length) say(notWeighedWords(result.left));
+    if (group === 'atleast') say('So no number is made stronger: it could be making up for just that.', 'muted fine');
     say(seenWords(item.brew), 'muted fine');
-    if (!moves.length && !result.own && isUnseen(result)) say('It played every fight just as the other did, so no rule of it was ever used. This does not say that it is balanced.', 'is-warn fine');
-    else if (!moves.length && group !== 'unjudged' && isThin(countsOf(item.brew))) say('Less than half of it was measured, so this does not say that it is balanced.', 'is-warn fine');
+    const thin = !moves.length && group !== 'unjudged' && thinWords(item);
+    if (thin) say(thin, 'is-warn fine');
     const doubts = group === 'change' && !item.kept ? doubtsOf(item) : [];
     if (doubts.length) say(`Not in Keep all. ${doubts.join(' ')}`, 'is-warn fine');
   }
@@ -279,6 +341,7 @@ function row(item) {
       titles.length > 1 ? el('span', { class: 'chip' }, item.from) : null,
       item.kept ? el('span', { class: 'chip ok' }, 'Kept') : null, lines),
     item.kept ? small('Go back to your own numbers', item, () => one(item, async () => { if (await app.back(item)) setBack(item, true); }))
+      : item.old && group !== 'change' && !item.returned ? small('Go back to your own numbers', item, () => one(item, async () => { if (await app.back(item)) Object.assign(item, { old: null, returned: true }); }))
       : group === 'change' ? small('Keep', item, () => one(item, () => keep(item)), 'act small') : null,
     item.kept ? null : small('Open', item, () => app.open(item)));
 }
@@ -308,6 +371,7 @@ async function keep(item, quiet = false, books = undefined) {
   try {
     await app.keep(item, books);
     setBack(item, false);
+    item.old = null;
     if (!quiet) toast(`${item.name} is saved with the balanced numbers.`, 'ok');
     return true;
   } catch (err) {
