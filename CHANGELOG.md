@@ -22,6 +22,11 @@ version is still 3.12.0.
 What a player does reaches the fight. Reload any page that is still open.
 
 ### Added
+- **The rules of a table, underneath.** Every rule a table can bend or add is written
+  down in twelve families, each with how far the app carries it. Most say "Not built
+  yet". The campaign keeps what a table plays by, every phone has it before its first
+  sheet, and a change can be seen before it is made, wait for a fight to end, and be
+  taken back. There is no page for it yet, so nothing on any screen has changed.
 - **The chance of a check.** A skill or a tool on the sheet says its chance against
   a DC in words and as a figure, with what lies on the hero counted in. What it
   cannot count it names beside the number.

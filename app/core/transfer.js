@@ -240,7 +240,7 @@ const OF_A_TALK = ['social_move', 'social_turn', 'social_end'];
 
 const OF_A_RULE = ['rule_changed', 'rule_step', 'rule_roll'];
 const hasRules = (records, events) => Boolean(records['rules-dm']?.length || records['rule-counts']?.length)
-  || Boolean(records.campaigns?.some((r) => r.tableRules)) || events.some((e) => OF_A_RULE.includes(e.type));
+  || Boolean(records.campaigns?.some((r) => some(r.tableRules?.set) || some(r.tableRules?.own))) || events.some((e) => OF_A_RULE.includes(e.type));
 
 /** The oldest number that is true of these records and lines. */
 const versionFor = (records, events) => (hasRules(records, events) ? 6 : records.scenes?.length || events.some((e) => OF_A_TALK.includes(e.type)) ? 5

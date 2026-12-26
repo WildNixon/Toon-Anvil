@@ -11,22 +11,25 @@
  * other machines must find the campaign the DM means.
  */
 
-import { changeRecord, db } from './db.js';
+import { changeRecord, dataFile, db } from './db.js';
 import { logAfter, setContext } from './events.js';
 import { rippling } from './ripples.js';
 import * as session from './session.js';
+import { getState, setState } from './store.js';
+import { joinRules, RULE_FILE, RULES_VERSION } from './tablerules.js';
 import { clampRepute } from '../modes/shop/pricing.js';
 
 /** The Deck's last-viewed campaign on THIS browser (a hint, not authority). */
 export const CAMPAIGN_KEY = 'toonanvil.campaign';
 
 let lastList = [];
+let listIsNew = false;   // the last read landed
 
 export async function listCampaigns() {
   // A read that fails is not an empty Deck. The last list that did arrive
   // stands in, so one dropped request does not tell a DM mid-session that
   // they have no campaign and offer to found one.
-  try { lastList = await db.list('campaigns'); } catch { /* the last list stands */ }
+  try { lastList = await db.list('campaigns'); listIsNew = true; } catch { listIsNew = false; /* the last list stands */ }
   return [...lastList];
 }
 
@@ -38,10 +41,42 @@ export async function listCampaigns() {
 export async function activeCampaign(list = null) {
   const c = await pickActive(list);
   setContext({ campaignId: c?.id || null });
+  // Nobody waits for them here: a screen that needs them hears of them from the store.
+  if (list || listIsNew) placeRules(c).catch(() => {});
   return c;
 }
 
-async function pickActive(list) {
+/* The rules of the campaign being played, in the store as `tableRules`: see
+   tablerules.js. Joined again only when they are other rules than before. */
+let placed = { id: undefined, laid: '', at: '' };
+let placing = 0;
+
+/** Is the store without the rules of this campaign as it is here? */
+export const rulesMoved = (c) => getState().tableRules === undefined || placed.id !== (c?.id ?? null) || placed.laid !== JSON.stringify(c?.tableRules ?? null);
+
+/**
+ * Put the rules of a campaign in the store, null for one that has none or for
+ * no campaign. The stamp the server gives them (`rules` of GET /api/table) goes
+ * on this screen's rolls and rests from now on, so the DM can see whose phone is
+ * behind. A copy older than the one they were taken from changes nothing: a slow
+ * read may land after a change. Throws when the file of rules cannot be read, and
+ * leaves the store be.
+ */
+export async function placeRules(c) {
+  if (c && c.id === placed.id && c.updatedAt < placed.at) return getState().tableRules;
+  const mine = placing += 1;
+  const stamp = session.current()?.rules || null;
+  if (!rulesMoved(c)) { setContext({ rules: stamp }); return getState().tableRules; }
+  const rules = c?.tableRules ? joinRules(await dataFile(RULE_FILE), c.tableRules) : null;
+  if (mine !== placing) return getState().tableRules;
+  placed = { id: c?.id ?? null, laid: JSON.stringify(c?.tableRules ?? null), at: c?.updatedAt || '' };
+  setContext({ rules: stamp });
+  setState({ tableRules: rules });
+  return rules;
+}
+
+/** The same, and nothing else follows from having asked. */
+export async function pickActive(list = null) {
   const all = list || await listCampaigns();
   if (!all.length) return null;
   const flagged = all.find((c) => c.active);
@@ -72,6 +107,7 @@ export async function changeCampaign(c, change) {
   const whole = rippling(change);
   const saved = await changeRecord('campaigns', c, (now) => whole(now) ?? now);
   await shopsFollow(c, saved);
+  if (placed.id === saved.id) await placeRules(saved).catch(() => {});
   return saved;
 }
 
@@ -286,6 +322,8 @@ export async function setActive(id) {
   }
   try { localStorage.setItem(CAMPAIGN_KEY, id); } catch { /* fine */ }
   setContext({ campaignId: id });
+  const now = all.find((c) => c.id === id);
+  if (now) await placeRules(now).catch(() => {});
 }
 
 export function newCampaign(name) {
@@ -305,6 +343,9 @@ export function newCampaign(name) {
     factions: [],
     mapId: null,
     lore: [],
+    // Founded now, so it starts from the book as it is now. One without this
+    // plays as the app did before it had a rule: core/tablerules.js.
+    tableRules: { v: 1, seen: RULES_VERSION, set: {}, own: [] },
     createdAt: new Date().toISOString(),
   };
 }

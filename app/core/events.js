@@ -19,7 +19,8 @@ import { givenWords } from './given.js';
 import { db, HAS_READERS, READERS_CHANGED, SUGGESTED } from './db.js';
 import { standingWords } from './regard.js';
 import { fromCopper } from './rules2024.js';
-import { inWords, toast } from './store.js';
+import { getState, inWords, toast } from './store.js';
+import { ruleLine } from './tablerules.js';
 
 /* ------------------------------------------------------------------ */
 /* taxonomy                                                            */
@@ -140,6 +141,11 @@ export const EVENT_TYPES = {
   social_turn:        { cat: 'world', label: 'A turn in a talk' },
   social_end:         { cat: 'world', label: 'A talk is over', notable: true },
   rumour_heard:       { cat: 'world', label: 'Word is going round', thread: 'open', notable: true },
+  // The rules of the table (core/tablerules.js), with the rule's id and never its
+  // name. A secret one writes no line. A count and a table's roll are the DM's alone.
+  rule_changed:       { cat: 'world', label: 'A rule of the table changed', notable: true },
+  rule_step:          { cat: 'world', label: 'A count moved' },
+  rule_roll:          { cat: 'world', label: 'Rolled for a rule of the table' },
   // What a phone sends the DM in a talk, in no feed: it is asked for by its type.
   social_move:        { cat: 'social', label: 'Made a move in a talk' },
   // A check the DM asks the phones for (core/checks.js), in no feed: one line
@@ -178,6 +184,10 @@ export function setContext(patch) {
 }
 export function getContext() { return { ...context }; }
 
+/** On these lines a screen says which rules of the table it played by: whoseIsBehind() in core/ruledesk.js. */
+export const RULE_STAMPED = ['roll', 'rest_short', 'rest_long', 'death_save'];
+const OF_A_RULE = ['rule_changed', 'rule_step', 'rule_roll'];
+
 // Random, and not counted on from the last line: a player is sent the DM's lines
 // with their ids, and a gap in the numbers is a line they may not know of.
 // Digits: no letters that could spell something a test looks for.
@@ -200,6 +210,7 @@ function makeEvent(type, payload, opts) {
     summary: opts.summary || describe(type, payload),
     tags: opts.tags || [],
     ...(opts.for ? { for: opts.for } : {}),
+    ...(context.rules && RULE_STAMPED.includes(type) ? { rules: context.rules } : {}),
     payload,
   };
 }
@@ -335,6 +346,7 @@ function turnLine({ n, back, approach, stance, result, dc, total }) {
 /** A short human sentence for an event, used when no summary is supplied. */
 export function describe(type, p = {}) {
   switch (type) {
+    case 'rule_changed': case 'rule_step': case 'rule_roll': return ruleLine(type, p, getState().tableRules);
     case 'day_advanced':     return `Day ${p.day} dawns`;
     case 'faction_standing': return `${p.name || 'A faction'}: ${standingWords(p.value)}`;
     case 'region_moved':     return `The party crossed into ${p.regionName || 'a new region'}`;
@@ -456,6 +468,9 @@ export async function logOf(types, { own = null } = {}) {
   return readBook(types.join(','), own);
 }
 
+/** A player is sent a rule's line without words, for its name is only theirs who have the rule. */
+const worded = (ev) => (OF_A_RULE.includes(ev.type) && !ev.summary ? { ...ev, summary: describe(ev.type, ev.payload) } : ev);
+
 const books = new Map();   // '<types>|<own>'; no types is the whole log
 
 function readBook(name, own) {
@@ -466,7 +481,7 @@ function readBook(name, own) {
   book.reading = (book.reading || Promise.resolve()).catch(() => {}).then(async () => {
     const got = await db.eventsAfter(book.cursor, { ...(name ? { type: name.split(',') } : {}), own });
     if (got.reset) { book.events = []; book.held = {}; }
-    for (const ev of got.events) book.events.push(ev);
+    for (const ev of got.events) book.events.push(worded(ev));
     for (const [c, n] of Object.entries(got.held || {})) book.held[c] = (book.held[c] || 0) + n;
     book.cursor = got.cursor;
     book.read = true;
@@ -482,7 +497,7 @@ function readBook(name, own) {
 
 /** Events that match, oldest first. All of them unless `limit` says fewer. */
 export async function query(filter = {}) {
-  const events = await db.queryEvents(filter);
+  const events = (await db.queryEvents(filter)).map(worded);
   let out = events;
   if (filter.type) {
     const types = Array.isArray(filter.type) ? filter.type : [filter.type];

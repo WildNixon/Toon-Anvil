@@ -41,18 +41,20 @@ let state = {
   homebrew: [],
   compendium: {},
   encounter: keptFight(),
+  // The rules of the table (core/tablerules.js). undefined: not read yet. null: none.
+  tableRules: undefined,
   toast: null,
 };
 
 export function getState() { return state; }
 
-/** What derive() needs, out of the state: the rules, and the homebrew beside them. */
-export function sources({ compendium: c, homebrew } = getState()) {
+/** What derive() needs, out of the state: the rules, the homebrew beside them, and the rules of the table. */
+export function sources({ compendium: c, homebrew, tableRules } = getState()) {
   return {
     classes: c.classes || [], species: c.species || [],
     backgrounds: c.backgrounds || [], feats: c.feats || [],
     srdEffects: c.srdEffects || {}, equipment: c.equipment,
-    homebrew: homebrew || [],
+    homebrew: homebrew || [], tableRules,
   };
 }
 

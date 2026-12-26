@@ -12,7 +12,7 @@ import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onLis
   cap, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
 import { setContext, subscribe as onEvent } from './core/events.js';
-import { activeCampaign } from './core/campaign.js';
+import { activeCampaign, pickActive, placeRules, rulesMoved } from './core/campaign.js';
 import { derive } from './core/derive.js';
 import { settleDeathSaves } from './core/engine.js';
 import * as session from './core/session.js';
@@ -150,6 +150,7 @@ export function recompute() {
 // passing through saveCharacter.
 watch('character', () => { recompute(); });
 watch('homebrew', () => { recompute(); });
+watch('tableRules', () => { recompute(); });
 // Picked up, levelled, or changed by the DM: the page follows the hero.
 for (const key of ['character', 'homebrew', 'ready']) watch(key, () => wearLook());
 
@@ -801,6 +802,27 @@ function askAgainFor(kind, read = () => db.list(kind)) {
   }, Math.min(500 * 2 ** owedTries, 5000));
 }
 
+/**
+ * The rules of the table, read again: true when they are others than the last
+ * time this was asked, whoever read them first. The table is asked after the
+ * campaign, for the stamp of just these rules.
+ */
+let rulesDrawn;
+async function readRules() {
+  try {
+    const c = await pickActive(await again(() => db.list('campaigns')));
+    if (rulesMoved(c) || getState().tableRules !== rulesDrawn) {
+      await session.refresh();
+      await placeRules(c);
+    }
+  } catch (err) {
+    if (!isAnswer(err)) askAgainFor('campaigns');
+  }
+  const was = rulesDrawn;
+  rulesDrawn = getState().tableRules;
+  return was !== rulesDrawn;
+}
+
 /** The feed asks one question before it starts, and that can be lost too. */
 async function startListening() {
   await live.start();
@@ -809,7 +831,7 @@ async function startListening() {
     if (live.status().mode !== 'off') return;
     await live.start();
     if (live.status().mode === 'off') { setTimeout(check, 2000); return; }
-    ['characters', 'table', 'homebrew'].forEach(live.wake);
+    ['characters', 'table', 'homebrew', 'campaigns'].forEach(live.wake);
   };
   setTimeout(check, 2000);
 }
@@ -841,6 +863,7 @@ async function watchTheTable() {
     // A seat can see heroes that a stranger at the door could not.
     const heroes = await listTogether('characters').catch(() => null);
     if (heroes) setState({ characters: heroes });
+    await readRules();     // a seat reads a campaign that a stranger may not
     renderNav();
     if (!getState().ephemeral) await mountGates();
   });
@@ -932,6 +955,14 @@ async function watchTheTable() {
     const homebrew = await db.list('homebrew').catch(() => null);
     if (!homebrew) { askAgainFor('homebrew'); return; }
     setState({ homebrew });
+    if (HERO_SCREENS.includes(getState().mode)) await renderMode();
+    renderWho();
+  });
+
+  // A rule of the table moves numbers on every sheet. Most of what changes in a
+  // campaign does not, and then nothing is drawn again.
+  live.subscribe(['campaigns'], async () => {
+    if (!await readRules()) return;
     if (HERO_SCREENS.includes(getState().mode)) await renderMode();
     renderWho();
   });
@@ -1241,6 +1272,16 @@ async function findSeat() {
   }
 }
 
+/** The rules of the table before the first sheet is drawn. Lost for good after a few tries, the page opens without them and asks again. */
+async function findRules(seat) {
+  try {
+    const list = await again(() => db.list('campaigns'));
+    await seat;                // it brings the stamp of the rules
+    await placeRules(await activeCampaign(list));
+    rulesDrawn = getState().tableRules;
+  } catch (err) { if (!isAnswer(err)) askAgainFor('campaigns'); }
+}
+
 async function boot() {
   // The DM looking at the game as a player has it: ui/lookas.js, in a frame.
   const as = new URLSearchParams(location.search).get('as');
@@ -1296,9 +1337,6 @@ async function boot() {
   setState({ dataSource: adapter.mode, ephemeral: prefer === 'memory' });
 
   if (prefer === 'memory') mountSandboxBar();
-  // So the first roll of the evening already knows which campaign it is in.
-  activeCampaign().catch(() => {});
-
   // Asked together, because every trip to the server is a wait on a phone. Only
   // the mark goes before the records: a change that lands after it is news.
   const marked = db.mode === 'server' ? again(live.mark).catch(() => {}) : Promise.resolve();
@@ -1308,9 +1346,11 @@ async function boot() {
     // which srd_convert.py owns and overwrites on every run.
     // Lost is not missing: without it Rage, Defense and the rest count nothing.
     dataFile('srd-effects.json'),
-    marked.then(() => Promise.all([
-      again(() => db.list('characters')), again(() => db.list('homebrew')), findSeat(),
-    ])),
+    marked.then(() => {
+      const seat = findSeat();
+      // The rules before the first sheet is worked out, and so that the first roll knows its campaign.
+      return Promise.all([again(() => db.list('characters')), again(() => db.list('homebrew')), seat, findRules(seat)]);
+    }),
   ]);
   compendium.srdEffects = srdEffects;
   setState({ compendium });

@@ -60,7 +60,11 @@ class Rules(unittest.TestCase):
             "a turn's line": ({}, 5, "social_turn"), "a move's line": ({}, 5, "social_move"), "an end's line": ({}, 5, "social_end"),
             # 3.12 has no rules of a table. It would leave the DM's own out, and hand a phone the rest whole.
             "rules of the DM's own": ({"rules-dm": [{"id": "c"}], "scenes": [{"id": "scn-1"}]}, 6), "counts": ({"rule-counts": [{"id": "c"}]}, 6),
-            "a campaign with rules": ({"campaigns": [{"id": "c", "tableRules": {"set": {}}}]}, 6), "a campaign": ({"campaigns": [{"id": "c"}]}, 1),
+            "a campaign with rules": ({"campaigns": [{"id": "c", "tableRules": {"set": {"flanking": {"on": True}}}}]}, 6),
+            "a campaign with a rule of its own": ({"campaigns": [{"id": "c", "tableRules": {"set": {}, "own": [{"id": "own-abcd"}]}}]}, 6),
+            # Every campaign is founded with this, and 3.12 loses nothing by it.
+            "a campaign as it is founded": ({"campaigns": [{"id": "c", "tableRules": {"v": 1, "seen": 1, "set": {}, "own": []}}]}, 1),
+             "a campaign": ({"campaigns": [{"id": "c"}]}, 1),
             "a rule's line": ({}, 6, "rule_step"),
             "a rumour's line": ({}, 1, "rumour_heard"),
         }
