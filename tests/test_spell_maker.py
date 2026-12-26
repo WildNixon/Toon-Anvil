@@ -116,6 +116,56 @@ class Making(Maker):
         self.told(page, "Brass Storm is changed")
         self.assertEqual(self.disk("custom-spells", "brass-storm")["how"]["damage"][0]["dice"], "4d6")
 
+    def test_a_box_that_is_gone_does_not_stop_it(self):
+        page = self.spells()
+        box = page.locator(".spell-make")
+        box.locator("[aria-label='Its name']").fill("Brass Storm")
+        box.locator("[aria-label='School']").select_option("Evocation")
+        box.locator("[aria-label='What the players read']").fill("Hot brass falls.")
+        box.locator("[aria-label='How it lands']").select_option("sure")
+        box.locator("[aria-label='Healing']").press_sequentially("2d8")
+        box.locator("[aria-label='How it lands']").select_option("save")
+        box.locator("[aria-label='Damage dice']").press_sequentially("3d6")
+        self.assertEqual(box.locator("[aria-label='Healing']").count(), 0)
+        self.assertFalse(page.locator("[data-put]").is_disabled())
+        page.click("[data-put]")
+        self.told(page, "Brass Storm is kept")
+        self.assertNotIn("healing", self.disk("custom-spells", "brass-storm")["how"])
+
+    def test_half_a_spell_is_not_thrown_away_unasked(self):
+        self.keep("custom-spells", STORM)
+        self.keep("custom-spells", COAT)
+        self.keep("homebrew", MOSS)
+        page = self.spells()
+        name = "() => document.querySelector(\"[aria-label='Its name']\").value"
+        page.click("[aria-label='Change: Brass Storm']")
+        self.until(page, "() => document.querySelector(\"[aria-label='Its name']\").value === 'Brass Storm'")
+        page.click("[aria-label='Change: Oak Coat']")     # nothing was typed: no question
+        self.until(page, "() => document.querySelector(\"[aria-label='Its name']\").value === 'Oak Coat'")
+        self.press(page, "Leave it as it was")
+        page.fill("[aria-label='Its name']", "Half Typed")
+        for press in ("Change: Oak Coat", "Copy: Oak Coat", "Make it: Moss Bed"):
+            page.click(f"[aria-label='{press}']")
+            self.shows(page, "Half Typed is not kept yet", "body")
+            self.press(page, "Stay with it")
+            self.assertEqual(page.evaluate(name), "Half Typed")
+        page.keyboard.press("Control+k")
+        page.fill("input[aria-label='Find anything']", "Zzyx Lantern")
+        page.click("button:has-text('Make a spell called \"Zzyx Lantern\"')")
+        self.shows(page, "Half Typed is not kept yet", "body")
+        self.press(page, "Go on without it")
+        self.until(page, "() => document.querySelector(\"[aria-label='Its name']\")?.value === 'Zzyx Lantern'")
+        self.assertEqual(page.crashed, [])
+
+    def test_a_copy_has_the_half_and_the_price(self):
+        page = self.spells()
+        page.fill("[aria-label='Start from a spell']", "thunderwave")
+        self.press(page, "Copy it")
+        self.shows(page, "a made one half", "[data-does]")
+        page.fill("[aria-label='Start from a spell']", "revivify")
+        self.press(page, "Copy it")
+        self.until(page, "() => document.querySelector(\"[aria-label='Its price in gold pieces, if the spell names one']\")?.value === '300'")
+
 
 class Shelf(Maker):
     def test_find_offers_to_make_it(self):
@@ -146,6 +196,76 @@ class Shelf(Maker):
         self.until(sheet, "() => [...document.querySelectorAll('.spell')].some((s) => s.innerText.includes('Burning Hands'))")
         self.assertNotIn("Old Fire", sheet.inner_text("main .spell >> nth=0"))
         self.assertEqual(self.disk("homebrew", "circle-of-moss"), MOSS)
+
+    def test_a_name_and_back_again(self):
+        """Renamed, and renamed back: no name is left that leads to itself, and a sheet that is open comes to rest."""
+        self.keep("homebrew", MOSS)
+        self.keep("custom-spells", {**STORM, "id": "moss-bed", "name": "Moss Bed"})
+        self.wizard(classes=[{"class": "wizard", "subclass": "circle-of-moss", "level": 3}])
+        page = self.spells()
+        for was, now in (("Moss Bed", "Moss Mat"), ("Moss Mat", "Moss Bed")):
+            page.click(f"[aria-label='Change: {was}']")
+            page.fill("[aria-label='Its name']", now)
+            page.click("[data-put]")
+            self.told(page, f"{now} is changed")
+            self.shows(page, now, "[data-spell='moss-bed']")
+            if now == "Moss Mat":
+                self.assertEqual(self.disk("custom-spells", "called-moss-bed")["sameAs"], "Moss Mat")
+        self.assertEqual(self.files(), ["moss-bed"])
+        # One that is there from before does no harm either.
+        self.keep("custom-spells", {"id": "called-moss-bed", "name": "Moss Bed", "sameAs": "Moss Bed", "custom": True})
+        sheet = self.open("sheet")
+        sheet.click("button:text-is('Spells')")
+        self.until(sheet, "() => [...document.querySelectorAll('.spell')].some((s) => s.innerText.includes('Moss Bed'))")
+        sheet.wait_for_timeout(1000)
+        asked = []
+        sheet.on("request", lambda r: asked.append(r.url) if "custom-spells" in r.url else None)
+        sheet.wait_for_timeout(2000)
+        self.assertLess(len(asked), 5)
+
+    def test_a_name_that_is_corrected_reaches_a_sheet_that_is_open(self):
+        self.keep("homebrew", MOSS)
+        self.keep("custom-spells", {"id": "called-old-fire", "name": "Old Fire", "sameAs": "Fireball", "custom": True})
+        self.wizard(classes=[{"class": "wizard", "subclass": "circle-of-moss", "level": 3}])
+        has = "() => [...document.querySelectorAll('.spell')].some((s) => s.innerText.includes('%s'))"
+        sheet = self.open("sheet")
+        sheet.click("button:text-is('Spells')")
+        self.until(sheet, has % "Fireball")
+        page = self.spells()
+        page.click("[aria-label='Forget this name: Old Fire']")
+        page.click("[aria-label='It is called ...: Old Fire']")
+        page.fill("[aria-label='The spell it is']", "burning hands")
+        self.press(page, "That is the one")
+        self.told(page, "Old Fire is Burning Hands from now on")
+        self.until(sheet, has % "Burning Hands")
+        self.assertFalse(sheet.evaluate(has % "Fireball"))
+        # A spell that has the name by itself comes first, and the page says so.
+        page.fill("[aria-label='Its name']", "Old Fire")
+        self.shows(page, "Old Fire is another name for Burning Hands now.", ".spell-make")
+        page.locator("[aria-label='School']").select_option("Evocation")
+        page.fill("[aria-label='What the players read']", "An old one.")
+        page.locator("[aria-label='How it lands']").select_option("words")
+        page.click("[data-put]")
+        self.told(page, "is no longer another name for Burning Hands")
+        self.assertEqual(self.files(), ["old-fire"])
+        self.until(sheet, has % "Old Fire")
+
+    def test_a_pack_does_not_hide_a_spell_a_hero_has(self):
+        self.keep("custom-spells", STORM)
+        self.wizard()
+        page = self.spells()
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / "pack.json"
+            file.write_text(json.dumps([{**STORM, "text": "The file says this.", "dmOnly": True}, {**COAT, "dmOnly": True}]), encoding="utf-8")
+            page.set_input_files("[aria-label='A file of spells']", str(file))
+            self.shows(page, "Yours they can see, and that stays so.", ".spell-pack")
+        self.shows(page, "The players do not see it until you show it to them.", ".spell-pack")
+        page.locator(".spell-pack label:has-text('Brass Storm') input").check()
+        page.click("[data-take]")
+        self.told(page, "2 spells kept")
+        rec = self.disk("custom-spells", "brass-storm")
+        self.assertEqual((rec["text"], "dmOnly" in rec), ("The file says this.", False))
+        self.assertTrue(self.disk("custom-spells", "oak-coat")["dmOnly"])
 
     def test_one_is_kept_from_the_players_until_it_is_shown(self):
         """That the server keeps it is in test_spell_craft.AtTheTable."""

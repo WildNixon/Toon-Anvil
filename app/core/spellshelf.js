@@ -36,8 +36,22 @@ export function spellsNamedBy(brew) {
   return out.filter((x) => typeof x.name === 'string' && x.name.trim());
 }
 
-/** The other names, as a map from any way of writing one to the spell's own name. */
-const known = (records) => new Map((records || []).filter(isName).map((r) => [keyOf(r.name), nameOf(r.sameAs)]));
+/**
+ * The other names, as a map from any way of writing one to the spell's own name.
+ * A name that leads back to itself says nothing, and one that a spell of `there`
+ * (keys) has by itself is that spell.
+ */
+function known(records, there = new Set()) {
+  const said = new Map((records || []).filter(isName).map((r) => [keyOf(r.name), nameOf(r.sameAs)]).filter(([key]) => !there.has(key)));
+  const out = new Map();
+  for (const key of said.keys()) {
+    let to = said.get(key);
+    for (let n = said.size; n && said.has(keyOf(to)); n -= 1) to = said.get(keyOf(to));
+    if (!said.has(keyOf(to))) out.set(key, to);
+  }
+  return out;
+}
+const theirNames = (spells, records) => new Set([...(spells || []), ...(records || []).filter((r) => !isName(r))].map((s) => keyOf(s.name)));
 
 /**
  * The spells that homebrew names and nobody has: [{name, by: [{id, name}], count}],
@@ -45,8 +59,8 @@ const known = (records) => new Map((records || []).filter(isName).map((r) => [ke
  * kept in custom-spells, with the other names in it.
  */
 export function missingSpells(homebrew, spells, records = []) {
-  const there = new Set([...(spells || []), ...(records || []).filter((r) => !isName(r))].map((s) => keyOf(s.name)));
-  const called = known(records);
+  const there = theirNames(spells, records);
+  const called = known(records, there);
   const out = new Map();
   for (const brew of homebrew || []) {
     if (!brew || brew._error) continue;
@@ -61,35 +75,34 @@ export function missingSpells(homebrew, spells, records = []) {
   return [...out.values()].map((x) => ({ ...x, count: x.by.length })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
-/** Does any of this homebrew name a spell by one of these other names? */
-export const namesOther = (homebrew, records) => withNames(homebrew, records) !== homebrew;
+const asRead = new WeakMap();   // homebrew with other names put in: the same as it was read
 
-/** The homebrew with every other name written as the spell's own. The same list when there is nothing to change. */
-export function withNames(homebrew, records) {
-  const called = known(records);
-  if (!called.size) return homebrew;
-  let changed = false;
-  const table = (byLevel) => {
-    let mine = false;
-    const next = Object.fromEntries(Object.entries(byLevel).map(([at, names]) => {
-      if (!Array.isArray(names) || !names.some((n) => called.has(keyOf(n)))) return [at, names];
-      mine = true;
-      return [at, [...new Set(names.map((n) => called.get(keyOf(n)) || n))]];
-    }));
-    if (mine) changed = true;
-    return mine ? next : byLevel;
-  };
-  const out = (homebrew || []).map((brew) => {
+/**
+ * The homebrew with every other name written as the spell's own: the very same
+ * list when there is nothing to change, since a page that watches its homebrew
+ * asks again after each change. It goes back to the names as they were read, so
+ * another name that is corrected or forgotten is so here too.
+ */
+export function withNames(homebrew, records, spells = []) {
+  const called = known(records, theirNames(spells, records));
+  const table = (byLevel) => Object.fromEntries(Object.entries(byLevel).map(([at, names]) => [at,
+    Array.isArray(names) ? [...new Set(names.map((n) => called.get(keyOf(n)) || n))] : names]));
+  const out = (homebrew || []).map((now) => {
+    const brew = asRead.get(now) || now;
     if (!tablesOf(brew).some((t) => Object.values(t).flat().some((n) => called.has(keyOf(n))))) return brew;
-    return { ...brew, features: brew.features.map((f) => (f?.effects?.some((e) => e?.type === 'always_prepared_spells' && isObject(e.byLevel))
+    const next = { ...brew, features: brew.features.map((f) => (f?.effects?.some((e) => e?.type === 'always_prepared_spells' && isObject(e.byLevel))
       ? { ...f, effects: f.effects.map((e) => (e?.type === 'always_prepared_spells' && isObject(e.byLevel) ? { ...e, byLevel: table(e.byLevel) } : e)) } : f)) };
+    if (JSON.stringify(tablesOf(next)) === JSON.stringify(tablesOf(now))) return now;
+    asRead.set(next, brew);
+    return next;
   });
-  return changed ? out : homebrew;
+  return out.some((brew, i) => brew !== homebrew[i]) ? out : homebrew;
 }
 
 /** The record of another name, or why there is none: {record} or {say}. The name of a spell the players do not see is kept from them too. */
 export function otherName(name, target, spells) {
   const of = (spells || []).find((s) => keyOf(s.name) === keyOf(target));
+  if (!keyOf(name)) return { say: 'It has no name.' };
   if (!of) return { say: 'No spell of that name is here. Choose one from the list.' };
   if (keyOf(name) === keyOf(of.name)) return { say: 'That is its name already.' };
   if ((spells || []).some((s) => keyOf(s.name) === keyOf(name))) return { say: `There is a spell called ${nameOf(name)}.` };
@@ -129,37 +142,56 @@ export function readPack(text) {
   return { rows, others: false };
 }
 
+const whole = (r) => tidySpell({ material: null, higherLevel: null, cantripUpgrade: null, source: null, classes: [], concentration: false, ritual: false, ...r });
+
 /**
- * What would become of each spell of a pack: [{record, state, say}]. `state` is
- * 'new'; 'same', it is here already; 'differs', yours says something else and
+ * What would become of each spell of a pack: [{record, state, say, note}]. `state`
+ * is 'new'; 'same', it is here already; 'differs', yours says something else and
  * is only written over when somebody ticks it; 'no', it is not taken, and why.
+ * `note` is what else keeping it does. A pack never changes whether the players
+ * see a spell that is here: who has it must not lose it, and nothing is shown unasked.
  */
 export function lookAtPack(rows, { books = [], own = [] } = {}) {
   const mine = own.filter((r) => !r._error);
   const taken = new Set();
-  return rows.map((row) => {
+  const ids = new Set([...mine, ...books].map((r) => r.id));
+  const no = (row, say) => ({ record: { ...row, name: nameOf(row.name) || 'A spell without a name' }, state: 'no', say });
+  const out = rows.map((row) => (row.sameAs === undefined ? spellOf(row) : null));
+  const spells = [...books, ...mine.filter((r) => !isName(r)), ...out.filter((x) => x && x.state !== 'no').map((x) => x.record)];
+  return rows.map((row, i) => out[i] || nameRow(row));
+
+  function spellOf(row) {
     const name = nameOf(row.name);
-    const no = (say) => ({ record: { ...row, name: name || 'A spell without a name' }, state: 'no', say });
-    if (!name) return no('It has no name.');
-    if (row.sameAs !== undefined) {
-      const to = nameOf(row.sameAs);
-      const record = { id: `called-${spellId(name)}`, name, sameAs: to, custom: true };
-      if (![...books, ...mine, ...rows].some((s) => !isName(s) && keyOf(s.name) === keyOf(to))) return no(`It is another name for ${to || 'a spell'}, which is not here.`);
-      const had = mine.find((r) => r.id === record.id);
-      return { record, state: !had ? 'new' : alike(had, record) ? 'same' : 'differs', say: `Another name for ${to}.` };
-    }
-    if (taken.has(keyOf(name))) return no('It is in this file twice. The first one counts.');
-    taken.add(keyOf(name));
-    if (spellCalled(name, books)) return no('The books have a spell of this name.');
+    if (!name) return no(row, 'It has no name.');
+    if (taken.has(keyOf(name))) return no(row, 'It is in this file twice. The first one counts.');
+    if (spellCalled(name, books)) return no(row, 'The books have a spell of this name.');
     const had = mine.find((r) => !isName(r) && keyOf(r.name) === keyOf(name));
-    const record = tidySpell({ material: null, higherLevel: null, cantripUpgrade: null, source: null, classes: [], concentration: false, ritual: false, ...row, name,
-      id: had?.id || (goodId(row.id) ? row.id : spellId(name)) });
+    const { dmOnly, ...rest } = row;
+    const hidden = (had || row).dmOnly === true;
+    const record = whole({ ...rest, name, ...(hidden ? { dmOnly: true } : {}), id: had?.id || (goodId(row.id) ? row.id : spellId(name)) });
     const wrong = spellProblems(record);
-    if (wrong.length) return no([...new Set(wrong.map((p) => p.say))].join(' '));
-    const other = mine.find((r) => r.id === record.id) || (books.some((b) => b.id === record.id) ? { name } : null);
-    if (other && !had) record.id = mine.some((r) => r.id === spellId(name)) || books.some((b) => b.id === spellId(name)) ? `${spellId(name)}-own` : spellId(name);
-    if (!had) return { record, state: 'new', say: '' };
-    return alike(tidySpell({ material: null, higherLevel: null, cantripUpgrade: null, source: null, classes: [], concentration: false, ritual: false, ...had }), record)
-      ? { record, state: 'same', say: 'You have it already.' } : { record, state: 'differs', say: 'Yours says something else.' };
-  });
+    if (wrong.length) return no(row, [...new Set(wrong.map((p) => p.say))].join(' '));
+    taken.add(keyOf(name));
+    if (!had) {
+      const first = spellId(name);
+      if (ids.has(record.id)) record.id = first;
+      for (let n = 2; ids.has(record.id); n += 1) record.id = `${first}-own${n > 2 ? n : ''}`;
+      ids.add(record.id);
+      const called = mine.find((r) => isName(r) && keyOf(r.name) === keyOf(name));
+      return { record, state: 'new', say: '', note: [hidden && 'The players do not see it until you show it to them.',
+        called && `${name} is another name for ${called.sameAs} here. Keep this spell, and that is forgotten.`].filter(Boolean).join(' ') };
+    }
+    if (alike(whole(had), record)) return { record, state: 'same', say: 'You have it already.' };
+    return { record, state: 'differs', say: 'Yours says something else.', note: hidden === (dmOnly === true) ? ''
+      : hidden ? 'Yours is kept from the players, and stays so.' : 'The file keeps it from the players. Yours they can see, and that stays so.' };
+  }
+
+  function nameRow(row) {
+    const { record, say } = otherName(row.name, row.sameAs, spells);
+    if (!record) return no(row, nameOf(row.name) && !spellCalled(row.sameAs, spells) ? `It is another name for ${nameOf(row.sameAs) || 'a spell'}, which is not here.` : say);
+    if (taken.has(keyOf(record.name))) return no(row, 'It is in this file twice. The first one counts.');
+    taken.add(keyOf(record.name));
+    const had = mine.find((r) => r.id === record.id);
+    return { record, state: !had ? 'new' : alike(had, record) ? 'same' : 'differs', say: `Another name for ${record.sameAs}.` };
+  }
 }

@@ -41,6 +41,8 @@ const PUT_RIGHT = {
   'acid-arrow': { upcast: perSlot('1d4'), note: (up) => `and ${2 + up}d4 acid at the end of its next turn` },
   'chain-lightning': { projectiles: null },
   'conjure-animals': { save: { ability: 'dex' } },
+  // planSpell() has it by itself; this is for a copy.
+  'divine-smite': { kind: 'damage', damage: '2d8', damageType: 'radiant', rider: null, auto: true, upcast: perSlot('1d8') },
   'false-life': { upFlat: 5 },
   'flame-strike': { upcast: perSlot('1d6'), also: { damage: '5d6', type: 'radiant', per: '1d6' } },
   heal: { upFlat: 10 },
@@ -58,11 +60,23 @@ const PUT_RIGHT = {
   'wall-of-thorns': { upcast: perSlot('1d8') },
 };
 
-/** A spell of the book with what is wrong put right, for whoever starts one of their own from it. Null when it is played from its text. */
-export const putRight = (mech) => {
+/** What the file loses and the words say: half on a made save, and "... plus your spellcasting ability modifier". */
+export const halfInWords = (text) => /\bhalf (as much damage|the initial damage)/i.test(text || '');
+const modInWords = (text) => /\bdamage equal to [^.]*plus your spellcasting ability modifier/i.test(text || '');
+
+/**
+ * A spell of the book as planSpell() casts it, for whoever starts one of their
+ * own from it: what is wrong is put right, and dice that are not rolled at the
+ * casting are left out. `asks`: a save all the same. Null when it is played
+ * from its text. A second roll (`then`) has no place in a made spell.
+ */
+export const putRight = (mech, spell) => {
   if (!mech || LATER.has(mech.id)) return null;
   const { note, then, ...more } = PUT_RIGHT[mech.id] || {};
-  return { ...mech, ...more, ...(SAVE_ONLY.has(mech.id) ? { damage: null, kind: 'condition' } : {}) };
+  const m = { ...mech, ...more };
+  if (SAVE_ONLY.has(m.id)) return { ...m, damage: null, kind: 'condition', asks: true };
+  if (m.kind === 'damage' && !m.attackRoll && !m.save && !m.auto) return { ...m, damage: null };
+  return { ...m, halfOnSave: more.halfOnSave ?? (Boolean(m.halfOnSave) || halfInWords(spell?.text)), addsMod: modInWords(spell?.text) };
 };
 
 /** Dice and a plain number as one: "2d4+4" and 5 are "2d4+9", "70" and 10 are "80". */
@@ -112,7 +126,7 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
 
   // "... plus your spellcasting ability modifier" is lost in the file, and
   // Agonizing Blast and Potent Spellcasting are the hero's, not the spell's.
-  const own = (made ? m.addsMod : /\bdamage equal to [^.]*plus your spellcasting ability modifier/i.test(text)) ? by.mod : 0;
+  const own = (made ? m.addsMod : modInWords(text)) ? by.mod : 0;
   const bonus = (d.spellcasting?.damageBonuses || []).filter((b) => b.spell === spell.name
     || (spell.level === 0 && (spell.classes || []).includes(b.cantripsOf)))
     .reduce((n, b) => n + b.bonus, 0);
@@ -124,7 +138,7 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
       ...leanOf(by, m) }
       : m.save ? { kind: 'save', ...save,
         half: made ? m.halfOnSave : right.halfOnSave
-          ?? (Boolean(m.halfOnSave) || /\bhalf (as much damage|the initial damage)/i.test(text)) }
+          ?? (Boolean(m.halfOnSave) || halfInWords(text)) }
         : { kind: 'auto' }),
     ...(m.then ? { then: { name: spell.name, kind: 'save', times: 1, dice: grown(m.then),
       type: m.then.type, save: m.then.save, dc: by.saveDc, half: false, note: '' } } : {}) };

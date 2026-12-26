@@ -7,7 +7,7 @@
  */
 
 import { initDb, db, changeRecord, compendia, compendium as book, openRealStore, again, dataFile, listTogether,
-  ownComputer } from './core/db.js';
+  compendiumWithCustom, ownComputer } from './core/db.js';
 import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onListenerTime,
   cap, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
@@ -161,7 +161,8 @@ async function nameSpells() {
   if (!homebrew?.some((h) => h.features?.some((f) => f?.effects?.some((e) => e?.type === 'always_prepared_spells')))) return;
   try {
     const [names, { withNames }] = await Promise.all([db.list('custom-spells'), import('./core/spellshelf.js')]);
-    const said = names.some((r) => r.sameAs) ? withNames(getState().homebrew, names) : getState().homebrew;
+    const spells = names.some((r) => r.sameAs) ? await compendiumWithCustom('spells') : [];
+    const said = withNames(getState().homebrew, names, spells);
     if (said === getState().homebrew) return;
     setState({ homebrew: said });
     if (getState().ready && HERO_SCREENS.includes(getState().mode)) await renderMode();

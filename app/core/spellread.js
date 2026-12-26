@@ -8,11 +8,13 @@
  *
  * readSpell() takes a whole block, title and all, in the manner of the 2014 or
  * the 2024 book, and gives the maker's form with a list of what to look over.
+ * copyForm() gives the form from a spell that is there already.
  * Pure: nothing here reads, shows or saves anything.
  */
 
 import { ABILITY_NAMES, CONDITIONS } from './rules2024.js';
 import { DAMAGE_TYPES } from './engine.js';
+import { halfInWords, putRight } from './spellcast.js';
 import { CASTERS, SCHOOLS, SHAPES, blankForm, formOf, howFrom, intoForm } from './spellwork.js';
 
 const ABILITY = Object.fromEntries(Object.entries(ABILITY_NAMES).map(([k, v]) => [v.toLowerCase(), k]));
@@ -115,6 +117,27 @@ export function readMechanics(spell) {
 }
 
 /* ------------------------------------------------------------------ */
+/* a spell that is there                                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The form of a new spell like this one, without its name. For one of the book
+ * `numbers` is spell-mechanics.json's part of that name, `effects` that of
+ * effects.json and `materials` what materialsFor() says it asks for; what the
+ * app knows of its numbers is to be looked over.
+ */
+export function copyForm(spell, { numbers, effects, materials = [] } = {}) {
+  if (spell.custom) return { ...formOf(spell), name: '', dmOnly: false, look: [] };
+  // What says no more than the material itself does is left out, so that it follows a change of that.
+  const parts = materials.map(({ gem, n, what, ...part }) => ({ ...part, ...(gem ? { gem } : {}), ...(n > 1 ? { n } : {}), ...(materials.length > 1 ? { what } : {}) }));
+  const form = formOf({ ...spell, materials: parts });
+  const mech = putRight(numbers?.[spell.id], spell);
+  const lays = Object.values(effects || {}).find((e) => e.spell === spell.id && !e.hidden) || null;
+  intoForm(form, mech ? howFrom(mech, lays) : { words: true });
+  return { ...form, name: '', dmOnly: false, look: ['how', 'lays', 'up'] };
+}
+
+/* ------------------------------------------------------------------ */
 /* a whole block                                                       */
 /* ------------------------------------------------------------------ */
 
@@ -158,6 +181,14 @@ export function readSpell(raw, was = blankForm()) {
     if (/cantrip/i.test(more[1]) || rec.level === 0) rec.cantripUpgrade = more[2].replace(/\s+/g, ' ').trim();
     else rec.higherLevel = more[2].replace(/\s+/g, ' ').trim();
   }
+  if (rec.level === 0 && !rec.cantripUpgrade) {
+    // The 2014 book says it among the words: "... increases by 1d10 when you reach 5th level (2d10), ..."
+    const grows = /(?:^|\s)(?:This|The) (?:spell|cantrip)['\u2019]s damage increases by \d+d\d+ when you reach [^.]*\([^.]*\)\.?/i.exec(text);
+    if (grows) {
+      text = `${text.slice(0, grows.index)}${/^\s*/.exec(grows[0])[0]}${text.slice(grows.index + grows[0].length).trimStart()}`.trim();
+      rec.cantripUpgrade = grows[0].replace(/\s+/g, ' ').trim();
+    }
+  }
   // One line of the page is not one line of the text.
   rec.text = text.split(/\n\s*\n/).map((p) => p.replace(/\s*\n\s*/g, ' ').trim()).filter(Boolean).join('\n\n');
   if (rec.duration) rec.concentration = /concentration/i.test(rec.duration);
@@ -177,14 +208,14 @@ export function readSpell(raw, was = blankForm()) {
   take('range', ['range', 'feet', 'rangeWords'], rec.range);
   take('components', ['v', 's', 'm', 'material'], rec.components);
   const gp = /([\d,]+)\+? ?GP\b/i.exec(form.m ? form.material : '');
-  if (gp) { form.cost = gp[1].replace(/,/g, ''); form.used = /consumes?/i.test(form.material); form.costName = priced(form.material); }
+  if (gp) { form.part = null; form.otherParts = []; form.cost = gp[1].replace(/,/g, ''); form.used = /consumes?/i.test(form.material); form.costName = priced(form.material); }
   take('duration', ['lasts', 'lastsN', 'lastsWords', 'concentration'], rec.duration);
   take('text', ['text'], rec.text);
   if (rec.higherLevel) form.higherLevel = rec.higherLevel;
   if (rec.cantripUpgrade) form.cantripUpgrade = rec.cantripUpgrade;
   if (rec.text) {
-    const mech = readMechanics({ level: Number(form.level), text: rec.text, higherLevel: form.higherLevel, cantripUpgrade: form.cantripUpgrade });
-    const how = howFrom(mech);
+    const mech = readMechanics({ level: Number(form.level), text: rec.text, higherLevel: form.higherLevel, cantripUpgrade: form.cantripUpgrade.replace(/(\d+)(?:st|nd|rd|th) level \(/gi, '$1 (') });
+    const how = howFrom({ ...mech, halfOnSave: Boolean(mech.save) && (mech.halfOnSave || halfInWords(rec.text)) });
     intoForm(form, how);
     laid(form, rec.text);
     if (!how.words && how.damage && /plus your spellcasting ability modifier/i.test(rec.text)) form.addsMod = true;

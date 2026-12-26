@@ -12,7 +12,7 @@
  *     damage: [{ dice: '8d6', type: 'fire' | null }], addsMod: true   up to two; null: the caster chooses
  *     healing: { dice: '2d8', addsMod: true },  tempHp: { dice: '1d4+4', addsMod: true }
  *     area: { size: 20, shape: 'sphere' },  targets: 1,  rays: 3,  summons: 'words'
- *     up:    { damage: '1d6', healing: '2d8', flat: 5, targets: 1, rays: 1 }     for each slot level above its own
+ *     up:    { damage: '1d6', also: '1d6', healing: '2d8', flat: 5, targets: 1, rays: 1 }     for each slot level above its own; `also` is for the second damage
  *     grows: { dice: [[5, '2d10'], [11, '3d10'], [17, '4d10']] }  or  { rays: [[5, 2], [11, 3], [17, 4]] }
  *     lays:  { who: 'self' | 'friend' | 'foe', ends, time, says, rules: [...] }
  *   }
@@ -65,7 +65,7 @@ export function mechanicsOf(spell) {
     id: spell.id, name: spell.name, level: spell.level, source: 'made', confidence: 1, kind,
     executable: Boolean(first || h.healing || h.tempHp || h.save || die),
     damage: first?.dice || null, damageFlat: null, damageType: first?.type || null, addsMod: Boolean(h.addsMod),
-    ...(second ? { also: { damage: second.dice, type: second.type || null } } : {}),
+    ...(second ? { also: { damage: second.dice, type: second.type || null, ...(up.also ? { per: up.also } : {}) } } : {}),
     projectiles: h.rays > 1 || up.rays ? h.rays || 1 : null, ...(h.grows?.rays ? { beamsByLevel: [[1, h.rays || 1], ...h.grows.rays] } : {}),
     save: h.save ? { ability: h.save } : null, halfOnSave: Boolean(h.save && h.half), attackRoll: h.attack || null,
     auto: Boolean(first && !h.attack && !h.save),
@@ -202,7 +202,8 @@ export function sayCast(spell) {
   }
   if (h.summons) out.push(`It brings ${h.summons.replace(/\.$/, '')}. The DM puts that into the fight by hand.`);
   if (h.up) {
-    const more = [h.up.damage && `${h.up.damage} more damage`, h.up.healing && `${h.up.healing} more healing`,
+    const more = [h.up.also ? `${damageWords({ damage: [{ dice: h.up.damage, type: h.damage[0].type }, { dice: h.up.also, type: h.damage[1]?.type }].filter((d) => d.dice) }).replace(/ damage\b/, ' more damage')}`
+      : h.up.damage && `${h.up.damage} more damage`, h.up.healing && `${h.up.healing} more healing`,
       h.up.flat && `${h.up.flat} more`, h.up.rays && some(h.up.rays, 'more ray'), h.up.targets && some(h.up.targets, 'more creature')].filter(Boolean);
     if (more.length) out.push(`Each slot level above ${spell.level} adds ${inWords(more)}.`);
   }
@@ -218,8 +219,12 @@ export function sayCast(spell) {
 
 const KEYS = ['id', 'name', 'level', 'school', 'classes', 'castingTime', 'range', 'components', 'material', 'materials', 'duration', 'concentration',
   'ritual', 'text', 'higherLevel', 'cantripUpgrade', 'source', 'dmOnly', 'how', 'look', 'custom'];
+/** The parts of the form that can be marked "Look this over". */
+const PARTS = ['name', 'level', 'school', 'classes', 'time', 'range', 'components', 'duration', 'text', 'how', 'lays', 'up'];
+const marks = (look) => (Array.isArray(look) ? look.filter((at) => PARTS.includes(at)) : []);
 /** The record with what a spell has and nothing else: a pack may come from anywhere. */
-export const tidySpell = (r) => ({ ...Object.fromEntries(KEYS.filter((k) => r[k] !== undefined && !(k === 'dmOnly' && r[k] !== true)).map((k) => [k, r[k]])), custom: true });
+export const tidySpell = (r) => ({ ...Object.fromEntries(KEYS.filter((k) => r[k] !== undefined && !(k === 'dmOnly' && r[k] !== true) && !(k === 'look' && !marks(r.look).length))
+  .map((k) => [k, k === 'look' ? marks(r.look) : r[k]])), custom: true });
 
 /**
  * What stops this record, as [{at, say}]: `at` is the part of the form, `say`
@@ -238,15 +243,18 @@ export function spellProblems(rec) {
   else if (/^reaction\W*$/i.test(rec.castingTime.replace(/ or ritual$/i, ''))) bad('time', 'Say what the reaction waits for.');
   if (!text(rec.range, 200) || !rec.range.trim()) bad('range', 'Say how far it reaches.');
   if (!/^(V|S|M)(, (S|M)){0,2}$/.test(rec.components || '')) bad('components', 'Tick what casting it asks for: words, a gesture or a material.');
+  else if (rec.material != null && !text(rec.material, 1000)) bad('components', 'Its material cannot be read.');
   else if (/M/.test(rec.components) && !oneLine(rec.material)) bad('components', 'Say which material it asks for.');
   if (rec.materials !== undefined && !(Array.isArray(rec.materials) && rec.materials.length <= 8 && rec.materials.every((p) => isObject(p)
-    && Array.isArray(p.names) && p.names.length && p.names.every((n) => text(n, 80) && n.trim()) && Number.isFinite(p.gp) && p.gp >= 0 && p.gp <= 1e6))) {
+    && Array.isArray(p.names) && p.names.length && p.names.every((n) => text(n, 80) && n.trim()) && Number.isFinite(p.gp) && p.gp >= 0 && p.gp <= 1e6
+    && (p.n === undefined || whole(p.n, 1, 1000)) && (p.what === undefined || text(p.what, 300))))) {
     bad('components', 'The price of its material has to be a number of gold pieces, with a name for the thing in a pack.');
   }
   if (!text(rec.duration, 200) || !rec.duration.trim()) bad('duration', 'Say how long it lasts.');
   else if (rec.concentration && timeOf(rec.duration) === null) bad('duration', 'A spell that is over at once needs no Concentration.');
   if (!text(rec.text, 40000) || !rec.text.trim()) bad('text', 'Write what it does: the players read these words.');
   for (const k of ['higherLevel', 'cantripUpgrade']) if (rec[k] != null && !text(rec[k], 4000)) bad('up', 'What a bigger casting adds cannot be read.');
+  if (rec.source != null && !text(rec.source, 1000)) bad('name', 'Where it is from cannot be read.');
   if (rec.how !== undefined) howProblems(rec, bad);
   return out;
 }
@@ -270,6 +278,7 @@ function howProblems(rec, bad) {
   for (const [at, x] of heals) {
     if (!isObject(x) || !AMOUNT.test(x.dice || '')) bad(at, 'Write it as dice or a number: 2d8, 2d4+4, or 70.');
   }
+  if (heals.length && h.save) bad('how', 'Healing and temporary hit points are for a spell that just works. Write the save in its words.');
   if (heals.length + (damage.length ? 1 : 0) > 1) bad('how', 'One casting rolls damage, healing or temporary hit points. Keep one, and write the others in its words.');
   if (h.area && !(isObject(h.area) && whole(h.area.size, 5, 1000) && SHAPES.includes(h.area.shape))) bad('area', 'An area has a size in feet, from 5 on, and a shape.');
   if (h.targets !== undefined && !whole(h.targets, 1, 60)) bad('targets', 'It reaches from 1 to 60 creatures.');
@@ -284,7 +293,8 @@ function howProblems(rec, bad) {
     else if (!lays.rules.every(ruleFits)) bad('lays', 'One of the numbers it lays on somebody cannot be that.');
     else if (timeOf(rec.duration) === null && (!lays.ends || lays.ends === 'spell')) bad('lays', 'The spell is over at once, so say when this ends.');
     else if (!effectOf(rec) && oneLine(rec.name) && oneLine(rec.name).length <= 60 && whole(rec.level, 0, 9)) bad('lays', 'How long it stays on them is not clear.');
-    if (lays.who === 'self' && h.targets > 1) bad('lays', 'It is for the caster alone, and reaches more than one.');
+    if (isObject(lays) && lays.says !== undefined && typeof lays.says !== 'string') bad('lays', 'What it says on their phone cannot be read.');
+    if (lays?.who === 'self' && h.targets > 1) bad('lays', 'It is for the caster alone, and reaches more than one.');
   }
   if (h.summons !== undefined && !(typeof h.summons === 'string' && h.summons.trim() && h.summons.length <= 300)) bad('how', 'Say in a line what it brings.');
   if (!h.attack && !h.save && !damage.length && !heals.length && !h.lays && !h.summons) bad('how', 'Say how it works, or choose "Only words".');
@@ -295,10 +305,10 @@ function upProblems(rec, h, damage, bad) {
   if (up !== undefined) {
     if (!isObject(up)) { bad('up', 'What a bigger slot adds cannot be read.'); return; }
     if (!rec.level && Object.keys(up).length) bad('up', 'A cantrip has no slot. Say what it does at levels 5, 11 and 17.');
-    for (const [k, base] of [['damage', damage[0]?.dice], ['healing', h.healing?.dice]]) {
+    for (const [k, base] of [['damage', damage[0]?.dice], ['also', damage[1]?.dice], ['healing', h.healing?.dice]]) {
       if (up[k] === undefined) continue;
       if (!DICE.test(up[k])) bad('up', 'Write what a bigger slot adds as dice: 1d6.');
-      else if (!base) bad('up', `A bigger slot adds ${k}, and the spell has none.`);
+      else if (!base) bad('up', k === 'also' ? 'A bigger slot adds to a second kind of damage, and the spell has none.' : `A bigger slot adds ${k}, and the spell has none.`);
       else if (sidesOf(base) !== sidesOf(up[k])) bad('up', DIFFERENT);
     }
     if (up.flat !== undefined && !(whole(up.flat, 1, 200) && (h.healing || h.tempHp))) bad('up', 'A plain number more is for healing and temporary hit points.');
@@ -329,13 +339,13 @@ export const blankForm = () => ({
   name: '', level: '1', school: '', classes: [], source: '', dmOnly: false,
   time: 'action', timeN: '10', trigger: '', timeWords: '', ritual: false,
   range: 'feet', feet: '60', rangeWords: '',
-  v: true, s: true, m: false, material: '', cost: '', costName: '', used: false,
+  v: true, s: true, m: false, material: '', cost: '', costName: '', used: false, part: null, otherParts: [],
   lasts: 'now', lastsN: '1', lastsWords: '', concentration: false,
   text: '', higherLevel: '', cantripUpgrade: '',
   way: '', attack: 'ranged', save: 'dex', half: true,
   damage: '', type: '', damage2: '', type2: '', addsMod: false,
   heals: '', healsMod: true, temp: '', tempMod: false, area: '', shape: 'sphere', targets: '1', rays: '1', summons: '',
-  upDamage: '', upHeals: '', upFlat: '', upTargets: '', upRays: '', grow: { 5: '', 11: '', 17: '' }, growRays: { 5: '', 11: '', 17: '' },
+  upDamage: '', upDamage2: '', upHeals: '', upFlat: '', upTargets: '', upRays: '', grow: { 5: '', 11: '', 17: '' }, growRays: { 5: '', 11: '', 17: '' },
   who: '', ends: 'spell', condition: '', ac: '', hit: '', harm: '', saves: '', checks: '', speed: '', hpMax: '', times: '',
   die: '', dieOn: ROLLS[3], dieLess: false, lean: '', leanOn: ROLLS[0], resist: '', says: '', otherRules: [], look: [],
 });
@@ -344,26 +354,37 @@ const LENGTHS = { minutes: 'minute', hours: 'hour', rounds: 'round', days: 'day'
 const number = (v) => { const n = Number(squeeze(v)); return squeeze(v) === '' ? undefined : n; };
 const drop = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '' && v !== false && v !== null));
 
-/** What was filled in, as the record that is kept. Nothing is dropped in silence: what cannot be is said by spellProblems(). */
+/** The range of a spell on the caster, with its area. */
+const selfOf = (f) => (number(f.area) && f.way !== 'words' ? `Self (${number(f.area)}-foot ${f.shape})` : 'Self');
+
+/** The priced parts of its material: the one in the boxes, then the others. What the boxes do not ask about it (another name, a heap) stays while it is the same thing. */
+function partsOf(f) {
+  if (!f.m) return [];
+  const gp = number(f.cost);
+  const name = oneLine(f.costName) || oneLine(f.material);
+  const same = f.part && f.part.names[0] === name;
+  return [...(gp !== undefined ? [{ names: [name], gp, used: Boolean(f.used), stuff: false, ...(same ? { ...f.part, gp, used: Boolean(f.used) } : {}) }] : []), ...(f.otherParts || [])];
+}
+
+/** What was filled in, as the record that is kept. A box that is not shown does not count; of the others, what cannot be is said by spellProblems(). */
 export function recordOf(f, id = null) {
   const level = number(f.level);
   const time = { action: 'Action', bonus: 'Bonus Action', reaction: `Reaction, which you take when ${oneLine(f.trigger).replace(/^,?\s*(which you take )?when\s+/i, '')}`,
     minutes: some(number(f.timeN), 'minute'), hours: some(number(f.timeN), 'hour'), other: oneLine(f.timeWords) }[f.time] || '';
   const castingTime = `${f.time === 'reaction' && !oneLine(f.trigger) ? 'Reaction' : ['minutes', 'hours'].includes(f.time) && !(number(f.timeN) > 0) ? '' : time}`;
-  const size = number(f.area);
-  const range = { feet: number(f.feet) > 0 ? `${number(f.feet)} feet` : '', self: size && f.way !== 'words' ? `Self (${size}-foot ${f.shape})` : 'Self', touch: 'Touch',
+  const range = { feet: number(f.feet) > 0 ? `${number(f.feet)} feet` : '', self: selfOf(f), touch: 'Touch',
     sight: 'Sight', unlimited: 'Unlimited', other: oneLine(f.rangeWords) }[f.range] || '';
   const span = LENGTHS[f.lasts] ? (number(f.lastsN) > 0 ? some(number(f.lastsN), LENGTHS[f.lasts]) : '')
     : { now: 'Instantaneous', dispelled: 'Until dispelled', other: oneLine(f.lastsWords) }[f.lasts] || '';
   const duration = f.concentration && span && f.lasts !== 'now' ? `Concentration, up to ${span.replace(/^(concentration,?\s*)?(up to )?/i, '')}` : span;
   const how = howOf(f, level, duration);
-  const cost = number(f.cost);
+  const parts = partsOf(f);
   const asks = ['v', 's', 'm'].filter((k) => f[k]).map((k) => k.toUpperCase()).join(', ');
   const more = String((level ? f.higherLevel : f.cantripUpgrade) || '').trim();
   return { ...(id ? { id } : {}), name: oneLine(f.name), level: level ?? null, school: f.school || null, classes: [...f.classes],
     castingTime: castingTime ? `${castingTime}${f.ritual ? ' or Ritual' : ''}` : null, range: range || null, components: asks || null,
     material: f.m ? oneLine(f.material) || null : null,
-    ...(f.m && cost !== undefined ? { materials: [{ names: [oneLine(f.costName) || oneLine(f.material)], gp: cost, used: Boolean(f.used), stuff: false }] } : {}),
+    ...(parts.length ? { materials: parts } : {}),
     duration: duration || null, concentration: Boolean(f.concentration), ritual: Boolean(f.ritual), text: String(f.text || '').trim(),
     higherLevel: level ? more || upWords(how, level) || null : null, cantripUpgrade: level === 0 ? more || growWords(how) || null : null,
     source: oneLine(f.source) || null, ...(f.dmOnly ? { dmOnly: true } : {}), ...(how ? { how } : {}),
@@ -374,15 +395,18 @@ function howOf(f, level, duration) {
   if (!f.way) return undefined;
   const summons = oneLine(f.summons);
   if (f.way === 'words') return { words: true, ...(summons ? { summons } : {}) };
-  const damage = [[f.damage, f.type], [f.damage2, f.type2]].filter(([d]) => squeeze(d)).map(([d, type]) => ({ dice: squeeze(d), type: type || null }));
-  const heals = squeeze(f.heals);
-  const temp = squeeze(f.temp);
+  // Only what the form shows for this way of landing: what was typed for another one is not part of the spell.
+  const damage = squeeze(f.damage) ? [[f.damage, f.type], [f.damage2, f.type2]].filter(([d]) => squeeze(d)).map(([d, type]) => ({ dice: squeeze(d), type: type || null })) : [];
+  const heals = f.way === 'sure' ? squeeze(f.heals) : '';
+  const temp = f.way === 'sure' ? squeeze(f.temp) : '';
+  const beams = f.way !== 'save' && damage.length > 0;
   const targets = number(f.targets);
-  const rays = number(f.rays);
-  const up = level ? drop({ damage: squeeze(f.upDamage), healing: squeeze(f.upHeals), flat: number(f.upFlat), targets: number(f.upTargets), rays: number(f.upRays) }) : {};
+  const rays = beams ? number(f.rays) : undefined;
+  const up = level ? drop({ damage: damage.length > 0 && squeeze(f.upDamage), also: damage.length > 1 && squeeze(f.upDamage2), healing: heals && squeeze(f.upHeals),
+    flat: heals || temp ? number(f.upFlat) : '', targets: number(f.upTargets), rays: beams ? number(f.upRays) : '' }) : {};
   const steps = (o, read) => Object.entries(o || {}).filter(([, v]) => squeeze(v)).map(([at, v]) => [Number(at), read(v)]);
-  const dice = level === 0 ? steps(f.grow, squeeze) : [];
-  const more = level === 0 ? steps(f.growRays, number) : [];
+  const dice = level === 0 && damage.length ? steps(f.grow, squeeze) : [];
+  const more = level === 0 && beams ? steps(f.growRays, number) : [];
   const lays = laysOf(f, duration);
   return { ...(f.way === 'attack' ? { attack: f.attack } : {}), ...(f.way === 'save' ? { save: f.save, ...(f.half && damage.length ? { half: true } : {}) } : {}),
     ...(damage.length ? { damage, ...(f.addsMod ? { addsMod: true } : {}) } : {}),
@@ -414,7 +438,8 @@ function upWords(how, level) {
   const up = how?.up;
   if (!up) return '';
   const each = `for each spell slot level above ${level}.`;
-  return [up.damage && `The damage increases by ${up.damage} ${each}`, (up.healing || up.flat) && `${how.tempHp ? 'The temporary hit points increase' : 'The healing increases'} by ${up.healing || up.flat} ${each}`,
+  const [one, two] = (how.damage || []).map((d) => d.type || 'chosen');
+  return [up.damage && `The ${up.also ? `${one} ` : ''}damage increases by ${up.damage} ${each}`, up.also && `The ${two} damage increases by ${up.also} ${each}`, (up.healing || up.flat) && `${how.tempHp ? 'The temporary hit points increase' : 'The healing increases'} by ${up.healing || up.flat} ${each}`,
     up.rays && `It makes ${some(up.rays, 'more ray')} ${each}`,
     up.targets && `You can target ${up.targets === 1 ? 'one additional creature' : `${up.targets} additional creatures`} ${each}`].filter(Boolean).join(' ');
 }
@@ -430,7 +455,7 @@ const own = (v) => (v === undefined || v === null ? '' : String(v));
 export function formOf(rec) {
   const f = blankForm();
   Object.assign(f, { name: own(rec.name), level: rec.level === null || rec.level === undefined ? '' : String(rec.level), school: capital(own(rec.school)), classes: [...(rec.classes || [])],
-    source: own(rec.source), dmOnly: rec.dmOnly === true, look: [...(rec.look || [])] });
+    source: own(rec.source), dmOnly: rec.dmOnly === true, look: marks(rec.look) });
   if (!SCHOOLS.includes(f.school)) f.school = '';
 
   const time = own(rec.castingTime).trim();
@@ -452,8 +477,8 @@ export function formOf(rec) {
   const asks = own(rec.components).toUpperCase().replace(/\(.*/, '');
   for (const k of ['v', 's', 'm']) f[k] = new RegExp(`\\b${k}\\b`, 'i').test(asks);
   f.material = own(rec.material) || own(/\((.*)\)/s.exec(own(rec.components))?.[1]);
-  const [part] = rec.materials || [];
-  if (part) Object.assign(f, { cost: own(part.gp), used: Boolean(part.used), costName: own(part.names?.[0]) });
+  const [part, ...others] = Array.isArray(rec.materials) ? rec.materials : [];
+  if (part) Object.assign(f, { part, otherParts: others, cost: own(part.gp), used: Boolean(part.used), costName: own(part.names?.[0]) });
 
   // A few of the book's lines have the first words of the text behind them.
   const [span, ...lost] = own(rec.duration).split('\n');
@@ -467,6 +492,7 @@ export function formOf(rec) {
   f.higherLevel = own(rec.higherLevel);
   f.cantripUpgrade = own(rec.cantripUpgrade);
   if (isObject(rec.how)) intoForm(f, rec.how);
+  if (rec.custom && f.range === 'self' && selfOf(f) !== range) Object.assign(f, { range: 'other', rangeWords: range });
   return f;
 }
 
@@ -479,7 +505,7 @@ export function intoForm(f, h) {
   Object.assign(f, { damage: own(one?.dice), type: own(one?.type), damage2: own(two?.dice), type2: own(two?.type), addsMod: Boolean(h.addsMod),
     heals: own(h.healing?.dice), healsMod: h.healing ? Boolean(h.healing.addsMod) : true, temp: own(h.tempHp?.dice), tempMod: Boolean(h.tempHp?.addsMod),
     area: own(h.area?.size), shape: h.area?.shape || 'sphere', targets: own(h.targets ?? 1), rays: own(h.rays ?? 1), summons: own(h.summons),
-    upDamage: own(h.up?.damage), upHeals: own(h.up?.healing), upFlat: own(h.up?.flat), upTargets: own(h.up?.targets), upRays: own(h.up?.rays) });
+    upDamage: own(h.up?.damage), upDamage2: own(h.up?.also), upHeals: own(h.up?.healing), upFlat: own(h.up?.flat), upTargets: own(h.up?.targets), upRays: own(h.up?.rays) });
   for (const [box, steps] of [['grow', h.grows?.dice], ['growRays', h.grows?.rays]]) f[box] = { 5: '', 11: '', 17: '', ...Object.fromEntries((steps || []).map(([at, v]) => [at, String(v)])) };
   if (h.lays) {
     Object.assign(f, { who: h.lays.who, ends: h.lays.ends || 'spell', says: own(h.lays.says), otherRules: [] });
@@ -522,8 +548,8 @@ export function howFrom(mech, spec = null) {
   const damage = m.kind === 'damage' && m.damage ? [{ dice: `${m.damage}${m.damageFlat ? `+${m.damageFlat}` : ''}`, type: m.damageType || null },
     ...(m.also ? [{ dice: m.also.damage, type: m.also.type || null }] : [])] : [];
   if (m.attackRoll && damage.length) how.attack = m.attackRoll;
-  else if (m.save && (damage.length || m.condition?.length || lays?.who === 'foe')) { how.save = m.save.ability; if (m.halfOnSave && damage.length) how.half = true; }
-  if (damage.length) how.damage = damage;
+  else if (m.save && (damage.length || m.condition?.length || lays?.who === 'foe' || m.asks)) { how.save = m.save.ability; if (m.halfOnSave && damage.length) how.half = true; }
+  if (damage.length) Object.assign(how, { damage, ...(m.addsMod ? { addsMod: true } : {}) });
   else if (m.healing) how.healing = { dice: m.healing, ...(m.healingAddsMod ? { addsMod: true } : {}) };
   else if (m.tempHp) how.tempHp = m.tempHp === 'mod' ? { dice: '0', addsMod: true } : { dice: m.tempHp };
   if (m.area && (damage.length || how.save)) how.area = { ...m.area };
@@ -534,6 +560,7 @@ export function howFrom(mech, spec = null) {
     const adds = up && { damage: damage.length && same && { damage: up.perLevel }, healing: how.healing && same && { healing: up.perLevel },
       projectiles: damage.length && !how.save && { rays: Number(up.perLevel) || 1 }, targets: { targets: Number(up.perLevel) || 1 } }[up.kind];
     if (adds) how.up = adds;
+    if (adds?.damage && m.also?.per) how.up.also = m.also.per;
     else if (m.upFlat && (how.healing || how.tempHp)) how.up = { flat: m.upFlat };
   } else if (damage.length && !how.save && m.beamsByLevel) how.grows = { rays: m.beamsByLevel.filter(([at]) => at > 1) };
   else if (damage.length && m.cantripScaling?.every(([, d]) => DICE.test(d))) how.grows = { dice: m.cantripScaling };

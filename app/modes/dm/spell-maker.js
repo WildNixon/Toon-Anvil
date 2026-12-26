@@ -12,11 +12,11 @@ import { el, inTurn, inWords, md, saveJson, toast } from '../../core/store.js';
 import { changeRecord, compendiumWithCustom, dataFile, db, notSaved } from '../../core/db.js';
 import { ABILITIES, ABILITY_NAMES, CONDITIONS, slug } from '../../core/rules2024.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
-import { putRight } from '../../core/spellcast.js';
+import { loadMaterials, materialsFor } from '../../core/materials.js';
 import {
-  CASTERS, ENDS, ROLLS, SCHOOLS, SHAPES, blankForm, formOf, howFrom, intoForm, isWorkedOut, recordOf, sayCast, spellId, spellProblems,
+  CASTERS, ENDS, ROLLS, SCHOOLS, SHAPES, blankForm, formOf, isWorkedOut, recordOf, sayCast, spellId, spellProblems,
 } from '../../core/spellwork.js';
-import { readSpell } from '../../core/spellread.js';
+import { copyForm, readSpell } from '../../core/spellread.js';
 import {
   KIND, isName, lookAtPack, missingSpells, otherName, packFile, readPack, spellCalled, spellsNamedBy,
 } from '../../core/spellshelf.js';
@@ -34,6 +34,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 let read = null;       // { records, spells, homebrew, heroes, numbers, effects }, null before the first time
 let form = blankForm();
 let editing = null;    // { id, updatedAt } of the one that is being changed
+let clean = JSON.stringify(form);   // the form as it was opened: what differs was typed since
 let pasted = '';
 let pack = null;       // { name, rows, others } while one is looked at
 const run = inTurn();
@@ -41,22 +42,41 @@ const run = inTurn();
 export async function readSpells() {
   const [records, spells, homebrew, heroes, numbers, effects] = await Promise.all([db.list(KIND), compendiumWithCustom('spells'),
     db.list('homebrew').catch(() => []), db.list('characters').catch(() => []),
-    dataFile('spell-mechanics.json').then((x) => x.mechanics).catch(() => null), dataFile('effects.json').then((x) => x.effects).catch(() => ({}))]);
+    dataFile('spell-mechanics.json').then((x) => x.mechanics).catch(() => null), dataFile('effects.json').then((x) => x.effects).catch(() => ({})), loadMaterials()]);
   read = { records, spells, homebrew, heroes, numbers, effects };
-  if (wanted) { const was = wanted; wanted = null; begin(was); }
+  if (wanted && !unsaved()) { const was = wanted; wanted = null; begin(was); }
 }
 
 let wanted = null;
+let asking = false;
 /** Opened from somewhere else: `from` is 'new', 'copy' or 'change'. */
 export function startSpell(want) {
   if (want?.from) wanted = want;
 }
 
+/** Put this into the form. What stood there is gone, so mayLeave() is asked first. */
+function start(next, change = null) {
+  form = next;
+  editing = change;
+  clean = JSON.stringify(next);
+}
+
+/** Is there something in the form that is not kept? `but` is a field that does not count. */
+const unsaved = (but) => { const was = JSON.parse(clean); return JSON.stringify(but ? { ...form, [but]: was[but] } : form) !== clean; };
+
+/** The form holds one spell. Before another takes its place, one that is half made is asked about. */
+async function mayLeave(but) {
+  if (!unsaved(but)) return true;
+  return Boolean(await askSheet(`${editing ? `The change to ${editing.name}` : form.name.trim() || 'The spell in the form'} is not kept yet`, (done) => [
+    el('p', {}, 'The form holds one spell at a time. If you go on, what you typed is lost.'),
+    el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(true) }, 'Go on without it')], 'Stay with it'));
+}
+
 function begin({ id, name, from }) {
-  if (from === 'new') { form = { ...blankForm(), name: name || '' }; editing = null; return; }
+  if (from === 'new') { start({ ...blankForm(), name: name || '' }); return; }
   if (from === 'change') {
     const rec = read.records.find((r) => r.id === id && !isName(r));
-    if (rec) { form = formOf(rec); editing = { id: rec.id, updatedAt: rec.updatedAt, name: rec.name }; }
+    if (rec) start(formOf(rec), { id: rec.id, updatedAt: rec.updatedAt, name: rec.name });
     return;
   }
   const spell = read.spells.find((s) => (s.shadowed || s.id) === id) || spellCalled(name, read.spells);
@@ -64,16 +84,7 @@ function begin({ id, name, from }) {
 }
 
 /** Start from a spell that is there. What the app knows of its numbers comes along, to be looked over. */
-function copyOf(spell) {
-  form = formOf(spell);
-  editing = null;
-  Object.assign(form, { name: '', dmOnly: false, look: [] });
-  if (spell.custom) return;
-  const lays = Object.values(read.effects).find((e) => e.spell === spell.id && !e.hidden) || null;
-  const mech = putRight(read.numbers?.[spell.id]);
-  intoForm(form, mech ? howFrom(mech, lays) : { words: true });
-  form.look = ['how', 'lays', 'up'];
-}
+const copyOf = (spell) => start(copyForm(spell, { numbers: read.numbers, effects: read.effects, materials: spell.custom ? [] : materialsFor(spell) }));
 
 /* ------------------------------------------------------------------ */
 /* saving                                                              */
@@ -114,7 +125,7 @@ export async function keepSpell(rec, was = null) {
       let id = own;
       for (let n = 2; ids.has(id); n += 1) id = `${own}-own${n > 2 ? n : ''}`;
       const { made } = await db.add(KIND, { ...rec, id });
-      return made ? good(`${rec.name} is kept`) : bad('Another spell was kept under that name just now. Look at the list, then try again.', 'warn');
+      return made ? good(`${rec.name} is kept${await forgetName(rec.name)}`) : bad('Another spell was kept under that name just now. Look at the list, then try again.', 'warn');
     }
     let moved = false;
     const there = await db.get(KIND, was.id);
@@ -124,17 +135,33 @@ export async function keepSpell(rec, was = null) {
       return moved ? now : { ...rec, id: was.id };
     }, { read: () => db.get(KIND, was.id) });
     if (moved) return bad('It was changed on another screen since you opened it. Nothing was written over. Open it again from the list.', 'warn');
-    if (slug(was.name) !== slug(rec.name)) await keepOldName(was.name, rec.name, rec.dmOnly);
-    return good(`${rec.name} is changed. Whoever has it casts the new one.`);
+    const more = slug(was.name) === slug(rec.name) ? '' : await forgetName(rec.name, was.name);
+    await keepOldName(was.name, rec.name, rec.dmOnly);
+    return good(`${rec.name} is changed${more}. Whoever has it casts the new one.`);
   } catch (err) { return bad(notSaved(err)); }
 }
 
-/** What names it by the old name still finds it. */
+/** A spell has this name now, so it is no other spell's any more. What to say of it; nothing when it was none's, or `mine`, its own name until now. */
+async function forgetName(name, mine = name) {
+  let more = '';
+  for (const r of await db.list(KIND)) {
+    if (isName(r) && slug(r.name) === slug(name)) {
+      await db.del(KIND, r.id); // eslint-disable-line no-await-in-loop
+      if (![slug(name), slug(mine)].includes(slug(r.sameAs))) more = `, and is no longer another name for ${r.sameAs}`;
+    }
+  }
+  return more;
+}
+
+/** What names it by the old name still finds it, and its other names go with it: to the new name, and out of the players' sight. */
 async function keepOldName(old, name, hidden) {
   const homebrew = await db.list('homebrew');
-  const wants = homebrew.some((b) => spellsNamedBy(b).some((s) => slug(s.name) === slug(old)));
-  const moved = (await db.list(KIND)).filter((r) => isName(r) && slug(r.sameAs) === slug(old));
-  for (const r of moved) await changeRecord(KIND, r, (now) => ({ ...now, sameAs: name })); // eslint-disable-line no-await-in-loop
+  const { dmOnly } = hidden ? { dmOnly: true } : {};
+  for (const r of await db.list(KIND)) {
+    // eslint-disable-next-line no-await-in-loop
+    if (isName(r) && slug(r.sameAs) === slug(old) && (r.sameAs !== name || r.dmOnly !== dmOnly)) await changeRecord(KIND, r, ({ dmOnly: was, ...now }) => ({ ...now, sameAs: name, ...(hidden ? { dmOnly: true } : {}) }));
+  }
+  const wants = slug(old) !== slug(name) && homebrew.some((b) => spellsNamedBy(b).some((s) => slug(s.name) === slug(old)));
   if (wants) await db.put(KIND, { id: `called-${spellId(old)}`, name: old, sameAs: name, ...(hidden ? { dmOnly: true } : {}), custom: true });
 }
 
@@ -159,16 +186,27 @@ export async function callIt(name, target) {
   try { await db.put(KIND, record); return good(`${record.name} is ${record.sameAs} from now on`); } catch (err) { return bad(notSaved(err)); }
 }
 
+/** Whether the players see a spell that is here is never changed by a file (lookAtPack() in core/spellshelf.js): it may have been shown or kept back since. */
+function asSeen(record, now) {
+  if (isName(record) || !now.name) return record;
+  const { dmOnly, ...rest } = record;
+  return now.dmOnly === true ? { ...rest, dmOnly: true } : rest;
+}
+
 /** Keep what was ticked of a pack. What is there already is never written over unasked. */
 export async function keepPack(rows) {
   let done = 0;
   const late = [];
+  const names = new Set(read.records.filter(isName).map((r) => slug(r.name)));
   try {
     for (const { record, state } of rows) {
       // eslint-disable-next-line no-await-in-loop
-      if (state === 'new') { if ((await db.add(KIND, record)).made) done += 1; else late.push(record.name); } else {
+      if (state === 'new') { if ((await db.add(KIND, record)).made) done += 1; else late.push(record.name);
         // eslint-disable-next-line no-await-in-loop
-        await changeRecord(KIND, { id: record.id }, () => record, { read: async () => (await db.get(KIND, record.id)) || { id: record.id } });
+        if (!isName(record) && names.has(slug(record.name))) await forgetName(record.name);
+      } else {
+        // eslint-disable-next-line no-await-in-loop
+        await changeRecord(KIND, { id: record.id }, (now) => asSeen(record, now), { read: async () => (await db.get(KIND, record.id)) || { id: record.id } });
         done += 1;
       }
     }
@@ -218,9 +256,10 @@ function makerPanel(act, redraw) {
   if (!editing) {
     const like = el('input', { type: 'text', list: 'spell-names', 'data-keep': 'spell:like', 'aria-label': 'Start from a spell', autocomplete: 'off', placeholder: 'Ray of Frost' });
     box.append(el('div', { class: 'drawer-roll' }, field('Start from a spell', like),
-      el('button', { type: 'button', class: 'act ghost', 'data-keep': 'spell:copy', onClick: () => {
+      el('button', { type: 'button', class: 'act ghost', 'data-keep': 'spell:copy', onClick: async () => {
         const spell = spellCalled(like.value, spells);
         if (!spell) { toast('No spell of that name is here', 'warn'); return; }
+        if (!await mayLeave('name')) return;
         const { name } = form;
         copyOf(spell);
         form.name = name;
@@ -260,7 +299,10 @@ function makerPanel(act, redraw) {
       form.m ? [text('material', 'The material', 'components', { placeholder: 'a diamond worth 300+ GP' }),
         row(count('cost', 'Its price in gold pieces, if the spell names one', 'components'),
           String(form.cost).trim() ? text('costName', 'What it is called in a pack', 'components', { placeholder: 'diamond' }) : null),
-        String(form.cost).trim() ? flag('used', 'The spell uses it up', 'components') : null] : null),
+        String(form.cost).trim() ? flag('used', 'The spell uses it up', 'components') : null,
+        // The boxes are for one thing with a price. A few spells ask for more, and those stay.
+        form.otherParts.length ? el('div', { class: 'btnrow' }, el('span', {}, `It asks for this as well: ${inWords(form.otherParts.map((p) => `${p.names[0]} (${p.gp} GP${p.used ? ', used up' : ''})`))}.`),
+          el('button', { type: 'button', class: 'act ghost', onClick: () => { form.otherParts = []; looked('components'); redraw(); } }, 'Leave that out')) : null] : null),
     part('duration', 'How long it lasts', row(pick('lasts', 'Duration', 'duration', [['now', 'Over at once'], ['rounds', 'Some rounds'], ['minutes', 'Some minutes'], ['hours', 'Some hours'], ['days', 'Some days'], ['dispelled', 'Until dispelled'], ['other', 'In your own words']]),
       ['rounds', 'minutes', 'hours', 'days'].includes(form.lasts) ? count('lastsN', `It lasts how many ${form.lasts}`, 'duration') : form.lasts === 'other' ? text('lastsWords', 'The duration, in words', 'duration') : null),
     flag('concentration', 'It needs Concentration', 'duration')),
@@ -272,7 +314,7 @@ function makerPanel(act, redraw) {
   const wrong = el('div', { class: 'spell-wrong', role: 'status' });
   const save = el('button', { type: 'button', class: 'act', 'data-put': '', onClick: () => {
     const rec = recordOf(form);
-    act('keep', () => keepSpell(rec, editing), () => { form = blankForm(); editing = null; });
+    act('keep', () => keepSpell(rec, editing), () => { start(blankForm()); });
   } }, editing ? 'Keep the change' : 'Keep the spell');
   const started = () => editing || form.name.trim() || form.text.trim() || form.way || form.school;
 
@@ -281,6 +323,8 @@ function makerPanel(act, redraw) {
     const list = stops(rec);
     save.disabled = list.length > 0;
     card.replaceChildren(...(started() ? cardOf(rec, list) : [el('p', { class: 'muted' }, 'Fill in the form. The spell stands here as the players will read it, with what a casting will do.')]));
+    const called = read.records.find((r) => isName(r) && rec.name && slug(r.name) === slug(rec.name) && slug(r.sameAs) !== slug(editing?.name || rec.name));
+    if (called && started()) card.append(el('p', {}, `${called.name} is another name for ${called.sameAs} now. Once you keep this spell, that is forgotten.`));
     wrong.replaceChildren(...(started() && list.length ? [el('p', { class: 'drawer-wrong' }, `${list.length === 1 ? 'One thing stops' : `${list.length} things stop`} it from being kept:`),
       el('ul', {}, [...new Set(list.map((p) => p.say))].map((s) => el('li', {}, s)))] : []));
   }
@@ -290,7 +334,7 @@ function makerPanel(act, redraw) {
       el('button', { type: 'button', class: 'act ghost', onClick: () => { form.look = []; redraw(); } }, 'I have looked them all over')) : '',
     el('div', { class: 'btnrow' }, save,
       editing ? el('button', { type: 'button', class: 'act ghost', onClick: () => { editing = null; form.name = ''; redraw(); } }, 'Keep it as a new one') : null,
-      started() ? el('button', { type: 'button', class: 'act ghost', onClick: () => { form = blankForm(); editing = null; redraw(); } }, editing ? 'Leave it as it was' : 'Start again') : null));
+      started() ? el('button', { type: 'button', class: 'act ghost', onClick: () => { start(blankForm()); redraw(); } }, editing ? 'Leave it as it was' : 'Start again') : null));
   tell();
   return box;
 }
@@ -334,8 +378,9 @@ function worksParts({ text, count, pick, flag, part, row, cantrip }) {
   } else {
     out.push(part('up', 'What each higher slot level adds', row(
       form.damage.trim() ? text('upDamage', 'More damage', 'up', { placeholder: '1d6' }) : null,
-      form.heals.trim() ? text('upHeals', 'More healing', 'up', { placeholder: '2d8' }) : null,
-      form.heals.trim() || form.temp.trim() ? count('upFlat', 'A plain number more', 'up', { placeholder: '5' }) : null,
+      form.damage.trim() && form.damage2.trim() ? text('upDamage2', 'More of the second kind', 'up', { placeholder: 'none' }) : null,
+      form.way === 'sure' && form.heals.trim() ? text('upHeals', 'More healing', 'up', { placeholder: '2d8' }) : null,
+      form.way === 'sure' && (form.heals.trim() || form.temp.trim()) ? count('upFlat', 'A plain number more', 'up', { placeholder: '5' }) : null,
       form.damage.trim() && form.way !== 'save' ? count('upRays', 'More rays or darts', 'up', { placeholder: '0' }) : null,
       count('upTargets', 'More creatures', 'up', { placeholder: '0' }))));
   }
@@ -375,7 +420,7 @@ function missingPanel(act, redraw) {
   const names = (by) => { const said = by.slice(0, 3).map((b) => b.name); return by.length > 3 ? `${said.join(', ')} and ${by.length - 3} more` : inWords(said); };
   box.append(el('p', { class: 'muted' }, 'Your homebrew names these, and no book here has them. A hero who should have one cannot cast it yet.'),
     el('ul', { class: 'drawer-list' }, list.map((m) => el('li', { class: 'drawer-thing', 'data-missing': m.name }, el('h4', {}, m.name), el('p', { class: 'muted' }, `Named by ${names(m.by)}.`),
-      el('div', { class: 'btnrow' }, button('Make it', m.name, () => { form = { ...blankForm(), name: m.name }; editing = null; toMaker(redraw); }),
+      el('div', { class: 'btnrow' }, button('Make it', m.name, async () => { if (await mayLeave()) { start({ ...blankForm(), name: m.name }); toMaker(redraw); } }),
         button('It is called ...', m.name, async () => {
           const target = await askSheet(`${m.name} is called ...`, (done) => {
             const box_ = el('input', { type: 'text', list: 'spell-names-too', autocomplete: 'off', 'aria-label': 'The spell it is' });
@@ -398,8 +443,8 @@ function ownPanel(act, redraw) {
       el('p', { class: 'muted' }, `${r.level === 0 ? 'Cantrip' : `Level ${r.level ?? '?'}`}${r.school ? `, ${r.school}` : ''}.${r.dmOnly ? ' The players do not see it.' : ''}`),
       el('p', {}, isWorkedOut(r) ? sayCast(r) : 'The app does not know how it works yet, so it is cast as its words. Press "Change" to say.'),
       r.look?.length ? el('p', {}, el('span', { class: 'chip warn' }, 'To be looked over')) : null,
-      el('div', { class: 'btnrow' }, button('Change', r.name, () => { begin({ id: r.id, from: 'change' }); toMaker(redraw); }),
-        button('Copy', r.name, () => { copyOf(read.spells.find((s) => (s.shadowed || s.id) === r.id && s.custom) || { ...r, custom: true }); toMaker(redraw); }),
+      el('div', { class: 'btnrow' }, button('Change', r.name, async () => { if (await mayLeave()) { begin({ id: r.id, from: 'change' }); toMaker(redraw); } }),
+        button('Copy', r.name, async () => { if (await mayLeave()) { copyOf(read.spells.find((s) => (s.shadowed || s.id) === r.id && s.custom) || { ...r, custom: true }); toMaker(redraw); } }),
         r.dmOnly ? button('Show it to the players', r.name, () => act(r.id, () => showSpell(r))) : null,
         button('Remove', r.name, async () => {
           let who;
@@ -409,7 +454,7 @@ function ownPanel(act, redraw) {
             who.names.length ? el('p', {}, `${inWords(who.names)} ${who.names.length > 1 ? 'name' : 'names'} it. It is then listed as missing.`) : null,
             el('p', {}, 'It cannot be got back, but out of a daily copy in Settings.'),
             el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(true) }, 'Remove it')].filter(Boolean), 'Leave it');
-          if (yes) act(r.id, () => removeSpell(r), () => { if (editing?.id === r.id) { form = blankForm(); editing = null; } });
+          if (yes) act(r.id, () => removeSpell(r), () => { if (editing?.id === r.id) start(blankForm()); });
         })))))));
   if (names.length) {
     box.append(el('h4', {}, 'Other names'), el('ul', { class: 'drawer-list' }, names.map((n) => el('li', { class: 'drawer-thing' }, el('p', {}, el('strong', {}, n.name), ` is ${n.sameAs}.`),
@@ -450,6 +495,7 @@ function packPanel(act, redraw) {
         state === 'no' ? el('p', {}, el('strong', {}, r.record.name), `: ${r.say}`)
           : el('label', { class: 'spell-tick' }, el('input', { type: 'checkbox', checked: r.take, onChange: (e) => { r.take = e.target.checked; count(); } }), ` ${state === 'differs' ? 'Write over yours: ' : ''}${r.record.name}`),
         state === 'no' ? null : el('p', { class: 'muted' }, r.record.sameAs ? r.say : isWorkedOut(r.record) ? sayCast(r.record) : 'Only its words: how it works is not said.'),
+        r.note ? el('p', {}, r.note) : null,
         r.record.look?.length ? el('p', {}, el('span', { class: 'chip warn' }, 'To be looked over')) : null))));
     }), el('div', { class: 'btnrow' }, take, el('button', { type: 'button', class: 'act ghost', onClick: () => { pack = null; redraw(); } }, 'Leave it'))));
   count();
@@ -473,6 +519,16 @@ export function spellsPanel(redraw) {
       redraw();
     });
   };
+  // Opened for a spell from somewhere else, while another one is half made.
+  if (wanted && !asking) {
+    asking = true;
+    mayLeave().then((yes) => {
+      asking = false;
+      const was = wanted;
+      wanted = null;
+      if (yes && was) { begin(was); toMaker(redraw); }
+    });
+  }
   page.append(makerPanel(act, redraw), missingPanel(act, redraw), ownPanel(act, redraw), packPanel(act, redraw));
   return page;
 }

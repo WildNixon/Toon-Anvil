@@ -77,6 +77,11 @@ class Made(unittest.TestCase):
             with self.subTest(key):
                 self.assertEqual(again, was)
 
+    def test_a_range_stays_what_it_was(self):
+        """A burst far off, of a spell on the caster: "Self", and not the size of the burst."""
+        got = craft("say(['Self', 'Self (20-foot sphere)', 'self', 'Self (5-foot radius)'].map((range) => work.recordOf(work.formOf({ ...made.half, range }), 'x').range));")
+        self.assertEqual(got, ["Self", "Self (20-foot sphere)", "self", "Self (5-foot radius)"])
+
     def test_the_dice_of_a_casting(self):
         """By hand: 2d8 and 1d8 for each level above 1, and so on."""
         got = craft("""const p = (k, ...a) => plan(made[k], ...a);
@@ -123,6 +128,43 @@ class Made(unittest.TestCase):
         self.assertEqual(got[1], [{"names": ["pearl"], "gp": 50, "used": True, "stuff": False}])
         self.assertTrue(got[2], "a spell with a price asks for it")
 
+    def test_every_price_of_a_material_stays(self):
+        got = craft("""const r = { ...made.words, components: 'V, M', material: 'a pearl worth 100+ GP and a gold bowl worth 50+ GP', materials: [{ names: ['pearl', 'moon pearl'], gp: 100, used: true, stuff: false, gem: true, what: 'one pearl' },
+            { names: ['bowl', 'gold bowl'], gp: 50, used: false, stuff: true }] };
+          const f = work.formOf(r); const other = work.recordOf({ ...f, costName: 'opal', cost: '90' }, r.id).materials;
+          const from = (id) => work.recordOf({ ...reader.copyForm(spell(id), { numbers: mechanics, effects: {}, materials: mat.materialsFor(spell(id)) }), name: 'Mine' }, 'mine');
+          const asked = spells.filter((s) => mat.materialsFor(s).length); const parts = (x) => mat.materialsFor(x).map(({ names, gp, used, stuff, gem, n }) => [names, gp, used, Boolean(stuff), gem, n]);
+          say([work.spellProblems(r), work.recordOf(f, r.id).materials, r.materials, other, asked.length, asked.filter((s) => JSON.stringify(parts(s)) !== JSON.stringify(parts(from(s.id)))).map((s) => s.id),
+            work.recordOf({ ...f, m: false }, r.id).materials ?? null]);""")
+        self.assertEqual(got[0], [])
+        self.assertEqual(got[1], got[2])
+        self.assertEqual(got[3], [{"names": ["opal"], "gp": 90, "used": True, "stuff": False}, got[2][1]])
+        self.assertGreater(got[4], 30)
+        self.assertEqual(got[5:], [[], None])
+
+    def test_a_box_that_is_not_shown_does_not_count(self):
+        """What was typed for one way of landing is not there for another."""
+        got = craft("""const how = (more) => { const r = work.recordOf({ ...work.blankForm(), ...base, name: 'Q', ...more }, 'q'); return [r.how, work.spellProblems(r).map((p) => p.say)]; };
+          say([how({ way: 'save', heals: '2d8', temp: '1d4', damage: '3d6', type: 'fire', upHeals: '1d8', upFlat: '5' }), how({ way: 'save', heals: '2d8' }), how({ way: 'save', damage: '3d6', rays: '3', upRays: '1' }),
+            how({ way: 'sure', heals: '2d8', upDamage: '1d6', damage2: '1d6', rays: '3', upRays: '1', upHeals: '1d8' }), how({ way: 'save', level: '0', damage: '1d6', growRays: { 5: '2', 11: '', 17: '' } }),
+            how({ way: 'sure', level: '0', heals: '1d6', grow: { 5: '2d6', 11: '', 17: '' } })]);""")
+        self.assertEqual(got, [[{"save": "dex", "half": True, "damage": [{"dice": "3d6", "type": "fire"}]}, []], [{"save": "dex"}, []],
+                               [{"save": "dex", "half": True, "damage": [{"dice": "3d6", "type": None}]}, []],
+                               [{"healing": {"dice": "2d8", "addsMod": True}, "up": {"healing": "1d8"}}, []],
+                               [{"save": "dex", "half": True, "damage": [{"dice": "1d6", "type": None}]}, []], [{"healing": {"dice": "1d6", "addsMod": True}}, []]])
+
+    def test_healing_with_a_save_is_not_kept(self):
+        """The form has no box for it, so a pack may not bring it either."""
+        got = craft("say(work.spellProblems({ ...made.heal, how: { ...made.heal.how, save: 'con' } }).map((p) => p.at));")
+        self.assertEqual(got, ["how"])
+
+    def test_what_a_bigger_slot_adds_to_the_second_kind(self):
+        got = craft("""const f = { ...work.blankForm(), ...base, ...FORMS.half, damage2: '2d8', type2: 'cold', upDamage2: '1d8' }; const r = work.recordOf(f, 'q');
+          const bad = (more) => work.spellProblems(work.recordOf({ ...f, ...more }, 'q')).map((p) => p.at);
+          say([r.how.up, plan(r, 5).also.dice, work.recordOf(work.formOf(r), 'q').how.up, work.sayCast(r).includes('1d6 thunder and 1d8 cold more damage'), bad({ upDamage2: '1d6' }), bad({ upDamage2: 'x' }), bad({}), r.higherLevel]);""")
+        self.assertEqual(got[:7], [{"damage": "1d6", "also": "1d8"}, "4d8", {"damage": "1d6", "also": "1d8"}, True, ["up"], ["up"], []])
+        self.assertIn("1d8", got[7])
+
     def test_an_old_record_is_cast_as_its_words(self):
         got = craft("const r = { ...made.attack }; delete r.how; say([work.howItWorks(r, {}), work.isWorkedOut(r), work.spellProblems(r), work.sayCast(r)]);")
         self.assertEqual(got[:3], [None, False, []])
@@ -146,7 +188,7 @@ class Stops(unittest.TestCase):
         got = craft("""const bad = (k, more) => work.spellProblems(work.recordOf({ ...work.blankForm(), ...base, ...FORMS[k], ...more }, 'x')).map((p) => p.at);
           say([bad('attack', { name: ' ' }), bad('attack', { level: '' }), bad('attack', { school: '' }), bad('attack', { damage: 'lots' }), bad('attack', { damage: '' }),
             bad('attack', { upDamage: '1d6' }), bad('reaction', { trigger: '' }), bad('buff', { ac: '900' }), bad('condition', { lasts: 'now', concentration: true }),
-            bad('attack', { m: true }), bad('attack', { text: '' }), bad('rays', { way: 'save' }), bad('heal', { damage: '1d6' }), bad('buff', { ac: '', die: '' }), bad('attack', { area: '3' }),
+            bad('attack', { m: true }), bad('attack', { text: '' }), bad('rays', { rays: '40' }), bad('heal', { damage: '1d6' }), bad('buff', { ac: '', die: '' }), bad('attack', { area: '3' }),
             bad('attack', { v: false, s: false }), bad('attack', { feet: '' })]);""")
         want = ["name", "level", "school", "damage", "damage", "up", "time", "lays", "duration", "components", "text", "targets", "how", "lays", "area", "components", "range"]
         for i, at in enumerate(want):
@@ -277,12 +319,35 @@ At Higher Levels. It is softer.`);
           say(['spell', 'save', 'minute', 'hour', 'day', 'end'].map(at));""")
         self.assertEqual(got, [[["lays"], {}], [[], {"rounds": 10}], [[], {"rounds": 10}], [[], {"minutes": 60}], [[], {"minutes": 1440}], [[], {"turn": "end", "of": "giver"}]])
 
-    def test_every_spell_of_the_book_can_be_started_from(self):
-        got = craft("""const fx = (await read('effects.json')).effects;
-          say(spells.map((s) => { const f = work.formOf(s); const lays = Object.values(fx).find((e) => e.spell === s.id && !e.hidden) || null;
-            const m = sc.putRight(mechanics[s.id]); work.intoForm(f, m ? work.howFrom(m, lays) : { words: true }); f.name = 'Mine';
-            return [s.id, work.spellProblems(work.recordOf(f, 'mine')).map((p) => p.say)]; }).filter(([, p]) => p.length));""")
-        self.assertEqual(got, [])
+    def test_a_copy_of_a_book_spell_casts_as_the_book_does(self):
+        """Every spell, at its own level and two above. Where the book's entry has
+        nothing to roll and what it lays is known, the copy may ask for the save."""
+        got = craft("""const fx = (await read('effects.json')).effects; const d = sheet(hero('wizard', 9)); const out = [];
+          const pick = (p) => p && { kind: p.kind, times: p.times, dice: p.dice, type: p.type, also: p.also ? [p.also.dice, p.also.type] : null, save: p.save, half: p.half };
+          for (const s of spells) { const f = reader.copyForm(s, { numbers: mechanics, effects: fx, materials: mat.materialsFor(s) }); f.name = 'Mine';
+            const r = work.recordOf(f, 'mine'); const wrong = work.spellProblems(r).map((p) => p.say);
+            for (const slot of new Set([s.level, s.level && Math.min(9, s.level + 2)])) { const a = pick(sc.planSpell(s, mechanics[s.id], d, { slotLevel: slot })), b = pick(plan(r, slot));
+              if (wrong.length || (JSON.stringify(a) !== JSON.stringify(b) && !(a === null && b.save && !b.dice))) out.push([s.id, slot, a, b, wrong]); } }
+          say([out, spells.length]);""")
+        self.assertEqual(got, [[], 339])
+
+    def test_pasted_words_keep_the_half(self):
+        got = craft("""const block = (s) => `${s.name}\\nLevel ${s.level || 1} ${s.school} (Wizard)\\nCasting Time: ${s.castingTime}\\nRange: ${s.range}\\nComponents: V, S\\nDuration: ${s.duration.split('\\n')[0]}\\n\\n${s.text}`;
+          const d = sheet(hero('wizard', 9));
+          const lost = spells.filter((s) => { const p = sc.planSpell(s, mechanics[s.id], d, {}); return p?.kind === 'save' && p.dice && p.half; }).filter((s) => !reader.readSpell(block(s)).form.half).map((s) => s.id);
+          const old = reader.readSpell('Grey Wave\\n3rd-level evocation\\nCasting Time: 1 action\\nRange: 60 feet\\nComponents: V, S\\nDuration: Instantaneous\\nEach creature makes a Dexterity saving throw. It takes 8d6 cold damage on a failed save. On a successful save, the creature takes half as much damage and is not moved.').form.half;
+          const none = reader.readSpell('Grey Wave\\n3rd-level evocation\\nCasting Time: 1 action\\nRange: 60 feet\\nComponents: V, S\\nDuration: Instantaneous\\nEach creature makes a Dexterity saving throw or takes 8d6 cold damage.').form.half;
+          say([lost, old, none]);""")
+        self.assertEqual(got, [[], True, False])
+
+    def test_a_cantrip_of_2014_grows(self):
+        got = craft("""const head = 'Tin Ray\\nEvocation cantrip\\nCasting Time: 1 action\\nRange: 60 feet\\nComponents: V, S\\nDuration: Instantaneous\\n';
+          const r = work.recordOf(reader.readSpell(head + "Make a ranged spell attack. On a hit, it takes 1d10 fire damage.\\nThis spell's damage increases by 1d10 when you reach 5th level (2d10), 11th level (3d10),\\nand 17th level (4d10). It lights the way.").form, 'x');
+          say([r.how, r.text, r.cantripUpgrade, [4, 5, 17].map((lv) => plan(r, 0, lv).dice)]);""")
+        self.assertEqual(got[0]["grows"], {"dice": [[5, "2d10"], [11, "3d10"], [17, "4d10"]]})
+        self.assertEqual(got[1], "Make a ranged spell attack. On a hit, it takes 1d10 fire damage. It lights the way.")
+        self.assertTrue(got[2].startswith("This spell's damage increases by 1d10"))
+        self.assertEqual(got[3], ["1d10", "2d10", "4d10"])
 
 
 BREW = [
@@ -316,6 +381,27 @@ class Shelf(unittest.TestCase):
         self.assertTrue(got[7] and got[8])
         self.assertTrue(got[9])
 
+    def test_other_names_never_go_round(self):
+        """withNames() gives the same list back when there is nothing left to change: the page watches it."""
+        got = self.shelf("""const name = (a, b) => ({ id: `called-${a}`, name: a, sameAs: b, custom: true });
+          const twice = (...names) => { const one = shelf.withNames(brew, names, all); return [one === brew, shelf.withNames(one, names, all) === one, one[1].features[0].effects[0].byLevel['3'].join()]; };
+          say([twice(name('Moss Bed', 'Moss Bed')), twice(name('Old Fire', 'Moss Bed'), name('Moss Bed', 'Old Fire')), twice(name('Old Fire', 'Older Fire'), name('Older Fire', 'Fireball'))]);""")
+        self.assertEqual([g[:2] for g in got], [[True, True], [True, True], [False, True]])
+        self.assertIn("Fireball", got[2][2])
+
+    def test_a_spell_of_its_own_name_comes_before_another_name(self):
+        got = self.shelf("""const names = [{ id: 'called-fireball', name: 'Fireball', sameAs: 'Oak Coat', custom: true }, { id: 'called-moss-bed', name: 'Moss Bed', sameAs: 'Bless', custom: true }];
+          const bed = { ...made.words, id: 'moss-bed', name: 'Moss Bed' };
+          const at = (r, books) => shelf.withNames(brew, r, books)[0].features[0].effects[0].byLevel['3'];
+          say([at(names, all), at([...names, bed], [...all, bed])]);""")
+        self.assertEqual(got, [["Bless", "Fireball"], ["Moss Bed", "Fireball"]])
+
+    def test_a_name_that_is_corrected_or_forgotten_is_so_at_once(self):
+        got = self.shelf("""const as = (to) => [{ id: 'called-old-fire', name: 'Old Fire', sameAs: to, custom: true }]; const at = (b) => b[1].features[0].effects[0].byLevel['3'][1];
+          const one = shelf.withNames(brew, as('Fireball'), all), two = shelf.withNames(one, as('Burning Hands'), all), none = shelf.withNames(two, [], all);
+          say([at(one), at(two), at(none), shelf.withNames(none, [], all) === none, none[1] === brew[1]]);""")
+        self.assertEqual(got, ["Fireball", "Burning Hands", "Old Fire", True, True])
+
     def test_a_pack_goes_out_and_comes_in(self):
         got = self.shelf("""const text = JSON.stringify(shelf.packFile([made.attack, made.half, made.buff]));
           const back = shelf.readPack(text);
@@ -334,6 +420,39 @@ class Shelf(unittest.TestCase):
         self.assertEqual([g[0] for g in got], ["no", "new", "no", "no", "no", "new", "new", "new", "no"])
         self.assertEqual([got[5][1], got[6][1]], ["three-needles", "warm-soup"])
         self.assertFalse(got[7][2])
+
+    def test_two_of_one_id_in_a_pack_are_both_kept(self):
+        got = self.shelf("""const same = (r) => ({ ...r, id: 'same' });
+          say(shelf.lookAtPack([same(made.buff), same(made.area), same(made.heal), { ...made.temp, id: 'warm-soup' }, { ...made.rays, id: 'oak-coat' }], { books: spells, own: [] }).map((r) => [r.state, r.record.id]));""")
+        self.assertEqual([g[0] for g in got], ["new"] * 5)
+        self.assertEqual(len({g[1] for g in got}), 5, got)
+
+    def test_other_names_in_a_pack(self):
+        got = self.shelf("""const n = (name, sameAs) => ({ id: 'z', name, sameAs });
+          const own = [made.area, { id: 'called-old-soup', name: 'Old Soup', sameAs: 'Bless', custom: true }];
+          const rows = [n('Fireball', 'Oak Coat'), n('Y', 'Y'), n('Oak Coat', 'Oak Coat'), n('Ash Fan', 'Bless'), n('Oak Coat', 'Bless'), n('Bark', 'Oak Coat'), n('Bark', 'Bless'), n('Twelve', 'Too High'),
+            { ...made.buff, dmOnly: true }, { ...made.heal, name: 'Old Soup' }, { ...made.half, name: 'Too High', level: 12 }];
+          say(shelf.lookAtPack(rows, { books: spells, own }).map((r) => [r.state, r.record.dmOnly === true, r.say, r.note || '']));""")
+        self.assertEqual([g[0] for g in got], ["no", "no", "no", "no", "no", "new", "no", "no", "new", "new", "no"])
+        self.assertTrue(got[5][1], "the name of a spell the players do not see is kept from them too")
+        self.assertIn("players", got[8][3])
+        self.assertIn("Bless", got[9][3])
+
+    def test_a_pack_does_not_hide_or_show_what_is_there(self):
+        got = self.shelf("""const look = (r, had) => { const [x] = shelf.lookAtPack([r], { books: spells, own: [had] }); return [x.state, x.record.dmOnly === true, x.note || '']; };
+          const changed = { ...made.half, text: 'Other words.' };
+          say([look({ ...changed, dmOnly: true }, made.half), look(changed, { ...made.half, dmOnly: true }), look({ ...made.half, dmOnly: true }, made.half)]);""")
+        self.assertEqual([g[:2] for g in got], [["differs", False], ["differs", True], ["same", False]])
+        self.assertTrue(got[0][2] and got[1][2])
+
+    def test_a_record_that_would_break_the_form(self):
+        """What a pack brings can be opened by "Change", or it is not taken."""
+        got = self.shelf("""const bad = [{ look: 5 }, { look: ['how', 'evil', 7] }, { look: 'how' }, { source: { a: 1 } }, { material: { a: 1 } }, { how: { ...made.attack.how, summons: 4 } },
+            { how: { ...made.buff.how, lays: { ...made.buff.how.lays, says: { a: 1 } } } }, { materials: [{ names: ['x'], gp: 1, what: {} }], components: 'V, M', material: 'x' }];
+          say(bad.map((more) => { const [x] = shelf.lookAtPack([{ ...made.attack, ...more }], { books: spells, own: [] }); if (x.state !== 'no') work.recordOf(work.formOf(x.record)); return [x.state, x.record.look ?? null]; }).concat([work.formOf({ ...made.attack, look: 5 }).look]));""")
+        self.assertEqual([g[0] for g in got[:8]], ["new", "new", "new", "no", "no", "no", "no", "no"])
+        self.assertEqual([g[1] for g in got[:3]], [None, ["how"], None])
+        self.assertEqual(got[8], [])
 
 
 COAT = {"id": "oak-coat", "name": "Oak Coat", "level": 1, "school": "Abjuration", "classes": [], "castingTime": "Action", "range": "Touch", "components": "V",
