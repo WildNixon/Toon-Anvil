@@ -693,5 +693,239 @@ def swollen(megabytes=400):
     return _raw([*PAGE, _stream(b"/Filter /FlateDecode", data), FONT, _stream(b"/Type /XObject /Subtype /Form /BBox [0 0 1 1]", b"")])
 
 
+# --------------------------------------------------------------------------
+# a book of whole classes
+# --------------------------------------------------------------------------
+
+
+def private_font():
+    """A title font that keeps its "A" at U+F041, as some small-capitals fonts do."""
+    from reportlab.pdfbase import pdfmetrics                  # noqa: PLC0415
+    from reportlab.pdfbase.ttfonts import TTFont              # noqa: PLC0415
+    if "PrivateCaps" not in pdfmetrics.getRegisteredFontNames():
+        font = TTFont("PrivateCaps", "VeraBd.ttf")
+        for n in range(0x21, 0x100):
+            if n in font.face.charToGlyph:
+                font.face.charToGlyph[0xF000 + n] = font.face.charToGlyph[n]
+                font.face.charWidths[0xF000 + n] = font.face.charWidths[n]
+        pdfmetrics.registerFont(font)
+    return "PrivateCaps"
+
+
+def privately(text):
+    return "".join(ch if ch == " " else chr(0xF000 + ord(ch)) for ch in text)
+
+
+class ClassPress(Press):
+    """Titles in private codes with a shadow, a picture of paper under each page, as a browser prints it."""
+
+    def __init__(self, plain=False, paper=False, **more):
+        self.plain, self.paper, self.titles = plain, _picture((60, 80)) if paper else None, []
+        super().__init__(cols=2, size=9, title="The Book of Small Trades", producer="Skia/PDF m1" if paper else None, **more)
+
+    def furnish(self):
+        if self.paper:
+            self.c.drawImage(self.paper, -40, -20, self.page[0] + 90, self.page[1] + 60)
+        super().furnish()
+
+    def head(self, text, size=14, font=BOLD, wide=False, depth=None, **more):
+        self.room(size * 1.3 + 48)
+        if not self.plain:
+            font, text = private_font(), privately(text)
+        if wide:
+            super().head(text, size, font, wide=True)
+        else:
+            self.y -= 8 if self.y < self.top else 0
+            at = self.y - size * 1.1
+            assert stringWidth(text, font, size) < self.width, text
+            for dx, dy in ((0, 0),) if self.plain else ((0.7, -0.7), (0, 0)):
+                self.c.setFont(font, size)
+                self.c.drawString(self.x + dx, at + dy, text)
+            self.y = at - 2
+
+    def wide_table(self, rows, at):
+        """Over both columns, each second row on a strip."""
+        for i, row in enumerate(rows):
+            self.y -= 14
+            if i % 2:
+                self.c.setFillGray(0.88)
+                self.c.rect(self.edge - 4, self.y - 4, self.page[0] - 2 * self.edge + 8, 14, stroke=0, fill=1)
+                self.c.setFillGray(0)
+            self.c.setFont(SANS_BOLD if i == 0 else SANS, 9)
+            for x, cell in zip(at, row):
+                self.c.drawString(self.edge + x, self.y, cell)
+        self.top = self.y = self.y - 14
+
+
+# (class, the title over its subclasses, their levels, whether their names are as large as their features,
+#  [(subclass, [features])], (the list after them, its entries))
+TRADES = [
+    ("Monk", "Monastic Traditions", (3, 6, 11, 17), False,
+     [("Way of the Loom", ["Threaded Step", "Warp and Weft", "Knot of Breath", "Whole Cloth"]),
+      ("The Quiet Mill", ["Turning Stone", "Grist", "Low Water", "Flour in the Air"]),
+      ("Way of Tin", ["Dented Guard", "Ring True", "Solder", "Bright Edge"])], None),
+    ("Tinker", "Tinker Guilds", (3, 5, 9, 15), True,
+     [("Clockhand", ["Wound Spring", "Second Tick", "Escapement", "Noon"]),
+      ("Glass Eater", ["Tempered Tongue", "Lens of Ash", "Shatterproof", "Clear Heart"]),
+      ("Order of Bellows", ["First Breath", "Coal Song", "Hot Draught", "White Heat"])],
+     ("Tinker Gadgets", ["Pocket Ladder", "Singing Kettle", "Folding Lamp", "Polite Trap"])),
+    ("Tide Caller", "Tide Paths", (1, 6, 10, 14), False,
+     [("Ebb", ["Drawn Back", "Bare Sand", "Far Horizon", "Nothing Left"]),
+      ("Flood", ["Rising Damp", "Over the Wall", "Undertow", "The Whole Sea"])],
+     ("Tide Murmurs", ["Salt Whisper", "Gull Speech", "Barnacle Grip"])),
+]
+FEAT_NAMES = ["Early Riser", "Good Boots", "Loud Whistle"]
+CLOCKWORK_HEN = {"name": "Clockwork Hen", "type": "Tiny construct, unaligned", "ac": "13 (brass)", "hp": "7 (2d4 + 2)", "speed": "20 ft.", "scores": (4, 14, 12, 3, 10, 5),
+                 "fields": [("Senses", "passive Perception 10"), ("Languages", "none")], "cr": "0 (10 XP)",
+                 "traits": [("Ticking", "Whoever stands beside the hen hears it.")], "actions": [("Peck", "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 1 piercing damage.")]}
+
+
+def whole_classes(contents=False, outline=False, plain=False, paper=False, hen=False, leave_out=(), wrong=()):
+    """(pdf, {subclasses, options, feats}). Two of the three classes no other book has.
+    `contents` prints a page of them, `outline` puts it into the PDF. `leave_out` are names
+    the contents do not have, and `wrong` are lines of it for things that are not there."""
+    pages, p_lines = {}, []
+    for _ in range(3):                                        # until the numbers in the contents are the pages they stand on
+        p = ClassPress(plain=plain, paper=paper, footer="Small Trades     #", seed=4)
+        rand, want, options, marks = random.Random(5), [], [], []
+
+        def mark(title, depth):
+            pages[title] = p.number
+            marks.append((title, p.number, depth))
+            if outline and title not in leave_out:
+                key = f"k{len(marks)}"
+                p.c.bookmarkPage(key)
+                p.c.addOutlineEntry(title, key, depth, 0)
+
+        p.head("The Book of Small Trades", 30, wide=True)
+        p.next_page()
+        if contents:
+            p.head("Contents", 22)
+            for title, depth in p_lines:
+                if title in leave_out:
+                    continue
+                p.room(16)
+                p.y -= 13
+                font, x = (SANS_BOLD, 0) if depth == 0 else (SANS, 10)
+                p.c.setFont(font, 9)
+                p.c.drawString(p.x + x, p.y, title)
+                p.c.drawRightString(p.x + p.width, p.y, str(pages.get(title, 9)))
+                at = p.x + x + stringWidth(title, font, 9) + 4
+                p.c.drawString(at, p.y, "." * int((p.x + p.width - 18 - at) / stringWidth(".", font, 9)))
+            p.next_page()
+        for name, over, levels, same, subs, extra in TRADES:
+            p.head(name if name == "Monk" else f"The {name}", 26, wide=True)
+            mark(name, 0)
+            own = [("Steady Hands", 1), (f"{name.split()[0]} Magic", 2), ("Second Wind of Work", 7), ("Master's Mark", 20)]
+            rows = [("Level", "Bonus", "Features", "Coins", "Marks", "Tools")]
+            for n in range(1, 21):
+                has = [t for t, lv in own if lv == n] + ([over[:-1] + (" feature" if n > levels[0] else "")] if n in levels else [])
+                rows.append((nth(n), f"+{2 + (n - 1) // 4}", ", ".join(has) or "\u2014", str(n), str(n // 2), str(1 + n // 5)))
+            p.wide_table(rows, (0, 50, 100, 330, 390, 450))
+            p.head(f"Creating a {name}", 14)
+            p.para(prose(rand, 1))
+            p.head("Class Features", 19)
+            p.head("Hit Points", 14)
+            p.para(f"Hit Dice: 1d8 per {name.lower()} level")
+            p.para("Hit Points at 1st Level: 8 + your Constitution modifier")
+            p.head("Proficiencies", 14)
+            p.para("Saving Throws: Wisdom, Charisma")
+            p.para("Skills: Choose two from Insight, Medicine, and Survival")
+            for title, lv in own:
+                p.head(title, 14)
+                p.para(f"At {nth(lv)} level, you learn something of the trade. {prose(rand, 1)}")
+            p.head(over, 14)
+            p.para(f"At {nth(levels[0])} level, you choose one of these. Your choice grants you features at {nth(levels[0])} level, and again at "
+                   f"{nth(levels[1])}, {nth(levels[2])}, and {nth(levels[3])} level.")
+            p.next_page()
+            p.head(over, 19)
+            p.para(f"Each of these is a way to live by the work of one's hands. {prose(rand, 1)}")
+            for k, (title, feats) in enumerate(subs):
+                sub = subclass(title, name.lower(), list(zip(feats, levels)), seed=40 + len(want), bullets=(1,))
+                p.head(title, 14)
+                mark(title, 1)
+                for t in sub["lede"]:
+                    p.para(t)
+                for i, (feat, _, text) in enumerate(sub["features"]):
+                    p.head(feat, 14 if same else 12)
+                    for t in text:
+                        p.para(t)
+                if hen and title == "Clockhand":
+                    stat_block(p, CLOCKWORK_HEN)
+                want.append(sub)
+            if extra:
+                p.head(extra[0], 19)
+                mark(extra[0], 1)
+                p.para("Each time you may take one of these.")
+                for title in extra[1]:
+                    p.head(title, 12)
+                    text = prose(rand, 1)
+                    p.para(text)
+                    options.append((title, name.lower(), text))
+            p.next_page()
+        p.head("Feats", 26, wide=True)
+        mark("Feats", 0)
+        feats = []
+        for title in FEAT_NAMES:
+            p.head(title, 12)
+            text = prose(rand, 1)
+            p.para(text)
+            feats.append((title, text))
+        p_lines = [(t, d) for t, _, d in marks]
+        for title, under in wrong:
+            p_lines.insert(next(i for i, (t, _) in enumerate(p_lines) if t == under) + 1, (title, 1))
+        if not contents:
+            break
+    return p.done(), {"subclasses": want, "options": options, "feats": feats, "pages": pages}
+
+
+def titles_at_the_head(vows=4):
+    """The same title at the head of a column on many pages, and it is no running head."""
+    p, want = Press(cols=2, size=9, footer="#"), []
+    for k in range(vows):
+        s = subclass(f"Oath of {PARTS[k]}", "paladin", [("Oath Spells", 3), ("Channel Divinity", 3), (f"{PARTS[k]} Shield", 7), (f"{PARTS[k]} End", 15)], seed=60 + k)
+        first, rest = {**s, "features": s["features"][:1]}, s["features"][1:]
+        set_out(p, first, 18, 13)
+        p.next_col()
+        for title, _, text in rest:
+            p.head(title, 13)
+            for t in text:
+                p.para(t)
+        p.next_page()
+        want.append(s)
+    p.head("The Road", 24)
+    while p.number < 24:
+        p.para(prose(p.rand, 2))
+    return p.done(), want
+
+
+def two_tables(cut=False):
+    """A table whose short cells stand at the middle of a tall one, and words that run off the paper."""
+    s = subclass("Path of the Ledger", "barbarian", [("Tally", 3), ("Double Entry", 6), ("Final Sum", 10)], paras=1)
+    p = Press(size=10, footer="#")
+    set_out(p, {**s, "features": s["features"][:1]}, 20, 13)
+    p.y -= 12
+    p.c.setFont(SANS_BOLD, 9)
+    for x, t in ((0, "d4"), (60, "What the ledger says")):
+        p.c.drawString(p.x + x, p.y, t)
+    rows = [("1", ["You owe a debt to a mill that", "burned down before you were born."]), ("2", ["Nobody owes you anything."]), ("3", ["The sum is right, and the", "names beside it are not."])]
+    p.c.setFont(SANS, 9)
+    for n, lines in rows:
+        p.y -= 16
+        for i, t in enumerate(lines):
+            p.c.drawString(p.x + 60, p.y - 11 * i, t)
+        p.c.drawString(p.x, p.y - 5.5 * (len(lines) - 1), n)
+        p.y -= 11 * (len(lines) - 1)
+    p.y -= 14
+    if cut:
+        for i in range(4):
+            p.c.drawString(604, 500 - 12 * i, "Lost words")
+    for title, _, text in s["features"][1:]:
+        p.head(title, 13)
+        for t in text:
+            p.para(t)
+    return p.done(), s, [(n, " ".join(t)) for n, t in rows]
+
+
 CASES = {f.__name__: f for f in (homebrewery, two_pages, word_like, all_alike, new_rules, run_in, three_in_one, by_table, one_type,
                                  machine_read, level_at_the_side, raised_letters, landscape, big_book)}
