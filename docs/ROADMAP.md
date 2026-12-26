@@ -1,5 +1,11 @@
 # Roadmap
 
+## Next: a desk for the DM, a phone for the player
+
+**Designed, not built.** Five places on each, one stack of cards for everything that
+comes to a player, and what waits for the DM in one list on every tab. Planned in
+`docs/ACTION-PLAN-UI.md`, in five steps.
+
 ## 3.13: one screen for the evening
 
 - **The Screen**: five tabs for any campaign, Set up and Run. What the book leaves

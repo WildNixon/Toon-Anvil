@@ -15,6 +15,15 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Fixed
+- Play no longer stops when a fight was saved without a number of its own.
+- Settings names the Screen among the DM's screens.
+
+### Planned
+- A layout for the DM's laptop and another for the player's phone, in
+  `docs/ACTION-PLAN-UI.md`: five places each, and one stack of cards for all
+  that comes to a player.
+
 ## [3.13.0] - 2026-12-26
 
 The DM's whole evening on one screen.

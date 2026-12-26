@@ -383,7 +383,7 @@ function seatPanel() {
   const dm = session.isDm();
   panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
     `This device is ${dm ? "in the DM's seat: the whole app is the "
-      + "captain's screens - Stage, Deck, Prep, World, World book, Story, Setup"
+      + "captain's screens - Stage, Screen, Deck, Prep, World, World book, Story, Setup"
       : "in a player's seat: the whole app is about playing"}. `
     + 'The plaque in the top bar switches it too. At a real table the '
     + 'server decides what you may change, whatever the menu shows.'));

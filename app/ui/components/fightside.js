@@ -226,7 +226,7 @@ const begun = (fight, c) => fight.round - ((fight.combatants || []).indexOf(c) >
 function leftFor(fight, c) {
   const turns = begun(fight, c);
   const its = left[c.id];
-  const now = its?.fight === fight.fightId && its.turns >= turns ? its : { fight: fight.fightId, turns, used: [] };
+  const now = its && its.fight === fight.fightId && its.turns >= turns ? its : { fight: fight.fightId, turns, used: [] };
   return { used: new Set(now.used), flip(id) {
     const used = now.used.includes(id) ? now.used.filter((x) => x !== id) : [...now.used, id];
     // Of this fight only: what was used in the last one is nobody's question.
