@@ -75,6 +75,14 @@ What a player does reaches the fight. Reload any page that is still open.
 - **A called save can carry a condition**, one or two, with its end. A monster's own
   save fills it in where its text says it plainly. Whoever is immune is left out
   and named.
+- **A big PDF comes in.** Up to 1 GB, sent in pieces, with how far it is: the percent,
+  then the page. You can stop it, leave the page, or load it anew. When it cannot be
+  taken the page says why, and nothing of the book is lost when the app is closed
+  while it reads: it is read again at the next visit.
+- **A book of whole classes** is read chapter by chapter, with each subclass under
+  its class. Lists, tables, side boxes and companions are kept as such. A book of
+  pictures of paper is no longer called scanned. `python tools/split_pdf.py --compare
+  book.pdf` sets a book's own contents against what was found.
 - **Balance all.** On each book in "From your PDFs", on "Your homebrew" and on
   several pages that were imported together. Every subclass is measured against one
   from the rules, and a list shows which are balanced already, which would change and
@@ -82,16 +90,19 @@ What a player does reaches the fight. Reload any page that is still open.
   until you press Keep, on a row or for all. Left out of Keep all, with the reason on
   the row: a number you set or a text you put right by hand, one you went back from, a
   subclass of which less than half was measured, a change that goes the wrong way, and
-  one after which it is still not level. Going back to your own numbers stays possible
-  for each.
+  one after which it is still not level. It runs beside the page, can be stopped and
+  gone on with, and measures nothing twice.
 - **A change is played again** with twelve campaigns of other dice before it is
   offered, in the list and beside "Measure + auto-balance". When it did no good there,
   the list says so and offers nothing.
-- **A card after an import** says what was found and asks whether to balance it. It
-  asks for each book until you answer. "Always do this after an import" starts the measuring by
+- **A card after an import** says what was found and asks whether to balance it, until
+  you answer. A book sent from the Deck or the Lobby has its card the next time you
+  are in the workshop. "Always do this after an import" starts the measuring by
   itself, and never the keeping.
-- It runs beside the page: you can go on working, leave the screen, stop it and go on
-  later. What was measured is kept on the device and not measured again.
+- **A subclass of a class of your own** is measured by the other subclasses of that
+  class, beside the standard class most like it, with the reasons for that choice.
+  What a simulated fight cannot play as itself is "not judged", and one subclass
+  alone has nothing to be balanced against. No number is changed for either.
 
 ### Changed
 - Heavy armour's disadvantage on Stealth is counted in a check, which it was not.
@@ -101,9 +112,19 @@ What a player does reaches the fight. Reload any page that is still open.
 - After a save, the DM is told **who failed**, by name, and no longer only how many.
 - The Story says who healed a hero, and with what.
 - The measure is about three times as quick, with the same numbers.
+- **The words of a homebrew feature are read more strictly.** A rule is taken only
+  where the words give it whole, in the wording of 2014 and of 2024. Something that
+  lasts for a time, is one of several, or has a limit the app does not know is left for
+  you. New: lists of proficiencies, flying and swimming, conditions that cannot touch
+  the hero, spells by name, uses and what brings them back. Rules you saved stay.
 
 ### Fixed
 What three reviews of the joined checks found, each with a test, and False Life.
+- Eleven spells of the rules (Charm Monster, Clone, Dancing Lights, Demiplane, Heat
+  Metal, Knock, Message, Moonbeam, Planar Binding, Resurrection, Simulacrum) carried
+  the first paragraph of their text in the duration too. The table of Reincarnate
+  counts from 1 to 10.
+- Two subclasses of one name in a book are told apart, and so are two books of one name.
 - False Life puts its temporary hit points on the caster's sheet.
 - Nobody rolls for another player's hero: the server refuses such a roll. Once the
   phones were asked, the desk takes a roll of the log only for a hero somebody
@@ -129,6 +150,10 @@ What three reviews of the joined checks found, each with a test, and False Life.
 - A thing made for no materials names no price in the Story.
 
 ### Not yet
+- A whole class of your own cannot be made or picked in Build yet. The measure knows one
+  that is in your homebrew, for its subclasses.
+- How much of a homebrew subclass the app carries out, rule by rule, and how strong a
+  made spell is, are worked out and tested, and no screen shows them yet.
 - No table of people has played a night with any of this.
 - A phone hears a call through the notice every phone is sent for a page it may
   not read, so each phone reads the log once more whenever the DM saves a hidden

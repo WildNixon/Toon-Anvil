@@ -47,8 +47,8 @@ State: **to do**, **fixed** (a test was red, and is green), **partly**, **needs 
 |---|---|---|---|
 | LIB-24 | A spell from a PDF is read a second time from its words, and loses classes and material | The reader's own record is used, and what the page did not give is shown | to do |
 | LIB-25 | No way to keep all spells of a book at once | One press, after the list has been shown | to do |
-| LIB-26 | A book sent from the Deck or the Lobby has no "Balance them now" card | It has one the next time the DM is there | to do |
-| LIB-27 | Eleven of the app's own rules spells carry their first paragraph as a duration | The paragraph is in the text again | to do |
+| LIB-26 | A book sent from the Deck or the Lobby has no "Balance them now" card | It has one the next time the DM is there | **fixed**: `test_pdf_import` "any_screen", `test_balance` "new_is_asked_about", `test_big_books` "from_the_deck". The server forgets the news when it is restarted before the workshop is opened for the first time |
+| LIB-27 | Eleven of the app's own rules spells carry their first paragraph as a duration | The paragraph is in the text again | **fixed**, in the list and in `tools/srd_convert.py`: `test_data` "head_holds", "right_under". It stood in the text already and is out of the duration. No other of the 339 has it. Reincarnate's table counts from 1 to 10: `test_data` "reincarnate" |
 
 ## What the library asks of the rules themselves
 
