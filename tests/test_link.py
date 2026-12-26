@@ -464,7 +464,7 @@ class LostReads(Browser):
             self.until(page, "async (id) => (await import('/core/store.js')).getState()"
                              ".characters.find((c) => c.id === id).hp.current === 9", hid)
             self.assertEqual(len(lost), times)
-            page.wait_for_function("() => /\\b9\\b/.test(document.querySelector('.hero')?.innerText)")
+            page.wait_for_function("() => /\\b9\\b/.test(document.querySelector('.rb-num')?.innerText)")
         self.side_by_side(cases, start, finish)
 
 
@@ -616,7 +616,7 @@ class OpenForHours(Browser):
         self.assertLessEqual(len(asked), 20, asked[:12])
         # And mine still arrives, in the number on the screen.
         self.hit("kim", 13)
-        page.wait_for_function("() => /\\b13\\b/.test(document.querySelector('.hero')?.innerText)")
+        page.wait_for_function("() => /\\b13\\b/.test(document.querySelector('.rb-num')?.innerText)")
 
     def test_the_sheet_stays_up_while_it_is_drawn_again(self):
         # Somebody else sitting down draws every sheet again, because a table
