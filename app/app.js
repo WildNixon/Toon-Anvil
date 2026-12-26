@@ -1555,7 +1555,9 @@ window.addEventListener('unhandledrejection', (e) => {
  * migrateHp already swallows the specific refusal that caused BOOT-1; this
  * is the general case, so the next write added to boot cannot resurrect it.
  */
-boot().catch(async (err) => {
+// Only on the app's own page. The gym's page (sim/gym.html) loads screens too, and
+// they name this file: the app that started in there took its storage in memory away.
+if ($('#view')) boot().catch(async (err) => {
   console.error('[toon-anvil] boot failed', err);
   started();
   if (err?.refused) {
