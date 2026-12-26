@@ -12,6 +12,7 @@ of every line, and puts titles over their text the way the page does.
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from collections import Counter
 from statistics import median
@@ -65,36 +66,87 @@ SYMBOLS = re.compile(r"symbol|dingbat|w[ei][bn]g?dings|awesome|icon|glyph|marlet
 VOWEL = re.compile(r"[aeiouy]", re.I)
 
 
+# Adobe's old fonts of small capitals and of figures have codes of their own, and
+# these are the same in every such font. The small capital "A" is the letter "a".
+ADOBE = {**{chr(0xF730 + n): str(n) for n in range(10)}, **{chr(0xF761 + n): chr(97 + n) for n in range(26)},
+         "\uf726": "&", "\uf721": "!", "\uf73f": "?", "\uf6dc": "1", "\uf001": "fi", "\uf002": "fl"}
+# What two symbol fonts, which stand in every Windows, have under these codes.
+SIGNS = {"symbol": {"\uf0b7": "\u2022", "\uf02d": "-", "\uf0b1": "\u00b1", "\uf0a3": "\u2264", "\uf0b3": "\u2265", "\uf0b4": "\u00d7", "\uf0ae": "\u2192",
+                    **{chr(0xF030 + n): str(n) for n in range(10)}, "\uf02b": "+", "\uf028": "(", "\uf029": ")", "\uf02f": "/", "\uf03d": "="},
+         "wingdings": {"\uf0a7": "\u25aa", "\uf09f": "\u2022", "\uf06c": "\u25cf", "\uf06e": "\u25a0", "\uf075": "\u25c6", "\uf0a8": "\u25e6", "\uf0d8": "\u2023", "\uf0e0": "\u2192"}}
+CID = re.compile(r"\(cid:(\d+)\)")
+LOST = "\ufffd"                  # stands in the text for a letter nobody can tell
+COMMON = set("the of and to a in is you your it that on for with or as at by an from can this level hit".split())
+
+
+DASHES = ("-", "\u00ad", "\u2010")
+
+
 def _own_code(t):
     return len(t) == 1 and "\uf020" <= t <= "\uf0ff" and not "\uf07f" <= t <= "\uf0a0"
 
 
-def plain_letters(chars: list[dict]) -> None:
+def _odd(t):
+    """Is this no letter, but the number of one?"""
+    return bool(CID.match(t)) or "\ue000" <= t[:1] <= "\uf8ff" or t[:1] == LOST
+
+
+def _under(t, way):
+    """The letter that stands under a code, if the font keeps its letters this way."""
+    if way == "cid":                       # the order of the letters in most TrueType fonts: 3 is the space, 36 is "A"
+        m = CID.fullmatch(t)
+        n = int(m.group(1)) + 29 if m else 0
+    else:
+        n = ord(t) - way if len(t) == 1 else 0
+    return chr(n) if 0x20 <= n <= 0x7E or way != "cid" and 0xA1 <= n <= 0xFF else None
+
+
+def _spells(chars, way):
+    """Do the letters make words, read this way? Letters that touch, with vowels among them."""
+    words, last = [""], None
+    for c in chars:
+        ch = _under(c["text"], way) or ""
+        if last is not None and ch.isalpha() and abs(c["bottom"] - last["bottom"]) < 1 and abs(c["x0"] - last["x1"]) < 0.2 * c["size"]:
+            words[-1] += ch
+        else:
+            words.append(ch if ch.isalpha() else "")
+        last = c if ch.isalpha() else None
+    spelled = sum(len(w) for w in words if len(w) > 2 and VOWEL.search(w) and len(set(w.lower())) > 2)
+    if spelled <= 0.5 * sum(map(len, words)):
+        return False
+    # The usual place of the codes needs no more. Another one has to give words that everybody knows.
+    return way == 0xF000 or sum(1 for w in words if w.lower() in COMMON) >= max(2, 0.1 * sum(1 for w in words if w))
+
+
+def plain_letters(chars: list[dict], proved: dict | None = None) -> None:
     """Put right, in place, the letters of a page before anybody reads them.
 
     Some title fonts keep "A" under the private code U+F041. Such a font is told
     from one of symbols by its name, and by what it spells: letters that touch,
-    with vowels among them. And a title with a shadow is printed twice, a hair
-    apart: the second is dropped, and the one that stays knows it (`twice`)."""
+    with vowels among them. `proved` keeps what one page has shown for the next
+    ones, where the font may have a number only. And a title with a shadow is
+    printed twice, a hair apart: the second is dropped, and the one that stays
+    knows it (`twice`)."""
+    proved = {} if proved is None else proved
     coded = {}
     for c in chars:
-        if _own_code(c.get("text") or ""):
-            coded.setdefault(c.get("fontname") or "", []).append(c)
+        t, font = c.get("text") or "", c.get("fontname") or ""
+        if t in ADOBE and not SYMBOLS.search(font) and font not in proved:
+            c["text"] = ADOBE[t]
+        elif t and _odd(t) and not SYMBOLS.search(font):
+            coded.setdefault(font, []).append(c)
     for font, mine in coded.items():
-        if SYMBOLS.search(font):
-            continue
-        words, last = [""], None
-        for c in mine:
-            ch = chr(ord(c["text"]) - 0xF000)
-            if last is not None and ch.isalpha() and abs(c["bottom"] - last["bottom"]) < 1 and abs(c["x0"] - last["x1"]) < 0.2 * c["size"]:
-                words[-1] += ch
+        way = proved.get(font)
+        if way is None:
+            for way in (0xF000, 0xE000, "cid"):
+                part = [c for c in mine if (_own_code(c["text"]) if way == 0xF000 else _under(c["text"], way))]
+                if part and _spells(part, way):
+                    proved[font] = way
+                    break
             else:
-                words.append(ch if ch.isalpha() else "")
-            last = c if ch.isalpha() else None
-        spelled = sum(len(w) for w in words if len(w) > 2 and VOWEL.search(w) and len(set(w.lower())) > 2)
-        if spelled > 0.5 * sum(map(len, words)):
-            for c in mine:
-                c["text"] = chr(ord(c["text"]) - 0xF000)
+                continue
+        for c in mine:
+            c["text"] = _under(c["text"], way) or c["text"]
     # The shadow: the same letter of the same font, nearer than two letters can stand.
     seen, drop = {}, set()
     for i, c in enumerate(chars):
@@ -117,20 +169,86 @@ def plain_letters(chars: list[dict]) -> None:
         chars[:] = [c for i, c in enumerate(chars) if i not in drop]
 
 
+def _sign(t, font):
+    """What a code says that no letter was found for: a dot, a sign, LOST, or nothing for a drawing out of a symbol font."""
+    if not _odd(t):
+        return t
+    for name, signs in SIGNS.items():
+        if t in signs and (name in font.lower() or signs[t] in "\u2022\u25aa"):
+            return signs[t]
+    return "" if SYMBOLS.search(font) else LOST
+
+
+def _angle(c) -> int:
+    """How far a letter is turned, in degrees against the clock. A slope of a few degrees is none."""
+    m = c.get("matrix")
+    if not m or not (m[0] or m[1]) or m[0] > 0 and abs(m[1]) < 0.15 * m[0]:
+        return 0
+    return round(math.degrees(math.atan2(m[1], m[0]))) % 360
+
+
+class _Turned:
+    """What stands on its side on a page, as a page of its own that stands upright."""
+
+    rects = curves = lines = images = ()
+
+    def __init__(self, page, angle, chars):
+        cos, sin = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        x0, top, x1, bottom = page.bbox
+        # The paper's corners, seen that way up.
+        corners = [(x * cos + y * sin, -x * sin + y * cos) for x in (x0, x1) for y in (0, bottom - top)]
+        self.page_number = page.page_number
+        low, high = min(y for _, y in corners), max(y for _, y in corners)
+        self.bbox = (min(x for x, _ in corners), 0.0, max(x for x, _ in corners), high - low)
+        self.chars = []
+        for c in chars:
+            a, b, _, _, e, f = c["matrix"]
+            long = c["adv"] * math.hypot(a, b)
+            wide, tall = c["x1"] - c["x0"], c["bottom"] - c["top"]
+            size = (tall - long * abs(sin)) / abs(cos) if abs(cos) > abs(sin) else (wide - long * abs(cos)) / abs(sin)
+            at, y = e * cos + f * sin, high - (-e * sin + f * cos)
+            self.chars.append({**c, "x0": at, "x1": at + long, "size": size, "top": y - 0.8 * size, "bottom": y + 0.2 * size,
+                               "matrix": (1, 0, 0, 1, at, high - low - y), "upright": True})
+
+
+def _on_its_side(page):
+    """The parts of a page whose letters are turned, each as a page that stands upright."""
+    turned = {}
+    for c in page.chars:
+        angle = _angle(c) if (c.get("text") or "").strip() else 0
+        if angle and c["matrix"][0] * c["matrix"][3] - c["matrix"][1] * c["matrix"][2] > 0:
+            turned.setdefault(next((a for a in turned if abs(a - angle) < 3), angle), []).append(c)
+    return [_Turned(page, angle, mine) for angle, mine in turned.items()]
+
+
 def _letters(page):
     x0, top, x1, bottom = page.bbox
     out = []
     for c in page.chars:
         t = c.get("text") or ""
-        if not t.strip("\x00") or not c.get("upright", True) or c["size"] < 3:
+        if not t.strip("\x00") or not c.get("upright", True) or c["size"] < 3 or _angle(c):
             continue
         if c["x1"] < x0 or c["x0"] > x1 or c["bottom"] < top or c["top"] > bottom:
             continue
         m = c.get("matrix")
-        t = "\u2022" if t == "(cid:127)" else t.translate(LIG)      # the dot as reportlab writes it
+        t = "\u2022" if t == "(cid:127)" else _sign(t, c.get("fontname") or "").translate(LIG)      # the dot as reportlab writes it
         if t:
             out.append({"t": t, "x0": c["x0"], "x1": c["x1"], "top": c["top"], "size": c["size"],
                         "y": -m[5] if m else c["bottom"], "font": c.get("fontname") or "", "twice": c.get("twice", False)})
+    # Some programs write one hyphen as two or three signs, one of them a soft one.
+    dashes = [c for a, b in zip(out, out[1:]) if a["t"] in DASHES and b["t"] in DASHES and a["t"] + b["t"] != "--" and "\u00ad" in a["t"] + b["t"] and abs(a["y"] - b["y"]) < 1 for c in (a, b)]
+    if dashes:
+        same = {id(c) for c in dashes}
+        keep, before = [], None
+        for c in out:
+            if id(c) in same and before is not None and id(before) in same and abs(c["x0"] - before["x1"]) < 0.7 * c["size"] and abs(c["y"] - before["y"]) < 1:
+                before["x1"] = max(before["x1"], c["x1"])
+                continue
+            if id(c) in same:
+                c["t"] = "-"
+            keep.append(c)
+            before = c
+        out = keep
     # A raised "TM" is no word.
     usual = median(c["size"] for c in out) if out else 0
     drop = {id(c) for a, b in zip(out, out[1:]) if a["t"] + b["t"] == "TM" and max(a["size"], b["size"]) < 0.75 * usual for c in (a, b)}
@@ -197,8 +315,8 @@ def _gutters(spans, left, right):
     best = None
     for i in range(45):
         x = left + width * (0.28 + i * 0.01)
-        blocked = lefts = rights = both = 0
-        ly, ry = [], []
+        blocked = lefts = rights = both = short = 0
+        ly, ry, firsts = [], [], Counter()
         for y, row in spans:
             sides = [s for s in row if s[1] > left and s[0] < right]
             if len(sides) > 4:                # a wide table over all columns speaks for none
@@ -214,9 +332,16 @@ def _gutters(spans, left, right):
             if b and b[-1][1] - b[0][0] > 0.2 * width:
                 rights += 1
                 ry.append(y)
-            both += bool(a and b)
+            if a and b:
+                both += 1
+                short += b[-1][1] - b[0][0] < 0.75 * max(right - x, x - left)
+                if len(a) > 1:
+                    firsts[round(a[0][0]), round(a[1][0])] += 1
         # Prose on both sides, side by side: a table's narrow first column is not that.
         if lefts < 3 or rights < 2 or max(ly) < min(ry) or max(ry) < min(ly) or blocked > lefts + rights:
+            continue
+        # One table over the whole width: every row has all its cells, the first ones stand in two columns, and the last is no line of prose.
+        if both > 5 and both >= 0.85 * max(lefts, rights) and short > 0.8 * both and firsts and firsts.most_common(1)[0][1] > 0.7 * both:
             continue
         # The widest clear band wins, and its middle is the cut.
         if best is None or blocked < best[0]:
@@ -229,6 +354,11 @@ def _gutters(spans, left, right):
     more = []
     if width > 700:                       # three columns, or two pages side by side
         more = _gutters(spans, left, x) + _gutters(spans, x, right)
+    elif width > 430 and not 0.4 < (x - left) / width < 0.6:
+        # Three columns on an upright page: the cut left one of them whole, and the other two must be as wide.
+        low, high = (x, right) if x - left < right - x else (left, x)
+        one = min(x - left, right - x)
+        more = [m for m in _gutters(spans, low, high) if abs((m - low) - one) < 0.12 * one and abs((high - m) - one) < 0.12 * one]
     return sorted([x, *more])
 
 
@@ -319,7 +449,9 @@ def _spread(row, edges):
     for c, after in zip(solid, [*solid[1:], None]):
         now.append(c)
         if after is None or after["x0"] - c["x1"] > 0.8 * c["size"]:
-            whole = _crosses(now, edges[1:-1])
+            # Also where the edge falls between two letters of a word in a heading.
+            whole = _crosses(now, edges[1:-1]) or all(BOLD.search(x["font"]) for x in now) and any(
+                at(a) != at(b) and b["x0"] - a["x1"] < 0.12 * a["size"] for a, b in zip(now, now[1:]))
             for x in now:
                 out.setdefault(at(now[0]) if whole else at(x), []).append(x)
             now = []
@@ -463,15 +595,110 @@ def _which(image):
     return getattr(stream, "objid", None) or id(image)
 
 
+def _typed(page):
+    """What a person typed into the boxes of a form, as letters where the box stands."""
+    out = []
+    for note in getattr(page, "annots", None) or ():
+        data = note.get("data") or {}
+        parent, said, kind = data, None, None
+        for _ in range(4):                     # a box may have its words from the one over it
+            said = parent.get("V") if said is None else said
+            kind = kind or parent.get("FT")
+            parent = resolve(parent.get("Parent"))
+            if not isinstance(parent, dict):
+                break
+        said = resolve(said)
+        if hasattr(said, "get_data"):
+            said = said.get_data()
+        if str(getattr(kind, "name", kind)) not in ("Tx", "Ch") or not isinstance(said, (bytes, str)) or not said:
+            continue
+        if isinstance(said, bytes):
+            said = said.decode("utf-16", "replace") if said[:2] in (b"\xfe\xff", b"\xff\xfe") else said.decode("cp1252", "replace")
+        wide, tall = note["x1"] - note["x0"], note["bottom"] - note["top"]
+        rows = [r.split() for r in re.split(r"[\r\n]+", said) if r.strip()]
+        size = max(4.0, min(10.0, 0.7 * tall / max(1, len(rows))))
+        lines = []
+        for words in rows:                     # broken where the box ends
+            lines.append("")
+            for w in words:
+                if lines[-1] and (len(lines[-1]) + len(w) + 1) * 0.5 * size > wide and tall > 2 * size:
+                    lines.append("")
+                lines[-1] += " " * bool(lines[-1]) + w
+        for n, line in enumerate(lines):
+            y = note["top"] + (n + 1) * min(1.2 * size, tall / len(lines)) - 0.2 * size
+            step = min(0.5 * size, wide / max(1, len(line)))
+            out += [{"t": ch, "x0": note["x0"] + 2 + i * step, "x1": note["x0"] + 2 + (i + 1) * step, "top": y - 0.8 * size, "size": size,
+                     "y": y - float(page.bbox[3]), "font": "", "twice": False} for i, ch in enumerate(line)]
+    return out
+
+
+def resolve(x):
+    """What a PDF points to, where it only points."""
+    while hasattr(x, "resolve"):
+        x = x.resolve()
+    return x
+
+
+def _pictures(page):
+    """[(which picture, left, top, right, foot)] on the paper, as parts of its width and height."""
+    x0, y0, x1, y1 = map(float, page.bbox)
+    wide, high = x1 - x0 or 1, y1 - y0 or 1
+    out = []
+    for i in page.images[:3000]:
+        at = [max(0.0, (i["x0"] - x0) / wide), max(0.0, (i["top"] - y0) / high), min(1.0, (i["x1"] - x0) / wide), min(1.0, (i["bottom"] - y0) / high)]
+        if at[2] > at[0] and at[3] > at[1]:
+            big = (at[2] - at[0]) * (at[3] - at[1]) > 0.3
+            out.append((_which(i) if big else None, *at))
+    return out
+
+
+def covered(pictures, paper=()) -> float:
+    """How much of a page its pictures cover, pieces of one put together. `paper` is no picture."""
+    n = 40
+    seen = set()
+    for which, x0, y0, x1, y1 in pictures:
+        if which is None or which not in paper:
+            seen.update((x, y) for x in range(math.ceil(x0 * n - 0.5), math.floor(x1 * n + 0.5)) for y in range(math.ceil(y0 * n - 0.5), math.floor(y1 * n + 0.5)))
+    return len(seen) / (n * n)
+
+
 def read_page(page, number: int) -> dict:
-    """{lines, width, height, picture}. `picture` is a page with nothing to read."""
-    chars = _letters(page)
-    solid = [c for c in chars if c["t"].strip()]
-    odd = sum(1 for c in solid if c["t"].startswith("(cid:") or "\ue000" <= c["t"][0] <= "\uefff" or c["t"] == "\ufffd")
+    """{lines, height, picture, ...}. `picture` is a page with nothing to read; whether a
+    page with a few words is one too, only the whole document can tell (Document._pictures)."""
+    typed = _typed(page)
+    chars = [*_letters(page), *typed]
     height = float(page.bbox[3] - page.bbox[1])
-    if len(solid) < 15 or odd > 0.3 * len(solid):
-        drawn = bool(page.images) or len(page.curves) > 100 or odd > 0
-        return {"lines": [], "height": height, "picture": drawn, "number": number}
+    pictures = _pictures(page)
+    lost = sum(1 for c in chars if c["t"] == LOST)
+    solid = sum(1 for c in chars if c["t"].strip())
+    got = {"lines": [], "height": height, "picture": False, "number": number, "pictures": pictures, "lost": lost, "garbled": False,
+           "typed": len({c["y"] for c in typed}), "drawn": bool(page.images) or len(page.curves) > 5, "letters": solid}
+    if solid > lost:
+        got.update(_read(page, chars, number))
+    for n, part in enumerate(_on_its_side(page), 1):
+        chars = _letters(part)
+        if not any(c["t"].strip() and c["t"] != LOST for c in chars):
+            continue
+        lines = _read(part, chars, number)["lines"]
+        got["letters"] += len(chars)
+        for ln in lines:
+            ln.col += 10 * n
+            # A name on the outer edge is a running head like any other.
+            ln.margin = "side" if len(lines) < 4 and len(chars) < 80 else None
+        got["lines"] += lines
+    # A page of letters that say nothing is not read, though the few good lines of it are kept.
+    if lost > 0.3 * solid:
+        got["garbled"] = True
+        got["lines"] = [ln for ln in got["lines"] if ln.text.count(LOST) <= 0.3 * len(ln.text)]
+    if not got["lines"] and not got["garbled"]:
+        got["picture"] = bool(page.images) or len(page.curves) > 100
+    return got
+
+
+def _read(page, chars, number: int) -> dict:
+    """The lines of one page that stands upright, in the order a person reads them."""
+    solid = [c for c in chars if c["t"].strip()]
+    height = float(page.bbox[3] - page.bbox[1])
     size = height * float(page.bbox[2] - page.bbox[0])
     # The picture of a scan is cut to the page. Paper drawn for a web page hangs
     # over its edges, and is the same picture on page after page.
@@ -571,8 +798,7 @@ def read_page(page, number: int) -> dict:
     _boxes(page, lines, body)
     # Words that run off the paper: a browser prints a column too many that way, cut through.
     off = sum(1 for c in solid if c["x1"] > x1 + 1) > 2
-    return {"lines": lines, "height": height, "picture": False, "number": number, "under": under, "off": off,
-            "drawn": bool(page.images) or len(page.curves) > 5}
+    return {"lines": lines, "under": under, "off": off}
 
 
 def _shadow(d, page):
@@ -902,11 +1128,23 @@ def markdown(rows):
 # to keep: it goes before anything else sees it.
 BUYER = re.compile(r"\border\s*(?:#|no\b\.?|number|id)\s*:?\s*\w*\d{3,}|\b(?:licen[sc]ed|sold) to\b.{3,}|"
                    r"\b(?:purchased|downloaded|prepared|printed)\b[^.]{0,20}\b(?:by|for)\b.*(?:@|\d{4,})|\S+@\S+\.\w+.*\d{4,}", re.I)
+# A web site's line on somebody else's pages.
+SITE = re.compile(r"https?:|\bwww\.|\b[\w-]+\.(?:com|net|org|info|io|co)\b|\bweb ?site\b|\bscanned (?:by|with|using)\b|\bdownloaded from\b", re.I)
+PAGE_NO = re.compile(r"[\W_]*(?:page\s*)?(?:\d{1,4}|[ivxl]{1,5})(?:\s*(?:/|of)\s*\d+)?[\W_]*", re.I)
 READ_BY = re.compile(r"paper ?capture|clearscan|\bocr|tesseract|abbyy|finereader|omnipage|scansoft|readiris|hiddentext", re.I)
 
 
 # A browser prints letters, and none of its pages is a scan.
 FROM_WEB = re.compile(r"skia/pdf|chrom(?:e|ium)/|headlesschrome|firefox/|wkhtmltopdf|weasyprint|prince \d", re.I)
+
+
+SHEET = re.compile(r"\b(?:character name|class|level|background|species|race|alignment|strength|dexterity|constitution|intelligence|wisdom|charisma|armor class|"
+                   r"hit points?|speed|initiative|proficiency bonus|equipment|saving throws|features)\b", re.I)
+
+
+def _key(ln):
+    """One line that stands on many pages. Numbers that stand by themselves are the page's; the 5 of "5th" is a word's."""
+    return (re.sub(r"\b\d+\b", "#", ln.text.lower()), round(ln.size))
 
 
 def _mend(lines):
@@ -945,17 +1183,28 @@ class Document:
         self.name, self.meta = name, title
         # A scan whose letters a program has read has a picture under its words.
         # Paper that a web page or a publisher lays under all pages is one picture.
-        paper = Counter(p["under"] for p in pages if p.get("under"))
+        full = [p for p in pages if p.get("letters", 0) >= 250] or pages       # a web site's line on a scan is no reading of it
+        paper = Counter(p["under"] for p in full if p.get("under"))
         shared = sum(n for n in paper.values() if n > 1)
         web = FROM_WEB.search(made_by) and (shared or len(paper) < 3)      # a different picture under each page is a scan, whoever saved it
         self.ocr = bool(READ_BY.search(made_by)) or (
-            sum(paper.values()) > 0.6 * len(pages) and any(p["lines"] for p in pages)
+            sum(paper.values()) > 0.6 * len(full) and any(p["lines"] for p in pages)
             and shared < 0.5 * sum(paper.values()) and not web)
         if self.ocr:
             for p in pages:
                 _mend(p["lines"])
+        self.furniture, self.buyer, self.contents = [], set(), []
         self.count = len(pages)
-        self.scanned = sum(1 for p in pages if p["picture"])
+        self._pictures(pages)
+        self.ocr = self.ocr and any(p["lines"] for p in pages)
+        self.unread = [p["number"] for p in pages if p["picture"]]
+        self.scanned = len(self.unread)
+        self.garbled = [p["number"] for p in pages if p.get("garbled")]
+        lost = [p for p in pages if p.get("lost") and not p.get("garbled")]
+        self.lost = {"count": sum(p["lost"] for p in lost), "pages": [p["number"] for p in lost]}
+        # A form that somebody filled in, with the names of a character sheet beside its boxes.
+        named = {m.group().lower() for p in pages if p.get("typed", 0) > 5 for ln in p["lines"] for m in SHEET.finditer(ln.text)}
+        self.form = len(named) > 3
         sizes = Counter()
         for p in pages:
             for ln in p["lines"]:
@@ -970,7 +1219,6 @@ class Document:
                     count[ln.size] += 1
                     words[ln.size] += len(ln.cells) > 1 or ln.text[0].islower() or ln.text[-1] in ".,;"
         self.plain = {k for k, n in count.items() if n >= 20 and self.body < k < 1.35 * self.body and words[k] > 0.3 * n}
-        self.furniture, self.buyer, self.contents = [], set(), []
         self.outline = next((p["outline"] for p in pages if p.get("outline")), [])
         self.use_contents = True         # pdf_chapters: one sign of several
         self.pages = pages
@@ -1007,12 +1255,41 @@ class Document:
                 ln.cells = [(t.replace("\u2060", put), *at) for t, *at in ln.cells]
         self.sections = self._sections(self._boxes_apart(lines))
 
+    # -- pages that are pictures --------------------------------------------
+
+    def _pictures(self, pages):
+        """Which pages are pictures, though a few letters stand on them.
+
+        A web site prints its line on every page of a scan: such a page has nothing
+        to read. A title over a picture is read, and the page is named (`titled`).
+        A picture that lies under pages full of text is their paper, and no picture."""
+        under = Counter()
+        for p in pages:
+            if p.get("letters", 0) >= 250:
+                under.update(dict.fromkeys((pic[0] for pic in p.get("pictures", ()) if pic[0]), 2 if p["letters"] >= 600 else 1))
+        paper = {which for which, n in under.items() if n > 1}
+        if self.ocr:                           # its pictures are the pages themselves
+            paper = set()
+        self.titled = []
+        over = [p for p in pages if p["lines"] and p.get("letters", 0) < 600 and covered(p.get("pictures", ()), paper) > 0.7]
+        said = Counter(k for p in over for k in {_key(ln) for ln in p["lines"]})
+        for p in over:
+            left = [ln for ln in p["lines"] if not (SITE.search(ln.text) or BUYER.search(ln.text) or PAGE_NO.fullmatch(ln.text)
+                                                    or said[_key(ln)] > 1 and (said[_key(ln)] > 2 or ln.margin or ln.size < 10.5))]
+            if not left:
+                self.furniture += [ln.text for ln in p["lines"] if not BUYER.search(ln.text)]
+                self.buyer.update(ln.text for ln in p["lines"] if BUYER.search(ln.text))
+                p["lines"], p["picture"] = [], True
+            elif not self.ocr and sum(len(ln.text) for ln in left) < 250:
+                self.titled.append(p["number"])
+        for p in pages:                        # an empty sheet of the book's own paper
+            if p["picture"] and p.get("pictures") and paper and not covered(p["pictures"], paper):
+                p["picture"] = False
+
     # -- headers, footers, page numbers, contents ---------------------------
 
     def _without_furniture(self, pages):
-        def key(ln):
-            # Numbers that stand by themselves are the page's; the 5 of "5th" is a word's.
-            return (re.sub(r"\b\d+\b", "#", ln.text.lower()), round(ln.size))
+        key = _key
         seen, on, elsewhere = Counter(), {}, set()
         for n, p in enumerate(pages):
             mine = {key(ln) for ln in p["lines"] if ln.margin}
@@ -1070,7 +1347,7 @@ class Document:
                     out.append(ln)
                     continue
                 if ln.margin and (seen[key(ln)] >= many and not runs_on(p, i)
-                                  or re.fullmatch(r"[\W_]*(?:page\s*)?(?:\d{1,4}|[ivxl]{1,5})(?:\s*(?:/|of)\s*\d+)?[\W_]*", t, re.I)
+                                  or PAGE_NO.fullmatch(t)
                                   or (ln.size <= self.body and re.search(r"^\d+\s*\||\|\s*\d+$", t))
                                   or (ln.size < 0.95 * self.body and re.search(r"^\d+\s|\s\d+$", t))
                                   or (ln.margin == "foot" and ln.size < 0.88 * self.body and ln.gap != 0

@@ -51,6 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pdf_book                                             # noqa: E402
 import pdf_chapters                                         # noqa: E402
 import pdf_layout                                           # noqa: E402
+import pdf_rest                                             # noqa: E402
 import pdf_spells                                           # noqa: E402
 
 
@@ -61,7 +62,7 @@ INBOX = ROOT / "inbox"
 
 # One more with every change to what comes out. A book read by an older one is
 # read again when it is opened (shelf.refresh).
-VERSION = 4
+VERSION = 5
 
 
 DMG = ("Acid|Bludgeoning|Cold|Fire|Force|Lightning|Necrotic|Piercing|Poison|"
@@ -324,9 +325,11 @@ def outline_of(pdf) -> list[dict]:
 
 
 def extract_pages(path: Path, layout: list | None = None, tick=lambda at: None) -> list[str]:
-    """Layout-aware page text, column by column. `layout` is also given each
-    page as pdf_layout reads it. `tick` is told how many pages there are, and
-    then the number of each one done.
+    """Layout-aware page text, column by column. `layout` is given each page as
+    pdf_layout reads it, and the text of such a page is made of those lines
+    later (pdf_rest.page_texts); only one that pdf_layout cannot read is read
+    here. `tick` is told how many pages there are, and then the number of each
+    one done.
 
     pypdf reads glyphs in layout order, which interleaves columns and, on some
     documents, returns the encoded space glyph verbatim (UA_ModernMagic extracts
@@ -336,13 +339,14 @@ def extract_pages(path: Path, layout: list | None = None, tick=lambda at: None) 
     import pdfplumber
 
     pages: list[str] = []
+    proved: dict = {}                      # fonts whose own codes one page has shown
     with pdfplumber.open(str(path)) as pdf:
         meta = pdf.metadata or {}
         tick(f"pages {len(pdf.pages)}")
         for number, page in enumerate(pdf.pages, start=1):
             tick(number - 1)
             try:
-                pdf_layout.plain_letters(page.chars)
+                pdf_layout.plain_letters(page.chars, proved)
             except MemoryError:
                 raise
             except Exception:                          # noqa: BLE001
@@ -353,8 +357,8 @@ def extract_pages(path: Path, layout: list | None = None, tick=lambda at: None) 
                 except MemoryError:
                     raise
                 except Exception:                      # noqa: BLE001
-                    layout.append({"lines": [], "height": 0, "picture": False, "number": number, "meta": meta})
-                if not layout[-1]["lines"] and layout[-1]["picture"]:
+                    layout.append({"lines": [], "height": 0, "picture": False, "number": number, "meta": meta, "failed": True})
+                if not layout[-1].get("failed"):
                     pages.append("")
                     page.close()
                     continue
@@ -458,7 +462,7 @@ def normalise(text: str) -> str:
     text = text.replace("\u00a0", " ").replace("\u2019", "'")
     text = text.replace("\u2014", "-").replace("\u2013", "-")
     # PDF extraction frequently hyphen-breaks across lines.
-    text = re.sub(r"(\w)-\n(\w)", r"\1\2", text)
+    text = re.sub(r"(\w)-\n[ \t]*(?=[a-z])", r"\1", text)
     # Art boxes and page furniture leave runs of dozens of blank lines
     # (layout=True preserves vertical position). They carry nothing, and a
     # thirty-line void in the middle of a statblock reads as a chapter break
@@ -493,7 +497,7 @@ def blocks_from(pages: list[str]) -> list[dict]:
             if not re.match(r"^[A-Z0-9]", t):
                 continue
             words = t.split()
-            if len(words) > 8:
+            if len(words) > 8 or t.count(")") > t.count("("):       # the second half of a condition is no title
                 continue
             # Title-case convention lowercases connectors, so they must not
             # count against the caps ratio: "College of the Gym" is 2/4 the
@@ -1615,13 +1619,40 @@ def _many(n: int, one: str, more: str) -> str:
     return f"{n} {one if n == 1 else more}"
 
 
+def _unread(report: dict) -> str:
+    """What of the book could not be read, and on which pages."""
+    on, pages = pdf_rest.pages_in_words, report["pages"]
+    maps = [m["page"] for m in (report.get("adventure") or {}).get("maps", [])]
+    out = ""
+    if report["ocr"]:
+        out += " The pages were scanned and their letters read by a program, so look over the words."
+    bare = [] if not report["scanned"] else report.get("unread", [])
+    if bare or report["scanned"]:
+        n = report["scanned"]
+        out += f" {_many(n, 'page is', 'pages are')} only pictures, and could not be read."
+        if bare:
+            out += f" {'It is' if len(bare) == 1 else 'They are'} {on(bare)}."
+    elif report.get("cover"):
+        out += " The cover is a picture."
+    titled = [n for n in report.get("titled", []) if n not in maps]
+    if titled[:1] == [1] and pages > 1:
+        del titled[0]
+        out += " The cover is a picture, and the words on it are kept."
+    if titled:
+        out += f" On {on(titled)} only a few words stand over a picture. Those words are kept, and what the picture shows is not read."
+    if report.get("garbled"):
+        out += f" The letters on {on(report['garbled'])} are kept in a way that does not say which letters they are, so {'that page' if len(report['garbled']) == 1 else 'those pages'} could not be read."
+    lost = report.get("lostLetters")
+    if lost and lost["pages"]:
+        out += f" {_many(lost['count'], 'letter', 'letters')} on {on(lost['pages'])} could not be told, and {'stands' if lost['count'] == 1 else 'stand'} as \ufffd in the text."
+    return out
+
+
 def sentence(report: dict) -> tuple[str, str | None]:
     """(what came of a PDF, in one or two sentences; why nothing did, or None)."""
     pages, scanned = report["pages"], report["scanned"]
     book = report.get("adventure")
-    look = (" The pages were scanned and their letters read by a program, so look over the words."
-            if report["ocr"] else f" {_many(scanned, 'page is', 'pages are')} only pictures, and could not be read."
-            if scanned else " The cover is a picture." if report.get("cover") else "")
+    look = _unread(report)
     subs = report["subclasses"]
     parts = []
     if book:
@@ -1644,6 +1675,11 @@ def sentence(report: dict) -> tuple[str, str | None]:
     parts += [_many(n, *KIND_WORDS[k]) for k, n in report["written"].items() if k in KIND_WORDS]
     if parts:
         return f"Found {'; '.join(parts)}.{look}", None
+    if report.get("form"):
+        return (f"This is a filled-in character sheet, and it holds nothing for the library. What was typed into it is kept with the parts that are not recognised.{look}"), "nothing"
+    if pages and len(report.get("garbled", [])) > 0.5 * pages:
+        return ("Nothing found: the letters of this PDF are kept in a way that does not say which letters they are, so it cannot be read. "
+                "Open it in your PDF reader and look for a way to recognise its text, or type the text in."), "scan"
     if pages and scanned >= pages:
         return ("Nothing found: every page of this PDF is a picture, so there are no letters to read. "
                 "Scan it again with text recognition, or type the text in."), "scan"
@@ -1673,12 +1709,13 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
     layout: list[dict] = []
     pages = extract_pages(path, layout, tick)
     tick(len(pages))
-    blocks = blocks_from(pages)
     meta = layout[0]["meta"] if layout else {}
     title = str(meta.get("Title") or "")
     if re.fullmatch(r"(?i)\W*(?:untitled.*|document\d*|microsoft word - .*|.*\.(?:docx?|pdf|indd|html?)|about:blank|https?:.*)?\W*", title):
         title = ""
     doc = pdf_layout.Document(layout, path.stem, title, " ".join(str(meta.get(k) or "") for k in ("Producer", "Creator")))
+    pages = [new or old for new, old in zip(pdf_rest.page_texts(doc), pages)]
+    blocks = blocks_from(pages)
     book = pdf_book.read_book(doc, path.stem)
     tick(len(pages))
     subclasses, whole, chapters = [], [], None
@@ -1742,6 +1779,14 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
             if items:
                 buckets[kind] = items
 
+    # Last of all: every word of the book that none of these lists has.
+    buckets.pop("unclassified", None)
+    rest = pdf_rest.unclaimed(doc, [
+        {k: v for k, v in buckets.items() if k != "subclass_feature"}, subclasses, book["sections"] if book["adventure"] else [],
+        [book["title"], book["lede"]] if book["adventure"] else []], spells["lines"])
+    if rest:
+        buckets["unclassified"] = rest
+
     written = {}
     files = {}
     for kind, items in sorted(buckets.items()):
@@ -1763,6 +1808,11 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
         "hash": digest,
         "pages": len(pages),
         "scanned": doc.scanned,
+        "unread": doc.unread,
+        "titled": doc.titled,
+        "garbled": doc.garbled,
+        "lostLetters": doc.lost,
+        "form": doc.form,
         "ocr": doc.ocr,
         "blocks": len(blocks),
         "written": written,

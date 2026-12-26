@@ -12,15 +12,15 @@ State: **to do**, **fixed** (a test was red, and is green), **partly**, **needs 
 
 | No. | What goes wrong | What it should do | State |
 |---|---|---|---|
-| LIB-01 | A scan with a web site's line on each page passes as a book that can be read | Such a page is a picture; a book of them is refused in words that say why | to do |
-| LIB-02 | A book with some pages of text and some of pictures says nothing about the second | Reads what it can, and names the pages it could not | to do |
-| LIB-03 | Letters from a font's private range come out as wrong signs (seven books) | Mended where the shape is known, counted and said where not; never kept as if right | to do |
-| LIB-04 | One wide word over the gap mixes the columns of a long book | Columns from the lines themselves; the order holds | to do |
-| LIB-05 | A word broken at a line's end stays broken | Joined, but a real hyphen stays | to do |
-| LIB-06 | A title is lost: before the first heading, over two columns, or taken for a running head | Every title is kept | to do |
-| LIB-07 | Letters printed sideways are dropped without a word | Read, or the page is named | to do |
-| LIB-08 | A map page with a short title, and a filled-in form, lose their words | Kept | to do |
-| LIB-09 | Words that no entry claims are lost in silence | Everything not claimed stands under "Not recognised" | to do |
+| LIB-01 | A scan with a web site's line on each page passes as a book that can be read | Such a page is a picture; a book of them is refused in words that say why | **fixed**: `test_pdf_pages` (a scan with a site's line on each page is pictures: one picture for each page, one for all, or in strips; text on drawn paper is no scan; a name's line on a scan goes nowhere). The two stamped scans gave 0 picture pages of 6, and now all 6 |
+| LIB-02 | A book with some pages of text and some of pictures says nothing about the second | Reads what it can, and names the pages it could not | **fixed**: `test_pdf_pages` (a few real words over a picture are kept, and the page is named). The sentence names the pages that are only pictures, those where only a title could be read, and those whose letters say nothing |
+| LIB-03 | Letters from a font's private range come out as wrong signs (seven books) | Mended where the shape is known, counted and said where not; never kept as if right | **partly**, needs a sample: passes on made pages (`test_pdf_pages`, `Codes` and two tests of `Letters`). Four ways to keep letters under other codes are mended; any other letter stands as �, is counted, and its page is named. Nobody here has a page of the seven books |
+| LIB-04 | One wide word over the gap mixes the columns of a long book | Columns from the lines themselves; the order holds | **fixed**: the text of each page is made of the lines as they are read, column by column. `test_pdf_kinds`: all 51 kinds in order (47 before), `very_long` with 8 places out of order in 84272 words where it had 7515, `spell_cards` 9 of 9 cards. `test_pdf_pages`: a table over the whole page is not cut into columns |
+| LIB-05 | A word broken at a line's end stays broken | Joined, but a real hyphen stays | **fixed**: `test_pdf_pages` (words broken at a line's end are whole, and a real hyphen stays) and `very_long` of `test_pdf_kinds` |
+| LIB-06 | A title is lost: before the first heading, over two columns, or taken for a running head | Every title is kept | **fixed**: `test_pdf_pages` (every title is kept) and seven kinds of `test_pdf_kinds` (`drop_caps`, `setting_only`, `not_dnd` and others). A title that stands at the head of most pages is still taken for a running head, but it is listed once under "Printed at the edge of the pages" |
+| LIB-07 | Letters printed sideways are dropped without a word | Read, or the page is named | needs a sample: passes on made pages (`test_pdf_pages`: words turned by 90, 270, 180 and 45 degrees; the kind `sideways_table`). Nobody here has a real page |
+| LIB-08 | A map page with a short title, and a filled-in form, lose their words | Kept | needs a sample: passes on made pages (`test_pdf_pages`: a map with a short title, a form with typed words; the kinds `adventure` and `character_sheet`). Boxes that are only ticked are not read |
+| LIB-09 | Words that no entry claims are lost in silence | Everything not claimed stands under "Not recognised" | **fixed**: `tools/pdf_rest.py` holds every line of the book against all entries, and what none has stands in the list of other parts. `test_pdf_kinds`: no word lost in all 51 kinds (27 before); `test_pdf_pages`: what no list has stands in the rest once, and an entry claims no line of a page far from it. In the open 2024 rules document (135471 longer words) the only words that come out fewer times than printed are the running foot, which is listed once, and ten others |
 
 ## Finding things
 

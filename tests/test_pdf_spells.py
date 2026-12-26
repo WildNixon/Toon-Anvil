@@ -403,7 +403,8 @@ class WhatIsLeft(unittest.TestCase):
         _, files = read(p.done())
         rows = [r for k, part in files.items() if k not in ("spell", "_report") for r in part]
         for page in (1, 5):
-            self.assertEqual([[t.strip() for t in r["text"].split("\n")][-3:] for r in rows if r["page"] == page and "nine charges" in r["text"]], [words])
+            mine = [" ".join(r["text"].split()) for r in rows if r["page"] == page and "nine charges" in r["text"]]
+            self.assertEqual([t[-len(" ".join(words)):] for t in mine], [" ".join(words)])
         self.assertNotIn("Casting Time", json.dumps(rows))
 
     def test_a_monster_whose_name_lies_in_the_words_of_a_spell(self):

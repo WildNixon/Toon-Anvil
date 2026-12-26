@@ -85,7 +85,9 @@ class Shapes(unittest.TestCase):
             report = split_pdf.split(pdf, out)
             files = {p.name: p.read_text(encoding="utf-8") for p in out.iterdir()}
         for name, text in files.items():
-            self.assertNotRegex(text, r"40404040|Atall|Not for resale", name)       # the buyer, the credits, the foot
+            self.assertNotIn("40404040", text, name)                                # the buyer goes into no file
+            if name != "unclassified.json":                                         # the credits and the foot are no part of the story
+                self.assertNotRegex(text, r"Atall|Not for resale", name)
         secs, beasts, items = (json.loads(files[f]) for f in ("sections.json", "monster.json", "magic_item.json"))
 
         def told(p):
