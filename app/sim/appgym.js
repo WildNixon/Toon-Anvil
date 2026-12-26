@@ -2668,6 +2668,22 @@ export const SUITES = [
        + 'to agree with the engine or the page it produces is decoration.',
     scenarios: [
       {
+        id: 'the_sweep_takes_subclasses_only',
+        title: 'Only a subclass of your own is swept as one',
+        why: 'A feat, a species or a whole class lies in the same store. Swept '
+           + 'as a subclass it would be a fighter with nothing in it.',
+        async run(c, { sources }) {
+          c.feature('homebrew', 'sweep');
+          const { buildMatrix } = await import('./runner.js');
+          const own = [{ id: 'gym-feat', kind: 'feat', name: 'Gym Feat' }, { id: 'gym-folk', kind: 'species', name: 'Gymfolk' },
+            { id: 'gym-guard', name: 'Gym Guard', class: 'fighter', features: [] }, { id: 'gym-class', kind: 'class', name: 'Gym Class', class: 'fighter' }];
+          const swept = (homebrew) => buildMatrix({ ...sources, homebrew });
+          c.eq(swept(own).filter((x) => x.kind === 'homebrew').map((x) => x.name), ['Gym Guard'],
+            'the one with no kind is the subclass, and the only one');
+          for (const h of own.filter((x) => x.kind)) c.eq(swept([h]).length, swept([]).length, `${h.name} adds nothing to the sweep`);
+        },
+      },
+      {
         id: 'formats',
         title: 'Every declared input format ingests',
         async run(c, { hb }) {

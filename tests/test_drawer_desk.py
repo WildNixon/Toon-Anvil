@@ -201,5 +201,16 @@ class TheAnswerIsLost(unittest.TestCase):
         self.assertIn("not known if it left the drawer", got[1])
 
 
+@unittest.skipUnless(NODE, "needs node")
+class WhatItLooksToBeWorth(unittest.TestCase):
+    def test_coin_is_counted_as_the_purse_counts_it(self):
+        """What is smaller than a copper piece is not rounded away: it is refused."""
+        got = ask(DESK + """
+          const w = panel.worthFrom;
+          console.log(JSON.stringify([w('', 'gp') === undefined, w(' ', 'gp') === undefined, w('2.5', 'gp'), w('0.29', 'gp'), w('1.15', 'gp'), w('3', 'sp'), w('0', 'gp'), w('2', 'pp'),
+            Number.isInteger(w('0.001', 'gp')), Number.isInteger(w('ten', 'gp')), Number.isInteger(w('', 'gp', true))]));""")
+        self.assertEqual(got, [True, True, 250, 29, 115, 30, 0, 2000, False, False, False])
+
+
 if __name__ == "__main__":
     unittest.main()

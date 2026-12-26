@@ -71,6 +71,7 @@ export async function render(root) {
     moveLore(campaign).then((now) => { if (campaign === before) campaign = now; }, () => {});
   }
 
+  stage.hearElsewhere(container);
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'events', 'encounters',
     'homebrew', 'npcs', 'scenes', 'pages', ...DM_CUSTOM],

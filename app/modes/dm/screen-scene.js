@@ -17,6 +17,8 @@ import { readyTalkWith, socialPanel } from './social.js';
 import { soundboard } from './soundboard.js';
 import { thingsBox } from './screen-things.js';
 import { showOdds } from './screen-main.js';
+import { SKILLS } from '../../core/rules2024.js';
+import { callIt } from './callit.js';
 import { box, btn, checkName, fine, fold, gapList, keptLines, line, oddsLine, ownLine } from './screen-parts.js';
 
 /* ------------------------------------------------------------------ */
@@ -30,8 +32,12 @@ function aloud(S) {
   return box('Read aloud', parts.map((p) => el('div', { class: 'scr-aloud' }, ...prose(p.text), boxField(S.scene, p, { savedText: () => p.text }, null, host))));
 }
 
+/** The usual ability of a skill is not said: that is what the phones are asked. */
+const plainAsk = (ask) => ({ ...ask, ability: ask.skill && SKILLS[ask.skill] === ask.ability ? '' : ask.ability });
 const checkRow = (S, c) => el('div', { class: 'scr-check' }, el('div', { class: 'scr-check-head' }, el('strong', {}, checkName(c)),
-  btn('Odds', () => showOdds(S, c.ask, c.dc), { name: `The odds of ${checkName(c)}` })), oddsLine(S, c.ask, c.dc),
+  btn('Odds', () => showOdds(S, c.ask, c.dc), { name: `The odds of ${checkName(c)}` }),
+  // Fills "A check" beside the scene, where the DM asks the phones for it. It asks nobody by itself.
+  btn('Call it', () => callIt(plainAsk(c.ask), c.dc), { name: `Call it: ${checkName(c)}` })), oddsLine(S, c.ask, c.dc),
 c.text ? el('p', { class: 'fine' }, c.text) : null, c.cost && c.cost !== c.text ? el('p', { class: 'scr-cost' }, el('span', { class: 'chip bad' }, 'Failed'), ' ', c.cost) : null);
 
 function trapRow(S, t) {

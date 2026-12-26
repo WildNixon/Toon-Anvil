@@ -65,20 +65,24 @@ export function roll(expr, { crit = false, rng = null } = {}) {
  * Returns every d20 face rolled so callers can inspect naturals. `nat` is the
  * face that was actually USED after advantage/disadvantage - which is the one
  * that matters for crits, and (for the Warrior of the Fool) for fumbles.
+ *
+ * `floor` is {at, from}: a lower face counts as that number (Reliable Talent).
+ * `nat` is still what the die showed, and `lifted` says that it counted for more.
  */
 export function d20({ mod = 0, advantage = false, disadvantage = false,
-                      bonus = 0, critRange = 20, rng = null, dice = [] } = {}) {
+                      bonus = 0, critRange = 20, rng = null, dice = [], floor = null } = {}) {
   // Advantage and disadvantage cancel exactly, they don't stack.
   const adv = advantage && !disadvantage;
   const dis = disadvantage && !advantage;
   const faces = [rollDie(20, rng)];
   if (adv || dis) faces.push(rollDie(20, rng));
   const nat = adv ? Math.max(...faces) : dis ? Math.min(...faces) : faces[0];
+  const lifted = floor && nat < floor.at ? { from: nat, to: floor.at } : null;
   // What others added to it: [{from, dice, less}]. No critical hit doubles these.
   const added = dice.map((x) => ({ ...x, n: roll(x.dice, { rng }).total * (x.less ? -1 : 1) }));
-  const total = nat + mod + bonus + added.reduce((n, x) => n + x.n, 0);
+  const total = (lifted ? lifted.to : nat) + mod + bonus + added.reduce((n, x) => n + x.n, 0);
   return {
-    faces, nat, mod: mod + bonus, total, ...(added.length ? { added } : {}),
+    faces, nat, mod: mod + bonus, total, ...(added.length ? { added } : {}), ...(lifted ? { lifted } : {}),
     advantage: adv, disadvantage: dis,
     isCrit: nat >= critRange,
     isFumble: nat === 1,
@@ -87,9 +91,9 @@ export function d20({ mod = 0, advantage = false, disadvantage = false,
 
 /**
  * The one way a screen rolls a d20 for somebody: `own` is {mod, advantage, disadvantage,
- * dice} from derive(), or from laidOn() for who has no sheet, and `mode` what was armed.
+ * dice, floor} from derive(), or from laidOn() for who has no sheet, and `mode` what was armed.
  */
-export const rollOwn = (own, mode = {}, rng = null) => d20({ mod: own.mod || 0, dice: own.dice || [], rng,
+export const rollOwn = (own, mode = {}, rng = null) => d20({ mod: own.mod || 0, dice: own.dice || [], floor: own.floor || null, rng,
   advantage: Boolean(own.advantage || mode.advantage), disadvantage: Boolean(own.disadvantage || mode.disadvantage) });
 
 /** Average of an expression, for encounter maths and "expected damage" UI. */
@@ -121,7 +125,8 @@ export function fmt(result) {
       ? `d20:[${result.faces.join(', ')}]->${result.nat}`
       : `d20:${result.nat}`;
     const mod = result.mod ? ` ${result.mod >= 0 ? '+' : ''}${result.mod}` : '';
-    return `${result.total} (${dice}${mod}${addedWords(result.added)})`;
+    const counts = result.lifted ? ` counts as ${result.lifted.to}` : '';
+    return `${result.total} (${dice}${counts}${mod}${addedWords(result.added)})`;
   }
   const parts = result.rolls.map((g) => `${g.count}d${g.sides}:[${g.values.join(', ')}]`);
   const mod = result.flat ? ` ${result.flat >= 0 ? '+' : ''}${result.flat}` : '';

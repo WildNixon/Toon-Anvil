@@ -33,8 +33,9 @@ let desk = null;
 let deskAsked = null;
 function getDesk() {
   deskAsked ??= Promise.all([import('../modes/dm/shared.js'), import('../modes/dm/world.js'), import('../modes/dm/runner.js'),
+    import('../modes/dm/callit.js'),      // a check in a text, to put into the Stage's fold
     import('./links.js')])       // which opens a name that is pressed
-    .then(([shared, world, runner]) => { desk = { shared, world, runner }; return desk; });
+    .then(([shared, world, runner, callit]) => { desk = { shared, world, runner, callit }; return desk; });
   deskAsked.catch(() => { deskAsked = null; });
   return deskAsked;
 }
@@ -249,13 +250,17 @@ const dayOf = (ts) => {
 const sum = (label, value) => (value || value === 0 ? el('p', { class: 'find-fact' }, el('strong', {}, `${label}: `), linked(value)) : null);
 const prose = (text) => (text && String(text).trim() ? el('div', { class: 'find-text', html: md(text) }) : null);
 const plain = (text) => (text && String(text).trim() ? el('p', { class: 'find-text is-plain' }, linked(text)) : null);
+/** "Call it" for the checks of a text. The DM's alone: a player's box never has the module that draws them. */
+const calls = (text) => (session.isDm() && desk?.callit ? desk.callit.callButtons(text, { then: () => close(false) }) : null);
 const chip = (words) => el('span', { class: 'chip' }, words);
 
 function show(e) {
   const mine = box;
   const typed = mine.input.value.trim();
   const record = e && mine.finds.record(e.group, e.id);
-  const now = [e && keyOf(e), record, typed, desk];
+  // A spell nobody has written down yet is made from here (World, Spells).
+  const none = Boolean(typed && session.isDm() && !mine.rows.length && !mine.finds.state().reading.length);
+  const now = [e && keyOf(e), record, typed, desk, none];
   if (mine.shown && now.every((x, i) => x === mine.shown[i])) return;
   const same = mine.shown?.[0] === now[0] && mine.shown?.[2] === typed;
   const at = mine.preview.scrollTop;
@@ -265,7 +270,9 @@ function show(e) {
     mine.preview.replaceChildren(el('p', { class: 'find-help' }, typed ? 'Nothing to read here.'
       : session.isDm() ? 'Type a name, or a word from a text. People, pages, regions, factions, maps, prepared fights, heroes, monsters, spells, magic items, rules, and everything that happened.'
         : 'Type a name, or a word from a text. People you have met, what the DM has shown you, your own spells and items, the rules, and what happened.'));
-    mine.acts.replaceChildren();
+    mine.acts.classList.toggle('is-none', !none);
+    mine.acts.replaceChildren(...(none ? [el('button', { type: 'button', class: 'act', onClick: leaveTo((s) => s.openInWorld('spells', { name: typed, from: 'new' })) },
+      `Make a spell called "${typed.slice(0, 60)}"`)] : []));
     return;
   }
   mine.preview.replaceChildren(...(PREVIEW[e.group](record, e) || []).flat(Infinity).filter(Boolean));
@@ -336,7 +343,7 @@ const PREVIEW = {
     return [title(p.name, e.about, e.hidden && 'Hidden from players', e.some && 'For some heroes only'),
       hasPicture(p) ? pictureHere(p) : null,
       p.reading ? el('p', { class: 'muted' }, 'Reading it...') : null,
-      p.parts.map((x) => [session.isDm() && isShownPage(p) ? el('p', { class: 'find-who' }, who(x.who)) : null, prose(x.text)]),
+      p.parts.map((x) => [session.isDm() && isShownPage(p) ? el('p', { class: 'find-who' }, who(x.who)) : null, prose(x.text), calls(x.text)]),
       p.kind === 'quest' ? [stepsOf(p).map((s) => el('p', { class: 'find-fact' }, `${s.done === true ? 'Done: ' : 'To do: '}${plainLinks(s.text)}`)), sum('Reward', p.reward && plainLinks(p.reward))] : null,
       !p.reading && !p.parts.some((x) => x.text.trim()) && !(p.kind === 'quest' && (p.reward || stepsOf(p).length)) ? el('p', { class: 'muted' }, 'No text yet.') : null];
   },
@@ -350,9 +357,9 @@ const PREVIEW = {
   monsters: (m) => [desk ? desk.world.statBlock(m) : title(m.name)],
   spells: (s) => [title(s.name, s.level ? `Level ${s.level}` : 'Cantrip', s.school, s.concentration && 'Concentration', s.ritual && 'Ritual'),
     sum('Casting time', s.castingTime), sum('Range', s.range), sum('Components', [s.components, s.material].filter(Boolean).join('. ')),
-    sum('Duration', s.duration), prose(s.text), prose(s.higherLevels)],
-  items: (i) => [title(i.name, i.rarity, i.kind && i.kind !== 'magic' && String(i.kind).replace(/^./, (c) => c.toUpperCase()), i.attunement && 'Needs attunement'), sum('Carried', i.qty > 1 ? i.qty : ''), prose(i.text)],
-  rules: (g) => [title(g.name, g.tag), prose(g.text)],
+    sum('Duration', s.duration), prose(s.text), calls(s.text), prose(s.higherLevels)],
+  items: (i) => [title(i.name, i.rarity, i.kind && i.kind !== 'magic' && String(i.kind).replace(/^./, (c) => c.toUpperCase()), i.attunement && 'Needs attunement'), sum('Carried', i.qty > 1 ? i.qty : ''), prose(i.text), calls(i.text)],
+  rules: (g) => [title(g.name, g.tag), prose(g.text), calls(g.text)],
   events: ({ ev, hero, line, cat }) => [title(line, cat), sum('Who', hero), sum('When', `${dayOf(ev.ts)}${ev.payload?.day ? `, day ${ev.payload.day}` : ''}`),
     ev.payload?.text && ev.payload.text !== line ? plain(ev.payload.text) : null,
     session.isDm() && ev.for === 'dm' ? el('p', { class: 'muted' }, 'Only they and you can read this.') : null],
@@ -402,6 +409,9 @@ function ofDesk(e, record) {
       return [walk('Go to Combat', 'dm-screen/combat'), { label: 'Add to the fight', main: () => toFight((record.monsters || [])
         .map((m) => ({ monster: box.finds.record('monsters', m.monsterId) || QUICK_FOES.find((q) => q.id === m.monsterId), count: m.count })), record.name) }];
     case 'heroes': return [walk('Go to Combat', 'dm-screen/combat')];
+    case 'spells':
+      return [{ label: record.custom ? 'Change it' : 'Make one like it',
+        main: leaveTo((s) => s.openInWorld('spells', { id: record.shadowed || record.id, name: record.name, from: record.custom ? 'change' : 'copy' })) }];
     case 'maps': {
       const kind = LINKS[record.pin?.linkKind];
       return [{ label: 'Open on the Deck', main: leaveTo((s) => s.openEntry('maps', e.id)) }, kind && record.pin.linkId

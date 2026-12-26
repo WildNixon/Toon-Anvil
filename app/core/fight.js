@@ -18,6 +18,7 @@ import { CONDITIONS } from './rules2024.js';
 import { DAMAGE_TYPES, concentrationDc, endConcentration, mitigate, oweSave } from './engine.js';
 import { bends, counted } from './laid.js';
 import { defaultRng } from './rng.js';
+import { SKILLS } from './rules2024.js';
 import { readRolls } from './tilts.js';
 
 /* ------------------------------------------------------------------ */
@@ -47,6 +48,70 @@ export function hitChance(bonus, ac, mode = {}) {
 export function saveChance(mod, dc, mode = {}) {
   return both(Math.max(0, Math.min(20, 21 - (dc - mod))) / 20, mode);
 }
+
+/**
+ * The chance that a check meets a DC. `own` is what rollOwn() rolls, so the
+ * chance shown and the dice thrown read one description, and `mode` is what was
+ * armed by hand. As with a save, no face decides by itself.
+ *
+ * Counted, not tried out. The added dice are laid over each other, and for each
+ * total they can make the d20 needs so much and no more. Below the floor every
+ * face counts as the floor, so all twenty reach what it reaches.
+ */
+export function checkChance(own, dc, mode = {}) {
+  const lean = { advantage: Boolean(own.advantage || mode.advantage), disadvantage: Boolean(own.disadvantage || mode.disadvantage) };
+  let extra = new Map([[0, 1]]);
+  for (const x of own.dice || []) {
+    const next = new Map();
+    for (const [sum, p] of extra) {
+      for (const [n, q] of spread(x.dice).chances) {
+        const t = sum + (x.less ? -n : n);
+        next.set(t, (next.get(t) || 0) + p * q);
+      }
+    }
+    extra = next;
+  }
+  let [chance, all, none] = [0, true, true];
+  for (const [t, p] of extra) {
+    const need = dc - (own.mod || 0) - t;
+    const faces = need <= (own.floor?.at || 1) ? 20 : Math.max(0, 21 - need);
+    chance += p * both(faces / 20, lean);
+    if (faces < 20) all = false;
+    if (faces > 0) none = false;
+  }
+  // Sure is exactly 1: a sum of fractions may stop a hair short of it.
+  return all ? 1 : none ? 0 : chance;
+}
+
+/**
+ * The chance that at least `need` of these come up, each by itself. Half or
+ * more is how a table usually judges a group; the SRD has no rule for it.
+ */
+export function groupChance(ps, need = Math.ceil(ps.length / 2)) {
+  if (ps.filter((p) => p >= 1).length >= need) return 1;
+  if (ps.filter((p) => p > 0).length < need) return 0;
+  let made = [1];       // made[k]: the chance that exactly k have come up so far
+  for (const p of ps) {
+    made = [...made, 0].map((q, k) => q * (1 - p) + (k ? made[k - 1] * p : 0));
+  }
+  return made.slice(need).reduce((n, q) => n + q, 0);
+}
+
+const CHANCE_WORDS = [[5, 'almost never'], [20, 'very unlikely'], [40, 'unlikely'], [60, 'about even'],
+  [80, 'likely'], [94.9, 'very likely'], [100, 'almost certain']];
+
+/** A chance for a person: { figure: '55%', words: 'about even' }. Only what is sure reads as sure. */
+export function chanceWords(p) {
+  if (p <= 0) return { figure: '0%', words: 'cannot' };
+  if (p >= 1) return { figure: '100%', words: 'certain' };
+  const n = Math.round(p * 100);
+  return { figure: n < 1 ? 'under 1%' : n > 99 ? 'over 99%' : `${n}%`,
+    words: CHANCE_WORDS.find(([to]) => Math.round(p * 1000) / 10 <= to)[1] };
+}
+
+/** The book's typical DCs for a check. */
+export const DC_LADDER = [{ dc: 5, words: 'Very easy' }, { dc: 10, words: 'Easy' }, { dc: 15, words: 'Medium' },
+  { dc: 20, words: 'Hard' }, { dc: 25, words: 'Very hard' }, { dc: 30, words: 'Nearly impossible' }];
 
 /**
  * Every total a damage roll can come to, with its chance: { min, max, mean,
@@ -260,6 +325,26 @@ export function saveMod(monster, ability) {
   const a = monster?.abilities?.[ability];
   const n = a?.save ?? a?.mod;
   return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Its bonus to a skill: the one written down ("Perception +9, Stealth +5"),
+ * else the plain ability modifier. Null when it has neither.
+ */
+export function skillMod(monster, skill) {
+  const name = String(skill || '').toLowerCase();
+  const said = new RegExp(`(?:^|[,;])\\s*${name}\\s*([+-]+)\\s*(\\d+)`, 'i').exec(name in SKILLS ? monster?.skills || '' : '');
+  if (said) return Number(said[2]) * (said[1].includes('-') ? -1 : 1);
+  const n = monster?.abilities?.[SKILLS[name]]?.mod;
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Its passive score: for Perception the block's own number, else 10 and the bonus. */
+export function passiveOf(monster, skill) {
+  const own = String(skill).toLowerCase() === 'perception' && /Passive Perception\s+(\d+)/i.exec(monster?.senses || '');
+  if (own) return Number(own[1]);
+  const mod = skillMod(monster, skill);
+  return mod === null ? null : 10 + mod;
 }
 
 /**
@@ -739,21 +824,86 @@ function takenBack(events) {
   return (ev) => Boolean(ev.payload?.act) && back.has(`${ev.characterId} ${ev.payload.act}`);
 }
 
+/** A cast made at most this long before the fight waits in it. */
+export const EARLY_MS = 10 * 60 * 1000;
+const EARLY_MOST = 20;
+
 /**
- * The casts of this fight that ask for a save and that the DM has not seen
- * to: [{ id, characterId, spell, ask }], oldest first. One that is being asked
- * now is not among them, nor one whose caster took it back since: nobody got
- * that spell, and it cost nothing.
+ * The ids of the casts a fight that begins `now` takes with it. `heardAt` says
+ * when the DM's own page heard each, by its own clock: a phone's may be wrong.
  */
-export function openAsks(events, fight) {
+export const earlyOf = (heardAt, now) => [...heardAt].filter(([, at]) => at >= now - EARLY_MS && at <= now)
+  .map(([id]) => id).slice(-EARLY_MOST);
+
+/**
+ * One that is heard for the first time after Start still waits in the fight, when
+ * the server had it before: it gave that one no fight, and it gives every later
+ * one this. `saved` is when the table had the fight, or 0 while it does not.
+ * A minute after that it is old news: the page had slept, or lost its connection.
+ */
+const LATE_MS = 60 * 1000;
+export const hearsLate = (saved, now) => !saved || now - saved <= LATE_MS;
+/** The ids a running fight has from before it, with those. */
+export const withLate = (early, late) => [...new Set([...early, ...late])].slice(-EARLY_MOST);
+
+/** The casts of this fight that ask for a save and are not being asked now. `early` in it has the ids of those from just before. */
+function castsOf(events, fight) {
   if (!fight?.started || !fight.fightId) return [];
-  const done = new Set(fight.asked || []);
+  const early = new Set(Array.isArray(fight.early) ? fight.early : []);
   const now = fight.call?.from?.event;
   const back = takenBack(events);
-  return (events || []).filter((ev) => ev?.type === 'spell_cast' && !back(ev) && ev.fightId === fight.fightId
-    && typeof ev.id === 'string' && ev.id && !done.has(ev.id) && ev.id !== now && isSound(ev.payload?.ask))
-    .map((ev) => ({ id: ev.id, characterId: ev.characterId || null,
-      spell: String(ev.payload.spell || 'a spell').slice(0, 60), ask: ev.payload.ask }));
+  return (events || []).filter((ev) => ev?.type === 'spell_cast' && !back(ev)
+    && (ev.fightId ? ev.fightId === fight.fightId : early.has(ev.id))
+    && typeof ev.id === 'string' && ev.id && ev.id !== now && isSound(ev.payload?.ask));
+}
+const spellOf = (ev) => ({ id: ev.id, characterId: ev.characterId || null, spell: String(ev.payload.spell || 'a spell').slice(0, 60) });
+
+/**
+ * The casts of this fight that ask for a save and that the DM has not seen
+ * to: [{ id, characterId, spell, ask }], oldest first, with `early` on one made
+ * just before it. One that is being asked now is not among them, nor one whose
+ * caster took it back since: nobody got that spell, and it cost nothing.
+ */
+export function openAsks(events, fight) {
+  const done = new Set(fight?.asked || []);
+  return castsOf(events, fight).filter((ev) => !done.has(ev.id))
+    .map((ev) => ({ ...spellOf(ev), ask: ev.payload.ask, ...(ev.fightId ? {} : { early: true }) }));
+}
+
+/**
+ * How the saves of those the DM has seen to ended: { [id]: { failed: [name],
+ * names: [condition], has: [name], never: [name], away } }. `has` got the
+ * conditions by the save, `never` cannot have them, and with `away` the DM
+ * wants to read no more of it. Only of those in `asked`: it does not grow on.
+ */
+function endedNow(fight, event, done, asked) {
+  const was = fight.casts?.[event];
+  const names = new Set(was?.failed || []);
+  // A hero who came back into the save may have been turned over since.
+  for (const d of done) if (d.pass) names.delete(d.name); else names.add(d.name);
+  return Object.fromEntries(Object.entries({ ...fight.casts, [event]: { ...was, failed: [...names] } }).filter(([id]) => asked.includes(id)));
+}
+
+/** The same once the conditions `names` of that save were put on: `done` is what putting them on said of each. */
+export function putBy(casts, event, names, done) {
+  const was = casts?.[event];
+  if (!was) return casts;
+  const add = (key, what) => [...new Set([...(was[key] || []), ...done.filter((d) => d.puts?.[what].length).map((d) => d.name)])];
+  return { ...casts, [event]: { ...was, names, has: add('has', 'got'), never: add('never', 'never') } };
+}
+
+/**
+ * Those the DM has seen to and that stand open on the caster's sheet, in
+ * `toGive`: [{ id, characterId, spell, ended }]. `ended` is how their save did,
+ * and is not there when none was asked. Not one the DM put away.
+ */
+export function owedCasts(events, fight, heroes) {
+  const done = new Set(fight?.asked || []);
+  const owes = (ev) => (heroes || []).find((h) => h.id === ev.characterId)?.toGive;
+  const how = fight?.casts || {};
+  return castsOf(events, fight).filter((ev) => done.has(ev.id) && ev.payload.act && !how[ev.id]?.away
+    && [owes(ev) || []].flat().some((x) => x?.act === ev.payload.act))
+    .map((ev) => ({ ...spellOf(ev), ...(how[ev.id] ? { ended: how[ev.id] } : {}) }));
 }
 
 /** One of those as what newCall() is asked with. */
@@ -998,8 +1148,9 @@ export function landCall(fight, done, { linked = () => false, by = null } = {}) 
   if (!call || !took.size) return { fight: { ...fight, combatants }, events };
   const targets = call.targets.filter((id) => !took.has(id));
   const event = call.from?.event;
+  const asked = event && [...(fight.asked || []).filter((id) => id !== event), event].slice(-ASKED_KEPT);
   return { events, fight: { ...fight, combatants, call: targets.length ? { ...call, targets } : null,
-    ...(event ? { asked: [...(fight.asked || []).filter((id) => id !== event), event].slice(-ASKED_KEPT) } : {}) } };
+    ...(event ? { asked, casts: endedNow(fight, event, done, asked) } : {}) } };
 }
 
 /**

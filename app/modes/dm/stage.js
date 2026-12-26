@@ -26,12 +26,13 @@ import { openBoard } from './board.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
 import {
   runnerPanel, followHeroes, onFightMoved, publish, state as fight, addMonsters, setTokenPosition, standsOn,
-  sendTrouble, onSendTrouble, ritualsHeard, ritualSeen,
+  sendTrouble, onSendTrouble, ritualsHeard, ritualSeen, lain, hearCasts, hearSeenTo,
 } from './runner.js';
 import * as desk from './fightdesk.js';
 import { mapView } from '../../ui/map.js';
 import { sheetPrompt } from '../../ui/kit.js';
 import { partyPanel } from './party.js';
+import { hiddenPanel } from './hidden.js';
 import { diceRail } from '../../ui/components/dicerail.js';
 import { doneStrip } from '../../ui/components/liveside.js';
 import { BEDS, playBed, stopBed, nowPlaying, bedForSky } from '../../core/providers.js';
@@ -44,6 +45,7 @@ import * as speak from '../../core/speak.js';
 import { hasQuests, stageQuests } from './quests.js';
 import { hasPrep, stagePrep } from './tonight.js';
 import { socialPanel } from './social.js';
+import * as live from '../../core/live.js';
 
 let box = null;
 let ctx = null;
@@ -94,6 +96,20 @@ function fold(title, panel, open = true) {
   wrap.append(el('summary', {}, title));
   wrap.append(panel);
   return wrap;
+}
+
+/**
+ * On the DM's other screens a cast is still heard: a fight takes those of the
+ * last minutes with it. One ear, whichever of the Stage and the Screen was first.
+ */
+let ears = null;
+export function hearElsewhere(container) {
+  ears ||= live.subscribe(['events', 'encounters'], (news) => {
+    if (['dm-stage', 'dm-screen'].includes(container.dataset.rendered)) return;
+    const about = (kind) => news.gap || news.changes.some((c) => c.kind === kind);
+    if (about('events')) hearCasts();
+    if (about('encounters')) hearSeenTo();
+  });
 }
 
 /**
@@ -174,6 +190,10 @@ function paint() {
   if (campaign?.mapId && fight.combatants.length) {
     rail.append(fold('Board', boardPanel()));
   }
+  // Who hides, and what each foe makes of it: over the party, fight or none.
+  const hidden = hiddenPanel(getState().characters || [], { foes: fight.combatants, statOf: (c) => (c.kind === 'pc' ? null : desk.statOf(c, ctx.monsters)),
+    laid: lain, redraw: draw });
+  if (hidden) rail.append(hidden);
   rail.append(fold('The party',
     partyPanel(getState().characters || [], ctx.sources(), { packs: true })));
   // The players' rolls, as they land - the DM sees the nat 20 without

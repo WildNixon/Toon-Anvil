@@ -7,9 +7,9 @@
  */
 
 import { initDb, db, changeRecord, compendia, compendium as book, openRealStore, again, dataFile, listTogether,
-  ownComputer } from './core/db.js';
+  compendiumWithCustom, ownComputer } from './core/db.js';
 import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onListenerTime,
-  cap, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
+  classNamed, listsHere, notHere, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
 import { setContext, subscribe as onEvent } from './core/events.js';
 import { activeCampaign } from './core/campaign.js';
@@ -164,7 +164,25 @@ export function recompute() {
 // The DM's fight and a homebrew rule both change the hero in hand without
 // passing through saveCharacter.
 watch('character', () => { recompute(); });
-watch('homebrew', () => { recompute(); });
+watch('homebrew', () => { recompute(); nameSpells(); });
+
+/**
+ * A subclass may name a spell otherwise than it is called here, and the DM has
+ * said which one is meant (core/spellshelf.js). Everything goes by a spell's own
+ * name, so it is put into the homebrew this page holds. Nothing is saved.
+ */
+async function nameSpells() {
+  const { homebrew } = getState();
+  if (!homebrew?.some((h) => h.features?.some((f) => f?.effects?.some((e) => e?.type === 'always_prepared_spells')))) return;
+  try {
+    const [names, { withNames }] = await Promise.all([db.list('custom-spells'), import('./core/spellshelf.js')]);
+    const spells = names.some((r) => r.sameAs) ? await compendiumWithCustom('spells') : [];
+    const said = withNames(getState().homebrew, names, spells);
+    if (said === getState().homebrew) return;
+    setState({ homebrew: said });
+    if (getState().ready && HERO_SCREENS.includes(getState().mode)) await renderMode();
+  } catch { /* read again with the next change of the homebrew or the spells */ }
+}
 // Picked up, levelled, or changed by the DM: the page follows the hero.
 for (const key of ['character', 'homebrew', 'ready']) watch(key, () => wearLook());
 
@@ -282,6 +300,8 @@ function reconcileHp(character, state = getState()) {
   if (!character?.classes?.length || !compendium?.classes) return character;
   // A damaged homebrew file may be what this hero's hit points rest on.
   if (homebrew?.some((h) => h._error)) return character;
+  // So may a species or a feat that this screen does not have.
+  if (notHere(character, listsHere(state), homebrew).length) return character;
   const storedMax = Number(character.hp?.max || 0);
   const d = derive(character, sources(state));
   if (storedMax === d.hp.max) return character;
@@ -802,7 +822,7 @@ async function mountRibbon() {
 }
 
 function describeClasses(ch) {
-  const parts = (ch.classes || []).map((c) => `${cap(c.class)} ${c.level}`);
+  const parts = (ch.classes || []).map((c) => `${classNamed(c.class)} ${c.level}`);
   return parts.length ? parts.join(' / ') : 'Level 0';
 }
 
@@ -977,6 +997,12 @@ async function watchTheTable() {
       }
     }
     renderWho();
+  });
+
+  // A spell the DM made or changed: whoever has it reads and casts the new one.
+  live.subscribe(['custom-spells'], async () => {
+    await nameSpells();
+    if (['sheet', 'build'].includes(getState().mode)) await renderMode();
   });
 
   // Homebrew the DM accepts changes heroes that are already open.

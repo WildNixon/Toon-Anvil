@@ -49,6 +49,11 @@ export function ritualMinutes(spell) {
 /** How many it reaches from a slot of this level, or null when the spell does not say it takes more from a bigger one. */
 export function targetsAt(spell, slotLevel) {
   const up = Math.max(0, slotLevel - spell.level);
+  // A made spell says it in numbers, and also when it is the same from every slot.
+  if (spell.custom && spell.how) {
+    const n = (spell.how.targets || 1) + (spell.how.up?.targets || 0) * up;
+    return !spell.how.words && (n > 1 || spell.how.up?.targets) ? n : null;
+  }
   // "One additional bolt leaps ... to another target": the first and three more.
   if (spell.id === 'chain-lightning') return 4 + up;
   if (!/\b(target|affect) one additional [^.]* for each spell slot level above \d/i.test(spell.higherLevel || '')) return null;
@@ -80,15 +85,17 @@ const slotsThisTurn = (hero, turn) => (
  *
  * { ok, reason: 'ok' | 'ask' | 'ritual' | 'no slot' | 'pool', questions, hero,
  *   level, paid: 'slot' | 'pact' | 'pool' | 'free' | 'ritual' | 'cantrip' |
- *   null, minutes, targets, used, without, events }
+ *   null, n, minutes, targets, used, took, without, events }, `n` of how many a pool
+ *   gave, and `say` with a refusal: why, in words
+ * `took` is the entries of the pack that `used` names, as they were.
  * Unless `ok`, `hero` is the one that was given, untouched.
  */
 export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], remember = false, alone = null } = {}) {
   const no = (reason, questions = []) => ({ ok: false, reason, questions, hero, level: null, paid: null, minutes: null,
-    targets: null, used: [], without: [], events: [] });
+    targets: null, used: [], took: [], without: [], events: [] });
   if (how.ritual && !canRitual(d, spell)) return no('ritual');
   const pay = payFor(hero, d, spell, how);
-  if (pay.error) return no(how.pool ? 'pool' : 'no slot');
+  if (pay.error) return { ...no(how.pool ? 'pool' : 'no slot'), say: pay.error };
   const paid = how.ritual ? 'ritual' : how.pool ? 'pool' : !spell.level ? 'cantrip' : how.free ? 'free'
     : 'pactUsed' in pay.patch ? 'pact' : 'slot';
   const fromSlot = paid === 'slot' || paid === 'pact';
@@ -114,7 +121,9 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
   parts.forEach((part, i) => {
     const hit = taken.found[i];
     if (hit && part.used) {
-      questions.push({ kind: 'material', state: 'uses', key: `material:uses:${hit.entry.id ?? hit.entry.name}`, part, item: hit.entry, units: hit.units });
+      // Of several heaps a yes is to how much of each: that changes with what is in the pack.
+      const heaps = [hit, ...hit.more].map((h) => `${h.entry.id ?? h.entry.name}${hit.more.length ? `*${h.units}` : ''}`);
+      questions.push({ kind: 'material', state: 'uses', key: `material:uses:${heaps.join('+')}`, part, item: hit.entry, units: hit.units, more: hit.more });
     } else if (!hit && (part.used || !waved)) {
       shown ||= !part.used;
       // "I have it" is an answer for this casting too, not only for the next.
@@ -134,8 +143,8 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
   if (fromSlot && turn) next = { ...next, slotTurn: { turn, spells: [...before, spell.name] } };
   if (taken.used.length) next = { ...next, inventory: taken.pack };
   if (remember && shown) next = { ...next, hasMaterials: [...(hero.hasMaterials || []), spell.id] };
-  return { ok: true, reason: 'ok', questions: [], hero: next, level: pay.level, paid, minutes: how.ritual ? ritualMinutes(spell) : null,
-    targets: targetsAt(spell, pay.level), used: taken.used, without, events };
+  return { ok: true, reason: 'ok', questions: [], hero: next, level: pay.level, paid, ...(pay.n ? { n: pay.n } : {}), minutes: how.ritual ? ritualMinutes(spell) : null,
+    targets: targetsAt(spell, pay.level), used: taken.used, took: taken.took, without, events };
 }
 
 /**
@@ -145,14 +154,11 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
  */
 export function tookBy(hero, done, how, d) {
   const took = done.paid === 'slot' ? { slot: done.level } : done.paid === 'pact' ? { pact: true }
-    : done.paid === 'pool' ? { use: how.pool, n: 1, of: d.resources.find((r) => r.name === how.pool)?.max } : {};
+    : done.paid === 'pool' ? { use: how.pool, n: done.n || 1, of: d.resources.find((r) => r.name === how.pool)?.max } : {};
   if (done.hero.slotTurn !== hero.slotTurn && done.hero.slotTurn) {
     took.turn = { turn: done.hero.slotTurn.turn, spell: done.hero.slotTurn.spells.at(-1) };
   }
-  if (done.used.length) {
-    const left = new Map(done.hero.inventory.map((e) => [e.id, Number(e.qty) || 1]));
-    took.things = (hero.inventory || []).map((e) => ({ ...e, qty: (Number(e.qty) || 1) - (left.get(e.id) || 0) })).filter((e) => e.qty > 0);
-  }
+  if (done.took.length) took.things = done.took;
   // A minute of casting ended what they held, and nothing took its place.
   if (hero.concentration && !done.hero.concentration) took.ended = { held: heldNow(hero), last: done.hero.concentrationLast?.id };
   return Object.keys(took).length ? took : null;
@@ -182,11 +188,15 @@ export function questionWords(q, spell) {
   if (q.state === 'missing') {
     return `${spell.name} asks for ${q.part.what}${q.part.used ? ', which the spell uses up' : ''}. There is none in your pack.`;
   }
-  const worth = worthOf(q.item);
-  const said = /\bGP\b/i.test(q.item.name) || worth === null ? ''
-    : ` (${(worth / 100).toLocaleString('en-US')} GP${q.units > 1 ? ' each' : ''})`;
-  return `This uses up: ${q.units > 1 ? `${q.units} x ` : ''}${q.item.name}${said}.${
-    worth === null ? ' The app does not know what it is worth.' : ''}`;
+  const heap = (item, units) => {
+    const worth = worthOf(item);
+    const said = /\bGP\b/i.test(item.name) || worth === null ? ''
+      : ` (${(worth / 100).toLocaleString('en-US')} GP${units > 1 ? ' each' : ''})`;
+    return `${units > 1 ? `${units} x ` : ''}${item.name}${said}`;
+  };
+  // Of several heaps each has a worth: one nobody knows it of is never among them.
+  return `This uses up: ${listed([heap(q.item, q.units), ...(q.more || []).map((h) => heap(h.entry, h.units))])}.${
+    worthOf(q.item) === null ? ' The app does not know what it is worth.' : ''}`;
 }
 
 /* ------------------------------------------------------------------ */

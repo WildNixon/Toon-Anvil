@@ -132,6 +132,12 @@ export const heldBy = (record, heroes) => (heroes || []).flatMap((h) => holding(
 /** And which party chests. */
 export const chestsWith = (record, chests) => (chests || []).flatMap((c) => holding(record, c).map((x) => ({ chestId: c.id, ...x })));
 
+/** The newest line of the Story that sold the look of it: { price, day, vendor }, or null. */
+export function soldAs(record, events) {
+  const said = record?.veil && (events || []).filter((e) => e.type === 'sale' && e.payload?.veil === record.veil).at(-1)?.payload;
+  return said ? { price: said.price ?? null, day: dayOf(said.day), vendor: said.vendor ?? null } : null;
+}
+
 /** Whose pack could not be read, by name. A list that did not load is null, and counts as one. */
 export const unreadOf = (heroes, chests) => [
   ...(heroes ? heroes.filter((h) => h?._error).map((h) => h.name || h.id) : ['the heroes']),

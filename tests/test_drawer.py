@@ -312,6 +312,13 @@ class OnlyItsLook(Seated):
         self.assertEqual(self.put("/api/characters/ann", hero("ann", STUFFED)).status, 200)
         self.assertEqual(self.disk("characters", "ann")["inventory"], [PLAIN], "and with no table open")
 
+    def test_a_look_keeps_no_price_field_but_its_own(self):
+        """A price of the true thing on its look would say what it is. Its own, `costCp`, is what the players are told."""
+        look = {**LOOK, "costCp": 1500}
+        res = self.put("/api/characters/ann", hero("ann", {**look, "valueGp": 3417, "listCp": 341700, "rarity": "rare"}), token=self.ann)
+        self.assertEqual(res.status, 200, res.raw)
+        self.assertEqual(self.disk("characters", "ann")["inventory"], [look])
+
     def test_a_change_of_something_else_leaves_the_pack(self):
         self.sandbox.write_record("characters", "ann", hero("ann", PLAIN))
         self.assertEqual(self.put("/api/characters/ann?changed=hp", {"id": "ann", "hp": {"max": 10, "current": 3, "temp": 0}}, token=self.ann).status, 200)
@@ -460,7 +467,32 @@ class TheLook(unittest.TestCase):
             p({ name: 'Flame tongue' }, { ...ring, name: 'Longsword +1', magic: 'Flame Tongue' }), p({ name: 'A cord' }, { name: 'Rope', kind: 'gear' }),
             p(null), p({ name: 'Rope' }, { name: 'Rope', kind: 'gear' }), Object.keys(veil.COVER_WORDS)]);""")
         self.assertEqual(got, [[], [], ["name"], ["name"], [], ["name"], [], ["text"], ["text"], ["tells"], ["tells"], [], ["tells"], ["plain"],
-                               ["name"], ["plain", "tells"], ["plain", "name", "text", "tells"]])
+                               ["name"], ["plain", "tells"], ["plain", "name", "text", "tells", "worth"]])
+
+    def test_a_look_is_worth_what_the_dm_says(self):
+        got = self.rules("""
+          const of = (cover, more = {}) => veil.veiledEntry({ ...ring, ...more }, { name: 'A grey ring', ...cover }, equipment, 'u-1').costCp;
+          const sword = { base: 'Longsword' };
+          say([of({ worthCp: 5000 }), of({}), of({ worthCp: 5000 }, sword), of({}, sword), of({ worthCp: 0 }, sword), of({ worthCp: 1.5 }, sword),
+            veil.tidyCover({ name: ' a ', worthCp: 250 }), veil.tidyCover({ name: 'a', worthCp: -1 }), veil.tidyCover({ name: 'a' })]);""")
+        base = next(r for r in data("compendium/equipment.json")["weapons"] if r["name"] == "Longsword")["costCp"]
+        self.assertEqual(got[:6], [5000, 0, 5000, base, 0, base])
+        self.assertEqual(got[6:], [{"name": "a", "text": "", "worthCp": 250}, {"name": "a", "text": ""}, {"name": "a", "text": ""}])
+
+    def test_a_worth_that_will_not_do(self):
+        got = self.rules("""
+          say([-1, 1.5, 'ten', '250', NaN, 100000001, 250, 0, 100000000, undefined, null].map((worthCp) => veil.coverProblems(ring, { name: 'A grey ring', worthCp })));""")
+        self.assertEqual(got, [["worth"]] * 6 + [[]] * 5)
+
+    def test_sold_as_reads_the_newest_sale_of_that_token(self):
+        got = self.rules("""
+          const { soldAs } = await import(app + 'modes/dm/drawer.js');
+          const sale = (veil, price, more = {}) => ({ type: 'sale', payload: { item: 'A grey ring', price, veil, ...more } });
+          const rec = { veil: 'u-1' };
+          say([soldAs(rec, []), soldAs(rec, null), soldAs(rec, [sale('u-2', '9 GP'), { type: 'sale' }, { type: 'purchase', payload: { veil: 'u-1' } }]),
+            soldAs(rec, [sale('u-1', '9 GP', { day: 3 }), sale('u-1', '7 GP', { day: 5, vendor: "Wick's" }), sale('u-2', '1 GP')]), soldAs(rec, [sale('u-1', '9 GP')]),
+            soldAs({ veil: null }, [{ type: 'sale', payload: { item: 'Rope', veil: null } }])]);""")
+        self.assertEqual(got, [None, None, None, {"price": "7 GP", "day": 5, "vendor": "Wick's"}, {"price": "9 GP", "day": None, "vendor": None}, None])
 
     def test_said_in_its_place(self):
         got = self.rules("""

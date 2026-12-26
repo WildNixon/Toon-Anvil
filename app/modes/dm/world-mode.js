@@ -27,7 +27,7 @@ export async function render(root) {
   const left = () => root.dataset.rendered !== 'dm-world';
   if (left()) return;
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(DM_CUSTOM, async () => {
+  unsubscribe = live.subscribe([...DM_CUSTOM, 'custom-spells'], async () => {
     if (left()) { unsubscribe?.(); unsubscribe = null; return; }
     await dmData();
     if (!left()) keeping(box, draw);

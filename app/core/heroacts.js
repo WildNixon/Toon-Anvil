@@ -202,6 +202,6 @@ export function castingFor(d, spell) {
     if (gift) return gift;
   }
   const mine = casters.filter((x) => x.name === from);
-  const listed = mine.length ? mine : casters.filter((x) => (spell.classes || []).includes(x.name));
+  const listed = mine.length ? mine : casters.filter((x) => (spell.classes || []).includes(x.name) || x.on?.includes(spell.name));
   return listed.sort((a, b) => b.saveDc - a.saveDc)[0] || d.spellcasting;
 }

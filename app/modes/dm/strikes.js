@@ -15,6 +15,7 @@ import { STATES } from '../../core/quests.js';
 import { standingWords } from '../../core/regard.js';
 import { clampRepute } from '../shop/pricing.js';
 import { questsOf } from './quests.js';
+import { landMade } from './landing.js';
 import { once, readEvents, repaintDays } from './days.js';
 
 const signed = (n) => `${n > 0 ? '+' : ''}${n}`;
@@ -102,7 +103,8 @@ export async function clockSet(campaign, { clock, struck, fired }, keep) {
   await strikesSaved(campaign, [{ clock, fired }], keep);
 }
 
-/** The rest of a day that was turned and saved: `struck` is what turnDay() answered. */
+/** The rest of a day that was turned and saved: `struck` is what turnDay()
+    answered. True when something a hero was making is finished and in their pack. */
 export async function dayTurned(campaign, struck, keep, { jumped = false } = {}) {
   const { day } = campaign;
   const here = { campaignId: campaign.id };
@@ -119,6 +121,7 @@ export async function dayTurned(campaign, struck, keep, { jumped = false } = {})
       filled: s.filled, size: s.size, struck: true, day }, here);
   }
   await strikesSaved(campaign, struck, keep);
+  return landMade(campaign);
 }
 
 /**

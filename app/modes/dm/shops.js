@@ -19,6 +19,7 @@ import {
   askingPrice, boughtUp, followFaction, hereOf, nextCart, regardNow, setCustom, setRegard, tradeOf,
 } from '../shop/market.js';
 import { aboutItem } from '../shop/describe.js';
+import { callButtons } from './callit.js';
 import { smithy } from '../shop/magic.js';
 import { moveDrawer, openDraft, putOnShelf } from './drawer.js';
 import { changeThing, giftCampaign, waitingThings } from './drawer-panel.js';
@@ -112,7 +113,7 @@ function shelves(shop, edit = null, note = null) {
         el('td', {}, el('strong', {}, item.name),
           item.reserve ? el('small', { class: 'shelf-kept' }, 'Kept for friends') : null,
           boughtUp(demand) ? el('small', { class: 'shelf-kept' }, boughtUp(demand)) : null,
-          aboutItem(`shelf:${shop.id}:${item.key}`, item, books)),
+          aboutItem(`shelf:${shop.id}:${item.key}`, item, books, { after: callButtons })),
         el('td', {}, kind),
         el('td', { class: 'mono' }, item.costCp ? asPrice(item.costCp) : 'none'),
         asked,
@@ -125,7 +126,7 @@ function shelves(shop, edit = null, note = null) {
           type: 'checkbox', checked: !!item.reserve, 'aria-label': `Keep ${item.name} for friends`,
           onChange: (e) => edit({ op: 'reserve', key: item.key, on: e.target.checked }),
         }), ' Kept for friends'),
-        aboutItem(`shelf:${shop.id}:${item.key}`, item, books)),
+        aboutItem(`shelf:${shop.id}:${item.key}`, item, books, { after: callButtons })),
       el('td', { 'data-head': 'Kind' }, kind),
       el('td', { class: 'mono', 'data-head': 'Book price' }, item.costCp ? asPrice(item.costCp) : 'none'),
       el('td', { 'data-head': 'Its price, in GP' }, box(`Price of ${item.name}, in GP`, item.key, item.priceCp,

@@ -84,7 +84,7 @@ the connectors — is in the changelog, one dated entry per epic.
 
 | Area | What was verified |
 |---|---|
-| **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance, play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
+| **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance (one, or all of a book at once), play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
 | **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour. |
 | **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. |
 | **Now and Hero** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. A thing the DM has not said the truth of is only its look. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. A card for the talk that is on. |
@@ -302,8 +302,10 @@ give it to a hero, put it in the party chest or put it on the shelf of a shop.
 Give it **veiled**, and the hero has what it looks like, in your words: a plain
 sword still swings, and the rest is not sent to any player's screen. Whoever
 holds it when you press **Say what it is** then has the thing itself in its
-place. Treasure out of a hoard, or out of a book by its name, can be given
-veiled too.
+place. You may say what it looks to be worth: a shop pays half of that for it,
+after asking the player once, and the drawer then says where it was sold.
+Treasure out of a hoard, or out of a book by its name, can be given veiled
+too.
 
 **Treasure and improv results still say where they came from** — SRD content
 is marked `SRD`, authored tables are marked `authored`, and a DM reading one

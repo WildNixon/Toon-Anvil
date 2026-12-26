@@ -31,8 +31,8 @@ export const turnNow = () => (atTable() ? turnKeyOf(liveRecord()) : null);
 export const fightRuns = () => Boolean(atTable() ? turnNow() : getContext().fightId);
 
 /** Why it could not be paid for, as the player reads it. */
-const refusal = (reason, spell, how) => ({
-  pool: `${how.pool} is used up`,
+const refusal = ({ reason, say }, spell, how) => ({
+  pool: say,
   ritual: `${spell.name} is a Ritual only while you have it prepared`,
   'no slot': how.slot ? 'That slot is spent already' : 'No slot high enough is left',
 }[reason] || `${spell.name} cannot be cast now`);
@@ -134,7 +134,7 @@ export async function payCast(spell, how, mech, yes, { alone = null, owes = null
       const out = castNow(c, d, spell, how, { mech, turn: turnNow(), agreed: yes.agreed, remember: yes.remember, alone });
       asks = open(out, yes);
       if (asks.length) return;          // the hero as they were: nothing is saved
-      if (!out.ok) throw new Error(refusal(out.reason, spell, how));
+      if (!out.ok) throw new Error(refusal(out, spell, how));
       const one = owes?.(out.level);
       if (one) {
         const { concentration, concentrationId: held } = out.hero;

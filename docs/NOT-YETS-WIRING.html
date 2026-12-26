@@ -1,0 +1,1456 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Not yets: wiring and flow</title>
+<style>
+:root{
+  /* One column. Each drawing sits in a frame that scrolls sideways by itself. */
+  --bg:#e9eef0; --panel:#fbfcfa; --ink:#14242c; --soft:#4a5d66; --rule:#b9c6cb; --no:#b00020; --on:#ffffff;
+  --body:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0e1b22; --panel:#16272f; --ink:#e8f0f1; --soft:#a6b9bf; --rule:#3a4f58; --no:#ff7d8f; --on:#0e1b22; color-scheme:dark}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--body);overflow-x:hidden}
+header,section{max-width:1240px;margin:auto;padding:24px 14px}
+h1{font:800 clamp(26px,5vw,42px)/1.08 var(--body);margin:0 0 10px}
+h2{font:800 24px/1.15 var(--body);margin:0 0 10px}
+h3{font:800 19px/1.2 var(--body);margin:26px 0 8px}
+h4{font:700 16px/1.25 var(--body);margin:0 0 4px}
+h4 small{font-weight:400;color:var(--soft);font-size:13px}
+p{max-width:72ch;margin:0 0 10px}
+a{color:inherit}
+code{font:600 .88em ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.land{background:var(--panel)}
+figure{margin:0 0 22px}
+figcaption{color:var(--soft);font-size:14.5px;margin-top:8px;max-width:86ch}
+.scroll{overflow-x:auto;max-width:100%;border:1px solid var(--rule);border-radius:8px;background:var(--bg);-webkit-overflow-scrolling:touch}
+.land .scroll{background:var(--bg)}
+svg{display:block;max-width:none;color:var(--ink)}
+svg text{font:600 12px "Segoe UI",Roboto,"Helvetica Neue",Arial,"Liberation Sans",sans-serif;fill:var(--ink)}
+svg .lane{fill:var(--panel);stroke:var(--rule);stroke-width:1}
+svg .lane.guard{stroke:var(--no);stroke-dasharray:7 4;stroke-width:1.3}
+svg .lname{font-weight:800;font-size:12.5px;fill:var(--soft)}
+svg .w{fill:none;stroke:currentColor;stroke-width:1.3}
+svg .b rect:first-child{fill:var(--bg);stroke:var(--soft);stroke-width:1}
+svg .b .t2{font-weight:400;font-size:11.5px;fill:var(--soft)}
+svg .b.k-q .t1{fill:var(--soft)}
+svg .b.k-c rect:first-child{stroke:var(--g);stroke-width:2.6}
+svg .b.k-n rect:first-child{stroke:var(--g);stroke-width:2.6;fill:var(--g);fill-opacity:.14}
+svg .b.k-m rect:first-child{stroke:var(--g);stroke-width:2.2;stroke-dasharray:6 4}
+svg .pill{fill:var(--g);stroke:none}
+svg .pt{font-size:10px;font-weight:800;fill:var(--on)}
+svg .hard{fill:var(--bg);stroke:var(--no);stroke-width:1.2}
+svg .ht{font-size:10px;font-weight:700;fill:var(--no)}
+svg .lb{fill:var(--bg);stroke:none}
+svg .lbl{font-weight:400;font-size:11.5px;fill:var(--ink)}
+svg .lbl.no{font-weight:700;fill:var(--no)}
+svg .stop circle{fill:var(--no)}
+svg .stop path{stroke:var(--on);stroke-width:2;fill:none}
+ul.key{list-style:none;display:flex;flex-wrap:wrap;gap:8px 20px;margin:10px 0 18px;padding:0;font-size:14.5px}
+ul.key li{display:flex;align-items:center;gap:7px}
+ul.key i{display:inline-block;width:26px;height:15px;border:1px solid var(--soft);border-radius:3px;--g:var(--ink)}
+ul.key i.k-c{border:2.6px solid var(--g)}
+ul.key i.k-n{border:2.6px solid var(--g);background:color-mix(in srgb,var(--g) 16%,transparent)}
+ul.key i.k-m{border:2.2px dashed var(--g)}
+.pillk,.tag{display:inline-block;background:var(--g,var(--ink));color:var(--on);font-size:11px;font-weight:800;padding:1px 6px;border-radius:3px;vertical-align:2px}
+.hardk{display:inline-block;border:1.2px solid var(--no);color:var(--no);font-size:11px;font-weight:700;padding:0 5px;border-radius:3px}
+.filter{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 8px}
+.filter button{font:600 14px var(--body);padding:6px 11px;border-radius:999px;border:2px solid var(--g,var(--ink));background:transparent;color:var(--ink);cursor:pointer}
+.filter button[aria-pressed="true"]{background:var(--g,var(--ink));color:var(--on)}
+.jump{font-size:14.5px;color:var(--soft);max-width:none}
+.eve{display:flex;gap:12px;padding:12px;width:max-content}
+.phase{flex:none;border:1px solid var(--rule);border-radius:8px;padding:8px 10px;background:var(--panel)}
+.phase h4{color:var(--soft);font-size:13px;text-transform:uppercase;letter-spacing:.05em}
+.stages{display:flex;gap:18px}
+.stage{flex:0 0 158px;position:relative;display:flex;flex-direction:column;gap:5px;border:1.2px solid var(--soft);border-radius:6px;padding:7px 8px;background:var(--bg);font-size:14px}
+.stage+.stage::before{content:"";position:absolute;left:-15px;top:14px;width:11px;height:2px;background:var(--soft)}
+.stage+.stage::after{content:"";position:absolute;left:-8px;top:10px;border:5px solid transparent;border-left-color:var(--soft)}
+.stage small{color:var(--soft);font-size:12px;line-height:1.3}
+.chip{display:block;text-decoration:none;border-left:5px solid var(--g);background:var(--panel);padding:2px 6px;font-size:12px;font-weight:800;border-radius:2px;line-height:1.3}
+.chip i{display:block;font-style:normal;font-weight:400;color:var(--soft)}
+.strip{margin:14px 0 24px}
+.strip.maybe .st{border-style:dashed}
+.why{color:var(--soft);font-size:14.5px;max-width:92ch}
+.lanes{display:grid;grid-template-columns:78px repeat(var(--n),200px);grid-auto-rows:auto;gap:7px 10px;padding:10px;width:max-content}
+.num{grid-row:1;justify-self:start;font:800 12px var(--body);color:var(--on);background:var(--soft);border-radius:999px;min-width:22px;height:22px;display:grid;place-items:center}
+.who{grid-column:1;align-self:stretch;display:flex;align-items:center;position:sticky;left:0;z-index:1;margin-left:-10px;padding-left:10px;background:var(--bg);font-weight:800;font-size:12.5px;color:var(--soft);line-height:1.2}
+.st{border:1.3px solid var(--soft);border-left:5px solid var(--g);border-radius:6px;padding:7px 9px;background:var(--panel);font-size:13.5px;line-height:1.38;overflow-wrap:anywhere}
+.st.pl{background:var(--bg)}
+.land .st.pl{background:var(--bg)}
+.st.srv{border:1.3px dashed var(--soft);background:transparent;font-size:12.5px;color:var(--soft)}
+.st.no{border-color:var(--no);color:var(--ink)}
+.st .x{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--no);color:var(--on);font-weight:800;font-size:12px;line-height:1;vertical-align:1px}
+.btn{display:inline-block;border:1px solid var(--soft);border-radius:4px;padding:0 5px;background:color-mix(in srgb,var(--soft) 16%,transparent);font-weight:600;white-space:normal}
+@media (max-width:420px){header,section{padding:18px 10px}.lanes{grid-template-columns:56px repeat(var(--n),190px);gap:7px 8px}.who{font-size:11.5px}}
+
+.g-done{--g:var(--soft)}
+
+.g-talk{--g:#6a3fa0}.g-saving{--g:#17687f}.g-loot{--g:#7d5600}.g-fight{--g:#a12a2a}.g-homebrew{--g:#2b6a33}.g-table{--g:#5a5f00}.g-checks{--g:#8a3b12}
+@media (prefers-color-scheme:dark){.g-talk{--g:#c9a8f5}.g-saving{--g:#7fcbe3}.g-loot{--g:#e8bb52}.g-fight{--g:#f3a0a0}.g-homebrew{--g:#93d49b}.g-table{--g:#d2d76e}.g-checks{--g:#f0a56b}}
+body[data-g="talk"] .grp:not(.g-talk){display:none}body[data-g="saving"] .grp:not(.g-saving){display:none}body[data-g="loot"] .grp:not(.g-loot){display:none}body[data-g="fight"] .grp:not(.g-fight){display:none}body[data-g="homebrew"] .grp:not(.g-homebrew){display:none}body[data-g="table"] .grp:not(.g-table){display:none}body[data-g="checks"] .grp:not(.g-checks){display:none}
+</style></head><body>
+<header>
+<h1>The Not yets: what joins to what, and where each sits in an evening</h1>
+<p>Every line under &ldquo;Not yet&rdquo; in <code>CHANGELOG.md</code> (3.12.0, 3.11.0, 3.10.0, 3.7.0, 3.6.1) that is still open, drawn from <code>docs/DESIGN-NOT-YETS.md</code>. The parts of the skill and tool checks that are still to do (<code>docs/ACTION-PLAN-3.13.md</code>, section 0) are drawn with them in their own colour. Read against the code at <code>da55e07</code>. Nothing here is built yet.</p>
+<p>Tags: <b>TALK-A, B, C</b> &middot; <b>SAVE-1</b> &middot; <b>LOOT-a, b, c</b> &middot; <b>FIGHT-A1, A2, B, C1, C2</b> &middot; <b>BREW-H1, H1s, H2</b> &middot; <b>TABLE</b> &middot; <b>CHK-04 to CHK-13</b>. The design names each the same way.</p>
+<nav class="filter" aria-label="Show one group">
+<button type="button" data-f="all" aria-pressed="true">Everything</button>
+<button type="button" class="g-talk" data-f="talk" aria-pressed="false">Talk</button><button type="button" class="g-saving" data-f="saving" aria-pressed="false">Saving</button><button type="button" class="g-loot" data-f="loot" aria-pressed="false">Loot</button><button type="button" class="g-fight" data-f="fight" aria-pressed="false">Fight</button><button type="button" class="g-homebrew" data-f="homebrew" aria-pressed="false">Homebrew</button><button type="button" class="g-table" data-f="table" aria-pressed="false">A real table</button><button type="button" class="g-checks" data-f="checks" aria-pressed="false">Checks still to do</button>
+</nav><p class="jump">Jump to: <a href="#wiring">the wiring</a> · <a href="#flow">the flow</a> · <a href="#w-talk">Talk</a> · <a href="#w-saving">Saving</a> · <a href="#w-loot">Loot</a> · <a href="#w-fight">Fight</a> · <a href="#w-homebrew">Homebrew</a> · <a href="#w-table">A real table</a> · <a href="#w-checks">Checks still to do</a></p></header>
+<div class="land"><section id="wiring"><h2>Part 1. The wiring diagram</h2><p>Five lanes, from the DM's screen at the top to the player's phone at the bottom. Whatever goes down to a phone passes the server guard. A wide drawing scrolls sideways inside its own frame.</p><ul class="key"><li><i class="k-q"></i>There already, used as it is</li><li><i class="k-c"></i>Changed</li><li><i class="k-n"></i>New</li><li><i class="k-m"></i>Only if you decide for it</li><li><span class="pillk">TAG</span>Which item it belongs to</li><li><span class="hardk">hard rule</span>Needs a reviewer who did not write it</li><li><svg width="18" height="18" class="stopk"><g class="stop"><circle cx="9" cy="9" r="7.5"/><path d="M5.5 5.5l7 7m0 -7l-7 7"/></g></svg>Refused here. The line that starts with × says what does not pass</li></ul>
+<figure class="all" id="w-overview"><h3>Overview: every group, lane by lane</h3><div class="scroll"><svg viewBox="0 0 1800 702" width="1800" height="702" role="img" aria-label="Seven columns, one for each group, across five lanes from the DM&#x27;s screen down to the player&#x27;s phone. In every column the arrow from the server to the phone carries a mark that says what is refused.">
+<defs><marker id="m-overview" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker></defs>
+<rect class="lane" x="4" y="44" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="74">The DM&#x27;s</text><text class="lname" x="12" y="90">screen</text>
+<rect class="lane" x="4" y="180" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="210">Core</text><text class="lname" x="12" y="226">rules</text>
+<rect class="lane" x="4" y="316" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="346">Store</text><text class="lname" x="12" y="362">and sync</text>
+<rect class="lane guard" x="4" y="452" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="482">Server</text><text class="lname" x="12" y="498">guard</text>
+<rect class="lane" x="4" y="588" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="618">The player&#x27;s</text><text class="lname" x="12" y="634">phone</text>
+<path class="w" marker-end="url(#m-overview)" d="M256 102 256 192"/>
+<path class="w" marker-end="url(#m-overview)" d="M256 238 256 328"/>
+<path class="w" marker-end="url(#m-overview)" d="M256 374 256 464"/>
+<path class="w" marker-end="url(#m-overview)" d="M256 510 256 600"/>
+<path class="w" marker-end="url(#m-overview)" d="M496 102 496 192"/>
+<path class="w" marker-end="url(#m-overview)" d="M496 238 496 328"/>
+<path class="w" marker-end="url(#m-overview)" d="M496 374 496 464"/>
+<path class="w" marker-end="url(#m-overview)" d="M496 510 496 600"/>
+<path class="w" marker-end="url(#m-overview)" d="M736 102 736 192"/>
+<path class="w" marker-end="url(#m-overview)" d="M736 238 736 328"/>
+<path class="w" marker-end="url(#m-overview)" d="M736 374 736 464"/>
+<path class="w" marker-end="url(#m-overview)" d="M736 510 736 600"/>
+<path class="w" marker-end="url(#m-overview)" d="M976 102 976 192"/>
+<path class="w" marker-end="url(#m-overview)" d="M976 238 976 328"/>
+<path class="w" marker-end="url(#m-overview)" d="M976 374 976 464"/>
+<path class="w" marker-end="url(#m-overview)" d="M976 510 976 600"/>
+<path class="w" marker-end="url(#m-overview)" d="M1216 102 1216 192"/>
+<path class="w" marker-end="url(#m-overview)" d="M1216 238 1216 328"/>
+<path class="w" marker-end="url(#m-overview)" d="M1216 374 1216 464"/>
+<path class="w" marker-end="url(#m-overview)" d="M1216 510 1216 600"/>
+<path class="w" marker-end="url(#m-overview)" d="M1456 102 1456 192"/>
+<path class="w" marker-end="url(#m-overview)" d="M1456 238 1456 328"/>
+<path class="w" marker-end="url(#m-overview)" d="M1456 374 1456 464"/>
+<path class="w" marker-end="url(#m-overview)" d="M1456 510 1456 600"/>
+<path class="w" marker-end="url(#m-overview)" d="M1696 328 1696 102"/>
+<path class="w" marker-end="url(#m-overview)" d="M1696 510 1696 600"/>
+<g class="b k-c g-talk"><rect x="134" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="75" text-anchor="middle">dm/social.js: a talk</text>
+<text class="t2" x="232" y="92" text-anchor="middle">new line; no empty box</text>
+<rect class="pill" x="142" y="47" width="60" height="15" rx="3"/><text class="pt" x="172" y="58" text-anchor="middle">TALK-B·C</text>
+</g>
+<g class="b k-n g-talk"><rect x="134" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="211" text-anchor="middle">scenes.js talkWords()</text>
+<text class="t2" x="232" y="228" text-anchor="middle">social.js cueAsk</text>
+<rect class="pill" x="142" y="183" width="60" height="15" rx="3"/><text class="pt" x="172" y="194" text-anchor="middle">TALK-B·C</text>
+</g>
+<g class="b k-c g-talk"><rect x="134" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="347" text-anchor="middle">db.js dataFile + token</text>
+<text class="t2" x="232" y="364" text-anchor="middle">sw.js keeps a good answer</text>
+<rect class="pill" x="142" y="319" width="47" height="15" rx="3"/><text class="pt" x="165.5" y="330" text-anchor="middle">TALK-B</text>
+</g>
+<g class="b k-n g-talk"><rect x="134" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="483" text-anchor="middle">serve.py send_head gate</text>
+<text class="t2" x="232" y="500" text-anchor="middle">the DM&#x27;s file: DM only</text>
+<rect class="pill" x="142" y="455" width="47" height="15" rx="3"/><text class="pt" x="165.5" y="466" text-anchor="middle">TALK-B</text>
+<rect class="hard" x="266" y="455" width="56" height="15" rx="3"/><text class="ht" x="294" y="466" text-anchor="middle">hard rule</text>
+</g>
+<g class="b k-q g-talk"><rect x="134" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="619" text-anchor="middle">sceneside.js</text>
+<text class="t2" x="232" y="636" text-anchor="middle">reads social.json only</text>
+</g>
+<g class="b k-n g-saving"><rect x="374" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="75" text-anchor="middle">runner.js landTogether</text>
+<text class="t2" x="472" y="92" text-anchor="middle">one press, one act</text>
+<rect class="pill" x="382" y="47" width="47" height="15" rx="3"/><text class="pt" x="405.5" y="58" text-anchor="middle">SAVE-1</text>
+</g>
+<g class="b k-n g-saving"><rect x="374" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="211" text-anchor="middle">events.js linesOf</text>
+<text class="t2" x="472" y="228" text-anchor="middle">tellLines: logAll&#x27;s parts</text>
+<rect class="pill" x="382" y="183" width="47" height="15" rx="3"/><text class="pt" x="405.5" y="194" text-anchor="middle">SAVE-1</text>
+</g>
+<g class="b k-n g-saving"><rect x="374" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="347" text-anchor="middle">db.js ServerAdapter.land</text>
+<text class="t2" x="472" y="364" text-anchor="middle">three tries, one act id</text>
+<rect class="pill" x="382" y="319" width="47" height="15" rx="3"/><text class="pt" x="405.5" y="330" text-anchor="middle">SAVE-1</text>
+</g>
+<g class="b k-n g-saving"><rect x="374" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="483" text-anchor="middle">serve.py _land</text>
+<text class="t2" x="472" y="500" text-anchor="middle">together.py: all or none</text>
+<rect class="pill" x="382" y="455" width="47" height="15" rx="3"/><text class="pt" x="405.5" y="466" text-anchor="middle">SAVE-1</text>
+<rect class="hard" x="506" y="455" width="56" height="15" rx="3"/><text class="ht" x="534" y="466" text-anchor="middle">hard rule</text>
+</g>
+<g class="b k-q g-saving"><rect x="374" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="619" text-anchor="middle">sheet, fight, Story</text>
+<text class="t2" x="472" y="636" text-anchor="middle">hp and the line together</text>
+</g>
+<g class="b k-c g-loot"><rect x="614" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="75" text-anchor="middle">drawer-panel.js</text>
+<text class="t2" x="712" y="92" text-anchor="middle">worth box; two ways to say</text>
+<rect class="pill" x="622" y="47" width="60" height="15" rx="3"/><text class="pt" x="652" y="58" text-anchor="middle">LOOT-a·b</text>
+</g>
+<g class="b k-n g-loot"><rect x="614" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="211" text-anchor="middle">veil.js, materials.js</text>
+<text class="t2" x="712" y="228" text-anchor="middle">SAID_KEYS; heaps add up</text>
+<rect class="pill" x="622" y="183" width="72" height="15" rx="3"/><text class="pt" x="658" y="194" text-anchor="middle">LOOT-a·b·c</text>
+</g>
+<g class="b k-c g-loot"><rect x="614" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="347" text-anchor="middle">drawer record, DM only</text>
+<text class="t2" x="712" y="364" text-anchor="middle">worthCp; curse: kept, told</text>
+<rect class="pill" x="622" y="319" width="60" height="15" rx="3"/><text class="pt" x="652" y="330" text-anchor="middle">LOOT-a·b</text>
+</g>
+<g class="b k-q g-loot"><rect x="614" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="483" text-anchor="middle">table.py redact_drawer</text>
+<text class="t2" x="712" y="500" text-anchor="middle">plain_veils: unchanged</text>
+</g>
+<g class="b k-c g-loot"><rect x="614" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="619" text-anchor="middle">shop.js sell(); sheet.js</text>
+<text class="t2" x="712" y="636" text-anchor="middle">Sell as it looks; Cursed.</text>
+<rect class="pill" x="622" y="591" width="60" height="15" rx="3"/><text class="pt" x="652" y="602" text-anchor="middle">LOOT-a·b</text>
+</g>
+<g class="b k-c g-fight"><rect x="854" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="75" text-anchor="middle">fightdesk.js, runner.js</text>
+<text class="t2" x="952" y="92" text-anchor="middle">layFailed; near; heardAt</text>
+<rect class="pill" x="862" y="47" width="91" height="15" rx="3"/><text class="pt" x="907.5" y="58" text-anchor="middle">FIGHT-A1·A2·B</text>
+</g>
+<g class="b k-n g-fight"><rect x="854" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="211" text-anchor="middle">fight.js laysOf, earlyOf</text>
+<text class="t2" x="952" y="228" text-anchor="middle">derive.js: one weapon</text>
+<rect class="pill" x="862" y="183" width="91" height="15" rx="3"/><text class="pt" x="907.5" y="194" text-anchor="middle">FIGHT-A1·B·C1</text>
+<rect class="hard" x="986" y="183" width="56" height="15" rx="3"/><text class="ht" x="1014" y="194" text-anchor="middle">hard rule</text>
+</g>
+<g class="b k-c g-fight"><rect x="854" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="347" text-anchor="middle">hand.js; giving.js twin</text>
+<text class="t2" x="952" y="364" text-anchor="middle">give {key, by, level, to}</text>
+<rect class="pill" x="862" y="319" width="78" height="15" rx="3"/><text class="pt" x="901" y="330" text-anchor="middle">FIGHT-C1·C2</text>
+</g>
+<g class="b k-c g-fight"><rect x="854" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="483" text-anchor="middle">giving.py lay_on_hero</text>
+<text class="t2" x="952" y="500" text-anchor="middle">settle: fed {fight, round}</text>
+<rect class="pill" x="862" y="455" width="78" height="15" rx="3"/><text class="pt" x="901" y="466" text-anchor="middle">FIGHT-C1·C2</text>
+</g>
+<g class="b k-c g-fight"><rect x="854" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="619" text-anchor="middle">cast.js; effects.js</text>
+<text class="t2" x="952" y="636" text-anchor="middle">Which weapon? Heroism: 3</text>
+<rect class="pill" x="862" y="591" width="97" height="15" rx="3"/><text class="pt" x="910.5" y="602" text-anchor="middle">FIGHT-A1·C1·C2</text>
+</g>
+<g class="b k-n g-homebrew"><rect x="1094" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="75" text-anchor="middle">homebrew/origin.js</text>
+<text class="t2" x="1192" y="92" text-anchor="middle">class.js: the reviews</text>
+<rect class="pill" x="1102" y="47" width="72" height="15" rx="3"/><text class="pt" x="1138" y="58" text-anchor="middle">BREW-H1·H2</text>
+</g>
+<g class="b k-c g-homebrew"><rect x="1094" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="211" text-anchor="middle">store.js ownOf, listsHere</text>
+<text class="t2" x="1192" y="228" text-anchor="middle">derive.js: the kind guard</text>
+<rect class="pill" x="1102" y="183" width="72" height="15" rx="3"/><text class="pt" x="1138" y="194" text-anchor="middle">BREW-H1·H2</text>
+<rect class="hard" x="1226" y="183" width="56" height="15" rx="3"/><text class="ht" x="1254" y="194" text-anchor="middle">hard rule</text>
+</g>
+<g class="b k-c g-homebrew"><rect x="1094" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="347" text-anchor="middle">app.js reconcileHp</text>
+<text class="t2" x="1192" y="364" text-anchor="middle">rules missing: no write</text>
+<rect class="pill" x="1102" y="319" width="53" height="15" rx="3"/><text class="pt" x="1128.5" y="330" text-anchor="middle">BREW-H1</text>
+</g>
+<g class="b k-c g-homebrew"><rect x="1094" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="483" text-anchor="middle">table.py may_write: as is</text>
+<text class="t2" x="1192" y="500" text-anchor="middle">giving.py: own feats</text>
+<rect class="pill" x="1102" y="455" width="60" height="15" rx="3"/><text class="pt" x="1132" y="466" text-anchor="middle">BREW-H1s</text>
+</g>
+<g class="b k-c g-homebrew"><rect x="1094" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="619" text-anchor="middle">build.js pickers</text>
+<text class="t2" x="1192" y="636" text-anchor="middle">Puddlefolk (homebrew)</text>
+<rect class="pill" x="1102" y="591" width="72" height="15" rx="3"/><text class="pt" x="1138" y="602" text-anchor="middle">BREW-H1·H2</text>
+</g>
+<g class="b k-c g-checks"><rect x="1334" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="75" text-anchor="middle">dm/party.js: A check</text>
+<text class="t2" x="1432" y="92" text-anchor="middle">callit.js, hidden.js</text>
+<rect class="pill" x="1342" y="47" width="103" height="15" rx="3"/><text class="pt" x="1393.5" y="58" text-anchor="middle">CHK-05·08·09·11</text>
+</g>
+<g class="b k-n g-checks"><rect x="1334" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="211" text-anchor="middle">core/checks.js</text>
+<text class="t2" x="1432" y="228" text-anchor="middle">callLines, readCalls, tally</text>
+<rect class="pill" x="1342" y="183" width="66" height="15" rx="3"/><text class="pt" x="1375" y="194" text-anchor="middle">CHK-05·08</text>
+</g>
+<g class="b k-c g-checks"><rect x="1334" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="347" text-anchor="middle">events.js logAll; live.js</text>
+<text class="t2" x="1432" y="364" text-anchor="middle">one line for each hero</text>
+<rect class="pill" x="1342" y="319" width="47" height="15" rx="3"/><text class="pt" x="1365.5" y="330" text-anchor="middle">CHK-05</text>
+</g>
+<g class="b k-n g-checks"><rect x="1334" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="483" text-anchor="middle">serve.py _checks</text>
+<text class="t2" x="1432" y="500" text-anchor="middle">table.py _refuse_check</text>
+<rect class="pill" x="1342" y="455" width="47" height="15" rx="3"/><text class="pt" x="1365.5" y="466" text-anchor="middle">CHK-05</text>
+<rect class="hard" x="1466" y="455" width="56" height="15" rx="3"/><text class="ht" x="1494" y="466" text-anchor="middle">hard rule</text>
+</g>
+<g class="b k-n g-checks"><rect x="1334" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="619" text-anchor="middle">checkside.js: the card</text>
+<text class="t2" x="1432" y="636" text-anchor="middle">crafting; Help with a tool</text>
+<rect class="pill" x="1342" y="591" width="84" height="15" rx="3"/><text class="pt" x="1384" y="602" text-anchor="middle">CHK-04·10·13</text>
+</g>
+<g class="b k-n g-table"><rect x="1574" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="1672" y="75" text-anchor="middle">PLAYTEST.md, tried.py</text>
+<text class="t2" x="1672" y="92" text-anchor="middle">outside the app</text>
+<rect class="pill" x="1582" y="47" width="41" height="15" rx="3"/><text class="pt" x="1602.5" y="58" text-anchor="middle">TABLE</text>
+</g>
+<g class="b k-q g-table"><rect x="1574" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="1672" y="347" text-anchor="middle">data/events*.jsonl</text>
+<text class="t2" x="1672" y="364" text-anchor="middle">scenes, drawer: read only</text>
+</g>
+<g class="b k-q g-table"><rect x="1574" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="1672" y="483" text-anchor="middle">serve.py KINDS</text>
+<text class="t2" x="1672" y="500" text-anchor="middle">tried is no kind</text>
+</g>
+<g class="b k-q g-table"><rect x="1574" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="1672" y="619" text-anchor="middle">phones</text>
+<text class="t2" x="1672" y="636" text-anchor="middle">not read by the kit</text>
+</g>
+<rect class="lb" x="194.3" y="139.5" width="123.4" height="15" rx="3"/>
+<text class="lbl" x="256" y="151" text-anchor="middle">asks for the words</text>
+<rect class="lb" x="206.9" y="275.5" width="98.2" height="15" rx="3"/>
+<text class="lbl" x="256" y="287" text-anchor="middle">social-dm.json</text>
+<rect class="lb" x="178.55" y="411.5" width="154.9" height="15" rx="3"/>
+<text class="lbl" x="256" y="423" text-anchor="middle">GET with the DM&#x27;s token</text>
+<rect class="lb" x="169.1" y="540.5" width="173.8" height="29" rx="3"/>
+<text class="lbl" x="256" y="552" text-anchor="middle">ways, manners, token names</text>
+<text class="lbl no" x="256" y="566" text-anchor="middle">× social-dm.json: 404</text>
+<rect class="lb" x="431.15" y="139.5" width="129.7" height="15" rx="3"/>
+<text class="lbl" x="496" y="151" text-anchor="middle">the blows, as lines</text>
+<rect class="lb" x="405.95" y="275.5" width="180.1" height="15" rx="3"/>
+<text class="lbl" x="496" y="287" text-anchor="middle">{act, fight, heroes, lines}</text>
+<rect class="lb" x="446.9" y="411.5" width="98.2" height="15" rx="3"/>
+<text class="lbl" x="496" y="423" text-anchor="middle">POST /api/land</text>
+<rect class="lb" x="421.7" y="540.5" width="148.6" height="29" rx="3"/>
+<text class="lbl" x="496" y="552" text-anchor="middle">the bump; cut as today</text>
+<text class="lbl no" x="496" y="566" text-anchor="middle">× a player asking: 403</text>
+<rect class="lb" x="645.95" y="139.5" width="180.1" height="15" rx="3"/>
+<text class="lbl" x="736" y="151" text-anchor="middle">cover; without {name, text}</text>
+<rect class="lb" x="655.4" y="275.5" width="161.2" height="15" rx="3"/>
+<text class="lbl" x="736" y="287" text-anchor="middle">the record and its token</text>
+<rect class="lb" x="699.5" y="411.5" width="73" height="15" rx="3"/>
+<text class="lbl" x="736" y="423" text-anchor="middle">PUT drawer</text>
+<rect class="lb" x="642.8" y="540.5" width="186.4" height="29" rx="3"/>
+<text class="lbl" x="736" y="552" text-anchor="middle">the look; the built entry</text>
+<text class="lbl no" x="736" y="566" text-anchor="middle">× the truth, the curse words</text>
+<rect class="lb" x="889.1" y="139.5" width="173.8" height="15" rx="3"/>
+<text class="lbl" x="976" y="151" text-anchor="middle">who failed, what it brings</text>
+<rect class="lb" x="948.95" y="275.5" width="54.1" height="15" rx="3"/>
+<text class="lbl" x="976" y="287" text-anchor="middle">one act</text>
+<rect class="lb" x="926.9" y="411.5" width="98.2" height="15" rx="3"/>
+<text class="lbl" x="976" y="423" text-anchor="middle">POST /api/give</text>
+<rect class="lb" x="885.95" y="540.5" width="180.1" height="29" rx="3"/>
+<text class="lbl" x="976" y="552" text-anchor="middle">the effect; temp hit points</text>
+<text class="lbl no" x="976" y="566" text-anchor="middle">× cond, lays, from.act</text>
+<rect class="lb" x="1122.8" y="139.5" width="186.4" height="15" rx="3"/>
+<text class="lbl" x="1216" y="151" text-anchor="middle">the record, its name checked</text>
+<rect class="lb" x="1148" y="275.5" width="136" height="15" rx="3"/>
+<text class="lbl" x="1216" y="287" text-anchor="middle">lists; notHere(hero)</text>
+<rect class="lb" x="1157.45" y="411.5" width="117.1" height="15" rx="3"/>
+<text class="lbl" x="1216" y="423" text-anchor="middle">PUT homebrew/&lt;id&gt;</text>
+<rect class="lb" x="1132.25" y="540.5" width="167.5" height="29" rx="3"/>
+<text class="lbl" x="1216" y="552" text-anchor="middle">the record, whole, to all</text>
+<text class="lbl no" x="1216" y="566" text-anchor="middle">× a player writing one</text>
+<rect class="lb" x="1365.95" y="139.5" width="180.1" height="15" rx="3"/>
+<text class="lbl" x="1456" y="151" text-anchor="middle">the ask, the heroes, the DC</text>
+<rect class="lb" x="1413.2" y="275.5" width="85.6" height="15" rx="3"/>
+<text class="lbl" x="1456" y="287" text-anchor="middle">check_called</text>
+<rect class="lb" x="1400.6" y="411.5" width="110.8" height="15" rx="3"/>
+<text class="lbl" x="1456" y="423" text-anchor="middle">POST /api/events</text>
+<rect class="lb" x="1365.95" y="540.5" width="180.1" height="29" rx="3"/>
+<text class="lbl" x="1456" y="552" text-anchor="middle">the call, to that hero only</text>
+<text class="lbl no" x="1456" y="566" text-anchor="middle">× a kept DC is never sent</text>
+<rect class="lb" x="1618.55" y="139.5" width="154.9" height="15" rx="3"/>
+<text class="lbl" x="1696" y="151" text-anchor="middle">one night: numbers only</text>
+<rect class="lb" x="1615.4" y="540.5" width="161.2" height="29" rx="3"/>
+<text class="lbl" x="1696" y="552" text-anchor="middle">nothing new</text>
+<text class="lbl no" x="1696" y="566" text-anchor="middle">× data/tried: by no road</text>
+<g class="stop"><circle cx="256" cy="583" r="7.5"/><path d="M252.5 579.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="496" cy="583" r="7.5"/><path d="M492.5 579.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="736" cy="583" r="7.5"/><path d="M732.5 579.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="976" cy="583" r="7.5"/><path d="M972.5 579.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="1216" cy="583" r="7.5"/><path d="M1212.5 579.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="1456" cy="583" r="7.5"/><path d="M1452.5 579.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="1696" cy="583" r="7.5"/><path d="M1692.5 579.5l7 7m0 -7l-7 7"/></g>
+</svg></div><figcaption>One column for each group. Read a column downwards: what the DM's screen starts, the rule that is worked out, what is stored or sent, what the server lets through, and what the phone ends up with. Each mark on the last arrow names what a player is never given. Two of these change <code>serve.py</code> (TALK-B, SAVE-1) and three change <code>app/core/derive.js</code> (FIGHT-C1, BREW-H1, BREW-H2); none changes <code>tools/table.py</code> or <code>pricing.js</code>.</figcaption></figure>
+<figure class="grp g-talk" id="w-talk"><h3>Talk: the DM&#x27;s words (TALK-B), a real model (TALK-C), Composure (TALK-A)</h3><div class="scroll"><svg viewBox="0 0 1560 702" width="1560" height="702" role="img" aria-label="The DM&#x27;s half of the talk words moves to a file the server gives only to a seated DM. The rewording goes to a local model only. Composure, drawn dashed, would send a phone nothing.">
+<defs><marker id="m-talk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker></defs>
+<rect class="lane" x="4" y="44" width="1552" height="70" rx="6"/>
+<text class="lname" x="12" y="74">The DM&#x27;s</text><text class="lname" x="12" y="90">screen</text>
+<rect class="lane" x="4" y="180" width="1552" height="70" rx="6"/>
+<text class="lname" x="12" y="210">Core</text><text class="lname" x="12" y="226">rules</text>
+<rect class="lane" x="4" y="316" width="1552" height="70" rx="6"/>
+<text class="lname" x="12" y="346">Store</text><text class="lname" x="12" y="362">and sync</text>
+<rect class="lane guard" x="4" y="452" width="1552" height="70" rx="6"/>
+<text class="lname" x="12" y="482">Server</text><text class="lname" x="12" y="498">guard</text>
+<rect class="lane" x="4" y="588" width="1552" height="70" rx="6"/>
+<text class="lname" x="12" y="618">The player&#x27;s</text><text class="lname" x="12" y="634">phone</text>
+<path class="w" marker-end="url(#m-talk)" d="M232 102 232 163 532 163 532 192"/>
+<path class="w" marker-end="url(#m-talk)" d="M472 102 472 192"/>
+<path class="w" marker-end="url(#m-talk)" d="M472 238 472 328"/>
+<path class="w" marker-end="url(#m-talk)" d="M472 374 472 464"/>
+<path class="w" marker-end="url(#m-talk)" d="M442 464 442 435 232 435 232 374"/>
+<path class="w" marker-end="url(#m-talk)" d="M500 464 500 435 752 435 752 464"/>
+<path class="w" marker-end="url(#m-talk)" d="M472 510 472 600"/>
+<path class="w" marker-end="url(#m-talk)" d="M952 102 952 192"/>
+<path class="w" marker-end="url(#m-talk)" d="M952 238 952 328"/>
+<path class="w" marker-end="url(#m-talk)" d="M952 374 952 464"/>
+<path class="w" marker-end="url(#m-talk)" d="M1012 464 1012 435 1232 435 1232 464"/>
+<path class="w" marker-end="url(#m-talk)" d="M1122 102 1122 163 1072 163 1072 403 1032 403 1032 464"/>
+<path class="w" marker-end="url(#m-talk)" d="M1432 102 1432 192"/>
+<path class="w" marker-end="url(#m-talk)" d="M1432 238 1432 464"/>
+<path class="w" marker-end="url(#m-talk)" d="M1432 510 1432 600"/>
+<g class="b k-c g-talk"><rect x="134" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="75" text-anchor="middle">app.js: the seat is dm</text>
+<text class="t2" x="232" y="92" text-anchor="middle">keepTalkWords(), once</text>
+<rect class="pill" x="142" y="47" width="47" height="15" rx="3"/><text class="pt" x="165.5" y="58" text-anchor="middle">TALK-B</text>
+</g>
+<g class="b k-c g-talk"><rect x="374" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="75" text-anchor="middle">dm/social.js: the panel</text>
+<text class="t2" x="472" y="92" text-anchor="middle">new line; who may open</text>
+<rect class="pill" x="382" y="47" width="47" height="15" rx="3"/><text class="pt" x="405.5" y="58" text-anchor="middle">TALK-B</text>
+</g>
+<g class="b k-c g-talk"><rect x="854" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="75" text-anchor="middle">dm/social.js anotherWay</text>
+<text class="t2" x="952" y="92" text-anchor="middle">no empty box; says if cut</text>
+<rect class="pill" x="862" y="47" width="47" height="15" rx="3"/><text class="pt" x="885.5" y="58" text-anchor="middle">TALK-C</text>
+</g>
+<g class="b k-n g-talk"><rect x="1094" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="75" text-anchor="middle">tools/cue_trial.mjs</text>
+<text class="t2" x="1192" y="92" text-anchor="middle">48 asks, no table open</text>
+<rect class="pill" x="1102" y="47" width="47" height="15" rx="3"/><text class="pt" x="1125.5" y="58" text-anchor="middle">TALK-C</text>
+</g>
+<g class="b k-m g-talk"><rect x="1334" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="75" text-anchor="middle">dm/social.js head, end</text>
+<text class="t2" x="1432" y="92" text-anchor="middle">third clock; how: broke</text>
+<rect class="pill" x="1342" y="47" width="47" height="15" rx="3"/><text class="pt" x="1365.5" y="58" text-anchor="middle">TALK-A</text>
+</g>
+<g class="b k-n g-talk"><rect x="374" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="211" text-anchor="middle">scenes.js talkWords()</text>
+<text class="t2" x="472" y="228" text-anchor="middle">noWordsWhy, keepTalkWords</text>
+<rect class="pill" x="382" y="183" width="47" height="15" rx="3"/><text class="pt" x="405.5" y="194" text-anchor="middle">TALK-B</text>
+</g>
+<g class="b k-n g-talk"><rect x="854" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="211" text-anchor="middle">social.js cueAsk</text>
+<text class="t2" x="952" y="228" text-anchor="middle">cueKept, cueFaults</text>
+<rect class="pill" x="862" y="183" width="47" height="15" rx="3"/><text class="pt" x="885.5" y="194" text-anchor="middle">TALK-C</text>
+</g>
+<g class="b k-m g-talk"><rect x="1334" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="211" text-anchor="middle">social.js effect, moved</text>
+<text class="t2" x="1432" y="228" text-anchor="middle">isOver, endOf, list STEP</text>
+<rect class="pill" x="1342" y="183" width="47" height="15" rx="3"/><text class="pt" x="1365.5" y="194" text-anchor="middle">TALK-A</text>
+</g>
+<g class="b k-c g-talk"><rect x="134" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="347" text-anchor="middle">sw.js cache</text>
+<text class="t2" x="232" y="364" text-anchor="middle">keeps a good answer</text>
+<rect class="pill" x="142" y="319" width="47" height="15" rx="3"/><text class="pt" x="165.5" y="330" text-anchor="middle">TALK-B</text>
+</g>
+<g class="b k-c g-talk"><rect x="374" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="347" text-anchor="middle">db.js dataFile, readJson</text>
+<text class="t2" x="472" y="364" text-anchor="middle">token for the DM&#x27;s file</text>
+<rect class="pill" x="382" y="319" width="47" height="15" rx="3"/><text class="pt" x="405.5" y="330" text-anchor="middle">TALK-B</text>
+</g>
+<g class="b k-q"><rect x="854" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="347" text-anchor="middle">providers.js</text>
+<text class="t2" x="952" y="364" text-anchor="middle">generateText, social_cue</text>
+</g>
+<g class="b k-n g-talk"><rect x="374" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="483" text-anchor="middle">serve.py send_head</text>
+<text class="t2" x="472" y="500" text-anchor="middle">gate before the ETag block</text>
+<rect class="pill" x="382" y="455" width="47" height="15" rx="3"/><text class="pt" x="405.5" y="466" text-anchor="middle">TALK-B</text>
+<rect class="hard" x="506" y="455" width="56" height="15" rx="3"/><text class="ht" x="534" y="466" text-anchor="middle">hard rule</text>
+</g>
+<g class="b k-n g-talk"><rect x="614" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="483" text-anchor="middle">social.json: everybody</text>
+<text class="t2" x="712" y="500" text-anchor="middle">social-dm.json: the DM</text>
+<rect class="pill" x="622" y="455" width="47" height="15" rx="3"/><text class="pt" x="645.5" y="466" text-anchor="middle">TALK-B</text>
+</g>
+<g class="b k-q"><rect x="854" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="483" text-anchor="middle">serve.py /api/llm</text>
+<text class="t2" x="952" y="500" text-anchor="middle">DM&#x27;s token at a table</text>
+</g>
+<g class="b k-c g-talk"><rect x="1094" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="483" text-anchor="middle">connectors.py Ollama</text>
+<text class="t2" x="1192" y="500" text-anchor="middle">answer through _told()</text>
+<rect class="pill" x="1102" y="455" width="47" height="15" rx="3"/><text class="pt" x="1125.5" y="466" text-anchor="middle">TALK-C</text>
+</g>
+<g class="b k-q"><rect x="1334" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="483" text-anchor="middle">table.py redact_scene</text>
+<text class="t2" x="1432" y="500" text-anchor="middle">built from a list</text>
+</g>
+<g class="b k-q"><rect x="374" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="619" text-anchor="middle">sceneside.js</text>
+<text class="t2" x="472" y="636" text-anchor="middle">asks for social.json only</text>
+</g>
+<g class="b k-q"><rect x="1334" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="619" text-anchor="middle">the talk on the phone</text>
+<text class="t2" x="1432" y="636" text-anchor="middle">as today, until it is ended</text>
+</g>
+<rect class="lb" x="323.45" y="155.5" width="117.1" height="15" rx="3"/>
+<text class="lbl" x="382" y="167" text-anchor="middle">once for the seat</text>
+<rect class="lb" x="410.3" y="123.5" width="123.4" height="15" rx="3"/>
+<text class="lbl" x="472" y="135" text-anchor="middle">asks for the words</text>
+<rect class="lb" x="422.9" y="275.5" width="98.2" height="15" rx="3"/>
+<text class="lbl" x="472" y="287" text-anchor="middle">social-dm.json</text>
+<rect class="lb" x="410.3" y="395.5" width="123.4" height="15" rx="3"/>
+<text class="lbl" x="472" y="407" text-anchor="middle">GET + X-Toon-Token</text>
+<rect class="lb" x="265.85" y="427.5" width="142.3" height="15" rx="3"/>
+<text class="lbl" x="337" y="439" text-anchor="middle">a good answer is kept</text>
+<rect class="lb" x="558" y="427.5" width="136" height="15" rx="3"/>
+<text class="lbl" x="626" y="439" text-anchor="middle">is it the DM&#x27;s file?</text>
+<rect class="lb" x="366.2" y="540.5" width="211.6" height="29" rx="3"/>
+<text class="lbl" x="472" y="552" text-anchor="middle">ways, manners, token names</text>
+<text class="lbl no" x="472" y="566" text-anchor="middle">× social-dm.json: 404, never 304</text>
+<rect class="lb" x="865.1" y="123.5" width="173.8" height="15" rx="3"/>
+<text class="lbl" x="952" y="135" text-anchor="middle">name, kind, mood, the line</text>
+<rect class="lb" x="902.9" y="259.5" width="98.2" height="15" rx="3"/>
+<text class="lbl" x="952" y="271" text-anchor="middle">system, prompt</text>
+<rect class="lb" x="906.05" y="395.5" width="91.9" height="15" rx="3"/>
+<text class="lbl" x="952" y="407" text-anchor="middle">POST /api/llm</text>
+<rect class="lb" x="1063.45" y="427.5" width="117.1" height="15" rx="3"/>
+<text class="lbl" x="1122" y="439" text-anchor="middle">local models only</text>
+<rect class="lb" x="981.95" y="278.1" width="180.1" height="29" rx="3"/>
+<text class="lbl" x="1072" y="289.6" text-anchor="middle">48 asks, no token</text>
+<text class="lbl no" x="1072" y="303.6" text-anchor="middle">× table open: 401, it stops</text>
+<rect class="lb" x="1373.45" y="139.5" width="117.1" height="15" rx="3"/>
+<text class="lbl" x="1432" y="151" text-anchor="middle">tick: composure 3</text>
+<rect class="lb" x="1351.4" y="275.5" width="161.2" height="15" rx="3"/>
+<text class="lbl" x="1432" y="287" text-anchor="middle">composure, on the record</text>
+<rect class="lb" x="1345.1" y="540.5" width="173.8" height="29" rx="3"/>
+<text class="lbl" x="1432" y="552" text-anchor="middle">the talk, as today</text>
+<text class="lbl no" x="1432" y="566" text-anchor="middle">× composure; that it broke</text>
+<g class="stop"><circle cx="472" cy="583" r="7.5"/><path d="M468.5 579.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="1032" cy="447" r="7.5"/><path d="M1028.5 443.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="1432" cy="583" r="7.5"/><path d="M1428.5 579.5l7 7m0 -7l-7 7"/></g>
+</svg></div><figcaption>TALK-B: the gate stands in <code>send_head</code> before the ETag block, so a browser that was once the DM's is told 404 and not 304. TALK-C: an empty answer from Ollama becomes a refusal in words, for every Ollama job. TALK-A is dashed: it is built only if decision D7 is turned round.</figcaption></figure>
+<figure class="grp g-saving" id="w-saving"><h3>Saving: one press of Apply is one act (SAVE-1)</h3><div class="scroll"><svg viewBox="0 0 1560 702" width="1560" height="702" role="img" aria-label="The DM&#x27;s screen sends the fight, each hurt hero and the Story lines in one request to a new server door, which writes all of it or none. A player may not ask that door and is sent nothing new.">
+<defs><marker id="m-saving" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker></defs>
+<rect class="lane" x="4" y="44" width="1552" height="70" rx="6"/>
+<text class="lname" x="12" y="74">The DM&#x27;s</text><text class="lname" x="12" y="90">screen</text>
+<rect class="lane" x="4" y="180" width="1552" height="70" rx="6"/>
+<text class="lname" x="12" y="210">Core</text><text class="lname" x="12" y="226">rules</text>
+<rect class="lane" x="4" y="316" width="1552" height="70" rx="6"/>
+<text class="lname" x="12" y="346">Store</text><text class="lname" x="12" y="362">and sync</text>
+<rect class="lane guard" x="4" y="452" width="1552" height="70" rx="6"/>
+<text class="lname" x="12" y="482">Server</text><text class="lname" x="12" y="498">guard</text>
+<rect class="lane" x="4" y="588" width="1552" height="70" rx="6"/>
+<text class="lname" x="12" y="618">The player&#x27;s</text><text class="lname" x="12" y="634">phone</text>
+<path class="w" marker-end="url(#m-saving)" d="M272 56 272 27 532 27 532 56"/>
+<path class="w" marker-end="url(#m-saving)" d="M552 56 552 12 772 12 772 56"/>
+<path class="w" marker-end="url(#m-saving)" d="M402 102 402 163 232 163 232 192"/>
+<path class="w" marker-end="url(#m-saving)" d="M712 102 712 192"/>
+<path class="w" marker-end="url(#m-saving)" d="M792 102 792 163 1232 163 1232 192"/>
+<path class="w" marker-end="url(#m-saving)" d="M472 102 472 328"/>
+<path class="w" marker-end="url(#m-saving)" d="M952 102 952 328"/>
+<path class="w" marker-end="url(#m-saving)" d="M472 374 472 464"/>
+<path class="w" marker-end="url(#m-saving)" d="M496 464 496 435 682 435 682 464"/>
+<path class="w" marker-end="url(#m-saving)" d="M732 464 732 419 912 419 912 464"/>
+<path class="w" marker-end="url(#m-saving)" d="M992 464 992 435 1152 435 1152 464"/>
+<path class="w" marker-end="url(#m-saving)" d="M952 510 952 539 1347 539 1347 600"/>
+<path class="w" marker-end="url(#m-saving)" d="M1432 510 1432 600"/>
+<path class="w" marker-end="url(#m-saving)" d="M472 600 472 510"/>
+<g class="b k-q"><rect x="134" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="75" text-anchor="middle">fightdesk.js</text>
+<text class="t2" x="232" y="92" text-anchor="middle">Apply to 3</text>
+</g>
+<g class="b k-n g-saving"><rect x="374" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="75" text-anchor="middle">runner.js landTogether</text>
+<text class="t2" x="472" y="92" text-anchor="middle">landSend holds the queue</text>
+<rect class="pill" x="382" y="47" width="47" height="15" rx="3"/><text class="pt" x="405.5" y="58" text-anchor="middle">SAVE-1</text>
+</g>
+<g class="b k-n g-saving"><rect x="614" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="75" text-anchor="middle">runner.js heroBlow</text>
+<text class="t2" x="712" y="92" text-anchor="middle">record, changed, was, lines</text>
+<rect class="pill" x="622" y="47" width="47" height="15" rx="3"/><text class="pt" x="645.5" y="58" text-anchor="middle">SAVE-1</text>
+</g>
+<g class="b k-q"><rect x="854" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="75" text-anchor="middle">runner.js landOneByOne</text>
+<text class="t2" x="952" y="92" text-anchor="middle">today&#x27;s way, no server</text>
+</g>
+<g class="b k-c g-saving"><rect x="1094" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="75" text-anchor="middle">runner.js readShared</text>
+<text class="t2" x="1192" y="92" text-anchor="middle">no answer: read it again</text>
+<rect class="pill" x="1102" y="47" width="47" height="15" rx="3"/><text class="pt" x="1125.5" y="58" text-anchor="middle">SAVE-1</text>
+</g>
+<g class="b k-q"><rect x="134" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="211" text-anchor="middle">fight.js settleCall</text>
+<text class="t2" x="232" y="228" text-anchor="middle">landCall: unchanged</text>
+</g>
+<g class="b k-q"><rect x="614" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="211" text-anchor="middle">derive.js, read only</text>
+<text class="t2" x="712" y="228" text-anchor="middle">strikeHero&#x27;s numbers</text>
+</g>
+<g class="b k-n g-saving"><rect x="1094" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="211" text-anchor="middle">events.js linesOf</text>
+<text class="t2" x="1192" y="228" text-anchor="middle">tellLines; logAll uses both</text>
+<rect class="pill" x="1102" y="183" width="47" height="15" rx="3"/><text class="pt" x="1125.5" y="194" text-anchor="middle">SAVE-1</text>
+</g>
+<g class="b k-n g-saving"><rect x="374" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="347" text-anchor="middle">db.js ServerAdapter.land</text>
+<text class="t2" x="472" y="364" text-anchor="middle">POST, three tries</text>
+<rect class="pill" x="382" y="319" width="47" height="15" rx="3"/><text class="pt" x="405.5" y="330" text-anchor="middle">SAVE-1</text>
+</g>
+<g class="b k-q"><rect x="854" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="347" text-anchor="middle">IndexedDB, memory store</text>
+<text class="t2" x="952" y="364" text-anchor="middle">no land(): one by one</text>
+</g>
+<g class="b k-n g-saving"><rect x="374" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="483" text-anchor="middle">serve.py _land</text>
+<text class="t2" x="472" y="500" text-anchor="middle">who, shape, act id, lock</text>
+<rect class="pill" x="382" y="455" width="47" height="15" rx="3"/><text class="pt" x="405.5" y="466" text-anchor="middle">SAVE-1</text>
+<rect class="hard" x="506" y="455" width="56" height="15" rx="3"/><text class="ht" x="534" y="466" text-anchor="middle">hard rule</text>
+</g>
+<g class="b k-c g-saving"><rect x="614" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="483" text-anchor="middle">serve.py _merge_checked</text>
+<text class="t2" x="712" y="500" text-anchor="middle">lifted out of do_PUT</text>
+<rect class="pill" x="622" y="455" width="47" height="15" rx="3"/><text class="pt" x="645.5" y="466" text-anchor="middle">SAVE-1</text>
+<rect class="hard" x="746" y="455" width="56" height="15" rx="3"/><text class="ht" x="774" y="466" text-anchor="middle">hard rule</text>
+</g>
+<g class="b k-q"><rect x="854" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="483" text-anchor="middle">together.py run</text>
+<text class="t2" x="952" y="500" text-anchor="middle">all written, or none</text>
+</g>
+<g class="b k-q"><rect x="1094" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="483" text-anchor="middle">data/acts/&lt;act&gt;.json</text>
+<text class="t2" x="1192" y="500" text-anchor="middle">promise, then the answer</text>
+</g>
+<g class="b k-q"><rect x="1334" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="483" text-anchor="middle">table.py redact_encounter</text>
+<text class="t2" x="1432" y="500" text-anchor="middle">PLAYER_SEES: unchanged</text>
+</g>
+<g class="b k-q"><rect x="374" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="619" text-anchor="middle">a player&#x27;s phone</text>
+<text class="t2" x="472" y="636" text-anchor="middle">may not call this door</text>
+</g>
+<g class="b k-q"><rect x="1334" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="619" text-anchor="middle">sheet, fight, Story</text>
+<text class="t2" x="1432" y="636" text-anchor="middle">hp and the line together</text>
+</g>
+<rect class="lb" x="368.65" y="19.5" width="66.7" height="15" rx="3"/>
+<text class="lbl" x="402" y="31" text-anchor="middle">the press</text>
+<rect class="lb" x="628.65" y="4.5" width="66.7" height="15" rx="3"/>
+<text class="lbl" x="662" y="16" text-anchor="middle">each hero</text>
+<rect class="lb" x="267.9" y="155.5" width="98.2" height="15" rx="3"/>
+<text class="lbl" x="317" y="167" text-anchor="middle">who takes what</text>
+<rect class="lb" x="647.15" y="123.5" width="129.7" height="15" rx="3"/>
+<text class="lbl" x="712" y="135" text-anchor="middle">resistance, temp hp</text>
+<rect class="lb" x="1014" y="155.5" width="136" height="15" rx="3"/>
+<text class="lbl" x="1082" y="167" text-anchor="middle">damage_taken, downed</text>
+<rect class="lb" x="381.95" y="275.5" width="180.1" height="15" rx="3"/>
+<text class="lbl" x="472" y="287" text-anchor="middle">{act, fight, heroes, lines}</text>
+<rect class="lb" x="915.5" y="275.5" width="73" height="15" rx="3"/>
+<text class="lbl" x="952" y="287" text-anchor="middle">no db.land</text>
+<rect class="lb" x="422.9" y="395.5" width="98.2" height="15" rx="3"/>
+<text class="lbl" x="472" y="407" text-anchor="middle">POST /api/land</text>
+<rect class="lb" x="527.3" y="427.5" width="123.4" height="15" rx="3"/>
+<text class="lbl" x="589" y="439" text-anchor="middle">stored against was</text>
+<rect class="lb" x="754" y="411.5" width="136" height="15" rx="3"/>
+<text class="lbl" x="822" y="423" text-anchor="middle">merged, or held: 409</text>
+<rect class="lb" x="1013.45" y="427.5" width="117.1" height="15" rx="3"/>
+<text class="lbl" x="1072" y="439" text-anchor="middle">the promise first</text>
+<rect class="lb" x="1050" y="531.5" width="199" height="15" rx="3"/>
+<text class="lbl" x="1149.5" y="543" text-anchor="middle">the bump: fight, heroes, Story</text>
+<rect class="lb" x="1360.85" y="540.5" width="142.3" height="29" rx="3"/>
+<text class="lbl" x="1432" y="552" text-anchor="middle">cut as today</text>
+<text class="lbl no" x="1432" y="566" text-anchor="middle">× nothing new is sent</text>
+<rect class="lb" x="375.65" y="540.5" width="192.7" height="29" rx="3"/>
+<text class="lbl" x="472" y="552" text-anchor="middle">POST /api/land</text>
+<text class="lbl no" x="472" y="566" text-anchor="middle">× a player: 403; no seat: 401</text>
+<g class="stop"><circle cx="1432" cy="583" r="7.5"/><path d="M1428.5 579.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="472" cy="527" r="7.5"/><path d="M468.5 523.5l7 7m0 -7l-7 7"/></g>
+</svg></div><figcaption>The land is the queue's own write: no other write of the fight leaves the DM's screen until it is answered. The door reuses <code>together.py</code>, as <code>/api/give</code> and <code>/api/trade</code> do. With no server at all, today's one-by-one path stays.</figcaption></figure>
+<figure class="grp g-loot" id="w-loot"><h3>Loot: selling a look (LOOT-a), curses (LOOT-b), small heaps (LOOT-c)</h3><div class="scroll"><svg viewBox="0 0 1800 702" width="1800" height="702" role="img" aria-label="A look gets a worth the DM says and is sold as it looks. A cursed thing can be told without its curse: the entry sent is built key by key and the truth stays in the drawer, which no player is sent. Heaps of one material add up.">
+<defs><marker id="m-loot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker></defs>
+<rect class="lane" x="4" y="44" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="74">The DM&#x27;s</text><text class="lname" x="12" y="90">screen</text>
+<rect class="lane" x="4" y="180" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="210">Core</text><text class="lname" x="12" y="226">rules</text>
+<rect class="lane" x="4" y="316" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="346">Store</text><text class="lname" x="12" y="362">and sync</text>
+<rect class="lane guard" x="4" y="452" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="482">Server</text><text class="lname" x="12" y="498">guard</text>
+<rect class="lane" x="4" y="588" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="618">The player&#x27;s</text><text class="lname" x="12" y="634">phone</text>
+<path class="w" marker-end="url(#m-loot)" d="M232 102 232 192"/>
+<path class="w" marker-end="url(#m-loot)" d="M232 238 232 464"/>
+<path class="w" marker-end="url(#m-loot)" d="M232 510 232 600"/>
+<path class="w" marker-end="url(#m-loot)" d="M312 600 312 539 352 539 352 435 432 435 432 374"/>
+<path class="w" marker-end="url(#m-loot)" d="M472 328 472 238"/>
+<path class="w" marker-end="url(#m-loot)" d="M472 192 472 102"/>
+<path class="w" marker-end="url(#m-loot)" d="M712 102 712 192"/>
+<path class="w" marker-end="url(#m-loot)" d="M712 238 712 328"/>
+<path class="w" marker-end="url(#m-loot)" d="M712 374 712 464"/>
+<path class="w" marker-end="url(#m-loot)" d="M712 510 712 600"/>
+<path class="w" marker-end="url(#m-loot)" d="M952 102 952 192"/>
+<path class="w" marker-end="url(#m-loot)" d="M952 238 952 328"/>
+<path class="w" marker-end="url(#m-loot)" d="M952 374 952 464"/>
+<path class="w" marker-end="url(#m-loot)" d="M952 510 952 600"/>
+<path class="w" marker-end="url(#m-loot)" d="M1492 192 1492 147 1712 147 1712 192"/>
+<path class="w" marker-end="url(#m-loot)" d="M1672 238 1672 600"/>
+<g class="b k-c g-loot"><rect x="134" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="75" text-anchor="middle">drawer-panel.js askCover</text>
+<text class="t2" x="232" y="92" text-anchor="middle">What it looks to be worth</text>
+<rect class="pill" x="142" y="47" width="47" height="15" rx="3"/><text class="pt" x="165.5" y="58" text-anchor="middle">LOOT-a</text>
+</g>
+<g class="b k-c g-loot"><rect x="374" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="75" text-anchor="middle">drawer-panel whereabouts</text>
+<text class="t2" x="472" y="92" text-anchor="middle">Sold as…; who is attuned</text>
+<rect class="pill" x="382" y="47" width="60" height="15" rx="3"/><text class="pt" x="412" y="58" text-anchor="middle">LOOT-a·b</text>
+</g>
+<g class="b k-n g-loot"><rect x="614" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="75" text-anchor="middle">drawer-panel askHowToSay</text>
+<text class="t2" x="712" y="92" text-anchor="middle">all, or without the curse</text>
+<rect class="pill" x="622" y="47" width="47" height="15" rx="3"/><text class="pt" x="645.5" y="58" text-anchor="middle">LOOT-b</text>
+</g>
+<g class="b k-n g-loot"><rect x="854" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="75" text-anchor="middle">drawer-panel tellCurse</text>
+<text class="t2" x="952" y="92" text-anchor="middle">packs, chests, the record</text>
+<rect class="pill" x="862" y="47" width="47" height="15" rx="3"/><text class="pt" x="885.5" y="58" text-anchor="middle">LOOT-b</text>
+</g>
+<g class="b k-c g-loot"><rect x="134" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="211" text-anchor="middle">veil.js veiledEntry</text>
+<text class="t2" x="232" y="228" text-anchor="middle">costCp from worthCp</text>
+<rect class="pill" x="142" y="183" width="47" height="15" rx="3"/><text class="pt" x="165.5" y="194" text-anchor="middle">LOOT-a</text>
+</g>
+<g class="b k-n g-loot"><rect x="374" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="211" text-anchor="middle">drawer.js soldAs, keptFrom</text>
+<text class="t2" x="472" y="228" text-anchor="middle">newest sale; who holds it</text>
+<rect class="pill" x="382" y="183" width="60" height="15" rx="3"/><text class="pt" x="412" y="194" text-anchor="middle">LOOT-a·b</text>
+</g>
+<g class="b k-n g-loot"><rect x="614" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="211" text-anchor="middle">veil.js sayWithout</text>
+<text class="t2" x="712" y="228" text-anchor="middle">built from SAID_KEYS, once</text>
+<rect class="pill" x="622" y="183" width="47" height="15" rx="3"/><text class="pt" x="645.5" y="194" text-anchor="middle">LOOT-b</text>
+</g>
+<g class="b k-n g-loot"><rect x="854" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="211" text-anchor="middle">veil.js sayTheCurse</text>
+<text class="t2" x="952" y="228" text-anchor="middle">the whole thing, in place</text>
+<rect class="pill" x="862" y="183" width="47" height="15" rx="3"/><text class="pt" x="885.5" y="194" text-anchor="middle">LOOT-b</text>
+</g>
+<g class="b k-c g-loot"><rect x="1334" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="211" text-anchor="middle">materials.js findMaterial</text>
+<text class="t2" x="1432" y="228" text-anchor="middle">heaps add up: more[]</text>
+<rect class="pill" x="1342" y="183" width="47" height="15" rx="3"/><text class="pt" x="1365.5" y="194" text-anchor="middle">LOOT-c</text>
+</g>
+<g class="b k-c g-loot"><rect x="1574" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="1672" y="211" text-anchor="middle">casting.js castNow</text>
+<text class="t2" x="1672" y="228" text-anchor="middle">one question, each heap</text>
+<rect class="pill" x="1582" y="183" width="47" height="15" rx="3"/><text class="pt" x="1605.5" y="194" text-anchor="middle">LOOT-c</text>
+</g>
+<g class="b k-c g-loot"><rect x="374" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="347" text-anchor="middle">Story: the sale line</text>
+<text class="t2" x="472" y="364" text-anchor="middle">+ veil, vendor, shopId</text>
+<rect class="pill" x="382" y="319" width="47" height="15" rx="3"/><text class="pt" x="405.5" y="330" text-anchor="middle">LOOT-a</text>
+</g>
+<g class="b k-c g-loot"><rect x="614" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="347" text-anchor="middle">drawer record</text>
+<text class="t2" x="712" y="364" text-anchor="middle">curse: kept | told; told{}</text>
+<rect class="pill" x="622" y="319" width="47" height="15" rx="3"/><text class="pt" x="645.5" y="330" text-anchor="middle">LOOT-b</text>
+</g>
+<g class="b k-c g-loot"><rect x="854" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="347" text-anchor="middle">pack entry, chest entry</text>
+<text class="t2" x="952" y="364" text-anchor="middle">once: the old token</text>
+<rect class="pill" x="862" y="319" width="47" height="15" rx="3"/><text class="pt" x="885.5" y="330" text-anchor="middle">LOOT-b</text>
+</g>
+<g class="b k-q"><rect x="134" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="483" text-anchor="middle">table.py plain_veils</text>
+<text class="t2" x="232" y="500" text-anchor="middle">a look keeps VEIL_KEYS</text>
+</g>
+<g class="b k-q"><rect x="614" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="483" text-anchor="middle">table.py redact_drawer</text>
+<text class="t2" x="712" y="500" text-anchor="middle">sent to no player</text>
+</g>
+<g class="b k-q"><rect x="854" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="483" text-anchor="middle">table.py WORLD_TYPES</text>
+<text class="t2" x="952" y="500" text-anchor="middle">item_known: the DM&#x27;s line</text>
+</g>
+<g class="b k-c g-loot"><rect x="134" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="619" text-anchor="middle">shop.js sellPanel, sell()</text>
+<text class="t2" x="232" y="636" text-anchor="middle">looks again: token, price</text>
+<rect class="pill" x="142" y="591" width="47" height="15" rx="3"/><text class="pt" x="165.5" y="602" text-anchor="middle">LOOT-a</text>
+</g>
+<g class="b k-c g-loot"><rect x="614" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="619" text-anchor="middle">sheet.js pack row</text>
+<text class="t2" x="712" y="636" text-anchor="middle">Cursed. under the name</text>
+<rect class="pill" x="622" y="591" width="47" height="15" rx="3"/><text class="pt" x="645.5" y="602" text-anchor="middle">LOOT-b</text>
+</g>
+<g class="b k-c g-loot"><rect x="854" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="619" text-anchor="middle">sheet.js attune()</text>
+<text class="t2" x="952" y="636" text-anchor="middle">a cursed one asks first</text>
+<rect class="pill" x="862" y="591" width="47" height="15" rx="3"/><text class="pt" x="885.5" y="602" text-anchor="middle">LOOT-b</text>
+</g>
+<g class="b k-c g-loot"><rect x="1574" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="1672" y="619" text-anchor="middle">the cast screen</text>
+<text class="t2" x="1672" y="636" text-anchor="middle">This uses up: 3 x … and 1 x</text>
+<rect class="pill" x="1582" y="591" width="47" height="15" rx="3"/><text class="pt" x="1605.5" y="602" text-anchor="middle">LOOT-c</text>
+</g>
+<rect class="lb" x="141.95" y="123.5" width="180.1" height="15" rx="3"/>
+<text class="lbl" x="232" y="135" text-anchor="middle">cover {name, text, worthCp}</text>
+<rect class="lb" x="138.8" y="259.5" width="186.4" height="15" rx="3"/>
+<text class="lbl" x="232" y="271" text-anchor="middle">the look, in the hero&#x27;s pack</text>
+<rect class="lb" x="110.8" y="540.5" width="186.4" height="29" rx="3"/>
+<text class="lbl" x="204" y="552" text-anchor="middle">the look: VEIL_KEYS only</text>
+<text class="lbl no" x="204" y="566" text-anchor="middle">× valueGp, rarity, the truth</text>
+<rect class="lb" x="320.85" y="427.5" width="142.3" height="15" rx="3"/>
+<text class="lbl" x="392" y="439" text-anchor="middle">sale + the veil token</text>
+<rect class="lb" x="422.9" y="275.5" width="98.2" height="15" rx="3"/>
+<text class="lbl" x="472" y="287" text-anchor="middle">the sale lines</text>
+<rect class="lb" x="404" y="139.5" width="136" height="15" rx="3"/>
+<text class="lbl" x="472" y="151" text-anchor="middle">{price, day, vendor}</text>
+<rect class="lb" x="644" y="123.5" width="136" height="15" rx="3"/>
+<text class="lbl" x="712" y="135" text-anchor="middle">without {name, text}</text>
+<rect class="lb" x="647.15" y="259.5" width="129.7" height="15" rx="3"/>
+<text class="lbl" x="712" y="271" text-anchor="middle">curse: kept; told{}</text>
+<rect class="lb" x="647.15" y="395.5" width="129.7" height="15" rx="3"/>
+<text class="lbl" x="712" y="407" text-anchor="middle">PUT, the DM&#x27;s alone</text>
+<rect class="lb" x="612.5" y="540.5" width="199" height="29" rx="3"/>
+<text class="lbl" x="712" y="552" text-anchor="middle">the entry the desk built</text>
+<text class="lbl no" x="712" y="566" text-anchor="middle">× the drawer record: its curse</text>
+<rect class="lb" x="877.7" y="139.5" width="148.6" height="15" rx="3"/>
+<text class="lbl" x="952" y="151" text-anchor="middle">the press, after a yes</text>
+<rect class="lb" x="880.85" y="275.5" width="142.3" height="15" rx="3"/>
+<text class="lbl" x="952" y="287" text-anchor="middle">once === token: whole</text>
+<rect class="lb" x="855.65" y="411.5" width="192.7" height="15" rx="3"/>
+<text class="lbl" x="952" y="423" text-anchor="middle">item_known {was, item, curse}</text>
+<rect class="lb" x="855.65" y="540.5" width="192.7" height="29" rx="3"/>
+<text class="lbl" x="952" y="552" text-anchor="middle">told by the DM: the curse too</text>
+<text class="lbl no" x="952" y="566" text-anchor="middle">× a player writing item_known</text>
+<rect class="lb" x="1527.7" y="139.5" width="148.6" height="15" rx="3"/>
+<text class="lbl" x="1602" y="151" text-anchor="middle">{index, units, more[]}</text>
+<rect class="lb" x="1588.25" y="275.5" width="167.5" height="15" rx="3"/>
+<text class="lbl" x="1672" y="287" text-anchor="middle">the words of the question</text>
+<g class="stop"><circle cx="232" cy="583" r="7.5"/><path d="M228.5 579.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="712" cy="583" r="7.5"/><path d="M708.5 579.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="952" cy="583" r="7.5"/><path d="M948.5 579.5l7 7m0 -7l-7 7"/></g>
+</svg></div><figcaption>No hard-rule file is changed. The lock that keeps a curse back is the old one: the drawer is sent to no player, and the desk sends only an entry it built from a named list. The server cannot be a second lock for that entry without a mark the players could read.</figcaption></figure>
+<figure class="grp g-fight" id="w-fight"><h3>Fight: failed saves (A1), the aura (A2), early casts (B), one weapon (C1), Heroism (C2)</h3><div class="scroll"><svg viewBox="0 0 1800 702" width="1800" height="702" role="img" aria-label="A save that came from a cast knows what a failure brings and lays it after the landing. Who stands near a captain and when a cast was heard stay in the DM&#x27;s page. Magic Weapon names one weapon the server looks up. Heroism gives temporary hit points each turn.">
+<defs><marker id="m-fight" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker></defs>
+<rect class="lane" x="4" y="44" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="74">The DM&#x27;s</text><text class="lname" x="12" y="90">screen</text>
+<rect class="lane" x="4" y="180" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="210">Core</text><text class="lname" x="12" y="226">rules</text>
+<rect class="lane" x="4" y="316" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="346">Store</text><text class="lname" x="12" y="362">and sync</text>
+<rect class="lane guard" x="4" y="452" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="482">Server</text><text class="lname" x="12" y="498">guard</text>
+<rect class="lane" x="4" y="588" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="618">The player&#x27;s</text><text class="lname" x="12" y="634">phone</text>
+<path class="w" marker-end="url(#m-fight)" d="M232 192 232 102"/>
+<path class="w" marker-end="url(#m-fight)" d="M472 192 472 102"/>
+<path class="w" marker-end="url(#m-fight)" d="M712 102 712 192"/>
+<path class="w" marker-end="url(#m-fight)" d="M712 238 712 328"/>
+<path class="w" marker-end="url(#m-fight)" d="M712 374 712 464"/>
+<path class="w" marker-end="url(#m-fight)" d="M472 510 472 600"/>
+<path class="w" marker-end="url(#m-fight)" d="M712 510 712 600"/>
+<path class="w" marker-end="url(#m-fight)" d="M952 102 952 192"/>
+<path class="w" marker-end="url(#m-fight)" d="M1192 102 1192 192"/>
+<path class="w" marker-end="url(#m-fight)" d="M1192 238 1192 328"/>
+<path class="w" marker-end="url(#m-fight)" d="M1432 328 1432 238"/>
+<path class="w" marker-end="url(#m-fight)" d="M1432 374 1432 464"/>
+<path class="w" marker-end="url(#m-fight)" d="M1432 600 1432 510"/>
+<path class="w" marker-end="url(#m-fight)" d="M1672 510 1672 600"/>
+<path class="w" marker-end="url(#m-fight)" d="M1672 464 1672 238"/>
+<g class="b k-c g-fight"><rect x="134" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="75" text-anchor="middle">fightdesk.js save form</text>
+<text class="t2" x="232" y="92" text-anchor="middle">new field: On a failure</text>
+<rect class="pill" x="142" y="47" width="60" height="15" rx="3"/><text class="pt" x="172" y="58" text-anchor="middle">FIGHT-A1</text>
+</g>
+<g class="b k-c g-fight"><rect x="374" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="75" text-anchor="middle">fightdesk.js callPanel</text>
+<text class="t2" x="472" y="92" text-anchor="middle">Whoever fails; to settle</text>
+<rect class="pill" x="382" y="47" width="60" height="15" rx="3"/><text class="pt" x="412" y="58" text-anchor="middle">FIGHT-A1</text>
+</g>
+<g class="b k-n g-fight"><rect x="614" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="75" text-anchor="middle">runner.js layFailed</text>
+<text class="t2" x="712" y="92" text-anchor="middle">after landAll, not in it</text>
+<rect class="pill" x="622" y="47" width="60" height="15" rx="3"/><text class="pt" x="652" y="58" text-anchor="middle">FIGHT-A1</text>
+</g>
+<g class="b k-n g-fight"><rect x="854" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="75" text-anchor="middle">fightdesk.js near</text>
+<text class="t2" x="952" y="92" text-anchor="middle">page memory, once a fight</text>
+<rect class="pill" x="862" y="47" width="60" height="15" rx="3"/><text class="pt" x="892" y="58" text-anchor="middle">FIGHT-A2</text>
+</g>
+<g class="b k-n g-fight"><rect x="1094" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="75" text-anchor="middle">runner.js heardAt</text>
+<text class="t2" x="1192" y="92" text-anchor="middle">page memory, DM&#x27;s clock</text>
+<rect class="pill" x="1102" y="47" width="53" height="15" rx="3"/><text class="pt" x="1128.5" y="58" text-anchor="middle">FIGHT-B</text>
+</g>
+<g class="b k-c g-fight"><rect x="134" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="211" text-anchor="middle">fight.js readActions</text>
+<text class="t2" x="232" y="228" text-anchor="middle">cond, condEnds</text>
+<rect class="pill" x="142" y="183" width="60" height="15" rx="3"/><text class="pt" x="172" y="194" text-anchor="middle">FIGHT-A1</text>
+</g>
+<g class="b k-n g-fight"><rect x="374" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="211" text-anchor="middle">fight.js laysOf, notFor</text>
+<text class="t2" x="472" y="228" text-anchor="middle">onFail; immune; the kind</text>
+<rect class="pill" x="382" y="183" width="60" height="15" rx="3"/><text class="pt" x="412" y="194" text-anchor="middle">FIGHT-A1</text>
+</g>
+<g class="b k-n g-fight"><rect x="614" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="211" text-anchor="middle">fight.js landingOf</text>
+<text class="t2" x="712" y="228" text-anchor="middle">first | later | none</text>
+<rect class="pill" x="622" y="183" width="60" height="15" rx="3"/><text class="pt" x="652" y="194" text-anchor="middle">FIGHT-A1</text>
+</g>
+<g class="b k-q"><rect x="854" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="211" text-anchor="middle">fight.js traitEdge</text>
+<text class="t2" x="952" y="228" text-anchor="middle">inAura, now for attacks</text>
+</g>
+<g class="b k-c g-fight"><rect x="1094" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="211" text-anchor="middle">fight.js earlyOf, openAsks</text>
+<text class="t2" x="1192" y="228" text-anchor="middle">heard in the last 10 min</text>
+<rect class="pill" x="1102" y="183" width="53" height="15" rx="3"/><text class="pt" x="1128.5" y="194" text-anchor="middle">FIGHT-B</text>
+</g>
+<g class="b k-c g-fight"><rect x="1334" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="211" text-anchor="middle">derive.js fits (461)</text>
+<text class="t2" x="1432" y="228" text-anchor="middle">only given.weapon.id</text>
+<rect class="pill" x="1342" y="183" width="60" height="15" rx="3"/><text class="pt" x="1372" y="194" text-anchor="middle">FIGHT-C1</text>
+<rect class="hard" x="1466" y="183" width="56" height="15" rx="3"/><text class="ht" x="1494" y="194" text-anchor="middle">hard rule</text>
+</g>
+<g class="b k-c g-fight"><rect x="1574" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="1672" y="211" text-anchor="middle">laid.js counted</text>
+<text class="t2" x="1672" y="228" text-anchor="middle">each-turn temp hp, a row</text>
+<rect class="pill" x="1582" y="183" width="60" height="15" rx="3"/><text class="pt" x="1612" y="194" text-anchor="middle">FIGHT-C2</text>
+</g>
+<g class="b k-q"><rect x="614" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="347" text-anchor="middle">core/hand.js hand()</text>
+<text class="t2" x="712" y="364" text-anchor="middle">one act: give</text>
+</g>
+<g class="b k-c g-fight"><rect x="1094" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="347" text-anchor="middle">the fight record</text>
+<text class="t2" x="1192" y="364" text-anchor="middle">early: [event ids]</text>
+<rect class="pill" x="1102" y="319" width="53" height="15" rx="3"/><text class="pt" x="1128.5" y="330" text-anchor="middle">FIGHT-B</text>
+</g>
+<g class="b k-c g-fight"><rect x="1334" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="347" text-anchor="middle">giving.js, given.js</text>
+<text class="t2" x="1432" y="364" text-anchor="middle">the twin of giving.py</text>
+<rect class="pill" x="1342" y="319" width="78" height="15" rx="3"/><text class="pt" x="1381" y="330" text-anchor="middle">FIGHT-C1·C2</text>
+</g>
+<g class="b k-q"><rect x="374" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="483" text-anchor="middle">table.py _player_call</text>
+<text class="t2" x="472" y="500" text-anchor="middle">copies 7 named fields</text>
+</g>
+<g class="b k-q"><rect x="614" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="483" text-anchor="middle">serve.py _give, _lay</text>
+<text class="t2" x="712" y="500" text-anchor="middle">unchanged</text>
+</g>
+<g class="b k-c g-fight"><rect x="1334" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="483" text-anchor="middle">giving.py lay_on_hero</text>
+<text class="t2" x="1432" y="500" text-anchor="middle">looks the weapon up</text>
+<rect class="pill" x="1342" y="455" width="60" height="15" rx="3"/><text class="pt" x="1372" y="466" text-anchor="middle">FIGHT-C1</text>
+</g>
+<g class="b k-c g-fight"><rect x="1574" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="1672" y="483" text-anchor="middle">giving.py settle</text>
+<text class="t2" x="1672" y="500" text-anchor="middle">fed: {fight, round}</text>
+<rect class="pill" x="1582" y="455" width="60" height="15" rx="3"/><text class="pt" x="1612" y="466" text-anchor="middle">FIGHT-C2</text>
+</g>
+<g class="b k-c g-fight"><rect x="134" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="619" text-anchor="middle">sheet/cast.js castOnce</text>
+<text class="t2" x="232" y="636" text-anchor="middle">onFail: no Who gets it?</text>
+<rect class="pill" x="142" y="591" width="60" height="15" rx="3"/><text class="pt" x="172" y="602" text-anchor="middle">FIGHT-A1</text>
+</g>
+<g class="b k-q"><rect x="374" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="619" text-anchor="middle">fightside.js</text>
+<text class="t2" x="472" y="636" text-anchor="middle">asked for the save</text>
+</g>
+<g class="b k-q"><rect x="614" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="619" text-anchor="middle">effects.js heroPanel</text>
+<text class="t2" x="712" y="636" text-anchor="middle">Your Hold Person is on…</text>
+</g>
+<g class="b k-c g-fight"><rect x="1334" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="619" text-anchor="middle">effects.js choose()</text>
+<text class="t2" x="1432" y="636" text-anchor="middle">Which weapon? the amount</text>
+<rect class="pill" x="1342" y="591" width="78" height="15" rx="3"/><text class="pt" x="1381" y="602" text-anchor="middle">FIGHT-C1·C2</text>
+</g>
+<g class="b k-c g-fight"><rect x="1574" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="1672" y="619" text-anchor="middle">effects.js moved()</text>
+<text class="t2" x="1672" y="636" text-anchor="middle">Heroism: you have 3…</text>
+<rect class="pill" x="1582" y="591" width="60" height="15" rx="3"/><text class="pt" x="1612" y="602" text-anchor="middle">FIGHT-C2</text>
+</g>
+<rect class="lb" x="151.4" y="123.5" width="161.2" height="15" rx="3"/>
+<text class="lbl" x="232" y="135" text-anchor="middle">cond from the stat block</text>
+<rect class="lb" x="400.85" y="139.5" width="142.3" height="15" rx="3"/>
+<text class="lbl" x="472" y="151" text-anchor="middle">what a failure brings</text>
+<rect class="lb" x="634.55" y="123.5" width="154.9" height="15" rx="3"/>
+<text class="lbl" x="712" y="135" text-anchor="middle">caster, toGive, effects</text>
+<rect class="lb" x="625.1" y="275.5" width="173.8" height="15" rx="3"/>
+<text class="lbl" x="712" y="287" text-anchor="middle">give {act, key, by, level}</text>
+<rect class="lb" x="662.9" y="411.5" width="98.2" height="15" rx="3"/>
+<text class="lbl" x="712" y="423" text-anchor="middle">POST /api/give</text>
+<rect class="lb" x="391.4" y="540.5" width="161.2" height="29" rx="3"/>
+<text class="lbl" x="472" y="552" text-anchor="middle">who is asked, which save</text>
+<text class="lbl no" x="472" y="566" text-anchor="middle">× cond, lays, from.act</text>
+<rect class="lb" x="634.5" y="540.5" width="199" height="29" rx="3"/>
+<text class="lbl" x="734" y="552" text-anchor="middle">the effect, held by the caster</text>
+<text class="lbl no" x="734" y="566" text-anchor="middle">× a player giving for another</text>
+<rect class="lb" x="865.1" y="139.5" width="173.8" height="15" rx="3"/>
+<text class="lbl" x="952" y="151" text-anchor="middle">inAura (stays in the page)</text>
+<rect class="lb" x="1124" y="123.5" width="136" height="15" rx="3"/>
+<text class="lbl" x="1192" y="135" text-anchor="middle">event id, when heard</text>
+<rect class="lb" x="1139.75" y="275.5" width="104.5" height="15" rx="3"/>
+<text class="lbl" x="1192" y="287" text-anchor="middle">early, at Start</text>
+<rect class="lb" x="1389.2" y="275.5" width="85.6" height="15" rx="3"/>
+<text class="lbl" x="1432" y="287" text-anchor="middle">given.weapon</text>
+<rect class="lb" x="1357.7" y="411.5" width="148.6" height="15" rx="3"/>
+<text class="lbl" x="1432" y="423" text-anchor="middle">same cases, both sides</text>
+<rect class="lb" x="1307.35" y="540.5" width="205.3" height="29" rx="3"/>
+<text class="lbl" x="1410" y="552" text-anchor="middle">weapon {id}; the amount</text>
+<text class="lbl no" x="1410" y="566" text-anchor="middle">× no such weapon; magic already</text>
+<rect class="lb" x="1616.85" y="540.5" width="142.3" height="29" rx="3"/>
+<text class="lbl" x="1688" y="552" text-anchor="middle">hp.temp raised; fed</text>
+<text class="lbl no" x="1688" y="566" text-anchor="middle">× a phone writing fed</text>
+<rect class="lb" x="1607.15" y="411.5" width="129.7" height="15" rx="3"/>
+<text class="lbl" x="1672" y="423" text-anchor="middle">a row with no sheet</text>
+<g class="stop"><circle cx="472" cy="583" r="7.5"/><path d="M468.5 579.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="712" cy="583" r="7.5"/><path d="M708.5 579.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="1432" cy="527" r="7.5"/><path d="M1428.5 523.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="1672" cy="583" r="7.5"/><path d="M1668.5 579.5l7 7m0 -7l-7 7"/></g>
+</svg></div><figcaption>A1, A2 and B change no hard-rule file: the new fields of a call are kept from phones by <code>_player_call</code>, which copies seven named fields and nothing else. C1 changes <code>derive.js</code> (one test in <code>fits</code>, one field on an attack). C1 and C2 are twins in <code>giving.py</code> and <code>giving.js</code>.</figcaption></figure>
+<figure class="grp g-homebrew" id="w-homebrew"><h3>Homebrew: species, background, feat (H1), the Help bound (H1s), a class (H2)</h3><div class="scroll"><svg viewBox="0 0 1560 702" width="1560" height="702" role="img" aria-label="A review on the DM&#x27;s screen saves a record of the homebrew kind. Only the DM may write one and every player is sent it whole. The lists the sheet reads gain the table&#x27;s own, and a hero whose rules are missing is written nothing.">
+<defs><marker id="m-homebrew" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker></defs>
+<rect class="lane" x="4" y="44" width="1552" height="70" rx="6"/>
+<text class="lname" x="12" y="74">The DM&#x27;s</text><text class="lname" x="12" y="90">screen</text>
+<rect class="lane" x="4" y="180" width="1552" height="70" rx="6"/>
+<text class="lname" x="12" y="210">Core</text><text class="lname" x="12" y="226">rules</text>
+<rect class="lane" x="4" y="316" width="1552" height="70" rx="6"/>
+<text class="lname" x="12" y="346">Store</text><text class="lname" x="12" y="362">and sync</text>
+<rect class="lane guard" x="4" y="452" width="1552" height="70" rx="6"/>
+<text class="lname" x="12" y="482">Server</text><text class="lname" x="12" y="498">guard</text>
+<rect class="lane" x="4" y="588" width="1552" height="70" rx="6"/>
+<text class="lname" x="12" y="618">The player&#x27;s</text><text class="lname" x="12" y="634">phone</text>
+<path class="w" marker-end="url(#m-homebrew)" d="M232 192 232 102"/>
+<path class="w" marker-end="url(#m-homebrew)" d="M272 56 272 27 512 27 512 56"/>
+<path class="w" marker-end="url(#m-homebrew)" d="M542 56 542 12 752 12 752 56"/>
+<path class="w" marker-end="url(#m-homebrew)" d="M712 102 712 328"/>
+<path class="w" marker-end="url(#m-homebrew)" d="M712 374 712 464"/>
+<path class="w" marker-end="url(#m-homebrew)" d="M792 374 792 419 982 419 982 464"/>
+<path class="w" marker-end="url(#m-homebrew)" d="M762 464 762 435 1022 435 1022 374"/>
+<path class="w" marker-end="url(#m-homebrew)" d="M712 510 712 555 942 555 942 600"/>
+<path class="w" marker-end="url(#m-homebrew)" d="M952 328 952 238"/>
+<path class="w" marker-end="url(#m-homebrew)" d="M992 192 992 147 1172 147 1172 192"/>
+<path class="w" marker-end="url(#m-homebrew)" d="M1407 192 1407 163 1212 163 1212 192"/>
+<path class="w" marker-end="url(#m-homebrew)" d="M1192 238 1192 328"/>
+<path class="w" marker-end="url(#m-homebrew)" d="M1192 374 1192 600"/>
+<path class="w" marker-end="url(#m-homebrew)" d="M1432 102 1432 192"/>
+<path class="w" marker-end="url(#m-homebrew)" d="M1432 600 1432 510"/>
+<g class="b k-c g-homebrew"><rect x="134" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="75" text-anchor="middle">homebrew/door.js row</text>
+<text class="t2" x="232" y="92" text-anchor="middle">Open the review</text>
+<rect class="pill" x="142" y="47" width="53" height="15" rx="3"/><text class="pt" x="168.5" y="58" text-anchor="middle">BREW-H1</text>
+</g>
+<g class="b k-n g-homebrew"><rect x="374" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="75" text-anchor="middle">homebrew/origin.js</text>
+<text class="t2" x="472" y="92" text-anchor="middle">originReview, originLacks</text>
+<rect class="pill" x="382" y="47" width="53" height="15" rx="3"/><text class="pt" x="408.5" y="58" text-anchor="middle">BREW-H1</text>
+</g>
+<g class="b k-c g-homebrew"><rect x="614" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="75" text-anchor="middle">homebrew-ui.js save()</text>
+<text class="t2" x="712" y="92" text-anchor="middle">finishedOrigin; no merge</text>
+<rect class="pill" x="622" y="47" width="53" height="15" rx="3"/><text class="pt" x="648.5" y="58" text-anchor="middle">BREW-H1</text>
+</g>
+<g class="b k-n g-homebrew"><rect x="1334" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="75" text-anchor="middle">homebrew/class.js</text>
+<text class="t2" x="1432" y="92" text-anchor="middle">classReview: It casts as…</text>
+<rect class="pill" x="1342" y="47" width="53" height="15" rx="3"/><text class="pt" x="1368.5" y="58" text-anchor="middle">BREW-H2</text>
+</g>
+<g class="b k-c g-homebrew"><rect x="134" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="211" text-anchor="middle">reader.js, read-json.js</text>
+<text class="t2" x="232" y="228" text-anchor="middle">kind, _part or _json</text>
+<rect class="pill" x="142" y="183" width="53" height="15" rx="3"/><text class="pt" x="168.5" y="194" text-anchor="middle">BREW-H1</text>
+</g>
+<g class="b k-n g-homebrew"><rect x="854" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="211" text-anchor="middle">store.js ownOf, listsHere</text>
+<text class="t2" x="952" y="228" text-anchor="middle">notHere, NEW_KINDS</text>
+<rect class="pill" x="862" y="183" width="53" height="15" rx="3"/><text class="pt" x="888.5" y="194" text-anchor="middle">BREW-H1</text>
+</g>
+<g class="b k-c g-homebrew"><rect x="1094" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="211" text-anchor="middle">derive.js :1184 guard</text>
+<text class="t2" x="1192" y="228" text-anchor="middle">feats.js ruleOf, merged</text>
+<rect class="pill" x="1102" y="183" width="53" height="15" rx="3"/><text class="pt" x="1128.5" y="194" text-anchor="middle">BREW-H1</text>
+<rect class="hard" x="1226" y="183" width="56" height="15" rx="3"/><text class="ht" x="1254" y="194" text-anchor="middle">hard rule</text>
+</g>
+<g class="b k-n g-homebrew"><rect x="1334" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="211" text-anchor="middle">rules2024.js castsAs</text>
+<text class="t2" x="1432" y="228" text-anchor="middle">derive.js in three places</text>
+<rect class="pill" x="1342" y="183" width="53" height="15" rx="3"/><text class="pt" x="1368.5" y="194" text-anchor="middle">BREW-H2</text>
+<rect class="hard" x="1466" y="183" width="56" height="15" rx="3"/><text class="ht" x="1494" y="194" text-anchor="middle">hard rule</text>
+</g>
+<g class="b k-q"><rect x="614" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="347" text-anchor="middle">db.js changeRecord</text>
+<text class="t2" x="712" y="364" text-anchor="middle">homebrew: one id space</text>
+</g>
+<g class="b k-q"><rect x="854" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="347" text-anchor="middle">app.js live news</text>
+<text class="t2" x="952" y="364" text-anchor="middle">homebrew changed</text>
+</g>
+<g class="b k-c g-homebrew"><rect x="1094" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="347" text-anchor="middle">app.js reconcileHp</text>
+<text class="t2" x="1192" y="364" text-anchor="middle">rules missing: no write</text>
+<rect class="pill" x="1102" y="319" width="53" height="15" rx="3"/><text class="pt" x="1128.5" y="330" text-anchor="middle">BREW-H1</text>
+</g>
+<g class="b k-q"><rect x="614" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="483" text-anchor="middle">table.py may_write</text>
+<text class="t2" x="712" y="500" text-anchor="middle">only the DM: homebrew</text>
+</g>
+<g class="b k-q"><rect x="854" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="483" text-anchor="middle">table.py _DC_RULES</text>
+<text class="t2" x="952" y="500" text-anchor="middle">reads ability_increase</text>
+</g>
+<g class="b k-c g-homebrew"><rect x="1334" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="483" text-anchor="middle">giving.py may_know</text>
+<text class="t2" x="1432" y="500" text-anchor="middle">ability_mod: own feats</text>
+<rect class="pill" x="1342" y="455" width="60" height="15" rx="3"/><text class="pt" x="1372" y="466" text-anchor="middle">BREW-H1s</text>
+</g>
+<g class="b k-c g-homebrew"><rect x="854" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="619" text-anchor="middle">build.js pickers</text>
+<text class="t2" x="952" y="636" text-anchor="middle">Puddlefolk (homebrew)</text>
+<rect class="pill" x="862" y="591" width="72" height="15" rx="3"/><text class="pt" x="898" y="602" text-anchor="middle">BREW-H1·H2</text>
+</g>
+<g class="b k-c g-homebrew"><rect x="1094" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="619" text-anchor="middle">the sheet</text>
+<text class="t2" x="1192" y="636" text-anchor="middle">is not among the rules here</text>
+<rect class="pill" x="1102" y="591" width="53" height="15" rx="3"/><text class="pt" x="1128.5" y="602" text-anchor="middle">BREW-H1</text>
+</g>
+<g class="b k-q"><rect x="1334" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="619" text-anchor="middle">effects.js giveHelp</text>
+<text class="t2" x="1432" y="636" text-anchor="middle">Help with a skill</text>
+</g>
+<rect class="lb" x="148.25" y="139.5" width="167.5" height="15" rx="3"/>
+<text class="lbl" x="232" y="151" text-anchor="middle">species, background, feat</text>
+<rect class="lb" x="361.8" y="19.5" width="60.4" height="15" rx="3"/>
+<text class="lbl" x="392" y="31" text-anchor="middle">the part</text>
+<rect class="lb" x="582.15" y="4.5" width="129.7" height="15" rx="3"/>
+<text class="lbl" x="647" y="16" text-anchor="middle">the record, on Save</text>
+<rect class="lb" x="637.7" y="123.5" width="148.6" height="15" rx="3"/>
+<text class="lbl" x="712" y="135" text-anchor="middle">PUT /api/homebrew/&lt;id&gt;</text>
+<rect class="lb" x="617.15" y="395.5" width="129.7" height="15" rx="3"/>
+<text class="lbl" x="682" y="407" text-anchor="middle">with the DM&#x27;s token</text>
+<rect class="lb" x="815.85" y="411.5" width="142.3" height="15" rx="3"/>
+<text class="lbl" x="887" y="423" text-anchor="middle">the saved file&#x27;s text</text>
+<rect class="lb" x="836.6" y="427.5" width="110.8" height="15" rx="3"/>
+<text class="lbl" x="892" y="439" text-anchor="middle">homebrew changed</text>
+<rect class="lb" x="747.25" y="540.5" width="167.5" height="29" rx="3"/>
+<text class="lbl" x="831" y="552" text-anchor="middle">the record, whole, to all</text>
+<text class="lbl no" x="831" y="566" text-anchor="middle">× a player writing one</text>
+<rect class="lb" x="902.9" y="275.5" width="98.2" height="15" rx="3"/>
+<text class="lbl" x="952" y="287" text-anchor="middle">the list again</text>
+<rect class="lb" x="1023.45" y="139.5" width="117.1" height="15" rx="3"/>
+<text class="lbl" x="1082" y="151" text-anchor="middle">lists, as sources</text>
+<rect class="lb" x="1232.05" y="155.5" width="154.9" height="15" rx="3"/>
+<text class="lbl" x="1309.5" y="167" text-anchor="middle">slots, list, by castsAs</text>
+<rect class="lb" x="1120.85" y="275.5" width="142.3" height="15" rx="3"/>
+<text class="lbl" x="1192" y="287" text-anchor="middle">hp.max; notHere(hero)</text>
+<rect class="lb" x="1095.65" y="547.5" width="192.7" height="15" rx="3"/>
+<text class="lbl" x="1192" y="559" text-anchor="middle">nothing written while missing</text>
+<rect class="lb" x="1360.85" y="123.5" width="142.3" height="15" rx="3"/>
+<text class="lbl" x="1432" y="135" text-anchor="middle">casts as one of seven</text>
+<rect class="lb" x="1371.95" y="540.5" width="180.1" height="29" rx="3"/>
+<text class="lbl" x="1462" y="552" text-anchor="middle">Help with a skill</text>
+<text class="lbl no" x="1462" y="566" text-anchor="middle">× until H1s: not proficient</text>
+<g class="stop"><circle cx="942" cy="583" r="7.5"/><path d="M938.5 579.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="1432" cy="527" r="7.5"/><path d="M1428.5 523.5l7 7m0 -7l-7 7"/></g>
+</svg></div><figcaption>No new kind and no new store: a record of the <code>homebrew</code> kind, told apart by <code>kind</code>. H1 changes one line of <code>derive.js</code> (a subclass is found among records that are not of a new kind). H2 opens <code>derive.js</code> in three places and waits for the whole of the checks to be joined.</figcaption></figure>
+<figure class="grp g-table" id="w-table"><h3>A real table: the play-test kit (TABLE)</h3><div class="scroll"><svg viewBox="0 0 1320 702" width="1320" height="702" role="img" aria-label="A printed script, a tool that only reads the log on the DM&#x27;s computer and prints numbers with no name, a night file the user writes, and rows in the roadmap. The app, the server and the phones are not changed and not read.">
+<defs><marker id="m-table" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker></defs>
+<rect class="lane" x="4" y="44" width="1312" height="70" rx="6"/>
+<text class="lname" x="12" y="74">The DM&#x27;s</text><text class="lname" x="12" y="90">screen</text>
+<rect class="lane" x="4" y="180" width="1312" height="70" rx="6"/>
+<text class="lname" x="12" y="210">Core</text><text class="lname" x="12" y="226">rules</text>
+<rect class="lane" x="4" y="316" width="1312" height="70" rx="6"/>
+<text class="lname" x="12" y="346">Store</text><text class="lname" x="12" y="362">and sync</text>
+<rect class="lane guard" x="4" y="452" width="1312" height="70" rx="6"/>
+<text class="lname" x="12" y="482">Server</text><text class="lname" x="12" y="498">guard</text>
+<rect class="lane" x="4" y="588" width="1312" height="70" rx="6"/>
+<text class="lname" x="12" y="618">The player&#x27;s</text><text class="lname" x="12" y="634">phone</text>
+<path class="w" marker-end="url(#m-table)" d="M232 102 232 192"/>
+<path class="w" marker-end="url(#m-table)" d="M232 238 232 299 432 299 432 328"/>
+<path class="w" marker-end="url(#m-table)" d="M472 464 472 374"/>
+<path class="w" marker-end="url(#m-table)" d="M472 328 472 102"/>
+<path class="w" marker-end="url(#m-table)" d="M652 328 652 267 592 267 592 147 542 147 542 102"/>
+<path class="w" marker-end="url(#m-table)" d="M512 56 512 27 752 27 752 56"/>
+<path class="w" marker-end="url(#m-table)" d="M782 56 782 12 992 12 992 56"/>
+<path class="w" marker-end="url(#m-table)" d="M1022 56 1022 27 1232 27 1232 56"/>
+<path class="w" marker-end="url(#m-table)" d="M712 510 712 600"/>
+<g class="b k-n g-table"><rect x="134" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="75" text-anchor="middle">docs/PLAYTEST.md</text>
+<text class="t2" x="232" y="92" text-anchor="middle">seven steps, a note sheet</text>
+<rect class="pill" x="142" y="47" width="41" height="15" rx="3"/><text class="pt" x="162.5" y="58" text-anchor="middle">TABLE</text>
+</g>
+<g class="b k-n g-table"><rect x="374" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="75" text-anchor="middle">tools/tried.py</text>
+<text class="t2" x="472" y="92" text-anchor="middle">reads, counts, no names</text>
+<rect class="pill" x="382" y="47" width="41" height="15" rx="3"/><text class="pt" x="402.5" y="58" text-anchor="middle">TABLE</text>
+</g>
+<g class="b k-n g-table"><rect x="614" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="75" text-anchor="middle">data/tried/&lt;date&gt;.md</text>
+<text class="t2" x="712" y="92" text-anchor="middle">numbers and times only</text>
+<rect class="pill" x="622" y="47" width="41" height="15" rx="3"/><text class="pt" x="642.5" y="58" text-anchor="middle">TABLE</text>
+</g>
+<g class="b k-n g-table"><rect x="854" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="75" text-anchor="middle">playtest/NIGHT-&lt;date&gt;.md</text>
+<text class="t2" x="952" y="92" text-anchor="middle">the user writes it</text>
+<rect class="pill" x="862" y="47" width="41" height="15" rx="3"/><text class="pt" x="882.5" y="58" text-anchor="middle">TABLE</text>
+</g>
+<g class="b k-n g-table"><rect x="1094" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="75" text-anchor="middle">ROADMAP rows TRY-n</text>
+<text class="t2" x="1192" y="92" text-anchor="middle">lost, stuck, wrong, …</text>
+<rect class="pill" x="1102" y="47" width="41" height="15" rx="3"/><text class="pt" x="1122.5" y="58" text-anchor="middle">TABLE</text>
+</g>
+<g class="b k-q"><rect x="134" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="211" text-anchor="middle">the app as released</text>
+<text class="t2" x="232" y="228" text-anchor="middle">3.12.0, nothing changed</text>
+</g>
+<g class="b k-q"><rect x="374" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="347" text-anchor="middle">data/events*.jsonl</text>
+<text class="t2" x="472" y="364" text-anchor="middle">every log file, in order</text>
+</g>
+<g class="b k-q"><rect x="614" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="347" text-anchor="middle">data/scenes, data/drawer</text>
+<text class="t2" x="712" y="364" text-anchor="middle">talks; things still veiled</text>
+</g>
+<g class="b k-q"><rect x="374" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="483" text-anchor="middle">table.py stamp_events</text>
+<text class="t2" x="472" y="500" text-anchor="middle">sessionId marks the night</text>
+</g>
+<g class="b k-q"><rect x="614" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="483" text-anchor="middle">serve.py KINDS</text>
+<text class="t2" x="712" y="500" text-anchor="middle">tried is no kind</text>
+</g>
+<g class="b k-q"><rect x="614" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="619" text-anchor="middle">phones</text>
+<text class="t2" x="712" y="636" text-anchor="middle">not read by the kit</text>
+</g>
+<rect class="lb" x="138.8" y="123.5" width="186.4" height="15" rx="3"/>
+<text class="lbl" x="232" y="135" text-anchor="middle">the DM presses what it names</text>
+<rect class="lb" x="245.1" y="291.5" width="173.8" height="15" rx="3"/>
+<text class="lbl" x="332" y="303" text-anchor="middle">the lines it writes anyway</text>
+<rect class="lb" x="410.3" y="411.5" width="123.4" height="15" rx="3"/>
+<text class="lbl" x="472" y="423" text-anchor="middle">sessionId, fightId</text>
+<rect class="lb" x="397.7" y="155.5" width="148.6" height="15" rx="3"/>
+<text class="lbl" x="472" y="167" text-anchor="middle">the lines of one night</text>
+<rect class="lb" x="625.45" y="259.5" width="117.1" height="15" rx="3"/>
+<text class="lbl" x="684" y="271" text-anchor="middle">talks, the drawer</text>
+<rect class="lb" x="601.8" y="19.5" width="60.4" height="15" rx="3"/>
+<text class="lbl" x="632" y="31" text-anchor="middle">the page</text>
+<rect class="lb" x="815.85" y="4.5" width="142.3" height="15" rx="3"/>
+<text class="lbl" x="887" y="16" text-anchor="middle">pasted in by the user</text>
+<rect class="lb" x="1052.7" y="19.5" width="148.6" height="15" rx="3"/>
+<text class="lbl" x="1127" y="31" text-anchor="middle">a row for each finding</text>
+<rect class="lb" x="631.4" y="540.5" width="161.2" height="29" rx="3"/>
+<text class="lbl" x="712" y="552" text-anchor="middle">nothing</text>
+<text class="lbl no" x="712" y="566" text-anchor="middle">× data/tried: by no road</text>
+<g class="stop"><circle cx="712" cy="583" r="7.5"/><path d="M708.5 579.5l7 7m0 -7l-7 7"/></g>
+</svg></div><figcaption>The kit is outside the app on purpose: the roadmap says two real talks come before anything is changed or added. Nothing leaves the DM's computer. Only the user signs that a table has played it.</figcaption></figure>
+<figure class="grp g-checks" id="w-checks"><h3>Checks still to do: the call to the phones, Call it, hiding, Help with a tool, making</h3><div class="scroll"><svg viewBox="0 0 1800 702" width="1800" height="702" role="img" aria-label="The DM calls a check. It goes as one line for each hero through the server to that hero&#x27;s phone only. A kept DC never leaves the DM&#x27;s tab. Totals come back the same way. Hiding is an effect the DM lays. Making is one field on the hero.">
+<defs><marker id="m-checks" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker></defs>
+<rect class="lane" x="4" y="44" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="74">The DM&#x27;s</text><text class="lname" x="12" y="90">screen</text>
+<rect class="lane" x="4" y="180" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="210">Core</text><text class="lname" x="12" y="226">rules</text>
+<rect class="lane" x="4" y="316" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="346">Store</text><text class="lname" x="12" y="362">and sync</text>
+<rect class="lane guard" x="4" y="452" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="482">Server</text><text class="lname" x="12" y="498">guard</text>
+<rect class="lane" x="4" y="588" width="1792" height="70" rx="6"/>
+<text class="lname" x="12" y="618">The player&#x27;s</text><text class="lname" x="12" y="634">phone</text>
+<path class="w" marker-end="url(#m-checks)" d="M232 192 232 102"/>
+<path class="w" marker-end="url(#m-checks)" d="M272 56 272 27 502 27 502 56"/>
+<path class="w" marker-end="url(#m-checks)" d="M472 102 472 192"/>
+<path class="w" marker-end="url(#m-checks)" d="M472 238 472 328"/>
+<path class="w" marker-end="url(#m-checks)" d="M547 238 547 299 712 299 712 328"/>
+<path class="w" marker-end="url(#m-checks)" d="M472 374 472 464"/>
+<path class="w" marker-end="url(#m-checks)" d="M496 464 496 435 682 435 682 464"/>
+<path class="w" marker-end="url(#m-checks)" d="M472 510 472 600"/>
+<path class="w" marker-end="url(#m-checks)" d="M712 600 712 510"/>
+<path class="w" marker-end="url(#m-checks)" d="M952 102 952 192"/>
+<path class="w" marker-end="url(#m-checks)" d="M1012 238 1012 267 1072 267 1072 419 1192 419 1192 464"/>
+<path class="w" marker-end="url(#m-checks)" d="M917 600 917 238"/>
+<path class="w" marker-end="url(#m-checks)" d="M1192 600 1192 510"/>
+<path class="w" marker-end="url(#m-checks)" d="M1432 600 1432 374"/>
+<path class="w" marker-end="url(#m-checks)" d="M1432 328 1432 238"/>
+<path class="w" marker-end="url(#m-checks)" d="M1432 192 1432 102"/>
+<path class="w" marker-end="url(#m-checks)" d="M1672 238 1672 600"/>
+<g class="b k-n g-checks"><rect x="134" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="75" text-anchor="middle">dm/callit.js</text>
+<text class="t2" x="232" y="92" text-anchor="middle">Call it: fills, asks nobody</text>
+<rect class="pill" x="142" y="47" width="47" height="15" rx="3"/><text class="pt" x="165.5" y="58" text-anchor="middle">CHK-11</text>
+</g>
+<g class="b k-c g-checks"><rect x="374" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="75" text-anchor="middle">dm/party.js: A check</text>
+<text class="t2" x="472" y="92" text-anchor="middle">Ask their phones; Finish</text>
+<rect class="pill" x="382" y="47" width="66" height="15" rx="3"/><text class="pt" x="415" y="58" text-anchor="middle">CHK-05·08</text>
+</g>
+<g class="b k-n g-checks"><rect x="854" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="75" text-anchor="middle">dm/hidden.js</text>
+<text class="t2" x="952" y="92" text-anchor="middle">DC to find; foes&#x27; senses</text>
+<rect class="pill" x="862" y="47" width="47" height="15" rx="3"/><text class="pt" x="885.5" y="58" text-anchor="middle">CHK-09</text>
+</g>
+<g class="b k-c g-checks"><rect x="1334" y="56" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="75" text-anchor="middle">dm/deck.js turnDay</text>
+<text class="t2" x="1432" y="92" text-anchor="middle">lands a finished thing</text>
+<rect class="pill" x="1342" y="47" width="47" height="15" rx="3"/><text class="pt" x="1365.5" y="58" text-anchor="middle">CHK-13</text>
+</g>
+<g class="b k-n g-checks"><rect x="134" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="232" y="211" text-anchor="middle">checks.js asksIn(text)</text>
+<text class="t2" x="232" y="228" text-anchor="middle">DC n Ability (Skill) check</text>
+<rect class="pill" x="142" y="183" width="47" height="15" rx="3"/><text class="pt" x="165.5" y="194" text-anchor="middle">CHK-11</text>
+</g>
+<g class="b k-n g-checks"><rect x="374" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="211" text-anchor="middle">core/checks.js</text>
+<text class="t2" x="472" y="228" text-anchor="middle">callLines, readCalls, tally</text>
+<rect class="pill" x="382" y="183" width="66" height="15" rx="3"/><text class="pt" x="415" y="194" text-anchor="middle">CHK-05·08</text>
+</g>
+<g class="b k-q"><rect x="854" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="211" text-anchor="middle">core/hand.js: own effect</text>
+<text class="t2" x="952" y="228" text-anchor="middle">Hidden, amount = the total</text>
+</g>
+<g class="b k-n g-checks"><rect x="1334" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="211" text-anchor="middle">core/crafting.js</text>
+<text class="t2" x="1432" y="228" text-anchor="middle">begin, land: one change</text>
+<rect class="pill" x="1342" y="183" width="47" height="15" rx="3"/><text class="pt" x="1365.5" y="194" text-anchor="middle">CHK-13</text>
+</g>
+<g class="b k-c g-checks"><rect x="1574" y="192" width="196" height="46" rx="5"/>
+<text class="t1" x="1672" y="211" text-anchor="middle">derive.js, tilts.js keysOf</text>
+<text class="t2" x="1672" y="228" text-anchor="middle">check:tool:&lt;slug&gt;</text>
+<rect class="pill" x="1582" y="183" width="47" height="15" rx="3"/><text class="pt" x="1605.5" y="194" text-anchor="middle">CHK-10</text>
+<rect class="hard" x="1706" y="183" width="56" height="15" rx="3"/><text class="ht" x="1734" y="194" text-anchor="middle">hard rule</text>
+</g>
+<g class="b k-c g-checks"><rect x="374" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="347" text-anchor="middle">events.js logAll; live.js</text>
+<text class="t2" x="472" y="364" text-anchor="middle">one POST for the call</text>
+<rect class="pill" x="382" y="319" width="47" height="15" rx="3"/><text class="pt" x="405.5" y="330" text-anchor="middle">CHK-05</text>
+</g>
+<g class="b k-n g-checks"><rect x="614" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="347" text-anchor="middle">sessionStorage, DM&#x27;s tab</text>
+<text class="t2" x="712" y="364" text-anchor="middle">the kept DC lives here</text>
+<rect class="pill" x="622" y="319" width="47" height="15" rx="3"/><text class="pt" x="645.5" y="330" text-anchor="middle">CHK-05</text>
+</g>
+<g class="b k-c g-checks"><rect x="1334" y="328" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="347" text-anchor="middle">hero record: making</text>
+<text class="t2" x="1432" y="364" text-anchor="middle">db.js SOUND; shape.py</text>
+<rect class="pill" x="1342" y="319" width="47" height="15" rx="3"/><text class="pt" x="1365.5" y="330" text-anchor="middle">CHK-13</text>
+</g>
+<g class="b k-n g-checks"><rect x="374" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="483" text-anchor="middle">serve.py _checks</text>
+<text class="t2" x="472" y="500" text-anchor="middle">newest call; one throw</text>
+<rect class="pill" x="382" y="455" width="47" height="15" rx="3"/><text class="pt" x="405.5" y="466" text-anchor="middle">CHK-05</text>
+<rect class="hard" x="506" y="455" width="56" height="15" rx="3"/><text class="ht" x="534" y="466" text-anchor="middle">hard rule</text>
+</g>
+<g class="b k-n g-checks"><rect x="614" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="483" text-anchor="middle">table.py _refuse_check</text>
+<text class="t2" x="712" y="500" text-anchor="middle">plain_check; event_is_there</text>
+<rect class="pill" x="622" y="455" width="47" height="15" rx="3"/><text class="pt" x="645.5" y="466" text-anchor="middle">CHK-05</text>
+<rect class="hard" x="746" y="455" width="56" height="15" rx="3"/><text class="ht" x="774" y="466" text-anchor="middle">hard rule</text>
+</g>
+<g class="b k-c g-checks"><rect x="1094" y="464" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="483" text-anchor="middle">giving.py may_use</text>
+<text class="t2" x="1192" y="500" text-anchor="middle">own_effect takes amount</text>
+<rect class="pill" x="1102" y="455" width="66" height="15" rx="3"/><text class="pt" x="1135" y="466" text-anchor="middle">CHK-09·10</text>
+</g>
+<g class="b k-n g-checks"><rect x="374" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="472" y="619" text-anchor="middle">checkside.js: the card</text>
+<text class="t2" x="472" y="636" text-anchor="middle">The DM asks: Stealth</text>
+<rect class="pill" x="382" y="591" width="66" height="15" rx="3"/><text class="pt" x="415" y="602" text-anchor="middle">CHK-04·05</text>
+</g>
+<g class="b k-c g-checks"><rect x="614" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="712" y="619" text-anchor="middle">sheet/extras.js heard()</text>
+<text class="t2" x="712" y="636" text-anchor="middle">second tries: n = 1, 2…</text>
+<rect class="pill" x="622" y="591" width="47" height="15" rx="3"/><text class="pt" x="645.5" y="602" text-anchor="middle">CHK-05</text>
+</g>
+<g class="b k-c g-checks"><rect x="854" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="952" y="619" text-anchor="middle">extras.js comeOut()</text>
+<text class="t2" x="952" y="636" text-anchor="middle">an attack or words end it</text>
+<rect class="pill" x="862" y="591" width="47" height="15" rx="3"/><text class="pt" x="885.5" y="602" text-anchor="middle">CHK-09</text>
+</g>
+<g class="b k-c g-checks"><rect x="1094" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="1192" y="619" text-anchor="middle">effects.js giveHelp</text>
+<text class="t2" x="1192" y="636" text-anchor="middle">two groups: Skills, Tools</text>
+<rect class="pill" x="1102" y="591" width="47" height="15" rx="3"/><text class="pt" x="1125.5" y="602" text-anchor="middle">CHK-10</text>
+</g>
+<g class="b k-c g-checks"><rect x="1334" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="1432" y="619" text-anchor="middle">sheet.js: Make it</text>
+<text class="t2" x="1432" y="636" text-anchor="middle">Pay … and begin</text>
+<rect class="pill" x="1342" y="591" width="47" height="15" rx="3"/><text class="pt" x="1365.5" y="602" text-anchor="middle">CHK-13</text>
+</g>
+<g class="b k-q"><rect x="1574" y="600" width="196" height="46" rx="5"/>
+<text class="t1" x="1672" y="619" text-anchor="middle">a tool check on the sheet</text>
+<text class="t2" x="1672" y="636" text-anchor="middle">advantage, used up once</text>
+</g>
+<rect class="lb" x="151.4" y="139.5" width="161.2" height="15" rx="3"/>
+<text class="lbl" x="232" y="151" text-anchor="middle">the ask and DC in a text</text>
+<rect class="lb" x="337.9" y="19.5" width="98.2" height="15" rx="3"/>
+<text class="lbl" x="387" y="31" text-anchor="middle">fills the fold</text>
+<rect class="lb" x="378.8" y="155.5" width="186.4" height="15" rx="3"/>
+<text class="lbl" x="472" y="167" text-anchor="middle">ask, heroes, dc, said, group</text>
+<rect class="lb" x="357.1" y="259.5" width="173.8" height="15" rx="3"/>
+<text class="lbl" x="444" y="271" text-anchor="middle">check_called, one per hero</text>
+<rect class="lb" x="545.75" y="291.5" width="167.5" height="15" rx="3"/>
+<text class="lbl" x="629.5" y="303" text-anchor="middle">a kept DC goes no further</text>
+<rect class="lb" x="416.6" y="395.5" width="110.8" height="15" rx="3"/>
+<text class="lbl" x="472" y="407" text-anchor="middle">POST /api/events</text>
+<rect class="lb" x="524.15" y="427.5" width="129.7" height="15" rx="3"/>
+<text class="lbl" x="589" y="439" text-anchor="middle">who asks; the shape</text>
+<rect class="lb" x="359.95" y="540.5" width="180.1" height="29" rx="3"/>
+<text class="lbl" x="450" y="552" text-anchor="middle">the call, to that hero only</text>
+<text class="lbl no" x="450" y="566" text-anchor="middle">× a kept DC; others&#x27; calls</text>
+<rect class="lb" x="622.8" y="540.5" width="186.4" height="29" rx="3"/>
+<text class="lbl" x="716" y="552" text-anchor="middle">check_answered {total, n}</text>
+<text class="lbl no" x="716" y="566" text-anchor="middle">× a second throw; not theirs</text>
+<rect class="lb" x="887.15" y="139.5" width="129.7" height="15" rx="3"/>
+<text class="lbl" x="952" y="151" text-anchor="middle">hideAs(hero, total)</text>
+<rect class="lb" x="1048.25" y="411.5" width="167.5" height="15" rx="3"/>
+<text class="lbl" x="1132" y="423" text-anchor="middle">give own {Hidden, amount}</text>
+<rect class="lb" x="839.55" y="427.5" width="154.9" height="15" rx="3"/>
+<text class="lbl" x="917" y="439" text-anchor="middle">takeOff: not hidden now</text>
+<rect class="lb" x="1101.35" y="540.5" width="205.3" height="29" rx="3"/>
+<text class="lbl" x="1204" y="552" text-anchor="middle">help: tool-&lt;slug&gt;</text>
+<text class="lbl no" x="1204" y="566" text-anchor="middle">× not proficient with that tool</text>
+<rect class="lb" x="1348.25" y="531.5" width="167.5" height="15" rx="3"/>
+<text class="lbl" x="1432" y="543" text-anchor="middle">making {…}; the coin paid</text>
+<rect class="lb" x="1370.3" y="275.5" width="123.4" height="15" rx="3"/>
+<text class="lbl" x="1432" y="287" text-anchor="middle">worked(), isDone()</text>
+<rect class="lb" x="1351.4" y="139.5" width="161.2" height="15" rx="3"/>
+<text class="lbl" x="1432" y="151" text-anchor="middle">land, when the day turns</text>
+<rect class="lb" x="1594.55" y="411.5" width="154.9" height="15" rx="3"/>
+<text class="lbl" x="1672" y="423" text-anchor="middle">advantage for that tool</text>
+<g class="stop"><circle cx="472" cy="583" r="7.5"/><path d="M468.5 579.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="712" cy="527" r="7.5"/><path d="M708.5 523.5l7 7m0 -7l-7 7"/></g>
+<g class="stop"><circle cx="1192" cy="527" r="7.5"/><path d="M1188.5 523.5l7 7m0 -7l-7 7"/></g>
+</svg></div><figcaption>From the settled checks design (CHK-04, 05, 08, 09, 10, 11, 13). The call is three kinds of line in the event log, not a new kind of record: there is nothing to cut out of a kept call, because the server refuses one that holds a DC. Hard-rule files: <code>serve.py</code>, <code>tools/table.py</code>, <code>app/core/derive.js</code>.</figcaption></figure>
+</section></div>
+<section id="flow"><h2>Part 2. The flow map</h2><p>First where each item sits in an evening. Then one strip for each item: time runs left to right, the DM is above, the player below, and the server between them where it refuses something. Words in quotes are the words on the screen. A grey box is a button.</p><h3>An evening, and where each item sits</h3><div class="scroll"><div class="eve"><div class="phase"><h4>Prepare</h4><div class="stages"><div class="stage"><b>Homebrew</b><small>the DM makes the table&#x27;s own rules</small><a class="chip g-homebrew" href="#f-brew-h1">BREW-H1<i>species, background, feat</i></a><a class="chip g-homebrew" href="#f-brew-h2">BREW-H2<i>a whole class</i></a></div><div class="stage"><b>Build</b><small>a player makes a hero</small><a class="chip g-homebrew" href="#f-brew-h1">BREW-H1<i>own ones in the pickers</i></a><a class="chip g-homebrew" href="#f-brew-h2">BREW-H2<i>Class: Tinker (homebrew)</i></a></div><div class="stage"><b>Adventure</b><small>read into its parts</small><span class="chip g-done">3.6.1<i>done since 3.7.0: its own screen</i></span></div><div class="stage"><b>The prep</b><small>a talk, a fight, the drawer</small><a class="chip g-talk" href="#f-talk-b">TALK-B<i>whose words: the new line</i></a><a class="chip g-talk" href="#f-talk-a">TALK-A<i>the tick, if ever</i></a><a class="chip g-loot" href="#f-loot-b">LOOT-b<i>the forge: its curse</i></a><a class="chip g-table" href="#f-table">TABLE<i>print the script</i></a></div></div></div><div class="phase"><h4>Play</h4><div class="stages"><div class="stage"><b>Explore</b><small>checks, traps, sneaking</small><a class="chip g-checks" href="#f-chk-call">CHK-04·05·08<i>ask their phones; a group</i></a><a class="chip g-checks" href="#f-chk-callit">CHK-11<i>Call it</i></a><a class="chip g-checks" href="#f-chk-hide">CHK-09<i>hide and find</i></a><a class="chip g-checks" href="#f-chk-help">CHK-10<i>Help with a tool</i></a></div><div class="stage"><b>Talk</b><small>a talk that matters</small><a class="chip g-talk" href="#f-talk-b">TALK-B<i>the DM&#x27;s words stay the DM&#x27;s</i></a><a class="chip g-talk" href="#f-talk-c">TALK-C<i>Say it another way</i></a><a class="chip g-talk" href="#f-talk-a">TALK-A<i>Composure, if ever</i></a><a class="chip g-table" href="#f-table">TABLE<i>two real talks</i></a></div><div class="stage"><b>Fight</b><small>saves, spells, turns</small><a class="chip g-fight" href="#f-fight-b">FIGHT-B<i>a cast just before</i></a><a class="chip g-fight" href="#f-fight-a1">FIGHT-A1<i>a failed save lays it</i></a><a class="chip g-fight" href="#f-fight-a2">FIGHT-A2<i>near the captain</i></a><a class="chip g-saving" href="#f-save-1">SAVE-1<i>Apply is one act</i></a><a class="chip g-fight" href="#f-fight-c1">FIGHT-C1<i>one magic weapon</i></a><a class="chip g-fight" href="#f-fight-c2">FIGHT-C2<i>Heroism each turn</i></a><a class="chip g-loot" href="#f-loot-c">LOOT-c<i>heaps of a material</i></a><a class="chip g-homebrew" href="#f-brew-h1s">BREW-H1s<i>Help from an own feat</i></a></div><div class="stage"><b>Loot</b><small>the drawer gives</small><a class="chip g-loot" href="#f-loot-a">LOOT-a<i>what a look is worth</i></a><a class="chip g-loot" href="#f-loot-b">LOOT-b<i>say it without the curse</i></a></div><div class="stage"><b>Shop</b><small>the Market</small><a class="chip g-loot" href="#f-loot-a">LOOT-a<i>Sell as it looks</i></a></div></div></div><div class="phase"><h4>After</h4><div class="stages"><div class="stage"><b>Rest</b><small>short and long rests</small><a class="chip g-loot" href="#f-loot-b">LOOT-b<i>a cursed attunement asks</i></a><a class="chip g-checks" href="#f-chk-make">CHK-13<i>a day of work counts</i></a></div><div class="stage"><b>Crafting</b><small>making a thing</small><a class="chip g-checks" href="#f-chk-make">CHK-13<i>Make it; the Deck lands it</i></a></div><div class="stage"><b>Story</b><small>what happened</small><a class="chip g-saving" href="#f-save-1">SAVE-1<i>the line comes with the blow</i></a><a class="chip g-table" href="#f-table">TABLE<i>what was tried, counted</i></a></div></div></div></div></div>
+<div class="grp g-talk" id="fl-talk"><h3>Talk</h3>
+<div class="strip" id="f-talk-b"><h4><span class="tag">TALK-B</span> The app&#x27;s own words for each kind of person <small>3.12.0 · middle · changes serve.py</small></h4><p class="why">The DM's half of the words moves to <code>app/data/social-dm.json</code>. The server gives it to a seated DM, or to this computer with no table open, and to nobody else.</p><div class="scroll"><div class="lanes" style="--n:6"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="num" style="grid-column:6">5</div><div class="num" style="grid-column:7">6</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2">The DM sits down as the DM. With nothing shown, the screen reads both word files as the DM, and the worker keeps them.</div><div class="st dm" style="grid-column:3;grid-row:2">Prepares a talk and leaves "What they object to" empty. Under it now: "Left empty, they say what the app gives somebody of their kind. Anyone who has a copy of Toon Anvil can read those words. Words you write are not in the app; the players hear one when it is said."</div><div class="st dm" style="grid-column:4;grid-row:2"><span class="btn">Open it</span> The talk is filled with the kind's objections, as before.</div><div class="st pl" style="grid-column:4;grid-row:4">The phone shows the talk. It asked for <code>social.json</code> only: the six ways, the three manners, the names of tokens.</div><div class="st pl" style="grid-column:5;grid-row:4">A player types the address of the DM's file into a browser.</div><div class="st srv no" style="grid-column:5;grid-row:3"><span class="x" aria-label="Refused">×</span> 404, the browser's own "File not found". The same for HEAD, a Range, capitals or <code>..</code>, and for "is my copy still good?" (never 304).</div><div class="st dm" style="grid-column:6;grid-row:2">The DM's tablet loses the network: the talk still opens from what step 1 kept. Nothing kept since the last release: "The words for talks could not be read. Load the app again."</div><div class="st dm" style="grid-column:7;grid-row:2">A second browser with no seat at the open table, the DM's own computer included: "Only the DM of this table can open a talk. Join as the DM."</div></div></div></div>
+<div class="strip" id="f-talk-c"><h4><span class="tag">TALK-C</span> &quot;Say it another way&quot;, with a real model <small>3.12.0 · small · the trial needs Ollama</small></h4><p class="why">Two faults found by reading are mended, and a tool runs the real path 48 times against a real model for a person to read.</p><div class="scroll"><div class="lanes" style="--n:6"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="num" style="grid-column:6">5</div><div class="num" style="grid-column:7">6</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2"><span class="btn">Say it another way</span> The button reads "Writing".</div><div class="st srv" style="grid-column:2;grid-row:3">The ask goes to <code>/api/llm</code> and to Ollama only, through <code>_told()</code>.</div><div class="st dm" style="grid-column:3;grid-row:2">Words come: the box "Another way to say it", with <span class="btn">Keep</span> beside it. As today.</div><div class="st dm" style="grid-column:4;grid-row:2">Nothing comes: no box. "The model sent no words back. Try again, or choose another in Settings."</div><div class="st dm" style="grid-column:5;grid-row:2">The answer was cut: the box holds it, and under it "It stopped in the middle. Change it, or ask again."</div><div class="st pl" style="grid-column:5;grid-row:4">Nothing, at any step. The line is the DM's.</div><div class="st dm" style="grid-column:6;grid-row:2">The trial: no table open, <code>node tools/cue_trial.mjs</code> once for each model. It writes <code>out/cue-trial/&lt;model&gt;.md</code>: 48 answers, the times, each fault counted.</div><div class="st srv no" style="grid-column:6;grid-row:3"><span class="x" aria-label="Refused">×</span> With a table open the tool stops: "A table is open. Close it, then run the trial." With no local model, every ask is refused and none goes to a paid service.</div><div class="st dm" style="grid-column:7;grid-row:2">A person reads the pages. The changelog line becomes "Tried on &lt;date&gt; with &lt;models&gt;", or says what was found.</div></div></div></div>
+<div class="strip maybe" id="f-talk-a"><h4><span class="tag">TALK-A</span> Composure <small>3.12.0 · large · only if D7 is turned round</small></h4><p class="why">Recommended: do not build. This is the smallest design that does not repeat Patience, for the case that you want it after all. It rests on one reading of what Composure means.</p><div class="scroll"><div class="lanes" style="--n:6"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="num" style="grid-column:6">5</div><div class="num" style="grid-column:7">6</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2">Prepares a talk and ticks "They can lose their head". Under it: "Threats and pressing wear them down. At nothing left the talk is over: somebody afraid gives in, anybody else throws you out."</div><div class="st dm" style="grid-column:3;grid-row:2"><span class="btn">Open it</span> The head reads "Interest 2 of 5 · Patience 3 of 5 · Composure 3 of 3".</div><div class="st pl" style="grid-column:4;grid-row:4">Sends a Threaten.</div><div class="st dm" style="grid-column:4;grid-row:2">Before <span class="btn">Use it</span> the line reads "Interest +1, Patience -1, Composure -1."</div><div class="st dm" style="grid-column:5;grid-row:2">After the third such turn: "They have lost their head." <span class="btn">End the talk</span></div><div class="st srv no" style="grid-column:5;grid-row:3"><span class="x" aria-label="Refused">×</span> <code>redact_scene</code> builds what it sends from a list: no composure, and no word that the talk broke.</div><div class="st pl" style="grid-column:5;grid-row:4">No change. The talk is on the phone as before ("Plenty of patience") until the DM ends it.</div><div class="st dm" style="grid-column:6;grid-row:2">The end card proposes "Yes, at a price" with "They think less of the party" ticked (afraid), or "A no that costs you" (not afraid). The DM presses, or picks another end.</div><div class="st dm" style="grid-column:7;grid-row:2"><span class="btn">Take it back</span> puts Composure back with the turn.</div></div></div></div>
+</div>
+<div class="grp g-saving" id="fl-saving"><h3>Saving</h3>
+<div class="strip" id="f-save-1"><h4><span class="tag">SAVE-1</span> One press of Apply is one act <small>3.12.0 · middle · changes serve.py</small></h4><p class="why">The fight, every hurt hero and the Story lines go to the server in one request. It writes all of it or none, so a reload can no longer leave a hero unhurt.</p><div class="scroll"><div class="lanes" style="--n:7"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="num" style="grid-column:6">5</div><div class="num" style="grid-column:7">6</div><div class="num" style="grid-column:8">7</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2">Presses <span class="btn">Apply to 3</span>. The button says "Applying"; it and <span class="btn">Drop it</span> are greyed. As today.</div><div class="st dm" style="grid-column:3;grid-row:2">The screen sends what is not yet at the table, works out each blow, and sends fight, sheets and Story lines as one request. The rows show the new hit points at once.</div><div class="st srv" style="grid-column:3;grid-row:3"><code>POST /api/land</code>: who asks, are fight and sheets as the screen believed, then one act through <code>together.py</code>.</div><div class="st pl" style="grid-column:3;grid-row:4">Sees the save as asked and answered.</div><div class="st dm" style="grid-column:4;grid-row:2">Yes: "2 failed, 1 made it. Down: Kim Ironhand" (today's words).</div><div class="st pl" style="grid-column:4;grid-row:4">The new hit points, "Down" where it applies, and the line in the Story arrive together.</div><div class="st pl" style="grid-column:5;grid-row:4">A player's phone asks the door itself.</div><div class="st srv no" style="grid-column:5;grid-row:3"><span class="x" aria-label="Refused">×</span> 403, "only the DM applies a save". No seat: 401. Nothing is written and no record is in the answer.</div><div class="st dm" style="grid-column:6;grid-row:2">A hero changed in that moment: worked out again, up to ten times; only "Applying" a little longer. The fight changed in another window: "The fight was changed in another window and is shown as it is now. Nothing was applied from here."</div><div class="st dm" style="grid-column:7;grid-row:2">No answer after three tries: "No answer, so it is not known yet whether this was applied. The fight is being read again. Nobody is hurt twice."</div><div class="st dm" style="grid-column:8;grid-row:2">The fight is read, or the page was reloaded: either no save and everybody hurt with their lines in the Story, or <span class="btn">Apply to 3</span> again with every answer in it and nobody hurt.</div><div class="st srv" style="grid-column:8;grid-row:3">A server stopped in the middle finishes the act when it starts again, before it answers anybody.</div><div class="st pl" style="grid-column:8;grid-row:4">Never a closed save with the hit points still to come.</div></div></div></div>
+</div>
+<div class="grp g-loot" id="fl-loot"><h3>Loot</h3>
+<div class="strip" id="f-loot-a"><h4><span class="tag">LOOT-a</span> Selling a thing nobody has named <small>3.11.0 · small · no hard-rule file</small></h4><p class="why">Today the Market sells a look at one press, for its plain base's price or for nothing. The DM says what a look is worth, the sale asks first, and the drawer says it was sold.</p><div class="scroll"><div class="lanes" style="--n:6"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="num" style="grid-column:6">5</div><div class="num" style="grid-column:7">6</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2"><span class="btn">Give veiled</span> The sheet "What do the players see?" has a third box, "What it looks to be worth": an amount and a coin. Under it: "The players are told this. A shop pays half of it, as for anything. Leave 0 and no shop buys it until you say what it is."</div><div class="st dm" style="grid-column:3;grid-row:2"><span class="btn">Give it as this</span></div><div class="st srv no" style="grid-column:3;grid-row:3"><span class="x" aria-label="Refused">×</span> <code>plain_veils</code>: the look keeps its named keys only. No <code>valueGp</code>, no <code>rarity</code>. The truth stays in the drawer, which no player is sent.</div><div class="st pl" style="grid-column:4;grid-row:4">Market, "Sell from your pack": <b>grey band</b> · "Nobody has said what this is." <span class="btn">Sell as it looks for 25 GP</span> Worth nothing: no button, "No shop gives coin for this as it looks."</div><div class="st pl" style="grid-column:5;grid-row:4">A sheet asks: "Sell grey band?" "Nobody has said what this is. The shop pays for what it looks like, and it is gone from your pack. Your DM is told." <span class="btn">Sell it as it looks</span> <span class="btn">Leave it</span></div><div class="st pl" style="grid-column:6;grid-row:4">"Sold grey band for 25 GP". If the DM named it meanwhile, or its worth changed: nothing is sold, "It is not as it was. Look again."</div><div class="st dm" style="grid-column:7;grid-row:2">The drawer, under "Out in the world": "Sold as "grey band" to Ironmonger Vell on day 12 for 25 GP. Nobody holds it." <span class="btn">Take it back into the drawer</span></div></div></div></div>
+<div class="strip" id="f-loot-b"><h4><span class="tag">LOOT-b</span> Curses: say what it is, and keep the curse back <small>3.11.0 · middle to large · no hard-rule file</small></h4><p class="why">The SRD says a Short Rest tells a thing's properties "but not any curse". The app still works out nothing a curse does; it shows the words, in two steps.</p><div class="scroll"><div class="lanes" style="--n:7"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="num" style="grid-column:6">5</div><div class="num" style="grid-column:7">6</div><div class="num" style="grid-column:8">7</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2">In the forge, a new box: "Its curse, if it has one". Hint: "Kept apart from the rest. You can say what the thing is and keep this back."</div><div class="st dm" style="grid-column:3;grid-row:2"><span class="btn">Say what it is</span> on a cursed thing asks "Say what Whisper is?": <span class="btn">Say all of it, the curse too</span> or <span class="btn">Say it without the curse</span> with "The name they are told" and "The words they are told". "A Short Rest tells what a thing does, and not its curse."</div><div class="st srv no" style="grid-column:3;grid-row:3"><span class="x" aria-label="Refused">×</span> The drawer record (<code>curse: kept</code>, <code>told</code>) goes to no player. What is sent is an entry built key by key from a named list.</div><div class="st dm" style="grid-column:4;grid-row:2">A thing of the book: "Armor of Vulnerability is in the players' books with its curse. Give it another name, such as the thing it passes for." And: "These are the book's own words, and the players have that book. Change them, or they can look it up."</div><div class="st dm" style="grid-column:5;grid-row:2">Toast: "Told as Fine Plate, without its curse". The row: "Said what it is, but for its curse. Ann has it, and is attuned to it".</div><div class="st pl" style="grid-column:5;grid-row:4">The pack has Fine Plate: its numbers, "Needs attunement", <span class="btn">Attune</span>, the words the DM gave. The Story: "grey plate is Fine Plate". No word of a curse.</div><div class="st dm" style="grid-column:6;grid-row:2"><span class="btn">Tell the curse</span> "Tell the curse of Armor of Vulnerability?" "Everybody who holds it reads the curse, and its true name." <span class="btn">Tell it</span> Toast: "The curse is told: Ann".</div><div class="st srv no" style="grid-column:6;grid-row:3"><span class="x" aria-label="Refused">×</span> Only the DM writes an <code>item_known</code> line.</div><div class="st pl" style="grid-column:6;grid-row:4">Armor of Vulnerability, still equipped and attuned. Under its name: "Cursed." The Story: "Fine Plate is Armor of Vulnerability, and it is cursed".</div><div class="st pl" style="grid-column:7;grid-row:4">Presses <span class="btn">Attuned</span> to end it: "End your attunement to Armor of Vulnerability?" "It is cursed. You cannot end this by a Short Rest. Remove Curse breaks it." <span class="btn">It was broken: end it</span> <span class="btn">Leave it</span></div><div class="st dm" style="grid-column:8;grid-row:2">Throwing away or taking back while the curse is kept adds: "Its curse was never told. After this no press can tell it." Words with no mark (Mysterious Deck): one sheet as today, "This tells all of its words, a curse too."</div></div></div></div>
+<div class="strip" id="f-loot-c"><h4><span class="tag">LOOT-c</span> Small heaps of one material, added together <small>3.10.0 · small · no hard-rule file</small></h4><p class="why">The price is asked of the stuff, not of one pouch of it. Where the book asks for one thing (a diamond worth 300+ GP) two small ones still do not add up.</p><div class="scroll"><div class="lanes" style="--n:5"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="num" style="grid-column:6">5</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st pl" style="grid-column:2;grid-row:4">Ann has Diamond Dust ×3 and Powdered Diamond ×3, 30 GP each. She casts Stoneskin (diamond dust worth 100+ GP).</div><div class="st pl" style="grid-column:3;grid-row:4">The sheet asks, where it asks today: "This uses up: 3 x Diamond Dust (30 GP each) and 1 x Powdered Diamond (30 GP)." One question, one yes.</div><div class="st pl" style="grid-column:4;grid-row:4">Yes: Powdered Diamond ×2 is left.</div><div class="st dm" style="grid-column:4;grid-row:2">The Story's line of the casting names both heaps under what was used.</div><div class="st pl" style="grid-column:5;grid-row:4">She takes the casting back: both heaps are as they were.</div><div class="st pl" style="grid-column:6;grid-row:4">Heaps that fall short together: "Stoneskin asks for diamond dust worth 100+ GP, which the spell uses up. There is none in your pack." A thing nobody has named is never part of a sum.</div></div></div></div>
+</div>
+<div class="grp g-fight" id="fl-fight"><h3>Fight</h3>
+<div class="strip" id="f-fight-b"><h4><span class="tag">FIGHT-B</span> A cast made just before the fight <small>3.10.0 · small · no hard-rule file</small></h4><p class="why">Ten minutes, counted on the DM's own page. No clock of a phone is read.</p><div class="scroll"><div class="lanes" style="--n:4"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st pl" style="grid-column:2;grid-row:4">No fight runs. Mira casts Hold Person: "Hold Person cast at level 2. Tell the DM: WIS save DC 15, 1 target." (unchanged)</div><div class="st dm" style="grid-column:2;grid-row:2">The DM's open page hears the line and notes when, by its own clock.</div><div class="st dm" style="grid-column:3;grid-row:2">Builds the fight and presses <span class="btn">Start</span> within ten minutes. The fight keeps <code>early</code>: the ids of the casts heard.</div><div class="st dm" style="grid-column:4;grid-row:2">Above the order: "Mira cast Hold Person before the fight: WIS save DC 15, 1 target" <span class="btn">Ask for the save</span> <span class="btn">Nothing to ask</span></div><div class="st dm" style="grid-column:5;grid-row:2">Started eleven minutes later, or the DM's page was reloaded before Start: nothing waits. The DM calls the save by hand.</div><div class="st pl" style="grid-column:5;grid-row:4">A phone clock five minutes fast changes nothing.</div></div></div></div>
+<div class="strip" id="f-fight-a1"><h4><span class="tag">FIGHT-A1</span> A failed save sets the condition by itself <small>3.10.0 · middle · no hard-rule file</small></h4><p class="why">For a spell marked by hand (eleven at first) and for a monster's save action that names one condition. Everything else is left to the player or the DM, as today.</p><div class="scroll"><div class="lanes" style="--n:6"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="num" style="grid-column:6">5</div><div class="num" style="grid-column:7">6</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st pl" style="grid-column:2;grid-row:4">Mira casts Hold Person in a fight: "Hold Person cast at level 2. The DM is asked: WIS save DC 15, 1 target. Whoever fails is held by it." No "Who gets it?" opens. Under Effects: "Hold Person is paid for, and nobody has it yet."</div><div class="st dm" style="grid-column:3;grid-row:2">"Mira cast Hold Person: WIS save DC 15, 1 target" <span class="btn">Ask for the save</span>, tick Goblin 2, <span class="btn">Ask 1</span></div><div class="st dm" style="grid-column:4;grid-row:2">The card: "Wisdom save, DC 15: Hold Person" and a ticked box "Whoever fails has Hold Person from Mira on them". An Ogre's line: "Yours to settle: not a Humanoid". A Ghoul under Charm Person: "Yours to settle: immune to Charmed".</div><div class="st srv no" style="grid-column:4;grid-row:3"><span class="x" aria-label="Refused">×</span> <code>_player_call</code> copies seven named fields. What a failure brings, the tick and the caster's act reach no phone.</div><div class="st pl" style="grid-column:4;grid-row:4">A hero who is asked sees "The DM asks" and the save, and nothing about the condition.</div><div class="st dm" style="grid-column:5;grid-row:2"><span class="btn">Done</span> "1 failed, 0 made it. Hold Person from Mira is on Goblin 2." Everybody made it: "0 failed, 1 made it. Hold Person reached nobody."</div><div class="st pl" style="grid-column:5;grid-row:4">Mira's Effects: "Your Hold Person is on Goblin 2."</div><div class="st dm" style="grid-column:6;grid-row:2">She took it back meanwhile: "Mira took Hold Person back." Concentration was lost: "Hold Person was not put on Goblin 3: Mira is not concentrating on it any more." A reload between landing and laying: "Mira's Hold Person is paid for, and nobody has it yet."</div><div class="st dm" style="grid-column:7;grid-row:2">A monster's save (a Giant Spider's Web): the form has "On a failure", set to Restrained. The card: "Whoever fails is Restrained". <span class="btn">Apply to 1</span> "1 failed, 0 made it. Kim Ironhand is Restrained."</div><div class="st pl" style="grid-column:7;grid-row:4">Restrained is on Kim's sheet. The Story: "Gained a condition: Restrained".</div></div></div></div>
+<div class="strip" id="f-fight-a2"><h4><span class="tag">FIGHT-A2</span> Who stands near a Hobgoblin Captain <small>3.10.0 · small · no hard-rule file</small></h4><p class="why">Said once a fight, and it now reaches attack rolls. It stays in the DM's page, so there is nothing for the server to refuse.</p><div class="scroll"><div class="lanes" style="--n:4"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2">Hobgoblin 1's turn. Its attack box shows a button, not pressed: <span class="btn">Within 10 feet of Hobgoblin Captain</span></div><div class="st dm" style="grid-column:3;grid-row:2">Pressed. The roll line reads "by the rules: advantage (Aura of Authority)". The attack rolls two d20.</div><div class="st dm" style="grid-column:4;grid-row:2">The next save form: under "Who is within 10 feet of Hobgoblin Captain?" Hobgoblin 1 is ticked already.</div><div class="st dm" style="grid-column:5;grid-row:2">The captain is Stunned or at 0: the buttons and the question are gone. After a reload nobody is ticked; a save card says "Yours to settle: Aura of Authority".</div><div class="st pl" style="grid-column:5;grid-row:4">Nothing, at any step.</div></div></div></div>
+<div class="strip" id="f-fight-c1"><h4><span class="tag">FIGHT-C1</span> A magic weapon spell is on one weapon <small>3.7.0 · middle · changes derive.js</small></h4><p class="why">The spell touches one nonmagical weapon. The server looks the weapon up in the hero's own pack and writes its name itself.</p><div class="scroll"><div class="lanes" style="--n:4"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st pl" style="grid-column:2;grid-row:4">Mira casts Magic Weapon. "Who gets it?" and, once Kim is ticked, "Which weapon?" with Longsword and Shortbow. <span class="btn">Give it</span> is grey until one is picked.</div><div class="st pl" style="grid-column:3;grid-row:4">Picks Longsword, <span class="btn">Give it</span>.</div><div class="st srv no" style="grid-column:3;grid-row:3"><span class="x" aria-label="Refused">×</span> A weapon that is not in Kim's pack: "Kim Ironhand has no weapon like that." One with a bonus or a magic name: "That weapon is magic already." What Mira paid goes back.</div><div class="st pl" style="grid-column:4;grid-row:4">Toast: "Magic Weapon given". Kim's Effects: "Magic Weapon: Longsword", from Mira. The Longsword reads +1 to hit and to damage; the Shortbow reads as before.</div><div class="st pl" style="grid-column:5;grid-row:4">Tom casts it too, on Kim's Shortbow: both count. On the same sword: +1 once. A sword nobody has identified is in the list like any other.</div><div class="st dm" style="grid-column:5;grid-row:2">The same when the DM gives it. A creature with no sheet has no list.</div></div></div></div>
+<div class="strip" id="f-fight-c2"><h4><span class="tag">FIGHT-C2</span> Heroism gives its temporary hit points each turn <small>3.7.0 · middle · no hard-rule file</small></h4><p class="why">At the start of each of the bearer's turns, raised to the caster's modifier if they are lower. The higher is kept, as for every other source.</p><div class="scroll"><div class="lanes" style="--n:4"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st pl" style="grid-column:2;grid-row:4">Mira (Charisma +3) gives Heroism to Kim. No "How much?" is asked. Kim's Effects: "Heroism, from Mira: You cannot be frightened. At the start of each of your turns you have at least 3 temporary hit points."</div><div class="st srv no" style="grid-column:2;grid-row:3"><span class="x" aria-label="Refused">×</span> More than the caster's Charisma: "Mira gives 3 at most." A phone that writes <code>fed</code> on its own hero is refused.</div><div class="st dm" style="grid-column:3;grid-row:2"><span class="btn">Next</span>: Kim is up.</div><div class="st pl" style="grid-column:3;grid-row:4">"Heroism: you have 3 temporary hit points." The sheet shows 3.</div><div class="st pl" style="grid-column:4;grid-row:4">Hit for 2, 1 left. On Kim's next turn the phone says it again and the sheet shows 3. With 8 from somewhere else: nothing changes and nothing is said.</div><div class="st dm" style="grid-column:5;grid-row:2"><span class="btn">Back</span> and <span class="btn">Next</span>: nothing is given a second time. With no fight nothing is given.</div></div></div></div>
+</div>
+<div class="grp g-homebrew" id="fl-homebrew"><h3>Homebrew</h3>
+<div class="strip" id="f-brew-h1"><h4><span class="tag">BREW-H1</span> A species, a background and a feat of your own <small>3.6.1 · middle · one line of derive.js</small></h4><p class="why">A record of the homebrew kind that already exists: written by the DM only, sent to every player whole.</p><div class="scroll"><div class="lanes" style="--n:6"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="num" style="grid-column:6">5</div><div class="num" style="grid-column:7">6</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2">Homebrew: drops <code>puddlefolk.md</code>. The row, chip Species: "Puddlefolk is a species. Look it over before it is saved." <span class="btn">Open the review</span></div><div class="st dm" style="grid-column:3;grid-row:2">The review: Name, Edition, Creature type, Size, "Speed, in feet"; then Traits with <span class="btn">Change the words</span> and <span class="btn">Add a rule</span>. A guessed field says "A guess".</div><div class="st dm" style="grid-column:4;grid-row:2"><span class="btn">Save</span> "Puddlefolk is saved. Build has it under Species." What stops a save: "Give it a name." "The rules have an Elf already. Give yours another name." "The rules have a subclass called Hunter. Give yours another name."</div><div class="st srv no" style="grid-column:4;grid-row:3"><span class="x" aria-label="Refused">×</span> A player's write is refused: "only the DM can change homebrew." Every player is sent the record whole: it is rules everybody plays by.</div><div class="st pl" style="grid-column:5;grid-row:4">Build, Species: the nine bundled, then "Puddlefolk (homebrew)". Speed, size and traits follow. A feat says why it cannot be taken: "needs level 4".</div><div class="st pl" style="grid-column:6;grid-row:4">The rules are not here (removed, or a phone without the table's rules): "This hero's species, puddlefolk, is not among the rules here. Choose another, or open this hero where the table is." "Hit points are left as they were until it is." Nothing is written down meanwhile.</div><div class="st dm" style="grid-column:7;grid-row:2">"Your homebrew (4)": chip Species, "3 traits · 2 rules · puddlefolk.md", <span class="btn">Edit</span>. <span class="btn">Remove</span> asks: "Remove Puddlefolk? Mira and Tobble have it, and their sheets lose its traits." <span class="btn">Remove</span> <span class="btn">Keep it</span></div></div></div></div>
+<div class="strip" id="f-brew-h1s"><h4><span class="tag">BREW-H1s</span> The server&#x27;s bound on Help knows a feat of your own <small>3.6.1 · small · tools/giving.py, after the checks&#x27; guard</small></h4><p class="why">A feat taken in a slot is kept among the hero's choices, where the server does not look today.</p><div class="scroll"><div class="lanes" style="--n:3"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st pl" style="grid-column:2;grid-row:4">Picks Help and a skill that only a feat of the table's own gives.</div><div class="st srv no" style="grid-column:3;grid-row:3"><span class="x" aria-label="Refused">×</span> Until H1s: "Mira is not proficient in that skill." The closed side.</div><div class="st dm" style="grid-column:3;grid-row:2">Until then the DM gives the advantage by hand.</div><div class="st srv" style="grid-column:4;grid-row:3">After H1s <code>giving.py</code> reads the hero's chosen feats of the table's own, and an own species' raised score counts in the bound.</div><div class="st pl" style="grid-column:4;grid-row:4">The Help goes through.</div></div></div></div>
+<div class="strip" id="f-brew-h2"><h4><span class="tag">BREW-H2</span> A whole class of your own <small>3.6.1 · large · three places in derive.js</small></h4><p class="why">It casts as one of seven bundled casters, or not at all. Waits for H1 and for the whole of the checks to be joined.</p><div class="scroll"><div class="lanes" style="--n:5"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="num" style="grid-column:6">5</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2">Drops <code>tinker.md</code>. Chip Class: "Tinker is a whole class. Look it over before it is saved." <span class="btn">Open the review</span></div><div class="st dm" style="grid-column:3;grid-row:2">The review: Hit die, Saving throws, Skills, Armour, Weapons, Tools, "It gives a feat at level", Magic ("It does not cast" or "It casts as a ..." with seven; "Pact Magic, the Warlock's way, cannot be borrowed."), "It looks like".</div><div class="st dm" style="grid-column:4;grid-row:2">Stops a save: "Choose the hit die." "Choose two saving throws." "The rules have a Fighter already. Give yours another name." Then <span class="btn">Save</span> "Tinker is saved. Build has it under Class."</div><div class="st srv no" style="grid-column:4;grid-row:3"><span class="x" aria-label="Refused">×</span> As for H1: only the DM writes it. No server file is changed.</div><div class="st pl" style="grid-column:5;grid-row:4">Build: Class "Tinker (homebrew)". The card says "d8 · Leads with Intelligence". Subclass lists the homebrew ones made for it, or "None available".</div><div class="st pl" style="grid-column:6;grid-row:4">The class is not among the rules here: "This hero's class, tinker, is not among the rules here. Choose another, or open this hero where the table is." The d8 the sums fall back to is not written down.</div></div></div></div>
+</div>
+<div class="grp g-table" id="fl-table"><h3>A real table</h3>
+<div class="strip" id="f-table"><h4><span class="tag">TABLE</span> No table of people has played it: the play-test kit <small>3.12.0, 3.11.0, 3.10.0 and the checks · small · outside the app</small></h4><p class="why">Four open lines are one open point. It cannot be closed by code. What can be done is to get the evening ready and to read it afterwards.</p><div class="scroll"><div class="lanes" style="--n:7"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="num" style="grid-column:6">5</div><div class="num" style="grid-column:7">6</div><div class="num" style="grid-column:8">7</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2">The day before: prints <code>docs/PLAYTEST.md</code>. Gets ready <span class="btn">New talk</span> <span class="btn">Get it ready</span> (one more with "One roll decides"), <span class="btn">Make a thing</span> <span class="btn">Put it in the drawer</span>, and a fight on a line of the prep sheet.</div><div class="st dm" style="grid-column:3;grid-row:2">Steps 1 and 2: reads out the join code. Asks aloud for a Stealth check from everybody and counts on paper: at least half. 3.12.0 has no button for it.</div><div class="st pl" style="grid-column:3;grid-row:4">Join, open their hero. Roll Stealth on the sheet or with real dice and say the total.</div><div class="st dm" style="grid-column:4;grid-row:2">Step 3, a talk: <span class="btn">Open it</span> <span class="btn">Use it</span> <span class="btn">Another total</span> <span class="btn">Take the last one back</span> <span class="btn">End the talk</span></div><div class="st pl" style="grid-column:4;grid-row:4"><span class="btn">Roll and send</span>, one uses <span class="btn">Play something</span>, one types real dice and presses <span class="btn">Send my total</span>.</div><div class="st dm" style="grid-column:5;grid-row:2">Steps 4 and 5: <span class="btn">Give veiled</span>, later <span class="btn">Say what it is</span>. <span class="btn">To the fight</span>, <span class="btn">Call for a save</span>, <span class="btn">Ask</span>, <span class="btn">Apply to ...</span>, <span class="btn">They react</span>.</div><div class="st pl" style="grid-column:5;grid-row:4">"The DM asks": one rolls, one types real dice and presses <span class="btn">Send</span>. One presses <span class="btn">Reaction!</span> and reads "The DM has been told".</div><div class="st dm" style="grid-column:6;grid-row:2">Steps 6 and 7: a second talk with one roll. Then three questions: "Where did you wait and not know what for?" "What did your phone say that you did not understand?" "What did you do with dice or paper that the app could have done, or the other way round?"</div><div class="st pl" style="grid-column:6;grid-row:4">Answer aloud, or on a slip of paper.</div><div class="st dm" style="grid-column:7;grid-row:2">After: <code>WHAT-WAS-TRIED.bat</code> prints "What was tried on 27 December, 19:04 to 21:38 (2 hours 34 minutes)" and counts talks, waits, saves, reactions. "This page has numbers and times only, and no name."</div><div class="st srv no" style="grid-column:7;grid-row:3"><span class="x" aria-label="Refused">×</span> <code>data/tried/</code> is served by no road, to a player or to the DM over the wifi. No phone is read.</div><div class="st dm" style="grid-column:8;grid-row:2">The user writes <code>docs/playtest/NIGHT-&lt;date&gt;.md</code> ("No names of people."). The crew files rows TRY-n: lost, stuck, wrong, feels off, wish. Only the user signs "a table has played it".</div></div></div></div>
+</div>
+<div class="grp g-checks" id="fl-checks"><h3>Checks still to do</h3>
+<div class="strip" id="f-chk-call"><h4><span class="tag">CHK-05 · 08 · 04</span> The DM calls a check to the phones <small>checks, still to do · needs the server</small></h4><p class="why">One line in the log for each hero asked. A DC the DM keeps never leaves the DM's tab, so no road can leak it.</p><div class="scroll"><div class="lanes" style="--n:5"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="num" style="grid-column:6">5</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2">Party, the fold "A check": picks the check and the DC. Ticks "Tell them the DC" (off at first) and "As a group" (on at first). <span class="btn">Ask their phones</span> "A DC you do not tell stays on this screen."</div><div class="st srv no" style="grid-column:2;grid-row:3"><span class="x" aria-label="Refused">×</span> A kept call that holds a DC is refused: "A DC that is kept is not sent." From anybody but the DM: "Only the DM asks for a check."</div><div class="st pl" style="grid-column:3;grid-row:4">A card: "The DM asks" <b>Stealth</b> (told: "Stealth, DC 15" and "55%, about even."). "At least half of you must make it." <span class="btn">Roll it +5, with advantage</span> "Rolled real dice?" <span class="btn">Send</span></div><div class="st pl" style="grid-column:4;grid-row:4">"Stealth: 17, the DM has it." Told the DC: "Stealth: 17, made it." Not through: "Kim rolled 17. It has not reached the DM yet." <span class="btn">Send it again</span></div><div class="st srv no" style="grid-column:4;grid-row:3"><span class="x" aria-label="Refused">×</span> A second throw: "You have sent a total for this already." Another hero's player is told nothing of this call.</div><div class="st dm" style="grid-column:4;grid-row:2">The row: "17 passed" or "9 failed". Waiting: "still to roll Stealth". "nobody plays Kim here: type the total" <span class="btn">Count it</span></div><div class="st pl" style="grid-column:5;grid-row:4">Tactical Mind after a miss sends the new total.</div><div class="st dm" style="grid-column:5;grid-row:2">"19 passed, was 12, with Tactical Mind"</div><div class="st dm" style="grid-column:6;grid-row:2"><span class="btn">Finish the check</span> With a group: at least half decides. Without: "2 of 4 passed." On another device: "The DC was kept on another screen. Type it here to see who passed."</div><div class="st pl" style="grid-column:6;grid-row:4">The phones are never told how the group did.</div></div></div></div>
+<div class="strip" id="f-chk-callit"><h4><span class="tag">CHK-11</span> &quot;Call it&quot;, wherever the DM reads a DC <small>checks, still to do</small></h4><p class="why">A button under a text that holds a DC. It fills the fold and asks nobody.</p><div class="scroll"><div class="lanes" style="--n:2"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2">Reads a generated trap, a tool's task, a lock, a rule or a prepared line. Under it: <span class="btn">Call it: Thieves' Tools with Sleight of Hand, DC 15</span> A trap's own DC is a save: <span class="btn">Call it: Constitution save, DC 12</span></div><div class="st dm" style="grid-column:3;grid-row:2">The fold "A check" is filled, opened and brought into view. While a check is out: "Finish the check that is on first."</div><div class="st pl" style="grid-column:3;grid-row:4">A player's Find shows no such button.</div></div></div></div>
+<div class="strip" id="f-chk-hide"><h4><span class="tag">CHK-09</span> Hide and find <small>checks, still to do</small></h4><p class="why">Two numbers: 15 to hide at all, and the total as the DC to be found. Nothing ends by itself on the DM's side: the app does not know who stands behind a wall.</p><div class="scroll"><div class="lanes" style="--n:4"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2">With Stealth chosen: <span class="btn">Hide: DC 15</span> "Only while Heavily Obscured or behind Three-Quarters or Total Cover, and out of every enemy's sight."</div><div class="st pl" style="grid-column:3;grid-row:4">Rolls Stealth: 18.</div><div class="st dm" style="grid-column:3;grid-row:2">The row offers <span class="btn">They are hidden, with 18</span> (15 or more; never by itself).</div><div class="st pl" style="grid-column:4;grid-row:4">The sheet: Hidden, Invisible. "It takes a DC 18 Wisdom (Perception) check to find you. It ends when you make a sound louder than a whisper, an enemy finds you, you make an attack roll, or you cast a spell with a Verbal component."</div><div class="st srv no" style="grid-column:4;grid-row:3"><span class="x" aria-label="Refused">×</span> The foes' numbers and rolls are in no line. They stay on the DM's screen.</div><div class="st dm" style="grid-column:4;grid-row:2">The rail, "Hidden": "Kim, DC 18 to find". "Goblin 1: passive Perception 9, does not notice." "Couatl: passive Perception 19, would notice." <span class="btn">Roll Perception</span></div><div class="st pl" style="grid-column:5;grid-row:4">Attacks, or casts a spell with words: "You are not hidden any more: you made an attack roll." That attack still has its Advantage.</div><div class="st dm" style="grid-column:5;grid-row:2"><span class="btn">Kim is found</span> <span class="btn">Kim made a noise</span> <span class="btn">Kim attacked or cast aloud</span> "Goblin 1 rolled 18: finds Kim."</div></div></div></div>
+<div class="strip" id="f-chk-help"><h4><span class="tag">CHK-10</span> Help with a tool <small>checks, still to do · changes derive.js</small></h4><p class="why">More choices of the Help that is there: one for each tool.</p><div class="scroll"><div class="lanes" style="--n:2"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st pl" style="grid-column:2;grid-row:4">Help shows two groups, "Skills" and "Tools". The note: "Help with a tool is for a check made with that tool."</div><div class="st srv no" style="grid-column:2;grid-row:3"><span class="x" aria-label="Refused">×</span> A giver without the tool: "{name} is not proficient with that tool."</div><div class="st pl" style="grid-column:3;grid-row:4">The ally's sheet: "Advantage on your next check with Thieves' Tools. That uses it up."</div></div></div></div>
+<div class="strip" id="f-chk-make"><h4><span class="tag">CHK-13</span> Making a thing <small>checks, still to do</small></h4><p class="why">One field on the hero. Half the price in materials, a day for every 10 GP, shared among those who work on it.</p><div class="scroll"><div class="lanes" style="--n:3"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">Server</div><div class="who" style="grid-row:4">The player</div><div class="st pl" style="grid-column:2;grid-row:4">Tools, "What it can make": <span class="btn">Make it</span> "Make a Longsword" "7 GP 5 SP of materials and 2 days with Smith's Tools. You have 31 GP." <span class="btn">Just me, 2 days</span> <span class="btn">Two of us, 1 day</span> <span class="btn">Pay 7 GP 5 SP and begin</span></div><div class="st srv" style="grid-column:2;grid-row:3">Only a hero's own player says "Began making something".</div><div class="st pl" style="grid-column:3;grid-row:4">"Making a Longsword, 1 of 2 days" "Every day that goes by counts as 8 hours of work, until you put it aside." <span class="btn">Put it aside</span> <span class="btn">Give it up</span></div><div class="st dm" style="grid-column:3;grid-row:2">The Deck, beside the day: "Being made: Kim, a Longsword, 1 of 2 days"</div><div class="st dm" style="grid-column:4;grid-row:2">The day turns: "Kim has finished a Longsword. It is in their pack."</div><div class="st pl" style="grid-column:4;grid-row:4">With no campaign, after the long rest: <span class="btn">Put it in my pack</span></div></div></div></div>
+</div></section>
+<script>document.querySelectorAll("[data-f]").forEach(function(b){b.addEventListener("click",function(){document.body.dataset.g=b.dataset.f;document.querySelectorAll("[data-f]").forEach(function(x){x.setAttribute("aria-pressed",x===b?"true":"false")})})})</script>
+</body></html>

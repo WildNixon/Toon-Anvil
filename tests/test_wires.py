@@ -306,7 +306,9 @@ class Measure(Screens):
             tuned: [JSON.stringify(await tune({ ...small, measured: { mine, sibling: same } })), JSON.stringify(await tune(small))] }; }""", self.RAW)
         self.assertGreater(len(out["effects"][0]), 2)
         self.assertEqual(len(out["ran"]), len(set(out["ran"])), "a campaign ran twice")
-        for what in ("effects", "guide", "tuned"):
+        # The same sum taken in another order: its last digits are not the answer.
+        self.assertEqual(*[[round(x, 9) for x in side] for side in out["effects"]], "effects")
+        for what in ("guide", "tuned"):
             self.assertEqual(*out[what], what)
 
     def test_it_measures_with_no_network(self):

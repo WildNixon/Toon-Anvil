@@ -62,6 +62,27 @@ class Data(unittest.TestCase):
                           if ("M" in s["components"]) != bool(s["material"])], [])
         self.assertEqual([s["name"] for s in spells if "**Component" in s["text"]], [])
 
+    def test_a_spells_head_holds_its_head_and_no_text(self):
+        """LIB-27: eleven spells had their first paragraph in the duration."""
+        for s in load("spells"):
+            first = s["text"].split("\n")[0]
+            for key in ("castingTime", "range", "components", "material", "duration"):
+                with self.subTest(s["name"], key=key):
+                    value = s[key] or ""
+                    self.assertNotIn("\n", value)
+                    self.assertFalse(first in value or (len(value) > 40 and value in s["text"]), value)
+            with self.subTest(s["name"], key="how long"):
+                self.assertRegex(s["duration"], r"^(Instantaneous|Special|Until dispelled( or triggered)?|((Concentration, u|U)p to )?\d+ (round|minute|hour|day)s?)$")
+                self.assertEqual(s["concentration"], s["duration"].startswith("Concentration"))
+                self.assertGreater(len(first), 20, "a spell says what it does")
+
+    def test_the_table_of_reincarnate_counts_from_one_to_ten(self):
+        text = next(s["text"] for s in load("spells") if s["id"] == "reincarnate")
+        table = re.search(r"1d10\nSpecies\n(.*?)\n\nThe reincarnated", text, re.S).group(1)
+        rows = [r.split("\n") for r in table.strip().split("\n\n")]
+        self.assertEqual([r[0] for r in rows], [str(n) for n in range(1, 11)])
+        self.assertEqual([r[1] for r in rows][::3], ["Roll again.", "Elf", "Halfling", "Tiefling"])
+
     def test_every_monster_has_its_xp(self):
         xp = {m["name"]: m["xp"] for m in load("monsters")}
         self.assertEqual([n for n, v in xp.items() if v is None], [])
@@ -94,6 +115,30 @@ class Data(unittest.TestCase):
 
 
 class Converter(unittest.TestCase):
+    def test_a_spells_text_right_under_its_duration(self):
+        md = """### Ember Knock
+
+_Level 2 Evocation (Bard)_
+
+**Casting Time:** Action
+**Range:** 60 feet
+**Component:** V
+**Duration:** Concentration, up to 1 minute
+A door of your choice glows.
+
+Roll on the table.
+
+<table>
+  <tr><th>1d4</th><th>Glow</th><th>1d4</th><th>Glow</th></tr>
+  <tr><td>1</td><td>Red</td><td>3</td><td>Blue</td></tr>
+  <tr><td>2</td><td>Green</td><td>4</td><td>White</td></tr>
+</table>
+"""
+        [s] = srd.parse_spells(srd.split_blocks(md, "x.md"))
+        self.assertEqual((s["duration"], s["concentration"], s["components"]), ("Concentration, up to 1 minute", True, "V"))
+        self.assertTrue(s["text"].startswith("A door of your choice glows.\n\nRoll on the table."))
+        self.assertEqual(s["text"].split("table.")[1].split(), "1d4 Glow 1 Red 2 Green 3 Blue 4 White".split())
+
     def test_a_version_for_each_rarity(self):
         got = srd.parse_magic_items(srd.split_blocks(
             "#### Weapon, +1, +2, or +3\n\n"

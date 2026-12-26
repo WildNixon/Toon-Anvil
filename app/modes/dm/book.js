@@ -23,6 +23,7 @@ import { standingWords } from '../../core/regard.js';
 import { drawPortrait } from '../../core/portraits.js';
 import { go } from '../../app.js';
 import { wantedInBook } from './shared.js';
+import { callButtons } from './callit.js';
 import { peopleQuestion } from './whose-people.js';
 import { grow, linkable, saved as tellLinks, writtenPanel } from '../../ui/links.js';
 import {
@@ -948,6 +949,9 @@ function partField(page, part, label, more, say, host_) {
       return stored;
     } });
   if (part.as) box.classList.add('adv-box', `is-${part.as}`);
+  // The checks its saved words ask for, to put into the Stage's fold.
+  const calls = callButtons(part.text);
+  if (calls) box.append(calls);
   // To be shown by itself, without the name of the page it stands on.
   if (part.as === 'read' && page.adventure && part.who === 'dm') { box.append(boxField(page, part, box, more, host_)); return box; }
   const some = Array.isArray(part.who) && part.who.length;

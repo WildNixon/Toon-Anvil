@@ -22,7 +22,9 @@ import { lootPanel, improvPanel } from './panels.js';
 import { hoardFromWords } from './loot.js';
 import { chooseForShelf, readShops, shopsPanel } from './shops.js';
 import { drawerPanel, readDrawer } from './drawer-panel.js';
+import { readSpells, spellsPanel, startSpell } from './spell-maker.js';
 import { wantedInWorld } from './shared.js';
+import { callButtons } from './callit.js';
 
 let sub = 'bestiary';
 // partyLevels null: nobody has typed any, so it is the party's own.
@@ -52,6 +54,7 @@ export function render(root, context) {
   if (want) {
     sub = want.tab;
     if (sub === 'loot') loot.result = { ...hoardFromWords(want.name, ctx.magicItems), from: want.from };
+    if (sub === 'spells') startSpell(want);
     searches[sub] = want.name;
     picked = want.id;
   }
@@ -67,7 +70,7 @@ export function render(root, context) {
 }
 
 /** The tabs that are of records and not of books: read before they are drawn. */
-const READ = { shops: readShops, drawer: readDrawer };
+const READ = { shops: readShops, drawer: readDrawer, spells: readSpells };
 
 async function openTab(id) {
   sub = id;
@@ -80,7 +83,7 @@ function draw() {
   const bar = el('div', { class: 'world-bar' });
   bar.append(tabs({
     items: Object.entries({
-      bestiary: 'Bestiary', encounter: 'Encounter builder', loot: 'Treasure', shops: 'Shops', drawer: 'The drawer',
+      bestiary: 'Bestiary', encounter: 'Encounter builder', loot: 'Treasure', shops: 'Shops', drawer: 'The drawer', spells: 'Spells',
       improv: 'Improvise', reference: 'Rules reference',
     }).map(([id, label]) => ({ id, label })),
     active: sub,
@@ -101,6 +104,8 @@ function draw() {
     box.append(shopsPanel(draw));
   } else if (sub === 'drawer') {
     box.append(drawerPanel({ draw, saveCharacter, onShelf: (id) => { chooseForShelf(id); openTab('shops'); } }));
+  } else if (sub === 'spells') {
+    box.append(spellsPanel(() => keeping(box, draw)));
   } else if (sub === 'improv') {
     box.append(improvPanel({
       tables: ctx.tables, monsters: ctx.monsters, improv, redraw: draw,
@@ -432,6 +437,9 @@ export function statBlock(m) {
       const box = el('div', { class: 'statblock-text', html: md(entry.text) });
       (box.querySelector('p') || box).prepend(el('strong', { class: 'term' }, `${entry.name}.`), ' ');
       card.append(box);
+      // A check its words ask for, to put into the Stage's fold. Null on a player's screen.
+      const calls = callButtons(entry.text);
+      if (calls) card.append(calls);
     }
   }
   if (m.abilitiesPatched) {
@@ -472,6 +480,8 @@ function referencePanel() {
       if (g.tag) s.append(el('span', { class: 'chip' }, g.tag));
       d.append(s);
       d.append(el('div', { class: 'rule-text', html: md(g.text) }));
+      const calls = callButtons(g.text);
+      if (calls) d.append(calls);
       out.append(d);
     }
   }

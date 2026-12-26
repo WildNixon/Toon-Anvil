@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LIST = json.loads((ROOT / "app/data/effects.json").read_text(encoding="utf-8"))["effects"]
 SPELLS = {s["id"]: s for s in json.loads((ROOT / "app/data/compendium/spells.json").read_text(encoding="utf-8"))}
+GLOSSARY = {g["id"]: re.sub(r"\s+", " ", g["text"].replace("_", "")) for g in json.loads((ROOT / "app/data/compendium/glossary.json").read_text(encoding="utf-8"))}
 MINUTES = {"round": 0.1, "minute": 1, "hour": 60, "day": 1440}
 WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "eight": 8, "ten": 10, "twelve": 12}
 TURNS = {("start", "giver"): r"start of (?:your|the caster's) next turn", ("end", "giver"): r"end of your next turn",
@@ -72,6 +73,8 @@ class TheList(unittest.TestCase):
                 if spec.get("spell"):
                     s = SPELLS[spec["spell"]]
                     look(spec, s, flat(s["text"]) + " " + flat(s.get("higherLevel")))
+                elif spec.get("glossary"):          # Help: anybody can, so it is in no class
+                    look(spec, None, GLOSSARY[spec["glossary"]])
                 else:
                     look(spec, None, FEATURES[spec["class"], spec["feature"]])
 
@@ -191,7 +194,7 @@ class TheList(unittest.TestCase):
           const json = async (p) => JSON.parse(await readFile(new URL(`${at}/app/data/${p}`), 'utf8'));
           const { derive } = await import(`${at}/app/core/derive.js`);
           const { catalogue, fromList } = await import(`${at}/app/core/giving.js`);
-          const { readRolls } = await import(`${at}/app/core/tilts.js`);
+          const { keysOf } = await import(`${at}/app/core/tilts.js`);
           const { extrasFor } = await import(`${at}/app/core/heroacts.js`);
           const list = await catalogue();
           const of = {};
@@ -199,16 +202,19 @@ class TheList(unittest.TestCase):
           const sources = { ...of, srdEffects: await json('srd-effects.json') };
           const hero = { id: 'x', name: 'X', classes: [{ class: 'cleric', level: 5 }], abilities: { str: 14, dex: 14, con: 14, int: 14, wis: 14, cha: 14 },
             inventory: [{ name: 'Mace', kind: 'weapon', category: 'Simple', equipped: true, damage: '1d6 bludgeoning' }], hp: {}, effects: [] };
-          const look = (effects) => { const d = derive({ ...hero, effects }, sources);
+          // A rule for one tool (Help with a tool) is on no sheet until that tool is
+          // tried: there it is asked as the phone asks it, with a tool this hero
+          // is not proficient with.
+          const look = (effects, tool) => { const d = derive({ ...hero, effects }, sources);
             // The list of rules by itself proves nothing: that is only what went in.
-            const { features, advantages, disadvantages, ...rest } = d; return JSON.stringify([rest, extrasFor(d)]); };
-          const plain = look([]);
+            const { features, advantages, disadvantages, ...rest } = d;
+            return JSON.stringify([rest, extrasFor(d), tool ? d.checkFor({ ability: 'int', tried: tool }) : null]); };
           const dead = [];
           for (const [key, s] of Object.entries(list)) for (const c of s.choices || [{}]) {
             const e = fromList(key, s, { level: s.level || 0, choice: c.key });
             for (const r of e.rules) {
-              if (r.on && !readRolls(r.on)) dead.push([key, 'words', r.on]);
-              if (look([{ ...e, id: 'e', from: { name: 'Ann' }, rules: [r] }]) === plain) dead.push([key, c.key, r]);
+              if (r.on && !keysOf(r)) dead.push([key, 'words', r.on]);
+              if (look([{ ...e, id: 'e', from: { name: 'Ann' }, rules: [r] }], r.tool) === look([], r.tool)) dead.push([key, c.key, r]);
             }
           }
           process.stdout.write(JSON.stringify(dead));"""

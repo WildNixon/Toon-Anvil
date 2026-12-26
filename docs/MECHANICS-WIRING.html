@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mechanics: wiring, flow and the page</title>
+<style>
+:root{
+  /* One column. Each drawing sits in a frame that scrolls sideways by itself. */
+  --bg:#e9eef0; --panel:#fbfcfa; --ink:#14242c; --soft:#4a5d66; --rule:#b9c6cb; --no:#b00020; --on:#ffffff; --g:#4a5d66;
+  --body:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0e1b22; --panel:#16272f; --ink:#e8f0f1; --soft:#a6b9bf; --rule:#3a4f58; --no:#ff7d8f; --on:#0e1b22; --g:#a6b9bf; color-scheme:dark}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--body);overflow-x:hidden}
+header,section{max-width:1240px;margin:auto;padding:24px 14px}
+h1{font:800 clamp(26px,5vw,42px)/1.08 var(--body);margin:0 0 10px}
+h2{font:800 24px/1.15 var(--body);margin:0 0 10px}
+h3{font:800 19px/1.2 var(--body);margin:26px 0 8px}
+h4{font:700 16px/1.25 var(--body);margin:0 0 4px}
+h4 small{font-weight:400;color:var(--soft);font-size:13px}
+p{max-width:72ch;margin:0 0 10px}
+a{color:inherit}
+code{font:600 .88em ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.land{background:var(--panel)}
+figure{margin:0 0 22px}
+figcaption{color:var(--soft);font-size:14.5px;margin-top:8px;max-width:86ch}
+.scroll{overflow-x:auto;max-width:100%;border:1px solid var(--rule);border-radius:8px;background:var(--bg);-webkit-overflow-scrolling:touch}
+svg{display:block;max-width:none;color:var(--ink)}
+svg text{font:600 12px "Segoe UI",Roboto,"Helvetica Neue",Arial,"Liberation Sans",sans-serif;fill:var(--ink)}
+svg .lane{fill:var(--panel);stroke:var(--rule);stroke-width:1}
+svg .lane.guard{stroke:var(--no);stroke-dasharray:7 4;stroke-width:1.3}
+svg .lname{font-weight:800;font-size:12.5px;fill:var(--soft)}
+svg .w{fill:none;stroke:currentColor;stroke-width:1.3}
+svg .b rect:first-child{fill:var(--bg);stroke:var(--soft);stroke-width:1}
+svg .b .t2{font-weight:400;font-size:11.5px;fill:var(--soft)}
+svg .b.k-q .t1{fill:var(--soft)}
+svg .b.k-c rect:first-child{stroke:var(--g);stroke-width:2.6}
+svg .b.k-n rect:first-child{stroke:var(--g);stroke-width:2.6;fill:var(--g);fill-opacity:.14}
+svg .b.k-x rect:first-child{stroke:var(--no);stroke-width:1.6;stroke-dasharray:5 4}
+svg .b.k-x .t1{fill:var(--no)}
+svg .pill{fill:var(--g);stroke:none}
+svg .pt{font-size:10px;font-weight:800;fill:var(--on)}
+svg .hard{fill:var(--bg);stroke:var(--no);stroke-width:1.2}
+svg .ht{font-size:10px;font-weight:700;fill:var(--no)}
+svg .lb{fill:var(--bg);stroke:none}
+svg .lbl{font-weight:400;font-size:11.5px;fill:var(--ink)}
+svg .lbl.no{font-weight:700;fill:var(--no)}
+svg .stop circle{fill:var(--no)}
+svg .stop path{stroke:var(--on);stroke-width:2;fill:none}
+ul.key{list-style:none;display:flex;flex-wrap:wrap;gap:8px 20px;margin:10px 0 18px;padding:0;font-size:14.5px}
+ul.key li{display:flex;align-items:center;gap:7px}
+ul.key i{display:inline-block;flex:none;width:26px;height:15px;border:1px solid var(--soft);border-radius:3px}
+ul.key i.k-c{border:2.6px solid var(--ink)}
+ul.key i.k-n{border:2.6px solid var(--ink);background:color-mix(in srgb,var(--ink) 16%,transparent)}
+ul.key i.k-x{border:1.6px dashed var(--no)}
+ul.key svg{flex:none}
+.pillk,.tag{display:inline-block;background:var(--g,var(--ink));color:var(--on);font-size:11px;font-weight:800;padding:1px 6px;border-radius:3px;vertical-align:2px}
+.hardk{display:inline-block;border:1.2px solid var(--no);color:var(--no);font-size:11px;font-weight:700;padding:0 5px;border-radius:3px}
+.jump{font-size:14.5px;color:var(--soft);max-width:none}
+.eve{display:flex;gap:18px;padding:12px;width:max-content}
+.stage{flex:0 0 150px;position:relative;display:flex;flex-direction:column;gap:5px;border:1.2px solid var(--soft);border-left:5px solid var(--g);border-radius:6px;padding:7px 8px;background:var(--panel);font-size:14px;font-weight:700}
+.stage+.stage::before{content:"";position:absolute;left:-19px;top:14px;width:11px;height:2px;background:var(--soft)}
+.stage+.stage::after{content:"";position:absolute;left:-12px;top:10px;border:5px solid transparent;border-left-color:var(--soft)}
+.stage small{color:var(--soft);font-size:12px;line-height:1.3;font-weight:400}
+.strip{margin:14px 0 24px}
+.why{color:var(--soft);font-size:14.5px;max-width:92ch}
+.lanes{display:grid;grid-template-columns:78px repeat(var(--n),200px);grid-auto-rows:auto;gap:7px 10px;padding:10px;width:max-content}
+.num{grid-row:1;justify-self:start;font:800 12px var(--body);color:var(--on);background:var(--soft);border-radius:999px;min-width:22px;height:22px;display:grid;place-items:center}
+.who{grid-column:1;align-self:stretch;display:flex;align-items:center;position:sticky;left:0;z-index:1;margin-left:-10px;padding-left:10px;background:var(--bg);font-weight:800;font-size:12.5px;color:var(--soft);line-height:1.2}
+.st{border:1.3px solid var(--soft);border-left:5px solid var(--g);border-radius:6px;padding:7px 9px;background:var(--panel);font-size:13.5px;line-height:1.38;overflow-wrap:anywhere}
+.st.pl{background:var(--bg)}
+.st.srv{border:1.3px dashed var(--soft);background:transparent;font-size:12.5px;color:var(--soft)}
+.st.no{border-color:var(--no);color:var(--ink)}
+.st .x,.x{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--no);color:var(--on);font-weight:800;font-size:12px;line-height:1;vertical-align:1px}
+.btn{display:inline-block;border:1px solid var(--soft);border-radius:4px;padding:0 5px;background:color-mix(in srgb,var(--soft) 16%,transparent);font-weight:600;white-space:normal}
+@media (max-width:420px){header,section{padding:18px 10px}.lanes{grid-template-columns:56px repeat(var(--n),190px);gap:7px 8px}.who{font-size:11.5px}}
+
+.g-p0{--g:#17687f}.g-p1{--g:#6a3fa0}.g-p2{--g:#8a3b12}.g-p3{--g:#2b6a33}.g-p4{--g:#7d5600}.g-p5{--g:#5a5f00}.g-p7{--g:#a12a2a}
+@media (prefers-color-scheme:dark){.g-p0{--g:#7fcbe3}.g-p1{--g:#c9a8f5}.g-p2{--g:#f0a56b}.g-p3{--g:#93d49b}.g-p4{--g:#e8bb52}.g-p5{--g:#d2d76e}.g-p7{--g:#f3a0a0}}
+
+/* The mock of the page. It is as wide as a phone and never wider than its frame. */
+.mocks{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
+@media (min-width:860px){.mocks{grid-template-columns:minmax(0,400px) minmax(0,400px)}}
+.phone{width:100%;max-width:400px;border:2px solid var(--soft);border-radius:18px;background:var(--bg);padding:12px 10px;font-size:14.5px;line-height:1.4;overflow-wrap:anywhere}
+.phone h4{font-size:18px;margin:0 0 2px}
+.phone .sub{color:var(--soft);font-size:13px;margin:0 0 8px;max-width:none}
+.phone .bar{border:1px solid var(--rule);border-radius:6px;padding:6px 8px;color:var(--soft);background:var(--panel);margin:0 0 8px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.tabs span{border:1.5px solid var(--soft);border-radius:999px;padding:2px 9px;font-size:13px;font-weight:600}
+.tabs span.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.fam{font-weight:800;font-size:13px;color:var(--soft);text-transform:uppercase;letter-spacing:.04em;margin:12px 0 4px}
+.row{border:1px solid var(--rule);border-radius:8px;background:var(--panel);padding:8px 9px;margin:0 0 6px;min-height:44px}
+.row.open{border:2px solid var(--ink)}
+.row .nm{font-weight:800}
+.row .ln{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.chipm{display:inline-block;border:1px solid var(--soft);border-radius:999px;padding:0 7px;font-size:12px;font-weight:600;color:var(--soft)}
+.chipm.state{background:color-mix(in srgb,var(--soft) 16%,transparent);color:var(--ink)}
+.row p{max-width:none;margin:4px 0}
+.row .hd{font-weight:800;margin:10px 0 2px}
+.row .sm{color:var(--soft);font-size:13px}
+.row .who2{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 8px;border-top:1px solid var(--rule);padding:5px 0}
+.row .who2 .pm{display:flex;gap:6px}
+.pmb{display:inline-grid;place-items:center;min-width:44px;height:44px;border:1.5px solid var(--soft);border-radius:8px;font-weight:800;font-size:18px}
+.field{display:inline-block;border:1.5px solid var(--soft);border-radius:5px;padding:0 7px;font-weight:700;background:var(--bg)}
+.go{display:block;text-align:center;border:2px solid var(--ink);border-radius:8px;padding:10px;font-weight:800;margin:10px 0 2px;background:color-mix(in srgb,var(--ink) 10%,transparent)}
+.lock{font-weight:800;color:var(--soft)}
+.note{border-left:4px solid var(--no);padding:2px 8px;margin:6px 0;font-size:13.5px}
+</style></head><body>
+<header>
+<h1>Mechanics: what joins to what, how a rule travels, and the page itself</h1>
+<p>Drawn from <code>docs/ACTION-PLAN-MECHANICS.md</code>, read against the code at <code>f405e67</code> (3.12.0). Nothing here is built yet, and nothing was run to draw it. The heroes, numbers and names are invented.</p>
+<p>Tags are the plan&rsquo;s packets: <b>P0</b> the server&rsquo;s guard &middot; <b>P1</b> the registry and both pages &middot; <b>P2</b> the rules that were hard-wired &middot; <b>P3</b> the layer in the sheet&rsquo;s sums &middot; <b>P4</b> trackers &middot; <b>P5</b> rules caught from books &middot; <b>P7</b> the DM&rsquo;s presses &middot; <b>P14</b> building a hero.</p>
+<p class="jump">Jump to: <a href="#wiring">the wiring</a> &middot; <a href="#flow">the flow</a> &middot; <a href="#page">the page</a></p>
+</header>
+<div class="land"><section id="wiring"><h2>Part 1. The wiring diagram</h2>
+<p>Six lanes, from a book being read at the top to the player&rsquo;s phone at the bottom. Whatever goes down to a phone passes the server guard. The drawing is wide: it scrolls sideways inside its own frame.</p>
+<ul class="key"><li><i class="k-q"></i>There already, used as it is</li><li><i class="k-c"></i>Changed</li><li><i class="k-n"></i>New</li><li><i class="k-x"></i>What does not pass</li><li><span class="pillk">P1</span>Which packet builds it</li><li><span class="hardk">hard rule</span>Needs a reviewer who did not write it</li><li><svg width="18" height="18"><g class="stop"><circle cx="9" cy="9" r="7.5"/><path d="M5.5 5.5l7 7m0 -7l-7 7"/></g></svg>Refused here. The words beside it that start with &times; say what does not pass</li></ul>
+<figure><h3>A rule, from the page to the phones</h3><div class="scroll">
+<svg viewBox="0 0 1880 1054" width="1880" height="1054" role="img" aria-label="Six lanes from reading a book down to the player's phone. A rule goes from the Mechanics page through the core rules into three kinds of record. Every arrow from the server guard to a phone carries a mark that says what does not pass, and the DM's own record ends at the guard.">
+<defs><marker id="m-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker></defs>
+<rect class="lane" x="4" y="14" width="1872" height="116" rx="6"/>
+<text class="lname" x="12" y="69">Reading</text><text class="lname" x="12" y="85">a book</text>
+<rect class="lane" x="4" y="196" width="1872" height="116" rx="6"/>
+<text class="lname" x="12" y="251">The DM&#x27;s</text><text class="lname" x="12" y="267">screen</text>
+<rect class="lane" x="4" y="378" width="1872" height="116" rx="6"/>
+<text class="lname" x="12" y="433">Core</text><text class="lname" x="12" y="449">rules</text>
+<rect class="lane" x="4" y="560" width="1872" height="116" rx="6"/>
+<text class="lname" x="12" y="615">Records</text><text class="lname" x="12" y="631">kept</text>
+<rect class="lane guard" x="4" y="742" width="1872" height="116" rx="6"/>
+<text class="lname" x="12" y="797">Server</text><text class="lname" x="12" y="813">guard</text>
+<rect class="lane" x="4" y="924" width="1872" height="116" rx="6"/>
+<text class="lname" x="12" y="979">The player&#x27;s</text><text class="lname" x="12" y="995">phone</text>
+<path class="w" marker-end="url(#m-w)" d="M486 115 486 210"/>
+<path class="w" marker-end="url(#m-w)" d="M486 297 486 392"/>
+<path class="w" marker-end="url(#m-w)" d="M738 297 738 392"/>
+<path class="w" marker-end="url(#m-w)" d="M990 297 990 392"/>
+<path class="w" marker-end="url(#m-w)" d="M1242 297 1242 392"/>
+<path class="w" marker-end="url(#m-w)" d="M486 479 486 574"/>
+<path class="w" marker-end="url(#m-w)" d="M990 479 990 574"/>
+<path class="w" marker-end="url(#m-w)" d="M1242 479 1242 574"/>
+<path class="w" marker-end="url(#m-w)" d="M234 661 234 756"/>
+<path class="w" marker-end="url(#m-w)" d="M486 661 486 756"/>
+<path class="w" marker-end="url(#m-w)" d="M738 661 738 756"/>
+<path class="w" marker-end="url(#m-w)" d="M990 661 990 756"/>
+<path class="w" marker-end="url(#m-w)" d="M1242 661 1242 756"/>
+<path class="w" marker-end="url(#m-w)" d="M1494 661 1494 756"/>
+<path class="w" marker-end="url(#m-w)" d="M234 843 234 938"/>
+<path class="w" marker-end="url(#m-w)" d="M486 843 486 938"/>
+<path class="w" marker-end="url(#m-w)" d="M738 843 738 938"/>
+<path class="w" marker-end="url(#m-w)" d="M990 843 990 938"/>
+<path class="w" marker-end="url(#m-w)" d="M1242 843 1242 938"/>
+<path class="w" marker-end="url(#m-w)" d="M1494 843 1494 938"/>
+<path class="w" marker-end="url(#m-w)" d="M1746 938 1746 844"/>
+<path class="w" marker-end="url(#m-w)" d="M440 479 440 494 234 494 234 574"/>
+<path class="w" marker-end="url(#m-w)" d="M532 479 532 494 738 494 738 574"/>
+<path class="w" marker-end="url(#m-w)" d="M349 72 370 72"/>
+<path class="w" marker-end="url(#m-w)" d="M601 72 622 72"/>
+<path class="w" marker-end="url(#m-w)" d="M349 436 370 436"/>
+<path class="w" marker-end="url(#m-w)" d="M601 436 622 436"/>
+<g class="b k-c g-p5"><rect x="120" y="30" width="228" height="84" rx="6"/>
+<rect class="pill" x="128" y="22" width="23" height="15" rx="3"/><text class="pt" x="133" y="33">P5</text>
+<text class="t1" x="129" y="54">The PDF reader</text>
+<text class="t2" x="129" y="71">app/homebrew/reader.js</text>
+<text class="t2" x="129" y="86">one new kind: a rule of the table</text>
+<text class="t2" x="129" y="101">cues graded on the test PDFs first</text>
+</g>
+<g class="b k-n g-p5"><rect x="372" y="30" width="228" height="84" rx="6"/>
+<rect class="pill" x="380" y="22" width="23" height="15" rx="3"/><text class="pt" x="385" y="33">P5</text>
+<text class="t1" x="381" y="54">Candidates under the book</text>
+<text class="t2" x="381" y="71">“This book brings 14 rules.</text>
+<text class="t2" x="381" y="86">None is on.” They hold the book’s</text>
+<text class="t2" x="381" y="101">words: the DM’s computer only</text>
+</g>
+<g class="b k-x g-"><rect x="624" y="30" width="228" height="84" rx="6"/>
+<text class="t1" x="633" y="54">× Does not pass</text>
+<text class="t2" x="633" y="71">Not sent to any phone.</text>
+<text class="t2" x="633" y="86">Not put in the app’s own files</text>
+<text class="t2" x="633" y="101">or in a test.</text>
+</g>
+<g class="b k-n g-p1"><rect x="372" y="212" width="228" height="84" rx="6"/>
+<rect class="pill" x="380" y="204" width="23" height="15" rx="3"/><text class="pt" x="385" y="215">P1</text>
+<text class="t1" x="381" y="236">The page “Mechanics”</text>
+<text class="t2" x="381" y="253">app/modes/dm/mechanics.js</text>
+<text class="t2" x="381" y="268">switch, settings, history, sets</text>
+<text class="t2" x="381" y="283">the press is under the dry run</text>
+</g>
+<g class="b k-n g-p1"><rect x="624" y="212" width="228" height="84" rx="6"/>
+<rect class="pill" x="632" y="204" width="23" height="15" rx="3"/><text class="pt" x="637" y="215">P1</text>
+<text class="t1" x="633" y="236">The dry run</text>
+<text class="t2" x="633" y="253">whatMoves(): each hero worked</text>
+<text class="t2" x="633" y="268">out with the rule and without;</text>
+<text class="t2" x="633" y="283">what differs is shown first</text>
+</g>
+<g class="b k-c g-p2"><rect x="876" y="212" width="228" height="84" rx="6"/>
+<rect class="pill" x="884" y="204" width="43" height="15" rx="3"/><text class="pt" x="889" y="215">P1 P2</text>
+<text class="t1" x="885" y="236">The fight on the DM’s screen</text>
+<text class="t2" x="885" y="253">runner.js: strikeHero (instant</text>
+<text class="t2" x="885" y="268">death), rollInitiative, endFight</text>
+<text class="t2" x="885" y="283">(a change that waited comes in)</text>
+</g>
+<g class="b k-n g-p7"><rect x="1128" y="212" width="228" height="84" rx="6"/>
+<rect class="pill" x="1136" y="204" width="23" height="15" rx="3"/><text class="pt" x="1141" y="215">P7</text>
+<text class="t1" x="1137" y="236">Offers at a moment</text>
+<text class="t2" x="1137" y="253">momentsOf(): tilt, call, roll, lay,</text>
+<text class="t2" x="1137" y="268">step, table, say. A person</text>
+<text class="t2" x="1137" y="283">presses; “Not this time” closes it</text>
+</g>
+<g class="b k-n g-p1"><rect x="120" y="394" width="228" height="84" rx="6"/>
+<rect class="pill" x="128" y="386" width="23" height="15" rx="3"/><text class="pt" x="133" y="397">P1</text>
+<text class="t1" x="129" y="418">The bundled records</text>
+<text class="t2" x="129" y="435">app/data/table-rules.json</text>
+<text class="t2" x="129" y="450">the base with locks, the variants,</text>
+<text class="t2" x="129" y="465">our own words or SRD 5.2.1</text>
+</g>
+<g class="b k-n g-p1"><rect x="372" y="394" width="228" height="84" rx="6"/>
+<rect class="pill" x="380" y="386" width="23" height="15" rx="3"/><text class="pt" x="385" y="397">P1</text>
+<text class="t1" x="381" y="418">app/core/tablerules.js</text>
+<text class="t2" x="381" y="435">records joined with the state,</text>
+<text class="t2" x="381" y="450">memoised; settingsOf, playerView,</text>
+<text class="t2" x="381" y="465">mayBeSecret, effectsFor, stamp</text>
+</g>
+<g class="b k-c g-p3"><rect x="624" y="394" width="228" height="84" rx="6"/>
+<rect class="pill" x="632" y="386" width="23" height="15" rx="3"/><text class="pt" x="637" y="397">P3</text>
+<rect class="hard" x="660" y="386" width="56" height="15" rx="3"/><text class="ht" x="665" y="397">hard rule</text>
+<text class="t1" x="633" y="418">derive.js: one more layer</text>
+<text class="t2" x="633" y="435">“Table rule” features; carrying</text>
+<text class="t2" x="633" y="450">in slowed[]; attunement; the flat</text>
+<text class="t2" x="633" y="465">effects list is handed back</text>
+</g>
+<g class="b k-c g-p2"><rect x="876" y="394" width="228" height="84" rx="6"/>
+<rect class="pill" x="884" y="386" width="23" height="15" rx="3"/><text class="pt" x="889" y="397">P2</text>
+<text class="t1" x="885" y="418">Rules that were hard-wired</text>
+<text class="t2" x="885" y="435">engine.js rests and dying,</text>
+<text class="t2" x="885" y="450">dice.js critical hits, checks.js</text>
+<text class="t2" x="885" y="465">naturals: settings as an argument</text>
+</g>
+<g class="b k-n g-p4"><rect x="1128" y="394" width="228" height="84" rx="6"/>
+<rect class="pill" x="1136" y="386" width="23" height="15" rx="3"/><text class="pt" x="1141" y="397">P4</text>
+<text class="t1" x="1137" y="418">app/core/trackers.js</text>
+<text class="t2" x="1137" y="435">a score, points, a clock, a die;</text>
+<text class="t2" x="1137" y="450">heights with words and numbers;</text>
+<text class="t2" x="1137" y="465">a rest clears only its own pools</text>
+</g>
+<g class="b k-n g-p1"><rect x="120" y="576" width="228" height="84" rx="6"/>
+<rect class="pill" x="128" y="568" width="23" height="15" rx="3"/><text class="pt" x="133" y="579">P1</text>
+<text class="t1" x="129" y="600">campaign.tableRules</text>
+<text class="t2" x="129" y="617">only what players are shown:</text>
+<text class="t2" x="129" y="632">on, settings, who it is not for,</text>
+<text class="t2" x="129" y="647">shown rules of the DM’s own</text>
+</g>
+<g class="b k-n g-p0"><rect x="372" y="576" width="228" height="84" rx="6"/>
+<rect class="pill" x="380" y="568" width="23" height="15" rx="3"/><text class="pt" x="385" y="579">P0</text>
+<text class="t1" x="381" y="600">Kind rules-dm (the DM’s own)</text>
+<text class="t2" x="381" y="617">secret rules and their counts,</text>
+<text class="t2" x="381" y="632">history, sets, what waits for a</text>
+<text class="t2" x="381" y="647">fight’s end, a book’s bindings</text>
+</g>
+<g class="b k-n g-p0"><rect x="624" y="576" width="228" height="84" rx="6"/>
+<rect class="pill" x="632" y="568" width="23" height="15" rx="3"/><text class="pt" x="637" y="579">P0</text>
+<text class="t1" x="633" y="600">Kind rule-counts</text>
+<text class="t2" x="633" y="617">counts of shown trackers, by</text>
+<text class="t2" x="633" y="632">hero and for the table. A small</text>
+<text class="t2" x="633" y="647">record: a plus sends only this</text>
+</g>
+<g class="b k-c g-p1"><rect x="876" y="576" width="228" height="84" rx="6"/>
+<rect class="pill" x="884" y="568" width="23" height="15" rx="3"/><text class="pt" x="889" y="579">P1</text>
+<text class="t1" x="885" y="600">The Story</text>
+<text class="t2" x="885" y="617">new lines rule_changed, rule_step,</text>
+<text class="t2" x="885" y="632">rule_roll. Each carries the rule’s</text>
+<text class="t2" x="885" y="647">id and the round</text>
+</g>
+<g class="b k-q g-p4"><rect x="1128" y="576" width="228" height="84" rx="6"/>
+<rect class="pill" x="1136" y="568" width="23" height="15" rx="3"/><text class="pt" x="1141" y="579">P4</text>
+<text class="t1" x="1137" y="600">The hero’s record</text>
+<text class="t2" x="1137" y="617">a pool a player spends is kept in</text>
+<text class="t2" x="1137" y="632">resourceState under rule:&lt;id&gt;,</text>
+<text class="t2" x="1137" y="647">as a class pool is</text>
+</g>
+<g class="b k-c g-p0"><rect x="1380" y="576" width="228" height="84" rx="6"/>
+<rect class="pill" x="1388" y="568" width="23" height="15" rx="3"/><text class="pt" x="1393" y="579">P0</text>
+<rect class="hard" x="1416" y="568" width="56" height="15" rx="3"/><text class="ht" x="1421" y="579">hard rule</text>
+<text class="t1" x="1389" y="600">The table’s status</text>
+<text class="t2" x="1389" y="617">serve.py: gains a stamp of the</text>
+<text class="t2" x="1389" y="632">shown rules. A hidden rule does</text>
+<text class="t2" x="1389" y="647">not move it</text>
+</g>
+<g class="b k-n g-p0"><rect x="120" y="758" width="228" height="84" rx="6"/>
+<rect class="pill" x="128" y="750" width="23" height="15" rx="3"/><text class="pt" x="133" y="761">P0</text>
+<rect class="hard" x="156" y="750" width="56" height="15" rx="3"/><text class="ht" x="161" y="761">hard rule</text>
+<text class="t1" x="129" y="782">player_rules()</text>
+<text class="t2" x="129" y="799">tools/table.py: built up from a</text>
+<text class="t2" x="129" y="814">list of allowed fields. Unknown</text>
+<text class="t2" x="129" y="829">shape: left out. Unreadable: {}</text>
+</g>
+<g class="b k-c g-p0"><rect x="372" y="758" width="228" height="84" rx="6"/>
+<rect class="pill" x="380" y="750" width="23" height="15" rx="3"/><text class="pt" x="385" y="761">P0</text>
+<rect class="hard" x="408" y="750" width="56" height="15" rx="3"/><text class="ht" x="413" y="761">hard rule</text>
+<text class="t1" x="381" y="782">DMS_OWN</text>
+<text class="t2" x="381" y="799">tools/table.py, serve.py: no</text>
+<text class="t2" x="381" y="814">record, no list, and no notice</text>
+<text class="t2" x="381" y="829">that one was saved</text>
+</g>
+<g class="b k-n g-p0"><rect x="624" y="758" width="228" height="84" rx="6"/>
+<rect class="pill" x="632" y="750" width="23" height="15" rx="3"/><text class="pt" x="637" y="761">P0</text>
+<rect class="hard" x="660" y="750" width="56" height="15" rx="3"/><text class="ht" x="665" y="761">hard rule</text>
+<text class="t1" x="633" y="782">The counts’ rule</text>
+<text class="t2" x="633" y="799">PLAYER_SEES: only counts whose</text>
+<text class="t2" x="633" y="814">rule the campaign on disk shows.</text>
+<text class="t2" x="633" y="829">No such campaign: nothing</text>
+</g>
+<g class="b k-c g-p0"><rect x="876" y="758" width="228" height="84" rx="6"/>
+<rect class="pill" x="884" y="750" width="23" height="15" rx="3"/><text class="pt" x="889" y="761">P0</text>
+<rect class="hard" x="912" y="750" width="56" height="15" rx="3"/><text class="ht" x="917" y="761">hard rule</text>
+<text class="t1" x="885" y="782">event_is_there</text>
+<text class="t2" x="885" y="799">a line with a rule’s id is there</text>
+<text class="t2" x="885" y="814">only if that rule is shown now.</text>
+<text class="t2" x="885" y="829">Checked at reading</text>
+</g>
+<g class="b k-q g-"><rect x="1128" y="758" width="228" height="84" rx="6"/>
+<rect class="hard" x="1136" y="750" width="56" height="15" rx="3"/><text class="ht" x="1141" y="761">hard rule</text>
+<text class="t1" x="1137" y="782">“characters”: OPEN</text>
+<text class="t2" x="1137" y="799">as today: every seat reads every</text>
+<text class="t2" x="1137" y="814">hero whole. So a count on a hero</text>
+<text class="t2" x="1137" y="829">is seen by the table</text>
+</g>
+<g class="b k-q g-"><rect x="1380" y="758" width="228" height="84" rx="6"/>
+<rect class="hard" x="1388" y="750" width="56" height="15" rx="3"/><text class="ht" x="1393" y="761">hard rule</text>
+<text class="t1" x="1389" y="782">Status, as today</text>
+<text class="t2" x="1389" y="799">goes to every seat</text>
+</g>
+<g class="b k-c g-p0"><rect x="1632" y="758" width="228" height="84" rx="6"/>
+<rect class="pill" x="1640" y="750" width="50" height="15" rx="3"/><text class="pt" x="1645" y="761">P0 P14</text>
+<rect class="hard" x="1695" y="750" width="56" height="15" rx="3"/><text class="ht" x="1700" y="761">hard rule</text>
+<text class="t1" x="1641" y="782">What a player may write</text>
+<text class="t2" x="1641" y="799">may_write, WORLD_TYPES; gates on</text>
+<text class="t2" x="1641" y="814">a new hero, at the forge and</text>
+<text class="t2" x="1641" y="829">under a grant (P14)</text>
+</g>
+<g class="b k-n g-p1"><rect x="120" y="940" width="228" height="84" rx="6"/>
+<rect class="pill" x="128" y="932" width="23" height="15" rx="3"/><text class="pt" x="133" y="943">P1</text>
+<text class="t1" x="129" y="964">“House rules at this table”</text>
+<text class="t2" x="129" y="981">app/modes/sheet/houserules.js</text>
+<text class="t2" x="129" y="996">“Rules your DM has shown you: 3”</text>
+<text class="t2" x="129" y="1011">and what changed lately</text>
+</g>
+<g class="b k-x g-"><rect x="372" y="940" width="228" height="84" rx="6"/>
+<text class="t1" x="381" y="964">× Nothing arrives</text>
+<text class="t2" x="381" y="981">no name, no count, no words,</text>
+<text class="t2" x="381" y="996">no line, no notice that the DM</text>
+<text class="t2" x="381" y="1011">pressed anything</text>
+</g>
+<g class="b k-c g-p3"><rect x="624" y="940" width="228" height="84" rx="6"/>
+<rect class="pill" x="632" y="932" width="23" height="15" rx="3"/><text class="pt" x="637" y="943">P3</text>
+<text class="t1" x="633" y="964">The sheet’s numbers</text>
+<text class="t2" x="633" y="981">the phone works every hero out</text>
+<text class="t2" x="633" y="996">with the shown rules; a moved</text>
+<text class="t2" x="633" y="1011">number names its rule</text>
+</g>
+<g class="b k-q g-"><rect x="876" y="940" width="228" height="84" rx="6"/>
+<text class="t1" x="885" y="964">The Story on the phone</text>
+<text class="t2" x="885" y="981">“Day 14: the DM turned Carrying</text>
+<text class="t2" x="885" y="996">by steps on.”</text>
+</g>
+<g class="b k-c g-p2"><rect x="1128" y="940" width="228" height="84" rx="6"/>
+<rect class="pill" x="1136" y="932" width="43" height="15" rx="3"/><text class="pt" x="1141" y="943">P1 P2</text>
+<text class="t1" x="1137" y="964">Roll card and rest panel</text>
+<text class="t2" x="1137" y="981">the tick “Flanking”; a rest by</text>
+<text class="t2" x="1137" y="996">the table’s settings. Worked out</text>
+<text class="t2" x="1137" y="1011">here: the server checks neither</text>
+</g>
+<g class="b k-n g-p1"><rect x="1380" y="940" width="228" height="84" rx="6"/>
+<rect class="pill" x="1388" y="932" width="23" height="15" rx="3"/><text class="pt" x="1393" y="943">P1</text>
+<text class="t1" x="1389" y="964">“The table’s rules changed”</text>
+<text class="t2" x="1389" y="981">the phone’s own stamp differs:</text>
+<text class="t2" x="1389" y="996">“Load the app again.” The DM</text>
+<text class="t2" x="1389" y="1011">sees whose phone is behind</text>
+</g>
+<g class="b k-q g-"><rect x="1632" y="940" width="228" height="84" rx="6"/>
+<text class="t1" x="1641" y="964">What a phone sends</text>
+<text class="t2" x="1641" y="981">a campaign, a line “the DM</text>
+<text class="t2" x="1641" y="996">turned X on”, a hero past a gate</text>
+</g>
+<rect class="lb" x="380" y="140" width="211" height="34"/><text class="lbl" text-anchor="middle" x="486" y="154">bind, make (starts off), or keep as</text><text class="lbl" text-anchor="middle" x="486" y="169">words. × Switches nothing</text>
+<g class="stop"><circle cx="486" cy="193" r="7.5"/><path d="M482.5 189.5l7 7m0 -7l-7 7"/></g>
+<rect class="lb" x="426" y="336" width="119" height="19"/><text class="lbl" text-anchor="middle" x="486" y="350">a switch, a setting</text>
+<rect class="lb" x="655" y="336" width="165" height="19"/><text class="lbl" text-anchor="middle" x="738" y="350">derive, twice for each hero</text>
+<rect class="lb" x="896" y="336" width="188" height="19"/><text class="lbl" text-anchor="middle" x="990" y="350">the table’s settings, passed in</text>
+<rect class="lb" x="1165" y="336" width="154" height="19"/><text class="lbl" text-anchor="middle" x="1242" y="350">a step, a roll on a table</text>
+<rect class="lb" x="386" y="518" width="200" height="19"/><text class="lbl" text-anchor="middle" x="486" y="532">secret rules, history, what waits</text>
+<rect class="lb" x="893" y="518" width="194" height="19"/><text class="lbl" text-anchor="middle" x="990" y="532">a line for each change and press</text>
+<rect class="lb" x="1202" y="518" width="79" height="19"/><text class="lbl" text-anchor="middle" x="1242" y="532">points spent</text>
+
+
+
+
+
+
+<rect class="lb" x="123" y="868" width="223" height="34"/><text class="lbl no" text-anchor="middle" x="234" y="882">× a setting marked the DM’s, a book’s</text><text class="lbl no" text-anchor="middle" x="234" y="897">file name and page, steps not reached</text>
+<g class="stop"><circle cx="234" cy="921" r="7.5"/><path d="M230.5 917.5l7 7m0 -7l-7 7"/></g>
+<rect class="lb" x="449" y="876" width="73" height="19"/><text class="lbl no" text-anchor="middle" x="486" y="890">× all of it</text>
+<g class="stop"><circle cx="486" cy="921" r="7.5"/><path d="M482.5 917.5l7 7m0 -7l-7 7"/></g>
+<rect class="lb" x="630" y="876" width="217" height="19"/><text class="lbl no" text-anchor="middle" x="738" y="890">× counts of rules that are not shown</text>
+<g class="stop"><circle cx="738" cy="921" r="7.5"/><path d="M734.5 917.5l7 7m0 -7l-7 7"/></g>
+<rect class="lb" x="887" y="868" width="206" height="34"/><text class="lbl no" text-anchor="middle" x="990" y="882">× lines of a rule not shown now,</text><text class="lbl no" text-anchor="middle" x="990" y="897">also old lines of one hidden later</text>
+<g class="stop"><circle cx="990" cy="921" r="7.5"/><path d="M986.5 917.5l7 7m0 -7l-7 7"/></g>
+<rect class="lb" x="1194" y="882" width="96" height="19"/><text class="lbl" text-anchor="middle" x="1242" y="896">whole, as today</text>
+<rect class="lb" x="1463" y="882" width="62" height="19"/><text class="lbl" text-anchor="middle" x="1494" y="896">the stamp</text>
+<rect class="lb" x="1640" y="880" width="211" height="34"/><text class="lbl no" text-anchor="middle" x="1746" y="894">× refused: a write to a campaign, a</text><text class="lbl no" text-anchor="middle" x="1746" y="909">rule’s line, a build a gate closes</text>
+<g class="stop"><circle cx="1746" cy="861" r="7.5"/><path d="M1742.5 857.5l7 7m0 -7l-7 7"/></g>
+<rect class="lb" x="197" y="526" width="73" height="19"/><text class="lbl" text-anchor="middle" x="234" y="540">shown rules</text>
+<rect class="lb" x="664" y="526" width="148" height="19"/><text class="lbl" text-anchor="middle" x="738" y="540">counts of shown trackers</text>
+<g class="stop"><circle cx="612" cy="55" r="7.5"/><path d="M608.5 51.5l7 7m0 -7l-7 7"/></g>
+</svg>
+</div><figcaption>Read it by column. Column 2 is the secret&rsquo;s road: what the DM alone may know is kept in a record of its own kind, the guard has no rule for players for that kind, and the road ends in a box, not on a phone. Column 1 is what players are shown: it is built up field by field, never passed on with parts taken out. Column 5 is the one road that is open by design: a hero&rsquo;s record is read whole by every seat today, so a count that lives on a hero is seen by the table, and the page says so. The last column runs upward: what a phone sends, and what is refused.</figcaption></figure>
+<h3>What the guard cannot do</h3>
+<p>Rests, critical hits, death saves and natural 20s are worked out on the player&rsquo;s phone (the roll card and rest panel, bottom lane). The server checks none of them today, and the plan does not make it. A phone that has not loaded a changed rule plays the old one. The stamp of the shown rules tells the DM whose phone that is; it stops nobody.</p>
+</section></div>
+<section id="flow"><h2>Part 2. The flow map</h2>
+<p>How a rule travels, in the order things happen. Each numbered column is one moment. The top row is what the DM sees and presses, with the screen&rsquo;s own words in quotes. The middle row is what the app and the server do. The bottom row is what a player sees.</p>
+<h3>The road in seven steps</h3>
+<div class="scroll"><div class="eve">
+<div class="stage g-p5">A book is dropped<small>on the DM&rsquo;s own computer</small></div>
+<div class="stage g-p5">Rules are found<small>candidates; none is on</small></div>
+<div class="stage g-p5">Bind, make or keep<small>the app&rsquo;s rule, a new one, or words with a count</small></div>
+<div class="stage g-p1">The dry run<small>each hero worked out twice</small></div>
+<div class="stage g-p1">On<small>a line in the Story</small></div>
+<div class="stage g-p4">Who it touches<small>the number and the reason</small></div>
+<div class="stage g-p1">Off again<small>no trace; counts are kept</small></div>
+</div></div>
+<div class="strip g-p5"><h4><span class="tag">P5 &rarr; P1 &rarr; P4</span> A book is dropped, and one of its rules ends up on at the table <small>the long road, start to end</small></h4><p class="why">Nothing is switched by reading. Every rule a book brings starts off, and the press that turns it on stands under what it would change.</p><div class="scroll"><div class="lanes" style="--n:8"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="num" style="grid-column:6">5</div><div class="num" style="grid-column:7">6</div><div class="num" style="grid-column:8">7</div><div class="num" style="grid-column:9">8</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">App and server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2">Drops a PDF into the library on their own computer. The book stays there.</div><div class="st srv" style="grid-column:2;grid-row:3">The reader files subclasses, spells, items, creatures, and now sections that look like a rule of the table. Another game&rsquo;s pages are named and not filed.</div><div class="st dm" style="grid-column:3;grid-row:2">Under the book: &ldquo;This book brings 14 rules of its own. None is on.&rdquo; The surest first: &ldquo;<b>Stress</b> (page 31) &middot; a count that rises and falls&rdquo;</div><div class="st srv no" style="grid-column:3;grid-row:3"><span class="x" aria-label="Refused">&times;</span> A candidate holds the book&rsquo;s words. It is sent to no phone and goes into no file of the app.</div><div class="st dm" style="grid-column:4;grid-row:2"><span class="btn">It is the app&rsquo;s Flanking</span> <span class="btn">Keep as its own rule</span> <span class="btn">Not a rule</span> <span class="btn">Read it</span> For Stress: its own rule. A form with menus and bounded numbers, filled in from the page; the DM corrects it.</div><div class="st srv" style="grid-column:4;grid-row:3">Bound: no switch and no number changes; the book is noted beside the app&rsquo;s rule. Made: a new rule, off, with a random id. Made twice: the first one opens.</div><div class="st dm" style="grid-column:5;grid-row:2">Mechanics, the row opened. <b>If you turn it on</b>: &ldquo;Ann&rsquo;s checks go down by 3, Cass&rsquo;s by 5. Borin, Dov: nothing changes.&rdquo; Under it: &ldquo;This cannot be secret. It changes numbers on the heroes&rsquo; sheets.&rdquo;</div><div class="st srv" style="grid-column:5;grid-row:3">Each hero is worked out twice, with the rule and without. What differs is what is shown. Foes are not counted yet.</div><div class="st dm" style="grid-column:6;grid-row:2"><span class="btn">Turn it on</span> History: &ldquo;Day 14, you turned Stress on.&rdquo; <span class="btn">Undo</span></div><div class="st srv" style="grid-column:6;grid-row:3">The campaign is saved with the shown rule. The server builds the player&rsquo;s copy from its list of allowed fields: no file name, no page, no step nobody has reached.</div><div class="st pl" style="grid-column:6;grid-row:4">&ldquo;House rules at this table&rdquo; gains Stress, in words. The Story: &ldquo;Day 14: the DM turned Stress on.&rdquo;</div><div class="st dm" style="grid-column:7;grid-row:2"><b>Who it touches right now</b>: &ldquo;Ann: 3 &middot; checks &minus;3&rdquo; <span class="btn">&minus;</span> <span class="btn">+</span> &ldquo;Cass: 5 &middot; checks &minus;5, Disadvantage on saves against fear&rdquo; &ldquo;Not for: Esme.&rdquo;</div><div class="st srv" style="grid-column:7;grid-row:3">A press on + writes the small record of counts, not the campaign.</div><div class="st pl" style="grid-column:7;grid-row:4">Ann&rsquo;s sheet: &ldquo;Athletics +2: Stress, &minus;3&rdquo;. Every phone sees every hero&rsquo;s count: a hero is read whole by every seat.</div><div class="st dm" style="grid-column:8;grid-row:2"><span class="btn">Turn it off</span> &ldquo;Ann&rsquo;s checks go back up by 3, Cass&rsquo;s by 5. The counts are kept and come back if you turn it on again.&rdquo;</div><div class="st pl" style="grid-column:8;grid-row:4">The number is back on the next read. Nothing was written into the hero, so there is nothing to undo.</div><div class="st dm" style="grid-column:9;grid-row:2">Weeks later, on again: Ann is still at 3. A switch never touches a count.</div><div class="st srv" style="grid-column:9;grid-row:3">What was done under the rule stays done: a roll made, a hit die spent. Off stops new ones; it gives nothing back.</div></div></div></div>
+<div class="strip g-p2"><h4><span class="tag">P1 P2</span> A rule is changed in the middle of a fight <small>round 3, Borin&rsquo;s turn</small></h4><p class="why">Numbers that are worked out change at once. Rules about the order of turns and about dying wait for the fight&rsquo;s end unless the DM says now.</p><div class="scroll"><div class="lanes" style="--n:6"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="num" style="grid-column:6">5</div><div class="num" style="grid-column:7">6</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">App and server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2">Opens Mechanics. At the top: &ldquo;A fight is on: round 3, Borin&rsquo;s turn.&rdquo;</div><div class="st dm" style="grid-column:3;grid-row:2">Flanking, opened: &ldquo;Every melee attack card gains a tick. Nothing on any sheet changes until somebody ticks it.&rdquo; <span class="btn">Turn it on</span></div><div class="st srv" style="grid-column:3;grid-row:3">On at once. The Story: &ldquo;The DM turned Flanking on (+2 to hit), round 3.&rdquo; A later reader knows which rule a roll was made under.</div><div class="st pl" style="grid-column:3;grid-row:4">The next attack card has the tick &ldquo;Flanking: +2 to hit&rdquo;. Nothing already rolled is rolled again.</div><div class="st dm" style="grid-column:4;grid-row:2">Each side rolls initiative once, opened: <span class="btn">When this fight ends</span> <span class="btn">Now</span> &ldquo;Now: the order stays as rolled until the next fight.&rdquo;</div><div class="st srv" style="grid-column:4;grid-row:3">Kept with the fight&rsquo;s own id, in the DM&rsquo;s own record. The row says &ldquo;Waiting for the fight to end&rdquo;.</div><div class="st dm" style="grid-column:5;grid-row:2">Dov&rsquo;s row: &ldquo;Dov&rsquo;s phone has not got this yet. Ask Dov to load the app again.&rdquo;</div><div class="st srv" style="grid-column:5;grid-row:3">Each roll and rest line carries a stamp of the shown rules. Dov&rsquo;s last line has the old one. The server does not refuse it.</div><div class="st pl" style="grid-column:5;grid-row:4">Dov&rsquo;s phone, on its next fetch: &ldquo;The table&rsquo;s rules changed. Load the app again.&rdquo;</div><div class="st dm" style="grid-column:6;grid-row:2"><span class="btn">End the fight</span> or the last foe falls.</div><div class="st srv" style="grid-column:6;grid-row:3">What waited comes in: when the fight ends, when initiative is rolled for the next one, or when Mechanics is opened with no fight on. Never lost with a closed tab.</div><div class="st dm" style="grid-column:7;grid-row:2"><span class="btn">Undo</span> on the newest line of history puts the old state back. What was done meanwhile stays done.</div></div></div></div>
+<div class="strip g-p0"><h4><span class="tag">P0 P4</span> A secret count: &ldquo;The ritual&rdquo; <small>where it stops</small></h4><p class="why">A rule may be secret only if it changes no number on a hero&rsquo;s sheet and no player can press it. The app works that out; nobody ticks it.</p><div class="scroll"><div class="lanes" style="--n:4"><div class="num" style="grid-column:2">1</div><div class="num" style="grid-column:3">2</div><div class="num" style="grid-column:4">3</div><div class="num" style="grid-column:5">4</div><div class="who" style="grid-row:2">The DM</div><div class="who" style="grid-row:3">App and server</div><div class="who" style="grid-row:4">The player</div><div class="st dm" style="grid-column:2;grid-row:2">Makes &ldquo;The ritual&rdquo;: a count of 8, +1 when the day turns. &ldquo;It can be secret because it changes no number on anybody&rsquo;s sheet.&rdquo;</div><div class="st srv" style="grid-column:2;grid-row:3">Saved in the DM&rsquo;s own record, not in the campaign.</div><div class="st dm" style="grid-column:3;grid-row:2">Turns the day. &ldquo;4 of 8.&rdquo; <span class="btn">&minus;</span> <span class="btn">+</span></div><div class="st srv no" style="grid-column:3;grid-row:3"><span class="x" aria-label="Refused">&times;</span> No record, no line in the Story, and no notice that anything was saved.</div><div class="st pl" style="grid-column:3;grid-row:4">Nothing. The page says &ldquo;Rules your DM has shown you: 3&rdquo;, never &ldquo;as written&rdquo;.</div><div class="st pl" style="grid-column:4;grid-row:4">A player asks the server for the DM&rsquo;s own record by its address.</div><div class="st srv no" style="grid-column:4;grid-row:3"><span class="x" aria-label="Refused">&times;</span> 403. The kind has no rule for players, so it is refused whole.</div><div class="st dm" style="grid-column:5;grid-row:2">At 6: &ldquo;The sky over the city turns green.&rdquo; The DM says it aloud, or <span class="btn">Show it to the players</span></div><div class="st srv" style="grid-column:5;grid-row:3">Shown: it moves into the campaign, with its lines from now on. Hidden again later: its old lines go with it.</div></div></div></div>
+</section>
+<div class="land"><section id="page"><h2>Part 3. The page, drawn</h2>
+<p>The DM&rsquo;s page &ldquo;Mechanics&rdquo; as it would stand on a phone, with two rows opened. On a real phone an opened row takes the whole screen with Back at the top; here both are drawn in place so they can be seen together. A closed row has no switch: the press is at the foot of the opened row, under what it would change.</p>
+<div class="mocks">
+<div class="phone" role="img" aria-label="A drawing of the Mechanics page: the list, with the row Carrying by steps opened to show its dry run.">
+<h4>Mechanics</h4>
+<p class="sub">As the 2024 rules, with 3 changes &middot; <span class="btn">Sets</span></p>
+<p class="sub">A fight is on: round 3, Borin&rsquo;s turn.</p>
+<div class="bar">Search</div>
+<div class="tabs"><span>In use at this table (5)</span><span class="on">All rules</span><span>From your books</span></div>
+<div class="fam">The base of the game</div>
+<div class="row"><div class="ln"><span class="nm">Hit points</span><span class="lock">Always on</span></div><div class="sm">How much harm a creature can take.</div></div>
+<div class="fam">Fighting &middot; 2 on, 1 changed</div>
+<div class="row"><div class="ln"><span class="nm">Flanking</span><span class="chipm state">On</span><span class="chipm">Has a button</span></div><div class="sm">Two allies on opposite sides of a foe hit it more easily.</div></div>
+<div class="row"><div class="ln"><span class="nm">Each side rolls initiative once</span><span class="chipm state">Waiting for the fight to end</span></div></div>
+<div class="fam">Gear and loads &middot; 1 changed</div>
+<div class="row open">
+<div class="ln"><span class="nm">Carrying by steps</span><span class="chipm state">Off</span><span class="chipm">Works by itself</span></div>
+<p>A heavy pack slows a hero before it stops them.</p>
+<p class="sm">A table rule from the older books. The 2024 rules have only the most a hero can carry.</p>
+<div class="hd">If you turn it on</div>
+<p>Borin carries 96 lb. That is over a third of what he can carry (240 lb): his Speed goes from 30 ft to 20 ft.</p>
+<p>Dov carries 171 lb, over two thirds of 225 lb: his Speed goes from 30 ft to 10 ft, and he has Disadvantage on rolls that use Strength, Dexterity or Constitution.</p>
+<p>Ann, Cass, Esme: nothing changes.</p>
+<p class="sm">Not counted here: foes, and what happens to a roll. A roll shows it on its own card.</p>
+<div class="hd">Settings</div>
+<p>Slowed from <span class="field">a third</span> of the most, by <span class="field">10</span> ft</p>
+<p>Heavily from <span class="field">two thirds</span>, by <span class="field">20</span> ft</p>
+<div class="hd">Who knows</div>
+<p>Players see this on their page.</p>
+<div class="go">Turn it on</div>
+</div>
+<div class="row"><div class="ln"><span class="nm">Attunement</span><span class="chipm state">Changed</span><span class="chipm">Works by itself</span></div><div class="sm">How many magic items one hero can be attuned to.</div></div>
+</div>
+<div class="phone" role="img" aria-label="A drawing of the Mechanics page: the row Stress opened to show who it touches, with a minus and a plus for each hero.">
+<h4>Mechanics</h4>
+<p class="sub">In use at this table</p>
+<div class="tabs"><span class="on">In use at this table (5)</span><span>All rules</span><span>From your books</span></div>
+<div class="fam">Minds, souls and standing &middot; 1 on</div>
+<div class="row open">
+<div class="ln"><span class="nm">Stress</span><span class="chipm state">On</span><span class="chipm">Has a button</span></div>
+<p>A count on each hero that rises with horror and wears them down.</p>
+<p class="sm">Made from &ldquo;Your horror book.pdf&rdquo;, page 31.</p>
+<div class="hd">What it does</div>
+<p>Each point takes 1 from the hero&rsquo;s ability checks. <span class="chipm">Works by itself</span></p>
+<p>At 5 or more: Disadvantage on saving throws against being Frightened. <span class="chipm">Works by itself</span></p>
+<p>It rises when you press +. <span class="chipm">Has a button</span></p>
+<p>It falls by 1 at a long rest. The count moves when this screen hears the rest.</p>
+<p>From 0 to <span class="field">10</span>. Your book says: 10.</p>
+<div class="hd">Who it touches right now</div>
+<div class="who2"><div><b>Ann: 3</b><br><span class="sm">checks &minus;3</span></div><div class="pm"><span class="pmb">&minus;</span><span class="pmb">+</span></div></div>
+<div class="who2"><div><b>Cass: 5</b><br><span class="sm">checks &minus;5, Disadvantage on saves against fear</span></div><div class="pm"><span class="pmb">&minus;</span><span class="pmb">+</span></div></div>
+<div class="who2"><div><b>Borin, Dov: 0</b></div></div>
+<div class="who2"><div>Not for: Esme. <span class="btn">Change who</span></div></div>
+<div class="hd">If you turn it off</div>
+<p>Ann&rsquo;s checks go back up by 3, Cass&rsquo;s by 5. The counts are kept and come back if you turn it on again.</p>
+<div class="hd">Who knows</div>
+<p>Everybody at the table sees this rule, every hero&rsquo;s count, and who it is not for.</p>
+<div class="note">This cannot be secret. It changes numbers on the heroes&rsquo; sheets, and their phones work those numbers out.</div>
+<p class="sm">Players are not sent the name of your book or its page.</p>
+<div class="hd">History</div>
+<p class="sm">Day 14, round 3: you turned Stress on. <span class="btn">Undo</span></p>
+<div class="go">Turn it off</div>
+</div>
+<div class="fam">Your own &middot; 1 secret</div>
+<div class="row"><div class="ln"><span class="nm">The ritual</span><span class="chipm state">On</span><span class="chipm state">Secret</span></div><div class="sm">4 of 8. A count only you see.</div></div>
+</div>
+</div>
+<p class="why" style="margin-top:14px">What a player has in place of this page is &ldquo;House rules at this table&rdquo;: &ldquo;Rules your DM has shown you: 3.&rdquo; then each shown rule in words, and what changed lately. It never lists The ritual, and never says the table plays &ldquo;as written&rdquo;.</p>
+</section></div>
+</body></html>

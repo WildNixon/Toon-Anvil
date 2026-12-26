@@ -191,6 +191,60 @@ class OneEvening(Trading):
         self.shows(told, f"Scratched grey band is {RING}", "main")
         self.picture(told, "11-story")
 
+    def test_sold_as_it_looks_and_the_drawer_says_so(self):
+        dm = self.desk("dm-world")
+        dm.get_by_role("tab", name="The drawer").click()
+        self.make(dm, ("What it is", "ring"), ("What it does", "ward-1"), ("And", "climb"), ("Its quirk", "hums"))
+        self.shows(dm, "Rare, 4,000 GP, asks for attunement.", ".drawer-list")
+        card = dm.locator(".drawer-thing").filter(has_text=RING)
+        card.locator("select").select_option(label="Ann Vell")
+        card.locator("button:text-is('Give veiled')").click()
+        dm.fill("[aria-label='What it looks like, in a name']", "Scratched grey band")
+        self.assertIn("no shop buys it", dm.inner_text(".action-sheet"))
+        worth, give = dm.locator("[aria-label='What it looks to be worth']"), dm.locator(".action-sheet button:text-is('Give it as this')")
+        worth.fill("0.001")
+        self.shows(dm, "nothing smaller than a copper piece", ".action-sheet")
+        self.assertTrue(give.is_disabled())
+        worth.fill("2.5")
+        self.assertTrue(give.is_enabled())
+        self.fits(dm)
+        self.picture(dm, "s1-worth")
+        give.click()
+        self.shows(dm, "Out in the world (1)", "main")
+        self.assertEqual([i["costCp"] for i in self.disk("characters", "ann")["inventory"] if i.get("veil")], [250])
+        self.assertEqual(self.drawer()[RING]["cover"]["worthCp"], 250)
+
+        self.sandbox.write_record("shops", "s1", {"id": "s1", "name": "Wick's", "type": "general", "size": "town", "campaignId": "c",
+                                                  "vendor": "Tobias", "standing": 0, "factionId": None, "stock": []})
+        ann, had = self.phone("ann", "shop"), self.bag("ann")[1]
+        self.press(ann, "Wick's")
+        ann.click("summary:has-text('more in the pack')") if ann.locator("summary:has-text('more in the pack')").count() else None
+        row = ann.locator(".pack-lines li", has_text="Scratched grey band")
+        self.assertIn("Nobody has said what this is.", row.inner_text())
+        row.scroll_into_view_if_needed()
+        self.picture(ann, "s2-row")
+        self.fits(ann)
+        self.nobody_knows(RING)
+        row.locator("button:text-is('Sell as it looks for 1 GP, 2 SP, 5 CP')").click()
+        self.picture(ann, "s3-asked")
+        self.press(ann, "Sell it", ".action-sheet")
+        self.came(lambda: len(self.story("sale")), 1)
+        self.assertNotIn("Scratched grey band", self.bag("ann")[0])
+        self.assertEqual(self.bag("ann")[1] - had, 125)
+        self.nobody_knows(RING)
+
+        self.go(dm, "dm-story")
+        self.go(dm, "dm-world")
+        dm.get_by_role("tab", name="The drawer").click()
+        dm.click("summary:has-text('Out in the world')")
+        self.shows(dm, "Sold as", "[data-where]")
+        day = self.disk("campaigns", "c")["day"]
+        self.assertEqual(dm.inner_text("[data-where]"), f'Sold as "Scratched grey band" at Wick\'s on day {day} for 1 GP, 2 SP, 5 CP. Nobody holds it.')
+        self.picture(dm, "s4-where")
+        self.press(dm, "Take it back into the drawer", "main")
+        self.press(dm, "Take it back", ".action-sheet")
+        self.came(lambda: self.drawer()[RING]["state"], "waiting")
+
     def test_out_of_the_party_chest(self):
         """The chest is a pack that everybody reads: a look goes in, comes out, and is told where it lies then."""
         dm = self.desk("dm-world")

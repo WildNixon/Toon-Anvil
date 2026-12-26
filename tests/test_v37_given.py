@@ -346,6 +346,227 @@ class OneAct(Table):
         self.assertLess(said.index("finish_acts()"), said.index("srv = Server("))
 
 
+class HelpWithATool(Table):
+    """SRD 5.2.1, Help: "Choose one of your skill or tool proficiencies." The helper
+    must be proficient with the tool; the server holds a player to that."""
+
+    LOCKS = "tool-thieves-tools"
+
+    def help(self, by, to, choice, **more):
+        return self.give(by, "help", to, choice=choice, **more)
+
+    def no(self, by, choice):
+        said = self.help(by, "bob", choice, want=400)["error"]
+        self.assertEqual(said, f"{by.title()} is not proficient with that tool.")
+
+    def become(self, hid, **fields):
+        self.change(hid, token=self.dm, **{"background": "", "choices": {}, "inventory": [], "customFeatures": [],
+                                           "classes": [{"class": "fighter", "subclass": None, "level": 3}], **fields})
+
+    def test_the_tool_of_a_first_class_and_of_no_second(self):
+        self.no("ann", self.LOCKS)
+        self.become("ann", classes=[{"class": "rogue", "subclass": None, "level": 3}])
+        self.help("ann", "bob", self.LOCKS)
+        (one,) = self.disk("characters", "bob")["effects"]
+        self.assertEqual((one["name"], one["group"], one["from"]["hero"], one["says"], one["rules"]), (
+            "Help: Thieves' Tools", "help:tool-thieves-tools", "ann", "Advantage on your next check with Thieves' Tools. That uses it up.",
+            [{"type": "advantage_rule", "mode": "advantage", "on": "Thieves' Tools checks", "tool": "thieves-tools", "next": True}]))
+        # "you gain ... the tool proficiencies" only of the class a hero began in.
+        self.become("cid", classes=[{"class": "fighter", "subclass": None, "level": 2}, {"class": "rogue", "subclass": None, "level": 1}])
+        self.no("cid", self.LOCKS)
+        self.become("cid", classes=[{"class": "rogue", "subclass": None, "level": 1}, {"class": "fighter", "subclass": None, "level": 2}])
+        self.help("cid", "bob", self.LOCKS)
+        # A skill is still asked as a skill, and what is no choice at all is refused as before.
+        self.assertIn("not proficient in that skill", self.help("ann", "bob", "athletics", want=400)["error"])
+        self.assertIn("not proficient in that skill", self.help("ann", "bob", "thieves-tools", want=400)["error"])
+        # What the DM allows is the DM's to say.
+        self.help("ann", "bob", "tool-lute", token=self.dm)
+
+    def test_a_tool_to_choose_is_none_until_it_is_chosen(self):
+        self.become("ann", classes=[{"class": "bard", "subclass": None, "level": 2}])      # "Choose 3 Musical Instruments"
+        self.no("ann", "tool-lute")
+        self.become("ann", classes=[{"class": "bard", "subclass": None, "level": 2}], choices={"tool-bard-1": "lute"})
+        self.help("ann", "bob", "tool-lute")
+        self.no("ann", "tool-drum")
+        self.become("cid", background="soldier")                                           # "Choose one kind of Gaming Set"
+        self.no("cid", "tool-dice")
+        self.become("cid", background="soldier", choices={"tool-background-soldier": "dice"})
+        self.help("cid", "bob", "tool-dice")
+
+    def test_a_tool_from_a_background_a_thing_worn_or_a_feature(self):
+        self.become("ann", background="criminal")
+        self.help("ann", "bob", self.LOCKS)
+        self.no("ann", "tool-forgery-kit")
+        gloves = {"id": "g", "name": "Gloves of the Locksmith", "equipped": True, "effects": [
+            {"type": "proficiency", "kind": "tool", "values": ["Thieves' Tools"]}, {"type": "proficiency", "kind": "skill", "values": ["Forgery Kit"]}]}
+        self.become("cid", inventory=[{**gloves, "equipped": False}])
+        self.no("cid", self.LOCKS)
+        self.become("cid", inventory=[gloves])
+        self.help("cid", "bob", self.LOCKS)
+        self.no("cid", "tool-forgery-kit")                       # filed under skills: that is no tool proficiency here
+        # Words alone give nothing on the sheet, so they give nothing here: only a rule does.
+        self.become("cid", customFeatures=[{"name": "Brewer", "text": "You are proficient with Brewer\u2019s Supplies."}])
+        self.no("cid", "tool-brewer-s-supplies")
+        self.become("cid", customFeatures=[{"name": "Brewer", "text": "You are proficient with Brewer\u2019s Supplies.",
+                                            "effects": [{"type": "proficiency", "kind": "tool", "values": ["Brewer\u2019s Supplies"]}]}])
+        self.help("cid", "bob", "tool-brewer-s-supplies")
+        self.no("cid", "tool-cook-s-utensils")
+        self.sandbox.write_record("homebrew", "hb-smith", {"id": "hb-smith", "kind": "background", "name": "Smith of Ys",
+                                                           "toolProficiency": "Smith's Tools"})
+        self.no("cid", "tool-smith-s-tools")
+        self.become("cid", background="hb-smith")
+        self.help("cid", "bob", "tool-smith-s-tools")
+
+    def test_what_a_player_writes_on_their_own_hero_at_the_table_gives_no_tool(self):
+        """A player may fill a blank among the choices, tick a toggle and write a
+        feature of their own while the forge is closed. None of that is a tool
+        proficiency on the sheet, so none of it is one here."""
+        self.become("ann")
+        self.no("ann", self.LOCKS)
+        for fields in ({"choices": {"zz-forged": "Thieves' Tools"}}, {"toggles": {"zz": "Thieves' Tools"}},
+                       {"choices": {"tool-fighter": "Thieves' Tools"}}, {"choices": {"tool-rogue": "thieves-tools"}},
+                       {"choices": {"feat:listed-1:pick-1": "Thieves' Tools"}},
+                       {"choices": {"feat:fighter:4": "skilled", "feat:fighter:4:pick-1": "Thieves' Tools"}},      # a fighter of level 3 has no feat of level 4
+                       {"choices": {"brew:own:knack": "Thieves' Tools"}},
+                       {"customFeatures": [{"name": "x", "text": "I never touched thieves' tools"}]}):
+            with self.subTest(fields=fields):
+                self.change("ann", **fields)                   # with the player's own token: the server takes the save
+                self.no("ann", self.LOCKS)
+                self.become("ann")
+        self.assertEqual(self.disk("characters", "bob").get("effects") or [], [])
+
+    def test_a_tool_is_picked_only_where_the_book_asks_for_one(self):
+        bard = [{"class": "bard", "subclass": None, "level": 2}]
+        self.become("ann", classes=bard, choices={"tool-bard-4": "lute"})                  # "Choose 3 Musical Instruments": there is no fourth
+        self.no("ann", "tool-lute")
+        self.become("ann", classes=bard, choices={"tool-bard-3": "thieves-tools"})         # and Thieves' Tools are no instrument
+        self.no("ann", self.LOCKS)
+        self.become("ann", classes=bard, toggles={"tool-bard-3": "lute"})                  # the sheet reads a toggle of that name before the choice
+        self.help("ann", "bob", "tool-lute")
+        self.become("cid", background="soldier", choices={"tool-background-soldier": "thieves-tools"})
+        self.no("cid", self.LOCKS)
+        self.become("cid", background="soldier", choices={"tool-background-sage": "dice"})
+        self.no("cid", "tool-dice")
+        # Skilled: "three skills or tools", each of them a pick of that feat.
+        self.become("cid", feats=["skilled"], choices={"feat:listed-1:pick-2": "Thieves' Tools"})
+        self.help("cid", "bob", self.LOCKS, act="act-skill01")
+        self.become("cid", feats=["skilled"], choices={"feat:listed-1:pick-4": "Thieves' Tools"})
+        self.no("cid", self.LOCKS)
+        self.become("cid", feats=["alert"], choices={"feat:listed-1:pick-1": "Thieves' Tools"})
+        self.no("cid", self.LOCKS)
+        self.become("cid", classes=[{"class": "fighter", "subclass": None, "level": 4}],
+                    choices={"feat:fighter:4": "skilled", "feat:fighter:4:pick-1": "Thieves' Tools"})
+        self.help("cid", "bob", self.LOCKS, act="act-skill02")
+
+    def test_the_server_and_the_sheet_count_the_same_tools(self):
+        """The server's bound against the page it bounds: derive() and may_use() on the same heroes."""
+        if not shutil.which("node"):
+            self.skipTest("node is not installed")
+        base = {"id": "h", "name": "H", "abilities": {a: 10 for a in ("str", "dex", "con", "int", "wis", "cha")}}
+        fighter3, bard2 = [{"class": "fighter", "subclass": None, "level": 3}], [{"class": "bard", "subclass": None, "level": 2}]
+        rule = [{"type": "proficiency", "kind": "tool", "values": ["Thieves' Tools"]}]
+        heroes = {
+            "plain": {"classes": fighter3},
+            "rogue": {"classes": [{"class": "rogue", "subclass": None, "level": 1}]},
+            "rogue second": {"classes": [*fighter3, {"class": "rogue", "subclass": None, "level": 1}]},
+            "druid": {"classes": [{"class": "druid", "subclass": None, "level": 1}]},
+            "criminal": {"classes": fighter3, "background": "criminal"},
+            "a key nobody asks": {"classes": fighter3, "choices": {"zz-forged": "Thieves' Tools"}},
+            "a toggle": {"classes": fighter3, "toggles": {"zz": "Thieves' Tools"}},
+            "words": {"classes": fighter3, "customFeatures": [{"name": "x", "text": "I never touched thieves' tools"}]},
+            "a rule": {"classes": fighter3, "customFeatures": [{"name": "x", "text": "", "effects": rule}]},
+            "bard lute": {"classes": bard2, "choices": {"tool-bard-1": "lute"}},
+            "bard fourth": {"classes": bard2, "choices": {"tool-bard-4": "lute"}},
+            "bard locks": {"classes": bard2, "choices": {"tool-bard-1": "thieves-tools"}},
+            "soldier dice": {"classes": fighter3, "background": "soldier", "choices": {"tool-background-soldier": "dice"}},
+            "soldier locks": {"classes": fighter3, "background": "soldier", "choices": {"tool-background-soldier": "thieves-tools"}},
+            "skilled": {"classes": fighter3, "feats": ["skilled"], "choices": {"feat:listed-1:pick-1": "Thieves' Tools"}},
+            "not skilled": {"classes": fighter3, "feats": ["alert"], "choices": {"feat:listed-1:pick-1": "Thieves' Tools"}},
+            "a feat too early": {"classes": fighter3, "choices": {"feat:fighter:4": "skilled", "feat:fighter:4:pick-1": "Thieves' Tools"}},
+            "a feat at four": {"classes": [{"class": "fighter", "subclass": None, "level": 4}],
+                               "choices": {"feat:fighter:4": "skilled", "feat:fighter:4:pick-1": "Thieves' Tools"}},
+            "worn": {"classes": fighter3, "inventory": [{"id": "g", "name": "Gloves of the Locksmith", "equipped": True, "effects": rule}]},
+        }
+        script = """
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+globalThis.fetch = async (u) => { const t = await readFile(fileURLToPath(String(u)), 'utf8'); return { ok: true, status: 200, json: async () => JSON.parse(t) }; };
+const app = pathToFileURL(process.argv[1] + '/app/').href;
+const read = async (f) => JSON.parse(await readFile(process.argv[1] + '/app/data/' + f, 'utf8'));
+const { derive } = await import(app + 'core/derive.js');
+const { slug } = await import(app + 'core/rules2024.js');
+const sources = { equipment: await read('compendium/equipment.json'), srdEffects: await read('srd-effects.json'), homebrew: [] };
+for (const n of ['classes', 'species', 'backgrounds', 'feats']) sources[n] = await read(`compendium/${n}.json`);
+const heroes = JSON.parse(process.argv[2]);
+console.log(JSON.stringify(Object.fromEntries(Object.entries(heroes).map(([k, h]) => [k, derive(h, sources).tools.map((t) => slug(t.name)).sort()]))));"""
+        out = subprocess.run(["node", "--input-type=module", "-e", script, str(ROOT), json.dumps({k: {**base, **h} for k, h in heroes.items()})],
+                             capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr[-600:])
+        page = json.loads(out.stdout)
+        tools = [c["tool"] for c in giving.catalogue()["help"]["choices"] if c.get("tool")]
+        for name, h in heroes.items():
+            with self.subTest(name):
+                self.assertEqual(sorted(t for t in tools if giving.may_use({**base, **h}, t)), page[name])
+        self.assertEqual((page["plain"], page["rogue"], page["skilled"], page["bard lute"]), ([], ["thieves-tools"], ["thieves-tools"], ["lute"]))
+
+    def test_every_tool_of_the_book_is_a_choice_and_no_other(self):
+        if not shutil.which("node"):
+            self.skipTest("node is not installed")
+        script = """
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+globalThis.fetch = async (u) => { const t = await readFile(fileURLToPath(String(u)), 'utf8'); return { ok: true, status: 200, json: async () => JSON.parse(t) }; };
+const app = pathToFileURL(process.argv[1] + '/app/').href;
+const { toolNames } = await import(app + 'core/feats.js');
+const { slug } = await import(app + 'core/rules2024.js');
+const equipment = JSON.parse(await readFile(process.argv[1] + '/app/data/compendium/equipment.json', 'utf8'));
+console.log(JSON.stringify(toolNames(equipment).map((n) => [n, slug(n)])));"""
+        out = subprocess.run(["node", "--input-type=module", "-e", script, str(ROOT)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr[-600:])
+        names = json.loads(out.stdout)
+        self.assertEqual(len(names), 37)
+        choices = giving.catalogue()["help"]["choices"]
+        self.assertEqual([c for c in choices if c.get("tool")], [
+            {"key": f"tool-{key}", "tool": key, "label": name, "group": f"help:tool-{key}",
+             "says": f"Advantage on your next check with {name}. That uses it up.",
+             "rules": [{"type": "advantage_rule", "mode": "advantage", "on": f"{name} checks", "tool": key, "next": True}]}
+            for name, key in names])
+        self.assertEqual(len([c for c in choices if not c.get("tool")]), 18)
+        self.assertEqual(len({c["key"] for c in choices}), 55)
+        self.assertEqual([giving._slug(name) for name, _ in names], [key for _, key in names], "the server finds a tool by the same name")
+
+
+class AnAmountOfTheDms(Table):
+    """What the DM makes up may hold one number: the total a hidden hero is found against."""
+
+    HIDDEN = {"name": "Hidden", "says": "It takes a DC 18 Wisdom (Perception) check to find you.", "rules": [{"type": "condition", "condition": "Invisible"}]}
+
+    def hide(self, amount, want=200, **more):
+        return self.give(None, None, "bob", token=self.dm, own={**self.HIDDEN, "amount": amount, **more}, want=want)
+
+    def test_a_whole_number_from_1_to_99(self):
+        for amount in (0, 100, "18", 18.0, 18.5, True, [18], {"n": 18}, -3):
+            with self.subTest(amount=amount):
+                self.assertEqual(self.hide(amount, want=400)["error"], "One of its numbers cannot be that.")
+        self.assertIsNone(self.disk("characters", "bob").get("effects"))
+        for amount in (1, 99, 18):
+            self.hide(amount)
+        (one,) = [e for e in self.disk("characters", "bob")["effects"] if not e.get("over")]
+        self.assertEqual((one["key"], one["name"], one["amount"], one["rules"]), ("own:hidden", "Hidden", 18, self.HIDDEN["rules"]))
+        self.assertNotIn("one", one)
+
+    def test_a_new_one_takes_the_place_of_the_old_also_when_it_is_lower(self):
+        self.hide(22)
+        self.hide(16)
+        self.assertEqual([e["amount"] for e in self.disk("characters", "bob")["effects"] if not e.get("over")], [16])
+        # One without a number has none, as before.
+        self.give(None, None, "bob", token=self.dm, own=self.HIDDEN)
+        self.assertEqual(["amount" in e for e in self.disk("characters", "bob")["effects"] if not e.get("over")], [False])
+
+    def test_no_player_lays_one(self):
+        self.give("ann", None, "bob", own={**self.HIDDEN, "amount": 18}, want=403)
+
+
 class TwoLanguages(unittest.TestCase):
     """Without a server app/core/giving.js decides. It must decide the same."""
 

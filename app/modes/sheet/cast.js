@@ -11,7 +11,8 @@ import { el, getState, toast } from '../../core/store.js';
 import { describe, logAfter } from '../../core/events.js';
 import { dataFile } from '../../core/db.js';
 import { gainTemp } from '../../core/engine.js';
-import { payFor, planSpell, rollSpell, slotChoices } from '../../core/spellcast.js';
+import { howItWorks } from '../../core/spellwork.js';
+import { payFor, planSpell, pointChoices, pointsLack, pointsOf, pointWords, rollSpell, slotChoices } from '../../core/spellcast.js';
 import {
   askOf, askWords, canRitual, castEvent, castWords, loadMaterials, needsFocus, ritualMinutes, targetsAt,
 } from '../../core/casting.js';
@@ -21,6 +22,7 @@ import { actionSheet, askSheet } from '../../ui/kit.js';
 import { askFirst, fightRuns, paidAlready, payCast } from './agree.js';
 import { heal, healWho, reaches } from './heal.js';
 import { newTap, oneAtATime, secondTap, stillBusy, tapped } from '../../ui/taps.js';
+import { comeOut } from './extras.js';
 
 /**
  * What the spells do in numbers. A big file that only casting needs, so it is
@@ -40,7 +42,7 @@ function spellNumbers() {
  *
  * `how` is empty for "whatever fits", {pact: true|false} for one kind of slot,
  * {pool} for a feature's own free casting, {free} for at will, {ritual} for a
- * Ritual. When a bigger slot is there and does more, the player says which.
+ * Ritual, {points} for a class that pays with points. When a bigger slot is there and does more, the player says which.
  * `screen` is the sheet's part: {rollMode, rolled, tell, draw, gift, fx}.
  * `gift` says what the spell lays on somebody and `fx` is ui/components/effects.js
  * once it is here.
@@ -64,10 +66,22 @@ export async function castSpell(spell, how, screen) {
 async function castOnce(spell, how, screen) {
   // The prices of the materials too. Without that file nothing is asked about them.
   const [numbers] = await Promise.all([spellNumbers(), loadMaterials()]);
-  const mech = numbers?.[spell.id];
+  const mech = howItWorks(spell, numbers);
   const before = paidAlready(spell);       // the last press, whose answer was lost
   let pay = how;
-  if (spell.level > 0 && !how.free && !how.pool && !how.ritual && !before) {
+  if (how.points && before) pay = { pool: pointsOf(getState().derived, spell)?.pool, level: before.level };
+  else if (how.points) {
+    const { derived: d } = getState();
+    const levels = pointChoices(d, spell);
+    if (!levels.length) { toast(pointsLack(d, spell), 'bad'); return false; }
+    const by = pointsOf(d, spell);
+    const pick = levels.length === 1 ? '0' : await actionSheet({ title: `${spell.name}: at which level?`,
+      actions: levels.map((x, i) => ({ id: String(i), label: [`Level ${x.level}, ${pointWords(by, x.n)}`,
+        castWords(planSpell(spell, mech, d, { slotLevel: x.level }), targetsAt(spell, x.level))].filter(Boolean).join(': ') })) });
+    if (pick === null) return false;
+    pay = { pool: by.pool, level: levels[Number(pick)].level };
+  }
+  if (spell.level > 0 && !how.points && !how.free && !how.pool && !how.ritual && !before) {
     const { derived: d } = getState();
     const slots = slotChoices(d.spellcasting, spell, how.pact ?? null);
     if (slots.length > 1) {
@@ -127,6 +141,14 @@ async function castOnce(spell, how, screen) {
   } finally { fx?.release(one); screen.draw(); }
 }
 
+/**
+ * Does casting this end hiding? 'words' for a spell with a Verbal component,
+ * 'attack' for one that makes an attack roll, else null. (SRD, Hide: "you make
+ * an attack roll, or you cast a spell with a Verbal component".)
+ */
+export const spokenOrAimed = (spell, plan) => (/(^|[^A-Za-z])V([^A-Za-z]|$)/.test(String(spell?.components || '')) ? 'words'
+  : plan?.kind === 'attack' ? 'attack' : null);
+
 /** Pay, roll and tell. Resolves what payCast() did, or null. */
 async function castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes }) {
   // Nothing is rolled until it is paid for: a refused casting that left its
@@ -154,10 +176,13 @@ async function castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes
   // The number stands in what the DM is asked, when anything is.
   const many = !ask && targets ? `, ${castWords(null, targets)}` : '';
   toast([`${said}${many}`, dmWords(ask, written, fight)].filter(Boolean).join('. '), ask && !written ? 'warn' : 'ok');
-  if (!numbers) toast('The app could not load what this spell rolls. Roll it by hand from its text.', 'warn');
+  if (!numbers && !spell.custom) toast('The app could not load what this spell rolls. Roll it by hand from its text.', 'warn');
   // Said, not refused: the table may have trained them some way we cannot read.
   if (was.condition.idle.length) toast(`${was.condition.idle[0]}: by the rules you can take no action`, 'warn');
   if (was.hampered.length) toast('By the rules nobody casts in armour they are not trained in', 'warn');
+  // After the dice: an attack made from hiding has its advantage.
+  const seen = spokenOrAimed(spell, plan);
+  if (seen) comeOut(seen).catch(() => {});
   screen.draw();
   return { ...done, rolled: res };
 }

@@ -22,7 +22,7 @@
  * server already gates on a DM token.
  */
 
-import { getState, el, keeping, toast } from '../../core/store.js';
+import { classNamed, getState, el, keeping, toast } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { actionSheet } from '../../ui/kit.js';
@@ -406,7 +406,7 @@ function hostCard(status) {
   return panel;
 }
 
-const lineOf = (c) => (c?.classes || []).map((k) => `${String(k.class || '').replace(/^./, (x) => x.toUpperCase())} ${k.level}`).join(' / ');
+const lineOf = (c) => (c?.classes || []).map((k) => `${classNamed(k.class)} ${k.level}`).join(' / ');
 
 /** Who is here, what they have picked, and who is still deciding. */
 function rosterCard(status, isDm) {

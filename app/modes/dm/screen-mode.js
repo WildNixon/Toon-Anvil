@@ -32,7 +32,7 @@ import { recover, hearFight, hearTable, followHeroes, onFightMoved, publish, sta
 import { loadSheet } from '../../ui/kit.js';
 import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
-import { sendNotice } from './stage.js';
+import { hearElsewhere, sendNotice } from './stage.js';
 import { readQuests } from './quests.js';
 import { readPrep } from './tonight.js';
 import { dueStrip, readEvents } from './days.js';
@@ -94,6 +94,7 @@ export async function render(root) {
   readSuggested().then((other) => { if (other && !left()) draw(); });
   lookForModel(() => { if (!left()) draw(); });
 
+  hearElsewhere(container);
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'events', 'encounters', 'homebrew', 'npcs', 'scenes', 'pages', ...DM_CUSTOM], hear);
 }

@@ -13,9 +13,10 @@ import { card, shows, trades } from '../../ui/trade.js';
 import { besidePlace } from '../../ui/beside.js';
 import { diceRail } from '../../ui/components/dicerail.js';
 import { doneStrip } from '../../ui/components/liveside.js';
-import { callShown, castsWaiting, hitsWaiting, state as fight } from './runner.js';
+import { callShown, castsWaiting, hitsWaiting, lain, state as fight } from './runner.js';
 import * as desk from './fightdesk.js';
 import { partyPanel } from './party.js';
+import { hiddenPanel } from './hidden.js';
 import { readyList } from './reveal.js';
 import { suggestedPanel } from './suggested.js';
 import { deskTools } from './stage.js';
@@ -57,6 +58,8 @@ export function deskSide(S, tab, tools) {
     waiting(S, tab),
     besidePlace(),
     session.isOpen() && fight.started ? doneStrip(fight.round || 0, fight.fightId) : null,
+    // Who hides, and what each foe makes of it.
+    hiddenPanel(heroes, { foes: fight.combatants, statOf: (c) => (c.kind === 'pc' ? null : desk.statOf(c, S.ctx.monsters)), laid: lain, redraw: S.redraw }),
     el('div', { class: 'desk-party' }, partyPanel(heroes, S.ctx.sources(), { packs: true, saves: false })),
     session.isOpen() ? fold('dice', 'Dice', diceRail(heroes), true) : null,
     session.isOpen() ? fold('words', 'Words', wordsPanel(), true) : null,

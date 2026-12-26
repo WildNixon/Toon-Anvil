@@ -15,8 +15,10 @@ import { fmt } from '../../core/dice.js';
 import { tiltWords } from '../../core/tilts.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { offerDice } from '../sheet/extras.js';
-import { fromCopper, toCopper, COIN_CP } from '../../core/rules2024.js';
+import { COIN_CP, fromCopper, subtractCoins, toCopper } from '../../core/rules2024.js';
 import { saveCharacter, go } from '../../app.js';
+import { isVeiled, UNSAID } from '../../core/veil.js';
+import { askSheet } from '../../ui/kit.js';
 import { asPrice, haggleRules, offerFor, repute } from './pricing.js';
 import {
   WAYS, addedAfter, askingPrice, boughtUp, comesBack, haggleDoor, haggleEvent, hereOf, nextCart, purchaseEvent, regardNow, tradeOf, tryHaggle,
@@ -326,7 +328,12 @@ async function haggleBy(way) {
   const at = shop.id;
   await readShops();
   if (shop?.id !== at) { draw(); return toast('That shop has closed', 'warn'); }
-  const own = derived.skills[way];
+  let own = derived.skills[way];
+  if (own.next && door().ways[way].open) {
+    // Somebody helps with this one, and it is used up before the dice fall.
+    own = await import('../../ui/components/effects.js').then((m) => m.withHelp(characterId, own)).catch((err) => { toast(String(err.message || err), 'bad'); });
+    if (!own) return null;
+  }
   const { attitude: from, advantage: friend } = door();
   const said = tryHaggle(shop, events, characterId, hereOf(campaign).day, way, own);
   if (!said.ok) {
@@ -334,7 +341,7 @@ async function haggleBy(way) {
     return toast(said.why === 'failed' ? `${WAYS[way]} has failed here today` : 'There is no more haggling here today', 'warn');
   }
   lastCard?.querySelector('.rc-offers')?.remove();
-  const { faces, nat, roll, dc, success, added } = said;
+  const { faces, nat, roll, dc, success, added, lifted } = said;
   const theirs = shop;
   const say = async (done) => {
     const ev = haggleEvent(theirs, characterId, done, campaign);
@@ -344,14 +351,14 @@ async function haggleBy(way) {
   };
   await say(said);
   const up = friend || own.advantage;
-  const r = { faces, nat, mod: own.mod, total: roll, added, advantage: up && !own.disadvantage, disadvantage: !up && own.disadvantage };
+  const r = { faces, nat, mod: own.mod, total: roll, added, lifted, advantage: up && !own.disadvantage, disadvantage: !up && own.disadvantage };
   toast(`${WAYS[way]} ${fmt(r)} vs DC ${dc} - ${
     success ? 'they soften' : way === 'deception' ? 'they see through it' : 'they bristle'}`, success ? 'ok' : 'bad');
   draw();
   const because = tiltWords({ ...own.tilt, up: [...(friend ? ['a friend'] : []), ...(own.tilt?.up || [])] });
-  if (derived.offers.length || because.length || added?.length) {
+  if (derived.offers.length || because.length || added?.length || lifted) {
     const label = `Haggling (${WAYS[way]})`;
-    lastCard = pushRollCard(cardModel({ label, roll: r, extra: `DC ${dc}`, why: because.join(', ') }));
+    lastCard = pushRollCard(cardModel({ label, roll: r, kind: 'skill', floor: own.floor, extra: `DC ${dc}`, why: because.join(', ') }));
     // A die added afterwards writes the same try again with what it came to.
     offerDice(lastCard, { kind: 'skill', label, total: roll, settle: success ? null : async (total) => {
       toast(await say(addedAfter(theirs, said, total, from)) ? 'They soften after all' : 'They still bristle', 'info');
@@ -420,18 +427,6 @@ async function pay(item, priceCp) {
   return null;
 }
 
-/** Spend copper, making change from larger coins as needed. */
-function subtractCoins(purse, cp) {
-  let remaining = toCopper(purse) - cp;
-  const out = { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 };
-  for (const coin of ['pp', 'gp', 'sp', 'cp']) {
-    const mult = COIN_CP[coin];
-    out[coin] = Math.floor(remaining / mult);
-    remaining -= out[coin] * mult;
-  }
-  return out;
-}
-
 /* ------------------------------------------------------------------ */
 
 /** How many of it there are. A stack from before counts were kept is one. */
@@ -447,14 +442,19 @@ function sellPanel(derived) {
   const row = (item) => {
     const back = offerFor(item, priceModFor(campaign));
     const n = countOf(item);
-    const press = (many, words) => el('button', { class: 'act ghost small',
-      'aria-label': words.replace(' for ', ` ${item.name} for `),
-      onClick: () => sell(item, many, back) }, words);
+    const veiled = isVeiled(item);
+    const press = (many, which) => {
+      const price = asPrice(back * many);
+      return el('button', { class: 'act ghost small', 'aria-label': `Sell ${which}${item.name}${veiled ? ' as it looks' : ''} for ${price}`,
+        onClick: async () => { if (!veiled || await sureOf(item, many, price)) await sell(item, many, back); } },
+      `Sell ${which}${veiled ? 'as it looks ' : ''}for ${price}`);
+    };
+    const says = [veiled ? `${UNSAID}.` : '', veiled && !(back > 0) ? 'It does not look worth anything to a shop.' : ''].filter(Boolean).join(' ');
     return el('li', {},
       el('span', {}, item.name, n > 1 ? el('b', { class: 'pack-count' }, ` ×${n}`) : null,
-        item.equipped ? el('small', {}, 'in use') : null),
-      n > 1 ? el('span', { class: 'pack-sell' }, press(1, `Sell one for ${asPrice(back)}`),
-        press(n, `Sell all for ${asPrice(back * n)}`)) : press(1, `Sell for ${asPrice(back)}`));
+        item.equipped ? el('small', {}, 'in use') : null, says ? el('small', { class: 'pack-unsaid' }, says) : null),
+      veiled && !(back > 0) ? null
+        : n > 1 ? el('span', { class: 'pack-sell' }, press(1, 'one '), press(n, 'all ')) : press(1, ''));
   };
   const list = derived.inventory;
   panel.append(el('ul', { class: 'pack-lines' }, list.slice(0, 8).map(row)));
@@ -464,6 +464,11 @@ function sellPanel(derived) {
   }
   return panel;
 }
+
+/** Asked before a thing nobody has named is sold: it goes for its look, and a shop does not give it back. */
+const sureOf = (item, many, price) => askSheet(`Sell ${many > 1 ? `${many} × ` : ''}${item.name}?`, (done) => [
+  el('p', {}, `${UNSAID}. You get ${price}, for what it looks to be. It may be worth more.`),
+  el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(true) }, 'Sell it')], 'Keep it');
 
 /** Coin that came or went with no shop in it: a reward, a bribe, a bet. */
 function adjustPanel() {
@@ -494,16 +499,21 @@ async function adjustPurse(cp) {
 
 let selling = false;
 
-/** Sell `many` of a stack, each for `eachCp`. */
+/**
+ * Sell `many` of a stack, each for `eachCp`. Only what was on the row is sold:
+ * the DM may have said meanwhile what the thing is, and it keeps its id then.
+ */
 async function sell(item, many, eachCp) {
   if (selling) return;
   selling = true;
   let sold = 0;
+  let other = false;
   try {
     await saveCharacter((c) => {
       // As the pack is now: a drop on another screen may have left fewer.
       const mine = (c.inventory || []).find((i) => i.id === item.id);
-      sold = mine ? Math.min(many, countOf(mine)) : 0;
+      other = Boolean(mine) && ((mine.veil ?? null) !== (item.veil ?? null) || offerFor(mine, priceModFor(campaign)) !== eachCp);
+      sold = mine && !other ? Math.min(many, countOf(mine)) : 0;
       if (!sold) return c;
       if (sold < countOf(mine)) mine.qty = countOf(mine) - sold;
       else c.inventory = c.inventory.filter((i) => i !== mine);
@@ -515,9 +525,12 @@ async function sell(item, many, eachCp) {
       const price = asPrice(priceCp);
       const what = `Sold ${sold > 1 ? `${sold} × ` : ''}${item.name} for ${price}`;
       toast(what, 'ok');
-      await logAfter('sale', stampDay({ item: item.name, price, priceCp, qty: sold }, campaign),
+      await logAfter('sale', stampDay({ item: item.name, price, priceCp, qty: sold,
+        // The token says to the DM which thing it was, and nothing to anybody else.
+        ...(isVeiled(item) ? { veil: item.veil } : {}), ...(shop ? { vendor: shop.name, shopId: shop.id } : {}) }, campaign),
         { campaignId: campaign?.id, summary: what });
-    } else toast(`${item.name} is not in your pack any more`, 'warn');
+    } else if (other) toast('It is not as it was. Look again.', 'warn');
+    else toast(`${item.name} is not in your pack any more`, 'warn');
   } finally { selling = false; }
   draw();
 }
