@@ -257,7 +257,9 @@ function show(e) {
   const mine = box;
   const typed = mine.input.value.trim();
   const record = e && mine.finds.record(e.group, e.id);
-  const now = [e && keyOf(e), record, typed, desk];
+  // A spell nobody has written down yet is made from here (World, Spells).
+  const none = Boolean(typed && session.isDm() && !mine.rows.length && !mine.finds.state().reading.length);
+  const now = [e && keyOf(e), record, typed, desk, none];
   if (mine.shown && now.every((x, i) => x === mine.shown[i])) return;
   const same = mine.shown?.[0] === now[0] && mine.shown?.[2] === typed;
   const at = mine.preview.scrollTop;
@@ -267,7 +269,9 @@ function show(e) {
     mine.preview.replaceChildren(el('p', { class: 'find-help' }, typed ? 'Nothing to read here.'
       : session.isDm() ? 'Type a name, or a word from a text. People, pages, regions, factions, maps, prepared fights, heroes, monsters, spells, magic items, rules, and everything that happened.'
         : 'Type a name, or a word from a text. People you have met, what the DM has shown you, your own spells and items, the rules, and what happened.'));
-    mine.acts.replaceChildren();
+    mine.acts.classList.toggle('is-none', !none);
+    mine.acts.replaceChildren(...(none ? [el('button', { type: 'button', class: 'act', onClick: leaveTo((s) => s.openInWorld('spells', { name: typed, from: 'new' })) },
+      `Make a spell called "${typed.slice(0, 60)}"`)] : []));
     return;
   }
   mine.preview.replaceChildren(...(PREVIEW[e.group](record, e) || []).flat(Infinity).filter(Boolean));
@@ -394,6 +398,9 @@ function actionsFor(e) {
       return [walk('Go to the Stage', 'dm-stage'), { label: 'Add to the fight', main: () => toFight((record.monsters || [])
         .map((m) => ({ monster: box.finds.record('monsters', m.monsterId) || QUICK_FOES.find((q) => q.id === m.monsterId), count: m.count })), record.name) }];
     case 'heroes': return [walk('Go to the Stage', 'dm-stage')];
+    case 'spells':
+      return [{ label: record.custom ? 'Change it' : 'Make one like it',
+        main: leaveTo((s) => s.openInWorld('spells', { id: record.shadowed || record.id, name: record.name, from: record.custom ? 'change' : 'copy' })) }];
     case 'maps': {
       const kind = LINKS[record.pin?.linkKind];
       return [{ label: 'Open on the Deck', main: leaveTo((s) => s.openEntry('maps', e.id)) }, kind && record.pin.linkId

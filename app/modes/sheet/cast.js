@@ -11,6 +11,7 @@ import { el, getState, toast } from '../../core/store.js';
 import { describe, logAfter } from '../../core/events.js';
 import { dataFile } from '../../core/db.js';
 import { gainTemp } from '../../core/engine.js';
+import { howItWorks } from '../../core/spellwork.js';
 import { payFor, planSpell, rollSpell, slotChoices } from '../../core/spellcast.js';
 import {
   askOf, askWords, canRitual, castEvent, castWords, loadMaterials, needsFocus, ritualMinutes, targetsAt,
@@ -65,7 +66,7 @@ export async function castSpell(spell, how, screen) {
 async function castOnce(spell, how, screen) {
   // The prices of the materials too. Without that file nothing is asked about them.
   const [numbers] = await Promise.all([spellNumbers(), loadMaterials()]);
-  const mech = numbers?.[spell.id];
+  const mech = howItWorks(spell, numbers);
   const before = paidAlready(spell);       // the last press, whose answer was lost
   let pay = how;
   if (spell.level > 0 && !how.free && !how.pool && !how.ritual && !before) {
@@ -163,7 +164,7 @@ async function castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes
   // The number stands in what the DM is asked, when anything is.
   const many = !ask && targets ? `, ${castWords(null, targets)}` : '';
   toast([`${said}${many}`, dmWords(ask, written, fight)].filter(Boolean).join('. '), ask && !written ? 'warn' : 'ok');
-  if (!numbers) toast('The app could not load what this spell rolls. Roll it by hand from its text.', 'warn');
+  if (!numbers && !spell.custom) toast('The app could not load what this spell rolls. Roll it by hand from its text.', 'warn');
   // Said, not refused: the table may have trained them some way we cannot read.
   if (was.condition.idle.length) toast(`${was.condition.idle[0]}: by the rules you can take no action`, 'warn');
   if (was.hampered.length) toast('By the rules nobody casts in armour they are not trained in', 'warn');

@@ -34,6 +34,8 @@ let container = null;
 export async function render(root) {
   container = root;
   draw();
+  // The DM may have made or changed a spell since the list was read.
+  if (spellPool) compendiumWithCustom('spells').then((p) => { spellPool = p; draw(); });
 }
 
 function draw() { if (container) keeping(container, paint); }

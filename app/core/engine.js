@@ -122,12 +122,12 @@ export function spellDice(spell, mech, { slotLevel = null, casterLevel = null } 
   return { dice, healDice, projectiles, steps };
 }
 
-/** 8d6 and 1d6 more for each of 2 levels: 10d6. Other dice are left alone. */
+/** 8d6 and 1d6 more for each of 2 levels: 10d6, and 1d4+1 becomes 3d4+1. Other dice are left alone. */
 export function moreDice(base, per, steps) {
   const m = /^(\d+)d(\d+)$/.exec(per);
-  const b = /^(\d+)d(\d+)$/.exec(base);
+  const b = /^(\d+)d(\d+)([+-]\d+)?$/.exec(base);
   if (!m || !b || m[2] !== b[2]) return base;
-  return `${parseInt(b[1], 10) + parseInt(m[1], 10) * steps}d${b[2]}`;
+  return `${parseInt(b[1], 10) + parseInt(m[1], 10) * steps}d${b[2]}${b[3] || ''}`;
 }
 
 /* ------------------------------------------------------------------ */

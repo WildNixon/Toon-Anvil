@@ -994,7 +994,8 @@ export async function compendiumWithCustom(name) {
 
   let custom = [];
   try {
-    custom = await again(() => db.list(store), [300, 900]);
+    // Another name for a spell (core/spellshelf.js) is not a spell.
+    custom = (await again(() => db.list(store), [300, 900])).filter((r) => !r.sameAs);
   } catch {
     // Marked, so that "could not be read" is not taken for "was removed".
     return Object.assign([...base], { partial: true });

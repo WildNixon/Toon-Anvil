@@ -49,6 +49,11 @@ export function ritualMinutes(spell) {
 /** How many it reaches from a slot of this level, or null when the spell does not say it takes more from a bigger one. */
 export function targetsAt(spell, slotLevel) {
   const up = Math.max(0, slotLevel - spell.level);
+  // A made spell says it in numbers, and also when it is the same from every slot.
+  if (spell.custom && spell.how) {
+    const n = (spell.how.targets || 1) + (spell.how.up?.targets || 0) * up;
+    return !spell.how.words && (n > 1 || spell.how.up?.targets) ? n : null;
+  }
   // "One additional bolt leaps ... to another target": the first and three more.
   if (spell.id === 'chain-lightning') return 4 + up;
   if (!/\b(target|affect) one additional [^.]* for each spell slot level above \d/i.test(spell.higherLevel || '')) return null;

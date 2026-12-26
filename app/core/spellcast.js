@@ -41,6 +41,8 @@ const PUT_RIGHT = {
   'acid-arrow': { upcast: perSlot('1d4'), note: (up) => `and ${2 + up}d4 acid at the end of its next turn` },
   'chain-lightning': { projectiles: null },
   'conjure-animals': { save: { ability: 'dex' } },
+  // planSpell() has it by itself; this is for a copy.
+  'divine-smite': { kind: 'damage', damage: '2d8', damageType: 'radiant', rider: null, auto: true, upcast: perSlot('1d8') },
   'false-life': { upFlat: 5 },
   'flame-strike': { upcast: perSlot('1d6'), also: { damage: '5d6', type: 'radiant', per: '1d6' } },
   heal: { upFlat: 10 },
@@ -56,6 +58,25 @@ const PUT_RIGHT = {
   'vitriolic-sphere': { note: () => 'and 5d4 acid at the end of its next turn on a failed save' },
   'wall-of-ice': { upcast: perSlot('2d6') },
   'wall-of-thorns': { upcast: perSlot('1d8') },
+};
+
+/** What the file loses and the words say: half on a made save, and "... plus your spellcasting ability modifier". */
+export const halfInWords = (text) => /\bhalf (as much damage|the initial damage)/i.test(text || '');
+const modInWords = (text) => /\bdamage equal to [^.]*plus your spellcasting ability modifier/i.test(text || '');
+
+/**
+ * A spell of the book as planSpell() casts it, for whoever starts one of their
+ * own from it: what is wrong is put right, and dice that are not rolled at the
+ * casting are left out. `asks`: a save all the same. Null when it is played
+ * from its text. A second roll (`then`) has no place in a made spell.
+ */
+export const putRight = (mech, spell) => {
+  if (!mech || LATER.has(mech.id)) return null;
+  const { note, then, ...more } = PUT_RIGHT[mech.id] || {};
+  const m = { ...mech, ...more };
+  if (SAVE_ONLY.has(m.id)) return { ...m, damage: null, kind: 'condition', asks: true };
+  if (m.kind === 'damage' && !m.attackRoll && !m.save && !m.auto) return { ...m, damage: null };
+  return { ...m, halfOnSave: more.halfOnSave ?? (Boolean(m.halfOnSave) || halfInWords(spell?.text)), addsMod: modInWords(spell?.text) };
 };
 
 /** Dice and a plain number as one: "2d4+4" and 5 are "2d4+9", "70" and 10 are "80". */
@@ -78,13 +99,16 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
     return { name: spell.name, kind: 'auto', times: 1, dice: `${1 + slotLevel}d8`, type: 'radiant',
       note: 'after a critical hit roll these dice once more; 1d8 more against a Fiend or an Undead' };
   }
-  if (!mech?.executable || LATER.has(mech.id)) return null;
-  const m = { ...mech, ...PUT_RIGHT[mech.id] };
+  // What a made spell does was filled in by hand (spellwork.js): it is taken at its word.
+  const made = mech?.source === 'made';
+  if (!mech?.executable || (!made && LATER.has(mech.id))) return null;
+  const right = (!made && PUT_RIGHT[mech.id]) || {};
+  const m = { ...mech, ...right };
   const by = castingFor(d, spell);
   if (!by) return null;
   const { dice, healDice, projectiles, steps } = spellDice(spell, m, { slotLevel, casterLevel: d.level });
   const text = spell.text || '';
-  const base = { name: spell.name, note: PUT_RIGHT[m.id]?.note?.(steps) || '' };
+  const base = { name: spell.name, note: made ? m.leaves : right.note?.(steps) || '' };
 
   if (m.kind === 'healing') {
     const heals = healDice || m.tempHp;
@@ -94,7 +118,7 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
         : sumOf(heals, (m.healingAddsMod ? by.mod : 0) + (m.upFlat || 0) * steps) };
   }
 
-  const damage = SAVE_ONLY.has(m.id) || m.kind !== 'damage' ? null : dice;
+  const damage = (!made && SAVE_ONLY.has(m.id)) || m.kind !== 'damage' ? null : dice;
   const save = m.save ? { save: m.save.ability, dc: by.saveDc } : {};
   if (!damage) return m.save ? { ...base, kind: 'save', times: 1, dice: null, ...save } : null;
   const attack = Boolean(m.attackRoll);
@@ -102,7 +126,7 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
 
   // "... plus your spellcasting ability modifier" is lost in the file, and
   // Agonizing Blast and Potent Spellcasting are the hero's, not the spell's.
-  const own = /\bdamage equal to [^.]*plus your spellcasting ability modifier/i.test(text) ? by.mod : 0;
+  const own = (made ? m.addsMod : modInWords(text)) ? by.mod : 0;
   const bonus = (d.spellcasting?.damageBonuses || []).filter((b) => b.spell === spell.name
     || (spell.level === 0 && (spell.classes || []).includes(b.cantripsOf)))
     .reduce((n, b) => n + b.bonus, 0);
@@ -113,8 +137,8 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
     ...(attack ? { kind: 'attack', toHit: by.attackBonus,
       ...leanOf(by, m) }
       : m.save ? { kind: 'save', ...save,
-        half: PUT_RIGHT[m.id]?.halfOnSave
-          ?? (Boolean(m.halfOnSave) || /\bhalf (as much damage|the initial damage)/i.test(text)) }
+        half: made ? m.halfOnSave : right.halfOnSave
+          ?? (Boolean(m.halfOnSave) || halfInWords(text)) }
         : { kind: 'auto' }),
     ...(m.then ? { then: { name: spell.name, kind: 'save', times: 1, dice: grown(m.then),
       type: m.then.type, save: m.then.save, dc: by.saveDc, half: false, note: '' } } : {}) };
@@ -128,12 +152,19 @@ function leanOf(by, m) {
 
 const saveWords = (p) => `${p.save.toUpperCase()} save DC ${p.dc}`;
 const typeWords = (p) => (p.type ? `${p.type} damage` : 'damage of the type you choose');
+/** "4 cold and 10 fire damage" of [{n, type}]. What has no type yet is said as one. */
+const partWords = (parts) => {
+  const typed = parts.filter((x) => x.type);
+  const open = parts.filter((x) => !x.type);
+  return [typed.length ? `${typed.map((x) => `${x.n} ${x.type}`).join(' and ')} damage` : '',
+    open.length ? `${open.reduce((n, x) => n + x.n, 0)} ${typeWords({})}` : ''].filter(Boolean).join(' and ');
+};
 
 /** "10d6 fire, DEX save DC 15": what a choice of slots says beside each. */
 export function planWords(p) {
   if (!p) return '';
   const dice = p.dice ? `${p.times > 1 ? `${p.times} x ` : ''}${p.dice}` : '';
-  const also = p.also ? ` and ${p.also.dice} ${p.also.type}` : '';
+  const also = p.also ? ` and ${p.also.dice}${p.also.type ? ` ${p.also.type}` : ''}` : '';
   if (p.kind === 'healing') return `heals ${dice}`;
   if (p.kind === 'temp') return `${dice} temporary hit points`;
   return [dice ? `${dice}${p.type ? ` ${p.type}` : ''}${also}` : '',
@@ -164,13 +195,14 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
     const atk = { name: p.name, attackBonus: p.toHit, damage: p.dice, damageBonus: 0,
       damageTypes: [p.type || 'chosen'] };
     for (let i = 1; i <= p.times; i += 1) {
-      const res = resolveAttack(atk, { attackerName: d.name, rng, dice: p.dieMore || [],
+      const res = resolveAttack(atk, { attackerName: d.name, rng, dice: p.dieMore || [], extraDamage: p.also ? [p.also] : [],
         advantage: advantage || p.advantage || d.condition?.attacksUp.length > 0,
         disadvantage: disadvantage || p.disadvantage || d.condition?.attacks.length > 0 });
       amounts.push(res.total);
       if (!res.fumble) hits.push({ total: res.roll.total, nat: res.roll.nat, crit: res.crit, parts: [{ amount: res.total, type: p.type || null }] });
       rolls.push({ label: `${p.name}${p.times > 1 ? ` ${i} of ${p.times}` : ''} to hit`, d20: res.roll,
-        total: res.roll.total, crit: res.crit, extra: res.fumble ? 'A miss' : `${res.total} ${typeWords(p)}`,
+        total: res.roll.total, crit: res.crit, extra: res.fumble ? 'A miss'
+          : p.also ? partWords(res.damageParts.map((x, at) => ({ n: x.amount, type: [p, p.also][at].type }))) : `${res.total} ${typeWords(p)}`,
         why: [p.note, tiltWords(p.tilt).join(', ')].filter(Boolean).join(' · ') });
       events.push(...res.events.filter((ev) => ev.type !== 'attack'));
       const set = natTriggers(d, res.roll.nat, rng);
@@ -202,13 +234,13 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
     }
     const what = p.kind === 'healing' ? 'healed' : p.kind === 'temp' ? 'temporary hit points' : typeWords(p);
     rolls.push({ label: p.save ? `${p.name}, ${saveWords(p)}` : p.name, d20: null, total, faces,
-      extra: p.also ? `${parts.map((x) => `${x.n} ${x.type}`).join(' and ')} damage` : what,
+      extra: p.also ? partWords(parts) : what,
       why: [p.times > 1 ? parts.map((x) => x.n).join(' + ') : '',
         p.save ? (p.half ? 'half on a save' : 'none on a save') : '', p.note].filter(Boolean).join(' · ') });
   }
 
   let sum = amounts.reduce((n, x) => n + x, 0);
-  let line = [!p.dice ? '' : p.also ? rolls[0].extra : `${amounts.join(' and ')} ${
+  let line = [!p.dice ? '' : p.also ? rolls.map((r) => r.extra).join(', ') : `${amounts.join(' and ')} ${
     p.kind === 'healing' ? 'healed' : p.kind === 'temp' ? 'temporary hit points' : typeWords(p)}`,
   p.save ? saveWords(p) : ''].filter(Boolean).join(', ');
   if (p.then) {
@@ -222,7 +254,7 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
 }
 
 /** Does a bigger slot do anything? Then which one is the player's to say. */
-const grows = (spell) => Boolean(spell.higherLevel);
+const grows = (spell) => Boolean(spell.higherLevel || spell.how?.up);
 
 /**
  * The slots a spell could be cast with: [{level, pact}], lowest first. `pact`
