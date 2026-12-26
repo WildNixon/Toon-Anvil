@@ -67,6 +67,11 @@ KINDS = {"characters", "campaigns", "homebrew", "npcs", "pages", "preps", "shops
          "profiles"}
 EVENT_LOG = DATA / "events.jsonl"
 MAX_LOG_BYTES = 100 * 1024 * 1024
+# The biggest PDF that is taken. The page asks for this number and says it
+# before it sends anything.
+MAX_BOOK_BYTES = 1024 * 1024 * 1024
+KEEP_FREE = 50 * 1024 * 1024      # room a book must leave for what the table saves
+BOOK_SILENCE = 60.0               # seconds without a byte, and a sending is given up
 
 # The inbox is the ONLY place a human puts files, and nothing else writes to
 # it. Previously extraction dumped 118 generated files here, which buried the
@@ -375,10 +380,61 @@ def changes_since(since: int, run: str | None = None) -> tuple[int, list[dict], 
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,180}$")
 _write_lock = threading.Lock()
-# Book uploads currently being split, by content hash. A double-drop of the
-# same 300-page PDF must not run two pdfplumber passes into one output dir;
-# the second request gets a 409 and the toast says so.
-_shelving: set[str] = set()
+# Book uploads currently being split: content hash -> the name the page gave
+# its sending. A double-drop of the same 300-page PDF must not run two
+# pdfplumber passes into one output dir; the second request gets a 409 with the
+# hash, and the page follows the first reading.
+_shelving: dict[str, str] = {}
+_coming: set[Path] = set()        # the files this server writes uploads to
+LEFT_ALONE = 300.0                # seconds untouched, and nobody is at it any more
+
+
+def being_read(digest: str) -> bool:
+    """An upload on its way, or a book of the shelf that is read again."""
+    tools_on_path()
+    import pdf_guard                                           # noqa: PLC0415
+    return digest in _shelving or any(r["hash"] == digest for r in pdf_guard.reading())
+
+
+def clear_leftovers() -> None:
+    """What a server that was ended half way left: parts of uploads, and the
+    unfinished folder of a reading. A second server may be at work in the same
+    folder, on another port. So each one touches its own uploads, which can wait
+    long for their turn, and only what nobody touched for minutes goes."""
+    for mine in list(_coming):
+        try:
+            os.utime(mine)
+        except OSError:
+            pass                           # filed meanwhile
+    old = time.time() - LEFT_ALONE
+    for left in [*SHELF.glob(".incoming/*"), *EXTRACTED.glob("*/.new-*")]:
+        try:
+            if left in _coming or left.stat().st_mtime > old:
+                continue
+            if left.is_dir():
+                shutil.rmtree(left, ignore_errors=True)
+            else:
+                left.unlink()
+        except OSError:
+            pass                           # in use, or not ours to remove
+
+
+def _keep_clear() -> None:
+    while True:
+        try:
+            clear_leftovers()
+        except Exception as exc:                               # noqa: BLE001
+            sys.stderr.write(f"  leftovers not cleared: {exc}\n")
+        time.sleep(60)
+
+
+def room_for_books() -> int | None:
+    """The bytes a book may still take, or None if the disk does not say."""
+    try:
+        at = next(p for p in (SHELF, *SHELF.parents) if p.exists())
+        return max(0, shutil.disk_usage(at).free - KEEP_FREE)
+    except OSError:
+        return None
 
 
 def event_files() -> list[Path]:
@@ -1502,8 +1558,25 @@ class Handler(SimpleHTTPRequestHandler):
                 body = gzip.compress(body, 1)
                 self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)
+
+    def _refuse(self, payload, status: int, most: float = 30.0) -> None:
+        """Answer while the request is still coming in. What comes after is
+        thrown away for a while, never kept: closing the line on it would take
+        the answer with it, and the page could only say that the line broke."""
+        self.close_connection = True
+        try:
+            self._send_json(payload, status)
+            self.connection.shutdown(socket.SHUT_WR)
+            self.connection.settimeout(3)
+            end = time.monotonic() + most
+            while time.monotonic() < end and self.connection.recv(1 << 18):
+                pass
+        except OSError:
+            pass                           # they went away
 
     # ---- table identity -------------------------------------------------
     #
@@ -1706,6 +1779,9 @@ class Handler(SimpleHTTPRequestHandler):
     # its own refusal.
     WAITING_POSTS = {"/api/quit", "/api/table/join", "/api/table/leave",
                      "/api/table/open", "/api/table/close"}
+
+    BEING_READ = {"busy": True, "error": "That book is being read now. Wait until it is done."}
+    NO_SUCH_PART = {"error": "The shelf has no such part. Choose Settings, Adventures, Player options, Bestiaries or Unsorted."}
 
     # What only the tools and the simulator write.
     TOOL_POSTS = {"/api/vectors", "/api/appgym", "/api/sim"}
@@ -2115,18 +2191,153 @@ class Handler(SimpleHTTPRequestHandler):
             return payload
         return None
 
-    def _read_bytes(self, cap: int = 64 * 1024 * 1024):
-        """Raw request body. _read_json cannot carry a PDF: it utf-8-decodes,
-        and base64-inside-JSON under the 32MB cap tops out below a real
-        Monster Manual. 64MB covers every book on the shelf with room."""
+    def _drain(self, cap: int = 64 * 1024 * 1024) -> bool:
+        """Read a body that nobody wants, and keep none of it. False when there
+        is none, or too much: then the line is closed after the answer."""
         try:
-            n = int(self.headers.get("Content-Length") or 0)
+            left = int(self.headers.get("Content-Length") or 0)
         except ValueError:
-            return None
-        if n <= 0 or n > cap:
-            return None
-        raw = self.rfile.read(n)
-        return raw if len(raw) == n else None
+            return False
+        if left <= 0 or left > cap:
+            return False
+        while left:
+            piece = self.rfile.read(min(left, 1 << 18))
+            if not piece:
+                return False
+            left -= len(piece)
+        return True
+
+    def _book_length(self) -> tuple[int, tuple | None]:
+        """(bytes, refusal) from the head of an upload."""
+        said = (self.headers.get("Content-Length") or "").strip()
+        if not said or self.headers.get("Transfer-Encoding"):
+            return 0, ({"error": "The size of the PDF was not sent with it, so it was not taken."}, 411)
+        if not re.fullmatch(r"[0-9]{1,18}", said):
+            return 0, ({"error": "The size that was sent with the PDF is not a number."}, 400)
+        n = int(said)
+        if not n:
+            return 0, ({"error": "That file is empty."}, 400)
+        if n > MAX_BOOK_BYTES:
+            return 0, ({"error": f"This PDF has {-(-n // (1 << 20))} MB. A book may have {MAX_BOOK_BYTES >> 20} MB at most. "
+                                 "Print the part you need to a new PDF, and drop that one."}, 413)
+        return n, None
+
+    def _receive_book(self, n: int, put: Path) -> tuple[str | None, tuple | None]:
+        """Write the `n` bytes that come to `put`, piece by piece. (hash,
+        refusal): with a refusal nothing of it is left on the disk."""
+        full = ({"error": "The disk is full. There is no room for this book, and nothing of it was kept."}, 507)
+        part = ({"error": "Only a part of the PDF arrived, and nothing of it was kept. Drop it again."}, 400)
+        h, left, done = hashlib.sha256(), n, False
+        try:
+            put.parent.mkdir(parents=True, exist_ok=True)
+            if shutil.disk_usage(put.parent).free < n + KEEP_FREE:
+                return None, full
+            self.connection.settimeout(BOOK_SILENCE)
+            with put.open("xb") as out:
+                while left:
+                    try:
+                        piece = self.rfile.read(min(left, 1 << 20))
+                    except (TimeoutError, ConnectionError):
+                        return None, part
+                    if left == n and piece[:5] != b"%PDF-":
+                        return None, (({"error": "That is not a PDF."}, 400) if len(piece) >= min(n, 5) else part)
+                    if len(piece) < min(left, 1 << 20):
+                        return None, part
+                    # Two big books at once can each have found room for one.
+                    if shutil.disk_usage(put.parent).free < KEEP_FREE + len(piece):
+                        return None, full
+                    out.write(piece)
+                    h.update(piece)
+                    left -= len(piece)
+                    touch()                    # nobody stops the server in the middle
+            self.connection.settimeout(0.05)
+            try:
+                more = self.rfile.peek(1)
+            except OSError:
+                more = b""                     # nothing more, as it should be
+            if more:
+                return None, ({"error": "More of the PDF came than its size said, so it was not kept. Drop it again."}, 400)
+            self.connection.settimeout(None)
+            done = True
+            return h.hexdigest()[:16], None
+        except OSError as exc:
+            if exc.errno in DISK_FULL:
+                return None, full
+            sys.stderr.write(f"  a book was not saved: {exc}\n")
+            return None, ({"error": f"The PDF could not be saved: {exc.strerror or type(exc).__name__}."}, 500)
+        finally:
+            if not done:
+                patiently(lambda: put.unlink(missing_ok=True))
+
+    def _take_book(self, parsed) -> None:
+        """A book arrives: write it down, detect what it is, file it under
+        library/shelf/<category>/, extract it. Raw PDF body + X-Filename header;
+        the answer comes when it is read. The reading is another process, so
+        every other route goes on, and the page asks how far it is.
+
+        Judged by its head, before the body: whoever may not file a book does
+        not get a byte of it onto this disk. The line is closed after each one."""
+        self.close_connection = True
+        import shelf as shelf_mod                              # noqa: PLC0415
+        allowed, err = self._shelf_guard()
+        if not allowed:
+            return self._refuse(*err)
+        name = self.headers.get("X-Filename") or ""
+        name = (unquote(name) if self.headers.get("X-Filename-Encoded") else name).strip()
+        if not name.lower().endswith(".pdf") or re.search(r"[/\\\x00-\x1f]", name):
+            return self._refuse({"error": "The name of this file cannot be used. Give it a simple name that ends in .pdf, and drop it again."}, 400)
+        category = (parse_qs(parsed.query).get("category") or [None])[0]
+        if category is not None and category not in shelf_mod.CATEGORIES:
+            return self._refuse(self.NO_SUCH_PART, 400)
+        n, err = self._book_length()
+        if err:
+            return self._refuse(*err)
+        tmp = SHELF / ".incoming" / f"{secrets.token_hex(8)}.part"
+        _coming.add(tmp)
+        try:
+            self._file_book(shelf_mod, n, tmp, category, name)
+        finally:
+            _coming.discard(tmp)
+
+    def _file_book(self, shelf_mod, n: int, tmp: Path, category, name: str) -> None:
+        """The body of the upload: received, filed, read and answered."""
+        digest, err = self._receive_book(n, tmp)
+        if err:
+            _coming.discard(tmp)               # gone already, and the refusal can take a while
+            return self._refuse(*err)
+        with _write_lock:
+            twice = digest in _shelving
+            if not twice:
+                _shelving[digest] = (self.headers.get("X-Upload") or "")[:64]
+        try:
+            if twice:
+                answer, status = {"busy": True, "hash": digest, "error": "That book is being read already."}, 409
+            else:
+                answer, status = self._shelve(shelf_mod, tmp, category, shelf_mod.clean_name(name), digest)
+        finally:
+            if not twice:
+                with _write_lock:
+                    _shelving.pop(digest, None)
+            if tmp.exists():                   # known already, or not filed
+                patiently(tmp.unlink)
+        try:
+            self._send_json(answer, status)
+        except ConnectionError:
+            pass                               # they left. The book is on the shelf
+
+    @staticmethod
+    def _shelve(shelf_mod, tmp: Path, category, name: str, digest: str) -> tuple[dict, int]:
+        try:
+            entry = shelf_mod.shelve_file(tmp, category, origin="upload", paths=_shelf_paths(), name=name, digest=digest)
+            return book_answer(entry, digest), 200
+        except ImportError as exc:
+            import extras                                      # noqa: PLC0415
+            return {"error": " ".join([str(exc).split(". ")[0] + ".", *extras.how_to()]), "why": "packages", "fix": extras.how_to()}, 501
+        except Exception as exc:                               # noqa: BLE001
+            if getattr(exc, "errno", None) in DISK_FULL:
+                return {"error": "The disk is full, so the book could not be read. Make room, and drop it again."}, 507
+            sys.stderr.write(f"  a book was not filed: {type(exc).__name__}: {exc}\n")
+            return {"error": "The book could not be filed. Drop it again."}, 500
 
     def _shelf_guard(self):
         """(allowed, response_tuple). The forge posture exactly: with no table
@@ -2503,13 +2714,16 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
 
+        if parsed.path == "/api/shelf":
+            return self._take_book(parsed)     # before anything reads the body
+
         if parsed.path not in self.WAITING_POSTS and self._waits():
-            if self._read_bytes() is None:
+            if not self._drain():
                 self.close_connection = True   # empty, or too much to drain
             return self._send_json(*self.CLOSED)
 
         if parsed.path in self.TOOL_POSTS and not self._dm_or_here():
-            self._read_bytes()
+            self._drain()
             return self._send_json({"error": "only the DM's machine may write that"}, 403)
 
         if parsed.path == "/api/give":
@@ -2558,7 +2772,7 @@ class Handler(SimpleHTTPRequestHandler):
             # Body drained before judging, like every route here: an early
             # return that leaves it unread poisons the keep-alive socket and
             # the NEXT request parses as '{"...":...}POST'.
-            self._read_bytes()
+            self._drain()
             # Loopback only, and deliberately not something a join code can
             # open. --lan puts this app on a shared network, and "anyone here
             # may stop the game" is a bad door to leave in it; a phone at the
@@ -2572,69 +2786,6 @@ class Handler(SimpleHTTPRequestHandler):
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
 
-        if parsed.path == "/api/shelf":
-            # A book arrives: detect what it is, file it under
-            # library/shelf/<category>/, extract it. Raw PDF body + X-Filename
-            # header; synchronous - the threading server keeps every other
-            # route live while a big book splits, and the client shows a busy
-            # toast rather than pretending this is instant.
-            # Body FIRST, verdicts after: an early return that leaves the body
-            # unread poisons the keep-alive socket - the next request parses
-            # as '{"hash":...}POST' and 501s. Every route here drains before
-            # judging.
-            raw = self._read_bytes()
-            allowed, err = self._shelf_guard()
-            if not allowed:
-                return self._send_json(*err)
-            q = parse_qs(parsed.query)
-            name = self.headers.get("X-Filename") or ""
-            name = (unquote(name) if self.headers.get("X-Filename-Encoded") else name).strip()
-            if not name.lower().endswith(".pdf") or re.search(r"[/\\\x00-\x1f]|\.\.", name):
-                return self._send_json(
-                    {"error": "X-Filename must be a .pdf file name"}, 400)
-            if raw is None:
-                return self._send_json(
-                    {"error": "body must be the PDF bytes, 64MB or less"}, 400)
-            if not raw.startswith(b"%PDF-"):
-                return self._send_json({"error": "that is not a PDF"}, 400)
-
-            tools_on_path()
-            import shelf as shelf_mod                          # noqa: PLC0415
-            name = shelf_mod.clean_name(name)
-            category = (q.get("category") or [None])[0]
-            if category is not None and category not in shelf_mod.CATEGORIES:
-                return self._send_json({"error": "unknown category"}, 400)
-
-            digest = hashlib.sha256(raw).hexdigest()[:16]
-            with _write_lock:
-                if digest in _shelving:
-                    return self._send_json(
-                        {"busy": True,
-                         "error": "that book is already being filed"}, 409)
-                _shelving.add(digest)
-            try:
-                incoming = SHELF / ".incoming"
-                incoming.mkdir(parents=True, exist_ok=True)
-                tmp = incoming / f"{digest}-{name}"
-                tmp.write_bytes(raw)
-                entry = shelf_mod.shelve_file(tmp, category, origin="upload", paths=_shelf_paths(),
-                                              name=name)
-                # alreadyKnown returns early without moving; drop the temp.
-                if tmp.exists():
-                    patiently(tmp.unlink)
-                return self._send_json(book_answer(entry, digest))
-            except ImportError as exc:
-                tmp.unlink(missing_ok=True)
-                import extras                                  # noqa: PLC0415
-                return self._send_json({"error": " ".join([str(exc).split(". ")[0] + ".", *extras.how_to()]), "why": "packages",
-                                        "fix": extras.how_to()}, 501)
-            except Exception as exc:                           # noqa: BLE001
-                return self._send_json(
-                    {"error": f"{type(exc).__name__}: {exc}"}, 500)
-            finally:
-                with _write_lock:
-                    _shelving.discard(digest)
-
         if parsed.path == "/api/shelf/refile":
             # The unsorted rescue, and the fix for a wrong guess: move a book
             # between category folders. Works even when extraction failed.
@@ -2647,9 +2798,11 @@ class Handler(SimpleHTTPRequestHandler):
             tools_on_path()
             import shelf as shelf_mod                          # noqa: PLC0415
             digest = str(payload.get("hash") or "")
+            if being_read(digest):
+                return self._send_json(self.BEING_READ, 409)
             category = str(payload.get("category") or "")
             if category not in shelf_mod.CATEGORIES:
-                return self._send_json({"error": "unknown category"}, 400)
+                return self._send_json(self.NO_SUCH_PART, 400)
             with shelf_mod.MANIFEST_LOCK:
                 man = read_manifest()
                 entry = man.get("processed", {}).get(digest)
@@ -2711,6 +2864,8 @@ class Handler(SimpleHTTPRequestHandler):
             tools_on_path()
             import shelf as shelf_mod                          # noqa: PLC0415
             digest = str(payload.get("hash") or "")
+            if being_read(digest):
+                return self._send_json(self.BEING_READ, 409)
             with shelf_mod.MANIFEST_LOCK:
                 man = read_manifest()
                 done = man.get("processed", {})
@@ -3683,13 +3838,26 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json({"shelfDir": str(SHELF), "categories": cats})
 
         if parts == ["api", "shelf", "reading"]:
-            # What is being read now: hash, name, pages done, seconds.
+            # What is being read now: hash, name, pages done, seconds. `upload`
+            # is the name a page gave its sending. `most` and `room`, the bytes
+            # a book may have and the bytes the disk has for it, are asked before one.
             allowed, err = self._shelf_guard()
             if not allowed:
                 return self._send_json(*err)
             tools_on_path()
             import pdf_guard                                   # noqa: PLC0415
-            return self._send_json({"reading": pdf_guard.reading()})
+            now, sent = pdf_guard.reading(), dict(_shelving)
+            seen = {r["hash"] for r in now}
+            now += [{"hash": d, "name": "", "page": 0, "seconds": 0} for d in sent if d not in seen]
+            return self._send_json({"reading": [{**r, **({"upload": sent[r["hash"]]} if r["hash"] in sent else {})} for r in now],
+                                    "most": MAX_BOOK_BYTES, "room": room_for_books()})
+
+        if len(parts) == 4 and parts[:3] == ["api", "shelf", "book"]:
+            # What came of a reading, for a page that was not there at its end.
+            entry = read_manifest().get("processed", {}).get(parts[3])
+            if not entry or parts[3] in _shelving:
+                return self._send_json({"error": "That book is not in the library."}, 404)
+            return self._send_json(book_answer(entry, parts[3]))
 
         if len(parts) == 4 and parts[:3] == ["api", "shelf", "sections"]:
             # A shelved book in reading order, ready for the Deck's review
@@ -4336,6 +4504,10 @@ def _idle_watch(srv, seconds: float) -> None:
         quiet = time.time() - LAST_SEEN
         if not _should_stop(quiet, seconds, _players_seated(), ceiling):
             continue
+        import pdf_guard                                       # noqa: PLC0415
+        if pdf_guard.reading():
+            touch()               # a book is being read for somebody who left the page
+            continue
         print()
         why = (f"no browser for {quiet:.0f}s"
                if quiet < ceiling
@@ -4410,6 +4582,8 @@ def main() -> int:
 
     finish_acts()
     srv = Server((args.host, args.port), Handler)
+    # After the port is ours: a second start on it ends above.
+    threading.Thread(target=_keep_clear, daemon=True).start()
     if args.host in ("0.0.0.0", ""):
         # 0.0.0.0 is a bind address, not a place a browser can go - print
         # the two URLs people actually type.

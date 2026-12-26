@@ -1254,7 +1254,7 @@ function shelfBlock() {
   if (shelfListing.status !== 200 || !books.length) {
     box.append(el('p', { class: 'muted fine' },
       shelfListing.status !== 200
-        ? 'The shelf needs serve.py running.'
+        ? shelfListing.error || 'The shelf could not be read.'
         : 'Empty. Drop a .pdf book above and it files itself.'));
     return box;
   }

@@ -29,7 +29,7 @@ import { begin, idleWords, kindPicker, ruleForm, ruleLine, whatItHas } from './r
 import { loadSheet } from '../ui/kit.js';
 import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
-import { nowReading, readAgain, stopReading } from '../core/shelf.js';
+import { noAnswer, nowReading, readAgain, readingWords, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
 import { recompute, go } from '../app.js';
 
@@ -160,7 +160,7 @@ async function loadDrop() {
     dropListing = res.status === 401 || res.status === 403
       ? { refused: true } : await res.json();
   } catch {
-    dropListing = { error: 'needs serve.py running', inbox: [], documents: [] };
+    dropListing = { error: await noAnswer('The library could not be read. Try it again.'), inbox: [], documents: [] };
   }
   try {
     examples = (await (await fetch(`${serverBase()}/api/examples`)).json()).files || [];
@@ -189,7 +189,6 @@ function watchReading() {
     watchReading();
   }, 2000);
 }
-const readingWords = (now) => `Reading it${now.page ? `, page ${now.page}` : ''}...`;
 
 const ROW = 'display:flex;gap:9px;align-items:center;padding:6px 0;'
           + 'border-bottom:1px solid var(--etch)';
@@ -247,7 +246,7 @@ function dropPanel() {
   }
   if (dropListing.error) {
     panel.append(el('div', { class: 'empty' },
-      `The library ${dropListing.error}. Start it with "python run.py".`));
+      dropListing.error));
     return panel;
   }
 
@@ -968,7 +967,7 @@ function outputsBlock(rawBrew) {
         saveFile(`${brew.id}-level-${lvl}.pdf`, await res.blob());
         toast(`Level ${lvl} sheet PDF downloaded`, 'ok');
       } catch (err) {
-        toast(`PDF needs serve.py running: ${err.message}`, 'bad');
+        toast(await noAnswer(`The PDF was not made: ${err.message}`), 'bad');
       }
     },
   }, 'Character sheet (PDF)'));
