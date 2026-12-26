@@ -378,6 +378,7 @@ function fillFrom(called) {
   return true;
 }
 
+let toBring = false;             // filled as a screen opened, and not shown yet
 /** Open the fold and bring it into view, with whatever folds it away. */
 function bringUp(fold) {
   for (let at = fold; at; at = at.parentElement?.closest('details')) at.open = true;
@@ -691,6 +692,8 @@ function checkFold(party, equipment) {
   shown = mine;
   takeUp();
   // Called from a book on another screen: the fold is opened and shown once it is on this one.
-  if (came) requestAnimationFrame(() => { if (fold.isConnected) bringUp(fold); });
+  // A screen that opens may draw twice in one breath: the fold that stayed is the one to show.
+  if (came) toBring = true;
+  if (toBring) requestAnimationFrame(() => { if (toBring && fold.isConnected) { toBring = false; bringUp(fold); } });
   return fold;
 }

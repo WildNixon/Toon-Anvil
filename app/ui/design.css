@@ -1534,7 +1534,7 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
   nav.modes .is-quiet:not(.is-quiet ~ .is-quiet) { margin-left: 0; }
   nav.modes [data-mark]::after { position: absolute; top: 1px; left: calc(50% + 8px); }
   .workshop { right: 6px; bottom: calc(100% + 6px); width: min(340px, calc(100vw - 12px)); max-height: calc(100vh - 150px); overflow-y: auto; }
-  :root[data-seat='dm'] nav.modes .place { font-size: 12.5px; }
+  :root[data-seat='dm'] nav.modes .place { font-size: 13px; }
   body { padding-bottom: var(--foot); }
 
   /* The name of the app, the seat and Find are behind the hero's name. */

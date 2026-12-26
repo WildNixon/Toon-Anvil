@@ -898,7 +898,7 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
     # start of a turn: a recharge is rolled there.
     # Which casts the DM has asked a save for says that a foe was asked, and
     # `casts` says which of them failed it.
-    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck")}
+    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck", "early")}
     heroes = {c.get("id") for c in record.get("combatants") or []
               if isinstance(c, dict) and c.get("kind") == "pc"}
     if isinstance(record.get("call"), dict):
@@ -2868,9 +2868,10 @@ def _refuse_word(ev: dict, profile: dict | None) -> str | None:
     if len(line["text"]) > WORD_LONG:
         return f"that is too long: {WORD_LONG} letters is the most"
     data, to = read(), line.get("to")
-    held = {h for p in (data.get("profiles") or {}).values() for h in p.get("characterIds") or []}
+    # Of players only: a word to a hero in the DM's hand would be closed to the DM.
+    held = {h for p in (data.get("profiles") or {}).values() if p.get("role") != "dm" for h in p.get("characterIds") or []}
     if profile.get("role") == "dm":
-        return None if not hero and (to == "party" or to in held) else "that hero has no player at the table"
+        return None if not hero and isinstance(to, str) and (to == "party" or to in held) else "that hero has no player at the table"
     if not isinstance(hero, str) or hero not in (profile.get("characterIds") or []):
         return "only the player of that hero can speak for them"
     if to == "dm":

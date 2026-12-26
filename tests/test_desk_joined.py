@@ -49,6 +49,23 @@ class OnTheOneScreen(Bell):
             self.assertEqual(page.locator(f"{HIDDEN}:visible").count(), 1, name)
         self.assertEqual(page.crashed, [])
 
+    def test_a_player_reading_another_screen_is_told_of_a_check(self):
+        self.keep("characters", hero("kim", "Kim Ironhand"))
+        self.host()
+        phone = self.open("sheet", token=self.seat("Kim", "kim"))
+        self.assertEqual(phone.locator(".card-up").count(), 0)
+        call = {"call": "chk-000000000001", "skill": "stealth", "tool": None, "ability": "", "save": None, "said": False, "dc": None, "group": False}
+        self.assertEqual(self.post("/api/events", [{"id": "chk-000000000001.kim", "type": "check_called", "characterId": "kim", "payload": call}], token=self.dm).status, 200)
+        self.shows(phone, "The DM asks for a check", ".card-up")
+        self.press(phone, "Show it", ".card-up")
+        self.assertIn("#now", phone.url)
+        phone.locator(".check-ask:visible button", has_text="Roll it").click()
+        self.came(lambda: len(self.story("check_answered")), 1)
+        phone.click("#modes [data-place='hero']")
+        phone.wait_for_timeout(600)
+        self.assertEqual(phone.locator(".card-up").count(), 0)
+        self.assertEqual(phone.crashed, [])
+
 
 if __name__ == "__main__":
     unittest.main()

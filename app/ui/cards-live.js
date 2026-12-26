@@ -1,5 +1,5 @@
 /**
- * What makes a card, on whatever screen a seat is: a save the DM asks for, a
+ * What makes a card, on whatever screen a seat is: a save or a check the DM asks for, a
  * level to take, a talk that opens, a word, a thing that came into the pack.
  * Trades (ui/trade.js), letters (ui/handout.js) and notes (modes/table/heard.js)
  * bring their own.
@@ -12,6 +12,7 @@ import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { forMe, namesOf } from '../core/words.js';
 import { askTurn, drop, dropKind, lookAgain, offer } from './cards.js';
+import { knock, onChecks, readChecks, wantsCheck } from './components/checkside.js';
 import * as fightside from './components/fightside.js';
 import { write } from './words.js';
 
@@ -41,6 +42,14 @@ function saves() {
   if (!fight || !fightside.isAsked(fight)) { dropKind('save'); lookAgain(); return; }
   offer({ id: 'save', kind: 'save', title: 'The DM asks for a save', sign: fight.call.id, seen: () => onScreen('.save-ask'),
     body: () => el('div', { class: 'card-body' }, fightside.savePanels(fight, saves).filter((n) => n.matches('.save-ask'))) });
+}
+
+/** A check is rolled on Now, where its own card stands. Anywhere else this says that one waits. */
+function checks() {
+  if (!player() || !wantsCheck()) { dropKind('check'); return; }
+  knock();
+  offer({ id: 'check', kind: 'check', title: 'The DM asks for a check', seen: () => !wantsCheck() || getState().mode === 'now' || onScreen('[data-check]'),
+    yes: { label: 'Show it', run: () => go('now') } });
 }
 
 /** A level the DM granted, for a hero of this seat. */
@@ -101,13 +110,16 @@ export function heroMoved(was, now) {
 }
 
 export function listen() {
-  const all = () => { readFight(); levels(); talks(); words(); };
+  onChecks(checks);
+  const all = () => { readFight(); readChecks(); levels(); talks(); words(); };
   all();
   watch('characters', levels);
-  live.subscribe(['encounters', 'table', 'scenes', 'events', 'pages'], async ({ changes, gap }) => {
+  live.subscribe(['encounters', 'table', 'scenes', 'events', 'pages'], async (news) => {
+    const { changes, gap } = news;
     const of = (...kinds) => gap || changes.some((c) => kinds.includes(c.kind));
     if (of('table')) await session.refresh().catch(() => {});
     if (of('encounters', 'table')) readFight();
+    readChecks(news);             // it says itself which news is worth a read
     if (of('table')) levels();
     if (of('scenes', 'table')) talks();
     // The stream does not know who listens: a word goes by as a page that is not there.

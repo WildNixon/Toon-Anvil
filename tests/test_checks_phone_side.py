@@ -37,7 +37,7 @@ class Phone(Screens):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), **(who or BOTH), **more})
         self.host()
         self.kim = self.seat("Kim", "kim")
-        return self.open("sheet", token=self.kim)
+        return self.open("now", token=self.kim)
 
     def call(self, call=CALL, hid="kim", **said):
         payload = {"call": call, "skill": "stealth", "tool": None, "ability": "", "save": None,

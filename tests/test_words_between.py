@@ -40,6 +40,25 @@ class Words(Table):
             self.assertNotIn(SECRET, json.dumps(res.body), q)
         self.assertEqual([(e["characterId"], e["payload"]) for e in self.log("dm")], [("ann", {"to": "bob", "closed": True})])
 
+    def test_a_word_to_nobody_readable_is_refused_and_answered(self):
+        for to in (["bob"], {"a": 1}, None, 7):
+            res = self.request("POST", "/api/events", {"id": "w-odd", "type": "word", "payload": {"to": to, "text": "x"}}, token=self.dm)
+            self.assertEqual(res.status, 403, to)
+        # A hero in the DM's own hand has no player: the DM could not read what was sent.
+        self.request("PUT", "/api/characters/eve", {"id": "eve", "name": "Eve"}, token=self.dm)
+        self.send("/api/table/claim", {"characterId": "eve"}, self.dm)
+        self.assertEqual(self.word("ann", "eve").status, 403)
+
+    def test_a_second_sending_beside_a_check_writes_no_second_word(self):
+        call = {"call": "chk-000000000001", "skill": "stealth", "tool": None, "ability": "", "save": None, "said": False, "dc": None, "group": False}
+        self.send("/api/events", [{"id": "chk-000000000001.ann", "type": "check_called", "characterId": "ann", "payload": call}], self.dm)
+        both = [{"id": "w-1", "type": "word", "characterId": "ann", "payload": {"to": "bob", "text": f"{SECRET}  ", "odd": 1}},
+                {"id": "ans-12345678901234", "type": "check_answered", "characterId": "ann",
+                 "payload": {"call": "chk-000000000001", "throw": "t-123456789012", "n": 0, "total": 12, "nat": 7, "by": "player", "with": None}}]
+        for _ in range(2):
+            self.send("/api/events", both, self.seats["ann"])
+        self.assertEqual(len(self.log("bob")), 1)
+
     def test_with_the_table_closed_it_stays_theirs(self):
         self.word("ann", "bob")
         self.send("/api/table/close", {}, self.dm)
