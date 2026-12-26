@@ -274,7 +274,7 @@ class Dying(unittest.TestCase):
 
 @unittest.skipUnless(NODE, "needs node")
 class NaturalTwentyAndOne(unittest.TestCase):
-    RULE = "const on = lay({ 'natural-rolls': { on: true, settings: { checks: true, saves: true } } }); const half = lay({ 'natural-rolls': { on: true, settings: { saves: true } } });\n"
+    RULE = "const on = lay({ 'natural-rolls': { on: true, settings: { checks: true, saves: true } } }); const half = lay({ 'natural-rolls': { on: true, settings: { checks: false, saves: true } } });\n"
 
     def test_the_file_says_it_is_built(self):
         self.assertTrue(built("natural-rolls"))

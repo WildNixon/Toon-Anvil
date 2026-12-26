@@ -2,7 +2,7 @@
 
 Written 2026-12-26. It answers this ask: add mechanics from a wide pile of D&D PDFs, find what the app lacks, plan how to catch as many as possible, and give the DM a page where each mechanic can be switched and adjusted, with what on and off do and who it is affecting right now.
 
-Read against the code at `f405e67` (3.12.0). **Nothing here is built, and nothing was run for it**: no test, no browser. The first draft of the design was read by two reviewers who had not written it, one trying to break it against the code and one trying to learn a secret as a player. What they found is worked in; section 10 says what nobody measured.
+Read against the code at `f405e67` (3.12.0). **P0, P1 and P2 of section 7 are built since** (the server's guard, both pages, and nine rules that can be changed); the rest is not. For the plan itself nothing was built and nothing was run: no test, no browser. The first draft of the design was read by two reviewers who had not written it, one trying to break it against the code and one trying to learn a secret as a player. What they found is worked in; section 10 says what nobody measured.
 
 Your PDFs were not seen. They are on your own computer. What is known of them is a survey of counts and kinds (138 files). The checked research is `docs/research/MECHANICS-RESEARCH.md`. The drawings are `docs/MECHANICS-WIRING.html`.
 

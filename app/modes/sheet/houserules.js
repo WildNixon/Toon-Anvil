@@ -15,11 +15,11 @@ const LATELY = 5;
 
 /** One rule, in the words of the player who has to play by it. */
 export function ruleSays(r, names = new Map()) {
-  if (!r.state.on) return { name: r.offName || `No ${r.name.replace(/^./, (c) => c.toLowerCase())}`, says: `At this table this rule of the book is not used: ${r.says}` };
+  if (!r.state.on) return { name: r.offName || `No ${r.name.replace(/^./, (c) => c.toLowerCase())}`, says: `This rule of the book is not used here: ${r.says}` };
   const set = r.settings.filter((s) => s.press && !s.dm).map((s) => `${s.says}: ${valueSays(s, s.now)}.`);
   const who = (ids) => inWords((ids || []).map((id) => names.get(id)).filter(Boolean));
   const [only, not] = [who(r.state.only), who(r.state.not)];
-  return { name: r.name, says: [r.says, ...set, only ? `Only for ${only}.` : '', not ? `Not for ${not}.` : ''].filter(Boolean).join(' ') };
+  return { name: r.name, says: [r.says, ...set, r.tells, only ? `Only for ${only}.` : '', not ? `Not for ${not}.` : ''].filter(Boolean).join(' ') };
 }
 
 function body(rules, lines) {

@@ -36,6 +36,9 @@ What a player does reaches the fight. Reload any page that is still open.
   ones below. The others say "Not built yet" or where their switch is.
 - **House rules at this table.** Players read the rules you changed, in the same
   families, from the sheet and from Settings. A secret one is never named there.
+- **What a sandbox takes along.** Kept in your library, its rules go with its campaign
+  and never onto another one. Where that campaign has other rules already, the
+  sandbox's goes in beside it as a copy.
 - **The first four rules a table can bend, in the fight.** Flanking: a tick beside a
   hero's extra dice, and on the line of a foe, gives Advantage, +2 or +1 in melee, and
   the DM reads it on the hit. Each side can roll initiative once, a plain d20, and

@@ -1,8 +1,9 @@
 """The DM's page "Mechanics" and the players' "House rules at this table", in a browser.
 
-Most rules are not built yet, so there is little on the page to press. The desk
-here is given a file in which some are, and a sheet that one of them slows, so
-that the page is tried as it will be used and not only as it stands today.
+No rule that is built moves a number on a sheet yet. The desk here is given a
+file in which one does, and a sheet that it slows, so that the page is tried as
+it will be used and not only as it stands today. The rules that are built are
+played from this page to a phone in tests/test_mechanics_played.py.
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ from tests.test_link import Browser, hero
 
 FILE = data("table-rules.json")
 NAMES = ["Ann", "Borin", "Cass", "Dov", "Esme", "Finn", "Gale", "Hob"]
-BUILT = ("flanking", "minions", "carrying-by-steps", "initiative", "rests", "instant-death")
+BUILT = ("minions", "carrying-by-steps")
 OWN = {"id": "own-ritual1", "family": "journey", "name": "The ritual", "kind": "words", "carried": "words",
        "says": "Something nears its end.", "source": {"from": "own"}}
 
@@ -65,7 +66,7 @@ class Desk(Browser):
 
     def camp(self, **rules):
         self.sandbox.write_record("campaigns", "camp", {"id": "camp", "name": "Camp", "active": True, "day": 14,
-                                                        "tableRules": {"v": 1, "seen": 1, "set": {}, "own": [], **rules}})
+                                                        "tableRules": {"v": 1, "seen": FILE["version"], "set": {}, "own": [], **rules}})
 
     def heroes(self, n=5):
         for name in NAMES[:n]:
@@ -171,7 +172,7 @@ class ThePage(Desk):
         self.assertIn("The book says: All", self.side(page))
         self.assertNotIn("Back to the book", self.side(page))
         page.click(".mech-options label:has-text('Half')")
-        self.shows(page, "Half, not All", ".mech-dry")
+        self.shows(page, "Half of all, at least 1, the largest first, not All", ".mech-dry")
         page.wait_for_selector(".mech-link:text-is('Back to the book')")
         self.assertEqual(self.set_now(), {})
         self.foot(page, "Change")
@@ -185,7 +186,7 @@ class ThePage(Desk):
         self.assertEqual(box.input_value(), box.get_attribute("max"))
         page.click(".mech-foot button:text-is('Leave it as it was')")
         page.click(".mech-foot button:text-is('All settings back to the book')")
-        self.shows(page, "All, not Half", ".mech-dry")
+        self.shows(page, "All, not Half of all", ".mech-dry")
         self.assertEqual(self.set_now()["rests"]["settings"]["hitDice"], "half")
         self.foot(page, "Change")
         self.shows(page, "As the 2024 rules", ".mech-sum")
@@ -203,12 +204,13 @@ class ThePage(Desk):
         page.fill(".mech input[type=search]", "")
         page.select_option(".mech-filters select >> nth=0", "on")
         self.assertEqual(page.locator(".mech-later").count(), 0)
-        self.shows(page, "31 rules", ".mech-found")
+        on = sum(r["book"]["on"] and not r.get("waits") for r in FILE["rules"])
+        self.shows(page, f"{on} rules in ", ".mech-found")
 
     def test_what_cannot_be_pressed_says_why(self):
         page = self.open(rich=False)
-        for rid, family, words in (("hit-points", "The base of the game", "This cannot be switched off"), ("flanking", "Fighting", "there is nothing to switch"),
-                                   ("trading", "The table", "It is under \"The table\" on the Stage"), ("critical-hits", "Fighting", "Changing this is not built yet")):
+        for rid, family, words in (("hit-points", "The base of the game", "This cannot be switched off"), ("minions", "Monsters", "there is nothing to switch"),
+                                   ("trading", "The table", "It is under \"The table\" on the Stage"), ("attunement", "Gear and loads", "Changing this is not built yet")):
             with self.subTest(rid):
                 if page.locator(".mech-row[data-rule]").count():
                     page.evaluate("() => document.querySelectorAll('.mech-family[open] > summary').forEach((s) => s.click())")
@@ -282,8 +284,8 @@ class SetsAndFiles(Desk):
         page.click("button[aria-label='Look at Gritty']")
         text = self.side(page)
         self.assertRegex(text, r"This changes \d rules and moves 4 numbers on 4 heroes")
-        self.assertIn("Not built yet, so left out", text)
         self.assertIn("System shock", text)
+        self.assertNotIn("Not built yet", text)
         self.assertEqual(self.set_now(), {})
         self.foot(page, "Take this set")
         self.until(page, "() => /with \\d changes/.test(document.querySelector('.mech-sum').textContent)")
@@ -296,6 +298,14 @@ class SetsAndFiles(Desk):
         page.click(".mech-line button:text-is('What changed')")
         self.tap(page, ".mech-side button:has-text('Undo all')")
         self.until(page, "() => !document.querySelector('.mech-sum').textContent.includes('change')")
+
+    def test_a_set_says_what_it_has_to_leave_out(self):
+        page = self.open(rich=False)
+        page.click(".mech-line button:text-is('Sets')")
+        page.click("button[aria-label='Look at Gritty']")
+        text = self.side(page)
+        self.assertIn("and no number on any sheet", text)
+        self.assertRegex(text, r"Not built yet, so left out\s+Carrying by steps")
 
     def test_rules_go_out_to_a_file_and_come_in_after_they_are_read(self):
         self.camp(set={"flanking": {"on": True, "settings": {"gives": "adv"}}, OWN["id"]: {"on": True}}, own=[OWN])
