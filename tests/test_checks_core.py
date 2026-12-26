@@ -491,7 +491,8 @@ const lines = await ev.query({ type: checks.CHECK_TYPES });
 const story = await ev.query({});
 say({ made: made.map((e) => [e.id, e.type, e.cat, e.characterId, e.summary]), heard, none: (await ev.logAll([])).length,
   now: readCalls(lines).map((x) => [x.hero, x.closed, x.dc, x.group]), story: story.map((e) => e.type),
-  kept: JSON.stringify([lines, story]).includes('87'), counted: ev.summarise([...lines, ...story]).events ?? null,
+  kept: /\\b87\\b/.test(JSON.stringify([lines, story].map((l) => l.map(({ ts, ...e }) => e)))),   // a time may hold 87: "10:00:01.870Z"
+  counted: ev.summarise([...lines, ...story]).events ?? null,
   says: [ev.describe('making_begun', { name: 'Longsword', priceCp: 750, days: 2 }), ev.describe('making_begun', { name: 'Potion of Healing', priceCp: 2500, days: 1 }),
     ev.describe('making_done', { name: 'Longsword' }), ev.describe('check_called', { dc: 87, said: true }), ev.describe('check_answered', { total: 17 }), ev.describe('check_closed', {})],
   types: ['making_begun', 'making_done', ...checks.CHECK_TYPES].map((t) => [ev.EVENT_TYPES[t].cat, Boolean(ev.EVENT_TYPES[t].notable)]),
