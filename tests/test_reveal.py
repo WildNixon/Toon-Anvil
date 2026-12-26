@@ -429,7 +429,7 @@ class OnTheScreens(Screens):
         self.shot(desk, "book-choose")
         t = time.monotonic()
         self.press(desk, "Reveal to Ann Ashdown")
-        self.told(ann, "The DM has something for you. It is on Party, in Notes from the DM.")
+        self.shows(ann, "It is on Party, in Notes from the DM.", ".card-up")
         self.assertLess(time.monotonic() - t, 2.0, "within two seconds, on another screen than Party")
         if os.environ.get("REVEAL_SHOTS"):
             ann.screenshot(path=os.environ["REVEAL_SHOTS"] + "/phone-notice-390-light.png")

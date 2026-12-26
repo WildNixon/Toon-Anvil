@@ -967,6 +967,7 @@ async function watchTheTable() {
       if (fresh && getState().characterId === mine) {
         const was = getState().character;
         setState({ character: fresh });
+        import('./ui/cards-live.js').then((m) => m.heroMoved(was, fresh), () => {});
         if (JSON.stringify(was?.effects || []) !== JSON.stringify(fresh.effects || [])) {
           import('./ui/components/effects.js').then((m) => m.tellMoved([was, fresh]), () => {});
         }
@@ -1421,6 +1422,8 @@ async function boot() {
   if (db.mode === 'server') {
     again(() => import('./modes/table/heard.js')).then((m) => m.listen()).catch(() => {});
     again(() => import('./ui/trade.js')).then((m) => m.listen()).catch(() => {});
+    again(() => import('./ui/quick.js')).then((m) => m.listen()).catch(() => {});
+    again(() => import('./ui/cards-live.js')).then((m) => m.listen()).catch(() => {});
   }
 
   // Overlays, in rank order. A table being open outranks the seat question:

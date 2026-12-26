@@ -1,0 +1,79 @@
+"""A word to one person: the two of them read it, the DM sees that it was sent,
+and a third player is told nothing by any road."""
+from __future__ import annotations
+
+import json
+import unittest
+
+from tests.test_v37_trade import Table
+
+SECRET = "The baker lies about the well"
+
+
+class Words(Table):
+    keeps = False
+
+    def word(self, who, to, text=SECRET, **more):
+        ev = {"id": f"e-{self.id()[-6:]}{self.n}", "type": "word", "characterId": who if who in self.seats else None,
+              "payload": {"to": to, "text": text, "junk": "x"}, "summary": text, **more}
+        self.n += 1
+        return self.request("POST", "/api/events", ev, token=self.seats.get(who, self.dm))
+
+    def log(self, who, query=""):
+        token = self.dm if who == "dm" else self.seats[who]
+        body = self.get(f"/api/events{query}", token=token).body
+        return [e for e in (body if isinstance(body, list) else body["events"]) if e["type"] == "word"]
+
+    def test_the_two_of_them_read_it_and_nobody_else(self):
+        self.assertEqual(self.word("ann", "bob").status, 200)
+        for who in ("ann", "bob"):
+            self.assertEqual([e["payload"] for e in self.log(who)], [{"to": "bob", "text": SECRET}])
+        self.assertEqual(self.log("cid"), [])
+        for q in ("?type=word", "?cursor=", "?limit=0", "?character=ann", "?own=*", "?own=ann"):
+            self.assertEqual(self.log("cid", q), [], q)
+
+    def test_the_dm_sees_that_it_was_sent_and_not_what(self):
+        self.word("ann", "bob")
+        for q in ("", "?type=word", "?cursor=", "?own=*", "?own=ann", "?as=ann", "?as=bob&type=word"):
+            res = self.get(f"/api/events{q}", token=self.dm)
+            self.assertEqual(res.status, 200, q)
+            self.assertNotIn(SECRET, json.dumps(res.body), q)
+        self.assertEqual([(e["characterId"], e["payload"]) for e in self.log("dm")], [("ann", {"to": "bob", "closed": True})])
+
+    def test_with_the_table_closed_it_stays_theirs(self):
+        self.word("ann", "bob")
+        self.send("/api/table/close", {}, self.dm)
+        self.assertNotIn(SECRET, json.dumps(self.get("/api/events?own=*").body))
+
+    def test_the_feed_says_nothing_to_a_third(self):
+        rev = self.get("/api/changes?since=0", token=self.seats["cid"]).body["rev"]
+        self.word("ann", "bob")
+        kinds = lambda who: [c["kind"] for c in self.get(f"/api/changes?since={rev}", token=self.seats[who]).body["changes"]]  # noqa: E731
+        self.assertEqual((kinds("bob"), kinds("cid")), (["events"], ["pages"]))
+
+    def test_to_the_dm_and_from_the_dm(self):
+        self.word("ann", "dm")
+        self.assertEqual([e["payload"]["text"] for e in self.log("dm")], [SECRET])
+        self.assertEqual(self.log("bob"), [])
+        self.word("dm", "cid", "You feel watched")
+        self.assertEqual([len(self.log(w)) for w in ("ann", "bob", "cid")], [1, 0, 1])
+        self.word("dm", "party", "A bell rings")
+        self.assertEqual([len(self.log(w)) for w in ("ann", "bob", "cid")], [2, 1, 2])
+
+    def test_what_is_refused(self):
+        for who, to, text in (("ann", "eve", "x"), ("ann", "ann", "x"), ("ann", "party", "x"), ("ann", "bob", "  "), ("ann", "bob", "x" * 301), ("dm", "dm", "x"), ("dm", "eve", "x")):
+            self.assertEqual(self.word(who, to, text).status, 403, (who, to))
+        # Not in another hero's name, and not with no table open.
+        self.assertEqual(self.word("ann", "cid", characterId="bob").status, 403)
+        self.assertEqual(self.word("ann", "cid", characterId=None).status, 403)
+
+    def test_the_dm_turns_them_off(self):
+        self.assertEqual(self.request("POST", "/api/table/words", {"open": False}, token=self.seats["ann"]).status, 403)
+        self.send("/api/table/words", {"open": False}, self.dm)
+        self.assertEqual(self.word("ann", "bob").status, 403)
+        self.assertEqual((self.word("ann", "dm").status, self.word("dm", "bob").status), (200, 200))
+        self.assertIs(self.get("/api/table", token=self.seats["bob"]).body["words"], False)
+
+
+if __name__ == "__main__":
+    unittest.main()

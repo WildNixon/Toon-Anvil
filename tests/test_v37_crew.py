@@ -246,7 +246,7 @@ class TheRollIsKept(Fight):
                 return route.abort()
             return route.fallback()
         kim.route("**/api/events*", door)
-        kim.click(".save-ask button:text-matches('^Roll it')")
+        kim.click(".save-ask button:text-matches('^Roll it'):visible")
         self.shows(kim, "It has not reached the DM yet", ".save-ask")
         total = kim.inner_text(".save-ask p strong")
         self.assertEqual(kim.locator(".save-ask button:text-matches('^Roll it')").count(), 0)

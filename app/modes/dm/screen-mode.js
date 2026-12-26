@@ -47,6 +47,10 @@ import { campaignTab } from './screen-campaign.js';
 import { lookForModel } from './screen-model.js';
 import { forgetThing } from './screen-things.js';
 import { thingsOf } from '../../core/scene-things.js';
+import { deskSide, toolsFor } from './side.js';
+import * as keys from './desk-keys.js';
+import * as rowMenu from './row-menu.js';
+import { readSuggested } from './suggested.js';
 
 export const title = 'Screen';
 const NAME = 'dm-screen';
@@ -87,6 +91,7 @@ export async function render(root) {
   drawn = true;
   draw();
   lookAtReady();
+  readSuggested().then((other) => { if (other && !left()) draw(); });
   lookForModel(() => { if (!left()) draw(); });
 
   if (unsubscribe) unsubscribe();
@@ -103,7 +108,11 @@ async function hear(news) {
   const of = (...kinds) => news.gap || news.changes.some((c) => kinds.includes(c.kind));
   // What a phone says into a talk comes as `pages` with no id. The talk's panel draws itself.
   const talk = (c) => c.kind === 'scenes' || (c.kind === 'pages' && !c.id);
-  if (news.changes.some(talk)) readTalks(campaign);
+  if (news.changes.some(talk)) {
+    readTalks(campaign);
+    // So does what a player suggests, and it waits at the side.
+    if (await readSuggested() && !left()) await drawSoon();
+  }
   if (!news.gap && news.changes.length && news.changes.every(talk)) return;
   if (of('characters')) setState({ characters: await db.list('characters') });
   if (of('table')) await session.refresh().catch(() => {});
@@ -120,6 +129,8 @@ async function hear(news) {
 /** Not under the hand of a DM who is moving something on the map. */
 async function drawSoon() { await mapIdle(); if (!left()) draw(); }
 
+keys.listen(() => (left() ? null : container), (tab) => go(tab));
+rowMenu.listen(() => (left() ? null : container));
 onFightMoved(() => { if (!left()) draw(); });
 
 /* ------------------------------------------------------------------ */
@@ -207,10 +218,14 @@ function paint() {
   const open = (tab) => S.gaps.filter((g) => g.tab === tab).length;
   const marks = S.run ? {} : Object.fromEntries(Object.keys(TABS).filter(open).map((id) => [id, { n: open(id), words: `${open(id)} open` }]));
   if (JSON.stringify(marks) !== JSON.stringify(getState().marks || {})) setState({ marks });
+  const tools = toolsFor(S, save);
+  S.prepared = tools.prepared;
   const body = el('div', { class: 'scr-body', role: 'region', 'aria-label': TABS[mine.tab] },
     { main: mainTab, combat: combatTab, out: outTab, talk: talkTab, campaign: campaignTab }[mine.tab](S));
-  container.replaceChildren(...[sendNotice(), campaign ? dueStrip(() => ({ campaign, keep: adopt })) : null, sceneBar(S),
+  const middle = el('div', { class: 'desk-middle' }, ...[sendNotice(), campaign ? dueStrip(() => ({ campaign, keep: adopt })) : null,
     !S.scene && campaign && mine.tab === 'main' && !S.run ? noScene(S) : null, body].filter(Boolean));
+  container.replaceChildren(sceneBar(S), el('div', { class: 'desk' }, middle, deskSide(S, mine.tab, tools)));
+  keys.mark(container);
   publish();
 }
 

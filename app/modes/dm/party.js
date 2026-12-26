@@ -91,7 +91,7 @@ function heroCell(character, r) {
  * The party in one narrow table: who, how hurt, how hard to hit, and what
  * they notice. The rest is under it, for the moment somebody needs it.
  */
-export function partyPanel(characters, sources, { packs = false } = {}) {
+export function partyPanel(characters, sources, { packs = false, saves: open = true } = {}) {
   const panel = el('div', { class: 'panel rivets party' });
   panel.append(el('span', { class: 'lvl' }, 'The party'));
 
@@ -139,7 +139,7 @@ export function partyPanel(characters, sources, { packs = false } = {}) {
     saves.append(el('tr', {}, el('th', { scope: 'row' }, r.name),
       ...ABILITIES.map((a) => el('td', { class: 'mono' }, sign(r.saves[a])))));
   }
-  panel.append(el('details', { class: 'desk-fold', open: true, 'data-keep': 'party:saves', 'data-opened': 'true' },
+  panel.append(el('details', { class: 'desk-fold', open: open || null, 'data-keep': 'party:saves', 'data-opened': String(open) },
     el('summary', {}, 'Saving throws'), saves));
 
   const about = el('dl', { class: 'party-about' });

@@ -219,6 +219,7 @@ class Giving(Table):
         ann.click(".action-sheet button:text-is('Cast it for nobody here')")
         self.came(self.spent, {"3": 1})
         self.overview(ann)
+        ann.click("#modes [data-place='now']")
         self.shows(ann, "Nobody has your Bless yet.", PANEL)
         self.press(ann, "Give it", PANEL)
         self.shows(ann, "Up to 5", ".give-who")
@@ -554,7 +555,9 @@ class Phones(trades.Trading):
         self.assertTrue(bob.evaluate("""() => { const b = document.querySelector('#rollcards button'); const r = b.getBoundingClientRect();
           return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }"""))
         self.press(bob, "Later")
-        self.until(bob, "() => getComputedStyle(document.querySelector('#rollcards')).bottom === '72px'")
+        # Put off is not gone: a small number stays, and the rolls stand above it too.
+        self.shows(bob, "1 waiting", ".card-up")
+        self.assertLessEqual(bob.evaluate("() => document.querySelector('#rollcards').getBoundingClientRect().bottom - document.querySelector('.card-up').getBoundingClientRect().top"), 0)
 
 
 class Desk(Screens):

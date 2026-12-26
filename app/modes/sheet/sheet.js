@@ -1272,6 +1272,11 @@ function actBar({ mine = true } = {}) {
   return box;
 }
 
+/** For the quick button (ui/quick.js), which stands on every screen of a player: the same buttons as here. */
+export const readyToRoll = readOwnSpells;
+export const actParts = () => actBar({ mine: false });
+export const checkParts = () => { const { derived: d } = getState(); return [armed() ? rollModeBar() : null, skillsPanel(d), abilitiesPanel(d)]; };
+
 /** Solo Combat rolls the same attack: see core/heroacts.js. */
 async function rollAttack(atk, d) {
   const res = await swing(atk, d);

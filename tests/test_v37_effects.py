@@ -180,7 +180,7 @@ class AtTheTable(Effects):
         self.told(ann, "Aid given")
         self.assertEqual(len({b for b in lost}), 1, "the same act each time")
         self.came(lambda: self.disk("characters", "bob")["hp"], {"current": 33, "max": 33, "temp": 0})
-        self.shows(bob, "33", "main .hero-hp")
+        self.shows(bob, "33/33", ".rb-num")
         self.press(bob, "Take it off", PANEL)
         self.came(lambda: self.disk("characters", "bob")["hp"], {"current": 28, "max": 28, "temp": 0})
         self.came(lambda: len(self.story("effect_gained")), 1)

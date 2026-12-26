@@ -7,6 +7,7 @@ saves, and what a player is never sent.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import unittest

@@ -2915,6 +2915,13 @@ class Handler(SimpleHTTPRequestHandler):
                 bump("table", None, self._client())
                 return self._send_json(out, 200 if out.get("ok") else 409)
 
+            if action == "words":
+                if not self._dm_token(mod, "only the DM says whether players write to each other"):
+                    return None
+                out = mod.set_words(payload.get("open") is not False)
+                bump("table", None, self._client())
+                return self._send_json(out, 200 if out.get("ok") else 409)
+
             if action == "trading":
                 if not self._dm_token(mod, "only the DM says how heroes trade"):
                     return None
@@ -3272,7 +3279,7 @@ class Handler(SimpleHTTPRequestHandler):
                         return self._send_json(*refused)
                     if not events:
                         return self._send_json({"ok": True, "written": 0, "rev": _rev})
-                events = mod.stamp_events([mod.plain_ask(mod.plain_suggestion(mod.plain_answer(ev))) for ev in events], who, idle)
+                events = mod.stamp_events([mod.plain_word(mod.plain_ask(mod.plain_suggestion(mod.plain_answer(ev)))) for ev in events], who, idle)
             for ev in events:
                 ev.setdefault("ts", now_iso())
             append_events(events)
@@ -4043,7 +4050,9 @@ class Handler(SimpleHTTPRequestHandler):
                               if ev.get("type") in mod.HAS_READERS
                               and mod.line_key(ev, ev) in changed else ev
                               for ev in events] if changed else events
-                return mod.redact_events(events, me)
+                events = mod.redact_events(events, me)
+                # Who looks as a player is the DM, and a word is for the player.
+                return [mod.closed_word(ev) for ev in events] if self._as else events
 
             def chosen(ev: dict) -> bool:
                 if mod and ev.get("type") in mod.ASIDES and not types and own != "*":

@@ -1335,6 +1335,29 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
   box-shadow: 0 4px 16px rgba(0, 0, 0, .25);
 }
 .handout-notice > span { flex: 1 1 200px; overflow-wrap: anywhere; }
+/* The quick button of a phone. On a wide screen everything in it is in sight. */
+#quick { display: none; }
+@media (max-width: 980px) {
+  #quick {
+    display: grid; place-items: center; position: fixed; right: 12px; bottom: calc(12px + var(--foot)); z-index: 180;
+    width: 52px; height: 52px; padding: 0; border-radius: 50%; box-shadow: 0 3px 12px rgba(0, 0, 0, .3);
+  }
+  body:has(.card-up) #quick { bottom: calc(24px + var(--foot) + var(--notice, 0px)); }
+  body:has(#quick) .hero-hp { display: none; }     /* it is at the top, where it is changed */
+  body:has(#quick) #view { padding-bottom: 76px; }
+}
+.quick-ways .act { flex: 1 1 30%; min-height: 48px; }
+.quick-parts .panel { margin: 10px 0 0; }
+
+/* One card is up at a time, and the number says how many wait. */
+.card-up small { display: block; color: var(--muted); }
+.card-up ul { margin: 4px 0 0; padding-left: 18px; font-size: 15px; }
+.card-up .card-body { flex: 1 1 100%; min-width: 0; }
+.card-up .card-body .panel { margin: 0; padding: 0; border: 0; box-shadow: none; background: none; }
+.card-up.is-number { left: auto; right: 12px; margin: 0; padding: 6px 8px; }
+.card-up .act { min-height: 44px; }
+.words-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.words-list li { padding: 5px 0; border-bottom: 1px solid var(--etch); overflow-wrap: anywhere; }
 .handout-thumb { display: block; padding: 0; margin: 4px 0 12px; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: zoom-in; max-width: 100%; min-width: 48px; min-height: 48px; }
 .handout-thumb img { display: block; max-width: min(100%, 320px); max-height: 240px; border-radius: 3px; }
 .handout-list { list-style: none; margin: 0; padding: 0; }

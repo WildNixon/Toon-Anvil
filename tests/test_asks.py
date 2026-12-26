@@ -413,8 +413,8 @@ class TheDesk(Table):
         self.assertIn("Fireball", ann.inner_text(".save-ask"))
         self.assertNotIn("13", ann.inner_text(".save-ask"))
         self.shows(dm, "13 fire and 9 cold", ".call-open")
-        ann.fill(".save-ask input", "4")
-        ann.click(".save-ask button:text-is('Send')")
+        ann.fill(".save-ask input:visible", "4")
+        ann.click(".save-ask button:text-is('Send'):visible")
         self.shows(dm, "4, real dice: failed", ".call-open")
         shoot(dm, "cast-asked", ".call-open")
         # The zombie rolls 11 - 2: it fails, falls, and does not stay up on 11 + 3 against 27.

@@ -430,8 +430,9 @@ class OnThePhone(screens.Table):
         row = next(c["id"] for c in fight["combatants"] if c.get("characterId") == "bob")
         self.keep("encounters", {**fight, "call": {**call, "targets": [row]}})
         bob = self.phone("bob", self.bob)
+        bob.evaluate("location.hash = '#now'")
         self.falls(bob, 0.52)
-        bob.click(".save-ask button:has-text('Roll it')")
+        bob.click(".save-ask button:has-text('Roll it'):visible")
         self.shows(bob, "Bane", "#rollcards")
         self.came(lambda: [e["payload"]["total"] for e in self.story("save_rolled")], [11 + 1 - 3])
 
@@ -502,12 +503,12 @@ class OnThePhone(screens.Table):
         self.picture(bob, "2-bob-is-asked")
         self.fits(bob)
         self.falls(bob, 0.52)                                   # an 11, and a 3 of Bless
-        bob.click(".save-ask button:has-text('Roll it')")
+        bob.click(".save-ask button:has-text('Roll it'):visible")
         self.shows(bob, "Bless", "#rollcards")
         self.picture(bob, "3-bob-rolled")
         self.came(lambda: [e["payload"]["total"] for e in self.story("save_rolled")], [11 + 1 + 3])
-        ann.fill(".save-ask input", "4")
-        ann.click(".save-ask button:text-is('Send')")
+        ann.fill(".save-ask input:visible", "4")
+        ann.click(".save-ask button:text-is('Send'):visible")
         dm.wait_for_function("() => /passed|saved|made/i.test(document.querySelector('.call-open')?.innerText || '')")
         self.picture(dm, "4-desk-has-the-answers")
         dm.click(".call-open button:text-matches('^Apply to ')")
@@ -529,6 +530,10 @@ class OnThePhone(screens.Table):
         self.picture(bob, "6-bob-offers")
         self.fits(bob)
         self.press(bob, "Offer this gift")
+        # Her turn is on: a trade waits, and the number brings it up.
+        ann.wait_for_selector(".card-up")
+        if not ann.locator(".trade-word").count():
+            ann.click(".card-more")
         self.press(ann, "Look")
         self.picture(ann, "7-ann-is-asked")
         self.fits(ann)

@@ -205,7 +205,7 @@ class Correcting(Door):
         self.assertEqual([(f["id"], f["level"]) for f in rec["features"]], [("stir", 1), ("bend", 2)])
         self.assertNotIn('"_', json.dumps(rec))
         sheet = self.to_the_sheet("Order of the Bent Spoon", "cleric", 3, "Stir", "You bend 3 spoons.")
-        sheet.get_by_text("Overview", exact=True).first.click()
+        sheet.click("main .tabs button:text-is('Numbers')")
         self.assertIn("14", sheet.locator("main .is-ac").first.inner_text())
 
     def test_everything_can_be_put_right(self):

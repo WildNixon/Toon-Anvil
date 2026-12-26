@@ -256,6 +256,14 @@ export async function setGiving(open) {
 }
 export const givingOpen = () => cached?.giving !== false;
 
+/** DM only: may players send each other words that only the two of them read? */
+export async function setWords(open) {
+  const out = await api('/api/table/words', { method: 'POST', body: JSON.stringify({ open }) });
+  await refresh();
+  return out;
+}
+export const wordsOpen = () => cached?.words !== false;
+
 /** DM only. characterId 'party' grants every player's character at once. */
 export async function grant({ characterId, toLevel = null, revoke = false }) {
   const out = await api('/api/table/grant', {

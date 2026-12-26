@@ -64,3 +64,67 @@
   .scr-scene { flex-basis: 100%; }
   .scr-body .cockpit { display: block; }
 }
+
+/* ---------- the desk: the work in the middle, what waits beside it ---------- */
+
+.desk { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.desk-middle, .desk-side { min-width: 0; }
+.scr-body { padding-top: 0; }
+.desk-side { display: flex; flex-direction: column; gap: 14px; }
+.desk-side > * { margin: 0; flex: none; }     /* it scrolls: nothing in it is pressed flat */
+.desk-side-name { font: 600 16px/1.3 var(--ui); margin: 0 0 6px; }
+.desk-waits-list { display: grid; gap: 10px; }
+.desk-waits .fine { margin: 0; }
+.desk-waits [hidden] { display: none; }
+.desk-side .table-line { width: 100%; }
+.beside { max-height: 70vh; overflow-y: auto; }
+.beside-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.beside-head h2 { font-size: 18px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.beside-text { outline-offset: -2px; }
+
+/* On a phone what waits comes first, and the rest of the side under the work. */
+@media (max-width: 1199px) {
+  .desk-side { display: contents; }
+  .desk-side > * { order: 2; min-width: 0; }
+  .desk-side > .desk-waits { order: -1; }
+  .desk-side > .desk-waits:not(:has(.desk-waits-list > :not(:empty))) { display: none; }
+}
+
+@media (min-width: 1200px) {
+  #view:has(> [data-rendered='dm-screen']) { max-width: none; }
+  .desk { grid-template-columns: minmax(0, 1fr) 320px; }
+  /* What stands beside the work on a wide screen stands under it here, in as many columns as fit. */
+  .desk .cockpit { grid-template-columns: minmax(0, 1fr); }
+  .desk .cockpit-rail { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+  .desk .cockpit-rail > * { margin: 0; min-width: 0; }
+  .desk-side { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+}
+@media (min-width: 1700px) {
+  .desk { grid-template-columns: minmax(0, 1fr) 360px; }
+  .desk .cockpit { grid-template-columns: minmax(0, 1fr) minmax(0, 400px); }
+  .desk .cockpit-rail { display: flex; align-items: stretch; }
+}
+
+/* A fight of ten fits a small laptop: one line for each of them. */
+@media (min-width: 1200px) {
+  .desk .combatant { padding-top: 3px; padding-bottom: 3px; }
+  .desk .c-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+}
+.desk .combatant.is-picked { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* The key a button has, on the button. */
+@media (min-width: 981px) and (hover: hover) {
+  .desk [data-key] { position: relative; }
+  .desk [data-key]::after {
+    content: attr(data-key); position: absolute; top: -7px; right: -5px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px;
+    background: var(--panel); color: var(--ink); font: 600 11px/1.35 var(--ui); pointer-events: none;
+  }
+}
+
+/* A right click on a fighter. */
+.row-menu {
+  position: fixed; z-index: 200; display: grid; min-width: 200px; padding: 4px;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, .3);
+}
+.row-menu button { all: unset; box-sizing: border-box; padding: 9px 12px; border-radius: 4px; font-family: var(--ui); font-size: 15px; cursor: pointer; }
+.row-menu button:hover, .row-menu button:focus { background: var(--accent); color: var(--on-accent, var(--panel)); }

@@ -15,7 +15,8 @@ import { activeCampaign } from '../core/campaign.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { isVeiled, UNSAID } from '../core/veil.js';
-import { askSheet, atTheFoot, giveBack, holdFocus } from './kit.js';
+import { askSheet, giveBack, holdFocus } from './kit.js';
+import { drop as dropCard, offer } from './cards.js';
 import { CHEST, DM, COINS, copperOf, countOf, readChest, readTrades, running, sideSays, sideWords, swapHere, trade, worthOf } from '../core/trade.js';
 
 /* ---- who is looking ---- */
@@ -152,7 +153,7 @@ export function card(t, { done = () => {} } = {}) {
     box.append(el('div', { class: 'trade-warn', role: 'alert' }, el('p', {}, 'This trade was changed a moment ago. Look at both sides again.'),
       own('I have seen it', () => {
         looked.delete(t.id);
-        if (word?.dataset.trade === t.id) dropWord();
+        if (word === t.id) dropWord();
         fillAll();
       })));
   }
@@ -399,17 +400,14 @@ export function tradesOf(heroId) {
 
 const ours = new Set();           // what this screen did itself, "id/state"
 let before = null;                // how each stood when last heard: id -> state/rev
-let word = null;
+let word = null;                 // the trade the card at the foot is about
 
-const dropWord = () => { word?.remove(); word = null; };
+const dropWord = () => { word = null; dropCard('trade'); };
 /** One line that stays until it is acted on, over whatever screen is up. */
 function tell(words, id) {
   dropWord();
-  word = el('div', { class: 'handout-notice trade-word', role: 'status' }, el('span', {}, words),
-    el('button', { type: 'button', class: 'act small', onClick: () => { openTrade(id); dropWord(); } }, 'Look'),
-    el('button', { type: 'button', class: 'act ghost small', onClick: dropWord }, 'Later'));
-  word.dataset.trade = id;
-  atTheFoot(word);
+  word = id;
+  offer({ id: 'trade', kind: 'trade', title: words, look: 'trade-word', data: { trade: id }, yes: { label: 'Look', run: () => { word = null; openTrade(id); } } });
 }
 
 const waitsForMe = (t) => (seat() === 'dm' ? t.state === 'waiting' : seat() === 'player' && t.state === 'open' && myside(t) && !myside(t).yes);
@@ -419,7 +417,7 @@ function hear(first) {
   const was = before;
   before = new Map(known.map((t) => [t.id, `${t.state}/${t.rev}`]));
   if (seat() === 'alone') { dropWord(); return; }
-  if (word && !known.some((t) => t.id === word.dataset.trade && (waitsForMe(t) || (seat() === 'dm' && t.state === 'done')))) dropWord();
+  if (word && !known.some((t) => t.id === word && (waitsForMe(t) || (seat() === 'dm' && t.state === 'done')))) dropWord();
   const news = known.filter((t) => was?.get(t.id) !== `${t.state}/${t.rev}` && !ours.has(`${t.id}/${t.state}`));
   const asks = news.filter(waitsForMe);
   if (asks.length) {

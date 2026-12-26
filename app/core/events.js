@@ -105,6 +105,8 @@ export const EVENT_TYPES = {
   journal:            { cat: 'journal', label: 'Journal entry' },
   // What a player suggests to the DM (core/suggestions.js), in no feed.
   suggestion:         { cat: 'journal', label: 'Suggested something to the DM' },
+  // From one to one, or from the DM: core/words.js. The server gives it to nobody else.
+  word:               { cat: 'journal', label: 'A word to somebody' },
   suggestion_answered: { cat: 'journal', label: 'The DM read a suggestion' },
   // Never handed to a screen: the store reads it and answers with the line.
   readers_changed:    { cat: 'journal', label: 'Changed who reads a line' },
@@ -355,6 +357,7 @@ export function describe(type, p = {}) {
       if (gave && got) return `Traded ${gave} to ${who} for ${got}`;
       return gave ? `Gave ${gave} to ${who}` : `Got ${got} from ${who}`;
     }
+    case 'word':        return p.closed ? 'A word between two players, for them alone' : `${p.to === 'dm' ? 'To the DM: ' : ''}${p.text || ''}`;
     case 'item_gained': return `Gained ${(p.items || []).join(', ') || 'an item'}`;
     case 'item_known':  return `${p.was || 'Something'} is ${p.item || 'a thing with a name now'}`;
     case 'item_lost':   return `Lost ${p.item || 'an item'}`;

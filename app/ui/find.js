@@ -20,6 +20,7 @@ import { go, goTo, selectCharacter } from '../app.js';
 import { wantOnTable } from '../modes/table/notes.js';
 import { fold, around } from './find-index.js';
 import { GROUPS, openFinds } from './find-data.js';
+import { isWide, putBeside } from './beside.js';
 import { loadSheet, tabRound } from './kit.js';
 
 const narrow = window.matchMedia('(max-width: 720px)');
@@ -379,6 +380,16 @@ function actionsFor(e) {
   const record = box.finds.record(e.group, e.id);
   if (!record) return [];
   if (!session.isDm()) return forPlayer(e, record);
+  // At the desk what is looked up can stay in sight, and the fight with it.
+  const beside = isWide() ? [{ label: 'Keep it beside', main: () => {
+    const text = el('div', { class: 'find-read' }, (PREVIEW[e.group](record, e) || []).flat(Infinity).filter(Boolean));
+    close();
+    putBeside(e.name || record.name || GROUPS[e.group], text);
+  } }] : [];
+  return [...ofDesk(e, record), ...beside];
+}
+
+function ofDesk(e, record) {
   switch (e.group) {
     case 'people': case 'pages': case 'places': case 'factions':
       return [{ label: 'Open in the World book', main: leaveTo((s) => s.openInBook(e.group, e.id)) }];

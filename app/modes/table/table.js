@@ -33,6 +33,7 @@ import { mapView, mapIdle, mapTrail, openPin } from '../../ui/map.js';
 import { boardPanel, claimedIds } from './board.js';
 import { standsOn } from '../dm/runner.js';
 import { knownPanel, readKnown } from './known.js';
+import { wordsPanel } from '../../ui/words.js';
 import { notesPanel, questsPanel, readNotes, shownEvents, wantedOnTable } from './notes.js';
 // The fight and the dice live in one place, because the sheet carries them
 // too - see components/liveside.js.
@@ -175,6 +176,7 @@ function paint() {
   if (known) cols.append(known);
   const notes = notesPanel(liveCampaign(), draw);
   if (notes) cols.append(notes);
+  if (session.isOpen() && !session.isDm()) cols.append(el('div', { class: 'panel rivets' }, el('h3', {}, 'Words'), wordsPanel()));
   container.append(cols);
 }
 

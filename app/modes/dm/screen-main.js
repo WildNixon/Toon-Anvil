@@ -10,13 +10,9 @@ import { PACE, askWords, duels, forecast, forecastWords, hardness, oddsOf, oddsW
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart, lines } from '../../ui/charts/index.js';
 import { statTile } from '../../ui/kit.js';
-import { diceRail } from '../../ui/components/dicerail.js';
-import { doneStrip } from '../../ui/components/liveside.js';
-import * as session from '../../core/session.js';
 import { addMonsters, bringToFight, runnerPanel, state as fight } from './runner.js';
 import * as desk from './fightdesk.js';
 import { boardPanel, ritualNotes } from './stage.js';
-import { partyPanel } from './party.js';
 import { stagePrep, hasPrep } from './tonight.js';
 import { chartHeroes, openMonster } from './shared.js';
 import { deckDay } from './days.js';
@@ -159,7 +155,6 @@ export function mainTab(S) {
     hitTable(S)),
   el('div', { class: 'cockpit-rail' }, oddsPanel(S),
     S.campaign?.clocks?.length ? box('Running out', drawChart(buildMetric('clocks', [], { campaign: S.campaign, seat: 'dm' }), { id: 'scr-clocks' }), btn('Move them', () => S.go('campaign'))) : null,
-    session.isOpen() ? fold('dice', 'Dice', diceRail(getState().characters || []), true) : null,
     rulesPanel()));
 }
 
@@ -207,10 +202,9 @@ export function combatTab(S) {
     el('div', { class: 'cockpit-rail' }, S.scene ? sceneFoes(S) : null, thingsBox(S, 'foe'),
       turns.length || waves.length || ways.length || S.scene ? box('When it turns', said('More of them, and alarms', waves), said('Another way out of it', ways), ...turns,
         turns.length || waves.length || ways.length ? null : fine(S.run ? 'Nothing is written down for this fight.' : 'This scene has no foes, so there is nothing to fill.'), ownLine(S, 'combat')) : null,
-      session.isOpen() ? doneStrip(fight.round || 0, fight.fightId) : null,
+      S.prepared ? fold('prepared', 'Prepared fights', S.prepared()) : null,
       S.campaign?.mapId && fight.combatants.length ? fold('board', 'Board', boardPanel(S.campaign), true) : null,
-      S.campaign && hasPrep(S.campaign) ? fold('prep', 'Prep sheet', stagePrep(S.campaign, (t) => deploy(S, t))) : null,
-      fold('party', 'The party in numbers', partyPanel(getState().characters || [], S.ctx.sources(), { packs: true }))));
+      S.campaign && hasPrep(S.campaign) ? fold('prep', 'Prep sheet', stagePrep(S.campaign, (t) => deploy(S, t))) : null));
 }
 
 /** A prepared fight, off the prep sheet. True when any of it is there. */

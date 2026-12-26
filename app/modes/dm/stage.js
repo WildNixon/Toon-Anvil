@@ -56,6 +56,7 @@ let leversOpen = false;   // forge, grants and seats, on this screen
 
 export function render(root, context, activeCamp = null, extra = {}) {
   box = root;
+  elsewhere = null;
   ctx = context;
   campaign = activeCamp;
   npcs = extra.npcs || [];
@@ -120,7 +121,18 @@ onSendTrouble(() => {
 // Another window's fight took the place of this one's: show it.
 onFightMoved(() => { if (box?.isConnected) draw(); });
 
-function draw() { keeping(box, paint); }
+// The DM's one screen has the Stage's tools at its side, and draws itself.
+let elsewhere = null;
+function draw() { if (elsewhere) elsewhere(); else if (box) keeping(box, paint); }
+
+/** The table's levers, prepared fights, the beds and the voices, for the side of the DM's one screen. */
+export function deskTools({ ctx: context, campaign: camp, npcs: people, redraw, onCampaign: change }) {
+  [box, ctx, campaign, npcs, onCampaign, elsewhere] = [null, context, camp, people, change, redraw];
+  const table = tableStrip();
+  // What is about the players stands with the players.
+  table.querySelector('.table-levers')?.append(el('div', { class: 'btnrow' }, ...[lookButton(), chartsButton()].filter(Boolean)));
+  return { table, ambience: ambiencePanel(), voice: voicePanel(), prepared: camp ? () => preparedPanel() : null };
+}
 
 function paint() {
   box.innerHTML = '';
@@ -409,7 +421,7 @@ function ambiencePanel() {
         }, `${BEDS[fit].label} for today's sky`)));
     }
   }
-  panel.append(soundboard(() => { if (box?.isConnected) keeping(box, draw); }));
+  panel.append(soundboard(() => { if (elsewhere) elsewhere(); else if (box?.isConnected) keeping(box, draw); }));
   panel.append(el('p', { class: 'muted fine' },
     'Plays on this machine\'s speakers only.'));
   return panel;
@@ -713,6 +725,16 @@ function tableStrip() {
       if (!out.ok) toast(out.error || 'That did not change. Try again.', 'bad');
       ctx.redraw();
     } }, giving ? 'Turn it off' : 'Turn it on')));
+
+  const words = session.wordsOpen();
+  panel.append(el('div', { class: 'desk-row' },
+    el('span', { class: 'chip' }, words ? 'Words between players: on' : 'Words between players: off'),
+    el('span', { class: 'muted fine grow' }, words ? 'They can write to each other. You see that they did, and to whom, and not what.' : 'They can still write to you, and you to them.'),
+    el('button', { class: 'act ghost small', 'data-keep': 'table:words', 'aria-label': words ? 'Turn off words between players' : 'Turn on words between players', onClick: async () => {
+      const out = await session.setWords(!words);
+      if (!out.ok) toast(out.error || 'That did not change. Try again.', 'bad');
+      ctx.redraw();
+    } }, words ? 'Turn it off' : 'Turn it on')));
 
   // One row per profile ------------------------------------------------
   for (const prof of status.profiles || []) {

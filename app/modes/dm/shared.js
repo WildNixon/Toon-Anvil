@@ -13,6 +13,7 @@ import { derive } from '../../core/derive.js';
 import { colourOf } from '../../core/session.js';
 import { LINK, el, getState, sources, toast } from '../../core/store.js';
 import { compendium, compendiumWithCustom, dataFile } from '../../core/db.js';
+import { isWide, putBeside } from '../../ui/beside.js';
 import { showSheet } from '../../ui/kit.js';
 import { go, goTo } from '../../app.js';
 export { goTo };
@@ -114,7 +115,8 @@ export async function openMonster(id) {
     // One of the DM's own whose id a book took is told by `shadowed`.
     const m = all.find((x) => x.id === id) || all.find((x) => x.shadowed === id);
     if (!m) { toast('That stat block is gone', 'warn'); return; }
-    await showSheet(m.name, () => statBlock(m));
+    // Beside the fight where there is room for it, over the screen where there is not.
+    if (isWide()) putBeside(m.name, statBlock(m)); else await showSheet(m.name, () => statBlock(m));
   } catch (err) { toast(err.message || String(err), 'bad'); }
 }
 

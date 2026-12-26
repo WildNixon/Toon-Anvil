@@ -14,6 +14,7 @@
  * transcript and handing them a list of hooks.
  */
 
+import { namesOf } from '../../core/words.js';
 import { getState, el, keeping, md, toast } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
@@ -349,9 +350,14 @@ function handoutsPanel() {
 /* ------------------------------------------------------------------ */
 
 const clock = (ts) => (ts ? new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+/** Who wrote it, and to whom. */
+function wordLine(ev) {
+  const { from, to } = namesOf(ev, getState().characters || []);
+  return `${from} to ${to}: ${ev.payload?.text || ''}`;
+}
 /** A roll's own summary only says that dice were rolled. */
 const say = (ev) => (ev.type === 'roll' && ev.payload?.total !== undefined
-  ? `${ev.payload.label || 'Rolled'}: ${ev.payload.total}` : ev.summary || EVENT_TYPES[ev.type]?.label || ev.type);
+  ? `${ev.payload.label || 'Rolled'}: ${ev.payload.total}` : ev.type === 'word' ? wordLine(ev) : ev.summary || EVENT_TYPES[ev.type]?.label || ev.type);
 const LOUD = new Set(['level_up', 'encounter_start', 'encounter_end']);
 const isNotable = (ev) => Boolean(EVENT_TYPES[ev.type]?.notable);
 

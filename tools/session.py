@@ -277,8 +277,8 @@ class Night:
             self.faults["typed again"] += 1
 
     def shown(self, hid) -> list[str]:
-        return (self.phones[hid].evaluate("[...document.querySelectorAll('main .stat')]"
-                                          ".map((s) => s.innerText).find((t) => /^HP/i.test(t))") or "").split()
+        """The hit points at the top of the phone, where a player reads them."""
+        return (self.phones[hid].evaluate("document.querySelector('.rb-num')?.innerText") or "").replace("/", " ").split()
 
     def hits_from_afar(self, hid):
         """The DM's hit is news a phone has to go and read. Its own is not."""

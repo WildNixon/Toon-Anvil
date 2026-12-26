@@ -15,7 +15,8 @@ import { el, md } from '../core/store.js';
 import { db } from '../core/db.js';
 import { hasPicture, partsOf } from '../core/pages.js';
 import { mapView, pictureOf } from './map.js';
-import { atTheFoot, tabRound } from './kit.js';
+import { drop as dropCard, offer } from './cards.js';
+import { tabRound } from './kit.js';
 
 const NOW = 60;                  // seconds after which it waits in the notes
 
@@ -52,7 +53,7 @@ export function thumb(page, more = {}) {
 }
 
 let open = null;                 // { id, says, close }
-let notice = null;               // { id, node }
+let notice = null;               // { id } of the page the card at the foot is about
 
 const says = (page) => JSON.stringify([page.name, page.picture?.url || page.picture, partsOf(page).map((p) => p.text)]);
 
@@ -99,20 +100,15 @@ function busy() {
     '.rollcard, .moment, .levelup-overlay, .sheet-backdrop, dialog[open], [role=dialog]:not(.handout)'));
 }
 
-function dropNotice() { notice?.node.remove(); notice = null; }
+function dropNotice() { notice = null; dropCard('letter'); }
 
 function tellQuietly(page) {
-  dropNotice();
-  const node = el('div', { class: 'handout-notice', role: 'status' },
-    el('span', {}, 'The DM is showing you: ', el('strong', {}, page.name || 'a handout')),
-    el('button', { class: 'act small', onClick: async () => {
-      const now = await db.get('pages', page.id).catch(() => page);
-      dropNotice();
-      if (now) openHandout(now);
-    } }, 'Look'),
-    el('button', { class: 'act ghost small', onClick: dropNotice }, 'Later'));
-  atTheFoot(node);
-  notice = { id: page.id, node };
+  notice = { id: page.id };
+  offer({ id: 'letter', kind: 'letter', title: `The DM is showing you: ${page.name || 'a handout'}`, yes: { label: 'Look', run: async () => {
+    const now = await db.get('pages', page.id).catch(() => page);
+    notice = null;
+    if (now) openHandout(now);
+  } } });
 }
 
 /** Put a page up, or say quietly that it is there to somebody who is busy. */
