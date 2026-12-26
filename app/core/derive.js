@@ -92,7 +92,8 @@ export function derive(character, sources = {}) {
   // What others laid on them counts like the rest, and is no feature of theirs.
   const given = asFeatures(ch.effects);
   let effects = [...features, ...kits, ...worn, ...given]
-    .flatMap((f) => [...(f.effects || []), ...picks.effectsOf(f)].map((e) => ({ ...e, _from: f })))
+    // `mute`: the ids of features left out, for measuring what one is worth.
+    .flatMap((f) => (sources.mute?.has(f.id) ? [] : [...(f.effects || []), ...picks.effectsOf(f)]).map((e) => ({ ...e, _from: f })))
     .filter((e) => isActive(e, ctx0));
 
   const byType = (t) => effects.filter((e) => e.type === t);
@@ -1163,8 +1164,11 @@ function collectFeatures(ch, sources) {
  * for every level after, Constitution modifier on every level. Multiclassing
  * only gets the maximum-die bonus once, for the very first level taken.
  *
- * `ch.hp.override` wins if set, so a table that rolls for HP - or a DM handing
- * out a flat total - is not fought with. current/temp stay stored, because
+ * A level taken on the level-up page may have been rolled for: the roll is in
+ * the class entry, `rolls: { 5: 7 }`, by the level it was for.
+ *
+ * `ch.hp.override` wins if set, so a DM handing out a flat total is not fought
+ * with. current/temp stay stored, because
  * those are play state and deriving them would undo every point of damage on
  * the next render.
  */
@@ -1183,10 +1187,14 @@ export function hitPoints(ch, sources, conMod = 0, bonus = 0, more = 0) {
     const die = (sources.classes || []).find((c) => c.id === entry.class)?.hitDie || 8;
     const avg = Math.floor(die / 2) + 1;
     // First level of the FIRST class takes the whole die; everything else takes
-    // the average. Con applies to every level, including levels from a second
-    // class, which is why this is summed per entry rather than per character.
-    max += (first ? die : avg) + conMod;
-    max += (level - 1) * (avg + conMod);
+    // the average, or what was rolled for it, and then never less than 1. Con
+    // applies to every level, including levels from a second class, which is
+    // why this is summed per entry rather than per character.
+    for (let n = 1; n <= level; n += 1) {
+      const rolled = first && n === 1 ? 0 : Math.floor(Number(entry.rolls?.[n]) || 0);
+      if (rolled > 0) max += Math.max(1, Math.min(die, rolled) + conMod);
+      else max += (first && n === 1 ? die : avg) + conMod;
+    }
     first = false;
   }
   // A negative Con on a low-level character must not produce 0 or less.

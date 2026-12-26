@@ -435,6 +435,90 @@ export function arrayAssignment(abilities = {}, array = STANDARD_ARRAY) {
   };
 }
 
+/** The abilities a class leads with. `any`: one of them is enough ("Strength or Dexterity"). */
+export function mainAbilities(cls) {
+  const said = String(cls?.primaryAbility || '');
+  return { list: ABILITIES.filter((a) => said.includes(ABILITY_NAMES[a])), any: /\bor\b/i.test(said) };
+}
+
+/**
+ * The six abilities in the order a class gets the most from them. The main one
+ * comes first, then a second main one, then what keeps anybody standing.
+ * Heavy armour takes nothing from Dexterity, so there it can wait.
+ */
+export function scoreWeights(cls) {
+  const { list } = mainAbilities(cls);
+  const base = { str: 0.5, dex: /heavy/i.test(cls?.armorTraining || '') ? 1.6 : 2.6, con: 3, int: 0.6, wis: 1.4, cha: 0.7 };
+  const any = mainAbilities(cls).any;
+  return Object.fromEntries(ABILITIES.map((a) => [a, a === list[0] ? 6 : !any && list.includes(a) ? 3.4 : base[a]]));
+}
+
+export const scoreOrder = (cls) => {
+  const w = scoreWeights(cls);
+  return [...ABILITIES].sort((a, b) => w[b] - w[a]);
+};
+
+/** These six numbers, the highest where the class wants it most. */
+export function placeScores(values, cls) {
+  const high = [...values].sort((a, b) => b - a);
+  return Object.fromEntries(scoreOrder(cls).map((a, i) => [a, high[i]]));
+}
+
+/**
+ * The best way to spend all 27 points for a class: every way is tried. The
+ * main ability is 15, because a background adds 2 or 1 to it.
+ */
+export function suggestPointBuy(cls) {
+  const w = scoreWeights(cls);
+  const order = scoreOrder(cls);
+  let best = null;
+  const worth = (s) => order.reduce((n, a) => n + w[a] * (abilityMod(s[a]) + s[a] / 100), 0);
+  const fill = (i, scores, left) => {
+    if (i === order.length) {
+      if (left === 0 && (!best || worth(scores) > worth(best) + 1e-9)) best = { ...scores };
+      return;
+    }
+    for (const [v, cost] of Object.entries(POINT_BUY_COST)) if (cost <= left) fill(i + 1, { ...scores, [order[i]]: Number(v) }, left - cost);
+  };
+  fill(1, { [order[0]]: 15 }, POINT_BUY_BUDGET - POINT_BUY_COST[15]);
+  return Object.fromEntries(ABILITIES.map((a) => [a, best[a]]));
+}
+
+/* ------------------------------------------------------------------ */
+/* more than one class                                                 */
+/* ------------------------------------------------------------------ */
+
+export const MULTICLASS_SCORE = 13;
+
+/** What these scores miss of what a class asks when there are two classes: "Wisdom 13, you have 12", or ''. */
+export function multiclassShort(cls, scores) {
+  const { list, any } = mainAbilities(cls);
+  const have = (a) => scores[a] ?? 10;
+  const short = list.filter((a) => have(a) < MULTICLASS_SCORE);
+  if (any) {
+    if (short.length < list.length) return '';
+    return `${list.map((a) => ABILITY_NAMES[a]).join(' or ')} ${MULTICLASS_SCORE}, you have ${Math.max(...list.map(have))}`;
+  }
+  return short.map((a) => `${ABILITY_NAMES[a]} ${MULTICLASS_SCORE}, you have ${have(a)}`).join(' and ');
+}
+
+/**
+ * Every class a hero could add, open or closed. The rules ask for 13 in the
+ * main ability of the new class (`why`) and of each class the hero has already
+ * (`mine`, the same for all). `near`: one point more would do for the new one.
+ */
+export function multiclassOptions(ch, scores, classes = []) {
+  const held = (ch.classes || []).map((e) => String(e.class).toLowerCase());
+  const mine = classes.filter((c) => held.includes(c.id)).map((c) => [c.name, multiclassShort(c, scores)])
+    .filter(([, s]) => s).map(([name, s]) => `${name} needs ${s}`).join('; ');
+  const more = Object.fromEntries(ABILITIES.map((a) => [a, scores[a] ?? 10]));
+  return classes.filter((c) => !held.includes(c.id)).map((c) => {
+    const short = multiclassShort(c, scores);
+    const near = Boolean(short) && mainAbilities(c).list.some((a) => !multiclassShort(c, { ...more, [a]: more[a] + 1 }));
+    return { id: c.id, name: c.name, ok: !short && !mine, why: short ? `needs ${short}` : '', mine, near };
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /* the spellbook                                                       */
 /* ------------------------------------------------------------------ */
@@ -466,6 +550,30 @@ export function spellBudget(clsDef, classLevel = 1) {
     return Number.isFinite(n) ? n : 0;
   };
   return { cantrips: num(ci), prepared: num(pi) };
+}
+
+/** The highest level of spell this one class can prepare, from its own slots. */
+export function topSpellLevel(entry) {
+  if (String(entry.class).toLowerCase() === 'warlock') {
+    // The slots stop at 5; Mystic Arcanum is a question of its own.
+    return PACT_SLOTS[Math.max(1, Math.min(20, Number(entry.level) || 1))]?.lvl || 0;
+  }
+  return spellSlotsFor([entry]).filter(Boolean).length;
+}
+
+/** The first spells a class's own words recommend: { cantrips: [names], prepared: [names] }, or null. */
+export function firstSpells(cls) {
+  const text = (cls?.features || []).find((f) => /^(spellcasting|pact magic)$/i.test(f.name))?.text || '';
+  const out = { cantrips: [], prepared: [] };
+  for (const [said] of text.matchAll(/[^.]*\brecommended\b/g)) {
+    for (const m of said.matchAll(/_([^_]+)_/g)) {
+      for (const name of m[1].split(',').map((x) => x.trim()).filter(Boolean)) {
+        const s = (cls.spellList || []).find((x) => x.name === name);
+        if (s) (s.level ? out.prepared : out.cantrips).push(name);
+      }
+    }
+  }
+  return out.cantrips.length || out.prepared.length ? out : null;
 }
 
 /**

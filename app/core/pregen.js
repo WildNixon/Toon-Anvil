@@ -254,3 +254,14 @@ export function forgeParty(n, sources, seed = 1) {
   }
   return out;
 }
+
+/**
+ * One ready hero for somebody building alone. Made like any other of theirs:
+ * a new id, a date, and the kit in the pack already.
+ */
+export function forgeHero(recipeId, sources, id, seed = Date.now() % 1e6) {
+  const recipe = RECIPES.find((r) => r.id === recipeId);
+  if (!recipe) return null;
+  const hero = forgeOne(recipe, sources, seededRng(seed).stream('pregen'), seed, 0);
+  return { ...hero, id, startingEquipment: 'skipped', createdAt: new Date().toISOString() };
+}

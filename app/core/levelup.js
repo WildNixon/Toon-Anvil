@@ -6,7 +6,10 @@
 
 import { setChoice } from './derive.js';
 import { backgroundGifts, skillLines } from './feats.js';
-import { spellbookProblems } from './rules2024.js';
+import { whatMoved } from './moved.js';
+import {
+  ABILITY_NAMES, POINT_BUY_BUDGET, STANDARD_ARRAY, arrayAssignment, multiclassShort, pointBuySpend, spellbookProblems, topSpellLevel,
+} from './rules2024.js';
 
 /** Answers that belonged to an answer being changed. */
 export function forget(choices, key) {
@@ -38,32 +41,25 @@ export function pickBackground(ch, id, sources) {
 /* the level-up guide                                                  */
 /* ------------------------------------------------------------------ */
 
+/**
+ * One level more, in the class at `at` or in `newClass`: { hero, index }.
+ * `rolled` is a roll for hit points that was made before and stands.
+ */
+export function raise(ch, at = 0, newClass = null, rolled = null) {
+  const classes = (ch.classes || []).map((c) => ({ ...c }));
+  const index = newClass ? classes.length : at;
+  if (newClass) classes.push({ class: newClass, subclass: null, level: 0 });
+  const entry = classes[index];
+  entry.level = Math.min(20, (Number(entry.level) || 0) + 1);
+  if (rolled) entry.rolls = { ...(entry.rolls || {}), [entry.level]: rolled };
+  return { hero: { ...ch, classes }, index };
+}
+
 /** What moved between two derived sheets of the same hero. */
 export function levelChanges(before, after) {
-  const rows = [];
-  const add = (name, a, b, show = String) => {
-    if (a !== b) rows.push({ name, from: show(a ?? 0), to: show(b ?? 0) });
-  };
-  const plus = (n) => `+${n}`;
-  add('Hit points', before.hp.max, after.hp.max);
-  add('Proficiency', before.proficiencyBonus, after.proficiencyBonus, plus);
-  const swings = (d) => Math.max(d.attacksPerAction, ...d.attacks.map((a) => a.perAction || 1));
-  add('Attacks each turn', swings(before), swings(after));
-  const [x, y] = [before.spellcasting, after.spellcasting];
-  for (let i = 0; i < 9; i += 1) {
-    add(`Level ${i + 1} spell slots`, x?.slots?.[i] || 0, y?.slots?.[i] || 0);
-  }
-  const pact = (s) => (s?.pact ? `${s.pact.n} at level ${s.pact.lvl}` : 'none');
-  add('Pact Magic slots', pact(x), pact(y));
-  add('Cantrips', x?.budget?.cantrips || 0, y?.budget?.cantrips || 0);
-  add('Prepared spells', x?.budget?.prepared || 0, y?.budget?.prepared || 0);
-  if (x && y) add('Spell save DC', x.saveDc, y.saveDc);
-  for (const r of after.resources) {
-    add(r.name, before.resources.find((o) => o.name === r.name)?.max || 0, r.max);
-  }
   const key = (f) => `${f.origin}|${f.name}`;
   const had = new Set(before.features.map(key));
-  return { from: before.level, to: after.level, rows,
+  return { from: before.level, to: after.level, rows: whatMoved(before, after).filter((r) => r.level),
     // "Fighter Subclass" and "Epic Boon" are headings over a choice, and the
     // choice is listed by itself.
     features: after.features.filter((f) => !had.has(key(f)) && (/^feat:/.test(f.id)
@@ -95,5 +91,44 @@ export function openQuestions(ch, derived, compendium) {
     left(book.budget.cantrips - book.count.cantrips, 'cantrip', 'cantrips');
     left(book.budget.prepared - book.count.prepared, 'prepared spell', 'prepared spells');
   }
+  return out;
+}
+
+/**
+ * Where this hero does not follow the book, as { key, text }. Said and never
+ * put right: a DM may have allowed it, and an old hero stays as they were made.
+ */
+export function rulesBroken(ch, derived, compendium) {
+  const out = [];
+  const say = (key, text) => out.push({ key, text });
+  const names = (list) => list.map((a) => ABILITY_NAMES[a]).join(', ');
+  if (ch.abilityMethod === 'pointbuy' || !ch.abilityMethod) {
+    const { spent, over, outOfRange } = pointBuySpend(ch.abilities || {});
+    if (over) say('scores', `${spent} points spent, and point buy has ${POINT_BUY_BUDGET}`);
+    if (outOfRange.length) say('scores', `Outside point buy's 8 to 15: ${names(outOfRange)}`);
+  }
+  if (ch.abilityMethod === 'array') {
+    const { duplicates, unassigned } = arrayAssignment(ch.abilities || {});
+    if (duplicates.length || unassigned.length) say('scores', `The scores are not ${STANDARD_ARRAY.join(', ')}, each used once`);
+  }
+  if ((ch.classes || []).length > 1) {
+    for (const e of ch.classes) {
+      const cls = (compendium.classes || []).find((c) => c.id === String(e.class).toLowerCase());
+      const short = cls ? multiclassShort(cls, derived?.abilities || {}) : '';
+      if (short) say('classes', `To have two classes, ${cls.name} needs ${short}`);
+    }
+  }
+  const spells = compendium.spells || [];
+  const book = spellbookProblems(ch, compendium.classes || [], spells, (derived?.grantedSpells || []).map((s) => s.name));
+  if (book.caster) {
+    if (book.overCantrips) say('spells', `${book.count.cantrips} cantrips, and the class allows ${book.budget.cantrips}`);
+    if (book.overPrepared) say('spells', `${book.count.prepared} prepared spells, and the class allows ${book.budget.prepared}`);
+    const named = (ids) => ids.map((id) => spells.find((s) => s.id === id)?.name || id).join(', ');
+    if (book.wrongClass.length) say('spells', `Not on your class lists: ${named(book.wrongClass)}`);
+    const top = Math.max(0, ...(ch.classes || []).map(topSpellLevel));
+    const high = (ch.spells?.prepared || []).filter((id) => (spells.find((s) => s.id === id)?.level || 0) > top);
+    if (high.length) say('spells', `Above the level your class can prepare: ${named(high)}`);
+  }
+  for (const c of derived?.choices || []) if (c.problem) say(c.key, c.problem);
   return out;
 }

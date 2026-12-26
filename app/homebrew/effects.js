@@ -17,6 +17,7 @@
 
 import { classFormula } from '../core/rules2024.js';
 import { howLong } from '../core/items.js';
+import { readFormula } from '../core/formula.js';
 
 export { isActive, resolveFormula } from '../core/formula.js';
 
@@ -227,24 +228,15 @@ export const SUBSTITUTION_SCOPES = {
 /* helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-/** What a formula may name besides numbers, as formulaProblem() checks it. */
-const FORMULA_WORDS = new Set(['level', 'classlevel', 'pb', 'prof', 'proficiencybonus', 'str', 'dex',
-  'con', 'int', 'wis', 'cha', 'strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma', 'min', 'max']);
-
 /** What is wrong with a formula somebody typed, in words, or null. */
 export function formulaProblem(formula) {
   const src = String(formula ?? '').trim();
   if (Array.isArray(formula) || classFormula(src, 1) !== null) return null;   // the bundled rules' own forms
-  const odd = (src.match(/[a-z_]+/gi) || []).find((w) => !FORMULA_WORDS.has(w.toLowerCase()));
-  if (odd) return `"${odd}" is not a word it knows. Use level, pb, or str, dex, con, int, wis, cha`;
-  const sum = src.replace(/[a-z]+/gi, (w) => (/^(?:min|max)$/i.test(w) ? 'Math.max' : '(3)'));
-  const bare = sum.replace(/Math\.max(?=\()/g, '');
-  // Two values side by side would be read as one number, or not at all.
-  if (!(bare === sum ? /^[\d+\-*/(). ]+$/ : /^[\d+\-*/()., ]+$/).test(bare) || /[\d)]\s+[\d(]|\)\(|\d\(|\)\d|\/\/|\*\*/.test(bare)) return 'This does not add up. Try "pb + cha" or "level / 2"';
-  try {
-    // eslint-disable-next-line no-new-func
-    return Number.isFinite(Function(`"use strict";return (${sum})`)()) ? null : 'This divides by zero';
-  } catch { return 'This does not add up. Try "pb + cha" or "level / 2"'; }
+  const { sum, odd, broken } = readFormula(src);
+  const word = odd[0] || (broken && (src.toLowerCase().match(/[a-z_]+/g) || []).find((w) => readFormula(w).odd.length));
+  if (word) return `"${word}" is not a word it knows. Use level, pb, or str, dex, con, int, wis, cha`;
+  if (broken) return 'This does not add up. Try "pb + cha" or "level / 2"';
+  return Number.isFinite(sum({ level: 3, pb: 3, str: 3, dex: 3, con: 3, int: 3, wis: 3, cha: 3 })) ? null : 'This divides by zero';
 }
 
 export const UNLESS = { armor: 'Not with armour on', 'armor or shield': 'Not with armour or a shield', heavy: 'Not in heavy armour' };
