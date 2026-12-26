@@ -196,9 +196,13 @@ export const nowReading = () => jfetch('/api/shelf/reading');
 export const stopReading = (hash) => jfetch('/api/shelf/stop',
   { method: 'POST', body: JSON.stringify({ hash }) });
 
-/** Read a refused book again. Answers as uploadPdf does. */
-export const readAgain = (hash) => jfetch('/api/shelf/retry',
-  { method: 'POST', body: JSON.stringify({ hash }) });
+/** Read a refused book again. Answers as uploadPdf does. `as`: 'fifth' (it is fifth edition,
+ *  whatever it looks like) or 'apart' (it is not the book it looks like). */
+export const readAgain = (hash, as) => jfetch('/api/shelf/retry',
+  { method: 'POST', body: JSON.stringify({ hash, as }) });
+
+/** What a person may answer to the reader, by the reason the book has: [the word on the button, what it tells]. */
+export const SAY_ELSE = { game: ['Read it as fifth edition', 'fifth'], twin: ['File it all the same', 'apart'] };
 
 export const CATEGORIES = ['settings', 'adventures', 'options', 'bestiaries',
   'unsorted'];

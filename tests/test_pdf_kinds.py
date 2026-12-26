@@ -34,24 +34,11 @@ if READY:
 
 # Causes that several documents share. The functions are in tools/split_pdf.py,
 # tools/pdf_layout.py and tools/pdf_book.py.
-FEATS = "classify() takes only a block with \"Prerequisite:\" in its text for a feat, and blocks_from() makes a title of such a line"
-SPECIES = "classify() asks for Ability Score Increase with Age, Size or Speed: the block under \"... Traits\", and nothing of 2024"
-BACKGROUND = "no reader for backgrounds"
 SENTENCE = "the sentence counts what was found, so it is wrong as long as the finds are"
 
 GAPS: dict[tuple[str, str], str] = {
     ("one_page_dungeon", "finds"): "read_book() asks for 3 signs of an adventure: a short one says it is one, and has no more than that",
     ("one_page_dungeon", "says"): SENTENCE,
-    ("magic_items", "finds"): "ITEM_LINE in pdf_layout does not know \"rarity varies\", so that line runs into the text and is no item line any more",
-    ("magic_items", "whole"): "_items() takes the text of a section and leaves its table",
-    ("magic_items", "says"): SENTENCE,
-    ("feats_2014", "finds"): FEATS, ("feats_2014", "says"): SENTENCE,
-    ("feats_2024", "finds"): FEATS, ("feats_2024", "says"): SENTENCE,
-    ("species_with_subraces", "finds"): SPECIES,
-    ("species_with_lineages", "finds"): SPECIES, ("species_with_lineages", "says"): SENTENCE,
-    ("backgrounds_2014", "finds"): BACKGROUND, ("backgrounds_2014", "says"): SENTENCE,
-    ("backgrounds_2024", "finds"): BACKGROUND, ("backgrounds_2024", "says"): SENTENCE,
-    ("mixed_playtest", "finds"): f"{SPECIES}; {FEATS}",
     ("other_language", "says"): "sentence() does not say that only English is understood",
 }
 

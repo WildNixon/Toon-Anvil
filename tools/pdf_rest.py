@@ -18,18 +18,22 @@ from pdf_layout import MARK, PAGE_NO, SITE
 
 # What an entry says of itself, and not of the page.
 OURS = {"id", "evidence", "confidence", "page", "pages", "order", "chars", "source", "fidelity", "adapter", "nameSource", "classSource",
-        "extractionWarning", "mappingStatus", "parent", "depth", "stitched", "kind", "document", "hash"}
+        "extractionWarning", "mappingStatus", "missing", "parent", "depth", "stitched", "kind", "document", "hash"}
 
 
 # A stat block of 2024 says these in short, and the entry in full.
 SHORT = {"ac": "armor class", "hp": "hit points", "cr": "challenge"}
 SHORTS = re.compile(r"\b(AC|HP|CR)(?= \d)")
+# "Damage Resistances" of the older form is "Resistances" in the newer.
+DAMAGE = re.compile(r"^Damage (?=(?:Resistances|Immunities|Vulnerabilities)\b)", re.M)
+OVER_SCORES = re.compile(r"(?:\s*(?:mod|save)\b)+\s*", re.I)
 # "STR 16 +3 +3": the score, what it adds, and the save.
-SCORE = re.compile(r"(?:str|dex|con|int|wis|cha)\s*\d{1,2}\s*([+\u2212\u2013-]\d{1,2})\s*([+\u2212\u2013-]\d{1,2})\s*", re.I)
+SCORE = re.compile(r"(str|dex|con|int|wis|cha)\s*(\d{1,2})\s*([+\u2212\u2013-]\d{1,2})\s*([+\u2212\u2013-]\d{1,2})\s*", re.I)
 
 
 def words(text: str) -> list[str]:
     """The words of a text, whatever way they are written: no case, no hyphen, "fi" as two letters."""
+    text = DAMAGE.sub("", text)
     text = SHORTS.sub(lambda m: SHORT[m.group(1).lower()], text)
     text = unicodedata.normalize("NFKC", text).lower().translate({0x2019: None, 0x27: None, 0xAD: None})
     return re.findall(r"\w+", re.sub(r"(?<=\w)[-\u2010-\u2015\u2212](?=\w)", "", text))
@@ -195,13 +199,16 @@ def unclaimed(doc, files: dict, also=()) -> list[dict]:
         for j in (i + 2, i + 3, i + 4):
             if prose[i] and j < len(lines) and prose[j] and not any(free[i + 1:j]) and not any(doc._rank(ln) or ln.gap > 1.35 * doc.step for ln in lines[i + 1:j + 1]):
                 free[i + 1:j] = [True] * (j - i - 1)
-    # The scores of a creature are in its entry in another order. A save that is better than its score stays, unless the entry has it.
+    # The scores of a creature are in its entry in another order. A line of them stays when no creature near it has just those.
     beasts = [m for m in _rows_in(files) if isinstance(m.get("record"), dict) and "abilities" in m["record"]]
-    pages = {m.get("page") for m in beasts}
-    saves = {m.get("page") for m in beasts if any("save" in k.lower() and v for k, v in m["record"].items())}
+    known = {}
+    for m in beasts:
+        for n in (m.get("page"), (m.get("page") or 0) + 1):            # a stat block may run on over the page
+            known.setdefault(n, set()).update((k, a.get("score"), a.get("mod"), a.get("save", a.get("mod"))) for k, a in m["record"]["abilities"].items())
+    number = lambda t: int(re.sub("[\u2212\u2013]", "-", t))        # noqa: E731
     for i, ln in enumerate(lines):
-        if free[i] and ln.page in pages and not SCORE.sub("", ln.text).strip():
-            free[i] = ln.page not in saves and any(a != b for a, b in SCORE.findall(ln.text))
+        if free[i] and ln.page in known and not SCORE.sub("", OVER_SCORES.sub("", ln.text)).strip():
+            free[i] = any((k.lower(), int(s), number(a), number(b)) not in known[ln.page] for k, s, a, b in SCORE.findall(ln.text))
     # "3rd-level Oath feature" under a feature that is found has become the feature's level.
     for i, ln in enumerate(lines):
         if free[i] and MARK.match(ln.text) and (i and not free[i - 1] or i + 1 < len(lines) and not free[i + 1]):

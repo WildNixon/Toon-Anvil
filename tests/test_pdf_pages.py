@@ -297,6 +297,13 @@ class Order(unittest.TestCase):
         _, files = read(pdf_kinds.manner(p.done(), {"Courier": ("AAAAAA+Mono", {"\u00ac": "\u00ad", "\u00a6": "\u2010"})}))
         self.assertIn("a far-off thing of a well-kept house, and a half-hour is long there.", rest(files))
 
+    def test_one_drawn_hyphen_that_stands_for_four_signs_is_one(self):
+        p = Press(size=11, font="Courier")
+        p.head("The Vale", 18)
+        p.para("The bell is a far~off thing, and a half~hour is long there.".replace("~", "\u00ac"))
+        _, files = read(pdf_kinds.manner(p.done(), {"Courier": ("AAAAAA+Mono", {"\u00ac": "-\u00ad\u2010\u2011"})}))
+        self.assertIn("a far-off thing, and a half-hour is long there.", re.sub(r"\s+", " ", rest(files)))
+
     def test_every_title_is_kept(self):
         p, said = Press(cols=2, size=10, footer="#"), pdf_kinds.Words(5)
         p.head("The Yard, and What Its People Say of It", 22, wide=True)       # over both columns

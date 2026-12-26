@@ -133,6 +133,17 @@ def _cut_blocks(doc):
     return out
 
 
+# "AC 17   Initiative +7 (17)", "AC 13, HP 45 (6d8 + 18), Speed 30 ft.": several of them in one line.
+AND_MORE = re.compile(r"\s*[|;,\u00b7\u2022]?\s+(?=(?:Initiative\s*[+-]?\d|(?:HP|Hit Points|Speed|CR|Challenge(?: Rating)?|AC|Armor Class)\s*:?\s*\d))")
+OVER_SCORES = re.compile(r"^(?:\s*(?:mod|save|score|modifier|saving throw)s?\b)+$", re.I)
+
+
+def _said_in(ln):
+    """The labelled values of one line of a stat block, each by itself."""
+    t = _plain(ln.text)
+    return AND_MORE.split(t) if AC_LINE.match(t) or re.match(r"(?:Initiative|HP|Hit Points|Speed)\b", t) else [t]
+
+
 def _name_of(ln, bold):
     """(name, rest) when a trait or an action begins on this line."""
     if bold:
@@ -144,6 +155,10 @@ def _name_of(ln, bold):
         lead = _plain(lead)
         t = _plain(ln.text)
         # The full stop after a name is not always bold with it.
+        # The first word of the text may be bold with it: "Stone Memory (3/Day). If".
+        more = re.match(r"^(.{2,80}?[\w)])\.\s+\w{1,12}$", lead)
+        if more and t.startswith(more.group(1)):
+            return more.group(1), t[len(more.group(1)) + 1:].strip()
         m = re.match(r"^(.{2,80}?)[.:]?$", lead)
         if not m or not t.startswith(lead) or not re.match(r"[.:]", t[len(m.group(1)):]):
             return None
@@ -156,13 +171,17 @@ def _monster(doc, lines, document):
     at = next(i for i, ln in enumerate(lines) if TYPE_LINE.match(_plain(ln.text)))
     name = shown(" ".join(ln.text for ln in lines[:at]))
     size, kind, _, tags, alignment = TYPE_LINE.match(_plain(lines[at].text)).groups()
+    if kind.lower().startswith("swarm"):
+        kind = re.sub(r"(?<!s)(?<!undead)$", "s", kind)
     said, now, i = {}, None, at + 1
     numbers = ""
-    while i < len(lines):
-        t = _plain(lines[i].text)
+    rows = [(i, t) for i in range(at + 1, len(lines)) for t in _said_in(lines[i])]
+    for i, t in [*rows, (len(lines), "actions")]:
         if re.sub(r"[.:]$", "", t).lower() in HEADS:
             break
-        m = FIELD.match(t)
+        m = FIELD.match(t) if t[:1].isupper() else None
+        if OVER_SCORES.match(t):
+            continue
         if m:
             now = FIELDS[m.group(1).lower()]
             said[now] = m.group(2)
@@ -174,12 +193,11 @@ def _monster(doc, lines, document):
             break
         elif now:
             said[now] += " " + t
-        i += 1
     body = lines[i:]
 
     abilities = {}
     pairs = re.findall(r"(\d{1,2})\s*\(\s*([+-]?\s*\d+)\s*\)", re.sub(r"[\u2013\u2014]", "-", numbers))
-    rows = dict((k.lower(), v) for k, *v in re.findall(r"\b(STR|DEX|CON|INT|WIS|CHA)\b\s*(\d{1,2})\s*([+-]\s?\d+)\s*([+-]\s?\d+)", numbers, re.I))
+    rows = dict((k.lower(), v) for k, *v in re.findall(r"\b(STR|DEX|CON|INT|WIS|CHA)\s*(\d{1,2})\s*([+-]\s?\d+)\s*([+-]\s?\d+)", numbers, re.I))
     for n, k in enumerate(KEYS):
         if k in rows:
             score, mod, save = (int(x.replace(" ", "")) for x in rows[k])
@@ -202,7 +220,7 @@ def _monster(doc, lines, document):
         if head:
             to = head
             continue
-        begins = _name_of(ln, bold)
+        begins = None if SPELL_LIST.match(t) or re.match(r"^\d/day\b", t, re.I) else _name_of(ln, bold)
         if begins:
             lists[to].append({"name": begins[0], "text": begins[1]})
         elif lists[to]:
@@ -213,6 +231,12 @@ def _monster(doc, lines, document):
             lead = doc._join(lead, t)
         else:
             lists[to].append({"name": "", "text": t})
+
+    # The word "Actions" may be lost to the edge of the page. An attack is an action all the same.
+    if not lists["actions"]:
+        first = next((n for n, e in enumerate(lists["traits"]) if re.match(r"multiattack\b", e["name"], re.I) or re.match(r"(?:melee|ranged|melee or ranged)\b.{0,20}\battack\b", e["text"], re.I)), None)
+        if first is not None:
+            lists["actions"], lists["traits"] = lists["traits"][first:], lists["traits"][:first]
 
     cr_text = re.match(r"\s*([\d/]+|\u00bd|\u00bc|\u215b)?", said.get("challenge", "")).group(1) or None
     cr_text = {"\u00bd": "1/2", "\u00bc": "1/4", "\u215b": "1/8"}.get(cr_text, cr_text)
@@ -245,9 +269,13 @@ def _monster(doc, lines, document):
         "source": {"document": document, "page": lines[0].page}, "custom": True,
     }
     # Written out the way a stat block is, for whoever reads the text.
-    text = [name, _plain(lines[at].text), f"Armor Class {said.get('ac', '')}", f"Hit Points {said.get('hp', '')}", f"Speed {said.get('speed', '')}"]
+    text = [name, _plain(lines[at].text), f"Armor Class {said.get('ac', '')}",
+            *([f"Initiative {said['initiative']}"] if said.get("initiative") else []), f"Hit Points {said.get('hp', '')}", f"Speed {said.get('speed', '')}"]
     if len(abilities) == 6:
         text += ["STR DEX CON INT WIS CHA", " ".join(f"{abilities[k]['score']} ({abilities[k]['mod']:+d})" for k in KEYS)]
+    better = ", ".join(f"{k.capitalize()} {a['save']:+d}" for k, a in abilities.items() if a["save"] != a["mod"])
+    if better and not said.get("saves"):           # the newer form prints each save beside its score
+        text.append(f"Saving Throws {better}")
     for label, key in (("Saving Throws", "saves"), ("Skills", "skills"), ("Damage Vulnerabilities", "vulnerabilities"), ("Damage Resistances", "resistances"),
                        ("Damage Immunities", "immunities"), ("Condition Immunities", "conditions"), ("Senses", "senses"), ("Languages", "languages"),
                        ("Gear", "gear"), ("Challenge", "challenge")):
@@ -257,7 +285,14 @@ def _monster(doc, lines, document):
         if lists[key] or (key == "legendaryActions" and lead):
             text += ([title] if title else []) + ([lead] if key == "legendaryActions" and lead else [])
             text += [f"{e['name']}. {e['text']}" if e["name"] else e["text"] for e in lists[key]]
-    return {"id": record["id"], "title": name, "text": "\n".join(text), "page": lines[0].page, "record": record}
+    return {"id": record["id"], "title": name, "text": "\n".join(text), "page": lines[0].page, "record": record, "missing": lacking(record)}
+
+
+def lacking(record):
+    """What a stat block did not give, in plain words."""
+    return [word for word, there in (
+        ("armour class", record["ac"] is not None), ("hit points", record["hp"] is not None), ("speed", record["speed"]), ("ability scores", len(record["abilities"]) == 6),
+        ("challenge", record["cr"] is not None), ("actions", record["actions"])) if not there]
 
 
 # --------------------------------------------------------------------------

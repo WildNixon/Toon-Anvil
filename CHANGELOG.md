@@ -75,6 +75,18 @@ What a player does reaches the fight. Reload any page that is still open.
 - **A called save can carry a condition**, one or two, with its end. A monster's own
   save fills it in where its text says it plainly. Whoever is immune is left out
   and named.
+- **More of a PDF is found.** Feats, species and backgrounds of both editions, a
+  class alone in its PDF, things that grow by level or by state as one thing with
+  its steps, lists of goods with their prices, creatures in a tight table, and the
+  book's own rules, which are listed and never switched on. What the page did not
+  give is named. Build cannot use feats, species, backgrounds, goods, rules or whole
+  classes from a PDF yet: you can read them in the library.
+- **No word of a PDF is lost in silence.** What no list has stands under "other
+  parts", and the answer names the pages that could not be read, a scan with a web
+  site's line on every page among them.
+- **A book for another game is said to be one**, and nothing of it is filed. "Read it
+  as fifth edition" files it after all. The same book under a second name is not
+  filed twice, unless you press "File it all the same".
 
 ### Changed
 - Heavy armour's disadvantage on Stealth is counted in a check, which it was not.
@@ -109,6 +121,10 @@ What three reviews of the joined checks found, each with a test, and False Life.
 - The focus stays with the keyboard when a hero hides or is found, when the dice
   of a check are rolled, and when a job is put aside.
 - A thing made for no materials names no price in the Story.
+- **The text of a PDF keeps its order.** Columns are no longer mixed, words broken
+  at a line's end are whole, and titles, turned pages and the words typed into a
+  form are kept. A book that writes a hyphen as several signs, as the open 2014
+  rules do, gives all its spells. Books read before are read again when opened.
 
 ### Not yet
 - No table of people has played a night with any of this.

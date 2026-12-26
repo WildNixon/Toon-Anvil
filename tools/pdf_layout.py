@@ -79,7 +79,7 @@ LOST = "\ufffd"                  # stands in the text for a letter nobody can te
 COMMON = set("the of and to a in is you your it that on for with or as at by an from can this level hit".split())
 
 
-DASHES = ("-", "\u00ad", "\u2010")
+DASHES = ("-", "\u00ad", "\u2010", "\u2011")
 
 
 def _own_code(t):
@@ -232,6 +232,8 @@ def _letters(page):
             continue
         m = c.get("matrix")
         t = "\u2022" if t == "(cid:127)" else _sign(t, c.get("fontname") or "").translate(LIG)      # the dot as reportlab writes it
+        if len(t) > 1 and set(t) <= set(DASHES) and set(t) != {"-"}:           # one drawn hyphen that stands for several signs
+            t = "-"
         if t:
             out.append({"t": t, "x0": c["x0"], "x1": c["x1"], "top": c["top"], "size": c["size"],
                         "y": -m[5] if m else c["bottom"], "font": c.get("fontname") or "", "twice": c.get("twice", False)})
@@ -1178,6 +1180,13 @@ NTH_FIRST = re.compile(r"^\d{1,2}(?:st|nd|rd|th)\s+(?!level\b)\S", re.I)
 CONTENTS = re.compile(r"^(.*?[^\s.].*?)\s*(?:\.\s?){4,}\s*(\d+)?$")
 
 
+# The line that says what a creature or an item is, and the small titles of a stat block: many
+# pages may begin or end with one, and still it is no header.
+OF_A_THING = re.compile(r"(?:Tiny|Small|Medium|Large|Huge|Gargantuan)(?: or (?:Tiny|Small|Medium|Large|Huge|Gargantuan))? [A-Za-z][\w ()]{2,40}, [\w ]{4,40}$"
+                        r"|(?:Wondrous Item|Weapon|Armor|Potion|Ring|Rod|Staff|Wand|Scroll)(?: \([^)]*\))?, (?:Very Rare|Uncommon|Common|Rare|Legendary|Artifact|Rarity Varies)\b"
+                        r"|(?:Legendary |Bonus )?Actions$|Reactions$|Traits$|(?:MOD\s+SAVE\s*)+$|(?:CR|Challenge(?: Rating)?) [\d/]+ \(|Legendary Action Uses:", re.I)
+
+
 class Document:
     def __init__(self, pages: list[dict], name: str = "", title: str = "", made_by: str = ""):
         self.name, self.meta = name, title
@@ -1302,6 +1311,8 @@ class Document:
         def runs_on(p, i):
             """Is this line, though many pages have it at their edge, a line of the text beside it?"""
             ln, lines = p["lines"][i], p["lines"]
+            if OF_A_THING.match(ln.text):
+                return True
             over, below = lines[i - 1] if i else None, lines[i + 1] if i + 1 < len(lines) else None
             over = over if over and over.col == ln.col and 0 < ln.y - over.y else None
             below = below if below and below.col == ln.col and 0 < below.y - ln.y else None

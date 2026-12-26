@@ -498,6 +498,29 @@ class OnThePage(Bench):
         page.wait_for_selector(".hb-review")
         self.assertIsNone(page.evaluate("localStorage.getItem('toonanvil.bookOnItsWay')"))
 
+    def test_a_book_for_another_game_and_a_book_that_is_here_already(self):
+        """What the reader thought of the book, and the button that says otherwise."""
+        from tests import test_pdf_things as made                                  # noqa: PLC0415
+        shelf_of = made.OnTheShelf()
+        page = self.bench()
+        self.drop_file(page, made.OtherGames.pages(None, 226, made.THREE_FIVE)["data"], "lurk.pdf")
+        self.shows(page, "not fifth edition")
+        page.locator(".hb-report").get_by_role("button", name="Read it as fifth edition").click()
+        page.wait_for_function("![...document.querySelectorAll('.hb-report')].some((n) => n.innerText.includes('not fifth edition'))")
+        one, other = shelf_of.book("One Shop"), shelf_of.book("Another Shop")
+        self.drop_file(page, one, "weir.pdf")
+        self.shows(page, "Also in it:")
+        self.drop_file(page, other, "bought-again.pdf")
+        self.shows(page, 'This is the same book as "weir.pdf"')
+        self.drop_file(page, one, "weir-copy.pdf")
+        self.shows(page, 'This is the same file as "weir.pdf"')
+        page.locator(".hb-report").get_by_role("button", name="Show the one that is here").click()
+        self.shows(page, "Here already, under another name")
+        self.shows(page, "Build cannot use these yet. You can read them here.")
+        page.locator(".hb-report").get_by_role("button", name="File it all the same").click()
+        page.wait_for_function("![...document.querySelectorAll('.hb-report')].some((n) => n.innerText.includes('This is the same book as'))")
+        self.assertEqual(page.crashed, [])
+
     def test_a_screen_without_a_place_for_it_tells_it_in_a_toast(self):
         go = self.slowly()
         page = self.bench()

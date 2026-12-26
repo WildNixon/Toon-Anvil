@@ -15,7 +15,7 @@ import { getState, setState, sources as rules, el, inTurn, inWords, keeping, md,
 import { CUSTOM_KINDS, changeRecord, compendiumWithCustom, db, notSaved, serverBase } from '../core/db.js';
 import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
-import { bring, doorPanel, fromBook, kindWords, useDoor } from './door.js';
+import { bookWords, bring, doorPanel, fromBook, kindWords, useDoor } from './door.js';
 import { blankBrew, contentRow, headFields, leftRows, missing, placeOf, underFeatures, wordsForm } from './correct.js';
 import { understand } from './reader.js';
 import { acceptSuggestions, isOn, mappingStats } from './mapping.js';
@@ -29,7 +29,7 @@ import { begin, idleWords, kindPicker, ruleForm, ruleLine, whatItHas } from './r
 import { loadSheet } from '../ui/kit.js';
 import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
-import { noAnswer, nowReading, readAgain, readingWords, stopReading } from '../core/shelf.js';
+import { noAnswer, nowReading, readAgain, readingWords, SAY_ELSE, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
 import { recompute, go } from '../app.js';
 
@@ -297,7 +297,7 @@ function dropPanel() {
       head.append(el('span', { class: 'chip' }, open ? '−' : '+'));
       head.append(el('span', { style: 'flex:1;font-size:13px' }, doc.document));
       head.append(el('span', { class: 'muted', style: 'font-size:11px' },
-        kindWords(doc.contents) || 'Nothing found in it'));
+        doc.why === 'twin' ? 'Here already, under another name' : doc.why === 'game' ? 'For another game' : kindWords(doc.contents) || 'Nothing found in it'));
       panel.append(head);
 
       if (open) {
@@ -307,7 +307,19 @@ function dropPanel() {
         const q = dropFilter.trim().toLowerCase();
         const subs = (doc.subclasses || [])
           .filter((s) => !q || String(s.name || s).toLowerCase().includes(q));
-        if (!subs.length) {
+        const [answer, as] = SAY_ELSE[doc.why] || [];
+        if (answer) {
+          box.append(el('p', { style: 'font-size:13px' }, doc.say));
+          if (doc.hash) {
+            box.append(el('button', { type: 'button', class: 'act small', onClick: async (e) => {
+              e.target.disabled = true;
+              e.target.textContent = 'Reading it...';
+              const got = await readAgain(doc.hash, as);
+              if (got.error) toast(got.error, 'warn');
+              await loadDrop();
+            } }, answer));
+          }
+        } else if (!subs.length) {
           box.append(el('p', { class: 'muted', style: 'font-size:12px' },
             'No subclasses listed for this document.'));
         }
@@ -399,13 +411,15 @@ function dropPanel() {
         const KIND_LABEL = {
           monster: 'Monsters', magic_item: 'Magic items', spell: 'Spells',
           feat: 'Feats', species: 'Species', class: 'Whole classes', class_options: 'Class options',
+          background: 'Backgrounds', equipment: 'Lists of gear', rule: 'Rules of its own',
         };
-        const TO_READ = new Set(['feat', 'species', 'class', 'class_options']);      // nothing in the app can use them yet
+        const TO_READ = new Set(['feat', 'species', 'background', 'equipment', 'rule', 'class', 'class_options']);      // nothing in the app can use them yet
         for (const [kind, rows] of Object.entries(doc.other || {})) {
           if (!rows.length) continue;
           box.append(el('h3', { style: 'margin:14px 0 4px;font-size:14px' },
             `${KIND_LABEL[kind] || kind} (${rows.length})`));
-          if (TO_READ.has(kind)) box.append(el('p', { class: 'muted', style: 'font-size:12px' }, 'Build cannot use these yet. You can read them here.'));
+          if (TO_READ.has(kind)) box.append(el('p', { class: 'muted', style: 'font-size:12px' }, kind === 'rule'
+            ? 'The book brings these rules. None of them is switched on: read them here, and agree on them at your table.' : 'Build cannot use these yet. You can read them here.'));
           for (const [i, r] of rows.entries()) {
             const row = el('div', { style: ROW });
             row.append(el('span', { class: 'chip' }, kind.replace(/_/g, ' ')));
@@ -462,7 +476,8 @@ async function readBelow(button, row, url, index) {
   try {
     const res = await fetch(`${serverBase()}${url}`, { headers: authHeaders() });
     if (!res.ok) throw new Error(String(res.status));
-    text.textContent = (await res.json())[index]?.text || 'There is no text in it.';
+    const it = (await res.json())[index];
+    text.textContent = (bookWords(it?.text).replace(/\*\*/g, '') || 'There is no text in it.') + (it?.missing?.length ? `\n\nThe book does not give: ${it.missing.join(', ')}.` : '');
   } catch { text.textContent = await noAnswer('It could not be read. Try it again.'); }
 }
 
