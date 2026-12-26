@@ -5,7 +5,7 @@
  * so that a first screen does not wait for them.
  */
 
-import { abilityMod } from './rules2024.js';
+import { abilityMod, atSteps } from './rules2024.js';
 
 /** Resolve a resource max written as a formula: 'level', 'pb', '3', 'level/2'. */
 export function resolveFormula(formula, ctx) {
@@ -25,6 +25,7 @@ export function resolveFormula(formula, ctx) {
     prof: ctx.proficiencyBonus || 0,
     proficiencybonus: ctx.proficiencyBonus || 0,
     ...mods,
+    ...Object.fromEntries((ctx.columns || []).filter((c) => c.kind === 'number').map((c) => [c.key, atSteps(c.steps, ctx.level || 0)])),
     strength: mods.str ?? 0,
     dexterity: mods.dex ?? 0,
     constitution: mods.con ?? 0,

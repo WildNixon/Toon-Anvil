@@ -10,7 +10,7 @@ import { slug } from '../core/rules2024.js';
 import { NEW_KINDS } from '../core/store.js';
 import { validateEffect } from './effects.js';
 import { fromMarkdown, plain, tidy } from './blocks.js';
-import { CLASS_NAMES, feature, findEdition, firstLevel, idFor, understand } from './reader.js';
+import { CLASS_NAMES, feature, findEdition, firstLevel, idFor, ownClasses, understand } from './reader.js';
 import { levelSaid } from './levels.js';
 
 const str = (v) => (typeof v === 'string' || typeof v === 'number' ? tidy(String(v)) : '');
@@ -18,7 +18,8 @@ const list = (v) => (Array.isArray(v) ? v : []);
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const num = (v) => (v !== null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
 const level = (v) => { const n = Math.round(num(v) ?? num(/\d+/.exec(str(v))?.[0]) ?? 0); return n >= 1 && n <= 20 ? n : null; };
-const classOf = (v) => CLASS_NAMES.find((c) => new RegExp(`\\b${c}`, 'i').test(str(v) || str(obj(v).name))) || null;
+/** One of the twelve, or one of the table's own by its id or its name. */
+const classOf = (v) => ownClasses().find((c) => [c.id, c.name].includes(str(v) || str(obj(v).name)))?.id || CLASS_NAMES.find((c) => new RegExp(`\\b${c}`, 'i').test(str(v) || str(obj(v).name))) || null;
 const upper = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());
 
 /* ------------------------------------------------------------------ */
@@ -30,9 +31,20 @@ function rollTable(t) {
   return entries.length && entries.every((e) => e.text) ? { name: str(t.name) || 'Table', die: `d${entries.length}`, entries } : null;
 }
 
+/** How a subclass of a class of the table's own casts, when it says so itself. */
+function castingFrom(said, columns) {
+  const { ability, points } = obj(said);
+  const pool = str(obj(points).pool);
+  const cost = Object.entries(obj(obj(points).cost)).map(([l, n]) => [l, num(n)]).filter(([l, n]) => /^[1-9]$/.test(l) && n >= 0);
+  if (!columns || (!ABILITIES.includes(ability) && !pool)) return {};
+  return { casting: { ability: ABILITIES.includes(ability) ? ability : null,
+    points: pool ? { pool, cost: cost.length ? Object.fromEntries(cost) : 'level', most: columns.some((c) => c.key === points.most) ? points.most : null } : null } };
+}
+
 function plainBrew(data, meta) {
   const name = str(data.name || data.title);
   const cls = classOf(data.class || data.className || data.parentClass || data.classes?.[0]);
+  const { columns } = ownClasses().find((c) => c.id === cls) || {};
   const told = `${JSON.stringify(data.ruleset || data.edition || data.system || '')}`;
   const all = list(data.features).map((f) => `${str(f?.name)}: ${str(f?.text)}`).join('\n');
   const ruleset = /2014|2024/.exec(told)?.[0] || findEdition(`${told}\n${all}`);
@@ -43,7 +55,7 @@ function plainBrew(data, meta) {
     if (!title && !text) return [];
     const at = level(f.level ?? f.lvl) || levelSaid(text);
     const out = feature(title, text, at || firstLevel(cls, ruleset), !at);
-    const effects = list(f.effects).filter((e) => e && typeof e === 'object' && e.type !== 'narrative_only' && !validateEffect(e).length);
+    const effects = list(f.effects).filter((e) => e && typeof e === 'object' && e.type !== 'narrative_only' && !validateEffect(e, columns).length);
     return [{ ...out, id: slug(f.id || title), ...(effects.length ? { effects: structuredClone(effects) } : {}),
       ...(f.mappingStatus === 'hand' ? { mappingStatus: 'hand' } : {}) }];
   });
@@ -53,6 +65,7 @@ function plainBrew(data, meta) {
     name: name || 'Untitled homebrew',
     kind: 'subclass',
     class: cls,
+    ...castingFrom(data.casting, columns),
     ruleset,
     accent: /^#[0-9a-f]{3,8}$/i.test(data.accent) ? data.accent : null,
     flavor: { eyebrow: str(data.flavor?.eyebrow), subtitle: str(data.flavor?.subtitle), quote: str(data.flavor?.quote),
@@ -262,7 +275,7 @@ export function fromJson(text, meta = {}) {
   const lists = { subclass: (x) => ({ kind: 'subclass', brew: toolsSubclass(x, d, meta) }), monster: (x) => content('monster', toolsMonster(x), NEEDS.monster),
     spell: (x) => content('spell', toolsSpell(x), NEEDS.spell), item: (x) => content('magic-item', toolsItem(x), NEEDS['magic-item']) };
   for (const [key, make] of Object.entries(lists)) if (Array.isArray(d[key])) results.push(...d[key].filter((x) => x?.name).map(make));
-  for (const [key, kind] of Object.entries(DEAD)) if (Array.isArray(d[key])) results.push(...d[key].filter((x) => x?.name).map((x) => ({ kind, name: str(x.name), _json: x, _meta: meta })));
+  for (const [key, kind] of Object.entries(DEAD)) if (Array.isArray(d[key])) results.push(...d[key].filter((x) => x?.name).map((x) => ({ kind, name: str(x.name), _json: x, _meta: meta, ...(kind === 'class' ? { _features: list(d.classFeature) } : {}) })));
   if (!results.length) {
     const many = Array.isArray(data) ? data : list(d.results).length ? d.results : list(d.homebrew).length ? d.homebrew : list(d.subclasses).length ? d.subclasses : [data];
     for (const x of many.slice(0, 500)) results.push(...one(x, meta));

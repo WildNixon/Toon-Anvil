@@ -10,7 +10,7 @@
 import { el, getState, toast } from '../../core/store.js';
 import { describe, logAfter } from '../../core/events.js';
 import { dataFile } from '../../core/db.js';
-import { payFor, planSpell, rollSpell, slotChoices } from '../../core/spellcast.js';
+import { payFor, planSpell, pointChoices, pointsLack, pointsOf, pointWords, rollSpell, slotChoices } from '../../core/spellcast.js';
 import {
   askOf, askWords, canRitual, castEvent, castWords, loadMaterials, needsFocus, ritualMinutes, targetsAt,
 } from '../../core/casting.js';
@@ -39,7 +39,7 @@ function spellNumbers() {
  *
  * `how` is empty for "whatever fits", {pact: true|false} for one kind of slot,
  * {pool} for a feature's own free casting, {free} for at will, {ritual} for a
- * Ritual. When a bigger slot is there and does more, the player says which.
+ * Ritual, {points} for a class that pays with points. When a bigger slot is there and does more, the player says which.
  * `screen` is the sheet's part: {rollMode, rolled, tell, draw, gift, fx}.
  * `gift` says what the spell lays on somebody and `fx` is ui/components/effects.js
  * once it is here.
@@ -66,7 +66,19 @@ async function castOnce(spell, how, screen) {
   const mech = numbers?.[spell.id];
   const before = paidAlready(spell);       // the last press, whose answer was lost
   let pay = how;
-  if (spell.level > 0 && !how.free && !how.pool && !how.ritual && !before) {
+  if (how.points && before) pay = { pool: pointsOf(getState().derived, spell)?.pool, level: before.level };
+  else if (how.points) {
+    const { derived: d } = getState();
+    const levels = pointChoices(d, spell);
+    if (!levels.length) { toast(pointsLack(d, spell), 'bad'); return false; }
+    const by = pointsOf(d, spell);
+    const pick = levels.length === 1 ? '0' : await actionSheet({ title: `${spell.name}: at which level?`,
+      actions: levels.map((x, i) => ({ id: String(i), label: [`Level ${x.level}, ${pointWords(by, x.n)}`,
+        castWords(planSpell(spell, mech, d, { slotLevel: x.level }), targetsAt(spell, x.level))].filter(Boolean).join(': ') })) });
+    if (pick === null) return false;
+    pay = { pool: by.pool, level: levels[Number(pick)].level };
+  }
+  if (spell.level > 0 && !how.points && !how.free && !how.pool && !how.ritual && !before) {
     const { derived: d } = getState();
     const slots = slotChoices(d.spellcasting, spell, how.pact ?? null);
     if (slots.length > 1) {

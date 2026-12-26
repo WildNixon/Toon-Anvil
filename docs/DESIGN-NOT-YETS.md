@@ -34,7 +34,7 @@ large is more than one step.
 | 3.10.0 | "Several small stacks of one material are not added together." | Open | small | LOOT-c |
 | 3.10.0 | "No table of people has played a night on this version yet." | Open | with the kit | TABLE |
 | 3.7.0 | "A magic weapon spell counts on every weapon of the hero, and the temporary hit points of Heroism are a reminder each turn." | Open, both halves | middle; middle | FIGHT-C1, FIGHT-C2 |
-| 3.6.1 | "Species, backgrounds, feats and whole classes of your own are recognised, and cannot be used in Build." | Open, all four | middle; small; large | BREW-H1, BREW-H1s, BREW-H2 |
+| 3.6.1 | "Species, backgrounds, feats and whole classes of your own are recognised, and cannot be used in Build." | Built, all four | middle; small; large | BREW-H1, BREW-H1s, BREW-H2 |
 | 3.6.1 | "An adventure is read into its parts. Its own screen comes with 3.8." | **Done in 3.7.0**, earlier than promised: `CHANGELOG.md:398-400`; `app/modes/dm/adventure.js:26` `openReview`, `:173` `reviewPanel`; `app/core/adventure.js:298`, `:359`; `tests/test_v361_adventure.py` | none | none |
 
 Fifteen lines. One is done, fourteen are open. Three of the open ones are the
@@ -2222,6 +2222,72 @@ Changelog: 3.6.1. Large. Three places in `app/core/derive.js` (hard rule). Waits
 
 Drawn in `docs/NOT-YETS-WIRING.html`: the wiring of its group, and its own strip in the flow map.
 
+**Built, and wider than first drawn.** The first drawing could hold a class that
+casts as a bundled one or not at all. Many classes people write are neither:
+they have a pool of points of their own, a die that grows, a list of things to
+pick from, or half a caster's slots with another ability. "The extension" below
+is what was added for them. Where it and an older line of this section differ,
+the extension is what stands.
+
+### The extension
+
+The rule that kept it small: **a pool and a list are the two effects the engine
+has already, `resource` and `choice`**, on the feature that gives them. The
+review shows them apart, the saver puts them there, and opening the record takes
+exactly those back out (`own: true` on a pool, a key that begins `own:` on a
+list). New in the record are only facts no effect can say:
+
+```
+subclassLevel: 1 | 2 | 3                      // 3 when nobody said
+columns: [{ key: 'coil_limit', name: 'Coil Limit', kind: 'number' | 'die', steps: [[1, 1], [3, 2]] }]
+casting: { castsAs: one of the seven | null,  // whose slots, and how many it prepares
+           ability: 'int' | null,             // null: the ability of castsAs
+           points: { pool: 'Coils', cost: 'level' | { 1: 2, 2: 3 }, most: 'coil_limit' | null } | null }
+spellList: [{ name, level }]                  // the saver copies the list of castsAs when none is given
+options: { knacks: [{ id, name, cost, level, repeatable, prerequisite, text, effects }] }
+```
+
+- **Columns.** A number column is a word in every formula (`coil_limit + 1`),
+  resolved at the level in that class. A die column is a die wherever a rule
+  takes one (`coil_die`, `2 coil_die`). A key that is a formula word already
+  gets `_own`. The sheet and the level-up card show every column.
+- **A pool** may have `most` (spent at once) and `die`. Then Spend asks how many,
+  rolls that many dice and says the total. Rests go by `recharge`, as before.
+- **A list** is a `choice` `from: 'class options'`. An entry names the level it
+  needs, whether it may be taken twice, and rules of its own, which count while
+  it is chosen. `changes: 'rest'` lets it move at a long rest; `swap` only says
+  at level-up that one may be changed in Build.
+- **Points instead of slots.** A spell costs its level, or what the table of five
+  says, and never more than `most`. A spell that grows asks at which level. The
+  cast button names the price, a refusal names what is missing, and undo gives
+  back what was paid.
+- **Half a caster's slots** and its own ability or list: `castsAs` with `ability`
+  or `spellList` filled in.
+- **A high spell once a long rest** for a class with no slots: a pool of one and a
+  `choice` from its spell list, from the level the review says.
+- **A subclass** may carry `casting` too, with another ability or a pool to pay
+  with. It never brings slots: those stay the class's.
+- **The mapper** knows the class's pools, so "expend 1 Coil" in a subclass does not
+  make a second pool with the wrong rest.
+- **A damaged record never throws.** `store.js soundClass` drops steps, lists and
+  effects that are not in shape; an unknown `castsAs`, or the warlock, is no casting.
+- `derive.js` changed in about fifteen places and not three. For the twelve
+  nothing moved: 240 heroes (each class at each level) and all 144 pairs give the
+  same bytes before and after.
+
+**The reader** takes the facts from bold labels, two-cell rows and "label: value"
+lines, and the rest from the level table: feats, the subclass's level, and each
+column it does not know. A column named as something spent becomes a pool, one that
+ends in "Known" a list with the entries under the heading of that name. Slot
+columns up to the fifth level are read as half a caster. Everything guessed is
+marked, and what was not placed stays in a feature's words. When the table names
+features, others on the page are left out and named (they are most often those of
+its subclasses).
+
+**A limit that stays.** With the forge closed the server takes a subclass from a
+player from level 3 on (`tools/table.py _only_names_subclass`). For a class that
+chooses earlier, the sheet says the DM opens the forge for it.
+
 ### What the table gets
 
 **DM side.** A page that reads as a whole class opens a review: name, hit
@@ -2380,11 +2446,11 @@ one that is there, and **no server file is changed**.
 
 | File | Hard rule? |
 |---|---|
-| `app/core/derive.js` (three places) | **yes** |
-| `app/core/rules2024.js`, `app/core/store.js`, `app/core/levelup.js` | no |
-| `app/homebrew/class.js` (new; `sw.js`, `index.html`), `correct.js`, `door.js`, `reader.js`, `homebrew-ui.js` | no |
-| `app/modes/build/build.js`, `app/modes/sheet/sheet.js`, `app/sim/runner.js` | no |
-| `tests/test_own_class.py` (new) | no |
+| `app/core/derive.js` (about fifteen places) | **yes** |
+| `app/core/rules2024.js`, `formula.js`, `store.js`, `levelup.js`, `heroacts.js`, `spellcast.js`, `casting.js` | no |
+| `app/homebrew/class.js`, `class-review.js` (new; `sw.js`), `origin.js`, `effects.js`, `rule-form.js`, `mapping.js`, `rules.js`, `read-json.js`, `correct.js`, `door.js`, `reader.js`, `homebrew-ui.js` | no |
+| `app/modes/build/build.js`, `app/modes/sheet/sheet.js`, `cast.js`, `agree.js`, `app/modes/lobby/lobby.js` | no |
+| `tests/test_own_class.py`, `tests/own_class_pages.py` (new) | no |
 | `serve.py`, `tools/table.py`, `tools/giving.py`, `app/modes/shop/pricing.js` | not touched |
 
 ### Tests
@@ -2436,16 +2502,16 @@ baseline for it), and the look of a class with no `basedOn` on every screen.
 
 ### Left out on purpose
 
-- **A casting table of its own**, and **Pact Magic** for an own class, borrowed
-  or its own. It casts as one of the seven, or not at all.
+- **A slot table of its own**, and **Pact Magic** for an own class, borrowed
+  or its own. It has the slots of one of the seven, pays with points, or neither.
 - **Sorcery Points** for a class that casts as a sorcerer.
-- **A spell list of its own.** It has the list of the class it casts as.
 - **Giving from an own class's feature at the server** (`giving.py has_feature`
   knows bundled classes and homebrew subclasses).
 - **Multiclass prerequisites.** The app asks none of the bundled classes
   either (no such check in `build.js`).
-- **Weapon Mastery counts, Rage-like columns of the level table.** A pool that
-  grows by level is a rule on a feature (`resource`), as in a subclass.
+- **Weapon Mastery counts.** A column for it is shown and not used.
+- **Costs of a list's entries are words.** The engine takes a cost from a rule
+  (`cost` of an action), not from the brackets after a name.
 - **Balance in the gym.**
 - **A class made by a player.**
 - **A change to `tools/table.py`.** See "Who may see what".

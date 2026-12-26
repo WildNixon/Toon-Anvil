@@ -74,14 +74,44 @@ export const CASTER_PROGRESSION = {
  * level worth two slots, as the Paladin table says. (2014 rounded down.)
  * Rounded per class, not on the sum.
  */
-export function spellSlotsFor(classes = []) {
+export function spellSlotsFor(classes = [], defs = []) {
   let casterLevel = 0;
   for (const c of classes) {
-    const rate = CASTER_PROGRESSION[String(c.class || '').toLowerCase()] ?? 0;
+    const rate = CASTER_PROGRESSION[castingOf(c, defs).as] ?? 0;
     casterLevel += rate === 1 ? c.level : Math.ceil(c.level * rate);
   }
   if (casterLevel <= 0) return [];
   return FULL_CASTER_SLOTS[Math.min(20, casterLevel)] || [];
+}
+
+/** At which level a class chooses its subclass; Infinity for one that never does. */
+export const subclassAt = (cls) => (cls?.custom ? cls.subclassLevel || 3
+  : Math.min(...(cls?.subclasses || []).flatMap((s) => (s.features || []).map((f) => f.level))));
+
+/** What the columns of a class of the table's own say at a level: [{ name, value }], as a sheet prints them. */
+export const columnsAt = (columns, level) => (columns || []).map((c) => ({ name: c.name,
+  value: String(atSteps(c.steps, level) || '').replace(/^1(?=d)/, '') })).filter((c) => c.value);
+
+/** The same for every class of a derived hero, by the class's name. */
+export function columnsOf(d) {
+  const by = new Map(d.features.filter((f) => f.columns?.length).map((f) => [f.className, f]));
+  return [...by.values()].flatMap((f) => columnsAt(f.columns, f.classLevel).map((c) => ({ ...c, className: f.className })));
+}
+
+/**
+ * How a class of the hero casts: { as, ability, points }. `as` is the bundled
+ * class whose slots it has, or null; a class of the table's own says it in
+ * `casting`, and a subclass of one may give another ability, or points to pay
+ * with. Pact Magic is counted by the warlock's own levels and is not borrowed.
+ */
+export function castingOf(entry, classes = [], homebrew = []) {
+  const id = String(entry?.class || '').toLowerCase();
+  const own = classes.find((c) => c.id === id && c.custom);
+  if (!own) return { as: id, ability: null, points: null };
+  const said = own.casting || {};
+  const sub = homebrew.find((h) => h.id === entry.subclass && h.class === id)?.casting || {};
+  return { as: Object.hasOwn(CASTER_PROGRESSION, said.castsAs || '') && said.castsAs !== 'warlock' ? said.castsAs : null,
+    ability: ABILITIES.find((a) => a === (sub.ability || said.ability)) || null, points: sub.points || said.points || null };
 }
 
 /* ------------------------------------------------------------------ */
@@ -253,7 +283,7 @@ function stepValue(table, level) {
  * The same shape as STEPS, for tables written out in srd-effects.json.
  */
 export function atSteps(table, level) {
-  return level < table[0][0] ? 0 : stepValue(table, level);
+  return !table?.length || level < table[0][0] ? 0 : stepValue(table, level);
 }
 
 /** "Hunter's Mark" -> "hunter-s-mark", the compendium's own ids. */
@@ -270,7 +300,14 @@ export function martialArtsDie(monkLevel) {
  * Resolve a named class-progression formula.
  * @returns {number|string|null} null when `name` is not a known progression.
  */
-export function classFormula(name, classLevel = 1) {
+export function classFormula(name, classLevel = 1, columns = null) {
+  // A column of a class of the table's own: "spark_limit", "spark_die", "2 spark_die".
+  const said = columns?.length ? /^(?:(\d+) )?([a-z_]+)$/.exec(name) : null;
+  const column = said && columns.find((c) => c.key === said[2]);
+  if (column) {
+    const value = atSteps(column.steps, classLevel);
+    return said[1] && value ? String(value).replace(/^\d*(?=d)/, said[1]) : value;
+  }
   if (name === 'classLevel') return classLevel;
   if (name === 'layOnHands') return classLevel * 5;
   if (name === 'martialArtsDie') return martialArtsDie(classLevel);
@@ -497,12 +534,14 @@ export const onLists = (s, lists) => (s.classes?.length ? s.classes.some((n) => 
  * cantrips of a Pact of the Tome. The rules put those on top of the allowance,
  * so one that is also written in the book is not counted against it.
  *
- * `cantripLists` and `spellLists` are the classes to pick from.
+ * `cantripLists` and `spellLists` are the classes to pick from, and `ownList`
+ * the names on the list of a class of the table's own.
  */
 export function spellbookProblems(ch, classesDef = [], spells = [], granted = []) {
   const byId = new Map(spells.map((s) => [s.id, s]));
   const classNames = new Set();
   const secrets = new Set();
+  const own = new Set();
   let cantripBudget = 0;
   let preparedBudget = 0;
   let caster = false;
@@ -514,7 +553,9 @@ export function spellbookProblems(ch, classesDef = [], spells = [], granted = []
     caster = true;
     cantripBudget += b.cantrips;
     preparedBudget += b.prepared;
-    classNames.add(def.name);
+    // A class of the table's own picks from the list of the one it casts as, or from its own.
+    if (!def.custom) classNames.add(def.name);
+    else for (const s of def.spellList || []) own.add(s.name);
     // Magical Secrets: from level 10 a bard prepares from these lists too.
     // Prepared spells only. Their cantrips are still a bard's.
     if (def.id === 'bard' && entry.level >= 10) {
@@ -535,7 +576,7 @@ export function spellbookProblems(ch, classesDef = [], spells = [], granted = []
       const s = byId.get(id);
       if (!s) { unknownIds.push(id); continue; }
       if ((s.level === 0) !== wantCantrip) wrongLevel.push(id);
-      if (!onLists(s, [...(wantCantrip ? classNames : spellLists)])) wrongClass.push(id);
+      if (!own.has(s.name) && !onLists(s, [...(wantCantrip ? classNames : spellLists)])) wrongClass.push(id);
     }
   };
   checkList(known, true);
@@ -545,6 +586,7 @@ export function spellbookProblems(ch, classesDef = [], spells = [], granted = []
     caster,
     budget: caster ? { cantrips: cantripBudget, prepared: preparedBudget } : null,
     count: { cantrips: known.length, prepared: prepared.length },
+    ownList: [...own],
     cantripLists: [...classNames],
     spellLists: [...spellLists],
     overCantrips: caster && known.length > cantripBudget,

@@ -63,7 +63,7 @@ function withSaved(f, effects) {
 }
 
 const WORDS = ['name', 'level', 'text'];
-const HEAD = ['name', 'class', 'ruleset'];
+const HEAD = ['name', 'class', 'ruleset', 'casting'];
 const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k] ?? null]));
 
 const marked = (brew) => {

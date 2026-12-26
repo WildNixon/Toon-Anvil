@@ -93,6 +93,16 @@
 .hb-origin label.rule-check { display: inline-flex; margin: 0; }
 .hb-origin .rule-check input { width: 20px; min-height: 0; }
 
+/* A whole class: its parts, and a row of twenty numbers. */
+.hb-part { margin-top: 18px; }
+.hb-part > h4 { margin: 0 0 4px; }
+.hb-one { margin: 8px 0; padding: 4px 12px 10px; border: 1px solid var(--etch); border-radius: 3px; }
+.hb-levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; margin: 8px 0; }
+.hb-levels label { margin: 0; font-family: var(--ui); font-size: 13px; text-align: center; }
+.hb-levels label span { display: block; color: var(--muted); }
+.hb-levels input { width: 100%; box-sizing: border-box; min-height: 40px; padding-inline: 2px; text-align: center; }
+.hb-levels [aria-invalid='true'] { outline: 2px solid var(--bad-text); outline-offset: 1px; }
+
 @media (max-width: 980px) {
   .hb-body { padding-left: 0; }
   .hb-left summary { min-height: 44px; }

@@ -16,6 +16,7 @@
 
 import { average } from '../core/dice.js';
 import { CONDITIONS, spellName } from '../core/rules2024.js';
+import { listsHere } from '../core/store.js';
 
 const ABIL = {
   strength: 'str', dexterity: 'dex', constitution: 'con',
@@ -229,12 +230,18 @@ function onlyWhile(text, evidence) {
     || lasts.exec(own) || lasts.exec(before))?.[0].trim() || null;
 }
 
+/** The pools that are there already: those of the page's own class, or of the table's own class it is for. */
+const poolsThere = (brew) => new Set([...(brew.pools || []), ...(listsHere().classes.find((c) => c.custom && c.id === brew.class)?.features || [])
+  .flatMap((f) => f.effects.filter((e) => e.type === 'resource').map((e) => e.name))].map((n) => bareName(n)));
+const bareName = (n) => String(n || '').toLowerCase().replace(/\s+(?:points?|dice|die|uses?)$/, '').replace(/s$/, '');
+
 /**
  * Suggest effects for one feature.
  * @returns {Suggestion[]}
  */
 export function suggestForFeature(feature, brew = {}) {
   const text = feature.text || '';
+  const there = poolsThere(brew);
   const out = [];
   // What holds only at times is offered and not taken: a sheet that has it on
   // all day is wrong without saying so. 0.7 is where a suggestion is accepted.
@@ -545,7 +552,7 @@ export function suggestForFeature(feature, brew = {}) {
   // subclass simulates as though its signature mechanic did not exist.
   const poolM = /(?:gain|have)\s+(?:a\s+)?(?:pool|number|reserve)\s+of\s+(?:\*{0,2})([A-Z][\w'-]*(?:\s+[A-Z][\w'-]*)?)(?:\*{0,2})\s*(?:points?\s*)?equal\s+to\s+(?:your\s+)?([^.]{2,60})/
     .exec(text);
-  if (poolM) {
+  if (poolM && !there.has(bareName(poolM[1]))) {
     const poolName = poolM[1].trim();
     const formula = poolM[2].toLowerCase();
     let max = 'level';
@@ -566,7 +573,7 @@ export function suggestForFeature(feature, brew = {}) {
 
   /* ---- resources from cost spans ------------------------------------- */
   for (const cost of feature.costs || []) {
-    if (!cost.resource) continue;
+    if (!cost.resource || there.has(bareName(cost.resource))) continue;
     // Only *declare* a pool for resources the base class doesn't already own.
     if (/sorcery point|focus point|ki point|rage/i.test(cost.resource)) continue;
     if (poolM && cost.resource.toLowerCase() === poolM[1].trim().toLowerCase()) continue;

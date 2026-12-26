@@ -10,7 +10,7 @@ import { el, inWords, toast } from '../core/store.js';
 import { authHeaders, serverBase } from '../core/db.js';
 import { CATEGORY_LABELS, uploadPdf, verdictLine } from '../core/shelf.js';
 import { ACCEPT, READS, insteadOf, readBrought } from './read-file.js';
-import { contentRow, DEAD_WORDS } from './correct.js';
+import { contentRow } from './correct.js';
 import { ORIGINS } from './origin.js';
 import { cap } from '../core/store.js';
 
@@ -174,7 +174,7 @@ function choose(folder) {
 
 export function doorPanel(extra = []) {
   const panel = el('div', { class: 'panel rivets accent hb-door' }, el('span', { class: 'lvl accent' }, 'Import'), el('h3', {}, 'Ingest a homebrew page'),
-    el('p', { class: 'muted' }, 'Bring a subclass, a species, a background, a feat, a monster, an item or a spell from anywhere: a saved web page, a Homebrewery or GM Binder file, notes in Markdown or text, JSON, or a PDF. '
+    el('p', { class: 'muted' }, 'Bring a subclass, a whole class, a species, a background, a feat, a monster, an item or a spell from anywhere: a saved web page, a Homebrewery or GM Binder file, notes in Markdown or text, JSON, or a PDF. '
       + 'You then see what was found, put right what is wrong, and save it.'));
   const drop = el('div', { class: 'empty hb-drop', role: 'button', tabindex: '0', 'aria-label': 'Drop homebrew pages or PDF books', onClick: () => choose(false),
     onKeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(false); } } },
@@ -227,7 +227,7 @@ function pasteBox() {
     if (!html || box.value.trim()) return;
     setTimeout(() => { if (paste) Object.assign(paste, { html, of: box.value, text: box.value }); });
   });
-  return el('div', { class: 'hb-paste' }, el('label', { for: 'hb-paste' }, 'Copy the whole text of the subclass, monster, item or spell and paste it here. Headings and tables come along when you copy from a web page. HTML and Markdown work too.'), box,
+  return el('div', { class: 'hb-paste' }, el('label', { for: 'hb-paste' }, 'Copy the whole text of the subclass, class, monster, item or spell and paste it here. Headings and tables come along when you copy from a web page. HTML and Markdown work too.'), box,
     el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act', onClick: () => {
       if (!paste.text.trim() && !paste.html) { toast('There is no text in the box yet', 'warn'); box.focus(); return; }
       readPasted(paste.html || paste.text);
@@ -283,10 +283,7 @@ function reportRow(r) {
   const swap = (x, results) => { r.results = r.results.flatMap((y) => (y === x ? results : [y])); };
   for (const x of rest) {
     if (ORIGINS.includes(x.kind)) { box.append(originRow(x, name, swap)); continue; }
-    box.append(DEAD_WORDS[x.kind] ? el('div', { class: 'hb-found' }, el('span', { class: 'chip' }, cap(DEAD_WORDS[x.kind].called)),
-      el('span', { class: 'hb-info' }, `${x.name || 'It'} ${DEAD_WORDS[x.kind].say}`),
-      x._part ? small('It is a subclass', () => app.readAs(x._part, 'subclass', (results) => { swap(x, results); app.stageAll(results.filter((y) => y.brew).map((y) => y.brew)); }), { class: 'act ghost small', 'aria-label': `Read ${x.name || name} as a subclass` }) : null)
-      : contentRow(x, { draw: app.draw, saved: app.saved }));
+    box.append(contentRow(x, { draw: app.draw, saved: app.saved }));
   }
   return box;
 }
@@ -297,7 +294,7 @@ function byHand(at) {
   asking === at ? whatIsIt() : null);
 }
 
-/** Before writing by hand: which of the four. */
+/** Before writing by hand: which of the five. */
 function ask(at) {
   asking = asking === at ? null : at;
   app.draw();
@@ -306,15 +303,15 @@ function ask(at) {
 function whatIsIt() {
   const pick = (kind, label) => small(label, () => { asking = null; app.blank(kind); }, { class: 'act ghost small' });
   return el('div', { class: 'hb-what', role: 'group', 'aria-label': 'What is it?' }, el('p', {}, 'What is it?'),
-    el('div', { class: 'btnrow' }, pick('subclass', 'A subclass'), pick('species', 'A species'), pick('background', 'A background'), pick('feat', 'A feat')));
+    el('div', { class: 'btnrow' }, pick('subclass', 'A subclass'), pick('species', 'A species'), pick('background', 'A background'), pick('feat', 'A feat'), pick('class', 'A whole class')));
 }
 
-/** A species, a background or a feat: looked over in its own review. */
+/** A species, a background, a feat or a whole class: looked over in its own review. */
 function originRow(x, name, swap) {
   const called = x.name || 'It';
   const state = app.originState(x);
   return el('div', { class: 'hb-found' }, el('span', { class: 'chip' }, cap(x.kind)),
-    el('span', { class: 'hb-info' }, `${called} is a ${x.kind}. ${{ open: 'It is open below.', saved: 'It is in your library.' }[state] || 'Look it over before it is saved.'}`),
+    el('span', { class: 'hb-info' }, `${called} is a ${x.kind === 'class' ? 'whole class' : x.kind}. ${{ open: 'It is open below.', saved: 'It is in your library.' }[state] || 'Look it over before it is saved.'}`),
     state === 'saved' ? null : small(state ? 'Go to it' : 'Open the review', () => app.openOrigin(x), { 'aria-label': state ? `Go to ${called}` : `Open the review of ${called}` }),
     !state && x._part ? small('It is a subclass', () => app.readAs(x._part, 'subclass', (results) => { swap(x, results); app.stageAll(results.filter((y) => y.brew).map((y) => y.brew)); }), { class: 'act ghost small', 'aria-label': `Read ${x.name || name} as a subclass` }) : null);
 }

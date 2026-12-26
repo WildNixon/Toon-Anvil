@@ -22,6 +22,7 @@ import {
   blankOrigin, bundledSubclasses, finishedOrigin, isOrigin, openOrigin, originLacks, originLine, originReview, originTouched, otherKindThere, PICKED_AT, readOrigin, removeWords,
   takenWords, toolsHere,
 } from './origin.js';
+import './class.js';
 import { acceptSuggestions, isOn, mappingStats } from './mapping.js';
 import { EFFECT_TYPES, describeEffect, effectProblems } from './effects.js';
 import { ITEM_RULE_KINDS, setItemRules } from '../core/items.js';
@@ -1179,7 +1180,7 @@ function ruleRow(s, at, have) {
       el('div', { class: 'rule-what' }, words),
       small(gone ? 'Removed when you save' : s.added ? 'Added by you' : s.guess || s.was ? 'Not what was guessed'
         : s.own ? 'Saved earlier' : `${Math.round(s.confidence * 100)}% sure · matched: "${String(s.evidence || '').slice(0, 90)}"`),
-      ...effectProblems(s.effect).map((p) => small(p.say, 'is-wrong')),
+      ...effectProblems(s.effect, have.columns).map((p) => small(p.say, 'is-wrong')),
       small(idleWords(s.effect, have), 'is-idle'),
       s.clash ? el('div', { class: 'rule-clash' },
         el('p', {}, !s.clash.theirs ? 'Another screen took this rule out.'
@@ -1427,7 +1428,7 @@ function originPanel(o) {
   const { compendium } = getState();
   const have = { ...whatItHas(acceptSuggestions({ ...o, class: null }), rules()), called: o.kind };
   return originReview(o, { draw, redrawAt, lists: listsHere(), tools: toolsHere(compendium.equipment),
-    rules: (f, id) => rulesPart(f, id, have),
+    rules: (f, id, more) => rulesPart(f, id, { ...have, ...more }),
     save: () => saving(() => saveOrigin(o), 'save'),
     discard: () => {
       if (originTouched(o) && !window.confirm(`Leave "${o.name || `the new ${o.kind}`}" without saving?`)) return;

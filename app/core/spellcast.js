@@ -232,17 +232,57 @@ export function slotChoices(sc, spell, pact = null) {
 }
 
 /**
+ * How a spell from a class that pays with points is paid for: { pool, left,
+ * most, die, cost(level) }, or null. A spell with a pool of its own goes by that
+ * one, and one that is free is free.
+ */
+export function pointsOf(d, spell) {
+  const granted = (d.grantedSpells || []).find((s) => s.name === spell.name);
+  if (!spell.level || !granted || granted.pool || granted.atWill) return null;
+  const points = (d.saveDcs || []).find((x) => x.points && x.name === granted.className)?.points;
+  const pool = points && d.resources.find((r) => r.name === points.pool);
+  if (!pool) return null;
+  const table = points.cost && typeof points.cost === 'object' ? points.cost : null;
+  return { pool: pool.name, left: pool.current, most: points.most, die: pool.die || null,
+    cost: (level) => (table ? Number(table[level]) || null : level) };
+}
+
+/** "1 point", "3 dice". */
+export const pointWords = (by, n) => `${n} ${by.die ? (n === 1 ? 'die' : 'dice') : n === 1 ? 'point' : 'points'}`;
+
+/** Why it cannot be cast with points at this level, or null when it can. */
+export function pointsLack(d, spell, level = spell.level) {
+  const by = pointsOf(d, spell);
+  const n = by?.cost(level);
+  if (!n) return 'It cannot be cast with points at that level';
+  if (n > by.most) return `At your level a spell may take ${by.most} at most, and it costs ${n}`;
+  return n > by.left ? `Not enough ${by.pool}: it costs ${n} and you have ${by.left}` : null;
+}
+
+/** The levels it could be cast at with points now: [{ level, n }], lowest first. One answer when more does nothing. */
+export function pointChoices(d, spell) {
+  const by = pointsOf(d, spell);
+  const out = [];
+  for (let level = spell.level; by && level <= (grows(spell) ? 9 : spell.level); level += 1) {
+    if (!pointsLack(d, spell, level)) out.push({ level, n: by.cost(level) });
+  }
+  return out;
+}
+
+/**
  * Pay for a casting on the hero as they are now. `how` is {free}, {pool} for a
- * feature's own casting, {slot: {level, pact}} for the one that was picked, or
+ * feature's own casting, which takes one, {pool, level} for points, {slot: {level, pact}} for the one that was picked, or
  * {pact} for the lowest that fits. {ritual} spends no slot and is always at the
- * spell's own level. Returns {patch, level} or {error}.
+ * spell's own level. Returns {patch, level} or {error}, and `n` when a pool paid.
  */
 export function payFor(hero, d, spell, how = {}) {
   if (how.ritual) return { level: spell.level, patch: {} };
   if (how.pool) {
     const left = d.resources.find((r) => r.name === how.pool)?.current || 0;
-    if (left < 1) return { error: `${how.pool} is used up` };
-    return { level: spell.level, patch: { resourceState: { ...(hero.resourceState || {}), [how.pool]: left - 1 } } };
+    const lack = how.level ? pointsLack(d, spell, how.level) : left < 1 ? `${how.pool} is used up` : null;
+    if (lack) return { error: lack };
+    const n = how.level ? pointsOf(d, spell).cost(how.level) : 1;
+    return { level: how.level || spell.level, n, patch: { resourceState: { ...(hero.resourceState || {}), [how.pool]: left - n } } };
   }
   if (!spell.level || how.free) return { level: spell.level, patch: {} };
   const slot = how.slot || slotChoices(d.spellcasting, spell, how.pact ?? null)[0];

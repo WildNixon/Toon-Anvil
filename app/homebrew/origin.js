@@ -22,33 +22,35 @@ import { acceptSuggestions } from './mapping.js';
 import { afterPress, field, select, typed } from './correct.js';
 import { reguess, reopen, same, stage } from './rules.js';
 
-/** The three kinds made here. */
-export const ORIGINS = ['species', 'background', 'feat'];
+/** The kinds a hero picks one of in Build. A whole class has its own file (class.js), which puts itself in here. */
+export const ORIGINS = ['species', 'background', 'feat', 'class'];
+let wholeClass = null;
+export const useClass = (how) => { wholeClass = how; };
 export const isOrigin = (h) => ORIGINS.includes(h?.kind);
-const LISTS = { species: 'species', background: 'backgrounds', feat: 'feats' };
+const LISTS = { species: 'species', background: 'backgrounds', feat: 'feats', class: 'classes' };
 /** Where a hero picks it in Build. */
-export const PICKED_AT = { species: 'Species', background: 'Background', feat: 'Feats' };
+export const PICKED_AT = { species: 'Species', background: 'Background', feat: 'Feats', class: 'Class' };
 const PARTS = { species: ['trait', 'Traits'], feat: ['benefit', 'What it gives'] };
 const CATEGORIES = Object.keys(KIND_NEEDS);
 const COUNTS = ['none', 'one', 'two', 'three', 'four', 'five', 'six'];
 
 const an = (name) => (/^[aeiou]/i.test(name) ? 'an' : 'a');
-const list = (v) => (Array.isArray(v) ? v : []);
-const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
-const live = (effects) => list(effects).filter((e) => e && typeof e === 'object' && e.type !== 'narrative_only');
+export const list = (v) => (Array.isArray(v) ? v : []);
+export const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+export const live = (effects) => list(effects).filter((e) => e && typeof e === 'object' && e.type !== 'narrative_only');
 const joined = (some) => some.map((s) => String(s || '').trim()).filter(Boolean).join('\n\n');
-const title = (s) => String(s).replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/ Of /g, ' of ').replace(/'S\b/g, "'s");
+export const title = (s) => String(s).replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/ Of /g, ' of ').replace(/'S\b/g, "'s");
 
 /* ------------------------------------------------------------------ */
 /* the bench                                                           */
 /* ------------------------------------------------------------------ */
 
 let fresh = 0;
-const part = (name, text, effects = null) => ({ id: `part-${fresh += 1}`, level: 1, name, text, ...(effects ? { effects } : {}) });
+export const part = (name, text, effects = null) => ({ id: `part-${fresh += 1}`, level: 1, name, text, ...(effects ? { effects } : {}) });
 
 /** Onto the bench: the parts get their guesses, or the rules they came with. */
-function benched(record, parts, how) {
-  const { features } = how({ id: `origin-${fresh += 1}`, name: record.name, class: null, ruleset: record.ruleset, features: parts });
+export function benched(record, parts, how) {
+  const { features } = how({ id: `origin-${fresh += 1}`, name: record.name, class: null, ruleset: record.ruleset, pools: record._pools, features: parts });
   const out = { ...record, _uid: `origin-${fresh}`, _guess: record._guess || {}, features };
   return { ...out, _first: finishedOrigin(out) };
 }
@@ -62,12 +64,14 @@ const empty = (kind, more = {}) => ({ id: '', kind, name: '', ruleset: '2024', s
 
 /** One with nothing in it but what a person writes. */
 export function blankOrigin(kind) {
+  if (kind === 'class') return wholeClass.blank();
   const parts = PARTS[kind] ? [{ ...part('', ''), _edit: true }] : [];
   return { ...benched(empty(kind), parts, (b) => stage(b)), _blank: true };
 }
 
 /** One of the library, with its own rules and not with new guesses. */
 export function openOrigin(saved) {
+  if (saved.kind === 'class') return wholeClass.open(saved);
   const { traits, benefits, ...head } = structuredClone(saved);
   let parts = [];
   if (saved.kind === 'species') parts = list(traits).map((t) => part(t.name || '', t.text || '', t.effects || []));
@@ -160,8 +164,8 @@ function sectionsOf(blocks, name, kind) {
   return { intro, parts: parts.filter((p) => p.text.trim() || TRAITS.test(p.name)) };
 }
 
-const abilitiesIn = (text) => ABILITIES.filter((a) => new RegExp(`\\b${ABILITY_NAMES[a]}\\b`, 'i').test(text));
-const skillsIn = (text) => Object.keys(SKILLS).map((s) => [text.toLowerCase().search(new RegExp(`\\b${s}\\b`)), s]).filter(([at]) => at >= 0)
+export const abilitiesIn = (text) => ABILITIES.filter((a) => new RegExp(`\\b${ABILITY_NAMES[a]}\\b`, 'i').test(text));
+export const skillsIn = (text) => Object.keys(SKILLS).map((s) => [text.toLowerCase().search(new RegExp(`\\b${s}\\b`)), s]).filter(([at]) => at >= 0)
   .sort((a, b) => a[0] - b[0]).map(([, s]) => title(s));
 
 /**
@@ -171,6 +175,7 @@ const skillsIn = (text) => Object.keys(SKILLS).map((s) => [text.toLowerCase().se
  *   _row   { name, text, page }    an entry of a PDF book, `_meta` beside it
  */
 export function readOrigin(found, kind = found.kind) {
+  if (kind === 'class') return wholeClass.read(found);
   const meta = found._part?.meta || found._meta || {};
   if (found._json?.kind === kind) return readOurs(found._json, meta);
   const row = found._row && String(found._row.text || '');
@@ -365,6 +370,7 @@ export function originLacks(record, lists, homebrew, subclasses) {
   if (sub) return { say: `The rules have a subclass called ${sub.name}. Give yours another name.`, at };
   const other = (homebrew || []).find((h) => h.id !== record._saved?.id && named(h));
   if (other) return { say: takenWords(other), at };
+  if (record.kind === 'class') return wholeClass.lacks(record);
   if (record.kind === 'species') {
     const nameless = record.features.find((f) => !f.name.trim() && (f.text.trim() || (f.suggestions || []).length));
     if (nameless) return { say: 'One trait has no name yet.', at: `[data-keep="${placeOf(record, nameless)}:name"]`, part: nameless };
@@ -417,6 +423,7 @@ const headLines = (rows) => rows.filter(([, v]) => v).map(([k, v]) => `**${k}:**
 
 /** The record to write: the shape of a bundled one, with nothing of the bench in it. */
 export function finishedOrigin(record, lists = null) {
+  if (record.kind === 'class') return wholeClass.finish(record);
   const { features, traits, benefits, text, ...rest } = record;
   const out = Object.fromEntries(Object.entries(rest).filter(([k, v]) => !k.startsWith('_') && v !== undefined));
   const parts = acceptSuggestions(record).features.filter((f) => f.name.trim() || f.text.trim() || live(f.effects).length)
@@ -462,6 +469,7 @@ function needsWords({ category, rule }) {
 export function originLine(h) {
   const n = (some, one, many = `${one}s`) => `${some} ${some === 1 ? one : many}`;
   const from = h.sourceFile || 'by hand';
+  if (h.kind === 'class') return [...wholeClass.line(h), from].join(' \u00b7 ');
   if (h.kind === 'species') return [n(list(h.traits).length, 'trait'), n(list(h.traits).flatMap((t) => live(t.effects)).length, 'rule'), from].join(' \u00b7 ');
   if (h.kind === 'background') return [n(abilitiesIn(String(h.abilityScores || '')).length, 'ability', 'abilities'), h.feat || 'no feat', n(skillsIn(String(h.skillProficiencies || '')).length, 'skill'), from].join(' \u00b7 ');
   const level = Math.max(KIND_NEEDS[h.category]?.level || 0, Number(h.rule?.needs?.level) || 0);
@@ -469,7 +477,8 @@ export function originLine(h) {
 }
 
 /** Who has it, by name. A feat is held in a slot of `choices` or in the old list. */
-export const holdersOf = (h, characters) => (characters || []).filter((c) => (h.kind === 'feat'
+export const holdersOf = (h, characters) => (characters || []).filter((c) => (h.kind === 'class' ? list(c.classes).some((e) => String(e.class).toLowerCase() === h.id)
+  : h.kind === 'feat'
   ? list(c.feats).includes(h.id) || Object.values(c.choices || {}).includes(h.id) : c[h.kind] === h.id)).map((c) => c.name || 'A hero without a name');
 
 export function removeWords(h, characters) {
@@ -477,7 +486,7 @@ export function removeWords(h, characters) {
   if (!names.length) return `Remove ${h.name}? No hero has it.`;
   const said = names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : inWords(names);
   const one = names.length === 1;
-  const lost = { species: 'its traits', background: 'its skills and its feat', feat: 'what it gives' }[h.kind];
+  const lost = { species: 'its traits', background: 'its skills and its feat', feat: 'what it gives', class: 'its features, and no hit points are counted' }[h.kind];
   return `Remove ${h.name}? ${said} ${one ? 'has' : 'have'} it, and ${one ? 'the sheet loses' : 'their sheets lose'} ${lost}.`;
 }
 
@@ -485,14 +494,15 @@ export function removeWords(h, characters) {
 /* the review                                                          */
 /* ------------------------------------------------------------------ */
 
-const placeOf = (o, f) => `origin:${o._uid}:${f.id}`;
-const small = (label, onClick, extra = {}) => el('button', { type: 'button', class: 'act ghost small', onClick, ...extra }, label);
+export const placeOf = (o, f) => `origin:${o._uid}:${f.id}`;
+export const small = (label, onClick, extra = {}) => el('button', { type: 'button', class: 'act ghost small', onClick, ...extra }, label);
 
 /**
  * The review of one on the bench, drawn anew each time.
  * @param hooks { draw, redrawAt(at), save(), discard(), lists, tools: [name], rules(f, id) -> nodes }
  */
 export function originReview(o, hooks) {
+  if (o.kind === 'class') return wholeClass.review(o, hooks);
   const { draw, lists } = hooks;
   const at = `origin:${o._uid}`;
   const set = (key, value, later = false) => { o[key] = value; delete o._guess[key]; if (later) afterPress(draw); else draw(); };
@@ -618,17 +628,22 @@ function featFields(o, { at, set, say, area, draw }) {
     area('About it, in words', 'about', '3')];
 }
 
-/** One trait or benefit: its words, the form to change them, and its rules. */
-function partRow(o, f, i, one, { draw, redrawAt, rules }) {
+/**
+ * One trait or benefit: its words, the form to change them, and its rules. A
+ * class has many, so they are `shut`, and each has a `lead` before its name and
+ * `more` fields beside it.
+ */
+export function partRow(o, f, i, one, { draw, redrawAt, rules }, { shut = false, lead = null, more = [] } = {}) {
   const at = placeOf(o, f);
   const called = f.name || `${one} ${i + 1}`;
   const on = live(acceptSuggestions({ features: [f] }).features[0].effects).length;
-  const box = el('details', { class: 'hb-feature', 'data-keep': at, open: true, 'data-opened': 'true' },
-    el('summary', {}, el('strong', {}, f.name || cap(`${one} ${i + 1}`)), ' ', el('span', { class: `chip ${on ? 'ok' : ''}` }, on ? `${on} live` : 'text only')));
+  const open = !shut || Boolean(f._edit);
+  const box = el('details', { class: 'hb-feature', 'data-keep': at, open, 'data-opened': String(open) },
+    el('summary', {}, lead, lead ? ' ' : '', el('strong', {}, f.name || cap(`${one} ${i + 1}`)), ' ', el('span', { class: `chip ${on ? 'ok' : ''}` }, on ? `${on} live` : 'text only')));
   const body = el('div', { class: 'hb-body' });
   if (f._edit) {
     body.append(el('div', { class: 'hb-words-form' }, el('div', { class: 'hb-head' },
-      field(`Name of the ${one}`, el('input', { type: 'text', value: f.name, maxlength: '120', 'data-keep': `${at}:name`, onInput: typed((e) => { f.name = e.target.value; }) })),
+      field(`Name of the ${one}`, el('input', { type: 'text', value: f.name, maxlength: '120', 'data-keep': `${at}:name`, onInput: typed((e) => { f.name = e.target.value; }) })), ...more,
       field('Text', el('textarea', { rows: '5', 'data-keep': `${at}:text`, onInput: typed((e) => { f.text = e.target.value; f._typed = true; }),
         onChange: () => { if (f._typed) { f._typed = false; reguess(o, f); afterPress(draw); } } }, f.text), true)),
     el('div', { class: 'btnrow' },

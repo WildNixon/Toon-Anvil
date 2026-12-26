@@ -66,7 +66,7 @@ export const EFFECT_TYPES = {
   resource: {
     label: 'Something to spend',
     hint: 'A pool of points or uses that comes back on a rest',
-    fields: { name: 'string', max: 'formula', recharge: 'recharge' },
+    fields: { name: 'string', max: 'formula', recharge: 'recharge', replaces: 'boolean' },
     example: { name: 'Sorcery Points', max: 'level', recharge: 'long' },
   },
   action_option: {
@@ -194,13 +194,23 @@ export const SUBSTITUTION_SCOPES = {
 const FORMULA_WORDS = new Set(['level', 'classlevel', 'pb', 'prof', 'proficiencybonus', 'str', 'dex',
   'con', 'int', 'wis', 'cha', 'strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma']);
 
-/** What is wrong with a formula somebody typed, in words, or null. */
-export function formulaProblem(formula) {
+/** Is this a word the formulas have already? Then no column of a class may be called that. */
+export const isFormulaWord = (word) => FORMULA_WORDS.has(word) || classFormula(word, 1) !== null;
+
+/**
+ * What is wrong with a formula somebody typed, in words, or null. `columns` is
+ * the columns of the class, whose numbers are words here too.
+ */
+export function formulaProblem(formula, columns = []) {
   const src = String(formula ?? '').trim();
   if (Array.isArray(formula) || classFormula(src, 1) !== null) return null;   // the bundled rules' own forms
-  const odd = (src.match(/[a-z_]+/gi) || []).find((w) => !FORMULA_WORDS.has(w.toLowerCase()));
-  if (odd) return `"${odd}" is not a word it knows. Use level, pb, or str, dex, con, int, wis, cha`;
-  const sum = src.replace(/[a-z]+/gi, '(3)');
+  const own = (kind) => (columns || []).filter((c) => c.kind === kind).map((c) => c.key);
+  const said = src.match(/[a-z_]+/gi) || [];
+  const die = said.find((w) => own('die').includes(w));
+  if (die) return `"${die}" is a die, and this is a number`;
+  const odd = said.find((w) => !FORMULA_WORDS.has(w.toLowerCase()) && !own('number').includes(w));
+  if (odd) return `"${odd}" is not a word it knows. Use level, pb, ${[...own('number'), 'or str'].join(', ')}, dex, con, int, wis, cha`;
+  const sum = src.replace(/[a-z_]+/gi, '(3)');
   // Two values side by side would be read as one number, or not at all.
   if (!/^[\d+\-*/(). ]+$/.test(sum) || /[\d)]\s+[\d(]|\)\(|\d\(|\)\d|\/\/|\*\*/.test(sum)) return 'This does not add up. Try "pb + cha" or "level / 2"';
   try {
@@ -231,7 +241,7 @@ export function describeEffect(effect) {
         + `${(effect.replace || '').toUpperCase()} for `
         + (effect.scope || []).map((s) => SUBSTITUTION_SCOPES[s] || s).join(', ');
     case 'resource':
-      return `Resource: ${effect.name} (max ${effect.max}, ${effect.recharge || 'long'} rest)`;
+      return `Resource: ${effect.name} (max ${Array.isArray(effect.max) ? effect.max.map(([l, n]) => `${n} from level ${l}`).join(', ') : effect.max}, ${effect.recharge || 'long'} rest)`;
     case 'action_option':
       return `${ACTION_TYPES[effect.action] || effect.action}: ${effect.name}`
         + (effect.cost ? ` - ${effect.cost.amount} ${effect.cost.resource}` : '');
@@ -269,13 +279,16 @@ export function describeEffect(effect) {
 
 const ABILITY = /^(str|dex|con|int|wis|cha)$/;
 const DIE = /^[1-9]\d?d[1-9]\d{0,2}$/;
+/** "spark_die", or "2 spark_die". */
+const isDieColumn = (said, columns) => (columns || []).some((c) => c.kind === 'die' && c.key === /^(?:[1-9]\d? )?([a-z_]+)$/.exec(said)?.[1]);
 const isWhole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 
 /**
  * What an effect lacks or has wrong: [{ field, say }], with `say` for a person.
- * `code` is the short form validateEffect() has always answered with.
+ * `code` is the short form validateEffect() has always answered with, and
+ * `columns` those of a class of the table's own, whose dice a rule may take.
  */
-export function effectProblems(effect) {
+export function effectProblems(effect, columns = []) {
   const out = [];
   const e = effect;
   const bad = (field, say, code = `${e.type}: ${say}`) => out.push({ field, say, code });
@@ -298,7 +311,7 @@ export function effectProblems(effect) {
       if (need('value', 'Say the score') && !isWhole(e.value, 1, 30)) bad('value', 'A whole number from 1 to 30');
       break;
     case 'unarmed_strike':
-      if (need('die', 'Say the die, such as 1d8') && e.die !== '1' && !DIE.test(e.die) && classFormula(e.die) === null) {
+      if (need('die', 'Say the die, such as 1d8') && e.die !== '1' && !DIE.test(e.die) && classFormula(e.die) === null && !isDieColumn(e.die, columns)) {
         bad('die', 'One kind of die, such as 1d8 or 2d6. Write 1 to leave the die alone');
       }
       break;
@@ -309,7 +322,7 @@ export function effectProblems(effect) {
       break;
     case 'resource':
       need('name', 'Give it a name');
-      if (need('max', 'Say how many there are') && formulaProblem(e.max)) bad('max', formulaProblem(e.max));
+      if (need('max', 'Say how many there are') && formulaProblem(e.max, columns)) bad('max', formulaProblem(e.max, columns));
       break;
     case 'action_option':
       need('name', 'Give it a name');
@@ -318,7 +331,7 @@ export function effectProblems(effect) {
       break;
     case 'damage_rider':
       if (need('dice', 'Say the dice, such as 1d6') && !/^[1-9]\d?d[1-9]\d{0,2}(\s*[+-]\s*(\d+|[1-9]\d?d[1-9]\d{0,2}))*$/i.test(e.dice)
-        && classFormula(e.dice) === null) bad('dice', 'Dice such as 1d6, 2d8 or 1d8+2');
+        && classFormula(e.dice) === null && !isDieColumn(e.dice, columns)) bad('dice', 'Dice such as 1d6, 2d8 or 1d8+2');
       need('trigger', 'Choose when it counts');
       break;
     case 'crit_range':
@@ -362,7 +375,7 @@ export function effectProblems(effect) {
 }
 
 /** Structural validation. Returns [] when the effect is well-formed. */
-export function validateEffect(effect) {
+export function validateEffect(effect, columns = []) {
   if (!EFFECT_TYPES[effect?.type]) return [`unknown effect type "${effect?.type}"`];
-  return effectProblems(effect).map((p) => p.code);
+  return effectProblems(effect, columns).map((p) => p.code);
 }

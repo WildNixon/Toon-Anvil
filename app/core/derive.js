@@ -17,7 +17,7 @@
 import {
   ABILITIES, SKILLS, abilityMod, proficiencyBonus, spellSlotsFor,
   PACT_SLOTS, toCopper, carryCapacity, encumbrance, exhaustionPenalty,
-  ATTUNEMENT_LIMIT, classFormula, spellBudget, atSteps, slug, spellName,
+  ATTUNEMENT_LIMIT, classFormula, castingOf, spellBudget, atSteps, slug, spellName,
   SIZES, isExhaustion, exhaustionSlows, pounds, ABILITY_NAMES,
 } from './rules2024.js';
 import { isActive, resolveFormula } from './formula.js';
@@ -140,7 +140,7 @@ export function derive(character, sources = {}) {
   const amount = (e, v = e.value) => {
     const level = e._from?.classLevel ?? totalLevel;
     const n = Array.isArray(v) ? atSteps(v, level)
-      : classFormula(v, level) ?? resolveFormula(v, { ...ctx, level });
+      : classFormula(v, level, e._from?.columns) ?? resolveFormula(v, { ...ctx, level, columns: e._from?.columns });
     return Math.max(Number(e.min ?? -Infinity), Number(n) || 0);
   };
   const totalOf = (list) => list.reduce((n, e) => n + amount(e), 0);
@@ -396,7 +396,7 @@ export function derive(character, sources = {}) {
   const unarmedAbility = strikes.reduce((best, e) => (
     mods[e.ability] > mods[best] ? e.ability : best), 'str');
   const unarmedDie = strikes.length ? strikes.map((e) => (
-    classFormula(e.die, e._from?.classLevel ?? totalLevel) ?? e.die))
+    classFormula(e.die, e._from?.classLevel ?? totalLevel, e._from?.columns) ?? e.die))
     .reduceRight((best, die) => biggerDie(best, die)) : '1';
   const attacks = [{
     name: 'Unarmed Strike',
@@ -471,7 +471,7 @@ export function derive(character, sources = {}) {
   // the dice parser as a literal and silently roll nothing.
   const riders = byType('damage_rider').map((e) => ({
     ...e, given: Boolean(e._from.given),
-    dice: classFormula(e.dice, e._from?.classLevel ?? totalLevel) ?? e.dice,
+    dice: classFormula(e.dice, e._from?.classLevel ?? totalLevel, e._from?.columns) ?? e.dice,
     source: e._from?.name || null,
   }));
 
@@ -512,11 +512,16 @@ export function derive(character, sources = {}) {
   const saveDcs = [];
   for (const entry of ch.classes || []) {
     const id = String(entry.class).toLowerCase();
-    const casts = CASTING_ABILITY[id];
-    const name = (sources.classes || []).find((c) => c.id === id)?.name || capital(id);
-    const ability = casts ? ch.spellcastingAbility || casts : featureAbility(features, name, id);
+    const def = (sources.classes || []).find((c) => c.id === id);
+    const how = castingOf(entry, sources.classes, sources.homebrew);
+    const casts = how.as && CASTING_ABILITY[how.as];
+    const name = def?.name || capital(id);
+    const ability = casts ? ch.spellcastingAbility || how.ability || casts : how.ability || featureAbility(features, name, id);
     if (!ability || saveDcs.some((x) => x.class === id)) continue;
-    saveDcs.push({ ...numbersFor(id, name, ability), spells: Boolean(casts) });
+    saveDcs.push({ ...numbersFor(id, name, ability), spells: Boolean(casts || how.points),
+      // No spell says that it is on the list of a class of the table's own.
+      ...(casts && def?.custom ? { on: (def.spellList || []).map((s) => s.name) } : {}),
+      ...(how.points ? { points: { ...how.points, most: amount({ _from: { classLevel: entry.level, columns: def.columns } }, how.points.most ?? 9) } } : {}) });
   }
   // The first caster's, for a screen that has room for one.
   let casting = saveDcs.find((x) => x.spells)
@@ -524,7 +529,7 @@ export function derive(character, sources = {}) {
 
   // Slots made of Sorcery Points stand beside the class's own (core/sorcery.js).
   // The list is copied: spellSlotsFor() hands out the shared table.
-  const slots = [...spellSlotsFor(ch.classes || [])];
+  const slots = [...spellSlotsFor(ch.classes || [], sources.classes)];
   const made = {};
   for (let lvl = 1; lvl <= 5; lvl += 1) {
     const n = ch.madeSlots?.[lvl];
@@ -600,6 +605,8 @@ export function derive(character, sources = {}) {
     };
     // How many a short rest gives back, when it is not all of them.
     if (e.shortRest) pool.shortRest = e.shortRest;
+    if (e.most) pool.most = amount(e, e.most);
+    if (e.die) pool.die = classFormula(e.die, e._from?.classLevel ?? totalLevel, e._from?.columns) ?? e.die;
     // What using it gives back: slots, or another pool.
     if (e.gives) pool.gives = { ...e.gives, amount: amount(e, e.gives.amount ?? 0) };
     if (twin && e.replaces) Object.assign(twin, pool);
@@ -941,12 +948,12 @@ function choiceOptions(e, f, ch, sources) {
       const cls = classes.find((c) => c.id === e.class);
       return (cls?.options?.[e.list] || []).map((o) => {
         const need = o.prerequisite || '';
-        return { key: slug(o.name), label: o.name,
+        return { key: o.id || slug(o.name), label: o.name,
           text: [o.cost, need, o.text].filter(Boolean).join('\n\n'),
-          level: Number(/Level (\d+)\+/.exec(need)?.[1]) || 0,
+          level: o.level || Number(/Level (\d+)\+/.exec(need)?.[1]) || 0,
           needs: [...need.matchAll(/, ([A-Z][A-Za-z' ]+) Invocation/g)].map((m) => slug(m[1])),
-          repeatable: /_Repeatable\._/.test(o.text),
-          effects: overlay.options?.[e.list]?.[o.name] || [] };
+          repeatable: o.repeatable || /_Repeatable\._/.test(o.text),
+          effects: o.effects || overlay.options?.[e.list]?.[o.name] || [] };
       });
     }
     case 'spells': {
@@ -1168,13 +1175,13 @@ function collectFeatures(ch, sources, worn = []) {
     );
     if (cls) {
       const classEffects = overlay[cls.id] || {};
-      for (const f of cls.features || []) {
+      for (const [i, f] of (cls.features || []).entries()) {
         if (f.level > entry.level) continue;
         // SRD features carry no effects of their own; the overlay supplies the
         // mechanically load-bearing ones (resource pools, unarmored defense).
-        push({ ...f, effects: classEffects[f.name] || [] },
+        push({ ...f, effects: cls.custom ? brewSkills(cls.id, cls.features, i, f.effects || []) : classEffects[f.name] || [] },
           `${cls.name} ${f.level}`, f.level,
-          { classLevel: entry.level, className: cls.name, bundled: true });
+          { classLevel: entry.level, className: cls.name, bundled: !cls.custom, columns: cls.columns });
       }
       // Subclass: homebrew FIRST, then bundled. On an id collision the
       // ingested version wins - the user (or the corpus harness) put it
@@ -1197,7 +1204,7 @@ function collectFeatures(ch, sources, worn = []) {
             { ...f, effects: brewed ? brewSkills(sub.id, sub.features, i, f.effects?.length ? f.effects : classEffects[f.name] || [])
               : (f.effects || []).length ? f.effects : (classEffects[f.name] || []) },
             `${sub.name} ${f.level}`, f.level,
-            { classLevel: entry.level, className: cls.name, bundled: !brewed },
+            { classLevel: entry.level, className: cls.name, bundled: !brewed, columns: cls.columns },
           );
         }
       }

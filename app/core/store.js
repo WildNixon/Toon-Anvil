@@ -61,7 +61,32 @@ const LIST_OF = { species: 'species', background: 'backgrounds', feat: 'feats', 
 export function ownOf(homebrew, kind, compendium = getState().compendium) {
   const taken = new Set([...(compendium?.[LIST_OF[kind]] || []),
     ...(compendium?.classes || []).flatMap((c) => c.subclasses || [])].map((x) => x.id));
-  return (homebrew || []).filter((h) => h?.kind === kind && !h._error && h.id && h.name && !taken.has(h.id));
+  return (homebrew || []).filter((h) => h?.kind === kind && !h._error && h.id && h.name && !taken.has(h.id))
+    .map((h) => (kind === 'class' ? soundClass(h) : h));
+}
+
+/** The steps of a table by level that is whole: [[1, 2], [5, 3]]. */
+const stepsOf = (x) => (Array.isArray(x) ? x.filter((r) => Array.isArray(r) && Number.isFinite(r[0]) && r[1] !== undefined) : []);
+const things = (x) => (Array.isArray(x) ? x.filter((o) => o && typeof o === 'object') : []);
+const soundEffects = (list) => things(list).filter((e) => e.type !== 'choice' || (e.key && (!('count' in e) || stepsOf(e.count).length)))
+  .map((e) => (e.count ? { ...e, count: stepsOf(e.count) } : e));
+const sound = new WeakMap();
+
+/** A class of the table's own with every list there, whatever its file left out or broke. */
+function soundClass(h) {
+  if (!sound.has(h)) {
+    const casting = h.casting && typeof h.casting === 'object' ? h.casting : {};
+    sound.set(h, { ...h, custom: true, hitDie: [6, 8, 10, 12].includes(h.hitDie) ? h.hitDie : 8,
+      savingThrows: Array.isArray(h.savingThrows) ? h.savingThrows : [], skillChoices: String(h.skillChoices || ''),
+      progression: Array.isArray(h.progression) ? h.progression.filter(Array.isArray) : [], subclasses: [],
+      columns: things(h.columns).filter((c) => c.key).map((c) => ({ ...c, steps: stepsOf(c.steps) })),
+      casting: { ...casting, points: casting.points?.pool ? casting.points : null },
+      spellList: things(h.spellList).filter((s) => s.name),
+      options: Object.fromEntries(Object.entries(h.options || {}).map(([k, v]) => [k, things(v).filter((o) => o.name)
+        .map((o) => ({ ...o, effects: soundEffects(o.effects) }))])),
+      features: things(h.features).filter((f) => f.name).map((f) => ({ ...f, level: Number(f.level) || 1, effects: soundEffects(f.effects) })) });
+  }
+  return sound.get(h);
 }
 
 /** What derive() needs, out of the state: the rules, and the homebrew beside them. */
@@ -71,7 +96,7 @@ export function sources({ compendium: c, homebrew } = getState()) {
     return own.length ? [...(list || []), ...own] : list || [];
   };
   return {
-    classes: c.classes || [], species: and(c.species, 'species'),
+    classes: and(c.classes, 'class'), species: and(c.species, 'species'),
     backgrounds: and(c.backgrounds, 'background'), feats: and(c.feats, 'feat'),
     srdEffects: c.srdEffects || {}, equipment: c.equipment,
     homebrew: homebrew || [],
@@ -83,6 +108,9 @@ export function listsHere(state = getState()) {
   const { species, backgrounds, feats, classes } = sources(state);
   return { species, backgrounds, feats, classes };
 }
+
+/** What a class is called, by its id: "Tinker". */
+export const classNamed = (id) => listsHere().classes.find((c) => c.id === String(id || '').toLowerCase())?.name || cap(String(id || ''));
 
 // Where a hero's feats are named: a slot, or a fighting style. Two styles are
 // the class's own and no feat.

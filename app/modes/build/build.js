@@ -5,13 +5,13 @@
  * a subclass is just another source; nothing here special-cases it.
  */
 
-import { cap, getState, listsHere, NEW_KINDS, notHere, notHereLine, saveJson, setState, el, sign, toast, keeping, giveBack, whenTyped } from '../../core/store.js';
+import { cap, classNamed, getState, listsHere, NEW_KINDS, notHere, notHereLine, saveJson, setState, el, sign, toast, keeping, giveBack, whenTyped } from '../../core/store.js';
 import { db, compendiumWithCustom } from '../../core/db.js';
 import { log, newFeatures } from '../../core/events.js';
 import {
   ABILITIES, ABILITY_NAMES, SKILLS, abilityMod,
   parseStartingEquipment, pointBuySpend, arrayAssignment,
-  POINT_BUY_BUDGET, STANDARD_ARRAY, onLists, spellbookProblems,
+  POINT_BUY_BUDGET, STANDARD_ARRAY, columnsAt, onLists, spellbookProblems,
 } from '../../core/rules2024.js';
 import { rollAbilityScores } from '../../core/dice.js';
 import { setChoice } from '../../core/derive.js';
@@ -39,7 +39,9 @@ export async function render(root) {
 function draw() { if (container) keeping(container, paint); }
 
 function paint() {
-  const { characters, character, compendium, homebrew } = getState();
+  const { characters, character, compendium: bundled, homebrew } = getState();
+  // The table's own beside the bundled ones, in every panel.
+  const compendium = { ...bundled, ...listsHere(), homebrew };
   container.innerHTML = '';
 
   // At a table, a player's Build is THEIR bench: their characters only, and
@@ -404,7 +406,8 @@ function spellsPanel(ch, compendium) {
       return;
     }
     const lvlMatch = /^l(\d)$/.exec(q);
-    const mine = spells.filter((s) => onLists(s, s.level === 0 ? problems.cantripLists : problems.spellLists));
+    const mine = spells.filter((s) => problems.ownList.includes(s.name)
+      || onLists(s, s.level === 0 ? problems.cantripLists : problems.spellLists));
     const list = mine.filter((s) => {
       if (lvlMatch) return s.level === Number(lvlMatch[1]);
       return s.name.toLowerCase().includes(q)
@@ -465,7 +468,7 @@ function tellGains(was) {
 
 const totalLevel = (c) => (c.classes || []).reduce((n, x) => n + (x.level || 0), 0) || 1;
 const classLine = (c) => (c.classes || [])
-  .map((x) => `${cap(x.class)} ${x.level}`).join(' / ') || 'Unclassed';
+  .map((x) => `${classNamed(x.class)} ${x.level}`).join(' / ') || 'Unclassed';
 
 export async function createCharacter() {
   const character = blankHero();
@@ -511,7 +514,7 @@ function importCharacter() {
   input.addEventListener('change', async () => {
     const file = input.files?.[0];
     if (!file) return;
-    const classes = (getState().compendium.classes || []).map((c) => c.id);
+    const classes = listsHere().classes.map((c) => c.id);
     const got = readFile(await file.text(), classes.length ? classes : null);
     if (got.error || !got.heroes.length) {
       toast(got.error || 'There are no heroes in that file.', 'bad');
@@ -608,17 +611,18 @@ let gallery = { id: null, open: null, at: 0 };
 const TOUGH = { 6: 'Fragile', 8: 'Steady', 10: 'Tough', 12: 'Very tough' };
 
 /** What a class is good at, in three short facts out of the compendium. */
-function goodAt(cls) {
+function goodAt(cls, level) {
   const wears = /heavy/i.test(cls.armorTraining) ? 'any armour'
     : /medium/i.test(cls.armorTraining) ? 'medium armour'
       : /light/i.test(cls.armorTraining) ? 'light armour' : 'no armour';
   const top = Math.max(0, ...(cls.spellList || []).map((x) => x.level || 0));
-  const casts = top > 5 ? 'strong magic' : top ? 'some magic' : 'no magic';
+  const casts = cls.casting?.points ? `magic for ${cls.casting.points.pool}` : cls.custom && !cls.casting?.castsAs ? 'no magic' : top > 5 ? 'strong magic' : top ? 'some magic' : 'no magic';
   const first = (cls.features || []).filter((f) => f.level === 1
     && !/^(spellcasting|weapon mastery)$/i.test(f.name)).map((f) => f.name);
   return [['Leads with', cls.primaryAbility],
     [`${TOUGH[cls.hitDie] || 'Steady'} (d${cls.hitDie}),`, `${wears}, ${casts}`],
-    ['Starts with', first.join(', ')]].filter(([, b]) => b);
+    ['Starts with', first.join(', ')],
+    [`At level ${level}:`, columnsAt(cls.columns, level).map((c) => `${c.name} ${c.value}`).join(', ')]].filter(([, b]) => b);
 }
 
 function galleryPanel(ch, compendium) {
@@ -639,10 +643,10 @@ function galleryPanel(ch, compendium) {
   if (rows.length > 1) {
     fold.append(el('div', { class: 'joined gap-below', role: 'group', 'aria-label': 'Which class to change' },
       rows.map((x, i) => el('button', { type: 'button', 'aria-pressed': String(i === at),
-        onClick: () => { gallery.at = i; gallery.open = true; draw(); } }, `${cap(x.class)} ${x.level}`))));
+        onClick: () => { gallery.at = i; gallery.open = true; draw(); } }, `${classNamed(x.class)} ${x.level}`))));
   }
   fold.append(el('div', { class: 'gallery-cards' }, (compendium.classes || []).map((cls) => {
-    const look = CLASSES[cls.id];
+    const look = CLASSES[cls.id] || CLASSES[cls.basedOn];
     const mine = cls.id === now;
     return el('button', {
       type: 'button', class: `class-card gallery-card${mine ? ' is-mine' : ''}`,
@@ -656,9 +660,9 @@ function galleryPanel(ch, compendium) {
         });
       },
     }, look ? crest(look.id, { size: 56 }) : null,
-    el('span', { class: 'gallery-name' }, cls.name),
-    look ? el('span', { class: 'gallery-voice' }, look.voice) : null,
-    el('span', { class: 'gallery-facts' }, goodAt(cls).map(([a, b]) => el('span', {}, el('b', {}, a), ` ${b}`))),
+    el('span', { class: 'gallery-name' }, marked(cls).name),
+    look && !cls.custom ? el('span', { class: 'gallery-voice' }, look.voice) : null,
+    el('span', { class: 'gallery-facts' }, goodAt(cls, rows[at]?.level || 1).map(([a, b]) => el('span', {}, el('b', {}, a), ` ${b}`))),
     mine ? el('span', { class: 'chip accent gallery-mine' }, 'Yours') : null);
   })));
   panel.append(fold);
@@ -730,15 +734,15 @@ function identityPanel(ch, compendium, homebrew) {
 }
 
 function classRow(entry, index, compendium, homebrew) {
-  const look = CLASSES[String(entry.class).toLowerCase()]?.id;
+  const classes = compendium.classes || [];
+  const cls = classes.find((c) => c.id === String(entry.class).toLowerCase());
+  const look = (CLASSES[cls?.id] || CLASSES[cls?.basedOn])?.id;
   const row = el('div', { class: 'class-card class-row', ...(look ? { 'data-class': look } : {}) });
 
-  const classes = compendium.classes || [];
-  row.append(field('Class', picker(classes, String(entry.class).toLowerCase(),
-    (v) => update((c) => { c.classes[index].class = v; c.classes[index].subclass = null; return c; }))));
+  row.append(field('Class', picker(classes.map(marked), String(entry.class).toLowerCase(),
+    (v) => update((c) => { c.classes[index].class = v; c.classes[index].subclass = null; return c; }), cls ? undefined : 'Not chosen yet')));
 
   // SRD subclasses for this class, plus any ingested homebrew that targets it.
-  const cls = classes.find((c) => c.id === String(entry.class).toLowerCase());
   const srdSubs = (cls?.subclasses || []).map((s) => ({ id: s.id, name: s.name }));
   const brewSubs = (homebrew || [])
     .filter((h) => h.kind === 'subclass'
@@ -1107,7 +1111,7 @@ function guidePanel(ch, compendium) {
   const panel = el('div', { class: 'panel rivets accent', id: 'level-guide' });
   panel.append(el('span', { class: 'lvl accent' }, up ? 'Level up' : 'Still to choose'));
   if (up) {
-    const { from, to, rows, features } = levelChanges(up.was, derived);
+    const { from, to, rows, features, swaps } = levelChanges(up.was, derived);
     panel.append(el('h3', {}, `Level ${from} to ${to}`));
     const grid = el('div', { class: 'grid stats rises' });
     for (const r of rows) {
@@ -1126,6 +1130,7 @@ function guidePanel(ch, compendium) {
         panel.append(fold);
       }
     }
+    for (const name of swaps) panel.append(el('p', { class: 'fine' }, `You may change one ${name} at this level.`));
     panel.append(el('h4', { class: 'sub-head' }, 'Still to choose'));
   }
   const old = fileFeats();

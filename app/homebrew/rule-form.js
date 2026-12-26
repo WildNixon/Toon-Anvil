@@ -39,7 +39,7 @@ const LABELS = {
   expectedDamage: 'Damage on average', dice: 'Dice', damageType: 'Type of damage', oncePerTurn: 'Only once a turn',
   trigger: 'It counts on', range: 'Critical from', mode: 'Way of moving', value: 'Feet', kind: 'In', values: 'Which ones',
   on: 'On', natRange: 'When the d20 shows', byLevel: 'Spells by level', entries: 'Results', options: 'Ways it can stand',
-  rollTable: 'Table', response: 'What it does',
+  rollTable: 'Table', response: 'What it does', replaces: 'In place of the pool of that name that the class has',
 };
 const labelOf = (field, kind, type) => (kind === 'rollMode' ? 'The hero rolls with'
   : field === 'value' && type === 'ability_set' ? 'The score'
@@ -69,6 +69,8 @@ export function whatItHas(brew, sources) {
   const base = at20([], null);
   const own20 = base.features.flatMap((f) => f.effects || []);
   return {
+    // What a class of the table's own has by level.
+    columns: (sources.classes || []).find((c) => c.id === brew.class)?.columns || [],
     classPools: base.resources.map((r) => r.name),
     pools: [...new Set([...base.resources, ...of('resource')].map((r) => r.name))],
     toggles: [...base.toggles, ...of('toggle')],
@@ -115,8 +117,9 @@ export function idleWords(e, have) {
     }
     case 'action_option': return e.cost?.resource && !have.pools.includes(e.cost.resource)
       ? `There is no pool called ${e.cost.resource}, so using it costs nothing` : null;
-    case 'resource': return have.classPools.includes(e.name)
-      ? `This class has ${e.name} already, so the sheet would show it twice` : null;
+    case 'resource': return have.classPools.includes(e.name) && !e.replaces
+      ? `This class has ${e.name} already, so the sheet would show it twice` : e.replaces && !have.classPools.includes(e.name)
+      ? `This class has no pool called ${e.name}, so it is a new one` : null;
     case 'trigger':
       if (e.on !== 'nat_roll') return 'The sheet only acts on the d20 of an attack, so this does nothing';
       return have.tables.length ? null : 'This subclass has no table to roll on yet. Add one';
@@ -204,9 +207,14 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
   const said = el('p', { class: 'rule-live', role: 'status' });
   const idle = el('p', { class: 'is-idle fine' });
 
+  /** The columns of the class that this field may name. */
+  const columnHelp = (field) => {
+    const some = (have.columns || []).filter((c) => (field === 'max' ? c.kind === 'number' : /^dic?e$/.test(field) && c.kind === 'die')).map((c) => c.key);
+    return some.length ? `Of this class: ${some.join(', ')}` : '';
+  };
   const wrongs = () => {
     const out = new Map(Object.entries(typed.wrong || {}));
-    for (const p of effectProblems(e)) if (!out.has(p.field)) out.set(p.field, p.say);
+    for (const p of effectProblems(e, have.columns)) if (!out.has(p.field)) out.set(p.field, p.say);
     if (e.type === 'toggle' && !String(e.name || '').trim()) out.set('name', 'Give it a name');
     if (e.type === 'roll_table' && !String(e.name || '').trim()) out.set('name', 'Give it a name');
     if (e.type === 'toggle' && e.options.length === 1) out.set('options', 'Write at least two ways it can stand');
@@ -216,7 +224,7 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
     const bad = wrongs();
     for (const [field, { control, note }] of slots) {
       const say = bad.get(field);
-      note.textContent = say || HELP[field] || '';
+      note.textContent = say || [HELP[field], columnHelp(field)].filter(Boolean).join('. ') || '';
       note.className = say ? 'is-wrong' : 'muted';
       if (say) control.setAttribute('aria-invalid', 'true'); else control.removeAttribute('aria-invalid');
     }

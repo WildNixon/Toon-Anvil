@@ -135,6 +135,8 @@ const SHELL = [
   './homebrew/door.js',
   './homebrew/correct.js',
   './homebrew/origin.js',
+  './homebrew/class.js',
+  './homebrew/class-review.js',
   './homebrew/read-file.js',
   './homebrew/read-json.js',
   './homebrew/reader.js',

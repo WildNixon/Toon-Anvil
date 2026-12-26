@@ -6,14 +6,11 @@
 
 import { cap, el, md, toast } from '../core/store.js';
 import { db, notSaved } from '../core/db.js';
-import { slug } from '../core/rules2024.js';
-import { CLASS_NAMES, firstLevel, idFor, levelGaps } from './reader.js';
+import { ABILITIES, ABILITY_NAMES, slug } from '../core/rules2024.js';
+import { CLASS_NAMES, firstLevel, idFor, levelGaps, ownClasses } from './reader.js';
 import { reguess } from './rules.js';
+import { isOn } from './mapping.js';
 
-/** Kinds nothing in the app can use yet. Saying so is better than saving something dead. */
-export const DEAD_WORDS = {
-  class: { called: 'whole class', say: 'is a whole class. Build cannot use a class of your own yet, only a subclass for one of the twelve, so it cannot be saved here.' },
-};
 const KIND_NAMES = { subclass: 'Subclass', monster: 'Monster', 'magic-item': 'Magic item', spell: 'Spell' };
 
 // Leaving a field by pressing a button must not redraw the button away under the
@@ -59,7 +56,8 @@ export function headFields(brew, { draw, readAs = null }) {
   const asked = brew._asked && !brew.class;
   const name = el('input', { type: 'text', value: brew.name, 'data-keep': `${at}:name`, maxlength: '120', class: 'hb-name',
     onInput: typed((e) => rename(brew, e.target.value)), onChange: () => afterPress(draw) });
-  const cls = select([...(brew.class ? [] : [['', 'Choose the class']]), ...CLASS_NAMES.map((c) => [c, cap(c)])], brew.class || '', (v) => {
+  const cls = select([...(brew.class ? [] : [['', 'Choose the class']]), ...CLASS_NAMES.map((c) => [c, cap(c)]), ...ownClasses().map((c) => [c.id, `${c.name} (homebrew)`]),
+    ...(brew.class && !CLASS_NAMES.includes(brew.class) && !ownClasses().some((c) => c.id === brew.class) ? [[brew.class, `${cap(brew.class)} (not here)`]] : [])], brew.class || '', (v) => {
     brew.class = v || null;
     // Levels nobody wrote down begin where this class gets its subclass.
     const start = firstLevel(v, brew.ruleset);
@@ -73,7 +71,22 @@ export function headFields(brew, { draw, readAs = null }) {
     readAs ? field('What it is', select(Object.entries(KIND_NAMES), 'subclass', readAs, `${at}:kind`)) : null);
   const say = !brew.class ? `${brew._otherClass ? `The page names ${brew._otherClass}, which is not one of the twelve classes here. ` : 'The page does not say which class this is for. '}Choose one, or no hero can pick it in Build.`
     : brew._was && brew._classSure === false && brew.class === brew._was.class ? `The class is a guess from the words on the page. Is it ${cap(brew.class)}?` : '';
+  box.append(...ownMagic(brew, at, draw));
   return [box, brew._blank && !brew.class ? null : say && el('p', { class: 'is-warn hb-ask' }, say)].filter(Boolean);
+}
+
+/** A subclass of a class of the table's own may cast with another ability, or pay for its spells from a pool. */
+function ownMagic(brew, at, draw) {
+  const cls = ownClasses().find((c) => c.id === brew.class);
+  if (!cls) return [];
+  const { ability = null, points = null } = brew.casting || {};
+  const set = (patch) => { const next = { ability, points, ...patch }; brew.casting = next.ability || next.points ? next : null; draw(); };
+  const resources = [...cls.features.flatMap((f) => f.effects), ...brew.features.flatMap((f) => (f.suggestions || []).filter((s) => isOn(s)).map((s) => s.effect))];
+  const pools = [...new Set([...resources.filter((e) => e.type === 'resource').map((e) => e.name), ...(points ? [points.pool] : [])])];
+  const numbers = (cls.columns || []).filter((c) => c.kind === 'number');
+  return [field('It casts with', select([['', `As the ${cls.name} does`], ...ABILITIES.map((a) => [a, ABILITY_NAMES[a]])], ability || '', (v) => set({ ability: v || null }), `${at}:casts`)),
+    pools.length ? field('It pays for spells with', select([['', `As the ${cls.name} does`], ...pools.map((p) => [p, p])], points?.pool || '', (v) => set({ points: v ? { cost: 'level', most: null, ...points, pool: v } : null }), `${at}:pays`)) : null,
+    points ? field('The most a spell may take', select([['', 'No limit'], ...numbers.map((c) => [c.key, c.name])], points.most || '', (v) => set({ points: { ...points, most: v || null } }), `${at}:most`)) : null].filter(Boolean);
 }
 
 /** What has to be there before a save, and where to put the cursor. */

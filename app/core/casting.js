@@ -80,7 +80,8 @@ const slotsThisTurn = (hero, turn) => (
  *
  * { ok, reason: 'ok' | 'ask' | 'ritual' | 'no slot' | 'pool', questions, hero,
  *   level, paid: 'slot' | 'pact' | 'pool' | 'free' | 'ritual' | 'cantrip' |
- *   null, minutes, targets, used, without, events }
+ *   null, n, minutes, targets, used, without, events }, `n` of how many a pool
+ *   gave, and `say` with a refusal: why, in words
  * Unless `ok`, `hero` is the one that was given, untouched.
  */
 export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], remember = false, alone = null } = {}) {
@@ -88,7 +89,7 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
     targets: null, used: [], without: [], events: [] });
   if (how.ritual && !canRitual(d, spell)) return no('ritual');
   const pay = payFor(hero, d, spell, how);
-  if (pay.error) return no(how.pool ? 'pool' : 'no slot');
+  if (pay.error) return { ...no(how.pool ? 'pool' : 'no slot'), say: pay.error };
   const paid = how.ritual ? 'ritual' : how.pool ? 'pool' : !spell.level ? 'cantrip' : how.free ? 'free'
     : 'pactUsed' in pay.patch ? 'pact' : 'slot';
   const fromSlot = paid === 'slot' || paid === 'pact';
@@ -134,7 +135,7 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
   if (fromSlot && turn) next = { ...next, slotTurn: { turn, spells: [...before, spell.name] } };
   if (taken.used.length) next = { ...next, inventory: taken.pack };
   if (remember && shown) next = { ...next, hasMaterials: [...(hero.hasMaterials || []), spell.id] };
-  return { ok: true, reason: 'ok', questions: [], hero: next, level: pay.level, paid, minutes: how.ritual ? ritualMinutes(spell) : null,
+  return { ok: true, reason: 'ok', questions: [], hero: next, level: pay.level, paid, ...(pay.n ? { n: pay.n } : {}), minutes: how.ritual ? ritualMinutes(spell) : null,
     targets: targetsAt(spell, pay.level), used: taken.used, without, events };
 }
 
@@ -145,7 +146,7 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
  */
 export function tookBy(hero, done, how, d) {
   const took = done.paid === 'slot' ? { slot: done.level } : done.paid === 'pact' ? { pact: true }
-    : done.paid === 'pool' ? { use: how.pool, n: 1, of: d.resources.find((r) => r.name === how.pool)?.max } : {};
+    : done.paid === 'pool' ? { use: how.pool, n: done.n || 1, of: d.resources.find((r) => r.name === how.pool)?.max } : {};
   if (done.hero.slotTurn !== hero.slotTurn && done.hero.slotTurn) {
     took.turn = { turn: done.hero.slotTurn.turn, spell: done.hero.slotTurn.spells.at(-1) };
   }
