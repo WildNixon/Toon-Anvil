@@ -61,6 +61,22 @@ def _columns(words, width) -> int:
     return min(groups, 4)
 
 
+def _is_picture(page, letters: int) -> bool:
+    """A page whose body is a picture. A web site's stamp can put a line of real
+    letters on every page of a scan, so a few letters do not make it readable."""
+    if letters >= 250:
+        return False
+    if letters < 40:
+        return bool(page.images)
+    whole = float(page.width) * float(page.height) or 1
+    seen = 0.0
+    for im in page.images:
+        wide = min(im["x1"], page.width) - max(im["x0"], 0)
+        high = min(im["bottom"], page.height) - max(im["top"], 0)
+        seen = max(seen, max(0, wide) * max(0, high) / whole)
+    return seen > 0.7
+
+
 def look(path: Path, most: int) -> dict:
     import pdfplumber
 
@@ -85,7 +101,7 @@ def look(path: Path, most: int) -> dict:
                 unread += 1
                 continue
             letters += len(text)
-            pictures += bool(page.images) and len(text) < 40
+            pictures += _is_picture(page, len(text))
             odd += sum(1 for ch in text if "\ue000" <= ch <= "\uf8ff" or ch == "\ufffd")
             cols[_columns(words, float(page.width) or 1)] += 1
             for kind, mark in MARKS.items():
@@ -113,7 +129,7 @@ def look(path: Path, most: int) -> dict:
             seconds=round(time.monotonic() - began, 1),
         )
     kinds = sorted(out["marks"], key=lambda k: -out["marks"][k])[:3]
-    out["looksLike"] = ("pictures only, no letters" if out["lettersPerPage"] < 60 else ", ".join(kinds) or "words with no marks we know")
+    out["looksLike"] = ("pictures only, no letters" if out["lettersPerPage"] < 60 or pictures > seen * 0.8 else ", ".join(kinds) or "words with no marks we know")
     return out
 
 
