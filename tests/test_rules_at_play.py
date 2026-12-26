@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import unittest
 
-import tests.test_link as link
+from tests._harness import ROOT
 from tests.test_items import NODE, ask, data
 from tests.test_link import Browser, hero
 from tests.test_tablerules import setUpModule, tearDownModule  # noqa: F401  (the browser is lent)
@@ -151,6 +151,70 @@ class TheRests(unittest.TestCase):
           say([w({}, 'long'), w({}, 'short'), w({ length: 'slow' }, 'short'), w({ length: 'slow' }, 'long'), w({ length: 'quick', safe: true }, 'long'), w({ safe: true }, 'short'), A.restWords(undefined, 'long')])""")
         self.assertEqual(got, [[], [], ["A short rest takes a night at this table."], ["A long rest takes a week at this table."],
                                ["A long rest takes 1 hour at this table.", "A long rest needs a safe place here. Ask the DM if this is one."], [], []])
+
+
+@unittest.skipUnless(NODE, "needs node")
+class CriticalHits(unittest.TestCase):
+    def test_the_file_says_they_are_built(self):
+        self.assertTrue(built("critical-hits", "damage"))
+        self.assertTrue(built("critical-hits", "plainBelow"))
+
+    def test_what_a_critical_hit_does_to_the_dice(self):
+        got = ask(DICE + """const D = await import(app + 'core/dice.js');
+          const go = (expr, crits, ...f) => D.roll(expr, { crit: true, crits, rng: falls(...f) });
+          say([D.roll('2d6+3', { rng: falls(4) }).total, go('2d6+3', undefined, 4).total, go('2d6+3', 'double', 4).total, go('2d6+3', 'most', 4).total, go('2d6+3', 'all', 4).total,
+            go('2d6+3', 'most', 4, 5).rolls[0].values, go('2d6+3', 'all', 4).flat, D.roll('2d6+3', { crits: 'all', rng: falls(4) }).total, go('7', 'all').total])""")
+        #                          a plain hit, then 4 dice, 4 dice, 12 and 2 dice, 4 dice and twice the 3
+        self.assertEqual(got[:5], [11, 19, 19, 23, 22])
+        self.assertEqual(got[5:], [[6, 6, 4, 5], 6, 11, 14])
+
+    def test_an_attack_and_a_spell_are_rolled_so(self):
+        got = ask(DICE + """const A = await import(app + 'core/heroacts.js'); const S = await import(app + 'core/spellcast.js');
+          const d = { name: 'Ann', features: [], condition: { attacks: [], attacksUp: [] } };
+          const atk = { name: 'Sword', attackBonus: 5, damage: '1d8', damageBonus: 3, damageTypes: ['slashing'] };
+          const hit = (crits, nat) => A.rollAttack(atk, d, { crits, extraDamage: [{ dice: '2d6', type: 'fire', source: 'x' }], rng: falls(nat, 2) }).damageParts.map((p) => p.amount);
+          const bolt = (crits) => S.rollSpell({ name: 'Bolt', kind: 'attack', dice: '1d10', type: 'fire', times: 1, toHit: 5 }, d, { crits, rng: falls(20, 2) }).hits[0].parts[0].amount;
+          say([hit(undefined, 20), hit('most', 20), hit('all', 20), hit('all', 12), bolt(undefined), bolt('most')])""")
+        self.assertEqual(got, [[7, 8], [13, 16], [10, 8], [5, 4], 4, 12])
+
+    def test_the_average_beside_a_foes_attack_counts_the_same(self):
+        got = ask(DICE + """const F = await import(app + 'core/fight.js'); const act = { bonus: 5, parts: [{ dice: '2d6+3', type: 'fire' }] };
+          say([F.spread('2d6+3', { crit: true }).mean, F.spread('2d6+3', { crit: true, crits: 'most' }).mean, F.spread('2d6+3', { crit: true, crits: 'most' }).min, F.spread('2d6+3', { crit: true, crits: 'all' }).mean,
+            F.usualDamage(act, 15), F.usualDamage(act, 15, { crits: 'most' }), F.usualDamage(act, 15, { crits: 'none' })])""")
+        self.assertEqual([round(x, 6) for x in got[:4]], [17, 22, 17, 20])
+        # A 10 or more hits AC 15 with +5: 11 faces, and one of them is the 20.
+        self.assertEqual([round(x, 6) for x in got[4:]], [(10 * 10 + 17) / 20, (10 * 10 + 22) / 20, 11 * 10 / 20])
+
+    def test_the_young_are_spared_by_foes(self):
+        got = ask(DICE + """const F = await import(app + 'core/fight.js');
+          const r = T.settingsOf(lay({ 'critical-hits': { settings: { damage: 'most', plainBelow: 3 } } }), 'critical-hits');
+          const foe = { side: 'enemy' }; const pc = (level) => ({ kind: 'pc', side: 'ally', level });
+          say([F.critsOn(r, foe, pc(2)), F.critsOn(r, foe, pc(3)), F.critsOn(r, foe, { kind: 'monster', side: 'ally' }), F.critsOn(r, { side: 'ally' }, pc(1)), F.critsOn(r, foe, null), F.critsOn(undefined, foe, pc(1)), F.critsOn(T.settingsOf(lay({}), 'critical-hits'), foe, pc(1))])""")
+        self.assertEqual(got, ["none", "most", "most", "most", "most", "double", "double"])
+
+
+GRITTY = """{ rests: { settings: { hitPoints: 'none', hitDice: 'none', exhaustion: 0, shortRests: 1 } }, 'critical-hits': { settings: { damage: 'all', plainBelow: 10 } },
+  dying: { settings: { dc: 15, keep: 'long', exhaustion: 2 } }, 'instant-death': { on: true }, 'system-shock': { on: true }, flanking: { on: true },
+  'natural-rolls': { on: true, settings: { checks: true, saves: true } }, initiative: { settings: { rolls: 'sides', ties: 'foes' } } }"""
+
+
+@unittest.skipUnless(NODE, "needs node")
+class TheSimulator(unittest.TestCase):
+    def test_it_measures_by_the_book_whatever_the_table_plays(self):
+        got = ask(DICE + f"""const S = await import(app + 'core/store.js'); const {{ runCampaign }} = await import(app + 'sim/campaign.js');
+          const sources = {{ srdEffects: await read('srd-effects.json'), homebrew: [] }};
+          for (const k of ['classes', 'species', 'backgrounds', 'feats', 'equipment']) sources[k] = await read('compendium/' + k + '.json');
+          const more = {{ monsters: await read('compendium/monsters.json'), spells: await read('compendium/spells.json'), mechanics: (await read('spell-mechanics.json')).mechanics, maxLevel: 6 }};
+          const go = (tableRules) => {{ S.setState({{ tableRules }}); return ['fighter', 'cleric'].map((classId) => {{ const r = runCampaign({{ classId, seed: 3, sources: {{ ...sources, tableRules }}, ...more }}); return [r.completed, r.metrics]; }}); }};
+          const rules = lay({GRITTY}); const plain = go(null); say([plain, go(rules), rules.list.filter((r) => r.differs).length])""")
+        self.assertEqual(got[0], got[1])
+        self.assertGreater(len(json.dumps(got[0])), 200)
+        self.assertGreater(got[2], 1)
+
+    def test_nothing_in_it_asks_for_the_rules_of_a_table(self):
+        for f in sorted((ROOT / "app" / "sim").glob("*.js")):
+            if f.name not in ("appgym.js", "uiflows.js"):          # those try the app's own screens
+                self.assertNotRegex(f.read_text(encoding="utf-8"), r"settingsOf|isOn\(|tableRules", f.name)
 
 
 class TheFightOnScreens(Browser):

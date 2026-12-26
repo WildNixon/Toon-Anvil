@@ -37,6 +37,10 @@ What a player does reaches the fight. Reload any page that is still open.
   0, 1 or 2 levels of exhaustion. A day can hold a number of short rests, which the
   sheet counts and then offers no more. How long a rest is and "a safe place" are
   words the player reads before they rest.
+- **Critical hits as the table has them.** The dice rolled twice as in the book, or at
+  their most with a roll on top, or the dice and the number both doubled: for a hero's
+  attacks, for spells that roll to hit and for foes. A foe's critical hit can be a
+  plain one against heroes below a level, and the DM's line says so.
 - **A change that waits for the end of a fight** is made when the DM clears the fight,
   and before the next initiative is rolled.
 - **Whose phone is behind.** When a player's last roll was by the rules as they were,

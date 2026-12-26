@@ -15,6 +15,7 @@ import { castEvent } from '../../core/casting.js';
 import { fmt, roll } from '../../core/dice.js';
 import { spendResource } from '../../core/engine.js';
 import { chanceWords, flankGives, spread } from '../../core/fight.js';
+import { settingsOf } from '../../core/tablerules.js';
 import { saveWorked } from '../../app.js';
 import { askFirst, payCast } from './agree.js';
 import { oneAtATime, secondTap } from '../../ui/taps.js';
@@ -464,6 +465,7 @@ async function swingNow(atk, d, what) {
   if (smite && !yes) return null;
   const flank = flanking(atk);
   const res = acts.rollAttack(atk, d, { advantage: armed() === 'adv', disadvantage: armed() === 'dis', flank,
+    crits: settingsOf(getState().tableRules, 'critical-hits')?.damage,
     extraDamage: acts.asDamage(atk, extras) });
   if (smite && !res.fumble) {
     const paid = await payCast(spell, smite.how, undefined, yes);

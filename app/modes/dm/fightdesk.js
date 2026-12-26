@@ -20,13 +20,14 @@ import { cryptoRng } from '../../core/rng.js';
 import { CONDITIONS } from '../../core/rules2024.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
 import { compendium } from '../../core/db.js';
+import { settingsOf } from '../../core/tablerules.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { conditionRules } from '../../core/conditions.js';
 import { bends } from '../../core/laid.js';
 import {
-  ABILITY_NAMES, BY_THE_DM, QUICK_FOES, auraKeepers, callDamage, callFrom, callWaiting, flankGives, foeEdge, heroEvades,
+  ABILITY_NAMES, BY_THE_DM, QUICK_FOES, auraKeepers, callDamage, callFrom, callWaiting, critsOn, flankGives, foeEdge, heroEvades,
   hitChance, leftToDm, multiattack, readActions, rollEdge, saveMod, spread, timerWords, traitEdge, usualDamage,
 } from '../../core/fight.js';
 import * as runner from './runner.js';
@@ -515,13 +516,17 @@ const modeOf = (c, monsters, act = null) => {
 /** The bonus and the dice of one attack. Whether two d20 are rolled is modeOf()'s to say. */
 const plainly = (c, act) => ({ ...runner.ownRoll(c, act.bonus + (flankOf(c, act)?.plus || 0), 'attack'), advantage: false, disadvantage: false });
 
+/** What a critical hit of theirs on that one does, by the rules of the table. */
+const critsBy = (c, target) => critsOn(settingsOf(getState().tableRules, 'critical-hits'), c, target);
+
 function swing(c, act, monsters) {
   const target = find(aims.get(c.id));
   const mode = modeOf(c, monsters, act);
   const rng = cryptoRng('monster');
   const r = rollOwn(plainly(c, act), { advantage: mode === 'adv', disadvantage: mode === 'dis' }, rng);
-  const parts = act.parts.map((p) => ({ type: p.type, amount: Math.max(0, roll(p.dice, { crit: r.isCrit, rng }).total) }));
-  swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, name: act.name, roll: r, parts, flank: flankOf(c, act)?.words,
+  const crits = critsBy(c, target);
+  const parts = act.parts.map((p) => ({ type: p.type, amount: Math.max(0, roll(p.dice, { crit: r.isCrit, crits, rng }).total) }));
+  swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, name: act.name, roll: r, parts, flank: flankOf(c, act)?.words, spared: r.isCrit && crits === 'none',
     target: target?.id || null,
     hit: r.isCrit ? true : r.isFumble ? false : target ? r.total >= runner.nowOf(target).ac : null });
 }
@@ -531,9 +536,9 @@ const partsWords = (parts) => parts.map((p) => `${p.amount} ${p.type}`).join(' +
 function swingLine(s, redraw, notSaved) {
   const target = find(s.target);
   const total = s.parts.reduce((n, p) => n + p.amount, 0);
-  const how = s.roll.isCrit ? 'a critical hit' : s.roll.isFumble ? 'a natural 1, misses'
+  const how = s.spared ? 'a natural 20, and a plain hit against a hero of that level' : s.roll.isCrit ? 'a critical hit' : s.roll.isFumble ? 'a natural 1, misses'
     : s.hit === null ? null : s.hit ? 'hits' : 'misses';
-  const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll.isCrit ? ' is-crit' : ''}${s.done ? ' is-done' : ''}` },
+  const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll.isCrit && !s.spared ? ' is-crit' : ''}${s.done ? ' is-done' : ''}` },
     el('span', {}, el('strong', {}, s.name), ` ${s.roll.total} to hit`, s.flank ? ` with Flanking (${s.flank})` : '',
       target ? ` ${target.name}, AC ${runner.nowOf(target).ac}` : '', how ? `: ${how}` : '',
       s.hit === false ? '' : `. ${partsWords(s.parts)}`));
@@ -570,7 +575,7 @@ function oddsWords(c, act, target, mode) {
   if (!target) return `about ${Math.round(usual)}`;
   // With what lies on both of them: a die that is added counts as its average.
   const own = plainly(c, act);
-  const m = { advantage: mode === 'adv', disadvantage: mode === 'dis' };
+  const m = { advantage: mode === 'adv', disadvantage: mode === 'dis', crits: critsBy(c, target) };
   const bonus = Math.round(own.mod + own.dice.reduce((n, x) => n + average(x.dice) * (x.less ? -1 : 1), 0));
   const { ac } = runner.nowOf(target);
   return `${pct(hitChance(bonus, ac, m).hit)} to hit, about ${usualDamage({ ...act, bonus }, ac, m).toFixed(1)} a swing`;

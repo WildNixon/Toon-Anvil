@@ -122,11 +122,13 @@ export const DC_LADDER = [{ dc: 5, words: 'Very easy' }, { dc: 10, words: 'Easy'
  * could already make, so 17d6 is seventeen small sums and the answer is
  * exact. `crit` doubles the dice and never the flat bonus, as roll() does.
  */
-export function spread(expr, { crit = false } = {}) {
+export function spread(expr, { crit = false, crits = 'double' } = {}) {
   const spec = parse(expr);
-  let chances = new Map([[spec.flat, 1]]);
+  const way = crit ? crits || 'double' : 'none';
+  const most = way === 'most' ? spec.dice.reduce((n, g) => n + g.sign * g.n * g.sides, 0) : 0;
+  let chances = new Map([[spec.flat * (way === 'all' ? 2 : 1) + most, 1]]);
   for (const g of spec.dice) {
-    for (let i = 0; i < (crit ? g.n * 2 : g.n); i += 1) {
+    for (let i = 0; i < (['double', 'all'].includes(way) ? g.n * 2 : g.n); i += 1) {
       const next = new Map();
       for (const [total, p] of chances) {
         for (let face = 1; face <= g.sides; face += 1) {
@@ -143,6 +145,16 @@ export function spread(expr, { crit = false } = {}) {
   return { min: Math.max(0, Math.min(...totals)), max: Math.max(0, ...totals), mean, chances };
 }
 
+/**
+ * What a critical hit of `by` on `target` does at this table (`crits` of roll()
+ * in dice.js). `rule` is settingsOf(rules, 'critical-hits'). A foe's may be a
+ * plain hit against a hero of a low level.
+ */
+export function critsOn(rule, by, target) {
+  if (!rule) return 'double';
+  return by.side === 'enemy' && target?.kind === 'pc' && target.level < rule.plainBelow ? 'none' : rule.damage;
+}
+
 /** What one swing does on the whole: misses count as nothing, crits as more. */
 export function usualDamage(act, ac, mode = {}) {
   const { hit, crit } = hitChance(act.bonus, ac, mode);
@@ -150,7 +162,7 @@ export function usualDamage(act, ac, mode = {}) {
   let doubled = 0;
   for (const part of act.parts || []) {
     plain += spread(part.dice).mean;
-    doubled += spread(part.dice, { crit: true }).mean;
+    doubled += spread(part.dice, { crit: true, crits: mode.crits }).mean;
   }
   return (hit - crit) * plain + crit * doubled;
 }

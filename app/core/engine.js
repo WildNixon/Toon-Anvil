@@ -34,7 +34,7 @@ import { atSteps, isExhaustion } from './rules2024.js';
 export function resolveAttack(attack, opts = {}) {
   const {
     rng = defaultRng, target = null, advantage = false, disadvantage = false,
-    critRange = 20, extraDamage = [], attackerName = null, dice = [],
+    critRange = 20, extraDamage = [], attackerName = null, dice = [], crits,
   } = opts;
 
   const hitRoll = d20({
@@ -53,7 +53,7 @@ export function resolveAttack(attack, opts = {}) {
   if (hit !== false) {
     const expr = `${attack.damage}${attack.damageBonus
       ? (attack.damageBonus >= 0 ? '+' : '') + attack.damageBonus : ''}`;
-    damage = roll(expr, { crit: hitRoll.isCrit, rng });
+    damage = roll(expr, { crit: hitRoll.isCrit, crits, rng });
     damageParts.push({
       source: attack.name,
       // A weak arm can do nothing. It cannot heal: 1 - 2 is no damage.
@@ -61,7 +61,7 @@ export function resolveAttack(attack, opts = {}) {
       type: attack.damageTypes?.[0] || 'bludgeoning',
     });
     for (const extra of extraDamage) {
-      const r = roll(extra.dice, { crit: hitRoll.isCrit, rng });
+      const r = roll(extra.dice, { crit: hitRoll.isCrit, crits, rng });
       damageParts.push({ source: extra.source || 'rider', amount: r.total, type: extra.type });
     }
   }
