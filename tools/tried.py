@@ -137,7 +137,7 @@ def _waits(pairs) -> dict:
 
 
 def talks_of(lines, scenes, session_id) -> list[dict]:
-    """Each talk of this night. `deal` is 0 to 5 or None, `how` is 'over', 'stopped' or None."""
+    """Each talk of this night, in the order they were played. `deal` is 0 to 5 or None, `how` is 'over', 'stopped' or None."""
     told = _of(lines, session_id, "social_turn", "social_end")
     moves = {ln["id"]: ln for ln in lines if ln.get("type") == "social_move" and _word(ln.get("id"))}
     out = []
@@ -159,7 +159,10 @@ def talks_of(lines, scenes, session_id) -> list[dict]:
         deal, how = _whole(end.get("deal")), end.get("how")
         begun, over = _time(rec.get("liveAt")), [_time(ln.get("ts")) for ln in mine if ln["type"] == "social_end"]
         spent = (over[-1] - begun).total_seconds() if begun and over and over[-1] else None
-        out.append({
+        # When tonight came to it: one from another night was opened long before.
+        came = [t for t in (_time(ln.get("ts")) for ln in mine) if t]
+        when = (begun if rec.get("sessionId") == session_id else None) or min(came, default=None)
+        out.append((when is None, when.timestamp() if when else 0, {
             "turns": len(turns), "back": sum(_said(ln).get("back") is True for ln in mine), "by_hand": len(every) - len(turns),
             "from_phone": len(from_phone), "typed_by_dm": len(turns) - len(from_phone),
             "rolled_there": sum(bool(m) and _said(m).get("total") is None and bool(_list(_said(m).get("dice"))) for m in got),
@@ -167,8 +170,8 @@ def talks_of(lines, scenes, session_id) -> list[dict]:
             "not_used": sum(isinstance(h, dict) and h.get("what") == "passed" for h in _list(rec.get("heard"))),
             **_waits(pairs),
             "deal": deal if deal is not None and 0 <= deal < STEPS else None, "how": how if how in ("over", "stopped") else None,
-            "one_roll": rec.get("simple") is True, "minutes": round(spent / 60) if spent is not None and spent >= 0 else None})
-    return out
+            "one_roll": rec.get("simple") is True, "minutes": round(spent / 60) if spent is not None and spent >= 0 else None}))
+    return [t for *_, t in sorted(out, key=lambda x: x[:2])]
 
 
 def _not_back(lines):
@@ -209,12 +212,14 @@ def fights_of(lines, session_id) -> list[dict]:
 
 
 def healing_of(lines, session_id) -> dict | None:
-    """Hit points that came back, in a fight or out of one, without a rest."""
-    got = [_said(ln) for ln in _of(lines, session_id, "healed") if _whole(_said(ln).get("amount"))]
-    if not got:
+    """Hit points that came back to heroes, in a fight or out of one, without a rest.
+    `others` counts what the DM gave to a foe, or to anybody else with no sheet."""
+    every = [ln for ln in _of(lines, session_id, "healed") if _whole(_said(ln).get("amount"))]
+    got = [_said(ln) for ln in every if _word(ln.get("characterId"))]
+    if not every:
         return None
     return {"times": len(got), "points": sum(p["amount"] for p in got), "for_another": sum(bool(p.get("from")) for p in got),
-            "by_dm": sum(p.get("via") in ("dm", "stage") for p in got)}
+            "by_dm": sum(p.get("via") in ("dm", "stage") for p in got), "others": len(every) - len(got)}
 
 
 def loot_of(lines, drawer, session_id) -> dict:
@@ -331,13 +336,21 @@ def _checks(c: dict | None) -> list[str]:
     return [*out, ""]
 
 
+def _healing(h: dict | None) -> list[str]:
+    out = [f"- Healing: {_n(h['times'], 'time')}, {_n(h['points'], 'hit point')}. {h['for_another']} from one hero to another, {h['by_dm']} by your own Heal button."
+           if h and h["times"] else "- The app saw no hero healed, but for a rest."]
+    if h and h["others"]:
+        out.append(f"- Hit points you gave to a foe or somebody without a sheet: {_n(h['others'], 'time')}.")
+    return [*out, ""]
+
+
 def as_text(found: dict) -> str:
     """The page. Every word in it stands in this file."""
     a, b = (t.astimezone() if t else None for t in (found["first"], found["last"]))
     when = "a night whose time could not be told"
     if a and b:
         when = f"{a.day} {MONTHS[a.month - 1]} {a.year}, {a:%H:%M} to {b:%H:%M} ({_long((b - a).total_seconds())})"
-    healing, loot, (lines, files) = found["healing"], found["loot"], found["unread"]
+    loot, (lines, files) = found["loot"], found["unread"]
     out = [f"# What was tried on {when}", "", "This page has numbers and times only, and no name. The waits are rough: two devices have two clocks.", "",
            "## Talks", ""]
     out += [x for i, t in enumerate(found["talks"], 1) for x in _talk(i, t)] or ["- The app saw no talk.", ""]
@@ -345,8 +358,7 @@ def as_text(found: dict) -> str:
             f"- {_was(loot['said'], 'said to be what it is')}.",
             f"- Handed over and not yet said: {loot['still_veiled']} (all nights).", "", "## Checks", "", *_checks(found["checks"]), "## Fights", ""]
     out += [x for i, f in enumerate(found["fights"], 1) for x in _fight(i, f)] or ["- The app saw no fight.", ""]
-    out += ["## Healing", "", f"- Healing: {_n(healing['times'], 'time')}, {_n(healing['points'], 'hit point')}. {healing['for_another']} from one hero to another, {healing['by_dm']} by your own Heal button."
-            if healing else "- The app saw no healing, but for a rest.", ""]
+    out += ["## Healing", "", *_healing(found["healing"])]
     if lines or files:
         out += ["## What could not be read", "", *([f"- {_n(lines, 'line')} of the log could not be read."] if lines else []),
                 *([f"- {_n(files, 'file')} could not be read."] if files else []), ""]

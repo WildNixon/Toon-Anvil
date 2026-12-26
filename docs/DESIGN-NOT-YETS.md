@@ -217,7 +217,9 @@ is refused in words for every Ollama job (decision 5, the default), the cut mark
 shows under the box, and `tools/cue_trial.mjs` is there to run. `serve.py` was not
 touched: it already passed the cut mark on. The trial reads TALK-B's DM-only words
 when that file is there. Decision 6 stands as proposed: at most 4 faulty of 48.
-Nobody has run it with a model yet.
+Nobody has run it with a model yet. An answer with no words that ended for lack of
+room keeps its cut mark, says so on the screen, and is counted apart in the trial:
+that is what shows whether a model that thinks needs more room than the 120 it gets.
 
 Changelog: 3.12.0. Small to build. The trial needs a person, Ollama and three models. Same builder as TALK-B.
 
@@ -2469,7 +2471,9 @@ the version with the checks (decision 21), so it differs from the text below:
   aloud. `checks_of` counts by `call`. Its waits are the server's own clock.
 - The fight step has the hit that waits for the DM, healing for others, and a save
   that carries a condition. `fights_of` counts hits and what landed, `healing_of`
-  is new.
+  is new, and counts what a foe was given apart.
+- Step 2 has a player prepare something first: "Play something" is empty on a first
+  evening. "Somebody else" is named as what it is for and is not on the list to try.
 - A test plays a short evening in browsers and holds the tool to what the app
   wrote. The text below said no browser.
 

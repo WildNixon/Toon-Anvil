@@ -31,7 +31,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HERE = ['127.0.0.1', 'localhost', '[::1]'];
 const MOST_FAULTY = 4;
 const SAID = {
-  empty: 'No words', number: 'A number in it', long: 'Longer than fits', thinking: "The model's own thoughts in it",
+  empty: 'No words', room: 'No words, its room was used up first', number: 'A number in it', long: 'Longer than fits', thinking: "The model's own thoughts in it",
   preface: 'An opening of its own', list: 'A list',
 };
 
@@ -106,7 +106,7 @@ function pageOf(rows, { model, here }) {
     `- ${here ? 'Ollama ran on this computer.' : 'Ollama ran on another computer, as OLLAMA_URL says.'}`,
     `- Answers: ${rows.length}. The first took ${times[0].toFixed(1)} seconds, the slowest ${Math.max(...times).toFixed(1)}.`,
     `- With a fault: ${faulty.length} of ${rows.length}. ${faulty.length <= MOST_FAULTY ? 'That is few enough' : 'That is too many'} to name this model `
-      + `in the changelog (at most ${MOST_FAULTY}), if the words read well too.`,
+      + `in the changelog (at most ${MOST_FAULTY})${faulty.length <= MOST_FAULTY ? ', if the words read well too' : ''}.`,
     ...Object.entries(SAID).map(([f, words]) => `  - ${words}: ${count(f)}`),
     `- Stopped in the middle: ${cut}. The DM is told so, and it is not counted as a fault.`, '',
     'The count is a guide. A fair line may have a colon of its own. Read them all: are they lines you would play somebody by?', ''];
@@ -135,7 +135,9 @@ for (const one of asks) {
   first ||= got.body;
   if (got.body.model !== first.model) fail('Another model was chosen while the trial ran.');
   const text = got.body.ok ? got.body.text : '';
-  rows.push({ ...one, text, seconds: got.seconds, cut: got.body.cut === true, faults: cueKept(text) ? cueFaults(text) : ['empty'] });
+  const words = cueKept(text);
+  const cut = got.body.cut === true;
+  rows.push({ ...one, text, seconds: got.seconds, cut: Boolean(words) && cut, faults: words ? cueFaults(text) : [cut ? 'room' : 'empty'] });
   if (process.stderr.isTTY) process.stderr.write(`\r${rows.length} of ${asks.length}`);
 }
 if (process.stderr.isTTY) process.stderr.write('\n');

@@ -180,6 +180,20 @@ class Talks(unittest.TestCase):
             self.assertIn(want, page)
             self.assertEqual("One roll decided it" in page, simple)
 
+    def test_they_stand_in_the_order_they_were_played(self):
+        """The files are named by chance, and "Talk 1" is the first of the evening."""
+        def order(*recs):
+            lines = [turn(1, at(50), scene="a-late"), turn(1, at(5), scene="z-first"), turn(2, at(6), scene="z-first"),
+                     *(turn(n, at(20 + n), scene="m-older") for n in (1, 2, 3))]
+            return [t["turns"] for t in tried.talks_of(lines, recs, N1)]
+        late, first = talk("a-late", [(1, None)], liveAt=at(49)), talk("z-first", [(1, None), (2, None)], liveAt=at(4))
+        three = [(1, None), (2, None), (3, None)]
+        self.assertEqual(order(late, first), [2, 1])
+        # Gone on with from another night: it stands where tonight took it up.
+        self.assertEqual(order(late, talk("m-older", three, night=N2, liveAt=at(1, day=20)), first), [2, 3, 1])
+        self.assertEqual(order(late, talk("m-older", three, liveAt="KEPT"), first), [2, 3, 1])
+        self.assertEqual(order(talk("b-untold", [(n, None) for n in range(4)], liveAt=None), late, first), [2, 1, 4])
+
     def test_a_talk_of_another_night_is_not_told(self):
         self.assertEqual(tried.talks_of([turn(1, at(1), scene="t2", night=N2)], [talk("t2", night=N2), talk("t3", night=None)], N1), [])
         # One gone on with tonight has the night it began in, or tonight's lines.
@@ -241,9 +255,19 @@ class Healing(unittest.TestCase):
         lines = [ev("healed", at(1), "ann", target="KEPTANN", amount=8, **{"from": "KEPTBO", "with": "Cure Wounds"}),
                  ev("healed", at(2), "bo", target="KEPTBO", amount=5, **{"with": "Potion"}), ev("healed", at(3), "bo", amount=3, via="dm"),
                  ev("healed", at(3), "bo", amount="KEPTMANY"), ev("healed", at(4), "ann", night=N2, amount=50)]
-        self.assertEqual(tried.healing_of(lines, N1), {"times": 3, "points": 16, "for_another": 1, "by_dm": 1})
+        self.assertEqual(tried.healing_of(lines, N1), {"times": 3, "points": 16, "for_another": 1, "by_dm": 1, "others": 0})
         self.assertIn("Healing: 3 times, 16 hit points", page_of(lines))
         self.assertIsNone(tried.healing_of(lines[4:], N1))
+
+    def test_a_foes_hit_points_are_no_heros_healing(self):
+        foe = ev("healed", at(1), target="KEPTOGRE", amount=30, via="stage")
+        page = page_of([foe])
+        self.assertIn("- The app saw no hero healed, but for a rest.", page)
+        self.assertIn("- Hit points you gave to a foe or somebody without a sheet: 1 time.", page)
+        self.assertNotIn("30 hit points", page)
+        page = page_of([foe, ev("healed", at(2), "bo", amount=3, via="dm")])
+        self.assertIn("- Healing: 1 time, 3 hit points. 0 from one hero to another, 1 by your own Heal button.", page)
+        self.assertIn("without a sheet: 1 time.", page)
 
 
 class Loot(unittest.TestCase):
@@ -407,6 +431,47 @@ class AnEvening(crew.Fight):
         self.came(lambda: len(self.story("check_answered")), 2)
         self.press(dm, "Finish the check", desk.FOLD)
         self.came(lambda: len(self.story("check_closed")) > 0, True)
+
+    def test_the_script_is_playable_as_it_is_written(self):
+        """Steps 2 and 4.2 of the script, pressed in its order."""
+        self.keep("characters", {**self.disk("characters", "ann"), "background": "acolyte"})      # Insight, and Religion
+        dm = self.dm_page = self.desk()
+        ann, kim = self.open("sheet", token=self.ann), self.open("sheet", token=self.kim)
+        dm.click(".talk-panel > summary")
+        self.press(dm, "Open it", ".talk-panel")
+        self.press(dm, "Open it", ".talk-ask")
+        self.shows(ann, "A talk: The toll at the bridge", ".talk-card")
+        ann.click(".talk-card summary:text-is('I prepared for this')")
+        ann.fill("[data-keep^='talk:prep:']", "I asked the ferryman")
+        self.press(ann, "Send it to the DM", ".talk-card")
+        self.press(dm, "Allow it", "[data-talk-move]")
+        self.shows(ann, "The DM allowed it", ".talk-card")
+        ann.click(".talk-card summary:text-is('Play something')")
+        ann.click(".talk-hand button:has-text('I asked the ferryman')")
+        ann.click(".talk-card .talk-pick:has-text('Appeal')")
+        ann.click(".talk-card summary:text-is('Rolled real dice?')")
+        ann.fill("[data-keep^='talk:total:']", "17")
+        self.press(ann, "Send my total", ".talk-card")
+        self.press(dm, "Use it", "[data-talk-move]")
+        self.shows(ann, "The DM used it.", ".talk-card")
+        self.assertEqual(self.disk("scenes", scenes.TALK["id"])["turns"][-1]["token"]["text"], "I asked the ferryman")
+
+        ann.click(".help-out")
+        ann.wait_for_selector(".action-sheet select")
+        ann.select_option(".action-sheet select", label="Religion")
+        ann.locator(".action-sheet .give-one:has-text('Kim Ironhand') input").check()
+        self.press(ann, "Give it", ".action-sheet")
+        self.came(lambda: "Help" in json.dumps(self.disk("characters", "kim").get("effects")), True)
+        dm.click(f"{desk.FOLD} > summary")
+        dm.select_option(desk.WHAT, "s:religion")
+        dm.fill(desk.DC, "12")
+        dm.click(f"{desk.FOLD} [aria-label='Who tries'] button:text-is('Ann Ashdown')")
+        self.press(dm, "Ask their phones", desk.FOLD)
+        self.shows(kim, "with advantage", ".check-ask")
+        kim.click("button:text-matches('^Roll it')")
+        self.came(lambda: len(self.story("check_answered")), 1)
+        self.assertEqual({ln["characterId"] for ln in self.story("check_called")}, {"kim"})
+        self.assertEqual((dm.crashed, ann.crashed, kim.crashed), ([], [], []))
 
     def test_what_it_counts_is_what_was_played(self):
         dm = self.dm_page = self.desk()

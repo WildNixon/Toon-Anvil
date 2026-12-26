@@ -1100,9 +1100,11 @@ def _told(out: dict, text, refused=False, cut=False) -> dict:
     if text and not refused:
         return {"ok": True, **out, "text": text, **({"cut": True} if cut else {})}
     who = SERVICE.get(out["provider"], out["provider"])
-    return {"ok": False, **out, "error":
-            f"The model at {who} did not want to write this. Try again, or choose another in Settings."
-            if refused else "The model sent no words back. Try again, or choose another in Settings."}
+    return {"ok": False, **out, **({"cut": True} if cut else {}), "error":
+            f"The model at {who} did not want to write this. Try again, or choose another in Settings." if refused
+            # It thought its room away. The same room would do the same again.
+            else "The model used up its room before it wrote a word. Choose another in Settings." if cut
+            else "The model sent no words back. Try again, or choose another in Settings."}
 
 
 def _try_openrouter() -> dict:

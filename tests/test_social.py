@@ -570,6 +570,23 @@ class TheTrial(LiveServer):
             self.assertEqual(page.count(f"**{move['name']}**"), 6)
         self.assertIn("small-one-1b.md", run.stdout)
 
+    def test_a_model_that_only_thought_is_told_apart(self):
+        """All its room went into thinking: no words, and not a line that stopped in the middle."""
+        self.says = lambda n: ({"response": ""} if n == 1 else {"response": "He nods.", "done_reason": "length"} if n == 2
+                               else {"response": "", "thinking": "Let me think", "done_reason": "length", "eval_count": 120})
+        run = self.trial()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        page = (self.out / "small-one-1b.md").read_text(encoding="utf-8")
+        for want in ("No words: 1\n", "No words, its room was used up first: 46\n", "Stopped in the middle: 1.", "With a fault: 47 of 48",
+                     "That is too many to name this model in the changelog (at most 4).\n"):
+            self.assertIn(want, page)
+        self.assertNotIn("read well too", page)
+
+    def test_few_faults_still_leave_the_words_to_a_reader(self):
+        self.says = lambda n: {"response": "He nods."}
+        self.assertEqual(self.trial().returncode, 0)
+        self.assertRegex(next(self.out.iterdir()).read_text(encoding="utf-8"), r"few enough to name this model in the changelog \(at most 4\), if the words read well too\.")
+
     def test_another_machine_is_named(self):
         with mock.patch.dict(os.environ, {"OLLAMA_URL": "http://10.0.0.9:11434"}):
             self.assertEqual(self.trial().returncode, 0)

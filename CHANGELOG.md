@@ -84,11 +84,13 @@ What a player does reaches the fight. Reload any page that is still open.
   and nothing leaves the computer. For a clone; the ZIP has none of it.
 - **A trial for "Say it another way"**, `node tools/cue_trial.mjs`: with the app and
   Ollama running it asks your model for 48 lines, says which look faulty, and
-  writes them side by side for you to read.
+  writes them side by side for you to read. It tells a model that sent nothing
+  from one that used up its room by thinking.
 
 ### Changed
 - An empty answer from Ollama is said in words, "The model sent no words back", for
-  every job a model on your computer does. It was taken for an answer before.
+  every job a model on your computer does. It was taken for an answer before. A
+  model that used up its room before it wrote a word is said to have done that.
 - "Say it another way" puts up no empty box, and says when a line stopped in the
   middle or is too long to keep whole.
 - Heavy armour's disadvantage on Stealth is counted in a check, which it was not.

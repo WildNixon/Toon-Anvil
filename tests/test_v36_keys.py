@@ -1130,6 +1130,15 @@ class Ollama(Kept, LiveServer):
         self.local.answer = ({"response": "words", "done_reason": "length"},)
         self.assertIs(self.ask()[1]["cut"], True)
 
+    def test_room_used_up_before_a_word_is_said_as_that(self):
+        """A model that thinks can spend it all on that. "Try again" would not help."""
+        self.local.answer = ({"response": "", "thinking": "Let me think", "done_reason": "length", "eval_count": 120},)
+        for job in self.jobs():
+            status, body = self.ask(job)
+            self.assertEqual((status, body["ok"], body.get("cut")), (502, False, True), job)
+            self.assertEqual(body["error"], "The model used up its room before it wrote a word. Choose another in Settings.", job)
+        self.assertNotIn("cut", connectors._told({"provider": "ollama"}, ""))
+
     def test_the_answer_says_whether_ollama_is_here(self):
         for said in ({"response": "words"}, {"response": ""}):
             self.local.answer = (said,)

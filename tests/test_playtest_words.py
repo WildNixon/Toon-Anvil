@@ -68,6 +68,18 @@ class TheScript(unittest.TestCase):
                 self.assertIn(f"**{word}**", steps[step])
         self.assertIn("tools/tried.py", steps["7"])
 
+    def test_nothing_is_pressed_before_it_can_be(self):
+        """Each of these did nothing, or harm, for a DM who followed the script to the letter."""
+        steps = {m[1]: flat(m[0]) for m in re.finditer(r"^## Step (\d)\..*?(?=^## |\Z)", STEPS, re.M | re.S)}
+        for step, *words in (("2", "**Rolled real dice?**", "**Send my total**"), ("2", "**I prepared for this**", "**Allow it**", "**Play something**"),
+                             ("4", "**Help another hero**", "**Who tries**")):
+            at = [steps[step].find(w) for w in words]
+            self.assertTrue(-1 not in at and at == sorted(at), f"step {step}: {words} stand at {at}")
+        self.assertIn("pick that same skill", steps["4"])
+        # With six foes or fewer it lists nobody a hero means to hit.
+        self.assertNotRegex(steps["6"], r"\*\*Somebody else\*\* once")
+        self.assertRegex(steps["6"], r"\*\*Somebody else\*\* is for a hit on a hero or an ally, or when more than six foes stand")
+
     def test_only_one_person_says_that_a_table_has_played_it(self):
         self.assertIn('Whether this was "a table has played it" is for you to say, and for nobody else.', flat(STEPS))
 

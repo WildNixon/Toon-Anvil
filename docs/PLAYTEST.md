@@ -33,11 +33,15 @@ Press **Start the session**: the night is counted from here.
 
 Press **Open it**, and once more in the box that comes. One player's phone at a
 time goes on with the talk: they pick a way and a manner and press **Roll and send**.
-Ask one of them to roll real dice, type the total and press **Send my total**.
+Ask one of them to roll real dice: instead of **Roll and send** they open
+**Rolled real dice?**, type the total and press **Send my total**.
 At your screen press **Use it**. Once, open "Change it first", type **Another total**
-and then use it. Once, press **Take the last one back** and play it again. Let
-somebody use **Play something**. When it has come to something, **End the talk**, pick
-the end, **End it**.
+and then use it. Once, press **Take the last one back** and play it again.
+Then a thing to play: one player opens **I prepared for this**, writes a line and
+presses **Send it to the DM**. You press **Allow it**. On their next turn they open
+**Play something**, press that line and roll. On a first evening there is nothing
+else in it yet: secrets, kept promises, handouts and won fights join it. When it
+has come to something, **End the talk**, pick the end, **End it**.
 
 *Look for:* how long a player waits for you. Whether two clocks help you or only
 give you something to look at. Whether you knew what to have the person say.
@@ -69,9 +73,13 @@ On the Stage, in "The party", open "A check". Three times:
    nobody plays, type the total and press **Count it**. Read the line that says whether
    the group passes, then **Finish the check**. A total of 15 or more offers
    **They are hidden, with** that number: take it once.
-2. One hero alone, with a DC you do tell. First somebody presses **Help another hero**
-   on their own sheet.
-3. One you ask for aloud: **Watch for it**, and they roll on their sheets as always.
+2. One hero alone, with a DC you do tell and with help. Choose the skill first and
+   say it aloud: help is for one skill and lies unused at another. A player whose
+   hero is proficient in it presses **Help another hero**, under the skills of their
+   sheet, and has to pick that same skill there. At your screen, under **Who tries**,
+   press the names of all the others off. Tick **Tell them the DC**, press **Ask their
+   phones**. The one who was helped sees "with advantage" on **Roll it**.
+3. One you ask for aloud. Press the names on again first. **Watch for it**, and they roll on their sheets as always.
 
 *Look for:* whether a kept DC shows on any phone. Whether the players knew what to
 do without being told. Whether you would rather have asked aloud.
@@ -99,7 +107,9 @@ Press **To the fight**, or **Everyone** and add the foes. **Roll initiative & st
    **They react** or **Not now**.
 3. **A hit.** A player rolls an attack on their sheet and says nothing. It waits on
    your screen with a button for each foe, and each says **hits** or **misses**. Press the
-   one it was for. Use **Somebody else** once, and **Missed** once.
+   one it was for, and **Missed** once. **Somebody else** is for a hit on a hero or an
+   ally, or when more than six foes stand: leave it alone otherwise. Whoever you pick
+   there loses the hit points.
 4. **Healing.** A healing spell on another hero: the phone asks who, then **Heal**. Then a
    potion with **Give to…**, or **Heal with Lay On Hands**.
 
@@ -185,7 +195,11 @@ of the steps to this table, and this table to the code.
 | End the talk | `app/modes/dm/social.js` | `onNow` |
 | End it | `app/modes/dm/social.js` | `endCard` |
 | Roll and send | `app/ui/components/sceneside.js` | `rolling` |
+| Rolled real dice? | `app/ui/components/sceneside.js` | `ownDice` |
 | Send my total | `app/ui/components/sceneside.js` | `ownDice` |
+| I prepared for this | `app/ui/components/sceneside.js` | `prepared` |
+| Send it to the DM | `app/ui/components/sceneside.js` | `prepared` |
+| Allow it | `app/modes/dm/social.js` | `preparedCard` |
 | Play something | `app/ui/components/sceneside.js` | `hand` |
 | Put it in the drawer | `app/modes/dm/drawer-panel.js` | `makerPanel` |
 | Give veiled | `app/modes/dm/drawer-panel.js` | `waitingCard` |
@@ -193,6 +207,7 @@ of the steps to this table, and this table to the code.
 | Say what it is | `app/modes/dm/drawer-panel.js` | `outRow` |
 | As a group | `app/modes/dm/party.js` | `weighPart` |
 | Tell them the DC | `app/modes/dm/party.js` | `weighPart` |
+| Who tries | `app/modes/dm/party.js` | `weighPart` |
 | Ask their phones | `app/modes/dm/party.js` | `weighPart` |
 | Watch for it | `app/modes/dm/party.js` | `weighPart` |
 | Count it | `app/modes/dm/party.js` | `watchPart` |
