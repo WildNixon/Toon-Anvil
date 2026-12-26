@@ -729,6 +729,9 @@
 :where([data-seat='dm']) .drawer-roll > div { flex: 1 1 160px; min-width: 0; }
 :where([data-seat='dm']) .drawer-does { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 0 12px; }
 :where([data-seat='dm']) .drawer-does > div { min-width: 0; }
+.cover-worth { display: flex; gap: 8px; }
+.cover-worth input { flex: 1; min-width: 0; }
+.cover-worth select { flex: none; width: 84px; }
 .drawer-wrong { margin: 4px 0 0; color: var(--bad, var(--accent)); font: 600 14px/1.4 var(--ui); }
 .drawer-wrong:empty { display: none; }
 :where([data-seat='dm']) .drawer-comes { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--etch); border-radius: 6px; }

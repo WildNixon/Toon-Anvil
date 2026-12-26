@@ -14,6 +14,8 @@ import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { offerDice } from '../sheet/extras.js';
 import { fromCopper, subtractCoins, toCopper } from '../../core/rules2024.js';
 import { saveCharacter, go } from '../../app.js';
+import { isVeiled, UNSAID } from '../../core/veil.js';
+import { askSheet } from '../../ui/kit.js';
 import { asPrice, haggleRules, offerFor, repute } from './pricing.js';
 import {
   WAYS, addedAfter, askingPrice, boughtUp, comesBack, haggleDoor, haggleEvent, hereOf, nextCart, purchaseEvent, regardNow, tradeOf, tryHaggle,
@@ -488,14 +490,19 @@ function sellPanel(derived) {
   const row = (item) => {
     const back = offerFor(item, priceModFor(campaign));
     const n = countOf(item);
-    const press = (many, words) => el('button', { class: 'act ghost small',
-      'aria-label': words.replace(' for ', ` ${item.name} for `),
-      onClick: () => sell(item, many, back) }, words);
+    const veiled = isVeiled(item);
+    const press = (many, which) => {
+      const price = asPrice(back * many);
+      return el('button', { class: 'act ghost small', 'aria-label': `Sell ${which}${item.name}${veiled ? ' as it looks' : ''} for ${price}`,
+        onClick: async () => { if (!veiled || await sureOf(item, many, price)) await sell(item, many, back); } },
+      `Sell ${which}${veiled ? 'as it looks ' : ''}for ${price}`);
+    };
+    const says = [veiled ? `${UNSAID}.` : '', veiled && !(back > 0) ? 'It does not look worth anything to a shop.' : ''].filter(Boolean).join(' ');
     return el('li', {},
       el('span', {}, item.name, n > 1 ? el('b', { class: 'pack-count' }, ` ×${n}`) : null,
-        item.equipped ? el('small', {}, 'in use') : null),
-      n > 1 ? el('span', { class: 'pack-sell' }, press(1, `Sell one for ${asPrice(back)}`),
-        press(n, `Sell all for ${asPrice(back * n)}`)) : press(1, `Sell for ${asPrice(back)}`));
+        item.equipped ? el('small', {}, 'in use') : null, says ? el('small', { class: 'pack-unsaid' }, says) : null),
+      veiled && !(back > 0) ? null
+        : n > 1 ? el('span', { class: 'pack-sell' }, press(1, 'one '), press(n, 'all ')) : press(1, ''));
   };
   const list = derived.inventory;
   panel.append(el('ul', { class: 'pack-lines' }, list.slice(0, 8).map(row)));
@@ -505,6 +512,11 @@ function sellPanel(derived) {
   }
   return panel;
 }
+
+/** Asked before a thing nobody has named is sold: it goes for its look, and a shop does not give it back. */
+const sureOf = (item, many, price) => askSheet(`Sell ${many > 1 ? `${many} × ` : ''}${item.name}?`, (done) => [
+  el('p', {}, `${UNSAID}. You get ${price}, for what it looks to be. It may be worth more.`),
+  el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(true) }, 'Sell it')], 'Keep it');
 
 /** Coin that came or went with no shop in it: a reward, a bribe, a bet. */
 function adjustPanel() {
@@ -535,16 +547,21 @@ async function adjustPurse(cp) {
 
 let selling = false;
 
-/** Sell `many` of a stack, each for `eachCp`. */
+/**
+ * Sell `many` of a stack, each for `eachCp`. Only what was on the row is sold:
+ * the DM may have said meanwhile what the thing is, and it keeps its id then.
+ */
 async function sell(item, many, eachCp) {
   if (selling) return;
   selling = true;
   let sold = 0;
+  let other = false;
   try {
     await saveCharacter((c) => {
       // As the pack is now: a drop on another screen may have left fewer.
       const mine = (c.inventory || []).find((i) => i.id === item.id);
-      sold = mine ? Math.min(many, countOf(mine)) : 0;
+      other = Boolean(mine) && ((mine.veil ?? null) !== (item.veil ?? null) || offerFor(mine, priceModFor(campaign)) !== eachCp);
+      sold = mine && !other ? Math.min(many, countOf(mine)) : 0;
       if (!sold) return c;
       if (sold < countOf(mine)) mine.qty = countOf(mine) - sold;
       else c.inventory = c.inventory.filter((i) => i !== mine);
@@ -556,9 +573,12 @@ async function sell(item, many, eachCp) {
       const price = asPrice(priceCp);
       const what = `Sold ${sold > 1 ? `${sold} × ` : ''}${item.name} for ${price}`;
       toast(what, 'ok');
-      await logAfter('sale', stampDay({ item: item.name, price, priceCp, qty: sold }, campaign),
+      await logAfter('sale', stampDay({ item: item.name, price, priceCp, qty: sold,
+        // The token says to the DM which thing it was, and nothing to anybody else.
+        ...(isVeiled(item) ? { veil: item.veil } : {}), ...(shop ? { vendor: shop.name, shopId: shop.id } : {}) }, campaign),
         { campaignId: campaign?.id, summary: what });
-    } else toast(`${item.name} is not in your pack any more`, 'warn');
+    } else if (other) toast('It is not as it was. Look again.', 'warn');
+    else toast(`${item.name} is not in your pack any more`, 'warn');
   } finally { selling = false; }
   draw();
 }

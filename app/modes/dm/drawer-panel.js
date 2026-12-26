@@ -11,11 +11,12 @@
 
 import { el, getState, inTurn, keeping, setState, toast } from '../../core/store.js';
 import { changeRecord, db, notSaved } from '../../core/db.js';
-import { logAfter } from '../../core/events.js';
+import { logAfter, logOf } from '../../core/events.js';
+import { COIN_CP } from '../../core/rules2024.js';
 import { activeCampaign } from '../../core/campaign.js';
 import * as session from '../../core/session.js';
 import { CHEST, trade } from '../../core/trade.js';
-import { COVER_WORDS, canVeil, coverProblems, itemKnownEvent, sayWhatItIs } from '../../core/veil.js';
+import { COVER_WORDS, canVeil, coverProblems, itemKnownEvent, sayWhatItIs, veiledEntry } from '../../core/veil.js';
 import { askSheet, field } from '../../ui/kit.js';
 import { asPrice } from '../shop/pricing.js';
 import { RARITIES } from '../shop/stock.js';
@@ -25,7 +26,7 @@ import { callButtons } from './callit.js';
 import { MAKING, PROBLEM_WORDS, basesOf, madeName, makeItem, rollRecipe } from '../shop/making.js';
 import { homeOf } from './trades.js';
 import {
-  chestTo, chestsWith, countHeld, drawerOf, handTo, heldBy, moveDrawer, newRecord, newToken, sayTo, unreadOf,
+  chestTo, chestsWith, countHeld, drawerOf, handTo, heldBy, moveDrawer, newRecord, newToken, sayTo, soldAs, unreadOf,
 } from './drawer.js';
 
 /* ------------------------------------------------------------------ */
@@ -344,23 +345,46 @@ const inTheirBooks = (thing, books) => {
   return Boolean(entry?.custom && !entry.dmOnly);
 };
 
+/**
+ * An amount and a coin as copper, or undefined for an empty box. What is no
+ * number, or has a part smaller than a copper piece, is not rounded: it comes
+ * out as no whole number, and coverProblems() refuses it. `unread` is what the
+ * browser says of a box whose words are no number: its value is empty too.
+ */
+export function worthFrom(amount, coin, unread = false) {
+  if (unread) return NaN;
+  if (!String(amount).trim()) return undefined;
+  const cp = Number(amount) * COIN_CP[coin];
+  // 0.29 x 100 is 28.999999999999996 to a computer.
+  return Math.abs(cp - Math.round(cp)) < 1e-6 ? Math.round(cp) : cp;
+}
+
 /** Ask what the players see of it. Resolves the cover, or null when it was called off. */
 export const askCover = (thing, books) => askSheet('What do the players see?', (done) => {
   const name = el('input', { type: 'text', maxlength: '80', value: plainName(thing, books), 'aria-label': 'What it looks like, in a name' });
   const text = el('textarea', { rows: '3', maxlength: '600', 'aria-label': 'What they see of it',
     placeholder: 'A plain band, scratched on the inside. You may leave this empty.' });
   const says = el('p', { class: 'drawer-wrong', role: 'status' });
-  const now = () => ({ name: name.value, text: text.value });
+  const worth = el('input', { type: 'number', min: '0', step: 'any', inputmode: 'decimal', 'aria-label': 'What it looks to be worth' });
+  const coin = el('select', { 'aria-label': 'In which coin' }, ['cp', 'sp', 'gp', 'pp'].map((c) => el('option', { value: c, selected: c === 'gp' }, c.toUpperCase())));
+  const plain = veiledEntry(thing, null, books?.equipment, null);
+  const now = () => {
+    const worthCp = worthFrom(worth.value, coin.value, worth.validity.badInput);
+    return { name: name.value, text: text.value, ...(worthCp === undefined ? {} : { worthCp }) };
+  };
   const give = el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(now()) }, 'Give it as this');
   const look = () => {
     const wrong = coverProblems(thing, now());
     says.textContent = name.value.trim() || wrong[0] !== 'name' ? wrong.map((w) => COVER_WORDS[w]).join(' ') : 'Give it a name to go by.';
     give.disabled = wrong.length > 0;
   };
-  for (const box of [name, text]) box.addEventListener('input', look);
+  for (const box of [name, text, worth, coin]) box.addEventListener('input', look);
   look();
   return [el('p', { class: 'muted' }, `It is ${thing.name}. The players see this instead, and that nobody has said what it is.`),
-    field('A name for what it looks like', name), field('What they see of it', text), says,
+    field('A name for what it looks like', name), field('What they see of it', text),
+    field('What it looks to be worth', el('div', { class: 'cover-worth' }, worth, coin)),
+    el('p', { class: 'muted' }, `A shop pays half of this, as for anything, and every player can read the number. Left empty, ${
+      plain.costCp ? `it is the price of a plain ${plain.base}: ${asPrice(plain.costCp)}` : 'no shop buys it'}.`), says,
     inTheirBooks(thing, books) ? el('p', { class: 'muted' },
       'This one is your own, and every player can read your own things in their books. Their pack will not say it is this one.') : null,
     give].filter(Boolean);
@@ -376,14 +400,14 @@ const ask = (title, words, yes) => askSheet(title, (done) => [el('p', {}, words)
 /* reading it                                                          */
 /* ------------------------------------------------------------------ */
 
-let read = null;          // { records, shops, heroes, chests, campaign, books }, or null before the first time
+let read = null;          // { records, shops, heroes, chests, campaign, books, sales }, or null before the first time
 const chosen = new Map(); // who was chosen for each thing, by its record
 const run = inTurn();
 
 export async function readDrawer() {
-  const [records, shops, bags, campaign, books] = await Promise.all([db.list('drawer'), db.list('shops').catch(() => []), everyBag(),
-    giftCampaign(), smithy().catch(() => null)]);
-  read = { records, shops, ...bags, campaign, books };
+  const [records, shops, bags, campaign, books, sales] = await Promise.all([db.list('drawer'), db.list('shops').catch(() => []), everyBag(),
+    giftCampaign(), smithy().catch(() => null), logOf(['sale']).catch(() => [])]);
+  read = { records, shops, ...bags, campaign, books, sales };
 }
 
 /** What waits in the drawer of a campaign: for the shelf of a shop. */
@@ -579,6 +603,11 @@ function whereabouts(record) {
   const cannot = unread.length ? `. ${capital(list(unread))} cannot be read just now` : '';
   const has = `${list(who)} ${who.length > 1 ? 'have' : 'has'} "${record.cover?.name || 'its look'}"`;
   if (record.state === 'known') return `Said what it is${day}${who.length ? `. Not told yet: ${has}` : ''}${cannot}`;
+  const sold = who.length ? null : soldAs(record, read.sales);
+  if (sold) {
+    return `Sold as "${record.cover?.name}"${sold.vendor ? ` at ${sold.vendor}` : ''}${sold.day === null ? '' : ` on day ${sold.day}`}${
+      sold.price ? ` for ${sold.price}` : ''}${cannot || '. Nobody holds it'}`;
+  }
   return `Veiled: ${who.length ? has : cannot ? `"${record.cover?.name}"` : `nobody holds "${record.cover?.name}" any more`}${cannot}`;
 }
 

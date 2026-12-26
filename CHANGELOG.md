@@ -115,6 +115,18 @@ What a player does reaches the fight. Reload any page that is still open.
 - **A book for another game is said to be one**, and nothing of it is filed. "Read it
   as fifth edition" files it after all. The same book under a second name is not
   filed twice, unless you press "File it all the same".
+- **A thing nobody has named can be sold for what it looks to be.** The Market says
+  so on its row, names the price and asks once before it goes. When you give a
+  thing veiled you may say what it looks to be worth; left empty, it is the price of
+  the plain thing it is made on. One that looks worth nothing has no button. The
+  drawer then says where it was sold, on which day and for how much, and you can
+  take it back into the drawer.
+- **Small heaps of one material count together.** Diamond dust worth 30 GP and more
+  of it worth 80 GP pay for Stoneskin. The question names each heap that goes and
+  how much of it, the cheapest first. Four ivory strips may lie in two entries.
+  If the pack changes before your yes, so that other amounts would go, it asks
+  again. A casting taken back gives every heap back, in an old pack too.
+  Where a spell asks for one diamond, two small ones are still not one.
 
 ### Changed
 - Heavy armour's disadvantage on Stealth is counted in a check, which it was not.
@@ -192,6 +204,8 @@ What three reviews of the joined checks found, each with a test, and False Life.
   at a line's end are whole, and titles, turned pages and the words typed into a
   form are kept. A book that writes a hyphen as several signs, as the open 2014
   rules do, gives all its spells. Books read before are read again when opened.
+- **What the DM named or priced anew while the player's Market stood open is not
+  sold at the old price.** The Market says "It is not as it was. Look again."
 
 ### Not yet
 - A whole class of your own cannot be made or picked in Build yet. The measure knows one
@@ -215,6 +229,12 @@ What three reviews of the joined checks found, each with a test, and False Life.
 - A Spell Scroll, and anything the book gives no price, cannot be made.
 - Halfling Luck and Indomitable Might are named beside a chance and not counted
   in it.
+- What a veiled thing looks to be worth is said when you give it. To change it,
+  take the thing back and give it again. A thing sold does not appear on that
+  shop's shelf by itself.
+- Which heaps of a material go is not the player's to choose. A heap nobody knows
+  the worth of is not added to others, nor is one in another pack or the party
+  chest.
 
 ## [3.12.0] - 2026-12-25
 

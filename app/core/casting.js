@@ -80,12 +80,13 @@ const slotsThisTurn = (hero, turn) => (
  *
  * { ok, reason: 'ok' | 'ask' | 'ritual' | 'no slot' | 'pool', questions, hero,
  *   level, paid: 'slot' | 'pact' | 'pool' | 'free' | 'ritual' | 'cantrip' |
- *   null, minutes, targets, used, without, events }
+ *   null, minutes, targets, used, took, without, events }
+ * `took` is the entries of the pack that `used` names, as they were.
  * Unless `ok`, `hero` is the one that was given, untouched.
  */
 export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], remember = false, alone = null } = {}) {
   const no = (reason, questions = []) => ({ ok: false, reason, questions, hero, level: null, paid: null, minutes: null,
-    targets: null, used: [], without: [], events: [] });
+    targets: null, used: [], took: [], without: [], events: [] });
   if (how.ritual && !canRitual(d, spell)) return no('ritual');
   const pay = payFor(hero, d, spell, how);
   if (pay.error) return no(how.pool ? 'pool' : 'no slot');
@@ -114,7 +115,9 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
   parts.forEach((part, i) => {
     const hit = taken.found[i];
     if (hit && part.used) {
-      questions.push({ kind: 'material', state: 'uses', key: `material:uses:${hit.entry.id ?? hit.entry.name}`, part, item: hit.entry, units: hit.units });
+      // Of several heaps a yes is to how much of each: that changes with what is in the pack.
+      const heaps = [hit, ...hit.more].map((h) => `${h.entry.id ?? h.entry.name}${hit.more.length ? `*${h.units}` : ''}`);
+      questions.push({ kind: 'material', state: 'uses', key: `material:uses:${heaps.join('+')}`, part, item: hit.entry, units: hit.units, more: hit.more });
     } else if (!hit && (part.used || !waved)) {
       shown ||= !part.used;
       // "I have it" is an answer for this casting too, not only for the next.
@@ -135,7 +138,7 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
   if (taken.used.length) next = { ...next, inventory: taken.pack };
   if (remember && shown) next = { ...next, hasMaterials: [...(hero.hasMaterials || []), spell.id] };
   return { ok: true, reason: 'ok', questions: [], hero: next, level: pay.level, paid, minutes: how.ritual ? ritualMinutes(spell) : null,
-    targets: targetsAt(spell, pay.level), used: taken.used, without, events };
+    targets: targetsAt(spell, pay.level), used: taken.used, took: taken.took, without, events };
 }
 
 /**
@@ -149,10 +152,7 @@ export function tookBy(hero, done, how, d) {
   if (done.hero.slotTurn !== hero.slotTurn && done.hero.slotTurn) {
     took.turn = { turn: done.hero.slotTurn.turn, spell: done.hero.slotTurn.spells.at(-1) };
   }
-  if (done.used.length) {
-    const left = new Map(done.hero.inventory.map((e) => [e.id, Number(e.qty) || 1]));
-    took.things = (hero.inventory || []).map((e) => ({ ...e, qty: (Number(e.qty) || 1) - (left.get(e.id) || 0) })).filter((e) => e.qty > 0);
-  }
+  if (done.took.length) took.things = done.took;
   // A minute of casting ended what they held, and nothing took its place.
   if (hero.concentration && !done.hero.concentration) took.ended = { held: heldNow(hero), last: done.hero.concentrationLast?.id };
   return Object.keys(took).length ? took : null;
@@ -182,11 +182,15 @@ export function questionWords(q, spell) {
   if (q.state === 'missing') {
     return `${spell.name} asks for ${q.part.what}${q.part.used ? ', which the spell uses up' : ''}. There is none in your pack.`;
   }
-  const worth = worthOf(q.item);
-  const said = /\bGP\b/i.test(q.item.name) || worth === null ? ''
-    : ` (${(worth / 100).toLocaleString('en-US')} GP${q.units > 1 ? ' each' : ''})`;
-  return `This uses up: ${q.units > 1 ? `${q.units} x ` : ''}${q.item.name}${said}.${
-    worth === null ? ' The app does not know what it is worth.' : ''}`;
+  const heap = (item, units) => {
+    const worth = worthOf(item);
+    const said = /\bGP\b/i.test(item.name) || worth === null ? ''
+      : ` (${(worth / 100).toLocaleString('en-US')} GP${units > 1 ? ' each' : ''})`;
+    return `${units > 1 ? `${units} x ` : ''}${item.name}${said}`;
+  };
+  // Of several heaps each has a worth: one nobody knows it of is never among them.
+  return `This uses up: ${listed([heap(q.item, q.units), ...(q.more || []).map((h) => heap(h.entry, h.units))])}.${
+    worthOf(q.item) === null ? ' The app does not know what it is worth.' : ''}`;
 }
 
 /* ------------------------------------------------------------------ */
