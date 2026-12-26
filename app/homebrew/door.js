@@ -8,7 +8,7 @@
 
 import { el, inWords, toast } from '../core/store.js';
 import { authHeaders, serverBase } from '../core/db.js';
-import { CATEGORY_LABELS, followBook, nowReading, stopReading, uploadId, uploadPdf, verdictLine } from '../core/shelf.js';
+import { CATEGORY_LABELS, followBook, nowReading, readAgain, SAY_ELSE, stopReading, uploadId, uploadPdf, verdictLine } from '../core/shelf.js';
 import { ACCEPT, READS, insteadOf, readBrought } from './read-file.js';
 import { contentRow, DEAD_WORDS } from './correct.js';
 import { CLASS_NAMES } from './reader.js';
@@ -144,6 +144,8 @@ async function foundInPdf(row, res) {
   }
   row.book = doc;
   row.say = res.say || verdictLine(res);
+  // The very same file, brought under a new name.
+  if (res.alreadyKnown && res.name && res.name !== row.name && !res.sameAs) row.say = `This is the same file as "${res.name}", which is here already. It was not filed a second time. ${row.say}`;
   app.saved();
 }
 
@@ -166,15 +168,17 @@ async function openFromBook(row, s) {
   app.draw();
 }
 
+/** The splitter's text without the lines and strokes of its tables. */
+export const bookWords = (t) => String(t || '').replace(/^\s*\|[\s|:-]+\|\s*$\n?/gm, '').replace(/^\s*\|(.*)\|\s*$/gm, (_, r) => r.split('|').map((c) => c.trim()).join(' | ')).replace(/^- /gm, '\u2022 ');
+
 /** A record the splitter wrote, with its text as the sheet shows it. */
 export function fromBook(rec, { file = null, scanned = 0 } = {}) {
-  const words = (t) => String(t || '').replace(/^\s*\|[\s|:-]+\|\s*$\n?/gm, '').replace(/^\s*\|(.*)\|\s*$/gm, (_, r) => r.split('|').map((c) => c.trim()).join(' | ')).replace(/^- /gm, '\u2022 ');
   // A class of the book's own, such as an artificer, is none that Build knows. The person hears its name and chooses.
   const other = rec.class && !CLASS_NAMES.includes(rec.class);
   return { ...rec, sourceFile: rec.sourceFile || file, kind: 'subclass', _classSure: rec.classSource ? ['said', 'chapter'].includes(rec.classSource) : Boolean(rec.class),
     ...(other ? { class: null, _otherClass: rec.class.replace(/\b[a-z]/g, (c) => c.toUpperCase()) } : {}),
     ...(scanned ? { _scanned: true } : {}),
-    features: (rec.features || []).map(({ levelGuessed, ...f }) => ({ ...f, text: words(f.text), ...(levelGuessed ? { _guess: true } : {}) })) };
+    features: (rec.features || []).map(({ levelGuessed, ...f }) => ({ ...f, text: bookWords(f.text), ...(levelGuessed ? { _guess: true } : {}) })) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -351,7 +355,7 @@ function byHand() {
 }
 
 const KINDS = { subclasses: ['subclass', 'subclasses'], monster: ['monster', 'monsters'], magic_item: ['magic item', 'magic items'], spell: ['spell', 'spells'], feat: ['feat', 'feats'], species: ['species', 'species'],
-  background: ['background', 'backgrounds'], equipment: ['piece of gear', 'pieces of gear'], class: ['class', 'classes'], mechanic: ['rule', 'rules'], unclassified: ['other part', 'other parts'], sections: ['section', 'sections'] };
+  background: ['background', 'backgrounds'], equipment: ['list of gear', 'lists of gear'], class: ['class', 'classes'], class_options: ['class option', 'class options'], rule: ['rule of its own', 'rules of its own'], mechanic: ['rule', 'rules'], unclassified: ['other part', 'other parts'], sections: ['section', 'sections'] };
 /** { magic_item: 1, monster: 3 } -> "1 magic item and 3 monsters" */
 export const kindWords = (counts) => inWords(Object.entries(counts || {}).filter(([, n]) => n > 0).map(([k, n]) => howMany(n, ...(KINDS[k] || [k.replace(/_/g, ' '), k.replace(/_/g, ' ')]))));
 
@@ -372,6 +376,18 @@ function bookRows(r) {
   if (kinds.length) {
     out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, `Also in it: ${kindWords(Object.fromEntries(kinds.map((k) => [k.kind, k.count])))}.`),
       small('Show them in the library', () => app.openBook(r.book), { class: 'act ghost small' })));
+  }
+  const [answer, as] = SAY_ELSE[pdf.why] || [];
+  if (answer && pdf.hash) {
+    out.push(el('div', { class: 'btnrow' }, small(r.busyAs ? 'Reading it...' : answer, async () => {
+      r.busyAs = true;
+      app.draw();
+      const res = await readAgain(pdf.hash, as);
+      r.busyAs = false;
+      if (res.status === 200) await foundInPdf(r, res); else toast(res.error || 'It could not be read. Try it again.', 'warn');
+      app.draw();
+    }, { disabled: Boolean(r.busyAs) }), pdf.sameAs ? small('Show the one that is here', () => app.openBook(pdf.sameAs.document), { class: 'act ghost small' }) : null));
+    return out;
   }
   if (!subs.length && !kinds.length && pdf.why !== 'unfinished') out.push(byHand());
   if (pdf.adventure) {

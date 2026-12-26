@@ -44,6 +44,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pdf_guard  # noqa: E402
+import pdf_same  # noqa: E402
 from split_pdf import KIND_WORDS, VERSION, portable, slug_for  # noqa: E402
 from table import Damaged, read_record, set_aside, write_whole  # noqa: E402
 
@@ -339,12 +340,14 @@ def found_in(entry: dict) -> dict:
         "scanned": report.get("scanned", 0), "ocr": bool(report.get("ocr")),
         "say": report.get("say") or "", "why": report.get("why"),
         "written": report.get("written", {}), "pages": report.get("pages"),
+        "sameAs": report.get("sameAs"),
     }
 
 
 def is_stale(entry: dict) -> bool:
     """Read by an older splitter, not to its end, or gone since."""
-    return entry.get("why") == "unfinished" or report_of(entry.get("outputDir")).get("splitter", 0) < VERSION
+    first = entry.get("sameAs")                            # the same book, which is gone now: then this one counts
+    return entry.get("why") == "unfinished" or report_of(entry.get("outputDir")).get("splitter", 0) < VERSION or bool(first and not report_of(first))
 
 
 # One book is read once at a time, however many screens ask for it.
@@ -377,15 +380,19 @@ def _source_of(entry: dict, digest: str, inbox: Path | None) -> Path | None:
         return None
 
 
-def refresh(digest: str, paths: dict | None = None, inbox: Path | None = None, asked: bool = False) -> dict | None:
+def refresh(digest: str, paths: dict | None = None, inbox: Path | None = None, asked: bool = False, told: str | None = None) -> dict | None:
     """Read a known book again if an older splitter read it. Its entry, new or not.
     A book whose PDF is gone keeps what it had. `asked`: by a person, so one
-    that was refused is tried again."""
+    that was refused is tried again. `told`: what a person knows better, "fifth"
+    (it is fifth edition) or "apart" (it is not the book it looks like). It is
+    kept with the book, for every later reading."""
     paths = paths or default_paths()
     with one_at_a_time(digest):
         with MANIFEST_LOCK:
             entry = read_manifest(paths).get("processed", {}).get(digest)
-        if not entry or not is_stale(entry) or (refused(entry) and not asked):
+        if entry and told in TOLD:
+            entry = {**entry, "told": sorted({*entry.get("told", []), told})}
+        elif not entry or not is_stale(entry) or (refused(entry) and not asked):
             return entry
         from extras import READ_PDF, missing               # noqa: PLC0415
         source = _source_of(entry, digest, inbox)
@@ -398,7 +405,7 @@ def refresh(digest: str, paths: dict | None = None, inbox: Path | None = None, a
             if now is None:                                # removed while it was read
                 _forget(new, source, man, paths)
                 return None
-            for key in ("outputDir", "written", "pages", "error", "say", "why", "tried"):
+            for key in ("outputDir", "written", "pages", "error", "say", "why", "tried", "told", "sameAs"):
                 if key in new:
                     now[key] = new[key]
                 else:
@@ -452,21 +459,57 @@ def _folder_for(name: str, digest: str, entry: dict, paths: dict) -> Path:
     return folder
 
 
-def split(pdf: Path, folder: Path, digest: str) -> dict:
+# What a person may say of a book that its pages do not show.
+TOLD = ("fifth", "apart")
+
+
+def split(pdf: Path, folder: Path, digest: str, fifth: bool = False) -> dict:
     """split_pdf.split, in a process of its own that is stopped at a limit."""
     try:
-        return pdf_guard.run("book", {"path": str(pdf), "folder": str(folder), "digest": digest}, digest, pdf.name)
+        return pdf_guard.run("book", {"path": str(pdf), "folder": str(folder), "digest": digest, "fifth": fifth}, digest, pdf.name)
     except Exception:
         for left in folder.glob(".new-*"):                 # it was ended while it wrote
             shutil.rmtree(left, ignore_errors=True)
         raise
 
 
+def twin_of(report: dict, digest: str, paths: dict) -> dict | None:
+    """The entry of the same book, here already under another name."""
+    mark = report.get("mark")
+    if not mark:
+        return None
+    for other, e in read_manifest(paths).get("processed", {}).items():
+        if other != digest and e.get("outputDir") and not e.get("sameAs") and pdf_same.same_book(mark, report_of(e["outputDir"]).get("mark")):
+            return e
+    return None
+
+
+def _file_as_twin(report: dict, twin: dict) -> dict:
+    """Of a book that is here twice only the report is kept, and it says which book it is. The PDF stays."""
+    folder, first = Path(report["outputDir"]), Path(twin["outputDir"]).name
+    name = twin.get("file") or first
+    for f in folder.glob("*.json"):
+        f.unlink()
+    small = {k: report[k] for k in ("file", "splitter", "hash", "pages", "scanned", "ocr", "outputDir", "mark") if k in report}
+    small.update(written={}, subclasses=[], sameAs={"document": first, "file": name}, why="twin",
+                 say=f'This is the same book as "{name}", which is here already. What is in it was not filed a second time.')
+    (folder / "_report.json").write_text(json.dumps(small, ensure_ascii=False, indent=1), encoding="utf-8")
+    return small
+
+
 def read_book(pdf: Path, digest: str, entry: dict, paths: dict) -> dict:
     """The entry with what a reading of the PDF gave, or with why it failed."""
-    new = {k: v for k, v in entry.items() if k not in ("error", "say", "why", "tried")}
+    new = {k: v for k, v in entry.items() if k not in ("error", "say", "why", "tried", "sameAs")}
+    told = entry.get("told", [])
+    before = report_of(entry.get("outputDir"))
     try:
-        report = split(pdf, _folder_for(pdf.name, digest, entry, paths), digest)
+        folder = _folder_for(pdf.name, digest, entry, paths)
+        report = split(pdf, folder, digest, fifth=True) if "fifth" in told else split(pdf, folder, digest)
+        # A book that gave something before keeps it: somebody may use it.
+        twin = None if "apart" in told or before and not before.get("sameAs") else twin_of(report, digest, paths)
+        if twin:
+            report = _file_as_twin(report, twin)
+            new["sameAs"] = twin["outputDir"]
         new.update(outputDir=report["outputDir"], written=report["written"], pages=report["pages"])
     except ImportError:
         raise                              # no PDF packages: not this file's fault

@@ -41,9 +41,6 @@ CROPPED = "extract_pages() cuts the page at the gutter, so a title over both col
 HYPHEN = "normalise() joins a word over a line end only when the next line has no space before it, and each has one"
 ZIPPED = "_pick_gutter() finds one gutter at most, and none when words of the usual size cross it: the columns are mixed line by line"
 CARDS = "_gutters() looks for a third column only on a page wider than 700 points, so the cards of the second and third column are one line each"
-FEATS = "classify() takes only a block with \"Prerequisite:\" in its text for a feat, and blocks_from() makes a title of such a line"
-SPECIES = "classify() asks for Ability Score Increase with Age, Size or Speed: the block under \"... Traits\", and nothing of 2024"
-BACKGROUND = "no reader for backgrounds"
 SENTENCE = "the sentence counts what was found, so it is wrong as long as the finds are"
 
 GAPS: dict[tuple[str, str], str] = {
@@ -54,21 +51,10 @@ GAPS: dict[tuple[str, str], str] = {
     ("monsters_2014", "kept"): REPLACED,
     ("spells_2014", "kept"): CROPPED,
     ("spell_cards", "finds"): CARDS, ("spell_cards", "kept"): ZIPPED, ("spell_cards", "order"): ZIPPED, ("spell_cards", "says"): SENTENCE,
-    ("magic_items", "finds"): "ITEM_LINE in pdf_layout does not know \"rarity varies\", so that line runs into the text and is no item line any more",
-    ("magic_items", "whole"): "_items() takes the text of a section and leaves its table",
-    ("magic_items", "kept"): REPLACED, ("magic_items", "says"): SENTENCE,
-    ("feats_2014", "finds"): FEATS, ("feats_2014", "says"): SENTENCE,
-    ("feats_2024", "finds"): FEATS, ("feats_2024", "whole"): "the block ends at the first bold name inside the feat",
-    ("feats_2024", "kept"): SHORT, ("feats_2024", "says"): SENTENCE,
-    ("species_with_subraces", "finds"): SPECIES,
-    ("species_with_lineages", "finds"): SPECIES, ("species_with_lineages", "says"): SENTENCE,
-    ("backgrounds_2014", "finds"): BACKGROUND, ("backgrounds_2014", "says"): SENTENCE,
-    ("backgrounds_2024", "finds"): BACKGROUND, ("backgrounds_2024", "says"): SENTENCE,
-    ("backgrounds_2024", "order"): "blocks_from() takes \"9 gp; or (B) 50 gp\" for a title and cuts the sentence there",
+    ("magic_items", "kept"): CROPPED,
     ("rulebook", "kept"): SHORT,
-    ("mixed_playtest", "finds"): f"{SPECIES}; {FEATS}",
     ("mixed_playtest", "kept"): SHORT,
-    **{(n, "kept"): DROPPED for n in ("columns_1", "columns_2", "columns_3", "turned_pages", "spread", "by_indesign", "no_spaces", "rules_only")},
+    **{(n, "kept"): DROPPED for n in ("columns_1", "columns_2", "columns_3", "turned_pages", "spread", "by_indesign", "no_spaces")},
     ("sidebar_across", "kept"): ZIPPED, ("sidebar_across", "order"): ZIPPED,
     ("table_over_pages", "whole"): "a table outside a subclass or an adventure is written as plain lines",
     ("sideways_table", "kept"): f"_letters() leaves out letters that stand on their side, and nothing says so; {DROPPED}",

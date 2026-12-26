@@ -37,6 +37,17 @@
 /tools/pdf_guard.py  -export-ignore
 /tools/pdf_layout.py -export-ignore
 /tools/pdf_spells.py -export-ignore
+/tools/pdf_class.py -export-ignore
+/tools/pdf_feats.py -export-ignore
+/tools/pdf_folk.py -export-ignore
+/tools/pdf_games.py -export-ignore
+/tools/pdf_goods.py -export-ignore
+/tools/pdf_items.py -export-ignore
+/tools/pdf_parts.py -export-ignore
+/tools/pdf_rows.py -export-ignore
+/tools/pdf_rules.py -export-ignore
+/tools/pdf_same.py -export-ignore
+/tools/pdf_things.py -export-ignore
 /tools/split_pdf.py  -export-ignore
 /tools/table.py      -export-ignore
 /tools/together.py   -export-ignore

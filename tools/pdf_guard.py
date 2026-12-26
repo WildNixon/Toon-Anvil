@@ -207,7 +207,7 @@ def _do(job, ask, tick):
         return shelf.sniff_pdf(path, tick=tick)
     if job == "book":
         import split_pdf                                       # noqa: PLC0415
-        return split_pdf.split(path, Path(ask["folder"]), ask["digest"], tick=tick)
+        return split_pdf.split(path, Path(ask["folder"]), ask["digest"], tick=tick, fifth=bool(ask.get("fifth")))
     if job == "text":
         from extras import READ_PDF, require                   # noqa: PLC0415
         require(READ_PDF[:1], "Reading PDFs")

@@ -940,6 +940,13 @@ NTH_FIRST = re.compile(r"^\d{1,2}(?:st|nd|rd|th)\s+(?!level\b)\S", re.I)
 CONTENTS = re.compile(r"^(.*?[^\s.].*?)\s*(?:\.\s?){4,}\s*(\d+)?$")
 
 
+# The line that says what a creature or an item is, and the small titles of a stat block: many
+# pages may begin or end with one, and still it is no header.
+OF_A_THING = re.compile(r"(?:Tiny|Small|Medium|Large|Huge|Gargantuan)(?: or (?:Tiny|Small|Medium|Large|Huge|Gargantuan))? [A-Za-z][\w ()]{2,40}, [\w ]{4,40}$"
+                        r"|(?:Wondrous Item|Weapon|Armor|Potion|Ring|Rod|Staff|Wand|Scroll)(?: \([^)]*\))?, (?:Very Rare|Uncommon|Common|Rare|Legendary|Artifact|Rarity Varies)\b"
+                        r"|(?:Legendary |Bonus )?Actions$|Reactions$|Traits$", re.I)
+
+
 class Document:
     def __init__(self, pages: list[dict], name: str = "", title: str = "", made_by: str = ""):
         self.name, self.meta = name, title
@@ -1025,6 +1032,8 @@ class Document:
         def runs_on(p, i):
             """Is this line, though many pages have it at their edge, a line of the text beside it?"""
             ln, lines = p["lines"][i], p["lines"]
+            if OF_A_THING.match(ln.text):
+                return True
             over, below = lines[i - 1] if i else None, lines[i + 1] if i + 1 < len(lines) else None
             over = over if over and over.col == ln.col and 0 < ln.y - over.y else None
             below = below if below and below.col == ln.col and 0 < below.y - ln.y else None
