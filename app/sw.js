@@ -133,6 +133,7 @@ const SHELL = [
   './homebrew/effects.js',
   './homebrew/ingest.js',
   './homebrew/mapping.js',
+  './homebrew/live.js',
   './homebrew/scraper.js',
   './homebrew/shallow.js',
   './homebrew/homebrew-ui.js',
