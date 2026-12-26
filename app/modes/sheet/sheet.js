@@ -5,12 +5,12 @@
  * Chronicle is only rich because the sheet is honest about what happened.
  */
 
-import { cap, getState, el, inWords, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
+import { cap, getState, el, inWords, listsHere, NEW_KINDS, notHere, notHereLine, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
 import { log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { askMade, byName, entriesNamed, smithy, unmade } from '../shop/magic.js';
 import { aboutItem } from '../shop/describe.js';
-import { fmt, rollOwn } from '../../core/dice.js';
+import { fmt, roll, rollOwn } from '../../core/dice.js';
 import {
   shortRest as engineShortRest, longRest as engineLongRest, OUTLASTS_A_NIGHT,
   useSlot as engineUseSlot, slotForSpell, pickSlot, pactLeft, useRecovery,
@@ -20,7 +20,7 @@ import * as acts from '../../core/heroacts.js';
 import { readRolls, tiltWords } from '../../core/tilts.js';
 import { bringing } from '../../core/given.js';
 import {
-  ABILITIES, ABILITY_NAMES, fromCopper, CONDITIONS, isExhaustion,
+  ABILITIES, ABILITY_NAMES, columnsOf, fromCopper, CONDITIONS, isExhaustion, subclassAt,
 } from '../../core/rules2024.js';
 import { compendiumWithCustom, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
@@ -32,7 +32,7 @@ import { craftsOf, skillLines, title as titled, toolFacts } from '../../core/fea
 import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { tradesOf } from '../../ui/trade.js';
-import { tabs, askSheet } from '../../ui/kit.js';
+import { actionSheet, tabs, askSheet } from '../../ui/kit.js';
 import { abilityShape, bars, draw as chart, flask, gems } from '../../ui/charts/index.js';
 import { classOf, crest, otherClasses } from '../../ui/classes.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
@@ -40,6 +40,7 @@ import { damageKind } from '../../ui/ribbon.js';
 import { newTap, oneAtATime, secondTap } from '../../ui/taps.js';
 import { armed, onArmed, rollModeBar, takeRollMode } from './rollmode.js';
 import { giveSlotBack } from '../../core/casting.js';
+import { pointChoices, pointsLack, pointsOf, pointWords } from '../../core/spellcast.js';
 import { forgetTry } from './agree.js';
 import { handsButton } from './heal.js';
 import { castSpell, fontButton, otherTime, ritualButton } from './cast.js';
@@ -229,6 +230,18 @@ function paint() {
     onSelect: (id) => { tab = id; draw(); },
   }));
 
+  // What this screen does not have of the hero is not counted, and not written down.
+  const gone = notHere(character, listsHere(), getState().homebrew);
+  if (gone.length) {
+    main.append(el('p', { class: 'panel said not-here' },
+      `${notHereLine(gone)} Hit points are left as they were until ${gone.length > 1 ? 'they are' : 'it is'}.`));
+  }
+
+  if (derived.missing) {
+    main.append(el('p', { class: 'panel said not-here' }, `${inWords(derived.missing.map((m) => `${m.from} (${m.word})`))} ${derived.missing.length > 1 ? 'name numbers' : 'names a number'} that the class does not have any more, so what rests on ${
+      derived.missing.length > 1 ? 'them' : 'it'} is not counted. The DM can put it right under Homebrew.`));
+  }
+
   // Armed is armed wherever you are: the act bar and the spells roll from
   // other tabs, and advantage nobody can see is a wrong roll.
   if (tab !== 'overview' && armed()) main.append(rollModeBar());
@@ -258,7 +271,7 @@ function paint() {
     main.append(...(first ? [laid, heroPanel(derived)] : [heroPanel(derived), laid]));
     // What is still to be chosen can wait for a quiet moment, and an attack
     // cannot, so it stands below the attacks with a way down to it.
-    const undecided = choicesPanel(derived, skillLines(character, derived, getState().compendium?.classes));
+    const undecided = choicesPanel(derived, skillLines(character, derived, listsHere().classes));
     if (undecided) {
       undecided.id = 'still-to-choose';
       main.append(el('button', { class: 'act ghost small to-choose', type: 'button',
@@ -320,9 +333,9 @@ function paint() {
 
 /** "Level 5 Fighter, Champion", or every class with its own level. */
 function classLine(d) {
-  const { compendium } = getState();
+  const { classes } = listsHere();
   const list = (d.classes || []).map((entry) => {
-    const cls = (compendium?.classes || []).find(
+    const cls = classes.find(
       (x) => x.id === String(entry.class).toLowerCase());
     const sub = entry.subclass
       ? (cls?.subclasses || []).find((s) => s.id === entry.subclass)?.name
@@ -384,7 +397,7 @@ function heroPanel(d) {
     el('div', { class: 'hero-who' },
       // A long word is set smaller before it is broken.
       el('h3', { class: /\S{13}/.test(d.name || '') ? 'long-name' : null }, d.name || 'Unnamed'),
-      el('p', { class: 'hero-line' }, [classLine(d), ch.pronouns].filter(Boolean).join(' · '),
+      el('p', { class: 'hero-line' }, [classLine(d), ...columnsOf(d).map((c) => `${c.name} ${c.value}`), ch.pronouns].filter(Boolean).join(' · '),
         ...otherClasses(ch).map((id) => crest(id, { size: 20 }))),
       ch.blurb ? el('p', { class: 'hero-blurb' }, ch.blurb) : null),
     // You have it or you do not: there is never a second one waiting.
@@ -725,7 +738,7 @@ async function dropTemp() {
  */
 function askRest(kind, d) {
   const long = kind === 'long';
-  const pools = long || d.hp.current >= d.hp.max ? [] : d.hitDice.pools.filter((p) => p.left > 0);
+  const pools = long || d.hp.current >= d.hp.max ? [] : d.hitDice.pools.filter((p) => p.die && p.left > 0);
   // Those an effect brings end with it, and not by a tick here.
   const own = getState().character.conditions || [];
   const over = new Set(long ? own.filter((c) => !OUTLASTS_A_NIGHT.includes(c)) : []);
@@ -1236,7 +1249,7 @@ function defencesPanel(d) {
   line('Cannot be', cimm, 'warn');
   if (dice.length) {
     list.append(el('dt', {}, 'Hit dice'),
-      el('dd', {}, dice.map((p) => `${p.left} of ${p.max} left, d${p.die}`).join(' and ')));
+      el('dd', {}, dice.map((p) => `${p.left} of ${p.max} left${p.die ? `, d${p.die}` : ''}`).join(' and ')));
   }
   panel.append(list);
   return panel;
@@ -1445,7 +1458,7 @@ function actBar() {
     const always = new Set(sc.alwaysPrepared.map((s) => s.name));
     const castable = [...new Set([...[...sc.known, ...sc.prepared].map((id) => byId.get(id)),
       ...[...byName.values()].reverse().filter((s) => always.has(s.name))])].filter(Boolean)
-      .filter((s) => s.level === 0 || freeCast(d, s.name) || slotForSpell(sc, s.level) !== null)
+      .filter((s) => s.level === 0 || freeCast(d, s.name) || (pointsOf(d, s) ? pointChoices(d, s).length : slotForSpell(sc, s.level) !== null))
       .slice(0, 8);
     if (castable.length) {
       const wrap = row('Spells');
@@ -1454,7 +1467,7 @@ function actBar() {
           class: 'act ghost small',
           title: s.concentration ? 'Concentration' : null,
           // The free casting first: it is there to save a slot.
-          onClick: () => cast(s, (s.level && freeCast(d, s.name)) || {}),
+          onClick: () => cast(s, (s.level && (freeCast(d, s.name) || (pointsOf(d, s) && { points: true }))) || {}),
         }, s.level === 0 ? s.name : `${s.name} L${s.level}`));
       }
     }
@@ -1608,12 +1621,18 @@ function choicesPanel(d, owed = []) {
  * second, so it waits for the button, and a slip of the thumb picks nothing.
  */
 function subclassPanels() {
-  const { character, compendium, homebrew } = getState();
+  const { character, homebrew } = getState();
+  const { classes } = listsHere();
   return (character.classes || []).flatMap((entry, i) => {
     const id = String(entry.class).toLowerCase();
-    const def = (compendium?.classes || []).find((x) => x.id === id);
-    const all = [...(def?.subclasses || []), ...(homebrew || []).filter((h) => h.class === id)];
-    if (entry.subclass || entry.level < 3 || !all.length) return [];
+    const def = classes.find((x) => x.id === id);
+    const all = [...(def?.subclasses || []), ...(homebrew || []).filter((h) => h.class === id && !NEW_KINDS.includes(h.kind))];
+    if (entry.subclass || entry.level < (def?.custom ? subclassAt(def) : 3) || !all.length) return [];
+    // At the table the first answer is taken from level 3 on, and before that at the forge only.
+    if (entry.level < 3 && session.isOpen() && !session.isDm() && !session.forgeOpen()) {
+      return [el('div', { class: 'panel rivets accent' }, el('span', { class: 'lvl accent' }, `${def.name} subclass`),
+        el('p', {}, 'It is chosen at this level. Your DM opens the forge for this, and then it is chosen in Build.'))];
+    }
     const pick = el('select', { 'aria-label': `${def?.name || id} subclass` },
       el('option', { value: '' }, 'Not chosen yet'),
       ...all.map((s) => el('option', { value: s.id }, s.name)));
@@ -1733,10 +1752,10 @@ function spendPanel(d) {
   if (d.resources.length) {
     panel.append(stones('play-spend', d.resources.map((r) => ({
       id: r.name, label: r.name, left: r.current, max: r.max,
-      note: r.shortRest ? `${r.shortRest} back on a short rest`
-        : r.recharge === 'short' ? 'Back on a short rest' : 'Back on a long rest',
+      note: [r.most > 1 && r.most < r.max ? `${r.most} at once` : null, r.die ? `each a ${r.die.replace(/^1(?=d)/, '')}` : null, r.shortRest ? `${r.shortRest} back on a short rest`
+        : r.recharge === 'short' ? 'Back on a short rest' : 'Back on a long rest'].filter(Boolean).join(' · '),
       cut: cutOf(r.name), colour: '--accent-text',
-      spend: () => (r.gives ? recover(r) : spendResource(r, 1)),
+      spend: () => (r.gives ? recover(r) : r.die || r.most > 1 ? spendMany(r) : spendResource(r, 1)),
       back: () => spendResource(r, -1),
     }))));
     panel.append(fontButton(d, draw) || '', handsButton(d, draw) || '');
@@ -1759,6 +1778,20 @@ function spendPanel(d) {
       'Nothing to count yet. The first powers that run out arrive with the next levels.'));
   }
   return panel;
+}
+
+/** How many of a pool that is spent by the handful, and the dice when it is a pool of dice. */
+async function spendMany(r) {
+  const most = Math.min(r.current, r.most || r.current, 10);
+  const pick = most < 2 ? most && '1' : await actionSheet({ title: `Spend ${r.name}: how many?`,
+    actions: Array.from({ length: most }, (_, i) => ({ id: String(i + 1), label: r.die ? `${i + 1} (${r.die.replace(/^1(?=d)/, i + 1)})` : String(i + 1) })) });
+  const n = Number(pick);
+  if (!n || !await spendResource(r, n)) return false;
+  if (r.die) {
+    const got = roll(r.die.replace(/^1(?=d)/, n));
+    tellSpell({ label: r.name, total: got.total, faces: got.rolls.flatMap((g) => g.values), extra: `on ${got.expr}`, why: null });
+  }
+  return true;
 }
 
 async function spendResource(r, amount) {
@@ -1854,6 +1887,17 @@ function spellPanel(d) {
       disabled: label === 'Cast' && s.level > 0 && !pickSlot(sc, s.level),
     }, label);
     if (granted?.atWill && s.level) return [add('Cast free', { free: true })];
+    // A class that pays with points. The slots of another class pay for what is in that one's book.
+    const by = pointsOf(d, s);
+    const cost = by?.cost(s.level);
+    if (by) {
+      const lack = pointsLack(d, s);
+      const paid = [el('button', { class: 'act small', 'data-keep': `cast:${s.id}:points`, disabled: Boolean(lack), title: lack,
+        onClick: () => cast(s, { points: true }) }, cost ? `Cast (${pointWords(by, cost)})` : 'Cast'),
+      lack ? el('small', { class: 'fine' }, lack) : null].filter(Boolean);
+      if (!sc.prepared.includes(s.id) || !pickSlot(sc, s.level)) return paid;
+      return [...paid, add('Cast', {}, true)];
+    }
     const pool = granted?.pool && d.resources.find((r) => r.name === granted.pool);
     const out = [];
     if (pool && pool.current > 0) out.push(add('Cast free', { pool: pool.name }));
@@ -1877,7 +1921,7 @@ function spellPanel(d) {
   const granted = new Map(sc.alwaysPrepared.map((s) => [s.name, s]));
   section('Cantrips', named(sc.known), granted);
   section('Prepared', named(sc.prepared), granted);
-  if (casters.length && !sc.known.length && !sc.prepared.length) {
+  if (sc.budget && !sc.known.length && !sc.prepared.length) {
     panel.append(el('p', { class: 'muted' },
       'No spells chosen yet - pick them in Build, under Spellbook.'));
   }

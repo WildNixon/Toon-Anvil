@@ -6,7 +6,7 @@
 
 import { setChoice } from './derive.js';
 import { backgroundGifts, skillLines } from './feats.js';
-import { spellbookProblems } from './rules2024.js';
+import { atSteps, columnsOf, spellbookProblems, subclassAt } from './rules2024.js';
 
 /** Answers that belonged to an answer being changed. */
 export function forget(choices, key) {
@@ -61,9 +61,15 @@ export function levelChanges(before, after) {
   for (const r of after.resources) {
     add(r.name, before.resources.find((o) => o.name === r.name)?.max || 0, r.max);
   }
+  const old = columnsOf(before);
+  for (const c of columnsOf(after)) add(c.name, old.find((o) => o.name === c.name && o.className === c.className)?.value || 'none', c.value);
   const key = (f) => `${f.origin}|${f.name}`;
   const had = new Set(before.features.map(key));
-  return { from: before.level, to: after.level, rows,
+  // A list of a class of the table's own that lets one go at each new level.
+  const grew = (f) => before.features.some((o) => key(o) === key(f) && o.classLevel < f.classLevel);
+  const swaps = after.features.filter(grew).flatMap((f) => f.effects.filter((e) => e.type === 'choice' && e.swap
+    && atSteps(e.count, before.features.find((o) => key(o) === key(f)).classLevel)).map((e) => e.name));
+  return { from: before.level, to: after.level, rows, swaps: [...new Set(swaps)],
     // "Fighter Subclass" and "Epic Boon" are headings over a choice, and the
     // choice is listed by itself.
     features: after.features.filter((f) => !had.has(key(f)) && (/^feat:/.test(f.id)
@@ -80,8 +86,9 @@ export function openQuestions(ch, derived, compendium) {
   if (!ch.background) out.push({ key: 'background', text: 'Background' });
   (ch.classes || []).forEach((entry, i) => {
     const cls = (compendium.classes || []).find((c) => c.id === String(entry.class).toLowerCase());
-    const at = Math.min(...(cls?.subclasses || []).flatMap((s) => s.features.map((f) => f.level)));
-    if (cls && !entry.subclass && entry.level >= at) {
+    // One of the table's own has the subclasses that the table made for it, and may have none.
+    const some = !cls?.custom || (compendium.homebrew || []).some((h) => h.kind === 'subclass' && h.class === cls.id);
+    if (cls && some && !entry.subclass && entry.level >= subclassAt(cls)) {
       out.push({ key: `subclass:${i}`, text: `${cls.name} subclass` });
     }
   });

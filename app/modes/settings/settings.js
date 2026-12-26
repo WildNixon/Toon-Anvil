@@ -10,7 +10,7 @@
  * gitignored secrets.json and only says that there is one.
  */
 
-import { el, inWords, toast, getState } from '../../core/store.js';
+import { el, inWords, ownOf, toast, getState } from '../../core/store.js';
 import {
   compendium, db, getDataSource, serverBase, setDataSource,
 } from '../../core/db.js';
@@ -203,7 +203,7 @@ function chooseBackup() {
   input.addEventListener('change', () => during('Reading the file...', async () => {
     const chosen = input.files?.[0];
     if (!chosen) return;
-    const got = readFile(await chosen.text(), (await compendium('classes')).map((c) => c.id));
+    const got = readFile(await chosen.text(), [...await compendium('classes'), ...ownOf(getState().homebrew, 'class')].map((c) => c.id));
     if (got.error) throw new Error(got.error);
     if (!got.records) throw new Error('That file is a single hero. Import it in Build.');
     staged = { name: chosen.name, file: got, plan: await planRestore(db, got) };
@@ -342,6 +342,7 @@ function stagedBox() {
   if (plan.add.length) say(`New here: ${tally(plan.add)}.`);
   if (plan.same) say(`Already here and the same: ${plan.same}.`);
   if (plan.differ.length) say(`Already here but different: ${tally(plan.differ)}.`);
+  for (const w of file.warnings || []) say(w);
   if (plan.events.length) say(`${countOf('events', plan.events.length)}. Any you already have are skipped.`);
   const row = el('div', { class: 'btnrow' });
   if (plan.add.length || plan.events.length) {

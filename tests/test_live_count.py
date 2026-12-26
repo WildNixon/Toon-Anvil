@@ -235,6 +235,33 @@ console.log(JSON.stringify({ written: [written.live, written.spells], book: [boo
         self.assertEqual(out["states"], ["self", "press", "table", "words", "missing"])
         self.assertIn("unread", out["reasons"])
 
+    def test_a_subclass_of_a_class_of_the_tables_own(self):
+        """Its class is in the app once it is made: named by its record, its own pool pays and is not made twice."""
+        out = ask("""
+const { liveCount, clauseKey } = await import(app + 'homebrew/live.js');
+const tinker = { id: 'tinker', kind: 'class', custom: true, name: 'Tinker', features: [{ name: 'Sparks', level: 1,
+  effects: [{ type: 'resource', name: 'Sparks', max: 'level', recharge: 'long' }, { type: 'toggle', key: 'overdrive', label: 'Overdrive' }] }] };
+const pay = { type: 'action_option', name: 'Jolt', action: 'bonus', cost: { resource: 'Sparks', amount: 1 }, description: 'A jolt.' };
+const pool = { type: 'resource', name: 'Sparks', max: 'level', recharge: 'long' };
+const bites = 'The wire bites.';
+const brew = (...more) => ({ id: 'b', name: 'Way of Wire', class: 'tinker', features: [{ name: 'Cold Wire', level: 3, text: 'You have resistance to cold damage.' + (more.length ? ' ' + bites : ''),
+  effects: [{ type: 'resistance', types: ['cold'] }, ...more], said: more.length ? { [clauseKey(bites)]: { by: { type: more[0].type, name: more[0].name } } } : {} }] });
+const states = (b, sources) => { const c = liveCount(b, sources); return [c.live, c.each[0].rules.map((r) => (r.state === 'missing' ? r.why : r.state))]; };
+console.log(JSON.stringify({ unknown: states(brew(), {}), named: states(brew(), { classes: ['fighter', 'tinker'] }), record: states(brew(), { classes: [{ id: 'fighter' }, tinker] }),
+  pays: states(brew(pay), { classes: [tinker] }), lacks: states(brew(pay), { classes: ['tinker'] }),
+  twice: states(brew(pool), { classes: [tinker] }), once: states(brew(pool), { classes: ['tinker'] }),
+  other: states(brew(), { classes: [{ ...tinker, id: 'other' }] }) }));
+""")
+        self.assertEqual(out["unknown"], [0, ["class"]])
+        self.assertEqual(out["named"], [1, ["self"]])
+        self.assertEqual(out["record"], [1, ["self"]])
+        self.assertEqual(out["pays"], [1, ["self", "press"]], "the pool of the class itself pays")
+        self.assertEqual(out["lacks"], [0, ["self", "price"]], "a bare id brings no pool")
+        self.assertEqual(out["twice"], [0, ["self", "uses"]], "a second pool of the class's own name is not live")
+        self.assertEqual(out["once"][1][0], "self")
+        self.assertNotIn("uses", out["once"][1])
+        self.assertEqual(out["other"], [0, ["class"]])
+
     def test_what_was_saved_long_ago_still_counts(self):
         """Records without suggestions, without words, with kinds and marks nobody knows: counted, never live by it."""
         out = ask("""

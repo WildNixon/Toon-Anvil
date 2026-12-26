@@ -744,7 +744,11 @@ Reload any page that is still open from 3.6.0.
 
 ### Not yet
 - Species, backgrounds, feats and whole classes of your own are recognised, and
-  cannot be used in Build.
+  cannot be used in Build. They can, since the version after 3.12.0. A class may
+  have numbers of its own by level, points or dice to spend, a list to choose
+  from, and magic paid with points or with the slots of a class of the rules. Not
+  read out of a PDF book: whole classes, backgrounds, and species of the 2024
+  rules. Drop such a page by itself, or write it by hand.
 - An adventure is read into its parts. Its own screen comes with 3.8.
 
 ## [3.6.0] - 2026-12-24

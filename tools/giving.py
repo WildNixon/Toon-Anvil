@@ -1043,7 +1043,62 @@ def worn_rules(hero) -> list:
     return [r for r in out if isinstance(r, dict)]
 
 
-def ability_mod(giver, ability) -> int:
+def _records_of(giver, brew, only=None) -> list:
+    """The homebrew records behind this hero: species, background, subclasses,
+    and the feats, also one taken in a slot, which is kept among the choices as
+    `feat:fighter:4`. `only` is the kinds that are asked for. A feat counts once
+    however often it is named, unless it says it repeats."""
+    if not brew:
+        return []
+    feats = giver.get("feats") if isinstance(giver.get("feats"), list) else []
+    named = [giver.get("background"), giver.get("species"), *feats, *(c.get("subclass") for c in _classes(giver))]
+    out, seen = [], set()
+    for i, picked in [(x, False) for x in named] + [(x, True) for x in _dict(giver.get("choices")).values()]:
+        if not _line(i) or not i:
+            continue
+        rec = _dict(brew(i))
+        kind = rec.get("kind")
+        if not rec or (picked and kind != "feat") or (only and kind not in only) or (i in seen and rec.get("repeatable") is not True):
+            continue
+        seen.add(i)
+        out.append(rec)
+    return out
+
+
+def _own_classes(giver, brew) -> list:
+    """Each class of the table's own that this hero has: (record, rules, first).
+    The rules are those of its features up to the hero's level in it, and of
+    what was picked from its lists. The record's other words are not read as
+    given: it also names the skills that it only offers."""
+    out = []
+    picked = {str(v) for k, v in _dict(giver.get("choices")).items() if str(k).startswith("own:")}
+    for i, c in enumerate(_classes(giver)):
+        rec = _dict(brew(str(c["class"]).lower())) if brew and _line(c.get("class")) and c["class"] else {}
+        if rec.get("kind") != "class":
+            continue
+        have = [f for f in (rec.get("features") if isinstance(rec.get("features"), list) else []) if (_whole(_dict(f).get("level")) or 1) <= _whole(c.get("level"))]
+        have += [o for some in _dict(rec.get("options")).values() if isinstance(some, list) for o in some if str(_dict(o).get("id")) in picked]
+        rules = [r for f in have for r in (_dict(f).get("effects") if isinstance(_dict(f).get("effects"), list) else []) if isinstance(r, dict)]
+        out.append((rec, rules, i == 0))
+    return out
+
+
+def _own_class_gives(giver, brew, kind) -> list:
+    """The names of the skills or tools the rules of their own class make them proficient with."""
+    return [v for _, rules, _ in _own_classes(giver, brew) for r in rules if r.get("type") == "proficiency" and r.get("kind") == kind
+            for v in (r.get("values") if isinstance(r.get("values"), list) else [])]
+
+
+def _own_increases(giver, brew) -> list:
+    """The rules that raise a score on the traits of their own species, on their own feats and in their own class."""
+    rules = [r for _, some, _ in _own_classes(giver, brew) for r in some]
+    for rec in _records_of(giver, brew, ("species", "feat")):
+        for part in [rec.get("rule"), *(rec.get("traits") if isinstance(rec.get("traits"), list) else [])]:
+            rules += _dict(part).get("effects") if isinstance(_dict(part).get("effects"), list) else []
+    return [r for r in rules if _dict(r).get("type") == "ability_increase"]
+
+
+def ability_mod(giver, ability, brew=None) -> int:
     """The most their sheet can make of it: the scores, what was chosen or
     written by hand on top, and what they wear. The page counts it exactly;
     this is the bound."""
@@ -1059,7 +1114,8 @@ def ability_mod(giver, ability) -> int:
     # "Up to a maximum of 20", and only a boon of level 19 goes on to 30.
     most = 30 if sum(_whole(c.get("level")) for c in _classes(giver)) >= 19 else 20
     worn = worn_rules(giver)
-    more = [(_whole(r.get("max")) or 20, add(r.get("add"))) for r in worn if r.get("type") == "ability_increase"]
+    more = [(_whole(r.get("max")) or 20, add(r.get("add")))
+            for r in [*worn, *_own_increases(giver, brew)] if r.get("type") == "ability_increase"]
     score = max(was, min(most, score + sum(n for top, n in more if top <= 20)))
     for top, n in more:
         score = max(score, min(top, 30, score + n)) if top > 20 else score
@@ -1097,11 +1153,9 @@ def may_know(giver, skill, brew=None) -> bool:
     ticks = [x for k in ("skills", "expertise") if isinstance(giver.get(k), list) for x in giver[k]]
     if said(skill) in map(said, [*ticks, *picks]):
         return True
-    feats = giver.get("feats") if isinstance(giver.get("feats"), list) else []
-    own = [giver.get("background"), giver.get("species"), *feats, *(c.get("subclass") for c in _classes(giver))]
     told = [b.get("skillProficiencies") for b in _backgrounds if b.get("id") == giver.get("background")] \
         + [r.get("values") for r in worn_rules(giver) if r.get("type") == "proficiency" and r.get("kind") == "skill"] \
-        + [giver.get("customFeatures")] + [brew(i) for i in own if brew and _line(i) and i]
+        + [giver.get("customFeatures")] + _records_of(giver, brew) + _own_class_gives(giver, brew, "skill")
     return said(skill) in said(json.dumps(told))
 
 
@@ -1246,7 +1300,16 @@ def may_use(giver, tool, brew=None) -> bool:
             for v in (r.get("values") if isinstance(r.get("values"), list) else [])]
     if want in [_slug(v) for v in worn if _line(v)]:
         return True
-    told = [giver.get("customFeatures"), *brewed]
+    # A class of their own: the tools its rules give, and the line of tools of the first class when it offers no choice.
+    apostrophe = chr(0x2019)
+    if want in [_slug(v.replace(apostrophe, chr(39))) for v in _own_class_gives(giver, brew, "tool") if _line(v)]:
+        return True
+    for rec, _, first_class in _own_classes(giver, brew):
+        line = rec.get("toolProficiencies")
+        if first_class and _line(line) and "choose" not in line.lower() and f"-{want}-" in f"-{_slug(line.replace(apostrophe, chr(39)))}-":
+            return True
+    # Their own species, background, subclasses and feats, also a feat taken in a slot.
+    told = [giver.get("customFeatures"), *_records_of(giver, brew)]
     if _picked_with_a_feat(giver, want, picked, told):
         return True
     for name, rule in _rules_in(told):
@@ -1292,7 +1355,7 @@ def within(ask, spec, giver, brew=None) -> dict:
         if level > max(slot, spec["level"]):
             raise Refused(f"{name} has no slot of level {level}.", 400)
     if spec.get("byAbility"):
-        most = max(1, ability_mod(giver, spec["byAbility"]))
+        most = max(1, ability_mod(giver, spec["byAbility"], brew))
         amount = ask.get("amount", most)
         if _count(amount) and amount > most:
             raise Refused(f"{name} gives {most} at most.", 400)

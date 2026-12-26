@@ -36,6 +36,19 @@ export function rulesHere() {
   if (!RULES.feats) throw new Error('The rules of the feats did not arrive (feat-effects.json).');
 }
 
+/** What a kind of feat always needs. The DM may add to it for one of their own, and not take from it. */
+export const KIND_NEEDS = { Origin: {}, General: { level: 4 }, 'Fighting Style': { feature: 'Fighting Style' }, 'Epic Boon': { level: 19 } };
+
+/** The rule of a feat: the book's by its id, and for one of the table's own the one in its record. */
+export function ruleOf(feat) {
+  if (!feat) return {};
+  if (RULES.feats?.[feat.id]) return RULES.feats[feat.id];
+  const { feature, level = 0 } = KIND_NEEDS[feat.category] || KIND_NEEDS.General;
+  const more = feat.rule?.needs || {};
+  const at = Math.max(level, Number(more.level) || 0);
+  return { ...feat.rule, needs: { ...more, ...(at ? { level: at } : {}), ...(feature ? { feature } : {}) } };
+}
+
 /** "It is in the numbers I typed": for heroes older than these choices. */
 export const IN_SCORES = 'in-scores';
 
@@ -118,7 +131,7 @@ function typedIn(ch) {
 /** What a background says about feats and abilities, read from its text. */
 export function backgroundGifts(bg) {
   const m = /^(.+?)(?:\s*\((Cleric|Druid|Wizard)\))?\s*(?:\(see|$)/.exec(bg?.feat || '');
-  const feat = m ? m[1].toLowerCase().replace(/\W+/g, '-') : null;
+  const feat = m ? bg.featId || slug(m[1]) : null;
   const three = ABILITIES.filter((a) => String(bg?.abilityScores || '').includes(ABILITY_NAMES[a]));
   const spreads = three.flatMap((a) => three.filter((b) => b !== a).map((b) => `${a}+2,${b}+1`));
   if (three.length === 3) spreads.push(three.map((a) => `${a}+1`).join(','));
@@ -459,7 +472,7 @@ function featSlots(ch, sources, totalLevel) {
 
 /** Why this hero may not take this feat here, or null. */
 function barred(feat, slot, scores, taken) {
-  const needs = RULES.feats?.[feat.id]?.needs || {};
+  const needs = ruleOf(feat).needs || {};
   if (needs.level > slot.reach) return `needs level ${needs.level}`;
   if (needs.feature && !slot.has.includes(needs.feature)) return `needs the ${needs.feature} feature`;
   const any = Object.entries(needs.anyScore || {});
@@ -506,7 +519,7 @@ function takeFeat(ch, slot, feat, scores, state) {
   // Once however many roads led to it, unless the feat says it repeats.
   if (!feat.repeatable && state.applied.has(feat.id)) return { effects: [], picked: [] };
   state.applied.add(feat.id);
-  const rule = RULES.feats?.[feat.id] || {};
+  const rule = ruleOf(feat);
   // A fighting style's rule lives with the class that teaches it.
   const style = state.styles[feat.id] || [];
   const effects = [...(rule.effects || []), ...style];
@@ -607,9 +620,10 @@ export function heroFeats(ch, sources, totalLevel, held = [], skills = [], fixed
   const holds = new Set(chosen.filter((id) => !byId(id).repeatable));
   // A fighting style counts from the class. An origin feat counts from its
   // slot, and an invocation that brings it again is the one that is spare.
-  const isStyle = (id) => byId(id)?.category === 'Fighting Style';
+  // One of the table's own has its rule in its record, and is counted like any feat.
+  const isStyle = (id) => byId(id)?.category === 'Fighting Style' && Boolean(RULES.feats?.[id]);
   const have = held.map((f) => f.id.slice(5)).filter((id) => isStyle(id) || !holds.has(id));
-  const casts = (id) => Boolean(RULES.feats?.[id]?.spells);
+  const casts = (id) => Boolean(ruleOf(byId(id)).spells);
   const allLists = Object.keys(RULES.spellLists || {}).length;
   for (const id of chosen) if (casts(id) && chosen.filter((x) => x === id).length >= allLists) holds.add(id);
   const state = { choices: [], skills: new Set([...skills, ...fixed]), fixed: new Set(fixed), given: new Set(), lists: [],

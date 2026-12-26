@@ -13,6 +13,7 @@
  */
 
 import { slug } from '../core/rules2024.js';
+import { listsHere } from '../core/store.js';
 import { digits, headOf, inRange, levelLine, levelOpens, levelSaid, nameAndLevel, WORD } from './levels.js';
 import { plain, wordsOf } from './blocks.js';
 import { parseContent } from './parse-content.js';
@@ -31,7 +32,12 @@ export const CLASS_NAMES = ['barbarian', 'bard', 'cleric', 'druid', 'fighter', '
   'paladin', 'ranger', 'rogue', 'sorcerer', 'warlock', 'wizard'];
 /** The level a subclass begins at, which is what a feature without a level most often has. */
 const BEGINS = { 2014: { cleric: 1, sorcerer: 1, warlock: 1, druid: 2, wizard: 2 }, 2024: {} };
-export const firstLevel = (cls, ruleset) => BEGINS[ruleset]?.[cls] || 3;
+export const firstLevel = (cls, ruleset) => BEGINS[ruleset]?.[cls] || ownClasses().find((c) => c.id === cls)?.subclassLevel || 3;
+
+/** The classes of the table's own, which a subclass may be for as well as for one of the twelve. */
+export const ownClasses = () => listsHere().classes.filter((c) => c.custom);
+/** One of them that this text names: "a Tinker subclass". */
+const ownClassIn = (text) => ownClasses().find((c) => new RegExp(`\\b${c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`, 'i').test(text));
 
 /* ------------------------------------------------------------------ */
 /* the class                                                           */
@@ -117,7 +123,7 @@ function featureRows(b) {
 }
 
 /** Headings as a list of sections, each with its own blocks and how deep it is. */
-function sectionsOf(blocks) {
+export function sectionsOf(blocks) {
   const out = [{ level: -1, name: '', body: [], said: null }];
   let rows = [];
   const after = () => { out.push(...rows); rows = []; };
@@ -141,7 +147,7 @@ function sectionsOf(blocks) {
   return out;
 }
 
-function withoutJunk(list) {
+export function withoutJunk(list) {
   const out = [];
   let until = null;
   for (const s of list) {
@@ -328,7 +334,7 @@ export function feature(name, body, level, guess = false) {
 }
 
 /** The features under a title. */
-function featuresOf(list, { cls, ruleset }) {
+export function featuresOf(list, { cls, ruleset }) {
   const levels = tableLevels(list);
   const start = firstLevel(cls, ruleset);
   const lede = [];
@@ -437,7 +443,9 @@ function subclass(list, meta, wide = '') {
   // "Otherworldly Patron" may look like a heading of its own, with nothing below it.
   facts.push(...list.slice(1, 3).filter((s) => !s.body.length && s.raw && CLASS_LINE.test(s.raw)).map((s) => s.raw));
   const head = [...names, ...facts, ...words.filter((w) => w.length < 160).slice(0, 4), ...words.slice(0, 2).map((w) => w.slice(0, 300)), wide.slice(0, 600)].join('\n');
-  const got = findClass({ title: plain(top.raw || names[0] || ''), head, all, file: meta.filename || '' });
+  const read = findClass({ title: plain(top.raw || names[0] || ''), head, all, file: meta.filename || '' });
+  const mine = !read.sure && ownClassIn(head);
+  const got = mine ? { class: mine.id, sure: true } : read;
   const ruleset = findEdition(`${head}\n${all}`);
   const { features, lede } = featuresOf(list, { cls: got.class, ruleset });
   const spells = spellTable(list);
@@ -482,6 +490,8 @@ function otherKind(list, titles) {
   const text = list.flatMap((s) => s.body.map((b) => plain(wordsOf(b)))).join('\n');
   const head = `${titles.join('\n')}\n${list[0]?.name}\n${text.slice(0, 400)}`;
   if (new RegExp(CLASS_LINE.source, 'i').test(head) && !/\bhit (?:dice|die)\b/i.test(text)) return null;
+  // The two facts every class has, each on a line of its own.
+  if (/^\W*hit (?:point )?(?:dice|die)\W*[:.|]/im.test(text) && /^\W*saving throws?(?: proficienc\w+)?\W*[:.|]/im.test(text)) return 'class';
   if (/\bhit (?:dice|die)\s*:|\bhit points at 1st level\b|hit point die/i.test(text) && (has(/^(hit points|proficiencies|equipment|class features|hit dice)/) || /saving throws/i.test(text))) return 'class';
   const race = [/^ability score (increase|improvement)s?$/, /^age$/, /^size$/, /^speed$/, /^languages?$/, /^creature type$/, /^alignment$/, /^darkvision$/].filter(has).length;
   if (race >= 2 || (race && /\b(?:species|race|ancestry|lineage)\b/i.test(head))) return 'species';

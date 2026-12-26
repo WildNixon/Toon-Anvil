@@ -17,14 +17,15 @@
 import {
   ABILITIES, SKILLS, abilityMod, proficiencyBonus, spellSlotsFor,
   PACT_SLOTS, toCopper, carryCapacity, encumbrance, exhaustionPenalty,
-  ATTUNEMENT_LIMIT, classFormula, spellBudget, atSteps, slug, spellName,
+  ATTUNEMENT_LIMIT, classFormula, castingOf, CASTING_ABILITY, spellBudget, atSteps, slug, spellName,
   SIZES, isExhaustion, exhaustionSlows, pounds, ABILITY_NAMES,
 } from './rules2024.js';
-import { isActive, resolveFormula } from './formula.js';
+import { isActive, oddWord, resolveFormula } from './formula.js';
 import { conditionRules } from './conditions.js';
 import { keysOf, readRolls, tiltsOf } from './tilts.js';
 import { asFeatures, sound } from './given.js';
 import { DAMAGE_TYPES } from './engine.js';
+import { NEW_KINDS, notHere } from './store.js';
 import {
   applyIncreases, backgroundGifts, brewSkills, capstones, castingNote, heroFeats, rulesHere, skillsDue, skillTrait, title, toolFacts, toolGrants, toolNames, toolsHeld,
 } from './feats.js';
@@ -90,9 +91,10 @@ export function derive(character, sources = {}) {
   const ctx0 = { level: totalLevel, proficiencyBonus: pb, abilities: ch.abilities, toggles: stands };
   // What others laid on them counts like the rest, and is no feature of theirs.
   const given = asFeatures(ch.effects);
-  let effects = [...features, ...kits, ...given]
-    .flatMap((f) => [...(f.effects || []), ...picks.effectsOf(f)].map((e) => ({ ...e, _from: f })))
-    .filter((e) => isActive(e, ctx0));
+  const everyRule = [...features, ...kits, ...given]
+    .flatMap((f) => [...(f.effects || []), ...picks.effectsOf(f)].map((e) => ({ ...e, _from: f })));
+  const poolName = poolNames(everyRule);
+  let effects = everyRule.map((e) => payingFrom(e, poolName)).filter((e) => isActive(e, ctx0));
 
   const byType = (t) => effects.filter((e) => e.type === t);
 
@@ -135,11 +137,27 @@ export function derive(character, sources = {}) {
   const conditions = [...new Set([...(ch.conditions || []), ...byType('condition').map((e) => e.condition)])];
   const condition = conditionRules(conditions, conditionImmunities);
 
+  // What a rule names and its class does not have, or has no more: a column of
+  // the table's own that was taken away. Such a rule counts for nothing, and is said.
+  const missing = [];
+  const lacks = (e, word) => {
+    if (word && !missing.some((m) => m.from === e._from.name && m.word === word)) missing.push({ from: e._from.name, word });
+    return Boolean(word);
+  };
+  const odd = (e, v) => Boolean(e._from?.columns) && lacks(e, oddWord(v, e._from.columns));
+  /** The die of an effect as "2d6". Null from a class of the table's own that has none (yet). */
+  const dieOf = (e, said) => {
+    const got = classFormula(said, e._from?.classLevel ?? totalLevel, e._from?.columns) ?? said;
+    if (!e._from?.columns) return got;
+    return lacks(e, /^(?:\d+ )?([a-z_]+)$/i.exec(got)?.[1]) ? null : got || null;
+  };
+
   /** An effect's number: 2, "cha", "classLevel" or [[level, value], ...]. */
   const amount = (e, v = e.value) => {
+    odd(e, v);
     const level = e._from?.classLevel ?? totalLevel;
     const n = Array.isArray(v) ? atSteps(v, level)
-      : classFormula(v, level) ?? resolveFormula(v, { ...ctx, level });
+      : classFormula(v, level, e._from?.columns) ?? resolveFormula(v, { ...ctx, level, columns: e._from?.columns });
     return Math.max(Number(e.min ?? -Infinity), Number(n) || 0);
   };
   const totalOf = (list) => list.reduce((n, e) => n + amount(e), 0);
@@ -403,8 +421,10 @@ export function derive(character, sources = {}) {
   const unarmedOverride = strikes.at(-1);
   const unarmedAbility = strikes.reduce((best, e) => (
     mods[e.ability] > mods[best] ? e.ability : best), 'str');
-  const unarmedDie = strikes.length ? strikes.map((e) => (
-    classFormula(e.die, e._from?.classLevel ?? totalLevel) ?? e.die))
+  const unarmedDie = strikes.length ? strikes.map((e) => {
+    const die = dieOf(e, e.die);
+    return die === null ? '1' : die;
+  })
     .reduceRight((best, die) => biggerDie(best, die)) : '1';
   const attacks = [{
     name: 'Unarmed Strike',
@@ -479,9 +499,9 @@ export function derive(character, sources = {}) {
   // the dice parser as a literal and silently roll nothing.
   const riders = byType('damage_rider').map((e) => ({
     ...e, given: Boolean(e._from.given),
-    dice: classFormula(e.dice, e._from?.classLevel ?? totalLevel) ?? e.dice,
+    dice: dieOf(e, e.dice),
     source: e._from?.name || null,
-  }));
+  })).filter((e) => e.dice !== null || !e._from?.columns);
 
   // Extra Attack is a plain class feature with no effect attached, but it is
   // worth 2-4x a martial's entire damage output. Reading it off the feature
@@ -517,14 +537,24 @@ export function derive(character, sources = {}) {
     leans: Object.fromEntries(['melee', 'ranged'].map((reach) => [reach,
       onAttack(null, 'spell', reach, String(className || '').toLowerCase())])),
   });
+  /** The most a spell may take of its pool. A limit that is gone is no limit. */
+  const mostOf = (most, entry, def) => {
+    const e = { _from: { name: def.name, classLevel: entry.level, columns: def.columns } };
+    return amount(e, most && !odd(e, most) ? most : 9);
+  };
   const saveDcs = [];
   for (const entry of ch.classes || []) {
     const id = String(entry.class).toLowerCase();
-    const casts = CASTING_ABILITY[id];
-    const name = (sources.classes || []).find((c) => c.id === id)?.name || capital(id);
-    const ability = casts ? ch.spellcastingAbility || casts : featureAbility(features, name, id);
+    const def = (sources.classes || []).find((c) => c.id === id);
+    const how = castingOf(entry, sources.classes, sources.homebrew);
+    const casts = how.as && CASTING_ABILITY[how.as];
+    const name = def?.name || capital(id);
+    const ability = casts ? ch.spellcastingAbility || how.ability || casts : how.ability || featureAbility(features, name, id);
     if (!ability || saveDcs.some((x) => x.class === id)) continue;
-    saveDcs.push({ ...numbersFor(id, name, ability), spells: Boolean(casts) });
+    saveDcs.push({ ...numbersFor(id, name, ability), spells: Boolean(casts || how.points),
+      // No spell says that it is on the list of a class of the table's own.
+      ...(casts && def?.custom ? { on: (def.spellList || []).map((s) => s.name) } : {}),
+      ...(how.points ? { points: { ...how.points, pool: poolName(how.points.pool, name), most: mostOf(how.points.most, entry, def) } } : {}) });
   }
   // The first caster's, for a screen that has room for one.
   let casting = saveDcs.find((x) => x.spells)
@@ -532,7 +562,7 @@ export function derive(character, sources = {}) {
 
   // Slots made of Sorcery Points stand beside the class's own (core/sorcery.js).
   // The list is copied: spellSlotsFor() hands out the shared table.
-  const slots = [...spellSlotsFor(ch.classes || [])];
+  const slots = [...spellSlotsFor(ch.classes || [], sources.classes)];
   const made = {};
   for (let lvl = 1; lvl <= 5; lvl += 1) {
     const n = ch.madeSlots?.[lvl];
@@ -608,6 +638,9 @@ export function derive(character, sources = {}) {
     };
     // How many a short rest gives back, when it is not all of them.
     if (e.shortRest) pool.shortRest = e.shortRest;
+    if (e.most && !odd(e, e.most)) pool.most = amount(e, e.most);
+    const die = e.die ? dieOf(e, e.die) : null;
+    if (die) pool.die = die;
     // What using it gives back: slots, or another pool.
     if (e.gives) pool.gives = { ...e.gives, amount: amount(e, e.gives.amount ?? 0) };
     if (twin && e.replaces) Object.assign(twin, pool);
@@ -732,6 +765,7 @@ export function derive(character, sources = {}) {
     toggleState: toggles,
 
     features,
+    ...(missing.length ? { missing } : {}),
     inventory: ch.inventory || [],
     currency: ch.currency || {},
     copper: toCopper(ch.currency || {}),
@@ -949,12 +983,12 @@ function choiceOptions(e, f, ch, sources) {
       const cls = classes.find((c) => c.id === e.class);
       return (cls?.options?.[e.list] || []).map((o) => {
         const need = o.prerequisite || '';
-        return { key: slug(o.name), label: o.name,
+        return { key: o.id || slug(o.name), label: o.name,
           text: [o.cost, need, o.text].filter(Boolean).join('\n\n'),
-          level: Number(/Level (\d+)\+/.exec(need)?.[1]) || 0,
+          level: o.level || Number(/Level (\d+)\+/.exec(need)?.[1]) || 0,
           needs: [...need.matchAll(/, ([A-Z][A-Za-z' ]+) Invocation/g)].map((m) => slug(m[1])),
-          repeatable: /_Repeatable\._/.test(o.text),
-          effects: overlay.options?.[e.list]?.[o.name] || [] };
+          repeatable: o.repeatable || /_Repeatable\._/.test(o.text),
+          effects: o.effects || overlay.options?.[e.list]?.[o.name] || [] };
       });
     }
     case 'spells': {
@@ -1113,6 +1147,8 @@ function trainingOf(ch, sources, features, granted) {
  * Hit Dice by class: how many, of what size, and how many are left. `spent`
  * is kept by class. The bare `remaining` of an older save is not read: no
  * screen could spend a die then, and it stood still while the hero levelled.
+ * The die of a class that is not among the rules here is null: it is not known,
+ * so none is spent and what was spent stays written.
  */
 function hitDicePools(ch, sources) {
   const pools = [];
@@ -1123,12 +1159,40 @@ function hitDicePools(ch, sources) {
     const cls = (sources.classes || []).find((c) => c.id === id);
     const twin = pools.find((p) => p.class === id);
     if (twin) twin.max += max;
-    else pools.push({ class: id, name: cls?.name || capital(id), die: cls?.hitDie || 8, max });
+    else pools.push({ class: id, name: cls?.name || capital(id), die: cls || !sources.classes?.length ? cls?.hitDie || 8 : null, max });
   }
   for (const p of pools) p.left = Math.max(0, p.max - Math.max(0, Number(ch.hitDice?.spent?.[p.class]) || 0));
   if (!pools.length) return { ...(ch.hitDice || {}), pools };
   const sum = (k) => pools.reduce((n, p) => n + p[k], 0);
   return { die: pools[0].die, max: sum('max'), remaining: sum('left'), pools };
+}
+
+/**
+ * What a pool of points is called, by its name and its class. One of a class of
+ * the table's own that something else of the hero has by the same name is
+ * called after its class too, so that each keeps its own count: "Coils (Tinker)".
+ * The bundled one keeps its name in whatever order the classes stand, and of two
+ * of the table's own the first does.
+ */
+function poolNames(rules) {
+  const pools = rules.filter((e) => e.type === 'resource' && !e.replaces);
+  const other = new Set();
+  pools.forEach((e, i) => {
+    const mine = e._from;
+    if (mine.columns && pools.some((x, k) => x.name === e.name && x._from.className !== mine.className
+      && (!x._from.columns || k < i))) other.add(`${mine.className}|${e.name}`);
+  });
+  return (name, className) => (other.has(`${className}|${name}`) ? `${name} (${className})` : name);
+}
+
+/** A rule with the pool that it is, or pays from, under the name poolNames() gives it. */
+function payingFrom(e, poolName) {
+  if (!e._from.columns) return e;
+  const called = (name) => poolName(name, e._from.className);
+  return { ...e, ...(e.type === 'resource' ? { name: called(e.name) } : {}),
+    ...(e.cost?.resource ? { cost: { ...e.cost, resource: called(e.cost.resource) } } : {}),
+    ...(e.type === 'always_prepared_spells' && e.pool ? { pool: called(e.pool) } : {}),
+    ...(e.gives?.pool ? { gives: { ...e.gives, pool: called(e.gives.pool) } } : {}) };
 }
 
 /** The better of two single-size dice expressions. */
@@ -1176,13 +1240,13 @@ function collectFeatures(ch, sources, worn = []) {
     );
     if (cls) {
       const classEffects = overlay[cls.id] || {};
-      for (const f of cls.features || []) {
+      for (const [i, f] of (cls.features || []).entries()) {
         if (f.level > entry.level) continue;
         // SRD features carry no effects of their own; the overlay supplies the
         // mechanically load-bearing ones (resource pools, unarmored defense).
-        push({ ...f, effects: classEffects[f.name] || [] },
+        push({ ...f, effects: cls.custom ? brewSkills(cls.id, cls.features, i, f.effects || []) : classEffects[f.name] || [] },
           `${cls.name} ${f.level}`, f.level,
-          { classLevel: entry.level, className: cls.name, bundled: true });
+          { classLevel: entry.level, className: cls.name, bundled: !cls.custom, columns: cls.columns });
       }
       // Subclass: homebrew FIRST, then bundled. On an id collision the
       // ingested version wins - the user (or the corpus harness) put it
@@ -1191,7 +1255,7 @@ function collectFeatures(ch, sources, worn = []) {
       // brew whose id matched a bundled subclass, so the simulator measured
       // the compendium's empty effect lists while claiming to measure the
       // mapper's output.
-      const brewed = (sources.homebrew || []).find((h) => h.id === entry.subclass);
+      const brewed = (sources.homebrew || []).find((h) => h.id === entry.subclass && !NEW_KINDS.includes(h.kind));
       const sub = brewed || (cls.subclasses || []).find((s) => s.id === entry.subclass);
       if (sub) {
         for (const [i, f] of (sub.features || []).entries()) {
@@ -1205,7 +1269,7 @@ function collectFeatures(ch, sources, worn = []) {
             { ...f, effects: brewed ? brewSkills(sub.id, sub.features, i, f.effects?.length ? f.effects : classEffects[f.name] || [])
               : (f.effects || []).length ? f.effects : (classEffects[f.name] || []) },
             `${sub.name} ${f.level}`, f.level,
-            { classLevel: entry.level, className: cls.name, bundled: !brewed },
+            { classLevel: entry.level, className: cls.name, bundled: !brewed, columns: cls.columns },
           );
         }
       }
@@ -1229,6 +1293,9 @@ function collectFeatures(ch, sources, worn = []) {
   return out;
 }
 
+/** Where notHere() looked for each. */
+const LIST_WITH = { class: 'classes', subclass: 'homebrew', species: 'species', background: 'backgrounds', feat: 'feats' };
+
 /**
  * Maximum hit points, derived rather than stored.
  *
@@ -1249,6 +1316,7 @@ function collectFeatures(ch, sources, worn = []) {
  * the next render.
  */
 export function hitPoints(ch, sources, conMod = 0, bonus = 0, more = 0) {
+  const kept = Number(ch.hp?.max || 0);
   const stored = {
     current: Number(ch.hp?.current ?? 0),
     temp: Number(ch.hp?.temp || 0),
@@ -1271,6 +1339,10 @@ export function hitPoints(ch, sources, conMod = 0, bonus = 0, more = 0) {
   }
   // A negative Con on a low-level character must not produce 0 or less.
   // What Aid gives is on top of a maximum that was rolled as well.
+  // With a class, a species or a feat that is not here the sum is a guess, so
+  // the maximum that was saved stands, as app.js leaves it. A list nobody gave
+  // is no list to miss a thing in.
+  if (!override && kept > 0 && notHere(ch, sources, sources.homebrew).some((g) => sources[LIST_WITH[g.what]]?.length)) max = 0;
   max = override || max ? Math.max(1, (override || max + bonus) + more) : Math.max(1, Number(ch.hp?.max || 0));
 
   // Current HP is play state, so it is taken as-is and only clamped to the
@@ -1313,11 +1385,6 @@ function classSaves(ch, sources) {
   );
   return cls?.savingThrows || [];
 }
-
-const CASTING_ABILITY = {
-  bard: 'cha', cleric: 'wis', druid: 'wis', paladin: 'cha', ranger: 'wis',
-  sorcerer: 'cha', warlock: 'cha', wizard: 'int',
-};
 
 /** A class that asks for saves without casting: the ability its own words name. */
 function featureAbility(features, className, id) {

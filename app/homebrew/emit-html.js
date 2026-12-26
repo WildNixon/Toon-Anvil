@@ -17,7 +17,7 @@
  *   - Every line of play advice is tagged with the basis it came from.
  */
 
-import { esc, saveFile } from '../core/store.js';
+import { classNamed, esc, saveFile } from '../core/store.js';
 
 /** Trusted-ish inline markdown from ingested prose. Escaped first. */
 function md(text) {
@@ -227,7 +227,7 @@ export function emitHtml(cfg) {
 <body><div class="wrap">
 
 <header>
-  <div class="eyebrow">${esc(brew.flavor?.eyebrow || `${brew.class || ''} subclass`)}
+  <div class="eyebrow">${esc(brew.flavor?.eyebrow || `${brew.class ? classNamed(brew.class) : ''} subclass`)}
     ${brew.ruleset ? `· D&amp;D ${esc(brew.ruleset)}` : ''}</div>
   <h1>${esc(brew.name)}</h1>
   <div class="rule"></div>

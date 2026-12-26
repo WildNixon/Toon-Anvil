@@ -12,7 +12,7 @@
  */
 
 import { acceptSuggestions, isOn } from './mapping.js';
-import { cap, inWords } from '../core/store.js';
+import { cap, inWords, ownOf } from '../core/store.js';
 import { fingerprint, numberName, readAt, same, withOwnNumbers, writeAt } from './rules.js';
 import { NOT_EXECUTED, reactionVerdict } from '../sim/executable.js';
 import { hashString } from '../core/rng.js';
@@ -82,9 +82,13 @@ export function keyOf(brew) {
   return `${hashString(text).toString(36)}-${hashString(`${text}|again`).toString(36)}-${text.length}`;
 }
 
-/** The user's own class with this name or id, or null. */
-export const ownClassOf = (name, homebrew) => (name && (homebrew || []).find((h) => h?.kind === 'class' && !h._error && h.id && h.features
-  && [h.id, String(h.name).toLowerCase()].includes(String(name).toLowerCase()))) || null;
+/**
+ * The user's own class with this name or id, or null: the record as Build and
+ * the sheet have it (store.js ownOf), so that what is measured is what is played.
+ * One with the id of a class of the rules is none of the user's own.
+ */
+export const ownClassOf = (name, homebrew) => (name && ownOf((homebrew || []).filter((h) => h?.features), 'class')
+  .find((h) => [h.id, String(h.name).toLowerCase()].includes(String(name).toLowerCase()))) || null;
 
 /**
  * A subclass of a class of the user's own is measured by the level of that

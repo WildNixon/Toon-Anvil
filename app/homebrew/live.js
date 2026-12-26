@@ -226,17 +226,23 @@ const trains = (e) => e.type === 'proficiency' && (e.kind === 'armor' || e.kind 
 /* the count                                                           */
 /* ------------------------------------------------------------------ */
 
-/** What this subclass and its class have to point at. */
+/**
+ * What this subclass and its class have to point at. A class is named by its
+ * id, or given as its record: a class of the table's own (store.js sources())
+ * brings the pools and the switches of its own features, as the sheet has them.
+ */
 function whatThereIs(brew, { spells = [], classes = CLASSES } = {}) {
   const id = String(brew.class || '').toLowerCase();
   const rules = (brew.features || []).flatMap(rulesOn);
-  const classPools = new Set(CLASS_POOLS.filter((p) => p.classes.includes(id)).map((p) => p.name));
+  const own = [...classes].find((c) => c && typeof c === 'object' && c.custom && c.id === id);
+  const ownRules = (Array.isArray(own?.features) ? own.features : []).flatMap((f) => (Array.isArray(f?.effects) ? f.effects : [])).filter((e) => e && typeof e === 'object');
+  const classPools = new Set([...CLASS_POOLS.filter((p) => p.classes.includes(id)).map((p) => p.name), ...ownRules.filter((e) => e.type === 'resource').map((e) => e.name)]);
   return {
-    known: [...classes].includes(id),
+    known: [...classes].some((c) => (c && typeof c === 'object' ? c.id : c) === id),
     spells: new Set([...spells].map((s) => s?.name || s)),
     classPools,
     pools: new Set([...classPools, ...rules.filter((e) => e.type === 'resource').map((e) => e.name)]),
-    toggles: new Set([...rules.filter((e) => e.type === 'toggle').map((e) => e.key), ...(id === 'barbarian' ? ['rage'] : [])]),
+    toggles: new Set([...[...rules, ...ownRules].filter((e) => e.type === 'toggle').map((e) => e.key), ...(id === 'barbarian' ? ['rage'] : [])]),
     tables: rules.some((e) => e.type === 'roll_table'),
     formulas: new Set([...rules.filter((e) => e.type === 'ac_formula').flatMap((e) => [e.ability || 'dex', e.secondAbility]),
       ...({ monk: ['dex', 'wis'], barbarian: ['dex', 'con'] }[id] || [])].filter(Boolean)),
@@ -322,7 +328,7 @@ function rulesIn(f, guesses, have) {
 /**
  * The rules of one feature of `brew`: [{ key, text, state, why?, next?, by?, spells? }].
  * `why` is a key of REASONS, `next` 'yes', 'words', 'write' or 'app', `by` the kind of the rule that carries it.
- * @param {object} sources  { spells: names or records the app has, classes: ids it has }
+ * @param {object} sources  { spells: names or records the app has, classes: ids it has, or their records }
  */
 export function rulesOf(brew, index, sources) {
   return liveCount(brew, sources).each[index].rules;

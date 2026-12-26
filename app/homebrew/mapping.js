@@ -22,6 +22,7 @@
 import { average } from '../core/dice.js';
 import { CONDITIONS, SKILLS, spellName } from '../core/rules2024.js';
 import { readRolls } from '../core/tilts.js';
+import { listsHere } from '../core/store.js';
 
 const ABIL = {
   strength: 'str', dexterity: 'dex', constitution: 'con',
@@ -735,6 +736,11 @@ function spellSpans(text, sentences, byLevel, name, known) {
 /** Names or records, as a Set of names. */
 const namesOf = (spells) => (spells ? new Set([...spells].map((s) => s?.name || s)) : null);
 
+/** The pools that are there already: those of the page's own class, or of the table's own class it is for. */
+const poolsThere = (brew) => new Set([...(brew.pools || []), ...(listsHere().classes.find((c) => c.custom && c.id === brew.class)?.features || [])
+  .flatMap((f) => f.effects.filter((e) => e.type === 'resource').map((e) => e.name))].map((n) => bareName(n)));
+const bareName = (n) => String(n || '').toLowerCase().replace(/\s+(?:points?|dice|die|uses?)$/, '').replace(/s$/, '');
+
 /**
  * Suggest effects for one feature. `spells` are those the app and the library have.
  * @returns {Suggestion[]}
@@ -742,6 +748,7 @@ const namesOf = (spells) => (spells ? new Set([...spells].map((s) => s?.name || 
 export function suggestForFeature(feature, brew = {}, { spells = null } = {}) {
   const known = namesOf(spells);
   const text = plainly(feature.text);
+  const there = poolsThere(brew);
   const out = [];
   const sentences = sentencesOf(text);
   const items = itemsOf(sentences);
@@ -1162,7 +1169,7 @@ export function suggestForFeature(feature, brew = {}, { spells = null } = {}) {
   // subclass simulates as though its signature mechanic did not exist.
   const poolM = /(?:gain|have)\s+(?:a\s+)?(?:pool|number|reserve)\s+of\s+(?:\*{0,2})([A-Z][\w'-]*(?:\s+[A-Z][\w'-]*)?)(?:\*{0,2})\s*(?:points?\s*)?equal\s+to\s+(?:your\s+)?([^.]{2,60})/
     .exec(text);
-  if (poolM) {
+  if (poolM && !there.has(bareName(poolM[1]))) {
     const poolName = poolM[1].trim();
     const formula = poolM[2].toLowerCase();
     let max = 'level';
@@ -1183,7 +1190,7 @@ export function suggestForFeature(feature, brew = {}, { spells = null } = {}) {
 
   /* ---- resources from cost spans ------------------------------------- */
   for (const cost of feature.costs || []) {
-    if (!cost.resource || cost !== marked) continue;
+    if (!cost.resource || cost !== marked || there.has(bareName(cost.resource))) continue;
     // Only *declare* a pool for resources the base class doesn't already own.
     if (poolCalled(cost.resource)) continue;
     if (poolM && cost.resource.toLowerCase() === poolM[1].trim().toLowerCase()) continue;

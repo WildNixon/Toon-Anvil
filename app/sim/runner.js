@@ -14,6 +14,7 @@
 
 import { compendia, compendiumWithCustom, dataFile, serverBase } from '../core/db.js';
 import { howItWorks, isWorkedOut } from '../core/spellwork.js';
+import { NEW_KINDS } from '../core/store.js';
 import { runCampaign } from './campaign.js';
 import { INVARIANT_IDS } from './invariants.js';
 
@@ -59,7 +60,7 @@ export function buildMatrix(sources) {
       combos.push({ classId: cls.id, subclassId: sub.id, name: sub.name, kind: 'srd' });
     }
     for (const brew of sources.homebrew || []) {
-      if (String(brew.class || '').toLowerCase() === cls.id) {
+      if (!NEW_KINDS.includes(brew.kind) && String(brew.class || '').toLowerCase() === cls.id) {
         combos.push({
           classId: cls.id, subclassId: brew.id, name: brew.name, kind: 'homebrew',
         });

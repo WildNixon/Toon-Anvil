@@ -582,7 +582,11 @@ class OnThePage(Bench):
         self.shows(page, 'This is the same file as "weir.pdf"')
         page.locator(".hb-report").get_by_role("button", name="Show the one that is here").click()
         self.shows(page, "Here already, under another name")
-        self.shows(page, "Build cannot use these yet. You can read them here.")
+        # Its feats: read here as before, and since a feat of one's own is in Build, opened for review.
+        self.shows(page, 'Open the review of one, look it over and save it: Build then has it, marked "(homebrew)". You can read them here too.')
+        self.assertEqual(page.locator("[aria-label='Read Barrel Rider']").count(), 1)
+        page.locator("[aria-label='Open the review of Barrel Rider']").click()
+        page.wait_for_selector(".hb-origin h3:text-is('Barrel Rider')")
         page.locator(".hb-report").get_by_role("button", name="File it all the same").click()
         page.wait_for_function("![...document.querySelectorAll('.hb-report')].some((n) => n.innerText.includes('This is the same book as'))")
         self.assertEqual(page.crashed, [])
@@ -758,7 +762,8 @@ class OnThePage(Bench):
         self.shows(page, "Class options (7)")
         said = page.inner_text("body")
         self.assertIn("Whole classes (3)", said)
-        self.assertIn("Build cannot use these yet. You can read them here.", said)
+        self.assertIn("Build cannot use these yet. You can read them here.", said, "the class options")
+        self.assertIn("Open the review of one, look it over and save it", said, "the whole classes")
         self.assertNotIn("guessed", said)
         title, _, text = want["options"][0]
         page.locator(f"[aria-label='Read {title}']").click()

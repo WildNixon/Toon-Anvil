@@ -162,12 +162,40 @@ const go = (cls, maxLevel = 6) => runCampaign({ ...book, sources: withClass(book
 const x = go(tinker);
 out.spells = x.coverage.spells; out.wrong = x.violations.length;
 out.dry = go({ ...tinker, casting: { ...tinker.casting, points: { ...tinker.casting.points, cost: { 1: 9 } } } }).coverage.spells;
-out.limit = go({ ...tinker, columns: [{ key: 'spark_limit', steps: [[1, 1]] }] }).coverage.spells;
+// A column of numbers, as the class screen writes one: the sheet reads no other, and a limit that is gone is no limit.
+out.limit = go({ ...tinker, columns: [{ key: 'spark_limit', name: 'Spark limit', kind: 'number', steps: [[1, 1]] }] }).coverage.spells;
+out.gone = Object.keys(go({ ...tinker, columns: [] }).coverage.spells);
 """)
         self.assertGreater(got["spells"]["Burning Hands"], 0)
         self.assertGreater(got["spells"]["Fireball"], 0)
         self.assertEqual((got["wrong"], got["dry"]), (0, {}))
         self.assertNotIn("Fireball", got["limit"], "never more at once than the class may")
+        self.assertIn("Fireball", got["gone"], "as on the sheet: a limit that names a column the class has no more is no limit")
+
+    def test_one_that_casts_as_a_class_of_the_rules_is_played_as_itself(self):
+        """It has the slots of that class on its sheet, so its spells are cast and it is judged; with no spell a fight shows it is still not."""
+        got = rules("""
+const mage = { ...tinker, id: 'mage', name: 'Mage', columns: [], options: {}, casting: { castsAs: 'wizard', ability: 'int', points: null },
+  spellList: [{ name: 'Burning Hands', level: 1 }, { name: 'Fireball', level: 3 }, { name: 'Fire Bolt', level: 0 }],
+  features: [f(1, 'Spellcasting', 'You cast.', spellsAt({ 1: ['Burning Hands'], 5: ['Fireball'] }))] };
+const half = { ...mage, id: 'halfmage', casting: { castsAs: 'paladin', ability: 'int', points: null }, features: [f(1, 'Spellcasting', 'You cast.')] };
+const quiet = { ...mage, id: 'quiet', spellList: [{ name: 'Light', level: 0 }, { name: 'Alarm', level: 1 }], features: [f(1, 'Spellcasting', 'You cast.')] };
+for (const c of [mage, half, quiet]) {
+  const all = withClass(book.sources, c);
+  const sheet = derive(makeCharacter(c.id, null, 5, all), all);
+  const j = judging(c, sub('brass', '1d4'), 'wizard', book);
+  const run = runCampaign({ ...book, sources: all, classId: c.id, subclassId: null, seed: 1, maxLevel: 6 });
+  out[c.id] = { slots: sheet.spellcasting?.slots, dc: sheet.saveDcs.map((x) => [x.class, x.ability, x.saveDc]), judged: j.judged, why: j.why, cast: run.coverage.spells, wrong: run.violations.length };
+}
+""")
+        self.assertEqual((got["mage"]["slots"], got["mage"]["dc"]), ([4, 3, 2], [["mage", "int", 13]]), "a Wizard's slots at level 5, with its own ability")
+        self.assertEqual((got["mage"]["judged"], got["mage"]["why"], got["mage"]["wrong"]), (True, [], 0))
+        self.assertGreater(got["mage"]["cast"]["Burning Hands"], 0)
+        self.assertGreater(got["mage"]["cast"]["Fireball"], 0)
+        self.assertEqual((got["halfmage"]["slots"], got["halfmage"]["judged"]), ([4, 2], True), "a Paladin's slots, and the spells of its own list")
+        self.assertGreater(got["halfmage"]["cast"]["Burning Hands"], 0)
+        self.assertNotIn("Fireball", got["halfmage"]["cast"], "no slot of level 3 at level 6")
+        self.assertEqual((got["quiet"]["judged"], got["quiet"]["why"]), (False, ["magic"]), "slots, and not one spell a fight shows: still not judged")
 
     def test_two_classes_with_one_seed_meet_the_same_monsters(self):
         got = rules("""

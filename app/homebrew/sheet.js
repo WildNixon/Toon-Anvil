@@ -9,9 +9,9 @@
 
 import { derive, otherSpeeds } from '../core/derive.js';
 import {
-  ABILITIES, ABILITY_NAMES, abilityMod,
+  ABILITIES, ABILITY_NAMES, abilityMod, scoreOrder,
 } from '../core/rules2024.js';
-import { esc, saveFile, sign } from '../core/store.js';
+import { classNamed, esc, saveFile, sign } from '../core/store.js';
 
 /** Standard array assigned by the class's usual priority. */
 const PRIORITY = {
@@ -32,11 +32,11 @@ const ARRAY = [15, 14, 13, 12, 10, 8];
 
 /** Build a representative character of this subclass at `level`. */
 export function sampleCharacter(brew, level, sources, opts = {}) {
-  const priority = PRIORITY[brew.class] || PRIORITY.fighter;
+  const cls = (sources.classes || []).find((c) => c.id === brew.class);
+  const priority = PRIORITY[brew.class] || (cls?.custom ? scoreOrder(cls, { class: cls.id, subclass: brew.id }, [brew]) : PRIORITY.fighter);
   const abilities = {};
   priority.forEach((ab, i) => { abilities[ab] = ARRAY[i]; });
 
-  const cls = (sources.classes || []).find((c) => c.id === brew.class);
   const hitDie = cls?.hitDie || 8;
   const con = abilityMod(abilities.con);
   const perLevel = Math.floor(hitDie / 2) + 1 + con;
@@ -160,7 +160,7 @@ export function sheetHtml(brew, level, sources) {
 <title>${esc(brew.name)} — level ${level} sheet</title><style>${SHEET_CSS}</style></head>
 <body><div class="sheet">
 <h1>${esc(brew.name)}</h1>
-<div class="sub">${esc(brew.class || '')} · level ${level} · ${esc(brew.ruleset || '2024')}
+<div class="sub">${esc(brew.class ? classNamed(brew.class) : '')} · level ${level} · ${esc(brew.ruleset || '2024')}
   ${brew.source?.document ? `· ${esc(brew.source.title || brew.source.document)}` : ''}</div>
 
 <h2>Abilities</h2><div class="row">${abilityBoxes}</div>
@@ -217,7 +217,7 @@ ${brew.source?.licenseUrl ? `Source licence: ${esc(brew.source.licenseUrl)}` : '
 export function sheetJson(brew, level, sources) {
   const { derived: d } = sheetData(brew, level, sources);
   return {
-    name: brew.name, class: brew.class, level,
+    name: brew.name, class: brew.class, className: brew.class ? classNamed(brew.class) : '', level,
     ruleset: brew.ruleset, source: brew.source || null,
     ac: d.ac, acSource: d.acSource, hp: d.hp.max, hitDie: d.hitDice.die,
     initiative: d.initiative, speed: d.speeds.walk, otherSpeeds: otherSpeeds(d),

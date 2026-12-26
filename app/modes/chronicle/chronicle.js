@@ -14,7 +14,7 @@
  * transcript and handing them a list of hooks.
  */
 
-import { getState, el, keeping, md, toast } from '../../core/store.js';
+import { classNamed, getState, el, keeping, md, toast } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
   openThreads, summarise, bySession, wholeLog, EVENT_TYPES, CATEGORIES, log,
@@ -479,7 +479,7 @@ function buildMarkdown() {
   lines.push(`# ${character?.name || 'Character'} - chronicle for the DM`);
   lines.push('');
   if (derived) {
-    lines.push(`**${(derived.classes || []).map((c) => `${c.class} ${c.level}`).join(' / ')}**`
+    lines.push(`**${(derived.classes || []).map((c) => `${classNamed(c.class)} ${c.level}`).join(' / ')}**`
       + ` · AC ${derived.ac} · HP ${derived.hp.current}/${derived.hp.max}`);
     lines.push('');
   }
