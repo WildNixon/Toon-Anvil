@@ -384,6 +384,24 @@ class Materials(Casting):
         self.came(lambda: len(self.spells()), 2)
         self.assertEqual(len(self.spells()[1]["without"]), 1)
 
+    def test_the_question_names_each_heap(self):
+        self.caster("wizard", 7, ["stoneskin"], inventory=[
+            {"id": "a", "name": "Diamond Dust", "kind": "gem", "qty": 1, "valueGp": 30},
+            {"id": "b", "name": "Powdered Diamond", "kind": "gem", "qty": 4, "valueGp": 24}])
+        page = self.book()
+        self.cast(page, "Stoneskin")
+        self.assertEqual(self.asked(page), ["This uses up: Diamond Dust (30 GP) and 3 x Powdered Diamond (24 GP each)."])
+        shoot(page, "heaps")
+        self.fits(page, SHEET)
+        page.click(f"{SHEET} button:text-is('Cast it')")
+        # And then who it is for.
+        page.locator(f"{SHEET} .give-one:has-text('Kim Ironhand') input").check()
+        self.answer(page, "Give it")
+        self.came(lambda: len(self.spells()), 1)
+        self.assertEqual([(x["id"], x["qty"]) for x in self.kim()["inventory"]], [("b", 1)])
+        self.assertEqual(self.spells()[0]["used"], [{"name": "Diamond Dust", "qty": 1}, {"name": "Powdered Diamond", "qty": 3}])
+        self.assertEqual(page.crashed, [])
+
     def test_a_pearl_is_asked_about_once(self):
         self.caster("wizard", 5, ["identify"])
         page = self.book()

@@ -114,7 +114,8 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
   parts.forEach((part, i) => {
     const hit = taken.found[i];
     if (hit && part.used) {
-      questions.push({ kind: 'material', state: 'uses', key: `material:uses:${hit.entry.id ?? hit.entry.name}`, part, item: hit.entry, units: hit.units });
+      questions.push({ kind: 'material', state: 'uses', key: `material:uses:${[hit, ...hit.more].map((h) => h.entry.id ?? h.entry.name).join('+')}`,
+        part, item: hit.entry, units: hit.units, more: hit.more });
     } else if (!hit && (part.used || !waved)) {
       shown ||= !part.used;
       // "I have it" is an answer for this casting too, not only for the next.
@@ -182,11 +183,15 @@ export function questionWords(q, spell) {
   if (q.state === 'missing') {
     return `${spell.name} asks for ${q.part.what}${q.part.used ? ', which the spell uses up' : ''}. There is none in your pack.`;
   }
-  const worth = worthOf(q.item);
-  const said = /\bGP\b/i.test(q.item.name) || worth === null ? ''
-    : ` (${(worth / 100).toLocaleString('en-US')} GP${q.units > 1 ? ' each' : ''})`;
-  return `This uses up: ${q.units > 1 ? `${q.units} x ` : ''}${q.item.name}${said}.${
-    worth === null ? ' The app does not know what it is worth.' : ''}`;
+  const heap = (item, units) => {
+    const worth = worthOf(item);
+    const said = /\bGP\b/i.test(item.name) || worth === null ? ''
+      : ` (${(worth / 100).toLocaleString('en-US')} GP${units > 1 ? ' each' : ''})`;
+    return `${units > 1 ? `${units} x ` : ''}${item.name}${said}`;
+  };
+  // Of several heaps each has a worth: one nobody knows it of is never among them.
+  return `This uses up: ${listed([heap(q.item, q.units), ...(q.more || []).map((h) => heap(h.entry, h.units))])}.${
+    worthOf(q.item) === null ? ' The app does not know what it is worth.' : ''}`;
 }
 
 /* ------------------------------------------------------------------ */

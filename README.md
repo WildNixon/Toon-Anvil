@@ -301,8 +301,10 @@ give it to a hero, put it in the party chest or put it on the shelf of a shop.
 Give it **veiled**, and the hero has what it looks like, in your words: a plain
 sword still swings, and the rest is not sent to any player's screen. Whoever
 holds it when you press **Say what it is** then has the thing itself in its
-place. Treasure out of a hoard, or out of a book by its name, can be given
-veiled too.
+place. You may say what it looks to be worth: a shop pays half of that for it,
+after asking the player once, and the drawer then says where it was sold.
+Treasure out of a hoard, or out of a book by its name, can be given veiled
+too.
 
 **Treasure and improv results still say where they came from** — SRD content
 is marked `SRD`, authored tables are marked `authored`, and a DM reading one

@@ -341,6 +341,85 @@ class AtAnOpenTable(Screens):
         self.assertTrue(-15 <= said["payload"]["attitude"] <= 10)
 
 
+LOOK = {"id": "look", "name": "Old sword", "kind": "weapon", "qty": 1, "equipped": False, "base": "Longsword", "costCp": 1500,
+        "text": "Notched.", "veil": "u-0123456789abcdef"}
+FLAME = {"id": "look", "name": "Flame Tongue", "kind": "magic", "rarity": "Rare", "magical": True, "qty": 1, "equipped": False, "costCp": 400000}
+UNSAID = "Nobody has said what this is."
+
+
+class ALookIsSold(Screens):
+    """A thing nobody has named goes for what it looks to be, and only after a question."""
+
+    def pack(self, *things):
+        self.keep("characters", {**self.disk("characters", "kim"), "inventory": list(things)})
+
+    def row(self, page, words=LOOK["name"]):
+        return page.locator(".pack-lines li", has_text=words)
+
+    def has(self):
+        return [i["name"] for i in self.disk("characters", "kim")["inventory"]]
+
+    def test_a_look_is_sold_as_it_looks(self):
+        self.pack(LOOK)
+        page = self.counter()
+        self.assertIn(UNSAID, self.row(page).inner_text())
+        press = self.row(page).locator("button")
+        self.assertEqual(press.all_inner_texts(), ["Sell as it looks for 7 GP, 5 SP"])
+        press.click()
+        self.shows(page, UNSAID, ".action-sheet")
+        self.assertEqual((self.has(), self.story("sale")), (["Old sword"], []), "one press sells nothing")
+        self.press(page, "Keep it", ".action-sheet")
+        page.wait_for_timeout(300)
+        self.assertEqual((self.has(), self.story("sale")), (["Old sword"], []))
+        press.click()
+        for width in (390, 360):
+            page.set_viewport_size({"width": width, "height": 844})
+            self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), width)
+        self.press(page, "Sell it", ".action-sheet")
+        self.came(lambda: len(self.story("sale")), 1)
+        now = self.disk("characters", "kim")
+        worth = {"pp": 1000, "gp": 100, "sp": 10, "cp": 1}
+        self.assertEqual((now["inventory"], sum(worth.get(c, 0) * n for c, n in now["currency"].items())), ([], 5750))
+        said = self.story("sale")[0]["payload"]
+        self.assertEqual({k: said.get(k) for k in ("item", "priceCp", "qty", "veil", "vendor", "shopId", "day")},
+                         {"item": "Old sword", "priceCp": 750, "qty": 1, "veil": LOOK["veil"], "vendor": "Wick's", "shopId": "s1", "day": 12})
+        self.assertEqual(page.crashed, [])
+
+    def test_named_while_the_sheet_was_open_it_is_not_sold(self):
+        """The same id in the same place, and another thing. The news of it has not reached this phone."""
+        for now in (FLAME, {**LOOK, "costCp": 9000}, {**LOOK, "veil": "u-fedcba9876543210"}):
+            with self.subTest(now["name"], cost=now["costCp"]):
+                self.pack(LOOK)
+                page = self.counter()
+                self.row(page).locator("button").click()
+                page.wait_for_selector(".action-sheet")
+                for way in ("**/api/changes**", "**/api/stream**"):
+                    page.route(way, lambda r: r.abort())
+                self.pack(now)
+                self.press(page, "Sell it", ".action-sheet")
+                self.shows(page, "It is not as it was. Look again.")
+                self.assertEqual(self.disk("characters", "kim")["inventory"], [now])
+                self.assertEqual((self.disk("characters", "kim")["currency"], self.story("sale")), ({"gp": 50}, []))
+                self.shows(page, now["name"], ".pack-lines")
+                self.assertEqual(page.crashed, [])
+
+    def test_a_look_worth_nothing_has_no_button(self):
+        self.pack({**LOOK, "name": "Grey ring", "kind": "gear", "costCp": 0}, {**LOOK, "id": "l2", "name": "Bent pin", "costCp": 1},
+                  {"id": "key", "name": "A silver key", "kind": "gear", "qty": 1})
+        page = self.counter()
+        for name in ("Grey ring", "Bent pin"):
+            self.assertEqual(self.row(page, name).locator("button").count(), 0)
+            self.assertIn(f"{UNSAID} It does not look worth anything to a shop.", self.row(page, name).inner_text())
+        self.assertEqual(self.row(page, "A silver key").locator("button").count(), 1, "a named thing is as it was")
+
+    def test_what_has_a_name_is_sold_at_one_press_and_names_the_shop(self):
+        page = self.counter()
+        page.click("button[aria-label='Sell one Javelin for 2 SP, 5 CP']")
+        self.came(lambda: len(self.story("sale")), 1)
+        said = self.story("sale")[0]["payload"]
+        self.assertEqual(("veil" in said, said["vendor"], page.locator(".action-sheet").count()), (False, "Wick's", 0))
+
+
 class InThePack(Screens):
     def test_a_thing_in_the_pack_says_what_it_is_and_keeps_a_note(self):
         page = self.open("sheet")

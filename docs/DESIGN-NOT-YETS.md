@@ -1,7 +1,7 @@
 # The Not yets: every one in the changelog, and a design for each that is open
 
-Read against the code at `da55e07` (version 3.12.0). Nothing in this file is
-built. The drawings are in `docs/NOT-YETS-WIRING.html`: a wiring diagram for
+Read against the code at `da55e07` (version 3.12.0). What has been built since
+says so in its row and in its section; nothing else in this file is built. The drawings are in `docs/NOT-YETS-WIRING.html`: a wiring diagram for
 every group, and a flow map of an evening with a strip for each item.
 
 The skill and tool checks (3.13/3.14) have their own design and their own plan,
@@ -26,12 +26,12 @@ large is more than one step.
 | 3.12.0 | "The words that come with the app for each kind of person can be looked up by a player who opens its files. What you write yourself cannot." | Open | middle | TALK-B |
 | 3.12.0 | "Composure is left out." | Open, by your own decision D7 | large, if built at all | TALK-A |
 | 3.12.0 | "Reloading the DM's screen in the moment after Apply can still leave a hero unhurt: the fight and each sheet are saved one after the other." | Open | middle | SAVE-1 |
-| 3.11.0 | "An unidentified thing cannot be sold in a shop, only handed over or traded." | Open. In the code it can be sold today, at one press, for its plain base's price or for nothing; the line is not true as written | small | LOOT-a |
+| 3.11.0 | "An unidentified thing cannot be sold in a shop, only handed over or traded." | **Built** after 3.12.0 (Unreleased) | none | LOOT-a |
 | 3.11.0 | "The app has no rules for curses. It shows the words you wrote." | Open | middle to large | LOOT-b |
 | 3.11.0 | "No table of people has played a night on this version yet." | Open | with the kit | TABLE |
 | 3.10.0 | "A failed save does not set the condition by itself, and the DM says who stands near a Hobgoblin Captain." | Open, both halves | middle; small | FIGHT-A1, FIGHT-A2 |
 | 3.10.0 | "A cast made while no fight runs is not kept for a later one." | Open | small | FIGHT-B |
-| 3.10.0 | "Several small stacks of one material are not added together." | Open | small | LOOT-c |
+| 3.10.0 | "Several small stacks of one material are not added together." | **Built** after 3.12.0 (Unreleased) | none | LOOT-c |
 | 3.10.0 | "No table of people has played a night on this version yet." | Open | with the kit | TABLE |
 | 3.7.0 | "A magic weapon spell counts on every weapon of the hero, and the temporary hit points of Heroism are a reminder each turn." | Open, both halves | middle; middle | FIGHT-C1, FIGHT-C2 |
 | 3.6.1 | "Species, backgrounds, feats and whole classes of your own are recognised, and cannot be used in Build." | Open, all four | middle; small; large | BREW-H1, BREW-H1s, BREW-H2 |
@@ -622,7 +622,18 @@ What none of these measures: a real phone on real wifi, and a real power cut of 
 
 ## LOOT-a. Selling a thing nobody has named
 
-Changelog: 3.11.0. Small. No hard-rule file. Can be built now, first and alone in `drawer-panel.js`.
+**Built** after 3.12.0, as below but for this:
+
+- There is no `lookSells`. The row asks whether the offer (`offerFor`) is above 0, so that a
+  look worth 1 CP has no "Sell for 0 CP" either.
+- The box's sum is `worthFrom(amount, coin)` in `drawer-panel.js`. It takes 0.29 GP as 29 copper,
+  which plain multiplying does not give, and 0.001 GP is refused.
+- The browser test of the box and of the drawer's words is one evening in
+  `tests/test_drawer_table.py` (`test_sold_as_it_looks_and_the_drawer_says_so`), with every byte sent to
+  a player read for the true name.
+- Every sale line made at an open shop has `vendor` and `shopId`, veiled or not.
+
+Changelog: 3.11.0. Small. No hard-rule file.
 
 Drawn in `docs/NOT-YETS-WIRING.html`: the wiring of its group, and its own strip in the flow map.
 
@@ -869,7 +880,10 @@ This design's "forge" is the DM's item maker (`modes/shop/making.js`), which is 
 
 ## LOOT-c. Small heaps of one material, added together
 
-Changelog: 3.10.0. Small. No hard-rule file. Can be built now.
+**Built** after 3.12.0, as below. The heaps are listed in the order of the pack: `entry` is the first
+of them there, and `more` the others. Of two heaps that are worth the same, the later one stays in the sum.
+
+Changelog: 3.10.0. Small. No hard-rule file.
 
 Drawn in `docs/NOT-YETS-WIRING.html`: the wiring of its group, and its own strip in the flow map.
 
