@@ -85,8 +85,8 @@ What a player does reaches the fight. Reload any page that is still open.
 - The Story says who healed a hero, and with what.
 
 ### Fixed
+What three reviews of the joined checks found, each with a test, and False Life.
 - False Life puts its temporary hit points on the caster's sheet.
-What three reviews of the joined work found, each with a test.
 - Nobody rolls for another player's hero: the server refuses such a roll. Once the
   phones were asked, the desk takes a roll of the log only for a hero somebody
   plays, and says "rolled on their sheet" beside it. A hero nobody plays is typed in.
