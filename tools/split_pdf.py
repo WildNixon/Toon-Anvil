@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import shutil
 import sys
@@ -1827,6 +1828,7 @@ def main() -> int:
         return 0 if rep["ok"] else 1
 
     if "--compare" in sys.argv:
+        logging.getLogger("pdfminer").setLevel(logging.ERROR)      # what it says of a font is no news here
         # Read into a folder that is thrown away: nothing of the library is changed.
         bad = not args
         if bad:
