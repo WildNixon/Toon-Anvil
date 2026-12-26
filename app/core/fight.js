@@ -807,6 +807,17 @@ const EARLY_MOST = 20;
 export const earlyOf = (heardAt, now) => [...heardAt].filter(([, at]) => at >= now - EARLY_MS && at <= now)
   .map(([id]) => id).slice(-EARLY_MOST);
 
+/**
+ * One that is heard for the first time after Start still waits in the fight, when
+ * the server had it before: it gave that one no fight, and it gives every later
+ * one this. `saved` is when the table had the fight, or 0 while it does not.
+ * A minute after that it is old news: the page had slept, or lost its connection.
+ */
+const LATE_MS = 60 * 1000;
+export const hearsLate = (saved, now) => !saved || now - saved <= LATE_MS;
+/** The ids a running fight has from before it, with those. */
+export const withLate = (early, late) => [...new Set([...early, ...late])].slice(-EARLY_MOST);
+
 /** The casts of this fight that ask for a save and are not being asked now. `early` in it has the ids of those from just before. */
 function castsOf(events, fight) {
   if (!fight?.started || !fight.fightId) return [];
@@ -832,14 +843,39 @@ export function openAsks(events, fight) {
 }
 
 /**
- * Those the DM has seen to, and that nobody has all the same: [{ id,
- * characterId, spell }]. It stands on the caster's sheet, in `toGive`.
+ * How the saves of those the DM has seen to ended: { [id]: { failed: [name],
+ * names: [condition], has: [name], never: [name], away } }. `has` got the
+ * conditions by the save, `never` cannot have them, and with `away` the DM
+ * wants to read no more of it. Only of those in `asked`: it does not grow on.
+ */
+function endedNow(fight, event, done, asked) {
+  const was = fight.casts?.[event];
+  const names = new Set(was?.failed || []);
+  // A hero who came back into the save may have been turned over since.
+  for (const d of done) if (d.pass) names.delete(d.name); else names.add(d.name);
+  return Object.fromEntries(Object.entries({ ...fight.casts, [event]: { ...was, failed: [...names] } }).filter(([id]) => asked.includes(id)));
+}
+
+/** The same once the conditions `names` of that save were put on: `done` is what putting them on said of each. */
+export function putBy(casts, event, names, done) {
+  const was = casts?.[event];
+  if (!was) return casts;
+  const add = (key, what) => [...new Set([...(was[key] || []), ...done.filter((d) => d.puts?.[what].length).map((d) => d.name)])];
+  return { ...casts, [event]: { ...was, names, has: add('has', 'got'), never: add('never', 'never') } };
+}
+
+/**
+ * Those the DM has seen to and that stand open on the caster's sheet, in
+ * `toGive`: [{ id, characterId, spell, ended }]. `ended` is how their save did,
+ * and is not there when none was asked. Not one the DM put away.
  */
 export function owedCasts(events, fight, heroes) {
   const done = new Set(fight?.asked || []);
   const owes = (ev) => (heroes || []).find((h) => h.id === ev.characterId)?.toGive;
-  return castsOf(events, fight).filter((ev) => done.has(ev.id) && ev.payload.act
-    && [owes(ev) || []].flat().some((x) => x?.act === ev.payload.act)).map(spellOf);
+  const how = fight?.casts || {};
+  return castsOf(events, fight).filter((ev) => done.has(ev.id) && ev.payload.act && !how[ev.id]?.away
+    && [owes(ev) || []].flat().some((x) => x?.act === ev.payload.act))
+    .map((ev) => ({ ...spellOf(ev), ...(how[ev.id] ? { ended: how[ev.id] } : {}) }));
 }
 
 /** One of those as what newCall() is asked with. */
@@ -1084,8 +1120,9 @@ export function landCall(fight, done, { linked = () => false, by = null } = {}) 
   if (!call || !took.size) return { fight: { ...fight, combatants }, events };
   const targets = call.targets.filter((id) => !took.has(id));
   const event = call.from?.event;
+  const asked = event && [...(fight.asked || []).filter((id) => id !== event), event].slice(-ASKED_KEPT);
   return { events, fight: { ...fight, combatants, call: targets.length ? { ...call, targets } : null,
-    ...(event ? { asked: [...(fight.asked || []).filter((id) => id !== event), event].slice(-ASKED_KEPT) } : {}) } };
+    ...(event ? { asked, casts: endedNow(fight, event, done, asked) } : {}) } };
 }
 
 /**

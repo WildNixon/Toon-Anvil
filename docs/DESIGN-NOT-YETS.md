@@ -946,6 +946,9 @@ The checks design does not touch these two files. Its crafting counts raw materi
   form does what the tick below did.
 - Built with FIGHT-A2 and FIGHT-B: who cannot have it is said on the card before
   the roll, an immunity laid by a spell counts, and `owedCasts()` with its line.
+  The fight keeps how each cast's save ended (`casts`, taken out for a player in
+  `tools/table.py`), so the line says who has the condition, or that nobody failed,
+  and the DM can put it away. The caster still closes the spell on their own phone.
 - **Open, middle:** a player's own spell. `onFail` in `effects.json`, `laysOf`,
   `notFor` with the kinds of creature, `landingOf`, `layFailed`, and `castOnce()`
   that no longer asks "Who gets it?". It needs `effects.json`, `cast.js` and the
@@ -1332,7 +1335,8 @@ copy).
 
 **Built (unreleased)**, tests in `tests/test_fails.py`. One change: the form keeps
 no list of its own (`draft.inAura` is gone). The form and the button read and
-write the one set of the page, so they cannot disagree.
+write the one set of the page, so they cannot disagree. Each mark remembers which
+captains were named when it was pressed, and holds while they all stand and are able.
 
 Changelog: 3.10.0. Small. No hard-rule file. Same hand as FIGHT-A1 or FIGHT-B (`fightdesk.js`).
 
@@ -1415,7 +1419,14 @@ button, not pressed.
   Else a cast of an hour ago would count as new when they come back to the Stage.
 - What the page wrote itself is noted at once: the server does not tell it back.
 - One taken back is known at the press of Start, not only at the next line heard.
-- One the DM has seen to is not taken along by a second fight within the ten minutes.
+- One the DM has seen to is not taken along by a second fight within the ten minutes,
+  nor by another window of the DM's: on their other screens each hears the fight's `asked`.
+- One the server had before the fight, and the page hears only after Start, is taken
+  along (`hearsLate()`), until a minute after the table has the fight. Else "I cast,
+  roll Initiative" lost the cast on a slow network.
+- Known limit: a second window that was offline or asleep during the whole first fight
+  did not hear what was seen to there, and may offer it again.
+- Known limit: a page read again in the moment after Start does not take a late one along.
 - Known limit: a computer that slept hears a cast when it wakes, and counts from
   then. The DM presses "Nothing to ask".
 

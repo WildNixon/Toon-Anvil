@@ -78,14 +78,16 @@ What a player does reaches the fight. Reload any page that is still open.
 - **A cast made just before the fight waits in it.** A spell that asks for a save,
   cast in the ten minutes before you press Start, stands on your screen when the
   fight begins: "Mira cast Hold Person before the fight". Nothing to ask puts it
-  away.
+  away. One cast a moment before Start, that your page hears only after it, waits too.
 - **Who stands near a Hobgoblin Captain is said once.** It holds for the rest of the
   fight, for every save and now for every attack too. A button beside the attack
-  changes it when somebody moves. No phone hears of it.
+  changes it when somebody moves. With two captains, say it again when one of them
+  falls. No phone hears of it.
 - **Who cannot have the condition is said on the save**, before anybody rolls, and an
   immunity that a spell laid on a foe counts.
-- **A spell that is paid for and that nobody has** is named on your screen once you
-  have seen to its save, so nobody is held by it in words only.
+- **What became of a spell whose save is over** is named on your screen while the
+  caster's phone still asks who has it: the save put its condition on the Ogre,
+  nobody failed, or somebody failed and has nothing yet. You can put the line away.
 
 ### Changed
 - Heavy armour's disadvantage on Stealth is counted in a check, which it was not.
@@ -145,6 +147,9 @@ What three reviews of the joined checks found, each with a test, and False Life.
 - A cast is kept for the fight only while your page has been open since the Stage
   was first shown. A reload just before Start forgets it.
 - The app does not measure 10 feet, and a reload forgets who stands near the captain.
+  With two captains it does not know which of them somebody stands near.
+- When a spell's save is over, the caster still closes the spell on their phone. The
+  save does not do it for them.
 - Halfling Luck and Indomitable Might are named beside a chance and not counted
   in it.
 

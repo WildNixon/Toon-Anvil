@@ -18,7 +18,7 @@ import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { activeCampaign, changeCampaign, castOf } from '../../core/campaign.js';
 import { moveLore } from '../../core/pages.js';
-import { recover, hearCasts, hearFight, hearTable } from './runner.js';
+import { recover, hearCasts, hearFight, hearSeenTo, hearTable } from './runner.js';
 import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
 import * as stage from './stage.js';
@@ -72,7 +72,12 @@ export async function render(root) {
     moveLore(campaign).then((now) => { if (campaign === before) campaign = now; }, () => {});
   }
 
-  ears ||= live.subscribe(['events'], () => { if (container.dataset.rendered !== 'dm-stage') hearCasts(); });
+  ears ||= live.subscribe(['events', 'encounters'], (news) => {
+    if (container.dataset.rendered === 'dm-stage') return;
+    const about = (kind) => news.gap || news.changes.some((c) => c.kind === kind);
+    if (about('events')) hearCasts();
+    if (about('encounters')) hearSeenTo();
+  });
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'events', 'encounters',
     'homebrew', 'npcs', 'scenes', 'pages', ...DM_CUSTOM],
