@@ -48,6 +48,27 @@ and are left as they are.
 - **Hoards for this party.** A switch on the hoard leaves out what they own, and
   says when nobody can attune to something. Potions and scrolls may come again.
 - **Send an item to a friend** as a file, with or without its curse.
+- **Build says what a choice does.** The hero's numbers stay at the foot of the
+  screen, and each change says what it moved: "Dexterity 15 to 16: AC 14 to 15,
+  Initiative +2 to +3 and 5 more". Class, species and background cards, and "What
+  the next point does", say it before you choose.
+- **Build in steps**: Class, Origin, Scores, Skills, Feats, Equipment, Spells,
+  Ready. Each says what is still to choose. A phone shows one at a time, a wide
+  screen all of them, and either can be switched.
+- **Start from a ready hero.** Eight finished heroes, and all of it can be changed.
+- **Species and backgrounds side by side**, with their full words.
+- **Scores that help.** Plus and minus with the price of the next point, a
+  suggestion for your class, and scores that change places. A roll of 4d6 is
+  written in the Story.
+- **Spells to browse** by level and to read, and good first spells in one press.
+- **How likely a roll is.** Easy, medium and hard beside each skill in Build. On
+  Play, "Show the odds" does it for skills, checks, saves and attacks.
+- **Take back** the last 20 changes in Build. Hit points, coin and the pack are
+  play, and are left alone.
+- **Level up, one level at a time**: the class, the hit points, fixed or rolled,
+  what the level gives and what it asks. The hero is saved once, at the end.
+- **Try the hero** in simulated fights beside a plain hero of their class: damage
+  each turn, how often they drop, and which feature did the most.
 
 ### Changed
 - Magic items cost what the 2024 rules say, on top of the plain weapon or armour,
@@ -55,6 +76,11 @@ and are left as they are.
   keep their prices.
 - The dice for coins in a hoard and five of the gems are our own now. The average
   hoard is worth the same within 3%.
+- **A second class asks for its 13s**, as the 2024 rules do, and a closed class
+  says what is missing. A hero who has two classes already keeps them; Ready says
+  what is not by the book.
+- Formulas in homebrew are read and no longer run as code. `min`, `max` and
+  `floor` can be used in them.
 - The same number in "Make a magic item" may give another item than before. Items
   that were saved do not change.
 

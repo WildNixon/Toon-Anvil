@@ -173,6 +173,8 @@ class Browser(LiveServer):
                                    reduced_motion="reduce")
         self.contexts.append(ctx)
         keep = {"toonanvil.role": role, "toonanvil.token": token,
+                # Build whole on one page, as on a laptop. test_build.py goes through its steps.
+                "toonanvil.build.steps": "all",
                 "toonanvil.lastCharacter": last, "toonanvil.usedServer": self.base if used else None}
         ctx.add_init_script(
             "if (!localStorage.getItem('seeded') && location.protocol.startsWith('http')) {"

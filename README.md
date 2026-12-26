@@ -86,7 +86,7 @@ the connectors — is in the changelog, one dated entry per epic.
 |---|---|
 | **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance, play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
 | **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour. |
-| **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. |
+| **Build** | Roster, eight ready heroes, and the way through a new one in steps: class, origin, scores, skills, feats, equipment, spells. Says what each choice does to the numbers, takes changes back, and levels up one level at a time. |
 | **Play** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. |
 | **Combat** | Encounters, initiative order, adding your character, SRD monsters, or custom combatants. |
 | **Market** | Shops the DM has opened, and generated stock at SRD prices with per-shop variance. |
