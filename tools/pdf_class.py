@@ -35,7 +35,8 @@ def _progression(text):
             if m:
                 made.append({"level": int(m.group(1)) if m.group(1) else ORDINALS.index(m.group(2).lower()) + 1,
                              "cells": {h or f"Column {n + 2}": c for n, (h, c) in enumerate(zip(rows[0][1:], r[1:])) if c}})
-        if len(made) > len(best) and [m["level"] for m in made] == sorted({m["level"] for m in made}):
+        # A class has its levels from the 1st to the 20th. A table of the parties of levels 21 to 30 is none of a class.
+        if len(made) > len(best) and [m["level"] for m in made] == sorted({m["level"] for m in made}) and made[-1]["level"] <= 20:
             best = made
     return best
 
@@ -117,7 +118,8 @@ def finish(classes, document):
     for c in classes:
         # A class cut out under the title of the whole PDF says its own name with its hit die.
         own = re.search(r"\bHit (?:Point )?(?:Dice|Die)\b[\s*|:.]*1?\s?d\d+ per ([A-Za-z][\w' -]{2,28}?) level\b", c["text"], re.I)
-        if own and _flat(own.group(1)) not in _flat(c["title"]):
+        sure = c.pop("sure", False)              # its own pages say its name, whatever class the hit die was copied from
+        if own and _flat(own.group(1)) not in _flat(c["title"]) and not sure:
             c["title"] = shown(own.group(1).title())
         record, missing = class_record(c["title"], c["text"], c.get("page"), document)
         if record:

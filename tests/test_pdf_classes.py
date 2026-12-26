@@ -203,3 +203,229 @@ class ReadAgain(Shelf):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def made(p):
+    from tests.test_pdf_things import read as read_key
+    return read_key(p.key())
+
+
+def named(got, kind):
+    return [x.get("title") or x.get("name") for x in got["files"].get(kind, [])]
+
+
+@unittest.skipIf(extras.missing(extras.READ_PDF + extras.WRITE_PDF), "the PDF packages are not installed")
+class OneClassBooks(unittest.TestCase):
+    """How real books of one class are set. Every page here is made up."""
+    maxDiff = None
+
+    def sheet(self, seed, **more):
+        from tests.pdf_kinds import Sheet
+        return Sheet(seed, **{"size": 10, "edge": 60, **more})
+
+    def features(self, p, rows, size=13, says="Starting at {} level, you learn a new way. "):
+        from tests.pdfs import nth
+        for name, level in rows:
+            p.title(name, size)
+            p.text((says.format(nth(level)) if level else "") + p.w.rule())
+
+    def test_titles_that_end_in_subclass_and_options_in_two_ranks(self):          # LIB-46, LIB-51
+        from tests import pdf_kinds
+        p = self.sheet(401, cols=2, size=9.5)
+        pdf_kinds.whole_class(p, "Gutter Sage", True)
+        p.text("You also learn two wick tricks of your choice, and later one refinement of a trick that you know.")
+        p.title("Subclasses", 26)
+        for name, rows in (("Reed Walker", [("Soft Step", 3), ("Low Bridge", 6), ("Far Bank", 10)]), ("Kiln Warden", [("Warm Brick", 3), ("Slow Fire", 6), ("Ash Coat", 10)])):
+            p.title(f"{name} Subclass", 20)
+            p.text(p.w.prose(2))
+            self.features(p, rows, 12, "At {} level, you learn a new way. ")
+        p.title("Wick Tricks & Refinements", 26)
+        p.text(p.w.prose(2))
+        for base, needs, more in (("Long Wick", "3rd level", ("Braided Wick", "Twin Wick")), ("Cold Flame", "None", ("Blue Flame", "Still Flame", "Last Flame")),
+                                  ("Quiet Smoke", "7th level", ())):
+            p.title(base, 12)
+            p.italic(f"Base Trick, Prerequisite: {needs}")
+            p.text(p.w.rule())
+            if more:
+                p.title(f"{base} Refinements", 10)
+            for name in more:
+                p.title(name, 10.5)
+                p.italic(f"Prerequisite: {base}")
+                p.text(p.w.rule())
+        got = made(p)
+        self.assertEqual(named(got, "class"), ["Gutter Sage"])
+        self.assertEqual([(s["name"], s["class"], [f["level"] for f in s["features"]]) for s in got["files"]["subclasses"]],
+                         [("Reed Walker", "gutter sage", [3, 6, 10]), ("Kiln Warden", "gutter sage", [3, 6, 10])])
+        self.assertEqual([(x["title"], x["of"], x["class"]) for x in got["files"]["class_options"]], [
+            ("Long Wick", "Wick Tricks & Refinements", "gutter sage"), ("Braided Wick", "Long Wick", "gutter sage"), ("Twin Wick", "Long Wick", "gutter sage"),
+            ("Cold Flame", "Wick Tricks & Refinements", "gutter sage"), ("Blue Flame", "Cold Flame", "gutter sage"), ("Still Flame", "Cold Flame", "gutter sage"),
+            ("Last Flame", "Cold Flame", "gutter sage"), ("Quiet Smoke", "Wick Tricks & Refinements", "gutter sage")])
+        self.assertNotIn("Braided Wick", got["files"]["class_options"][0]["text"])
+
+    def one_size(self, p, name="Gutter Sage"):
+        """A class whose own title is as large as the titles around it, under the title of the whole PDF."""
+        from tests.pdfs import nth
+        p.title(f"Weir Pages: The {name} Class and Other Trades", 20)
+        p.text("Set down by nobody at all.")
+        p.title(name, 19)
+        p.text(p.w.prose(3))
+        p.title("Keepers of the Drains", 19)
+        p.text(p.w.prose(2))
+        p.title(f"{name} Class", 19)
+        by = {1: "Lamp Oil, Order", 2: "Gifts", 3: "Steady Flame", 5: "Bright Hour", 9: "Carry the Dark"}
+        p.rows([("Level", "Bonus", "Features", "Gifts"), *((nth(n), f"+{2 + (n - 1) // 4}", by.get(n, "\u2014"), str(n // 2)) for n in range(1, 21))], (0, 50, 100, 300))
+        p.title("Class Features", 15)
+        p.text(f"As a {name.lower()}, you gain the following class features:")
+        p.title("Hit Points", 13)
+        p.field("Hit Dice:", "d8 (see the Lamp Oil class feature)")
+        p.field("Hit Points at 1st Level:", "8 + your Constitution modifier")
+        p.title("Proficiencies", 13)
+        p.field("Armor:", "None")
+        p.field("Saving Throws:", "Wisdom, Charisma")
+        p.field("Skills:", "Choose two from Insight, Medicine and Stealth")
+        self.features(p, [("Lamp Oil", 1), ("Steady Flame", 3), ("Bright Hour", 5), ("Carry the Dark", 9)])
+        p.title("Gifts", 13)
+        p.text("Starting at 2nd level, and at every even level after it, you may take one gift from the list of order gifts. " + p.w.rule())
+
+    def test_a_class_named_by_its_own_title_and_a_table_set_larger_than_a_subclass(self):   # LIB-51
+        p = self.sheet(402)
+        self.one_size(p)
+        p.title("Orders", 19)
+        p.text("You choose an order when you take your first level in this class.")
+        p.title("Brass Order", 15)
+        self.features(p, [("Warm Hands", 1), ("Snuff", 3), ("Second Lamp", 20)])
+        p.title("Green Order", 15)
+        self.features(p, [("Odd Colour", 1)])
+        p.title("Improved Sage Casting", 16)
+        p.text("Spell Slots per Spell Level")
+        p.rows([("Level", "Known", "1st", "2nd"), *((str(n), str(n + 1), "2", str(n // 3)) for n in (3, 5, 7, 9, 11))], (0, 60, 120, 180))
+        self.features(p, [("False Dawn", 20)])
+        p.title("Slate Order", 15)
+        self.features(p, [("Chalk Mark", 1), ("Wipe Clean", 6), ("Hard Copy", 20)])
+        got = made(p)
+        self.assertEqual(named(got, "class"), ["Gutter Sage"])
+        self.assertEqual([(s["name"], s["class"], [f["name"] for f in s["features"]]) for s in got["files"]["subclasses"]], [
+            ("Brass Order", "gutter sage", ["Warm Hands", "Snuff", "Second Lamp"]), ("Green Order", "gutter sage", ["Odd Colour", "False Dawn"]),
+            ("Slate Order", "gutter sage", ["Chalk Mark", "Wipe Clean", "Hard Copy"])])
+        self.assertIn("Spell Slots per Spell Level", str(got["files"]["subclasses"][1]))
+
+    def test_a_list_whose_entries_ask_for_something_is_no_subclass(self):         # LIB-46
+        p = self.sheet(403)
+        self.one_size(p)
+        p.title("Orders", 19)
+        p.text("You choose an order when you take your first level in this class.")
+        for name, rows in (("Brass Order", [("Warm Hands", 1), ("Snuff", 3), ("Second Lamp", 20)]), ("Slate Order", [("Chalk Mark", 1), ("Wipe Clean", 3), ("Hard Copy", 20)])):
+            p.title(name, 15)
+            self.features(p, rows)
+        p.title("Order Gifts", 19)
+        gifts = (("A Night to Learn", "Brass Order"), ("Deep Lamp (Level 1)", None), ("Deep Lamp (Level 2)", "Deep Lamp (Level 1)"), ("Open Hand", None),
+                 ("Slow Reader", "Slate Order, 10th level in gutter sage"), ("Walk Unseen", "Carry the Dark class feature"))
+        for name, needs in gifts:
+            p.title(name, 15)
+            if needs:
+                p.text(f"Prerequisite: {needs}")
+            p.text(p.w.rule())
+        got = made(p)
+        self.assertEqual(named(got, "subclasses"), ["Brass Order", "Slate Order"])
+        self.assertEqual([(x["title"], x["of"], x["class"]) for x in got["files"]["class_options"]], [(n, "Order Gifts", "gutter sage") for n, _ in gifts])
+
+    def test_pages_that_carry_a_class_on_past_its_last_level(self):               # LIB-44
+        from tests.pdfs import nth
+        p = self.sheet(404, cols=2, size=9.5)
+        p.title("Later Levels", 30, wide=True)
+        want = []
+        for cls, small, rows in (("Bard", False, [("Every Tune", 21), ("Better Scores", 21), ("Long Echo", 22), ("Last Verse", 25)]),
+                                 ("Monk", True, [("Open Road", 21), ("Better Scores", 21), ("Still Water", 24), ("Empty Bowl", 25)])):
+            p.next_page()
+            p.title(f"Far {cls}", 25)
+            if small:
+                p.title(f"The {cls}", 12)
+            by = {}
+            for name, level in rows:
+                by[level] = f"{by[level]}, {name}" if level in by else name
+            p.rows([("Level", "Bonus", "Features", "Tunes"), *((nth(n), "+7", by.get(n, "\u2014"), str(n - 10)) for n in range(21, 26))], (0, 40, 80, 215))
+            want.append((f"Far {cls}", f"Far {cls}", cls.lower(), 21))
+            for name, level in rows:
+                p.title(name, 16)
+                p.text(f"{'When you reach' if level == 21 else 'Beginning at'} {nth(level)} level, you learn a new way. " + p.w.rule())
+                want.append((name, f"Far {cls}", cls.lower(), level))
+            p.title("Learning the Last Way", 16)
+            p.text(p.w.prose(2))
+        p.next_page()
+        p.title("Far Foes", 25)
+        p.text("Few creatures can stand against such heroes. Their saving throws and skills are beyond the common measure. " + p.w.prose(2))
+        p.title("Hard Fights", 12)
+        p.rows([("Party Level", "Easy", "Hard", "Deadly"), *((str(n), f"CR {n + 5}", f"CR {n + 7}", f"CR {n + 9}") for n in range(21, 31))], (0, 70, 120, 170))
+        got = made(p)
+        self.assertEqual([(x["title"], x["of"], x["class"], x["level"]) for x in got["files"]["class_options"]], want)
+        self.assertEqual((named(got, "subclasses"), named(got, "class")), ([], []))
+        self.assertIn("Learning the Last Way", got["files"]["class_options"][4]["text"])
+        for page in (got["files"]["class_options"][0], got["files"]["class_options"][5]):      # the table stays with the title of its page
+            self.assertIn("| Level | Bonus | Features | Tunes |", page["text"])
+
+    def test_a_class_alone_without_its_table_and_a_hit_die_copied_from_another(self):       # LIB-16
+        p = self.sheet(405, size=11)
+        p.title("Gutter Sage", 26)
+        p.title("Class Features", 20)
+        p.text("As a gutter sage, you gain the following class features.")
+        p.title("Hit Points", 15)
+        p.field("Hit Dice:", "1d8 per rogue level")
+        p.field("Hit Points at 1st Level:", "8 + your Constitution modifier")
+        p.title("Proficiencies", 14)
+        p.field("Armor:", "Light armor")
+        p.field("Saving Throws:", "Dexterity, Charisma")
+        p.field("Skills:", "Choose four from Insight, Medicine and Stealth")
+        p.title("Spellcasting", 18)
+        p.text("You have learned to bend the lamp light. See the bard spell list for the spells you can learn. " + p.w.prose(2))
+        p.title("Cantrips", 15)
+        p.text("You know two cantrips of your choice from the bard spell list.")
+        self.features(p, [("Lamp Oil", 1), ("Steady Flame", 2), ("Bright Hour", 3), ("Carry the Dark", 5), ("Unspilled", 9)], 16)
+        got = made(p)
+        self.assertEqual((named(got, "class"), named(got, "subclasses")), (["Gutter Sage"], []))
+        c = got["files"]["class"][0]
+        self.assertEqual((c["record"]["hitDie"], c["missing"]), ("d8", ["the table of levels"]))
+        for name in ("Spellcasting", "Bright Hour", "Unspilled"):
+            self.assertIn(name, c["text"])
+
+    def test_levels_as_titles_are_no_subclasses(self):                            # LIB-16
+        p = self.sheet(406, cols=2, size=9)
+        p.title("Old Marrow:", 24)
+        p.title("Class Features", 24)
+        rows = {"ONE": [("Lamp Oil", 0)], "TWO": [("Steady Flame", 2), ("Song of the Drain", 2)], "THREE": [("Bright Hour", 3), ("Mantle of Soot", 3)],
+                "FOUR": [("Better Scores", 0)], "FIVE": [("Carry the Dark", 5), ("Brighter Oil", 0)], "SIX": [("Unspilled", 6), ("Mantle of Ash", 6)]}
+        for word, feats in rows.items():
+            p.title(f"LEVEL {word}", 20)
+            self.features(p, feats, 15)
+        got = made(p)
+        self.assertEqual(named(got, "subclasses"), [])
+        self.assertRegex(got["say"], r"^Nothing found in 1 page\. The titles here are levels")
+        self.assertIn("Mantle of Soot", str(got["files"]))
+
+    def test_a_list_of_names_is_said_to_be_one(self):                             # LIB-42
+        p = self.sheet(407)
+        p.text("Every order in print, and where to find it.")
+        lists = {"Bard": ("College of Reeds", "College of Soot", "College of Tin"), "Cleric": ("Drain Domain", "Lamp Domain", "Weir Domain", "Wick Domain"),
+                 "Monk": ("Way of the Kiln", "Way of the Ferry/Barge")}
+        for cls, names in lists.items():
+            p.title(f"Open: {cls}", 10)
+            for i, name in enumerate(names):
+                p.words([(f"{name}{'*' if i == 1 else ''} ({'MB' if i % 2 else 'Marsh Book'} p.{9 + 7 * i})", p.font)])
+            p.y -= 8
+        got = made(p)
+        self.assertEqual(named(got, "subclasses"), [])
+        self.assertEqual(got["say"], "Nothing found in 1 page. This is a list of 9 names of subclasses that says where each is printed, with nothing under them, so there is nothing to file.")
+
+    def test_a_spell_whose_level_line_looks_like_a_title_is_no_subclass(self):    # LIB-17
+        from tests.pdfs import BOTH
+        p = self.sheet(408, size=8.5)
+        p.title("Appendix: New Spells", 24)
+        for name, line in (("Soot Halo", "8th-level abjuration"), ("Kiln Brand", "5th-level evocation"), ("Wall of Slate", "5th-level evocation")):
+            p.title(name, 18)
+            p.words([(line, BOTH)])
+            p.y -= 4
+            for label, text in (("Casting Time", "1 action"), ("Range", "Touch"), ("Components", "V, S"), ("Duration:", "Concentration, up to 1 minute.")):
+                p.field(label, text)
+            p.y -= 4
+            p.text(p.w.rule(), p.w.rule())
+        got = made(p)
+        self.assertEqual((named(got, "spell"), named(got, "subclasses")), (["Soot Halo", "Kiln Brand", "Wall of Slate"], []))
