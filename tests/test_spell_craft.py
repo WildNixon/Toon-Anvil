@@ -402,6 +402,38 @@ class Shelf(unittest.TestCase):
           say([at(one), at(two), at(none), shelf.withNames(none, [], all) === none, none[1] === brew[1]]);""")
         self.assertEqual(got, ["Fireball", "Burning Hands", "Old Fire", True, True])
 
+    def test_whether_it_comes_again_is_kept_only_where_it_can(self):
+        got = self.shelf("""const f = { ...work.blankForm(), ...base, ...FORMS.half, lasts: 'minutes', lastsN: '1' };
+          const how = (more) => work.recordOf({ ...f, ...more }).how;
+          const yes = work.recordOf({ ...f, again: 'yes' });
+          say([how({ again: 'yes' }).again, how({ again: 'no' }).again, 'again' in how({}), 'again' in how({ again: 'yes', lasts: 'now' }), 'again' in how({ again: 'yes', damage: '' }),
+            work.formOf(yes).again, work.formOf(work.recordOf({ ...f, again: 'no' })).again, work.formOf(work.recordOf(f)).again,
+            work.spellProblems(yes).length, work.spellProblems({ ...yes, how: { ...yes.how, again: 'yes' } }).map((p) => p.at), work.mechanicsOf(yes).damage]);""")
+        self.assertEqual(got, [True, False, False, False, False, "yes", "no", "", 0, ["how"], "6d6"])
+
+    def test_a_cantrip_whose_rays_grow_starts_with_its_first(self):
+        got = self.shelf("""const blast = spells.find((s) => s.id === 'eldritch-blast');
+          const how = work.howFrom(mechanics[blast.id]);
+          say([how.rays ?? 1, how.grows.rays, work.mechanicsOf({ ...blast, how }).beamsByLevel]);""")
+        self.assertEqual(got, [1, [[5, 2], [11, 3], [17, 4]], [[1, 1], [5, 2], [11, 3], [17, 4]]])
+
+    def test_a_spell_a_reader_of_pdfs_found_fills_the_form_from_its_record(self):
+        got = self.shelf("""const rec = { id: 'salt-ward', name: 'Salt Ward', level: 3, school: 'Abjuration', classes: ['Cleric', 'Ranger'], castingTime: 'Action', range: '60 feet',
+            components: 'V, S, M', material: 'a diamond worth 300+ GP, which the spell consumes', duration: 'Concentration, up to 1 minute', concentration: true, ritual: false,
+            text: 'Each creature in a 20-foot-radius Sphere makes a Constitution saving throw, taking 4d8 Cold damage on a failed save or half as much damage on a successful one.',
+            higherLevel: 'The damage increases by 1d8 for each spell slot level above 3.', cantripUpgrade: null, source: { document: 'weir', page: 7 }, custom: true };
+          const f = reader.recordForm(rec, ['classes', 'school']);
+          const back = work.recordOf(f);
+          const bare = reader.recordForm({ ...rec, text: '' });
+          say([[f.name, f.level, f.school, f.classes, f.material, f.cost, f.used, f.source, f.lasts, f.concentration], [f.way, f.save, f.half, f.damage, f.type, f.area, f.upDamage],
+            f.look, work.spellProblems(back), back.how, [bare.way, bare.look], reader.recordForm({ ...rec, how: { words: true } }).look,
+            reader.sourceLine('A book'), reader.sourceLine(null)]);""")
+        self.assertEqual(got[0], ["Salt Ward", "3", "Abjuration", ["Cleric", "Ranger"], "a diamond worth 300+ GP, which the spell consumes", "300", True, "weir, page 7", "minutes", True])
+        self.assertEqual(got[1], ["save", "con", True, "4d8", "cold", "20", "1d8"])
+        self.assertEqual((got[2], got[3]), (["classes", "school", "how", "up"], []))
+        self.assertEqual(got[4], {"save": "con", "half": True, "damage": [{"dice": "4d8", "type": "cold"}], "area": {"size": 20, "shape": "sphere"}, "up": {"damage": "1d8"}})
+        self.assertEqual(got[5:], [["", ["how"]], [], "A book", ""])
+
     def test_a_pack_goes_out_and_comes_in(self):
         got = self.shelf("""const text = JSON.stringify(shelf.packFile([made.attack, made.half, made.buff]));
           const back = shelf.readPack(text);

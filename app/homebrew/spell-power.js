@@ -2,7 +2,7 @@
  * How strong is a spell? A measure for whoever makes one: advice beside the
  * form, and never a reason not to keep it.
  *
- *   spellPower(spell)          a spell with its numbers under `how`, as the maker keeps it
+ *   spellPower(spell)          a spell with its numbers under `how`, as the maker keeps it (core/spellwork.js)
  *   spellPower(spell, mech)    or with an entry of spell-mechanics.json beside it
  *   spellPowers(list, mechOf)  a whole list, the way "Balance all" looks at subclasses
  *
@@ -26,6 +26,7 @@
 import { parse } from '../core/dice.js';
 import { ABILITY_NAMES } from '../core/rules2024.js';
 import { inWords, isObject } from '../core/store.js';
+import { howFrom, isWorkedOut } from '../core/spellwork.js';
 import NUMBERS from './spell-power-numbers.js';
 
 const line = (v) => String(v ?? '').replace(/\s+/g, ' ').replace(/\u2019/g, '\'').trim();
@@ -36,30 +37,24 @@ const levelWord = (n) => (n === 0 ? 'a cantrip' : `level ${n}`);
 /* what is in it                                                       */
 /* ------------------------------------------------------------------ */
 
-/** An entry of spell-mechanics.json as the maker's `how`, as far as it is measured here. */
-function howOfMech(m) {
-  const how = {};
-  if (m.kind === 'damage' && m.damage) {
-    how.damage = [{ dice: `${m.damage}${m.damageFlat ? `+${m.damageFlat}` : ''}`, type: m.damageType },
-      ...(m.also ? [{ dice: m.also.damage, type: m.also.type }] : [])];
-    how.addsMod = Boolean(m.addsMod);
-    const first = m.beamsByLevel?.[0]?.[1];
-    if ((first ?? m.projectiles) > 1) how.rays = first ?? m.projectiles;
-  } else if (m.healing) how.healing = { dice: m.healing, addsMod: Boolean(m.healingAddsMod) };
-  else if (m.tempHp) how.tempHp = m.tempHp === 'mod' ? { dice: '0', addsMod: true } : { dice: m.tempHp, addsMod: Boolean(m.healingAddsMod) };
-  if (m.attackRoll) how.attack = m.attackRoll;
-  else if (m.save) { how.save = m.save.ability; how.half = Boolean(m.halfOnSave); }
-  if (m.area) how.area = m.area;
-  if (m.targets > 1) how.targets = m.targets;
-  const kind = { damage: 'damage', healing: 'healing', projectiles: 'rays', targets: 'targets' }[m.upcast?.kind];
-  if (kind) how.up = { [kind]: m.upcast.perLevel };
-  else if (m.upFlat) how.up = { flat: m.upFlat };
-  if (m.beamsByLevel) how.grows = { rays: m.beamsByLevel.slice(1) };
-  else if (/^\d+d\d+$/.test(m.cantripScaling?.[0]?.[1] || '')) how.grows = { dice: m.cantripScaling };
-  const rules = [...(m.condition || []).slice(0, 1).map((condition) => ({ type: 'condition', condition })), ...(m.modifier ? [{ type: 'roll_die' }] : [])];
-  if (rules.length) how.lays = { who: m.save || m.attackRoll ? 'foe' : 'friend', rules };
-  if (m.rider) how.rider = true;
-  return how;
+/**
+ * How this spell works, in the shape the maker keeps. core/spellwork.js is the
+ * one that knows: a spell somebody made says it itself, and the numbers of a
+ * book's spell are read as the maker reads them when it copies one. Three things
+ * the maker's form has no box for are of weight here, and come along as the
+ * book's numbers give them: damage that rides on other hits, how many it
+ * reaches, and the area of what is no damage. And it is more careful about whom
+ * a condition is laid on.
+ */
+function howOf(spell, mech) {
+  if (isWorkedOut(spell)) return spell.how;
+  if (!mech) return null;
+  const how = howFrom(mech);
+  // "Only words" is what the maker makes of numbers without damage, healing or a save. Of a book's spell it says less: there is nothing to measure.
+  if (how.words) return mech.rider ? { rider: true } : {};
+  // A condition that nobody saves against and no attack brings is not known to be laid on a foe.
+  const lays = how.lays?.who === 'foe' && !mech.save && !mech.attackRoll ? { lays: { ...how.lays, who: 'friend' } } : {};
+  return { ...how, ...lays, ...(mech.rider ? { rider: true } : {}), ...(mech.targets > 1 && !how.targets ? { targets: mech.targets } : {}), ...(mech.area && !how.area ? { area: mech.area } : {}) };
 }
 
 /* Words that say the damage comes again on a later turn. Each is asked of one sentence, and the sentence has to speak of harm (or of healing) as well,
@@ -137,7 +132,7 @@ const isAmount = (v) => /^(?:\d{1,3}d\d{1,3}(?:[+-]\d{1,3})?|\d{1,4})$/.test(lin
 
 /** Everything of a spell that is looked at, or { none } with the reason there is nothing to measure. */
 export function traitsOf(spell, mech = null) {
-  const how = isObject(spell?.how) ? spell.how : mech ? howOfMech(mech) : null;
+  const how = howOf(spell, mech);
   if (!how) return { none: 'How it works is not filled in yet.' };
   if (how.words) return { none: how.summons ? 'What it brings stands in its words, and words cannot be measured.' : 'It is only words, and words cannot be measured.' };
   const list = Array.isArray(how.damage) ? how.damage.filter((d) => isObject(d) && isAmount(d.dice)) : [];

@@ -88,8 +88,9 @@ export const openRecap = () => openAt('dm-prep', { recap: true });
 export const openInBook = (kind, id) => openAt('dm-book', { kind, id });
 export const wantedInBook = () => takeWanted('dm-book');
 
-/** Open World at one monster ('bestiary'), one rule ('reference'), or a reward in words ('loot'). */
-export const openInWorld = (tab, { id, name, from }) => openAt('dm-world', { tab, id, name, from });
+/** Open World at one monster ('bestiary'), one rule ('reference'), a reward in words ('loot'), or a spell ('spells': `from` says what for, and
+ *  'record' brings the `record` a reader of PDFs made, with what it is `missing`). */
+export const openInWorld = (tab, { id, name, from, record, missing }) => openAt('dm-world', { tab, id, name, from, record, missing });
 export const wantedInWorld = () => takeWanted('dm-world');
 
 /** Open the Deck at one map, and at a pin on it. */

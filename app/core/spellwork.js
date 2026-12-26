@@ -15,6 +15,8 @@
  *     up:    { damage: '1d6', also: '1d6', healing: '2d8', flat: 5, targets: 1, rays: 1 }     for each slot level above its own; `also` is for the second damage
  *     grows: { dice: [[5, '2d10'], [11, '3d10'], [17, '4d10']] }  or  { rays: [[5, 2], [11, 3], [17, 4]] }
  *     lays:  { who: 'self' | 'friend' | 'foe', ends, time, says, rules: [...] }
+ *     again: true | false          whoever made it says whether its damage or healing comes again on later turns;
+ *                                  left out, homebrew/spell-power.js reads it from the words. Nothing casts by it.
  *   }
  *
  * `ends` is one of ENDS: 'spell', 'save', 'start', 'end', 'its-end', 'minute', 'hour' or 'day'.
@@ -296,6 +298,7 @@ function howProblems(rec, bad) {
     if (isObject(lays) && lays.says !== undefined && typeof lays.says !== 'string') bad('lays', 'What it says on their phone cannot be read.');
     if (lays?.who === 'self' && h.targets > 1) bad('lays', 'It is for the caster alone, and reaches more than one.');
   }
+  if (h.again !== undefined && typeof h.again !== 'boolean') bad('how', 'Whether it comes again on later turns is yes or no.');
   if (h.summons !== undefined && !(typeof h.summons === 'string' && h.summons.trim() && h.summons.length <= 300)) bad('how', 'Say in a line what it brings.');
   if (!h.attack && !h.save && !damage.length && !heals.length && !h.lays && !h.summons) bad('how', 'Say how it works, or choose "Only words".');
 }
@@ -344,7 +347,7 @@ export const blankForm = () => ({
   text: '', higherLevel: '', cantripUpgrade: '',
   way: '', attack: 'ranged', save: 'dex', half: true,
   damage: '', type: '', damage2: '', type2: '', addsMod: false,
-  heals: '', healsMod: true, temp: '', tempMod: false, area: '', shape: 'sphere', targets: '1', rays: '1', summons: '',
+  heals: '', healsMod: true, temp: '', tempMod: false, area: '', shape: 'sphere', targets: '1', rays: '1', summons: '', again: '',
   upDamage: '', upDamage2: '', upHeals: '', upFlat: '', upTargets: '', upRays: '', grow: { 5: '', 11: '', 17: '' }, growRays: { 5: '', 11: '', 17: '' },
   who: '', ends: 'spell', condition: '', ac: '', hit: '', harm: '', saves: '', checks: '', speed: '', hpMax: '', times: '',
   die: '', dieOn: ROLLS[3], dieLess: false, lean: '', leanOn: ROLLS[0], resist: '', says: '', otherRules: [], look: [],
@@ -408,6 +411,8 @@ function howOf(f, level, duration) {
   const dice = level === 0 && damage.length ? steps(f.grow, squeeze) : [];
   const more = level === 0 && beams ? steps(f.growRays, number) : [];
   const lays = laysOf(f, duration);
+  // Asked only of what rolls and lasts: a spell that is over at once comes once.
+  const again = (damage.length || heals) && f.lasts !== 'now' ? { yes: true, no: false }[f.again] : undefined;
   return { ...(f.way === 'attack' ? { attack: f.attack } : {}), ...(f.way === 'save' ? { save: f.save, ...(f.half && damage.length ? { half: true } : {}) } : {}),
     ...(damage.length ? { damage, ...(f.addsMod ? { addsMod: true } : {}) } : {}),
     ...(heals ? { healing: { dice: heals, ...(f.healsMod ? { addsMod: true } : {}) } } : {}),
@@ -416,7 +421,7 @@ function howOf(f, level, duration) {
     ...(targets !== undefined && targets !== 1 ? { targets } : {}), ...(rays !== undefined && rays !== 1 ? { rays } : {}),
     ...(summons ? { summons } : {}), ...(Object.keys(up).length ? { up } : {}),
     ...(dice.length || more.length ? { grows: { ...(dice.length ? { dice } : {}), ...(more.length ? { rays: more } : {}) } } : {}),
-    ...(lays ? { lays } : {}) };
+    ...(lays ? { lays } : {}), ...(again !== undefined ? { again } : {}) };
 }
 
 function laysOf(f, duration) {
@@ -505,6 +510,7 @@ export function intoForm(f, h) {
   Object.assign(f, { damage: own(one?.dice), type: own(one?.type), damage2: own(two?.dice), type2: own(two?.type), addsMod: Boolean(h.addsMod),
     heals: own(h.healing?.dice), healsMod: h.healing ? Boolean(h.healing.addsMod) : true, temp: own(h.tempHp?.dice), tempMod: Boolean(h.tempHp?.addsMod),
     area: own(h.area?.size), shape: h.area?.shape || 'sphere', targets: own(h.targets ?? 1), rays: own(h.rays ?? 1), summons: own(h.summons),
+    again: h.again === true ? 'yes' : h.again === false ? 'no' : '',
     upDamage: own(h.up?.damage), upDamage2: own(h.up?.also), upHeals: own(h.up?.healing), upFlat: own(h.up?.flat), upTargets: own(h.up?.targets), upRays: own(h.up?.rays) });
   for (const [box, steps] of [['grow', h.grows?.dice], ['growRays', h.grows?.rays]]) f[box] = { 5: '', 11: '', 17: '', ...Object.fromEntries((steps || []).map(([at, v]) => [at, String(v)])) };
   if (h.lays) {
@@ -553,7 +559,9 @@ export function howFrom(mech, spec = null) {
   else if (m.healing) how.healing = { dice: m.healing, ...(m.healingAddsMod ? { addsMod: true } : {}) };
   else if (m.tempHp) how.tempHp = m.tempHp === 'mod' ? { dice: '0', addsMod: true } : { dice: m.tempHp };
   if (m.area && (damage.length || how.save)) how.area = { ...m.area };
-  if (m.projectiles > 1 && damage.length && !how.save) how.rays = m.projectiles;
+  // A cantrip whose rays grow has them counted by level: what it has at first is the first of those, and not the number the words name.
+  const rays = m.beamsByLevel?.find(([at]) => at <= 1)?.[1] ?? m.projectiles;
+  if (rays > 1 && damage.length && !how.save) how.rays = rays;
   const up = m.upcast;
   if (m.level) {
     const same = up && sidesOf(up.perLevel) === sidesOf(damage[0]?.dice || how.healing?.dice);

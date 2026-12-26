@@ -441,6 +441,7 @@ function dropPanel() {
             `${KIND_LABEL[kind] || kind} (${rows.length})`));
           if (TO_READ.has(kind)) box.append(el('p', { class: 'muted', style: 'font-size:12px' }, kind === 'rule'
             ? 'The book brings these rules. None of them is switched on: read them here, and agree on them at your table.' : 'Build cannot use these yet. You can read them here.'));
+          if (kind === 'spell') box.append(...allSpellsRow(doc, rows.length));
           for (const [i, r] of rows.entries()) {
             const row = el('div', { style: ROW });
             row.append(el('span', { class: 'chip' }, kind.replace(/_/g, ' ')));
@@ -460,6 +461,7 @@ function dropPanel() {
                 url: `/library/extracted/${doc.document}/${kind}.json`,
               }),
             }, 'Parse'));
+            if (kind === 'spell') row.append(el('button', { class: 'act ghost small', 'aria-label': `Open ${r.title} in the spell maker`, onClick: () => spellToMaker(doc.document, i) }, 'Open in the spell maker'));
             box.append(row);
           }
         }
@@ -484,6 +486,74 @@ function dropPanel() {
   }
 
   return panel;
+}
+
+/* ------------------------------------------------------------------ */
+/* the spells of a book                                                */
+/* ------------------------------------------------------------------ */
+
+/** What became of "Keep all spells", by book: { busy, say, left: [words] }. Shown until the page is left. */
+const spellsKept = new Map();
+
+/** The spells of a book as the reader of PDFs wrote them, each with the record the app makes of it. */
+async function spellsOfBook(document) {
+  const res = await fetch(`${serverBase()}/library/extracted/${document}/spell.json`, { headers: authHeaders() });
+  if (!res.ok) throw new Error(String(res.status));
+  const { parseBlock } = await import('./parse-content.js');
+  return (await res.json()).map((block) => ({ block, parsed: parseBlock('spell', block, { source: { document, page: block.page } }) }));
+}
+
+/** One spell of a book in the maker of World, "Spells": the form is filled from the reader's own record, and how it works is to be said there. */
+async function spellToMaker(document, index) {
+  try {
+    const { parsed, block } = (await spellsOfBook(document))[index] || {};
+    if (!parsed?.record) { toast(`${block?.title || 'It'} could not be read as a spell${parsed?.missing?.length ? `: ${parsed.missing.join(', ')} not found` : ''}.`, 'warn'); return; }
+    (await import('../modes/dm/shared.js')).openInWorld('spells', { name: parsed.record.name, from: 'record', record: parsed.record, missing: parsed.missing || [] });
+  } catch { toast(await noAnswer('It could not be read. Try it again.'), 'bad'); }
+}
+
+/**
+ * LIB-25: every spell of a book at one press, under the list that shows them.
+ * A pack of spells is looked at the same way (core/spellshelf.js): one that is
+ * here already, under this name, is never written over, and one the app cannot
+ * keep is named with the reason.
+ */
+async function keepAllSpells(document) {
+  if (spellsKept.get(document)?.busy) return;
+  spellsKept.set(document, { busy: true });
+  draw();
+  const many = (n) => `${n} ${n === 1 ? 'spell' : 'spells'}`;
+  try {
+    const [found, { KIND, lookAtPack }, { sourceLine }, { compendia }] = await Promise.all([spellsOfBook(document), import('../core/spellshelf.js'), import('../core/spellread.js'), import('../core/db.js')]);
+    const left = found.filter((x) => !x.parsed.record).map((x) => `${x.block.title || 'One without a name'}: it could not be read as a spell.`);
+    const rows = lookAtPack(found.filter((x) => x.parsed.record).map(({ parsed: { record } }) => ({ ...record, source: sourceLine(record.source) || null })),
+      { books: (await compendia('spells')).spells, own: await db.list(KIND) });
+    let kept = 0;
+    const here = [];
+    for (const { record, state, say } of rows) {
+      if (state === 'no') left.push(`${record.name}: ${say}`);
+      else if (state !== 'new' || !(await db.add(KIND, record)).made) here.push(record.name); // eslint-disable-line no-await-in-loop
+      else kept += 1;
+    }
+    const say = [kept ? `${many(kept)} kept. You find ${kept === 1 ? 'it' : 'them'} among the spells. ${kept === 1 ? 'It is' : 'Each is'} cast as its words until you say how it works, in World, "Spells".` : 'No spell was kept.',
+      here.length ? `${many(here.length)} ${here.length === 1 ? 'is' : 'are'} here already and stayed as ${here.length === 1 ? 'it is' : 'they are'}: ${inWords(here)}.` : '',
+      left.length ? `${many(left.length)} could not be kept:` : ''].filter(Boolean).join(' ');
+    spellsKept.set(document, { say, left });
+    if (kept) await readOwn();
+    toast(kept ? `${many(kept)} kept` : 'No spell was kept', kept ? 'ok' : 'warn');
+  } catch (err) {
+    spellsKept.set(document, { say: `Not all of them were kept. ${notSaved(err)} Press it again: what is here already is not taken twice.`, left: [] });
+  }
+  draw();
+}
+
+/** The button over the spells of a book, and what the last press came to. */
+function allSpellsRow(doc, n) {
+  const was = spellsKept.get(doc.document) || {};
+  return [el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act small', 'data-keep-spells': doc.document, disabled: Boolean(was.busy),
+    onClick: () => keepAllSpells(doc.document) }, was.busy ? 'Keeping them...' : n === 1 ? 'Keep this spell' : `Keep all ${n} spells`)),
+  was.say ? el('p', { role: 'status', style: 'font-size:13px' }, was.say) : null,
+  was.left?.length ? el('ul', { style: 'font-size:13px' }, was.left.map((words) => el('li', {}, words))) : null].filter(Boolean);
 }
 
 /** Ingest one drop-folder file through the right adapter. */

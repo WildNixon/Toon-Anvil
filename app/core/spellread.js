@@ -16,6 +16,7 @@ import { ABILITY_NAMES, CONDITIONS } from './rules2024.js';
 import { DAMAGE_TYPES } from './engine.js';
 import { halfInWords, putRight } from './spellcast.js';
 import { CASTERS, SCHOOLS, SHAPES, blankForm, formOf, howFrom, intoForm } from './spellwork.js';
+import { isObject } from './store.js';
 
 const ABILITY = Object.fromEntries(Object.entries(ABILITY_NAMES).map(([k, v]) => [v.toLowerCase(), k]));
 const ABILITY_RE = Object.values(ABILITY_NAMES).join('|');
@@ -213,17 +214,40 @@ export function readSpell(raw, was = blankForm()) {
   take('text', ['text'], rec.text);
   if (rec.higherLevel) form.higherLevel = rec.higherLevel;
   if (rec.cantripUpgrade) form.cantripUpgrade = rec.cantripUpgrade;
-  if (rec.text) {
-    const mech = readMechanics({ level: Number(form.level), text: rec.text, higherLevel: form.higherLevel, cantripUpgrade: form.cantripUpgrade.replace(/(\d+)(?:st|nd|rd|th) level \(/gi, '$1 (') });
-    const how = howFrom({ ...mech, halfOnSave: Boolean(mech.save) && (mech.halfOnSave || halfInWords(rec.text)) });
-    intoForm(form, how);
-    laid(form, rec.text);
-    if (!how.words && how.damage && /plus your spellcasting ability modifier/i.test(rec.text)) form.addsMod = true;
-    look.push('how', 'up');
-    if (form.who) look.push('lays');
-  }
+  if (rec.text) look.push(...worksFromWords(form, rec.text));
   form.look = look;
   return { form, look };
+}
+
+/** How it works, read out of its words into the form. The parts somebody has to look over after that. */
+function worksFromWords(form, text) {
+  const mech = readMechanics({ level: Number(form.level), text, higherLevel: form.higherLevel, cantripUpgrade: form.cantripUpgrade.replace(/(\d+)(?:st|nd|rd|th) level \(/gi, '$1 (') });
+  const how = howFrom({ ...mech, halfOnSave: Boolean(mech.save) && (mech.halfOnSave || halfInWords(text)) });
+  intoForm(form, how);
+  laid(form, text);
+  if (!how.words && how.damage && /plus your spellcasting ability modifier/i.test(text)) form.addsMod = true;
+  return form.who ? ['how', 'up', 'lays'] : ['how', 'up'];
+}
+
+/** Where a record of a book says it is from, in a line: the reader of PDFs gives the book and the page. */
+export const sourceLine = (source) => (isObject(source) ? [source.document, source.page && `page ${source.page}`].filter(Boolean).join(', ') : String(source ?? '').trim());
+
+/**
+ * The maker's form from the record a reader of PDFs made of a spell (`row.record`
+ * of the book's spell list). What the page gave stays as the reader took it:
+ * its name, level, school, classes, material and the rest are not read a second
+ * time out of words. How it works stands on no page, so that alone is read from
+ * the text, and marked to be looked over together with what the page did not give.
+ */
+export function recordForm(record, missing = []) {
+  const form = formOf({ ...record, source: sourceLine(record.source), custom: true });
+  const gp = /([\d,]+)\+? ?GP\b/i.exec(form.m && !form.part ? form.material : '');
+  if (gp) Object.assign(form, { cost: gp[1].replace(/,/g, ''), used: /consumes?/i.test(form.material), costName: priced(form.material) });
+  const AT = { school: 'school', castingTime: 'time', range: 'range', components: 'components', duration: 'duration', text: 'text', classes: 'classes', level: 'level' };
+  const look = (missing || []).map((k) => AT[k]).filter(Boolean);
+  if (!isObject(record.how) && String(record.text || '').trim()) look.push(...worksFromWords(form, form.text));
+  else if (!isObject(record.how)) look.push('how');
+  return { ...form, dmOnly: false, look: [...new Set(look)] };
 }
 
 /** "a diamond worth 300+ GP, which the spell consumes" is "diamond" in a pack. */

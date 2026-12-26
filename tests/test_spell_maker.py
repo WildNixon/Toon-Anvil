@@ -167,6 +167,143 @@ class Making(Maker):
         self.until(page, "() => document.querySelector(\"[aria-label='Its price in gold pieces, if the spell names one']\")?.value === '300'")
 
 
+WARD = {"id": "salt-ward", "name": "Salt Ward", "level": 3, "school": "Abjuration", "classes": ["Cleric", "Ranger"], "castingTime": "Action", "range": "60 feet",
+        "components": "V, S, M", "material": "a pinch of grey salt", "duration": "Concentration, up to 1 minute", "concentration": True, "ritual": False,
+        "text": "Each creature in a 20-foot-radius Sphere makes a Constitution saving throw, taking 4d8 Cold damage on a failed save or half as much damage on a successful one.",
+        "higherLevel": "The damage increases by 1d8 for each spell slot level above 3.", "cantripUpgrade": None, "source": "weir"}
+
+
+def block(record, **more):
+    return {"title": record["name"], "text": record["text"], "page": 7, "chars": len(record["text"]), "kind": "spell", "record": record, "missing": [], **more}
+
+
+BOOK = [block(WARD, missing=["classes"]), block({**WARD, "id": "fireball", "name": "Fireball"}), block({**WARD, "id": "reed-song", "name": "Reed Song", "school": "Chronurgy"}),
+        block({**WARD, "id": "moss-bed", "name": "Moss Bed", "level": 1, "duration": "Instantaneous", "concentration": False, "text": "Moss grows where you point.", "higherLevel": None})]
+
+
+class Strength(Maker):
+    """The measure of homebrew/spell-power.js under the card, and the one question only it asks."""
+
+    def storm(self, page, level="1"):
+        box = page.locator(".spell-make")
+        box.locator("[aria-label='Its name']").fill("Brass Storm")
+        box.locator("[aria-label='Level']").select_option(level)
+        box.locator("[aria-label='School']").select_option("Evocation")
+        box.locator("[aria-label='What the players read']").fill("Hot brass falls.")
+        box.locator("[aria-label='How it lands']").select_option("save")
+        box.locator("[aria-label='Damage dice']").press_sequentially("8d6")
+        box.locator("[aria-label='Damage type']").select_option("fire")
+        return box
+
+    def test_it_says_how_strong_it_is_and_stops_nothing(self):
+        page = self.spells()
+        self.assertEqual(page.locator(".spell-power").count(), 0)
+        box = self.storm(page)
+        self.shows(page, "How strong it is: Plays like level", ".spell-power")
+        said = page.locator(".spell-power").inner_text()
+        self.assertIn("You set it to 1.", said)
+        self.assertRegex(said, r"To play like level 1 it would roll about \dd6")
+        self.assertEqual(page.locator(".spell-power").get_attribute("data-power"), "over")
+        self.assertIsNone(box.locator("[data-put]").get_attribute("disabled"))
+        # Numbers nobody read out of words need no warning.
+        self.assertNotIn("read out of the words by a machine", said)
+        self.assertEqual(page.crashed, [])
+
+    def test_whether_it_comes_again_is_asked_of_what_lasts_and_kept(self):
+        page = self.spells()
+        box = self.storm(page, "3")
+        ask = "[aria-label='Does the damage come again on later turns?']"
+        self.assertEqual(box.locator(ask).count(), 0)                       # over at once: it comes once
+        box.locator("[aria-label='Duration']").select_option("minutes")
+        self.assertEqual(box.locator(ask).input_value(), "")
+        before = page.locator(".spell-power").inner_text()
+        self.assertNotIn("comes again", before)
+        box.locator(ask).select_option("yes")
+        self.shows(page, "The damage comes again on later turns", ".spell-power")
+        box.locator("[data-put]").click()
+        self.told(page, "Brass Storm is kept")
+        self.assertIs(self.disk("custom-spells", "brass-storm")["how"]["again"], True)
+        self.press(page, "Change")
+        self.assertEqual(page.locator(f".spell-make {ask}").input_value(), "yes")
+        page.locator(f".spell-make {ask}").select_option("")
+        page.click("[data-put]")
+        self.told(page, "Brass Storm is changed")
+        self.assertNotIn("again", self.disk("custom-spells", "brass-storm")["how"])
+
+    def test_what_a_machine_read_is_to_be_looked_over_first(self):
+        page = self.spells()
+        page.click("summary:has-text('Paste its words')")
+        page.fill("[aria-label='The words of the spell']", "Copper Rain\nLevel 3 Evocation (Wizard)\nCasting Time: Action\nRange: 120 feet\nComponents: V, S\n"
+                  "Duration: Instantaneous\n\nEach creature in a 20-foot-radius Sphere makes a Dexterity saving throw, taking 7d6 Fire damage on a failed save or half as much damage on a successful one.")
+        self.press(page, "Read the words")
+        self.shows(page, "Some numbers were read out of the words by a machine. Look them over before you change a spell.", ".spell-power")
+        self.press(page, "I have looked them all over")
+        self.until(page, "() => !/by a machine/.test(document.querySelector('.spell-power').innerText)")
+
+
+class OutOfABook(Maker):
+    """The spells a reader of PDFs found: one into the maker from its own record, and all of them kept at one press (LIB-25)."""
+
+    def workshop(self):
+        page = self.page(role="dm", last="kim")
+        page.crashed = []
+        page.on("pageerror", lambda e: page.crashed.append(str(e)))
+        page.route("**/api/library*", lambda r: r.fulfill(json={
+            "inboxDir": "inbox", "accepts": [".pdf"], "inbox": [], "corpus": [], "justSplit": [], "news": "run-1", "reading": [],
+            "documents": [{"document": "weir", "contents": {"spell": len(BOOK)}, "subclasses": [],
+                           "other": {"spell": [{"title": b["title"], "chars": b["chars"], "page": b["page"]} for b in BOOK]}}]}))
+        page.route("**/library/extracted/weir/spell.json", lambda r: r.fulfill(json=BOOK))
+        page.goto(f"{self.base}/#dm-setup")
+        page.wait_for_selector(".hb-drop")
+        page.evaluate("""() => { window.said = []; new MutationObserver(() => { const t = document.querySelector('#toast');
+          if (t && !t.hidden) window.said.push(t.innerText.trim()); }).observe(document.querySelector('#toast'), { childList: true, subtree: true, attributes: true, characterData: true }); }""")
+        self.press(page, "Open library")
+        page.click(".hb-library span:text-is('weir')")
+        self.shows(page, "Spells (4)", ".hb-library")
+        return page
+
+    def test_all_spells_of_a_book_are_kept_at_one_press(self):
+        self.keep("custom-spells", {**WARD, "id": "moss-bed", "name": "Moss Bed", "text": "Mine says this.", "custom": True})
+        page = self.workshop()
+        self.assertEqual(self.files(), ["moss-bed"])
+        page.click("button:text-is('Keep all 4 spells')")
+        self.shows(page, "1 spell kept.", ".hb-library")
+        said = page.locator(".hb-library").inner_text()
+        self.assertIn("1 spell is here already and stayed as it is: Moss Bed.", said)
+        self.assertIn("Fireball: The books have a spell of this name.", said)
+        self.assertIn("Reed Song: Choose its school.", said)
+        self.assertEqual(self.files(), ["moss-bed", "salt-ward"])
+        kept = self.disk("custom-spells", "salt-ward")
+        self.assertEqual((kept["classes"], kept["material"], kept["source"], kept["custom"]), (["Cleric", "Ranger"], "a pinch of grey salt", "weir, page 7", True))
+        self.assertNotIn("how", kept)
+        self.assertEqual(self.disk("custom-spells", "moss-bed")["text"], "Mine says this.")
+        # A second press takes nothing twice.
+        page.click("button:text-is('Keep all 4 spells')")
+        self.shows(page, "No spell was kept.", ".hb-library")
+        self.assertEqual(self.files(), ["moss-bed", "salt-ward"])
+        self.assertEqual(page.crashed, [])
+
+    def test_one_goes_into_the_maker_as_the_reader_took_it(self):
+        page = self.workshop()
+        page.click("button[aria-label='Open Salt Ward in the spell maker']")
+        page.wait_for_selector(".spell-make")
+        box = page.locator(".spell-make")
+        self.until(page, "() => document.querySelector(\"[aria-label='Its name']\")?.value === 'Salt Ward'")
+        self.assertEqual((box.locator("[aria-label='Level']").input_value(), box.locator("[aria-label='School']").input_value(), box.locator("[aria-label='The material']").input_value()),
+                         ("3", "Abjuration", "a pinch of grey salt"))
+        self.assertTrue(box.locator("label:has-text('Cleric') input").is_checked() and box.locator("label:has-text('Ranger') input").is_checked())
+        # How it works stands on no page: it is read from the words, and marked.
+        self.assertEqual((box.locator("[aria-label='Damage dice']").input_value(), box.locator("[aria-label='Which save']").input_value()), ("4d8", "con"))
+        marked = page.eval_on_selector_all(".spell-make fieldset:has(.chip.warn)", "(all) => all.map((f) => f.dataset.part)")
+        self.assertEqual(sorted(marked), ["classes", "how", "up"])
+        self.shows(page, "read out of the words by a machine", ".spell-power")
+        self.assertEqual(self.files(), [])                                   # nothing is kept until it is pressed
+        self.press(page, "I have looked them all over")
+        page.click("[data-put]")
+        self.told(page, "Salt Ward is kept")
+        self.assertEqual(self.disk("custom-spells", "salt-ward")["how"]["damage"], [{"dice": "4d8", "type": "cold"}])
+
+
 class Shelf(Maker):
     def test_find_offers_to_make_it(self):
         page = self.open("dm-world", role="dm")

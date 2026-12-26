@@ -4,7 +4,8 @@
  *
  * The record and everything it means are core/spellwork.js; reading pasted
  * words is core/spellread.js; what is missing, other names and packs are
- * core/spellshelf.js. This is the form, the card beside it, and the saving.
+ * core/spellshelf.js; how strong it is, homebrew/spell-power.js. This is the
+ * form, the card beside it, and the saving.
  * Each saving function gives { ok, say, kind }, as the drawer's do.
  */
 
@@ -16,7 +17,8 @@ import { loadMaterials, materialsFor } from '../../core/materials.js';
 import {
   CASTERS, ENDS, ROLLS, SCHOOLS, SHAPES, blankForm, formOf, isWorkedOut, recordOf, sayCast, spellId, spellProblems,
 } from '../../core/spellwork.js';
-import { copyForm, readSpell } from '../../core/spellread.js';
+import { copyForm, readSpell, recordForm } from '../../core/spellread.js';
+import { HOW_GOOD, spellPower, spellPowers } from '../../homebrew/spell-power.js';
 import {
   KIND, isName, lookAtPack, missingSpells, otherName, packFile, readPack, spellCalled, spellsNamedBy,
 } from '../../core/spellshelf.js';
@@ -49,7 +51,7 @@ export async function readSpells() {
 
 let wanted = null;
 let asking = false;
-/** Opened from somewhere else: `from` is 'new', 'copy' or 'change'. */
+/** Opened from somewhere else: `from` is 'new', 'copy', 'change', or 'record' with the `record` a reader of PDFs made and what it is `missing`. */
 export function startSpell(want) {
   if (want?.from) wanted = want;
 }
@@ -72,8 +74,9 @@ async function mayLeave(but) {
     el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(true) }, 'Go on without it')], 'Stay with it'));
 }
 
-function begin({ id, name, from }) {
+function begin({ id, name, from, record, missing }) {
   if (from === 'new') { start({ ...blankForm(), name: name || '' }); return; }
+  if (from === 'record') { if (record) start(recordForm(record, missing)); return; }
   if (from === 'change') {
     const rec = read.records.find((r) => r.id === id && !isName(r));
     if (rec) start(formOf(rec), { id: rec.id, updatedAt: rec.updatedAt, name: rec.name });
@@ -322,7 +325,7 @@ function makerPanel(act, redraw) {
     const rec = recordOf(form);
     const list = stops(rec);
     save.disabled = list.length > 0;
-    card.replaceChildren(...(started() ? cardOf(rec, list) : [el('p', { class: 'muted' }, 'Fill in the form. The spell stands here as the players will read it, with what a casting will do.')]));
+    card.replaceChildren(...(started() ? [...cardOf(rec, list), powerOf(rec, list)].filter(Boolean) : [el('p', { class: 'muted' }, 'Fill in the form. The spell stands here as the players will read it, with what a casting will do.')]));
     const called = read.records.find((r) => isName(r) && rec.name && slug(r.name) === slug(rec.name) && slug(r.sameAs) !== slug(editing?.name || rec.name));
     if (called && started()) card.append(el('p', {}, `${called.name} is another name for ${called.sameAs} now. Once you keep this spell, that is forgotten.`));
     wrong.replaceChildren(...(started() && list.length ? [el('p', { class: 'drawer-wrong' }, `${list.length === 1 ? 'One thing stops' : `${list.length} things stop`} it from being kept:`),
@@ -343,6 +346,7 @@ function makerPanel(act, redraw) {
 function worksParts({ text, count, pick, flag, part, row, cantrip }) {
   const types = [['', 'The caster chooses'], ...DAMAGE_TYPES.map((t) => [t, capital(t)])];
   const rolls = form.way && form.way !== 'words';
+  const comes = form.lasts !== 'now' && Boolean(form.damage.trim() || (form.way === 'sure' && (form.heals.trim() || form.temp.trim())));
   const out = [part('how', 'How it works', row(pick('way', 'How it lands', 'how', [['', 'Choose ...'], ['attack', 'The caster rolls to hit'], ['save', 'They make a saving throw'], ['sure', 'It just works'], ['words', 'Only words: nothing is rolled']]),
     form.way === 'attack' ? pick('attack', 'The attack is', 'how', [['ranged', 'Ranged'], ['melee', 'Melee']]) : form.way === 'save' ? pick('save', 'Which save', 'how', ABILITIES.map((a) => [a, ABILITY_NAMES[a]])) : null),
   rolls ? [
@@ -353,6 +357,8 @@ function worksParts({ text, count, pick, flag, part, row, cantrip }) {
     form.way === 'sure' ? [row(text('heals', 'Healing', 'how', { placeholder: '2d8' }), text('temp', 'Temporary hit points', 'how', { placeholder: '1d4+4' })),
       form.heals.trim() ? flag('healsMod', 'Add the spellcasting modifier to the healing', 'how') : null,
       form.temp.trim() ? flag('tempMod', 'Add the spellcasting modifier to the temporary hit points', 'how') : null] : null,
+    // Only the measure of its strength asks this, and only of what lasts. Left open, the words are read for it.
+    comes ? pick('again', `Does the ${form.damage.trim() ? 'damage' : 'healing'} come again on later turns?`, 'how', [['', 'The app reads that from its words'], ['yes', 'Yes'], ['no', 'No']]) : null,
     row(count('area', 'An area, in feet', 'how', { placeholder: 'none' }), String(form.area).trim() ? pick('shape', 'Its shape', 'how', SHAPES.map((s) => [s, capital(s)])) : null),
     row(count('targets', 'How many creatures', 'how'), form.way !== 'save' && form.damage.trim() ? count('rays', 'How many rays or darts', 'how') : null)] : null,
   form.way ? text('summons', 'What it brings or summons, in words', 'how', { placeholder: 'nothing' }) : null,
@@ -396,6 +402,27 @@ function cardOf(rec, list) {
     line('Casting time', rec.castingTime), line('Range', rec.range), line('Components', [rec.components, rec.material && `(${rec.material})`].filter(Boolean).join(' ')), line('Duration', rec.duration),
     el('div', { html: md(rec.text) }), line('With a higher slot', rec.higherLevel), line('At higher levels', rec.cantripUpgrade),
     el('p', { class: 'spell-does', 'data-does': '' }, el('strong', {}, 'What a casting does: '), broken ? 'This is said once the numbers below are right.' : sayCast(rec))].filter(Boolean);
+}
+
+/** The parts of the form the measure reads. While one of them is wrong, nothing is said of its strength. */
+const MEASURED = ['how', 'damage', 'healing', 'temp', 'area', 'targets', 'up', 'lays', 'level', 'duration', 'time', 'range'];
+
+/**
+ * How strong it is, under the card: the level it plays like, what that is made
+ * of, what is not in the number, and dice that would fit its level. Advice: it
+ * stops nothing from being kept. Null while how it works is not said.
+ */
+function powerOf(rec, list) {
+  if (!isWorkedOut(rec) || list.some((p) => MEASURED.includes(p.at))) return null;
+  const power = spellPower(rec);
+  const { note } = spellPowers([rec]);
+  const lines = [...power.parts.map((p) => p.say), ...power.cannot.map((c) => c.say), power.change?.say, power.up?.say].filter(Boolean);
+  return el('div', { class: 'spell-power', 'data-power': power.verdict },
+    el('p', {}, el('strong', {}, 'How strong it is: '), power.say),
+    lines.length ? el('ul', {}, lines.map((s) => el('li', {}, s))) : null,
+    note ? el('p', { class: 'spell-power-note' }, el('span', { class: 'chip warn' }, 'Look first'), ` ${note}`) : null,
+    power.judged ? el('details', { class: 'desk-fold', 'data-keep': 'spell:power-how' }, el('summary', {}, 'How good this measure is'),
+      el('p', { class: 'fine' }, `It is advice, and never a reason not to keep a spell. ${HOW_GOOD}`)) : null);
 }
 
 /* ------------------------------------------------------------------ */

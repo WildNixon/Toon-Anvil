@@ -79,6 +79,21 @@ class ThePower(unittest.TestCase):
         got = self.get("p.spellPower(make(3, ball('4d6'), { text: 'It burns each turn.' }))")
         self.assertNotIn("again", [x["what"] for x in got["parts"]])
 
+    def test_a_spell_of_the_book_is_read_as_the_maker_reads_it(self):
+        """core/spellwork.js says how a spell works, for the maker and for this measure alike."""
+        got = ask(LOAD + """
+          const spells = await read('compendium/spells.json'), { mechanics } = await read('spell-mechanics.json');
+          const work = await import(app + 'core/spellwork.js');
+          const of = (id) => spells.find((s) => s.id === id);
+          const keys = ['attack', 'save', 'half', 'damage', 'addsMod', 'healing', 'up', 'grows'];
+          const same = spells.filter((s) => mechanics[s.id]).map((s) => [s.name, p.traitsOf(s, mechanics[s.id]), work.howFrom(mechanics[s.id])]).filter(([, t]) => !t.none)
+            .filter(([, t, how]) => keys.some((k) => JSON.stringify(t.how[k]) !== JSON.stringify(how[k]))).map(([name]) => name);
+          console.log(JSON.stringify({ same, blast: p.spellPower(of('eldritch-blast'), mechanics['eldritch-blast']).verdict, ball: p.spellPower(of('fireball'), mechanics.fireball).judged,
+            made: p.traitsOf(make(3, ball('6d6')), mechanics.fireball).how.damage[0].dice, words: p.spellPower(of('aid'), mechanics.aid).say }));""")
+        self.assertEqual(got["same"], [])
+        self.assertEqual((got["blast"], got["ball"], got["made"]), ("level", True, "6d6"))
+        self.assertEqual(got["words"], "Not judged. There is no damage and no healing in it to measure.")
+
     def test_who_makes_it_may_say_whether_it_comes_again(self):
         got = self.get("""[true, false, undefined].map((again) => p.spellPower(make(8, ball('4d6', { again }), { duration: '1 minute', text: 'It glows.' })))""")
         self.assertEqual([any(x["what"] == "again" for x in g["parts"]) for g in got], [True, False, False])
