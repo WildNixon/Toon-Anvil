@@ -57,5 +57,15 @@ class Classify(unittest.TestCase):
         self.assertNotIn(kind, ("spell", "feat", "magic_item", "monster", "species"))
 
 
+class OneBook(unittest.TestCase):
+    def test_two_subclasses_of_one_name_have_an_id_each_and_the_folders_name(self):
+        def one(cls):
+            return {"id": "ember", "class": cls, "source": {"document": "My Book", "licenseUrl": None}}
+        subs = [one("monk"), one("bard"), one(None), one("bard")]
+        split_pdf.as_one_book(subs, "My-Book-1a2b3c", "My Book")
+        self.assertEqual([s["id"] for s in subs], ["ember", "ember-bard", "ember-2", "ember-3"])
+        self.assertEqual(subs[1]["source"], {"document": "My-Book-1a2b3c", "title": "My Book", "licenseUrl": None})
+
+
 if __name__ == "__main__":
     unittest.main()

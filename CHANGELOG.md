@@ -75,6 +75,23 @@ What a player does reaches the fight. Reload any page that is still open.
 - **A called save can carry a condition**, one or two, with its end. A monster's own
   save fills it in where its text says it plainly. Whoever is immune is left out
   and named.
+- **Balance all.** On each book in "From your PDFs", on "Your homebrew" and on
+  several pages that were imported together. Every subclass is measured against one
+  from the rules, and a list shows which are balanced already, which would change and
+  from what number to what, and which cannot be measured and why. Nothing is changed
+  until you press Keep, on a row or for all. Left out of Keep all, with the reason on
+  the row: a number you set or a text you put right by hand, one you went back from, a
+  subclass of which less than half was measured, a change that goes the wrong way, and
+  one after which it is still not level. Going back to your own numbers stays possible
+  for each.
+- **A change is played again** with twelve campaigns of other dice before it is
+  offered, in the list and beside "Measure + auto-balance". When it did no good there,
+  the list says so and offers nothing.
+- **A card after an import** says what was found and asks whether to balance it. It
+  asks for each book until you answer. "Always do this after an import" starts the measuring by
+  itself, and never the keeping.
+- It runs beside the page: you can go on working, leave the screen, stop it and go on
+  later. What was measured is kept on the device and not measured again.
 
 ### Changed
 - Heavy armour's disadvantage on Stealth is counted in a check, which it was not.
@@ -83,6 +100,7 @@ What a player does reaches the fight. Reload any page that is still open.
 - A check card is drawn at a table with or without a fight.
 - After a save, the DM is told **who failed**, by name, and no longer only how many.
 - The Story says who healed a hero, and with what.
+- The measure is about three times as quick, with the same numbers.
 
 ### Fixed
 What three reviews of the joined checks found, each with a test, and False Life.

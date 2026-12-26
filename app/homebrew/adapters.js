@@ -177,7 +177,7 @@ export function fromOpen5e(json) {
     accent: null,
     flavor: {
       eyebrow: `${data.className || ''} subclass`.trim(),
-      subtitle: data.source?.document || '',
+      subtitle: data.source?.title || data.source?.document || '',
       quote: '',
       lede: clean(flavorBlock).split(/\n{2,}/).filter(Boolean).slice(0, 3),
     },

@@ -383,9 +383,18 @@ export function toolGrants(ch, sources, features) {
     .filter(([, e]) => e).map(([origin, e]) => ({ id: `tools:${origin}`, name: origin, origin, level: 1, effects: [e] }));
 }
 
+/** The tools of the book by their key. The book is read once and never changes, and every sheet asks. */
+const toolsOfBook = new WeakMap();
+function toolsKnown(equipment) {
+  const read = () => new Map([...toolNames(equipment), ...(RULES.tools || [])].map((n) => [slug(n), n]));
+  if (!equipment) return read();
+  if (!toolsOfBook.has(equipment)) toolsOfBook.set(equipment, read());
+  return toolsOfBook.get(equipment);
+}
+
 /** Every tool in these effects, once, with its sources. Homebrew files some under skills. */
 export function toolsHeld(effects, equipment) {
-  const known = new Map([...toolNames(equipment), ...(RULES.tools || [])].map((n) => [slug(n), n]));
+  const known = toolsKnown(equipment);
   const out = new Map();
   for (const e of effects) {
     if (e.type !== 'proficiency' || !/^(tool|skill)$/.test(e.kind)) continue;

@@ -266,7 +266,7 @@ ${coverage ? `<section>
 </section>` : ''}
 
 <footer>
-  ${brew.source?.document ? `Source: ${esc(brew.source.document)}${
+  ${brew.source?.document ? `Source: ${esc(brew.source.title || brew.source.document)}${
     brew.source.licenseUrl ? ` — <a href="${esc(brew.source.licenseUrl)}">licence</a>` : ''}<br>` : ''}
   Analysed by Toon Anvil${analysis?.metricVersion ? ` under metric ${esc(analysis.metricVersion)}` : ''}
   on ${esc(new Date().toISOString().slice(0, 10))}.

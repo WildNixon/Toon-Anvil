@@ -153,9 +153,20 @@ export function score(mine, sib) {
   return { axes, rms, composite: (dDmg + dSurv + dCtl) / 3 };
 }
 
-/** Average metrics over a seed set. */
-function measure(cfg, seeds) {
-  const runs = seeds.map((s) => runCampaign({ ...cfg, seed: s }));
+/**
+ * How a subclass is balanced, on the bench and in "Balance all" alike: another
+ * number here would be another answer there.
+ */
+export const HOW = { band: 0.10, seeds: 6, maxRounds: 4, check: 12 };
+
+/** Average metrics over a seed set. `pause` is waited for after each campaign. */
+async function measure(cfg, seeds, pause = null) {
+  const runs = [];
+  for (const seed of seeds) {
+    runs.push(runCampaign({ ...cfg, seed }));
+    // eslint-disable-next-line no-await-in-loop
+    if (pause) await pause();
+  }
   const mean = (k) => runs.reduce((n, r) => n + r.metrics[k], 0) / runs.length;
   return {
     stDpr: mean('stDpr'), dpr: mean('dpr'),
@@ -172,15 +183,22 @@ function measure(cfg, seeds) {
  * Coordinate descent over one homebrew subclass's knobs.
  *
  * @param {object} cfg {brew, sources, monsters, spells, mechanics, band,
- *                      seeds, maxRounds, deadband, onProgress, measured}
- *   `measured` is {mine, sibling}, for a caller who has both at seeds 0 to
- *   seeds - 1 already: a campaign with the same seed comes out the same.
+ *                      seeds, maxRounds, deadband, onProgress, measured, pause}
+ *   `measured` is {mine, sibling, siblingB}, for a caller who has some of them
+ *   already, at seeds 0 to seeds - 1 and, for siblingB, 1000 and on: a campaign
+ *   with the same seed comes out the same. The answer has the sibling's back.
+ *   `check` is how many campaigns more, from seed 2000 on, are played with the
+ *   first numbers and with the last when any moved. The search chose its
+ *   numbers by its own seeds, so only these say what the change is worth:
+ *   { before, after } in the answer's `check`, and siblingC is theirs.
+ *   `pause` is waited for after each campaign, so that a page can draw. When it
+ *   throws, the whole search ends with that.
  */
 export async function tune(cfg) {
   const {
     brew, sources, monsters, spells, mechanics,
-    band = 0.10, seeds = 10, maxRounds = 6, deadband = 0.02,
-    maxLevel = 20, onProgress = () => {}, measured = null,
+    band = 0.10, seeds = 10, maxRounds = 6, deadband = 0.02, check = 0,
+    maxLevel = 20, onProgress = () => {}, measured = null, pause = null,
   } = cfg;
 
   const classId = String(brew.class || '').toLowerCase();
@@ -191,9 +209,10 @@ export async function tune(cfg) {
   const seedSetB = Array.from({ length: seeds }, (_, i) => 1000 + i);
 
   const base = { sources, monsters, spells, mechanics, maxLevel };
-  const measureSibling = (set) => measure({ ...base, classId, subclassId: siblingId }, set);
-  const sibling = measured?.sibling || measureSibling(seedSetA);
-  let siblingB = null;      // the sibling never changes, so once is enough
+  const measureSibling = (set) => measure({ ...base, classId, subclassId: siblingId }, set, pause);
+  const sibling = measured?.sibling || await measureSibling(seedSetA);
+  let siblingB = measured?.siblingB || null;      // the sibling never changes, so once is enough
+  let siblingC = measured?.siblingC || null;
 
   // Work on a deep copy. The stored record is never mutated.
   let current = structuredClone(brew);
@@ -203,7 +222,16 @@ export async function tune(cfg) {
     classId, subclassId: b.id,
   });
 
-  let currentMetrics = measured?.mine || measure(withBrew(current), seedSetA);
+  // The search comes back to numbers it has tried: a step up, and then the step
+  // down again. The same numbers with the same seeds are the same campaigns.
+  const tried = new Map();
+  const at = (b, set) => {
+    const key = JSON.stringify([set[0], findKnobs(b).map((k) => k.get(b))]);
+    if (!tried.has(key)) tried.set(key, measure(withBrew(b), set, pause));
+    return tried.get(key);
+  };
+
+  let currentMetrics = measured?.mine || await at(current, seedSetA);
   let currentScore = score(currentMetrics, sibling);
 
   const history = [{
@@ -230,7 +258,8 @@ export async function tune(cfg) {
       for (const to of knob.steps(from)) {
         const candidate = structuredClone(current);
         knob.set(candidate, to);
-        const m = measure(withBrew(candidate), seedSetA);
+        // eslint-disable-next-line no-await-in-loop
+        const m = await at(candidate, seedSetA);
         const sc = score(m, sibling);
         const gain = Math.abs(currentScore.composite) - Math.abs(sc.composite);
         onProgress({ round, knob: knob.label, from, to, gain });
@@ -247,10 +276,12 @@ export async function tune(cfg) {
 
     // TWO-CONSECUTIVE CONFIRMATION on an independent seed set. A change that
     // only wins on the seeds it was selected with is a selection artifact.
-    const confirmMetrics = measure(withBrew(best.candidate), seedSetB);
-    siblingB ||= measureSibling(seedSetB);
+    /* eslint-disable no-await-in-loop */
+    const confirmMetrics = await at(best.candidate, seedSetB);
+    siblingB ||= await measureSibling(seedSetB);
     const confirmScore = score(confirmMetrics, siblingB);
-    const baselineB = score(measure(withBrew(current), seedSetB), siblingB);
+    const baselineB = score(await at(current, seedSetB), siblingB);
+    /* eslint-enable no-await-in-loop */
     const confirmed = Math.abs(baselineB.composite)
       - Math.abs(confirmScore.composite) > deadband;
 
@@ -280,10 +311,17 @@ export async function tune(cfg) {
 
   if (!converged && !reason) reason = `hit the ${maxRounds}-round limit`;
 
+  let checked = null;
+  if (check && applied.length) {
+    const seedSetC = Array.from({ length: check }, (_, i) => 2000 + i);
+    siblingC ||= await measureSibling(seedSetC);
+    checked = { before: score(await at(brew, seedSetC), siblingC).composite, after: score(await at(current, seedSetC), siblingC).composite };
+  }
+
   return {
     brewId: brew.id, brewName: brew.name, classId, siblingId,
     band, seeds, deadband,
-    sibling, baseline: history[0].metrics, baselineScore: history[0].score,
+    sibling, siblingB, siblingC, check: checked, baseline: history[0].metrics, baselineScore: history[0].score,
     final: currentMetrics, finalScore: currentScore,
     converged, reason, applied, history,
     variant: current,

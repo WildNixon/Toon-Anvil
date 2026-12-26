@@ -1648,6 +1648,19 @@ def sentence(report: dict) -> tuple[str, str | None]:
             f'"At 3rd level" to make a subclass of.{look}'), "nothing"
 
 
+def as_one_book(subclasses: list[dict], folder: str, title: str) -> None:
+    """Each subclass has an id of its own in its book, and names the folder it
+    lies in: two books can have one title. The app knows a saved one by both."""
+    met: set[str] = set()
+    for s in subclasses:
+        first, n = s["id"], 1
+        while s["id"] in met:
+            n += 1
+            s["id"] = f"{first}-{re.sub(r'[^a-z0-9]+', '-', s['class'].lower())}" if n == 2 and s["class"] else f"{first}-{n}"
+        met.add(s["id"])
+        s["source"] = {**s["source"], "document": folder, "title": title}
+
+
 def split(path: Path, out_dir: Path | None = None, digest: str | None = None, tick=lambda at: None) -> dict:
     """Read one PDF into a folder of its own. What the folder held before stays
     until all of the new is there, so a failed run costs nothing."""
@@ -1708,6 +1721,7 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
         # The page's looks gave nothing. Words alone may, where they give the name.
         subclasses = [s for s in assemble_subclasses(buckets.get("subclass_feature", []), path.stem, _collect_anchors(blocks))
                       if s["nameSource"] != "inferred"]
+    as_one_book(subclasses, out_dir.name, path.stem)
     if whole:
         buckets["class"] = whole
     if chapters:

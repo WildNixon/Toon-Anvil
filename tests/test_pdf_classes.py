@@ -174,6 +174,9 @@ class ReadAgain(Shelf):
         data, want = pdfs.whole_classes(plain=True)
         got = self.drop(data, "Small Trades.pdf").body
         folder = serve.EXTRACTED / got["document"]
+        subs = json.loads((folder / "subclasses.json").read_text(encoding="utf-8"))
+        self.assertEqual({s["source"]["document"] for s in subs}, {folder.name}, "by it the app tells this book's from another's")
+        self.assertEqual(len({s["id"] for s in subs}), len(subs))
         digest = next(iter(shelf.read_manifest(serve._shelf_paths())["processed"]))
         self.assertEqual(self.post("/api/shelf/refile", {"hash": digest, "category": "unsorted"}).status, 200)
 

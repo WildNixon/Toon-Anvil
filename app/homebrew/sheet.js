@@ -161,7 +161,7 @@ export function sheetHtml(brew, level, sources) {
 <body><div class="sheet">
 <h1>${esc(brew.name)}</h1>
 <div class="sub">${esc(brew.class || '')} · level ${level} · ${esc(brew.ruleset || '2024')}
-  ${brew.source?.document ? `· ${esc(brew.source.document)}` : ''}</div>
+  ${brew.source?.document ? `· ${esc(brew.source.title || brew.source.document)}` : ''}</div>
 
 <h2>Abilities</h2><div class="row">${abilityBoxes}</div>
 

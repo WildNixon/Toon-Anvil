@@ -154,9 +154,34 @@ export function makeCharacter(classId, subclassId, level, sources, opts = {}) {
  * it, and the copy did not know that a level 20 barbarian's Constitution goes
  * up by 4, or that a draconic sorcerer has a hit point more each level.
  */
-function fillHp(character, sources) {
-  const { max } = derive(character, sources).hp;
+function fillHp(character, sources, sheetOf = (ch) => derive(ch, sources)) {
+  const { max } = sheetOf(character).hp;
   character.hp = { temp: 0, ...character.hp, max, current: max };
+}
+
+/**
+ * derive() for one campaign, which asks for the same sheet again and again: a
+ * round in which only hit points moved gives the same sheet with other hit
+ * points on it. The key is everything the character is but those two numbers,
+ * and derive() uses them for nothing but `hp`. What is kept goes with the level.
+ */
+export function sheetsOf(sources) {
+  const seen = new Map();
+  let level = null;
+  return (character) => {
+    const now = character.classes[0].level;
+    if (now !== level) { seen.clear(); level = now; }
+    const { current, temp, ...hp } = character.hp || {};
+    const key = JSON.stringify({ ...character, hp });
+    const had = current === undefined ? null : seen.get(key);
+    if (!had) {
+      const sheet = derive(character, sources);
+      seen.set(key, sheet);
+      return sheet;
+    }
+    const { max } = had.hp;
+    return { ...had, hp: { ...had.hp, current: Math.max(0, Math.min(Number(current ?? 0), max)), temp: Number(temp || 0) } };
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -429,7 +454,7 @@ function runCombat(state, encounter, rng, cov, violations, where, allies,
 
     // Sync the character's HP so invariants see the real state.
     character.hp = { ...character.hp, current: pc.hp, temp: pc.temp };
-    state.derived = derive(character, state.sources);
+    state.derived = state.sheetOf(character);
     violations.push(...checkAll(
       { character, derived: state.derived },
       { ...where, round },
@@ -650,9 +675,9 @@ export function runCampaign(cfg) {
     ? { ...sources, homebrew: ablateEffect(sources.homebrew, ablate) }
     : sources;
 
-  let derived = derive(character, activeSources);
+  const sheetOf = sheetsOf(activeSources);
   const state = {
-    character, derived, sources: activeSources, spells, mechanics, classDef,
+    character, derived: sheetOf(character), sheetOf, sources: activeSources, spells, mechanics, classDef,
   };
 
   let died = false;
@@ -663,9 +688,9 @@ export function runCampaign(cfg) {
 
   for (let level = 1; level <= maxLevel; level += 1) {
     character.classes[0].level = level;
-    fillHp(character, activeSources);
+    fillHp(character, activeSources, sheetOf);
     character.hitDice = { die: classDef?.hitDie || 8, remaining: level };
-    state.derived = derive(character, activeSources);
+    state.derived = sheetOf(character);
 
     const levelStats = {
       level, encounters: 0, damageDealt: 0, damageTaken: 0,
@@ -724,13 +749,13 @@ export function runCampaign(cfg) {
           character.deathSaves = { successes: 0, failures: 0 };
           character.exhaustion = Math.min(6, (character.exhaustion || 0) + 1);
           for (const ally of allies) ally.hp = Math.round(ally.hpMax * 0.5);
-          state.derived = derive(character, activeSources);
+          state.derived = sheetOf(character);
         }
 
         // Won lying down: they come round on 1, or nobody could rest.
         if (state.derived.hp.current <= 0) {
           character.hp = { ...character.hp, current: 1 };
-          state.derived = derive(character, activeSources);
+          state.derived = sheetOf(character);
         }
 
         sinceRest += 1;
@@ -739,7 +764,7 @@ export function runCampaign(cfg) {
             spendHitDice: hitDiceToSpend(state.derived), rng: combatRng,
           });
           Object.assign(character, rest.patch);
-          state.derived = derive(character, activeSources);
+          state.derived = sheetOf(character);
           // Allies spend hit dice too, AND downed allies are picked back up.
           // Healing only those still standing meant a downed ally stayed down
           // for the rest of the day; they accumulated until nobody was left to
@@ -757,7 +782,7 @@ export function runCampaign(cfg) {
       // End of adventuring day.
       const rest = longRest(character, state.derived);
       Object.assign(character, rest.patch);
-      state.derived = derive(character, activeSources);
+      state.derived = sheetOf(character);
       levelStats.longRests += 1;
       for (const ev of rest.events) bump(cov.eventTypes, ev.type);
     }

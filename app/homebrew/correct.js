@@ -22,11 +22,15 @@ const KIND_NAMES = { subclass: 'Subclass', monster: 'Monster', 'magic-item': 'Ma
 // Leaving a field by pressing a button must not redraw the button away under the
 // finger: what follows a change waits until the press is over.
 let pressed = false;
-let waiting = null;
-const settled = () => { pressed = false; const fn = waiting; waiting = null; if (fn) setTimeout(fn, 30); };
-document.addEventListener('pointerdown', () => { pressed = true; }, true);
+let letGo = 0;
+const waiting = new Set();
+const work = () => { if (pressed) return; const all = [...waiting]; waiting.clear(); all.forEach((fn) => fn()); };
+const settled = () => { clearTimeout(letGo); letGo = setTimeout(() => { pressed = false; work(); }, 30); };
+document.addEventListener('pointerdown', (e) => { if (e.button) return; clearTimeout(letGo); pressed = true; }, true);
 for (const over of ['pointerup', 'pointercancel']) document.addEventListener(over, settled, true);
-function afterPress(fn) { if (pressed) waiting = fn; else setTimeout(fn); }
+window.addEventListener('blur', settled);
+/** Do this now, or when the finger is up. The same function asked for twice is done once. */
+export function afterPress(fn) { waiting.add(fn); if (!pressed) setTimeout(work); }
 
 /** The record has every letter already, so the redraw has nothing of its own to bring back. */
 const typed = (fn) => (e) => { e.target.defaultValue = e.target.value; fn(e); };

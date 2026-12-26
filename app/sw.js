@@ -145,6 +145,10 @@ const SHELL = [
   './homebrew/blocks.js',
   './homebrew/rules.js',
   './homebrew/rule-form.js',
+  './homebrew/balance.js',
+  './homebrew/balance-ui.js',
+  './homebrew/balance-lanes.js',
+  './homebrew/balance-worker.js',
   './homebrew/homebrew.css',
   './modes/build/build.js',
   './modes/sheet/sheet.js',
@@ -210,6 +214,7 @@ const SHELL = [
   // "Measure balance & playstyle" in Homebrew, which has to work on a train too.
   './sim/campaign.js',
   './sim/tune.js',
+  './sim/judge.js',
   './sim/playguide.js',
   './sim/vectors.js',
   './sim/policy.js',

@@ -559,6 +559,14 @@ class OnThePage(Bench):
         self.assertEqual(page.get_by_role("button", name="Write it by hand").count(), 0)
         go.set()
         self.shows(page, "Path of the Avalanche (barbarian")
+        # Read behind the page or before it, it is a new book: the card asks about it, once.
+        self.shows(page, "Shall the subclasses be measured", ".hb-offer")
+        self.assertIn("Found: 1 subclass", page.inner_text(".hb-offer"))
+        page.get_by_role("button", name="Not now").click()
+        self.press(page, "Open library")
+        self.shows(page, "From your PDFs")
+        page.wait_for_timeout(300)
+        self.assertEqual(page.locator(".hb-offer").count(), 0)
 
     def test_the_app_is_closed_again_while_it_reads_again(self):
         page = self.bench()
