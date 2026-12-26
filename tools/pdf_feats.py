@@ -21,12 +21,21 @@ KINDS = r"origin|general|epic boon|fighting style|racial|species|background|clas
 # "Origin Feat", "General Feat (Prerequisite: Level 4+)", at the head of the text.
 LINE = re.compile(rf"^[*_]*(?:(?P<kind>{KINDS})\s+)?feat\b[*_]*(?:\s*[,:]\s*(?P<after>{KINDS}))?\s*(?:\(?\s*(?:prerequisites?|requires?)\s*:?\s*(?P<needs>[^)\n]*?)\s*\)|(?=\s*$|\s+[A-Z]))[*_.]*\s*", re.I)
 NEEDS = re.compile(r"^[*_(]*(?:prerequisites?|requirements?|requires)\**\s*[:.]\**\s*", re.I)
-OF_A_CLASS = re.compile(rf"\b(?:{ANY_CLASS})\b(?! (?:spell|cantrip))|\bpact of the\b|\b\d+(?:st|nd|rd|th)[- ]level\b(?! (?:character|spell))|\bfeature\b", re.I)
+OF_A_CLASS = re.compile(rf"\b(?:{ANY_CLASS})\b(?! (?:spell|cantrip))|\bpact of the\b|\b\d+(?:st|nd|rd|th)[- ]level\b(?! (?:character|spell|or (?:higher|above|later|more)))|\bfeature\b", re.I)
 BENEFITS = re.compile(r"\bfollowing benefits?\b|\bincrease (?:your|one)\b[^.]{0,80}\b(?:score|by 1|by one)\b|\bscore increases? by 1\b|\byou (?:gain|learn|have|can|know|become|are|also|don't|no longer|may|get|take|ignore|must)\b|\byour?\b", re.I)
 STRONG = re.compile(r"\bfollowing benefits?\b|\b(?:increase|increases)\b[^.]{0,90}\bby 1\b", re.I)
 # How to use feats, and not one of them.
 ABOUT = re.compile(r"^(?:(?:using|about|choosing|gaining|taking|what (?:is|are)|parts of|creating|designing|reading|building)\b.*|.*\bfeats?(?: (?:descriptions?|list|table|options?|by .*))?|.*\bprerequisites?|"
                    r"repeatable.*|category|benefits?|introduction|sidebar.*)$", re.I)
+
+
+# "Epic Boons" over "Boon of ..." after "Boon of ...": feats by another word, given past the last level.
+BOONS = re.compile(r"^(?:(?P<kind>new|epic|mythic|legendary|divine|greater|lesser|other|more)\s+)*boons$", re.I)
+
+
+def _group(title):
+    """Is this the title over a chapter of feats?"""
+    return FEATS.match(title.strip(" :")) or BOONS.match(title.strip(" :"))
 
 
 def _asks(text):
@@ -72,16 +81,16 @@ def read_feats(secs, document=""):
     placed, asked = set(), set()
     told = {}
     for i, s in enumerate(secs):
-        if not is_title(s) or s.box and len(s.text) < 80 or GENERIC.match(s.title) or JUNK.match(s.title) or LISTS.search(s.title) or FEATS.match(s.title):
+        if not is_title(s) or s.box and len(s.text) < 80 or GENERIC.match(s.title) or JUNK.match(s.title) or LISTS.search(s.title) and not NEEDS.match(s.text) or _group(s.title):
             continue
         told[i] = _read(s)
         if told[i]["line"]:
             placed.add(i)
-        elif told[i]["needs"] and not OF_A_CLASS.search(told[i]["needs"]) and STRONG.search(_all(secs, i)) and not _other(s):
+        elif told[i]["needs"] and not OF_A_CLASS.search(told[i]["needs"]) and STRONG.search(_all(secs, i)) and not _other(s, among=True):
             asked.add(i)
     for i, s in enumerate(secs):                 # by their place under "Feats"
         beside = is_title(s) and re.search(r"\b(?:and|&) (?:new )?feats$", s.title.strip(" :"), re.I)
-        if not is_title(s) or not beside and not FEATS.match(s.title.strip(" :")):
+        if not is_title(s) or not beside and not _group(s.title):
             continue
         # In "Backgrounds and Feats" the backgrounds are taken already: of them no word is left.
         kids = [j for j in _entries(secs, i) if j in told]
@@ -89,6 +98,9 @@ def read_feats(secs, document=""):
             left = [j for j in range(i + 1, end_of(secs, i)) if j in told and is_title(secs[j]) and secs[j].text.strip()]
             kids = [j for j in left if secs[j].rank >= max(secs[k].rank for k in left) - 0.1]
         good = [j for j in kids if _is_feat(secs, j, told[j])]
+        if len(good) > 4 and len(good) >= 0.8 * len(kids):
+            # Among so many feats, one that speaks of cantrips or of a casting time is a feat too, and no spell.
+            good = [j for j in kids if _is_feat(secs, j, told[j], among=True)]
         if len(good) >= 2 and len(good) >= 0.6 * len([j for j in kids if not ABOUT.match(secs[j].title)]) or len(kids) == len(good) == 1:
             placed.update(good)
     # A document with a prerequisite or two among many alike: the ones beside them, set just so.
@@ -127,14 +139,14 @@ def _all(secs, i):
     return " ".join(secs[k].text for k in range(i, end_of(secs, i)))[:4000]
 
 
-def _other(s):
-    return bool(OWN_KIND.match(s.text)) or bool(re.search(r"\bArmor Class\s+\d|\bHit (?:Dice|Points)\b\s*[:\d]", s.text[:400]))
+def _other(s, among=False):
+    return bool(OWN_KIND.match(s.text)) and not (among and not re.match(r".{0,80}\bCasting Time\s*:", s.text, re.S)) or bool(re.search(r"\bArmor Class\s+\d|\bHit (?:Dice|Points)\b\s*[:\d]", s.text[:400]))
 
 
-def _is_feat(secs, i, said):
+def _is_feat(secs, i, said, among=False):
     s = secs[i]
     text = _all(secs, i)
-    return not ABOUT.match(s.title.strip(" :")) and len(text) > 40 and bool(BENEFITS.search(text)) and not _other(s) \
+    return not ABOUT.match(s.title.strip(" :")) and len(text) > 20 and bool(BENEFITS.search(text)) and not _other(s, among) \
         and any(k == "p" for x in secs[i:end_of(secs, i)] for k, _ in x.parts)
 
 
@@ -143,14 +155,14 @@ def _entries(secs, i):
     first = under(secs, i)
     out = []
     for j in first:
-        if FEATS.match(secs[j].title.strip(" :")) or re.search(r"\bfeat (?:descriptions?|options?)$", secs[j].title, re.I):
+        if _group(secs[j].title) or re.search(r"\bfeat (?:descriptions?|options?)$", secs[j].title, re.I):
             out += under(secs, j)
         else:
             out.append(j)
     if first and not all(j in out for j in first):
         return out
     stop = end_of(secs, i)
-    more = [j for j in range(i + 1, stop) if is_title(secs[j]) and FEATS.match(secs[j].title.strip(" :"))]
+    more = [j for j in range(i + 1, stop) if is_title(secs[j]) and _group(secs[j].title)]
     for j in more:
         out += [k for k in under(secs, j) if k not in out]
     return sorted(set(out))
@@ -161,4 +173,7 @@ def _chapter_kind(secs, i):
         m = re.match(rf"^({KINDS})\s+feats?$", o.title.strip(" :"), re.I)
         if m:
             return shown(m.group(1)).title()
+        m = BOONS.match(o.title.strip(" :"))
+        if m:
+            return f"{m.group('kind').title()} Boon" if m.group("kind") and m.group("kind").lower() not in ("new", "other", "more") else "Boon"
     return None

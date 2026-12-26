@@ -138,9 +138,73 @@ def _of_things(s, above, keys, table):
     return bool(A_THING.search(s.title or above)) or some > 1 and some >= 0.3 * len(names) or not OF_A_CREATURE & {k for c in keys for k in c}
 
 
-def read_rows(secs, document="", refused=None):
+PAIR = re.compile(r"([A-Za-z.]+(?: \d)?)\s*/\s*([A-Za-z.]+(?: \d)?)")
+LETTER = {"T": "Tiny", "S": "Small", "M": "Medium", "L": "Large", "H": "Huge", "G": "Gargantuan"}
+FIRST = re.compile(r"^(?P<name>[A-Z][A-Za-z ,.'\"\u2019\u201c\u201d-]{1,40}?)\s+(?P<n>\d{1,3})(?:\s*/\s*\d{1,3})?(?=\s|$)(?P<rest>.*)$")
+SECOND = re.compile(rf"^(?:(?P<size>(?-i:[TSMLHG])|{SIZE})\s+)?(?P<kind>[A-Za-z][A-Za-z ,()'-]{{2,30}}?)\s*(?P<n>\d{{1,4}})\b(?P<rest>.*)$", re.I)
+DICE = r"\d+\s*d\s*\d+(?:\s*[+\u2212-]\s*\d+)?"
+AT_END = {"hd": re.compile(rf"(?:^|\s)(?P<hd>{DICE})\s*$"), "xp": re.compile(r"(?:\((?P<cr>\d+(?:/\d+)?)\)\s*)?(?P<xp>\d[\d,]*)\s*$"), "cr": re.compile(r"(?P<cr>\d+(?:/\d+)?)\s*$")}
+
+
+def _paired_head(doc):
+    """NAME / TYPE  AC/hp ... HD / XP: a head that names two things in each cell, for creatures set in two lines each."""
+    for text in [*doc.furniture, *(ln.text for page in doc.pages for ln in page["lines"][:12])]:
+        pairs = [_keys(f"{a}/{b}") for a, b in PAIR.findall(text)]
+        if len(pairs) > 1 and pairs[0][0] == "name" and set(pairs[1]) in ({"ac", "hp"}, {"ac", "hd"}):
+            return pairs
+    return None
+
+
+def two_lined(doc, document=""):
+    """Creatures in two printed lines each, under a head of pairs: of each pair the first stands in the first line.
+
+    Only what such a line gives for certain is read: the name and the kind, armour and hits, and what
+    stands at the line's end. The lines themselves are the text, so that no word is lost."""
+    head = _paired_head(doc) if doc is not None else None
+    if not head:
+        return []
+    out = []
+    for page in doc.pages:
+        lines = [ln for ln in page["lines"] if ln.text not in doc.furniture]
+        left = min((ln.x0 for ln in lines), default=0)
+
+        def pair(i):
+            """(the first line's match, the second's, where the second stands): a name at the left edge, and a line with a number under it."""
+            a = FIRST.match(lines[i].text) if i + 1 < len(lines) and lines[i].x0 <= left + 3 else None
+            # A cell of the first line that ran on stands between the two.
+            k = i + 2 if a and i + 2 < len(lines) and lines[i + 1].x0 > left + 60 >= lines[i + 2].x0 else i + 1
+            b = SECOND.match(lines[k].text) if a else None
+            return (a, b, k) if b else None
+
+        i = 0
+        while i + 1 < len(lines):
+            found = pair(i)
+            if not found:
+                i += 1
+                continue
+            a, b, stop = found[0], found[1], found[2] + 1
+            while stop < len(lines) and not pair(stop) and lines[stop].x0 > left + 3:
+                stop += 1                                # lines of notes
+            name, kind = a.group("name"), b.group("kind").strip()
+            if not b.group("size") and not re.search(KIND, kind, re.I) and all(w[:1].isupper() for w in kind.split()) and not re.match(r"(?:fe)?male\b", kind, re.I):
+                name, kind = f"{name} {kind}", ""        # a second name, and no kind
+            got = {"name": name, "attacks": [], head[1][0]: a.group("n"), head[1][1]: b.group("n"),
+                   "type": " ".join(x for x in (LETTER.get(b.group("size") or "", b.group("size")), kind) if x)}
+            for key, text in zip(head[-1], (a.group("rest"), b.group("rest"))) if len(head) > 2 else ():
+                m = AT_END[key].search(text) if key in AT_END else None
+                got.update({k: v for k, v in m.groupdict().items() if v} if m else {})
+            made = _creature(got, page["number"], document)
+            if made:
+                made["text"] = "\n".join(ln.text for ln in lines[i:stop])
+                out.append({**made, "last": page["number"]})
+            i = stop
+    return out if len(out) > 2 else []
+
+
+def read_rows(secs, document="", refused=None, doc=None):
     """`refused` is given the ids of tables that look like one of these, and are of things."""
-    out, now = [], None
+    out, now = two_lined(doc, document), None
+    lined = bool(out)
     titles, above = {}, ""
     for s in secs:
         above = s.title if is_title(s) else above
@@ -151,6 +215,9 @@ def read_rows(secs, document="", refused=None):
             now = None
             if refused is not None:
                 refused.add(id(table))
+            continue
+        if head and lined and sum(len(k) > 1 for k in head[0]) > 1:
+            now = None                                   # read already, two lines to a creature
             continue
         if head:
             keys, first = head[0], head[1] + 1

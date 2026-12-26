@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 
 from pdf_layout import NTH, ORDINALS, _flat, dice_of, shown
-from pdf_parts import end_of, is_title, nth, paragraphs, row, text_of
+from pdf_parts import end_of, is_title, nth, over, paragraphs, row, text_of
 
 RARE = r"(?:very rare|uncommon|common|rare|legendary|artifact|unique|mythic|epic)"
 WHAT = r"(?:wondrous items?|weapons?|armou?rs?|shields?|rings?|rods?|staffs?|staves|wands?|potions?|elixirs?|scrolls?|ammunition|instruments?|tattoos?|adventuring gear|firearms?|implants?)"
@@ -161,7 +161,9 @@ def read_items(secs, document=""):
         else:
             rows.append({**row(name, f"{line}\n\n{text}", secs[i].page, record, [], document), "last": last, "at": stop, "line": line})
         taken.update(mine)
+    rows += _tiered(secs, taken, document)
     rows += _nameless(secs, taken, document)
+    rows += _stock(secs, taken, document)
     for r in rows:
         del r["at"], r["line"]
         r["record"].pop("joined", None)
@@ -171,6 +173,61 @@ def read_items(secs, document=""):
             del r["record"]["rollTables"]
         r["chars"] = len(r["text"])
     return rows, taken
+
+
+# "Shield, Requires Attunement" and no rarity: it stands at the tiers, "Uncommon:", "Level 5 (Becomes Rare):".
+BOND_ONLY = re.compile(r"^[*_]*(?:(?P<kind>[A-Z][\w'\u2019-]*(?: [\w'\u2019-]+){0,3}(?:\s*\([^)]*\))?),\s*)?(?P<bond>requires attunement)\b[*_]*", re.I)
+TIER = re.compile(rf"(?:^|(?<=\n\n)|(?<=[.!?]\s)|(?<=[.!?]\s\s))[*_]*(?P<at>(?P<rare>{RARE})(?:\s*\((?:at\s+)?level\s+(?P<when>\d{{1,2}})\))?|(?:at\s+)?level\s+(?P<level>\d{{1,2}})(?:\s*\((?:becomes\s+|now\s+)?(?P<then>{RARE})\))?)"
+                  r"[*_]*(?::|(?<=\))(?=\s+[A-Z]))[*_]*\s*", re.I)
+
+
+def _bond(text):
+    """(what the line says of attunement, where it ends): "by a Druid or a Ranger" runs until the sentence after it begins."""
+    m = re.match(r"\s+by\b", text)
+    if not m:
+        return "", 0
+    end, last = m.end(), "by"
+    for word in re.finditer(r"\s+([\w'\u2019-]+,?)", text[m.end():]):
+        w = word.group(1)
+        if word.start() != end - m.end() or w[0].isupper() and last[0].isupper() and not last.endswith(","):
+            break
+        end, last = m.end() + word.end(), w
+    return text[:end], end
+
+
+def _tiered(secs, taken, document):
+    """Things whose line says no rarity, because they have one at each tier."""
+    rows = []
+    for i, s in enumerate(secs):
+        if i in taken or not is_title(s) or len(s.title) > 80 or not s.parts or s.parts[0][0] != "p":
+            continue
+        m = BOND_ONLY.match(s.parts[0][1])
+        if not m:
+            continue
+        stop = end_of(secs, i)
+        if any(k in taken for k in range(i, stop)):
+            continue
+        note, more = _bond(s.parts[0][1][m.end():])
+        first = type(s)(s.title, s.rank, s.page)
+        first.parts = [("p", s.parts[0][1][m.end() + more:].lstrip(" .*_")), *s.parts[1:]]
+        whole = text_of([x for x in paragraphs([first, *secs[i + 1:stop]]) if not (x[0] == "p" and not x[1])])
+        marks = list(TIER.finditer(whole))
+        marks = [t for t in marks if t.group("at")[0].isupper()]
+        if len(marks) < 2 or not any(t.group("rare") or t.group("then") for t in marks):
+            continue
+        steps = []
+        for n, t in enumerate(marks):
+            rarity = t.group("rare") or t.group("then")
+            steps.append({"at": shown(re.sub(r"\s*\(.*", "", t.group("at"))), "level": int(t.group("level") or t.group("when") or 0) or None, "rarity": rarity.title() if rarity else None,
+                          "text": whole[t.end():marks[n + 1].start() if n + 1 < len(marks) else len(whole)].strip()})
+        kind = (m.group("kind") or "").strip().capitalize() or None
+        bond = f"requires attunement{note}"
+        line = f"{kind}, {bond}" if kind else bond.capitalize()
+        record = {"kind": kind, "rarity": "Varies", "attunement": True, "attunementNote": bond if note else None, "text": whole, "steps": steps, "rollTables": []}
+        rows.append({**row(s.title, f"{line}\n\n{whole}", s.page, record, [] if kind else ["what kind of thing it is"], document),
+                     "last": max(k.ends for k in secs[i:stop]), "at": stop, "line": line})
+        taken.update(range(i, stop))
+    return rows
 
 
 def _nameless(secs, taken, document):
@@ -191,6 +248,67 @@ def _nameless(secs, taken, document):
                                                    "steps": steps_of(parts), "rollTables": dice_of([(shown(s.title), parts)])}, ["rarity", "what kind of thing it is"], document),
                      "last": max(k.ends for k in secs[i:stop]), "at": stop, "line": ""})
         taken.update(range(i, stop))
+    return rows
+
+
+# "Hook of the Sluice: A hook that pulls. (Rare, +1 to attack rolls)", one of a list.
+LISTED = re.compile(rf"^(?:- )?\**(?P<name>[A-Z][^:*\n]{{2,60}}?)\**:\**\s+(?P<text>.+?)\s*\((?P<rarity>{RARE})(?:\s*[,;]\s*(?P<stats>[^()]*(?:\([^()]*\)[^()]*)*))?\)\.?$", re.I | re.S)
+
+
+def _stock(secs, taken, document):
+    """What a shop has for sale: rows of a table with a column of rarities, and a list that says of each what it is.
+
+    A list alone is of things only where a table of the same shop names them."""
+    import pdf_goods                                                   # noqa: PLC0415  (it reads the same tables after this)
+    rows, seen = [], {}
+    homes = {}
+    for i, s in enumerate(secs):
+        if i in taken or not any(kind == "table" or LISTED.match(p) for kind, p in s.parts):
+            continue
+        top = next((o for o in over(secs, i) if not pdf_goods.A_LIST.match(o.title.strip(" :."))), None)
+        homes.setdefault(id(top) if top else -i - 1, (top, []))[1].append(i)
+    for top, mine in homes.values():
+        shop = shown(top.title) if top else None
+        priced, tables = {}, ""
+        for i in mine:
+            for table in [x for kind, p in secs[i].parts if kind == "table" for x in pdf_goods.pieces(p)]:
+                tables += _flat(" ".join(c for r in table for c in r)) + "|"
+                head = pdf_goods._header(table)
+                if not head or "rarity" not in head[0]:
+                    continue
+                cols, n = head
+                for cells in table[n + 1:]:
+                    got = {c: v.strip() for c, v in zip(cols, cells) if v.strip()}
+                    if re.fullmatch(RARE, got.get("rarity", ""), re.I) and not pdf_goods.glued(cells) and len(got.get("name", "")) < 60 and re.match(r"[^\W\d]", got.get("name", "")):
+                        priced.setdefault(_flat(got["name"]), (i, got))
+        found = []
+        for i in mine:
+            hits = [(k, m) for k, (kind, p) in enumerate(secs[i].parts) if kind == "p" and (m := LISTED.match(p))]
+            hits = [(k, m) for k, m in hits if _flat(m.group("name")) in tables]
+            if len(hits) > 1:
+                found += [(i, k, m) for k, m in hits]
+        things = []
+        if found:
+            for i, k, m in found:
+                row_ = priced.get(_flat(m.group("name")), (None, {}))[1]
+                stats = (m.group("stats") or "").strip()
+                things.append((i, shown(m.group("name")), m.group("rarity"), m.group("text").strip() + (f" ({stats})" if stats else ""), row_.get("cost")))
+            gone = {(i, k) for i, k, _ in found}
+            for i in {i for i, _, _ in found}:
+                secs[i].parts = [x for k, x in enumerate(secs[i].parts) if (i, k) not in gone]
+        elif len(priced) > 1:
+            things = [(i, shown(got["name"]), got["rarity"], got.get("text", ""), got.get("cost")) for i, got in priced.values()]
+        for i, name, rarity, text, cost in things:
+            same = seen.setdefault(_flat(name), [])
+            if (shop, rarity.lower(), _flat(text)) in same:
+                continue                                  # the same page once more
+            same.append((shop, rarity.lower(), _flat(text)))
+            record = {"kind": None, "rarity": rarity.title(), "attunement": bool(re.search(r"attun", text, re.I)), "attunementNote": None, "text": text, "steps": [], "rollTables": [],
+                      **({"cost": cost, "costCp": pdf_goods.in_copper(cost)} if cost else {}), **({"of": shop} if shop else {})}
+            made = {**row(name, f"{rarity.title()}\n\n{text}".strip(), secs[i].page, record, ["what kind of thing it is"], document), "last": secs[i].ends, "at": i, "line": ""}
+            if len(same) > 1:
+                made["id"] = made["record"]["id"] = f"{made['id']}-{re.sub(r'[^a-z0-9]+', '-', (shop or str(len(same))).lower()).strip('-')}" + (f"-{len(same)}" if any(x[0] == shop for x in same[:-1]) else "")
+            rows.append(made)
     return rows
 
 
