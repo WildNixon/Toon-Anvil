@@ -505,6 +505,25 @@ class AtTheTable(v37.Table):
         self.give("ann", "spell:oak-coat", "bob", want=404)
         self.assertEqual(self.on("bob"), [])
 
+    def test_the_name_of_one_that_is_kept_back_tells_a_player_nothing(self):
+        """Concentrating on a name is the player's to write. Its key and its time are not theirs to be told."""
+        held = {**COAT, "concentration": True, "duration": "Concentration, up to 1 hour"}
+        self.sandbox.write_record("custom-spells", "oak-coat", {**held, "dmOnly": True})
+        self.change("ann", concentration="Oak Coat", concentrationId="g-1", concentrationClock=None)
+        self.assertNotIn("concentrationClock", self.disk("characters", "ann"))
+        self.assertNotIn("spell:oak-coat", self.call("GET", "/api/characters/ann", token=self.seats["ann"])[1].__repr__())
+        # One that everybody sees keeps its clock, and one the DM laid from this hero keeps it too.
+        self.sandbox.write_record("custom-spells", "oak-coat", held)
+        self.change("ann", concentration="Oak Coat", concentrationId="g-2", concentrationClock=None)
+        self.assertEqual(self.disk("characters", "ann")["concentrationClock"]["key"], "spell:oak-coat")
+        self.sandbox.write_record("custom-spells", "oak-coat", {**held, "dmOnly": True})
+        self.change("ann", concentration="Oak Coat", concentrationId="g-3", concentrationClock=None)
+        self.assertNotIn("concentrationClock", self.disk("characters", "ann"))
+        self.give("ann", "spell:oak-coat", "bob", token=self.dm, level=1)
+        self.assertEqual(self.disk("characters", "ann")["concentrationClock"]["key"], "spell:oak-coat")
+        self.change("ann", inspiration=True)
+        self.assertEqual(self.disk("characters", "ann")["concentrationClock"]["key"], "spell:oak-coat")
+
     def test_a_player_makes_none(self):
         ann = self.seats["ann"]
         self.assertEqual(self.call("PUT", "/api/custom-spells/oak-coat", COAT, ann)[0], 403)

@@ -211,6 +211,21 @@ class AtTheServer(unittest.TestCase):
         self.assertFalse(giving.may_use(at(1), "smith-s-tools", {"stoker": {**rec, "kind": "feat"}}.get))
 
 
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_the_line_of_tools_of_an_own_class_is_read_as_the_sheet_reads_it(self):
+        lines = ["Thieves' Tools", "Smith\u2019s Tools, and Thieves\u2019 Tools", "Disguise Kit, Forgery Kit or Thieves\u2019 Tools", "Thieves' Tools or a Musical Instrument",
+                 "Herbalism Kit if you have no Thieves' Tools", "Choose 1 Musical Instrument", "None"]
+        recs = [{**record("stoker"), "toolProficiencies": line} for line in lines]
+        hero = {**kim(1, "stoker"), "choices": {"tool-stoker": "lute"}}
+        page = run("""const { slug } = await import(app + 'core/rules2024.js');
+          say(RECS.map((c) => sheet(H, c).tools.map((t) => slug(t.name)).sort()));""", H=hero, RECS=recs)
+        tools = [c["tool"] for c in giving.catalogue()["help"]["choices"] if c.get("tool")]
+        for line, rec, said in zip(lines, recs, page):
+            with self.subTest(line):
+                self.assertEqual(sorted(t for t in tools if giving.may_use(hero, t, {"stoker": rec}.get)), [t for t in said if t in tools])
+        self.assertEqual([("thieves-tools" in p, "lute" in p) for p in page], [(True, False), (True, False), (False, False), (False, False), (False, False), (False, True), (False, False)])
+
+
 class OnTheScreens(Origins):
     def test_the_players_sheet_without_the_class(self):
         self.keep("characters", kim(10, "stoker", hp={"max": 95, "current": 80, "temp": 0}))

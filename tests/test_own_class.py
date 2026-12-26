@@ -280,6 +280,37 @@ class OnTheSheet(unittest.TestCase):
         self.assertEqual(got, [True] * 6 + [["tinker"]])
 
 
+    def test_a_class_with_a_broken_part_still_gives_a_sheet(self):
+        """Every field of the record, down to a rule of a feature, with something else in it than was meant."""
+        got = run("""const junk = [7, [7], ['x'], [null], [[1]], {}, true, null, 'x', [[1, 2], 7]];
+          const paths = (x, at = []) => (x && typeof x === 'object' ? Object.entries(x).flatMap(([k, v]) => [[...at, k], ...paths(v, [...at, k])]) : []);
+          const put = (x, [k, ...rest], v) => { const y = Array.isArray(x) ? [...x] : { ...x }; y[k] = rest.length ? put(x[k], rest, v) : v; return y; };
+          const bad = []; let n = 0;
+          for (const level of [9, 20]) {
+            const h = { ...K, classes: [{ class: 'tinker', level }], choices: { 'own:tinker:knacks': 'hum' }, spells: { prepared: ['Fire Bolt'], known: [] } };
+            for (const p of paths(C)) for (const [i, j] of junk.entries()) {
+              n += 1;
+              try { sheet(h, put(C, p, j)); } catch (e) { if (bad.length < 12) bad.push(`${p.join('.')} = #${i} at ${level}: ${String(e.stack).split('\\n').slice(0, 2).join(' | ')}`); }
+            }
+          }
+          say([n > 2000, bad]);""", K=KIM, C=record("tinker"))
+        self.assertFalse(got[1], "\n".join(got[1]))
+        self.assertTrue(got[0])
+
+
+    def test_lists_that_are_null_are_as_good_as_none(self):
+        got = run("""const s = sources({ compendium, homebrew: [C] }); const h = { ...K, classes: [{ class: 'tinker', level: 5 }] };
+          const { castingOf } = await import(app + 'core/rules2024.js');
+          say([derive(h, { ...s, homebrew: null }).hp.max > 0, derive({ ...K, classes: [{ class: 'fighter', level: 5 }] }, { ...s, classes: null }).hp.max > 0,
+            castingOf(h.classes[0], null, null).as]);""", K=KIM, C=record("tinker"))
+        self.assertEqual(got, [True, True, "tinker"])
+
+    def test_no_skill_ticked_is_any_skill(self):
+        got = run("""const o = bench(PAGE); o.skills = { n: 2, from: [] }; const none = own.finishedOrigin(o).skillChoices;
+          o.skills = { n: 2, from: ['Arcana'] }; say([none, own.finishedOrigin(o).skillChoices]);""", PAGE=TINKER)
+        self.assertEqual(got, ["Choose any 2 skills", "Choose 2: Arcana"])
+
+
 class InTheReview(Origins):
     def tinker(self, page):
         self.drop(page, ("tinker.md", TINKER))

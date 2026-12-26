@@ -68,8 +68,23 @@ export function ownOf(homebrew, kind, compendium = getState().compendium) {
 /** The steps of a table by level that is whole: [[1, 2], [5, 3]]. */
 const stepsOf = (x) => (Array.isArray(x) ? x.filter((r) => Array.isArray(r) && Number.isFinite(r[0]) && r[1] !== undefined) : []);
 const things = (x) => (Array.isArray(x) ? x.filter((o) => o && typeof o === 'object') : []);
+/** A number of a rule: 2, "cha", or whole steps by level. Anything else is as if it was not said. */
+const isAmount = (v) => (Array.isArray(v) ? v.length > 0 && stepsOf(v).length === v.length : ['number', 'string'].includes(typeof v));
+const AMOUNTS = ['value', 'max', 'most'];
+function soundEffect(e) {
+  const out = { ...e };
+  if (e.count) out.count = stepsOf(e.count);
+  for (const k of AMOUNTS) if (k in out && !isAmount(out[k])) delete out[k];
+  if ('byLevel' in out) {
+    out.byLevel = Object.fromEntries(Object.entries(out.byLevel && typeof out.byLevel === 'object' && !Array.isArray(out.byLevel) ? out.byLevel : {})
+      .filter(([, names]) => Array.isArray(names)).map(([k, names]) => [k, names.filter((n) => typeof n === 'string')]));
+  }
+  if (out.gives && typeof out.gives === 'object' && 'amount' in out.gives && !isAmount(out.gives.amount)) out.gives = { ...out.gives, amount: 0 };
+  return out;
+}
 const soundEffects = (list) => things(list).filter((e) => e.type !== 'choice' || (e.key && (!('count' in e) || stepsOf(e.count).length)))
-  .map((e) => (e.count ? { ...e, count: stepsOf(e.count) } : e));
+  .map(soundEffect);
+const words = (x) => (typeof x === 'string' ? x : '');
 const sound = new WeakMap();
 
 /** A class of the table's own with every list there, whatever its file left out or broke. */
@@ -80,11 +95,13 @@ function soundClass(h) {
       savingThrows: Array.isArray(h.savingThrows) ? h.savingThrows : [], skillChoices: String(h.skillChoices || ''),
       progression: Array.isArray(h.progression) ? h.progression.filter(Array.isArray) : [], subclasses: [],
       columns: things(h.columns).filter((c) => c.key).map((c) => ({ ...c, steps: stepsOf(c.steps) })),
-      casting: { ...casting, points: casting.points?.pool ? casting.points : null },
+      casting: { ...casting, points: casting.points?.pool
+        ? { ...casting.points, ...('most' in casting.points && !isAmount(casting.points.most) ? { most: undefined } : {}) } : null },
       spellList: things(h.spellList).filter((s) => s.name),
       options: Object.fromEntries(Object.entries(h.options || {}).map(([k, v]) => [k, things(v).filter((o) => o.name)
-        .map((o) => ({ ...o, effects: soundEffects(o.effects) }))])),
-      features: things(h.features).filter((f) => f.name).map((f) => ({ ...f, level: Number(f.level) || 1, effects: soundEffects(f.effects) })) });
+        .map((o) => ({ ...o, text: words(o.text), ...('prerequisite' in o ? { prerequisite: words(o.prerequisite) } : {}), effects: soundEffects(o.effects) }))])),
+      features: things(h.features).filter((f) => f.name)
+        .map((f) => ({ ...f, text: words(f.text), level: Number(f.level) || 1, effects: soundEffects(f.effects) })) });
   }
   return sound.get(h);
 }

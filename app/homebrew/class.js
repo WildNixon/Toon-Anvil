@@ -649,7 +649,7 @@ export function finish(o, on = null) {
   return {
     id, kind: 'class', name: o.name.trim(), ruleset: o.ruleset, sourceFile: o.sourceFile ?? null, custom: true, ...(o.updatedAt ? { updatedAt: o.updatedAt } : {}), about: String(o.about || '').trim(),
     primaryAbility: o.primaryAbility.trim(), hitDie: o.hitDie, savingThrows: o.savingThrows.filter(Boolean),
-    skillChoices: !o.skills.n ? '' : all ? `Choose any ${o.skills.n} skills` : `Choose ${o.skills.n}: ${names.length > 1 ? `${names.slice(0, -1).join(', ')}${names.length > 2 ? ',' : ''} or ${names.at(-1)}` : names.join('')}`,
+    skillChoices: !o.skills.n ? '' : all || !names.length ? `Choose any ${o.skills.n} skills` : `Choose ${o.skills.n}: ${names.length > 1 ? `${names.slice(0, -1).join(', ')}${names.length > 2 ? ',' : ''} or ${names.at(-1)}` : names.join('')}`,
     weaponProficiencies: o.weaponProficiencies.trim() || 'None', toolProficiencies: o.toolProficiencies.trim() || 'None',
     armorTraining: [armour, o.armour.includes('Shields') ? 'Shields' : ''].filter(Boolean).join(' and ') || 'None', startingEquipment: o.startingEquipment.trim(),
     subclassLevel: o.subclassLevel, columns, casting: { castsAs: how === 'as' ? as : null, ability: ability || null,

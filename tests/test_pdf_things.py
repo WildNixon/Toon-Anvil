@@ -525,6 +525,15 @@ class OverHttp(LiveServer):
         self.assertEqual(doc["hash"], got["hash"])
 
 
+    def test_what_no_list_has_is_listed_too(self):
+        """The row counts "other parts": the library names each of them, to be read there."""
+        got = self.drop(pdf_kinds.KINDS["feats_2014"]()["data"], "feats.pdf")
+        doc = next(d for d in self.get("/api/library").body["documents"] if d["document"] == got["document"])
+        self.assertEqual(doc["contents"], {"feat": 4, "unclassified": 1})
+        self.assertEqual({k: len(v) for k, v in doc["other"].items()}, doc["contents"])
+        self.assertEqual(sorted(doc["other"]["unclassified"][0]), ["chars", "confidence", "page", "title"])
+
+
 class OwnRules(Case):                                                          # LIB-23, on made pages
     def test_listed_and_nothing_switched_on(self):
         p = Sheet(220, size=10, edge=60)

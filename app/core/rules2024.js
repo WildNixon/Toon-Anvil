@@ -124,12 +124,12 @@ export function columnsOf(d) {
  * `casting`, and a subclass of one may give another ability, or points to pay
  * with. Pact Magic is counted by the warlock's own levels and is not borrowed.
  */
-export function castingOf(entry, classes = [], homebrew = []) {
+export function castingOf(entry, classes, homebrew) {
   const id = String(entry?.class || '').toLowerCase();
-  const own = classes.find((c) => c.id === id && c.custom);
+  const own = (classes || []).find((c) => c.id === id && c.custom);
   if (!own) return { as: id, ability: null, points: null };
   const said = own.casting || {};
-  const sub = homebrew.find((h) => h.id === entry.subclass && h.class === id)?.casting || {};
+  const sub = (homebrew || []).find((h) => h.id === entry.subclass && h.class === id)?.casting || {};
   return { as: Object.hasOwn(CASTER_PROGRESSION, said.castsAs || '') && said.castsAs !== 'warlock' ? said.castsAs : null,
     ability: ABILITIES.find((a) => a === (sub.ability || said.ability)) || null, points: sub.points || said.points || null };
 }

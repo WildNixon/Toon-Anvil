@@ -769,6 +769,20 @@ class OnThePage(Bench):
         page.locator(f"[aria-label='Read {title}']").click()
         self.shows(page, text.split(". ")[0])
 
+    def test_the_other_parts_of_a_book_can_be_read(self):
+        """The row counts them, so the list has them."""
+        from tests import pdf_kinds
+        from tests.test_pdf_things import read
+        key = pdf_kinds.KINDS["feats_2014"]()
+        part = read(key)["files"]["unclassified"][0]
+        page = self.bench()
+        self.drop_file(page, key["data"], "Feats.pdf")
+        page.get_by_role("button", name="Show them in the library").click()
+        self.shows(page, "Other parts (1)")
+        self.assertIn("4 feats and 1 other part", page.inner_text("body"))
+        page.locator(f"[aria-label='Read {part['title'] or '(untitled)'}']").click()
+        self.shows(page, " ".join(part["text"].split()[:6]))
+
     def test_the_deck_says_why_its_shelf_is_not_there(self):
         page = self.open("dm-deck", role="dm")
         page.route("**/api/shelf", lambda r: r.fulfill(status=500, json={"error": "not read: the disk is slow"}))

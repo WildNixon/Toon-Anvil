@@ -12,7 +12,7 @@ import { fmt } from '../../core/dice.js';
 import { tiltWords } from '../../core/tilts.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { offerDice } from '../sheet/extras.js';
-import { fromCopper, subtractCoins, toCopper } from '../../core/rules2024.js';
+import { COIN_CP, fromCopper, subtractCoins, toCopper } from '../../core/rules2024.js';
 import { saveCharacter, go } from '../../app.js';
 import { isVeiled, UNSAID } from '../../core/veil.js';
 import { askSheet } from '../../ui/kit.js';

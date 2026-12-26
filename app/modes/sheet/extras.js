@@ -444,6 +444,7 @@ export async function comeOut(why) {
 const swings = inTurn();
 
 /** When a smite was last paid for: a bounce after it is no second attack. */
+const BOUNCE_MS = 450;
 let paidLast = 0;
 let paidFor = null;
 

@@ -76,7 +76,14 @@ async function mayLeave(but) {
 
 function begin({ id, name, from, record, missing }) {
   if (from === 'new') { start({ ...blankForm(), name: name || '' }); return; }
-  if (from === 'record') { if (record) start(recordForm(record, missing)); return; }
+  if (from === 'record') {
+    if (!record) return;
+    // One of this name is kept already ("Keep all" of a book): it is that one that is changed, with what the reader took.
+    const kept = read.records.find((r) => !isName(r) && slug(r.name) === slug(record.name));
+    const next = recordForm(record, missing);
+    start(kept ? { ...next, dmOnly: kept.dmOnly === true } : next, kept ? { id: kept.id, updatedAt: kept.updatedAt, name: kept.name } : null);
+    return;
+  }
   if (from === 'change') {
     const rec = read.records.find((r) => r.id === id && !isName(r));
     if (rec) start(formOf(rec), { id: rec.id, updatedAt: rec.updatedAt, name: rec.name });

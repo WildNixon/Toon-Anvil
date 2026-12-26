@@ -304,6 +304,25 @@ class OutOfABook(Maker):
         self.assertEqual(self.disk("custom-spells", "salt-ward")["how"]["damage"], [{"dice": "4d8", "type": "cold"}])
 
 
+    def test_one_that_was_kept_already_is_opened_for_change(self):
+        """After "Keep all" a spell has no workings yet: the same press says how it works, and it can be kept."""
+        page = self.workshop()
+        page.click("button:text-is('Keep all 4 spells')")
+        self.shows(page, "2 spells kept.", ".hb-library")
+        self.assertNotIn("how", self.disk("custom-spells", "salt-ward"))
+        page.click("button[aria-label='Open Salt Ward in the spell maker']")
+        page.wait_for_selector(".spell-make")
+        self.until(page, "() => document.querySelector(\"[aria-label='Its name']\")?.value === 'Salt Ward'")
+        self.shows(page, "Change Salt Ward", ".spell-make")
+        self.assertNotIn("You have a spell of this name already.", page.locator(".spell-make").inner_text())
+        self.press(page, "I have looked them all over")
+        page.click("[data-put]")
+        self.told(page, "Salt Ward is changed")
+        self.assertEqual(self.disk("custom-spells", "salt-ward")["how"]["damage"], [{"dice": "4d8", "type": "cold"}])
+        self.assertEqual(self.files(), sorted(self.files()))
+        self.assertEqual(page.crashed, [])
+
+
 class Shelf(Maker):
     def test_find_offers_to_make_it(self):
         page = self.open("dm-world", role="dm")

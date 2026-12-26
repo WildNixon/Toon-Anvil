@@ -574,7 +574,7 @@ def _spell_time(hero, fight, was, day, timed, heroes) -> tuple:
     if _line(spell) and _line(ident) and spell and ident and not (
             clock.get("id") == ident and clock.get("name") == spell and "time" in clock):
         same = clock if (clock.get("id"), clock.get("name")) == (ident, spell) else {}
-        clock = new_clock(hero, same.get("level"))
+        clock = new_clock(hero, same.get("level"), same.get("key"))
         if "time" in clock and "longer" in same:
             # Its time once more, also when that was the DM's.
             clock.update(time=dict(_dict(same["longer"].get("time")) or clock["time"]), longer=same["longer"])
@@ -597,11 +597,17 @@ def _spell_time(hero, fight, was, day, timed, heroes) -> tuple:
     return hero, []
 
 
-def new_clock(hero, level=None) -> dict:
+def new_clock(hero, level=None, kept=True) -> dict:
     """The time of the spell they concentrate on, from now. Empty when the list does not say it,
-    and only its level when it needs no concentration from that slot on."""
+    and only its level when it needs no concentration from that slot on.
+
+    A player writes the name they concentrate on, so a name is not proof of
+    anything: a spell the DM keeps back is passed over, or its key and its time
+    would answer whoever guessed it. `kept` is True where the gift was allowed
+    already (build()), else the key of the clock the server wrote before."""
     spell = hero["concentration"]
-    key, spec = next(((k, s) for k, s in catalogue().items() if s["name"] == spell and s.get("concentration")), (None, None))
+    key, spec = next(((k, s) for k, s in catalogue().items() if s["name"] == spell and s.get("concentration")
+                      and (kept is True or k == kept or not (s.get("dmOnly") or s.get("hidden")))), (None, None))
     if not spec:
         return {}
     if not is_held(spec, level):
@@ -1300,13 +1306,14 @@ def may_use(giver, tool, brew=None) -> bool:
             for v in (r.get("values") if isinstance(r.get("values"), list) else [])]
     if want in [_slug(v) for v in worn if _line(v)]:
         return True
-    # A class of their own: the tools its rules give, and the line of tools of the first class when it offers no choice.
+    # A class of their own: the tools its rules give, and the line of tools of the first class, read as
+    # the sheet reads it (tests/test_own_class_holds.py holds the line to derive()).
     apostrophe = chr(0x2019)
     if want in [_slug(v.replace(apostrophe, chr(39))) for v in _own_class_gives(giver, brew, "tool") if _line(v)]:
         return True
     for rec, _, first_class in _own_classes(giver, brew):
         line = rec.get("toolProficiencies")
-        if first_class and _line(line) and "choose" not in line.lower() and f"-{want}-" in f"-{_slug(line.replace(apostrophe, chr(39)))}-":
+        if first_class and _line(line) and _tools_said(line.replace(apostrophe, chr(39)), want, f"tool-{first}", picked):
             return True
     # Their own species, background, subclasses and feats, also a feat taken in a slot.
     told = [giver.get("customFeatures"), *_records_of(giver, brew)]

@@ -443,20 +443,21 @@ function dropPanel() {
         const KIND_LABEL = {
           monster: 'Monsters', magic_item: 'Magic items', spell: 'Spells',
           feat: 'Feats', species: 'Species', class: 'Whole classes', class_options: 'Class options',
-          background: 'Backgrounds', equipment: 'Lists of gear', rule: 'Rules of its own',
+          background: 'Backgrounds', equipment: 'Lists of gear', rule: 'Rules of its own', unclassified: 'Other parts',
         };
-        const TO_READ = new Set(['feat', 'species', 'background', 'equipment', 'rule', 'class', 'class_options']);      // read here; a species, a background, a feat and a whole class can be opened for review too
+        const TO_READ = new Set(['feat', 'species', 'background', 'equipment', 'rule', 'class', 'class_options', 'unclassified']);      // read here; a species, a background, a feat and a whole class can be opened for review too
         for (const [kind, rows] of Object.entries(doc.other || {})) {
           if (!rows.length) continue;
           box.append(el('h3', { style: 'margin:14px 0 4px;font-size:14px' },
             `${KIND_LABEL[kind] || kind} (${rows.length})`));
           if (TO_READ.has(kind)) box.append(el('p', { class: 'muted', style: 'font-size:12px' }, kind === 'rule'
             ? 'The book brings these rules. None of them is switched on: read them here, and agree on them at your table.'
-            : isOrigin({ kind }) ? 'Open the review of one, look it over and save it: Build then has it, marked "(homebrew)". You can read them here too.' : 'Build cannot use these yet. You can read them here.'));
+            : kind === 'unclassified' ? 'What is in none of the lists of this book. You can read it here.'
+              : isOrigin({ kind }) ? 'Open the review of one, look it over and save it: Build then has it, marked "(homebrew)". You can read them here too.' : 'Build cannot use these yet. You can read them here.'));
           if (kind === 'spell') box.append(...allSpellsRow(doc, rows.length));
           for (const [i, r] of rows.entries()) {
             const row = el('div', { style: ROW });
-            row.append(el('span', { class: 'chip' }, kind.replace(/_/g, ' ')));
+            row.append(el('span', { class: 'chip' }, kind === 'unclassified' ? 'other' : kind.replace(/_/g, ' ')));
             row.append(el('span', { style: 'flex:1;font-size:13px' }, r.title));
             row.append(el('span', { class: 'muted', style: 'font-size:11px' },
               `${r.chars} chars · p${r.page ?? '?'}`));
