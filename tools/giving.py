@@ -1060,17 +1060,112 @@ def _slug(name) -> str:
 
 
 _classes_book: list = []
+_books: dict = {}
+# TOOL_KINDS in app/core/feats.js: what a book lets a hero choose a tool among.
+_TOOL_KINDS = ("artisan's tools", "musical instrument", "gaming set")
+_OR_TOOL = re.compile(r"\bskills? or (?:one )?tools?\b", re.I)
+
+
+def _book(name: str):
+    """A list of the compendium, or the rules of the feats, read once."""
+    if name not in _books:
+        path = LIST.parent / ("feat-effects.json" if name == "feat-effects" else f"compendium/{name}.json")
+        _books[name] = json.loads(path.read_text(encoding="utf-8"))
+    return _books[name]
+
+
+def _tools_of(kind: str) -> set:
+    """The tools of one kind, as slugs: toolNames(equipment, [kind]) in feats.js."""
+    gear = [g for g in _book("equipment").get("gear") or [] if g.get("category") == "Tools" and _line(g.get("name"))]
+    if kind == _TOOL_KINDS[0]:
+        return {_slug(g["name"]) for g in gear if re.search(r"(supplies|tools|utensils)$", g["name"], re.I)
+                and not re.match(r"(navigator|thieves)", g["name"], re.I)}
+    entry = next((g for g in gear if kind in g["name"].lower()), None)
+    said = re.search(r"\*\*Variants:\*\*(.+)", str((entry or {}).get("text") or ""))
+    return {_slug(x) for x in re.sub(r"\s*\([^)]*\)", "", said.group(1) if said else "").split(",")} - {""}
+
+
+def _tools_said(text, want: str, key: str, picked) -> bool:
+    """A book's line of tools: toolEffect() in feats.js. "Thieves' Tools" names
+    it. "Choose 3 Musical Instruments" names none: there the tool is one that
+    was picked under `key`, in one of that many places, and of that kind."""
+    if not _line(text):
+        return False
+    said = re.sub(r"_|\s*\([^)]*\)", "", text).strip()
+    kinds = [k for k in _TOOL_KINDS if k in said.lower()]
+    if not re.search(r"\bchoose\b", said, re.I) or not kinds:
+        return want in [_slug(x) for x in re.split(r",\s*(?:and\s+)?|\s+and\s+", said)]
+    n = int(m.group()) if (m := re.search(r"\d", said)) else 1
+    return any(want in _tools_of(k) for k in kinds) and any(
+        _slug(picked(k)) == want for k in ([key] if n == 1 else [f"{key}-{i}" for i in range(1, n + 1)]))
+
+
+def _feat_levels(cls: dict) -> list:
+    """The levels at which a class gives a feat: featLevels() in feats.js."""
+    head, *rows = cls.get("progression") or [[]]
+    col = head.index("Class Features") if "Class Features" in head else None
+    return [int(r[0]) for r in rows if col is not None and col < len(r) and str(r[0]).isdigit()
+            and re.search(r"Ability Score Improvement|Epic Boon", str(r[col] or ""))]
+
+
+def _picked_with_a_feat(giver, want: str, picked, told: list) -> bool:
+    """Skilled: "three skills or tools". Each is a pick of a feat that asks for
+    them (`picks` in feat-effects.json), in a place this hero really has one:
+    takeFeat() and featSlots() in feats.js."""
+    rules = _dict(_book("feat-effects").get("feats"))
+    picks = {fid: min(_whole(r["picks"]), 18) for fid, r in rules.items() if isinstance(r, dict) and _count(r.get("picks"))}
+    if want not in [_slug(t) for t in _book("feat-effects").get("tools") or []]:
+        return False
+    slots: dict = {}                                    # the key of a place for a feat -> the feat in it
+    listed = [f for f in (giver.get("feats") if isinstance(giver.get("feats"), list) else []) if _line(f)]
+    for i, fid in enumerate([f for f in listed if any(x.get("id") == f for x in _book("feats"))], 1):
+        slots[f"feat:listed-{i}"] = fid
+    for bg in [b for b in _book("backgrounds") if b.get("id") == giver.get("background")]:
+        slots["feat:background"] = _slug(re.sub(r"\([^)]*\)", "", str(bg.get("feat") or "")))
+    for sp in [x for x in _book("species") if x.get("id") == giver.get("species")]:
+        if any("Origin feat of your choice" in str(_dict(t).get("text") or "") for t in sp.get("traits") or []):
+            slots["feat:species"] = picked("feat:species")
+    for c in _classes(giver):
+        cid = str(c.get("class")).lower()
+        for cls in [x for x in _classes_book if x.get("id") == cid]:
+            for level in [n for n in _feat_levels(cls) if n <= _whole(c.get("level"))]:
+                slots.setdefault(f"feat:{cid}:{level}", picked(f"feat:{cid}:{level}"))
+    # One that a feature of their homebrew hands them: the feature is named feat:<id>.
+    for fid in picks:
+        if f'"feat:{fid}"' in json.dumps(told):
+            slots[f"feat:held:{fid}"] = fid
+    return any(_slug(picked(f"{slot}:pick-{i}")) == want
+               for slot, fid in slots.items() if _line(fid) and fid in picks for i in range(1, picks[fid] + 1))
+
+
+def _rules_in(x, name=""):
+    """Every rule in a feature written by hand or in a homebrew record, with the
+    name of the feature it stands in."""
+    if isinstance(x, list):
+        for y in x:
+            yield from _rules_in(y, name)
+    elif isinstance(x, dict):
+        name = x["name"] if _line(x.get("name")) and "type" not in x else name
+        if _line(x.get("type")):
+            yield name, x
+        for y in x.values():
+            yield from _rules_in(y, name)
 
 
 def may_use(giver, tool, brew=None) -> bool:
     """Is this hero proficient with that tool? `tool` is its name as slug() makes it.
 
-    What was picked or ticked; the tool of the background, and of the class the
-    hero began in ("you gain ... the tool proficiencies" of the first class
-    only: toolGrants() in feats.js), where the book names one tool and does not
-    say "choose"; what a thing they wear gives; and a feature written by hand
-    or homebrew that names the tool. The page counts it exactly; this is the
-    bound, as may_know() is for a skill."""
+    What the sheet counts, and no more (derive() in app/core/derive.js, by
+    toolGrants() and toolsHeld() in feats.js): the tool of the background, and
+    of the class the hero began in ("you gain ... the tool proficiencies" of
+    the first class only); one picked where such a book says "choose", in the
+    places it gives and of the kind it names; a pick of a feat that asks for
+    skills or tools; what a thing they wear gives; and a RULE of a feature
+    written by hand or of their homebrew. A player may write `choices`,
+    `toggles` and `customFeatures` on their own hero at the table: a value under
+    a key that no feature asks for, and a tool that is only named in words,
+    count for nothing here because they count for nothing on the sheet.
+    tests/test_v37_given.py holds this to derive() hero by hero."""
     if not _backgrounds:
         _backgrounds.extend(json.loads((LIST.parent / "compendium" / "backgrounds.json").read_text(encoding="utf-8")))
     if not _classes_book:
@@ -1078,24 +1173,51 @@ def may_use(giver, tool, brew=None) -> bool:
     want = _slug(tool)
     if not want:
         return False
-    picks = [x for k in ("choices", "toggles") for x in _dict(giver.get(k)).values()]
-    if want in [_slug(x) for x in picks if _line(x)]:
-        return True
+
+    def picked(key):
+        """What stands under this key: a toggle of that name before the choice, as resolveChoices() reads it."""
+        for field in ("toggles", "choices"):
+            value = _dict(giver.get(field)).get(key)
+            if value is not None:
+                return value if _line(value) else ""
+        return ""
+
     first = str(next((c.get("class") for c in _classes(giver)), "")).lower()
-    books = [b.get("toolProficiency") for b in _backgrounds if b.get("id") == giver.get("background")] \
-        + [c.get("toolProficiencies") for c in _classes_book if c.get("id") == first]
-    for said in books:
-        # "_Choose one kind of_ Gaming Set (see "Equipment")" names no tool yet.
-        if _line(said) and "choose" not in said.lower() and _slug(re.sub(r"\([^)]*\)", "", said.replace("_", ""))) == want:
-            return True
+    feats = giver.get("feats") if isinstance(giver.get("feats"), list) else []
+    own = [giver.get("background"), giver.get("species"), *feats, *(c.get("subclass") for c in _classes(giver))]
+    brewed = [b for b in (brew(i) for i in own if brew and _line(i) and i) if isinstance(b, dict)]
+    lines = [(f"tool-background-{b.get('id')}", b.get("toolProficiency")) for b in _backgrounds if b.get("id") == giver.get("background")] \
+        + [(f"tool-{first}", c.get("toolProficiencies")) for c in _classes_book if c.get("id") == first] \
+        + [(f"tool-background-{b.get('id')}", b.get("toolProficiency")) for b in brewed if b.get("id") == giver.get("background")]
+    if any(_tools_said(text, want, key, picked) for key, text in lines):
+        return True
     worn = [v for r in worn_rules(giver) if r.get("type") == "proficiency" and r.get("kind") == "tool"
             for v in (r.get("values") if isinstance(r.get("values"), list) else [])]
     if want in [_slug(v) for v in worn if _line(v)]:
         return True
-    feats = giver.get("feats") if isinstance(giver.get("feats"), list) else []
-    own = [giver.get("background"), giver.get("species"), *feats, *(c.get("subclass") for c in _classes(giver))]
-    told = [giver.get("customFeatures")] + [brew(i) for i in own if brew and _line(i) and i]
-    return f"-{want}-" in f"-{_slug(json.dumps(told, ensure_ascii=False).replace(chr(0x2019), chr(39)))}-"
+    told = [giver.get("customFeatures"), *brewed]
+    if _picked_with_a_feat(giver, want, picked, told):
+        return True
+    for name, rule in _rules_in(told):
+        if rule.get("type") != "proficiency":
+            continue
+        values = [v for v in (rule.get("values") if isinstance(rule.get("values"), list) else []) if _line(v)]
+        if rule.get("kind") == "tool" and want in [_slug(v.replace(chr(0x2019), chr(39))) for v in values]:
+            return True
+        # "Two tools", and not which: asked under the feature's name (toolGrants).
+        if rule.get("kind") == "tool" and _count(rule.get("choose")) and not values and name:
+            n = min(_whole(rule["choose"]), 18)
+            key = f"tool-{_slug(name)}"
+            if any(_slug(picked(k)) == want for k in ([key] if n == 1 else [f"{key}-{i}" for i in range(1, n + 1)])):
+                return True
+    # "One skill or tool of your choice", in the words of a feature of their own or of their species.
+    words = json.dumps([told, [s for s in _book("species") if s.get("id") == giver.get("species")]], ensure_ascii=False)
+    if _OR_TOOL.search(words):
+        for field in ("toggles", "choices"):
+            for key, value in _dict(giver.get(field)).items():
+                if _line(key) and re.match(r"(brew|species):", key) and _line(value) and _slug(value) == want:
+                    return True
+    return False
 
 
 def within(ask, spec, giver, brew=None) -> dict:

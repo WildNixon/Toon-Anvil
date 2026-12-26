@@ -387,6 +387,35 @@ class WhoWrites(Checks):
         self.refused(NO_TOTAL, typed(n=1, **{"with": "Tactical Mind"}))
         self.assertEqual(self.ids(), [f"{CALL}.ann", f"{CALL}.bo", f"{CALL}.dee"])
 
+    def test_nobody_rolls_for_another_players_hero(self):
+        """The desk counts a roll of the log for a hero with no answer yet. So a
+        roll written for a hero is that hero's player's, or the DM's."""
+        def roll(hero, i):
+            return {"id": f"r-{i}", "type": "roll", "characterId": hero, "payload": {"kind": "skill", "label": "Stealth", "total": 30, "nat": 20}}
+        self.taken(called(), called("bo"))
+        not_theirs = "that hero has another player, and only they roll for them"
+        for token in (self.bo, self.cy):
+            res = self.send(roll("ann", "forged"), token=token)
+            self.assertEqual((res.status, res.body.get("error")), (403, not_theirs), res.raw)
+        # One bad line takes the others of the request with it.
+        self.assertEqual(self.send(roll("bo", "own"), roll("ann", "forged"), token=self.bo).status, 403)
+        self.assertEqual(self.seen(self.dm, "&type=roll"), [])
+        # Their own, the DM's for anybody, and one for nobody at all, as they always were.
+        self.taken(roll("ann", 1), token=self.ann)
+        self.taken(roll("ann", 2))
+        self.taken({**roll(None, 3)}, token=self.cy)
+        self.assertEqual(self.seen(self.dm, "&type=roll"), ["r-1", "r-2", "r-3"])
+
+    def test_a_type_that_only_looks_like_a_check_is_refused(self):
+        """ "Check_Answered" and "check_answered " went past the guard as lines of no kind."""
+        self.taken(called())
+        self.taken(closed())
+        for i, kind in enumerate(("Check_Answered", "check_answered ", " check_called", "CHECK_CLOSED", "check_answered\n")):
+            for token in (self.ann, self.dm):
+                with self.subTest(kind=kind, dm=token == self.dm):
+                    self.refused(NO_CHECK, {**answered(i=f"odd-{i}", total=30), "type": kind}, token=token)
+        self.assertEqual([e["type"] for e in self.get("/api/events?limit=0&own=*", token=self.dm).body], ["check_called", "check_closed"])
+
     def test_an_answer_is_a_whole_number(self):
         self.taken(called())
         bad = [dict(total=None), dict(total="17"), dict(total=17.0), dict(total=True), dict(total=100), dict(total=-21), dict(total=[17]),

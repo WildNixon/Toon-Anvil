@@ -15,6 +15,7 @@
  */
 
 import { aThing } from './crafting.js';
+import { givenWords } from './given.js';
 import { db, HAS_READERS, READERS_CHANGED, SUGGESTED } from './db.js';
 import { standingWords } from './regard.js';
 import { fromCopper } from './rules2024.js';
@@ -400,14 +401,17 @@ export function describe(type, p = {}) {
     case 'reaction_called': return `${p.who || 'Someone'} called a reaction${p.what ? `: ${p.what}` : ''}`;
     case 'rest_short':  return 'Took a short rest';
     case 'effect_given':  return `Gave ${p.name} to ${inWords(p.to || [])}`;
-    case 'effect_gained': return `${p.name}${p.from ? ` from ${p.from}` : ''}`;
+    case 'effect_gained': return p.from ? givenWords({ name: p.name, from: { name: p.from } }) : `${p.name}`;
     case 'effect_ended':  return `${p.name} ${{ concentration: `ended: ${p.from || 'the giver'} stopped concentrating`,
       hand: 'was taken off', used: 'was used', day: 'ran out with the day', rest: 'ran out during a rest' }[p.why] || 'has ended'}`;
     case 'effect_back':   return `${p.name} is still there`;
     case 'rest_long':   return 'Took a long rest';
     case 'journal':     return p.text ? String(p.text).slice(0, 120) : 'Journal entry';
-    case 'making_begun': return `Began making ${aThing(p.name || 'thing')}${Number.isFinite(p.priceCp) ? `: ${fromCopper(p.priceCp)}` : ''}${
-      Number.isFinite(p.days) ? `, ${plural(p.days, 'day')}` : ''}`;
+    case 'making_begun': {
+      // A Candle costs 1 CP: half of that, rounded down, is no price to name.
+      const facts = [p.priceCp > 0 && fromCopper(p.priceCp), Number.isFinite(p.days) && plural(p.days, 'day')].filter(Boolean).join(', ');
+      return `Began making ${aThing(p.name || 'thing')}${facts && `: ${facts}`}`;
+    }
     case 'making_done':  return `Finished ${aThing(p.name || 'thing')}`;
     default:            return EVENT_TYPES[type]?.label || type;
   }

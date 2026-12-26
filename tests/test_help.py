@@ -212,6 +212,31 @@ say([see(d.checkFor({ tool: "Thieves' Tools", skill: 'sleight of hand' })), see(
   see(d.skills['sleight of hand']), see(d.checkFor({ tool: "Thieves' Tools", skill: 'stealth' }))]);""")
         self.assertEqual(got, [[True, ["t", "s"]], [True, ["t"]], [True, ["s"]], [True, ["t"]]])
 
+    def test_an_ally_who_is_not_proficient_with_the_tool_is_helped_all_the_same(self):
+        """ "That ally has Advantage on the next ability check they make with the chosen
+        skill or tool" (SRD 5.2.1, Help). Only the helper needs the proficiency."""
+        got = ask(START + """
+const { heroCheck } = await import(app + 'core/checks.js');
+const equipment = sources.equipment;
+const locks = { skill: null, tool: "Thieves' Tools", ability: '', save: null };
+const see = (at) => [at.lacks, at.own.advantage, (at.own.next || []).map((n) => n.id), at.own.tilt.up, at.own.proficient, at.own.label, at.own.tool];
+const fighter = { classes: [{ class: 'fighter', level: 3 }] };          // a rogue is proficient with them
+const helped = derive(hero([help('t', 'tool-thieves-tools')], fighter), sources);
+const plain = derive(hero([], fighter), sources);
+const other = derive(hero([help('k', 'tool-disguise-kit')], fighter), sources);
+say([see(heroCheck(helped, locks, equipment, 15)), see(heroCheck(plain, locks, equipment, 15)), see(heroCheck(other, locks, equipment, 15)),
+  heroCheck(helped, locks, equipment).own.mod - heroCheck(plain, locks, equipment).own.mod,
+  see(heroCheck(helped, { ...locks, skill: 'stealth' }, equipment)),
+  // Asked without the tool, it is no check with that tool: the sheet's own rolls are as they were.
+  helped.checkFor({ tool: "Thieves' Tools" }), helped.checkFor({ ability: 'dex' }).advantage, helped.skills.stealth.advantage,
+  // No proficiency, so nothing of Reliable Talent and no passive +5 from a Help.
+  heroCheck(helped, locks, equipment).own.passive - heroCheck(plain, locks, equipment).own.passive]);""")
+        yes = [True, True, ["t"], ["Help: Thieves' Tools"], False, "Dexterity check", None]
+        no = [True, False, [], [], False, "Dexterity check", None]
+        self.assertEqual(got[:4], [yes, no, no, 0])
+        self.assertEqual(got[4][:5], [True, True, ["t"], ["Help: Thieves' Tools"], True])
+        self.assertEqual(got[5:], [None, False, False, 0])
+
     def test_words_alone_name_no_tool(self):
         """Only the rule's own `tool` counts. A sentence somebody typed does not begin to change rolls."""
         got = ask(START + """

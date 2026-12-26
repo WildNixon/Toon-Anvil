@@ -202,13 +202,34 @@ const sheetOf = (id) => {
 };
 const many = () => (session.ownedCharacterIds()?.size || 0) > 1;
 const nameOf = (id) => heroOf(id)?.name || 'Your hero';
-const whose = (c) => (many() ? `${nameOf(c.hero)}: ` : '');
+const whose = (c, then = ': ') => (many() ? `${nameOf(c.hero)}${then}` : '');
+
+// The check whose card had the focus when it was pressed. The card goes, and
+// the line that takes its place gets the focus, until they go on themselves.
+let held = null;
+function holdOn(key) {
+  if (!document.activeElement?.closest?.('[data-check]')) return;
+  held = key;
+  const stop = () => { held = null; for (const w of ['keydown', 'pointerdown']) document.removeEventListener(w, stop, true); };
+  // After this press: the key that pressed it is still down.
+  setTimeout(() => { for (const w of ['keydown', 'pointerdown']) document.addEventListener(w, stop, true); });
+}
+/** Once what was drawn is on the page: the focus that fell to the page goes to what stands for that check now. */
+function giveFocus() {
+  if (!held) return;
+  requestAnimationFrame(() => {
+    const at = document.activeElement;
+    if (!held || (at && at !== document.body && at.isConnected)) return;
+    [...document.querySelectorAll('[data-check]')].find((n) => n.dataset.check === held)?.focus({ preventScroll: true });
+  });
+}
 
 /** One press, one throw, however often a thumb bounces. */
 const busy = new Set();
 const once = (key, work, redraw) => async () => {
   if (busy.has(key)) return;
   busy.add(key);
+  holdOn(key);
   try { await work(); } catch (err) {
     console.error('[checkside]', err);
     toast('That did not work. Try again.', 'bad');
@@ -258,7 +279,7 @@ function askCard(c, redraw) {
   const name = nameOf(c.hero);
   const words = askWords(c.ask, equipment);
   const at = d ? heroCheck(d, c.ask, equipment, c.dc) : null;
-  const box = el('div', { class: 'panel accent save-ask check-ask', role: 'group', 'aria-label': `${words} for ${name}` });
+  const box = el('div', { class: 'panel accent save-ask check-ask', role: 'group', 'aria-label': `${words} for ${name}`, tabindex: '-1', 'data-check': key });
   box.append(el('span', { class: 'lvl accent' }, 'The DM asks'),
     el('h3', {}, `${whose(c)}${words}${c.dc !== null ? `, DC ${c.dc}` : ''}`));
 
@@ -322,8 +343,9 @@ function standing(c) {
 function answeredLine(c) {
   const total = standing(c);
   const how = c.dc === null ? 'the DM has it' : total >= c.dc ? 'made it' : 'failed';
-  return el('div', { class: 'strip save-said check-said', role: 'status' },
-    `${whose(c)}${askWords(c.ask, sources().equipment)}: ${total}, ${how}.`);
+  // "Ada Reed, Thieves' Tools: 12, failed.": one colon, before the number.
+  return el('div', { class: 'strip save-said check-said', role: 'status', tabindex: '-1', 'data-check': keyOf(c) },
+    `${whose(c, ', ')}${askWords(c.ask, sources().equipment)}: ${total}, ${how}.`);
 }
 
 /**
@@ -341,5 +363,7 @@ export function checkPanels(redraw) {
     sfx.play('dice');
   }
   for (const c of calls) buzzed.add(c.call);
+  if (held && !calls.some((c) => keyOf(c) === held)) held = null;
+  giveFocus();
   return calls.map((c) => (answered(c) ? answeredLine(c) : askCard(c, redraw)));
 }

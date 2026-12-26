@@ -67,6 +67,31 @@ version is still 3.12.0.
   talk, which has its own.
 - A check card is drawn at a table with or without a fight.
 
+### Fixed
+What three reviews of the joined work found, each with a test.
+- Nobody rolls for another player's hero: the server refuses such a roll. Once the
+  phones were asked, the desk takes a roll of the log only for a hero somebody
+  plays, and says "rolled on their sheet" beside it. A hero nobody plays is typed in.
+- A line whose type only looks like a check's ("Check_Answered") is refused.
+- Help with a tool asks what the sheet counts: the tool of the class or the
+  background, one picked where the book says to choose, a pick of Skilled, a
+  thing worn, a rule of a feature. A key no feature asks for, and a tool named
+  only in words, count for nothing.
+- Help with a tool gives its advantage to an ally who is not proficient with
+  that tool, and is used up by that check. Only the helper needs the proficiency.
+- The Deck lands by itself only a job the book has: this tool makes it, the hero
+  is proficient with it, the materials were paid and the days are the book's.
+  Another is named beside the day with why, and you put it in their pack or drop
+  it. What lands is the thing of the price list, not what the job carried.
+- A foe that is Unconscious is said to notice nothing, and is given no roll.
+- On the desk: a total with no DC reads "13, was 7, with Tactical Mind"; the two
+  ticks stand on one line; "Call it" on a narrow screen shows the fold's heading.
+- "Hidden, as the DM says" where it read "Hidden from the DM". Two heroes on one
+  seat read "Ada Reed, Thieves' Tools: 12, failed."
+- The focus stays with the keyboard when a hero hides or is found, when the dice
+  of a check are rolled, and when a job is put aside.
+- A thing made for no materials names no price in the Story.
+
 ### Not yet
 - No table of people has played a night with any of this.
 - A phone hears a call through the notice every phone is sent for a page it may

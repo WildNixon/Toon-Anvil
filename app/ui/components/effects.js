@@ -11,7 +11,7 @@ import { DAMAGE_TYPES } from '../../core/engine.js';
 import { CONDITIONS, slug } from '../../core/rules2024.js';
 import * as session from '../../core/session.js';
 import * as g from '../../core/giving.js';
-import { bringing } from '../../core/given.js';
+import { bringing, fromWords, givenWords } from '../../core/given.js';
 import { counted } from '../../core/laid.js';
 import { combatRows, hand, newAct, readHeroes, restEnds, shownFight } from '../../core/hand.js';
 import { given, giveBack, nowOver, owe } from '../../core/owed.js';
@@ -554,7 +554,7 @@ function lines(effects, fight, act) {
   const count = new Set(g.counting(effects));
   return el('ul', { class: 'given' }, effects.filter((e) => !e.over).map((e) => el('li', { class: `given-one${e.harm ? ' is-harm' : ''}` },
     el('div', { class: 'given-words' },
-      el('strong', {}, e.name), el('span', { class: 'given-from' }, `from ${e.from?.name || 'somebody'}`),
+      el('strong', {}, e.name), el('span', { class: 'given-from' }, fromWords(e)),
       el('span', { class: 'given-time' }, timeLeft(e, fight)),
       el('p', {}, does(e), count.has(e) ? '' : ' A stronger one counts instead.')),
     act ? el('div', { class: 'given-hands' },
@@ -732,7 +732,7 @@ function moved(was, now, whose) {
   for (const e of now.effects || []) {
     const old = had.get(e.id);
     had.delete(e.id);
-    if (!old && !e.over) out.push([`${whose}${e.name} from ${e.from?.name || 'somebody'}`, e.harm ? 'warn' : 'ok']);
+    if (!old && !e.over) out.push([`${whose}${givenWords(e)}`, e.harm ? 'warn' : 'ok']);
     else if (old && !old.over && e.over) out.unshift([whose + (ENDED[e.over.why] || (() => `${e.name} has ended`))(e), 'warn']);
     else if (old?.over && !e.over) out.push([`${whose}${e.name} is still there`, 'ok']);
   }

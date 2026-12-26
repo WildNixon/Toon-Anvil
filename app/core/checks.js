@@ -56,7 +56,9 @@ export function heroCheck(d, ask, equipment, dc = null) {
   const usual = usualAbility(ask, equipment);
   let own = tool ? d.checkFor({ skill, tool, ability }) : null;
   const lacks = Boolean(tool) && !own;
-  own = own || d.checkFor({ skill, ability: ability || usual });
+  // Not proficient with it: the ability alone, and still a check with that tool
+  // for whoever helped with it (SRD 5.2.1, Help: only the helper needs the proficiency).
+  own = own || d.checkFor({ skill, ability: ability || usual, ...(lacks ? { tried: tool } : {}) });
   if (!own) return null;
   const ways = [own];
   // Rage lets five skills be rolled with Strength. They will, when it is better.

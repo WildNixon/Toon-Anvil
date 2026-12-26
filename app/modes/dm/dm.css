@@ -627,6 +627,9 @@
 :where([data-seat='dm']) .call-line input[type='number'] { width: 84px; }
 :where([data-seat='dm']) .call-line .check { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; color: var(--ink); font-size: 15px; }
 :where([data-seat='dm']) .call-line .check input { display: inline; width: auto; flex: none; margin: 0; }
+/* A tick of the fold "A check": the box keeps its own width, and its words stay on one line beside it. */
+.call-tick { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; min-height: 44px; white-space: nowrap; }
+.call-tick input { display: inline; width: auto; flex: none; margin: 0; }
 :where([data-seat='dm']) .call-ability button { min-width: 52px; }
 :where([data-seat='dm']) .call-picks, :where([data-seat='dm']) .call-who { margin-top: 10px; align-items: center; gap: 6px; }
 :where([data-seat='dm']) .call-ask { color: var(--muted); font: 500 14px/1.3 var(--ui); }

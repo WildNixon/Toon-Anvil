@@ -305,7 +305,7 @@ export function derive(character, sources = {}) {
    * One check, whole: the ability it is made with, and the skill and the tool
    * that go into it. The skills on the sheet and checkFor() both come from here.
    */
-  const weigh = (ab, skill = null, tool = null) => {
+  const weigh = (ab, skill = null, tool = null, tried = null) => {
     const prof = Boolean(skill) && skillProfs.has(skill);
     const exp = Boolean(skill) && expertise.has(skill);
     const known = Boolean(tool) || prof || exp;
@@ -317,8 +317,12 @@ export function derive(character, sources = {}) {
     // "an ability check with a skill proficiency in which you have Expertise",
     // and a check with a tool that uses that skill is one.
     const mod = mods[ab] + (exp ? pb * 2 : known ? pb : half) + bonus + d20Penalty;
-    // A rule for one tool (Help with a tool) is asked by the tool that is held.
-    const keys = ['check', `check:${ab}`, ...(skill ? [`check:${skill}`] : []), ...(tool ? [`check:tool:${slug(tool)}`] : [])];
+    // A rule for one tool (Help with a tool) is asked by the tool that is held, or
+    // by one that is `tried` without proficiency: "that ally has Advantage on the
+    // next ability check they make with the chosen skill or tool", proficient or
+    // not. A tool that is only tried puts nothing in the number.
+    const keys = ['check', `check:${ab}`, ...(skill ? [`check:${skill}`] : []),
+      ...(tool || tried ? [`check:tool:${slug(tool || tried)}`] : [])];
     const next = forNext.filter((x) => x.keys.some((k) => keys.includes(k))).map(({ id, name }) => ({ id, name }));
     const leaning = lean(keys,
       // "If you have proficiency in a skill that's used with that check, you have Advantage on the check too."
@@ -356,8 +360,13 @@ export function derive(character, sources = {}) {
    * Any check at all, asked for when somebody wants to roll it: { skill, tool,
    * ability }, each of them optional. What it gives goes to rollOwn() and to
    * checkChance() as it is. Null for a tool not held and for a name nobody knows.
+   *
+   * `tried` names a tool the hero uses without being proficient with it. It is
+   * asked beside the ability (and the skill) the check falls back on: nothing of
+   * the tool is in the number or the label, and what lies on the next check with
+   * that tool (a Help) goes with this one.
    */
-  const checkFor = ({ skill, tool, ability } = {}) => {
+  const checkFor = ({ skill, tool, ability, tried } = {}) => {
     const said = skill ? String(skill).toLowerCase() : null;
     const held = tool ? heldTools.find((t) => slug(t.name) === slug(tool)) : null;
     if ((said && !Object.hasOwn(SKILLS, said)) || (tool && !held)) return null;
@@ -365,7 +374,7 @@ export function derive(character, sources = {}) {
     const usual = (held && toolFacts(held.name, sources.equipment)?.ability) || SKILLS[said];
     const ab = ability || usual;
     if (!ABILITIES.includes(ab)) return null;
-    const own = weigh(ab, said, held?.name);
+    const own = weigh(ab, said, held?.name, !held && typeof tried === 'string' && slug(tried) ? tried : null);
     const beside = [held && said && title(said), usual && ab !== usual && ABILITY_NAMES[ab]].filter(Boolean).join(' and ');
     return { ...own,
       // One skill alone is written as the sheet has always logged it.

@@ -158,8 +158,9 @@ export function makingPanel(redraw) {
   const done = isDone(job, now);
   const aside = !done && isAside(job, now);
   const away = aside && job.since !== null && job.since !== undefined;
-  const button = (words, fn, more = '') => el('button', { type: 'button', class: `act small${more}`,
-    'data-keep': `making:${words}`, onClick: press(fn) }, words);
+  // "Put it aside" and "Go on with it" take each other's place: one key, so the focus stays with whichever is there.
+  const button = (words, fn, more = '', key = words) => el('button', { type: 'button', class: `act small${more}`,
+    'data-keep': `making:${key}`, onClick: press(fn) }, words);
   box.append(
     el('p', { class: 'making-head' }, el('strong', {}, `Making ${what}`), `, ${daysOf(job, now)}`),
     el('p', { class: 'fine' }, done ? 'It is finished.'
@@ -168,7 +169,7 @@ export function makingPanel(redraw) {
       : now.campaignId ? 'Every day that goes by counts as 8 hours of work, until you put it aside.'
       : 'Every long rest counts as a day of work, until you put it aside.'),
     el('div', { class: 'btnrow' }, done ? [button('Put it in my pack', () => intoPack(redraw))] : [
-      aside ? button('Go on with it', () => change(goOn, redraw)) : button('Put it aside', () => change(setAside, redraw)),
+      aside ? button('Go on with it', () => change(goOn, redraw), '', 'aside') : button('Put it aside', () => change(setAside, redraw), '', 'aside'),
       button('Give it up', () => drop(job, what, redraw), ' ghost')]));
   return box;
 }

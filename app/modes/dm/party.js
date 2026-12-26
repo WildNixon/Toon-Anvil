@@ -33,6 +33,7 @@ import { smithy } from '../shop/magic.js';
 import { callButtons, onCall, takeCall } from './callit.js';
 import { HIDE_DC, endHiding, hideAs, hideOf } from './hidden.js';
 import { classOf, crest } from '../../ui/classes.js';
+import { keepFocus } from '../../ui/kit.js';
 
 /**
  * The passive score of a skill, as derive() has it: the +5 of advantage and
@@ -380,7 +381,11 @@ function fillFrom(called) {
 /** Open the fold and bring it into view, with whatever folds it away. */
 function bringUp(fold) {
   for (let at = fold; at; at = at.parentElement?.closest('details')) at.open = true;
-  fold.scrollIntoView({ block: 'nearest' });
+  // Under the bar that stays at the top is not in view. A fold taller than the
+  // screen is shown from its heading, so the DM reads what was filled in.
+  const bar = document.querySelector('.chrome')?.getBoundingClientRect().bottom || 0;
+  fold.style.scrollMarginTop = `${Math.ceil(bar) + 8}px`;
+  fold.scrollIntoView({ block: fold.getBoundingClientRect().height > window.innerHeight - bar - 8 ? 'start' : 'nearest' });
   fold.querySelector('summary').focus({ preventScroll: true });
 }
 
@@ -520,8 +525,9 @@ function weighPart(paint) {
     el('button', { class: 'act ghost small', type: 'button', onClick: () => setDc(HIDE_DC) }, `Hide: DC ${HIDE_DC}`)),
   el('p', { class: 'fine' }, "Only while Heavily Obscured or behind Three-Quarters or Total Cover, and out of every enemy's sight.")] : [];
   const able = inIt().filter((h) => heroCheck(h.d, check, gear)).length;
-  const tick = (key, words, on, set) => el('label', { class: 'call-tick', style: 'display:flex;flex-direction:row;align-items:center;gap:6px;min-height:44px' },
-    el('input', { type: 'checkbox', checked: on, 'data-keep': key, onChange: (e) => set(e.target.checked) }), ` ${words}`);
+  // The box keeps its own width and the words stay on one line (dm.css, .call-tick).
+  const tick = (key, words, on, set) => el('label', { class: 'call-tick' },
+    el('input', { type: 'checkbox', checked: on, 'data-keep': key, onChange: (e) => set(e.target.checked) }), words);
   const toPhones = phones();
   const parts = [el('div', { class: 'call-line' }, el('label', {}, 'Skill, tool or save', what),
     withSkill && el('label', {}, 'With a skill', withSkill), ability && el('label', {}, 'Ability', ability), typed),
@@ -595,14 +601,24 @@ function watchPart(paint) {
   const gotOf = (h) => {
     const one = sent ? mine.calls.get(h.id) : null;
     if (one && one.call !== mine.call) return { other: true };
-    return one?.answer ? { total: one.answer.total, note: answerNote(one.answer) } : mine.got.get(h.id) || null;
+    if (one?.answer) return { total: one.answer.total, note: answerNote(one.answer) };
+    const rolled = mine.got.get(h.id) || null;
+    if (!sent || !rolled) return rolled;
+    // The phones were asked, and this is a roll of the log and no answer. The
+    // server lets nobody roll for another player's hero, but a hero nobody
+    // plays is anybody's to write a roll for: that one is typed in by the DM.
+    // For the others it is said where the total is from.
+    return played(h.id) ? { total: rolled.total, note: [rolled.note, 'rolled on their sheet'].filter(Boolean).join(', ') } : null;
   };
   /** A Stealth total of 15 or more may be kept as what it takes to find them. Never by itself. */
   const hideButtons = (h, got) => {
     if (!stealth || !got || got.other) return [];
     const hero = heroOf(h.id);
     const now = hero && hideOf(hero);
-    const button = (words, go) => el('button', { class: 'act ghost small', type: 'button', 'aria-label': `${h.name}: ${words}`, onClick: go }, words);
+    // One key for whichever of them stands here, so the focus goes from one to
+    // the next. When none is left it waits on the heading of the check (ui/kit.js).
+    const button = (words, go) => el('button', { class: 'act ghost small', type: 'button', 'aria-label': `${h.name}: ${words}`,
+      'data-keep': `party:check:hide:${h.id}`, onClick: () => keepFocus(go) }, words);
     if (got.total < HIDE_DC) return now ? [button(`Under ${HIDE_DC}: they are not hidden`, () => endHiding(hero))] : [];
     if (got.total > 99 || !hero) return [];
     if (now?.dc === got.total) return [el('small', {}, `hidden, DC ${now.dc} to find`)];
@@ -622,7 +638,8 @@ function watchPart(paint) {
       const pass = has && dc ? got.total >= dc : null;
       marks.push(pass);
       line.className = `call-one ${pass ? 'is-made' : pass === false ? 'is-failed' : 'is-waiting'}`;
-      said.replaceChildren(...(has ? [el('strong', { class: 'mono' }, String(got.total)), [pass === null ? '' : pass ? ' passed' : ' failed', got.note].filter(Boolean).join(', ')]
+      // "13, was 7, with Tactical Mind" where no DC says more: the number never runs into the words.
+      said.replaceChildren(...(has ? [el('strong', { class: 'mono' }, String(got.total)), `${pass === null ? '' : pass ? ' passed' : ' failed'}${got.note ? `, ${got.note}` : ''}`]
         : [got?.other ? 'asked for something else since' : sent && !played(h.id) ? `nobody plays ${h.name} here: type the total`
           : `still to roll ${checkNames(h.id)?.[0].label || ''}`]));
       hides.replaceChildren(...hideButtons(h, got));

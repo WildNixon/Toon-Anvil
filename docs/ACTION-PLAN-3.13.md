@@ -62,6 +62,15 @@ Not done before a release: the whole suite, the gym and `tools/session.py` on
 this tree, a review of `core/derive.js`, `serve.py` and `tools/table.py` by
 somebody who did not write them, and a night at a real table.
 
+Three reviews of the joined work were answered in `tests/test_checks_repair.py`
+and beside the older tests. What changed against the settled design: a roll for
+another player's hero is refused at the server, and after "Ask their phones" the
+desk counts a roll of the log only for a hero somebody plays ("rolled on their
+sheet"); `may_use` counts what `derive()` counts and no longer any value of
+`choices` or a tool named in words; a Help with a tool reaches an ally who is not
+proficient with it (`tried` in `checkFor`); the Deck lands by itself only a job
+that `byTheBook()` of `core/crafting.js` passes, and asks the DM about another.
+
 Where it meets 3.12's talk: Reliable Talent counts there, and a Help for the
 next check neither counts there nor is used up, because a talk has its own.
 

@@ -21,6 +21,7 @@ import { passiveOf, skillMod } from '../../core/fight.js';
 import { laidOn } from '../../core/laid.js';
 import { addedWords, rollOwn } from '../../core/dice.js';
 import { cryptoRng } from '../../core/rng.js';
+import { keepFocus } from '../../ui/kit.js';
 
 /** The least a Stealth check must come to, to hide at all. */
 export const HIDE_DC = 15;
@@ -63,6 +64,10 @@ export function endHiding(hero) {
   return now ? act({ do: 'end', on: { hero: hero.id }, effect: now.id }, `${hero.name || 'That hero'} is still hidden.`) : Promise.resolve(false);
 }
 
+/** Unconscious by the fight's own tick, or by what somebody laid on it (Sleep). */
+const asleep = (c, laid) => (c.conditions || []).includes('Unconscious')
+  || counting(laid?.(c) || []).some((e) => (e.rules || []).some((r) => r.type === 'condition' && r.condition === 'Unconscious'));
+
 // What each foe rolled last, by its row.
 const rolled = new Map();
 
@@ -95,6 +100,10 @@ export function hiddenPanel(heroes, { foes = [], statOf = () => null, laid = nul
   for (const { hero, now } of hiding) {
     const name = hero.name || 'Unnamed';
     const list = el('ul', { class: 'call-list' }, others.map((c) => {
+      // "Unaware. You're unaware of your surroundings": asleep with hit points left, it notices nothing and looks for nobody.
+      if (asleep(c, laid)) {
+        return el('li', { class: 'call-one is-waiting', 'data-foe': c.id }, el('span', {}, `${c.name}: unconscious, notices nothing.`));
+      }
       const at = noticing(c, statOf(c), laid);
       if (!at) return el('li', { class: 'call-one is-waiting', 'data-foe': c.id }, el('span', {}, `${c.name}: no Perception written down.`));
       const sees = at.passive >= now.dc;
@@ -111,7 +120,9 @@ export function hiddenPanel(heroes, { foes = [], statOf = () => null, laid = nul
           `${c.name} rolled `, el('strong', { class: 'mono' }, String(last.total)), `: ${last.total >= now.dc ? 'finds' : 'does not find'} ${name}. `,
           `d20 ${last.faces.length > 1 ? `${last.faces.join(' and ')}, took ${last.nat}` : last.nat}${how}${last.mod ? ` ${sign(last.mod)}` : ''}${addedWords(last.added)}. Only you see it.`) : null);
     }));
-    const end = (words) => el('button', { class: 'act ghost small', type: 'button', onClick: () => endHiding(heroNow(hero.id) || hero) }, `${name} ${words}`);
+    // The panel may go with the press: the focus then waits where ui/kit.js puts it, and not at the top of the page.
+    const end = (words) => el('button', { class: 'act ghost small', type: 'button', 'data-keep': `hidden:end:${hero.id}:${words}`,
+      onClick: () => keepFocus(() => endHiding(heroNow(hero.id) || hero)) }, `${name} ${words}`);
     panel.append(el('div', { class: 'call', 'data-hides': hero.id },
       el('p', {}, el('strong', {}, name), `, DC ${now.dc} to find`),
       others.length ? list : el('p', { class: 'fine' }, rows.length ? 'No foe is left standing.' : 'No foes are in a fight.'),

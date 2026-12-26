@@ -2534,6 +2534,14 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             if who != "party" and not (isinstance(who, list) and who and all(isinstance(h, str) for h in who)):
                 return "that does not say who was told"
             continue
+        kind = ev.get("type")
+        if isinstance(kind, str) and kind not in CHECKS and kind.strip().lower() in CHECKS:
+            # "Check_Answered", "check_answered ": no screen reads it as a check, and
+            # no rule of a check was asked about it. It is not a line of any kind.
+            return NO_CHECK
+        if kind == "roll" and str(ev.get("characterId")) in others:
+            # The DM's desk counts a roll of the log as that hero's total for a check.
+            return "that hero has another player, and only they roll for them"
         if ev.get("type") in ASIDES:
             why = {SESSION_ANSWER: _refuse_answer, SOCIAL_MOVE: _refuse_social_move,
                    **dict.fromkeys(CHECKS, _refuse_check)}.get(ev["type"], _refuse_suggestion)(ev, profile)

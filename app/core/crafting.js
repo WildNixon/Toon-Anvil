@@ -108,12 +108,50 @@ export function giveUp(hero) {
  * already (then the job is only cleared). So two screens that land it in the
  * same second leave one.
  */
-export function land(hero, now) {
+export function land(hero, now, row = null) {
   const job = hero.making;
   if (!job || !isDone(job, now)) return { hero, landed: null };
   const pack = hero.inventory || [];
   if (!job.item || pack.some((it) => it.id === job.item.id)) return { hero: { ...hero, making: null }, landed: null };
-  return { hero: { ...hero, inventory: [...pack, job.item], making: null }, landed: job.item };
+  const thing = row ? { ...row, id: job.item.id } : job.item;
+  return { hero: { ...hero, inventory: [...pack, thing], making: null }, landed: thing };
+}
+
+/** "Makes 20": the book sells arrows by the twenty, and that is what is made. */
+export const manyOf = (made) => Number(/^Makes (\d+)$/.exec(made?.note || '')?.[1]) || 1;
+
+/**
+ * Is this job one the book has? `making` is a field a player's own browser
+ * writes, so whoever lands a job for somebody else (the DM's Deck, and its
+ * word in the Story that the work was done) holds it to the book first.
+ * `crafts` is craftsOf() of the job's tool; `able` is whether the hero is
+ * proficient with that tool. { made }: the row of the book. Or { why }: words
+ * for the DM, that end a sentence beginning with the hero's name and the thing.
+ */
+export function byTheBook(job, crafts, able = true) {
+  if (!job || typeof job !== 'object') return { why: 'there is no job' };
+  const tool = typeof job.tool === 'string' && job.tool ? job.tool : 'That tool';
+  const made = (crafts || []).find((m) => m.days > 0 && Number.isFinite(m.materialsCp) && m.name === job.name);
+  if (!made) return { why: `${tool} ${/s$/.test(tool) ? 'do' : 'does'} not make ${aThing(String(job.name || 'thing'))}` };
+  if (!able) return { why: `they are not proficient with ${tool}` };
+  const { workers } = job;
+  if (!Number.isInteger(workers) || workers < 1 || workers > MOST_WORKERS) return { why: 'that is not a number of people who can work on it' };
+  if (job.paidCp !== made.materialsCp) return { why: `it paid ${fromCopper(whole(job.paidCp))} where the materials cost ${fromCopper(made.materialsCp)}` };
+  const days = daysWith(made, workers);
+  if (job.days !== days) return { why: `it says ${whole(job.days) === 1 ? '1 day' : `${whole(job.days)} days`} where the book takes ${days}` };
+  const many = manyOf(made);
+  if ((job.item?.qty ?? 1) !== many) return { why: `it makes ${whole(job.item?.qty)} where the book makes ${many}` };
+  return { made };
+}
+
+/**
+ * The least a job can land as, when the DM allows one the book does not have:
+ * its name and one of it, and nothing else a browser wrote into `item`.
+ */
+export function plainRow(job) {
+  const word = (x) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, 80) : null);
+  return { id: word(job?.item?.id) || `made-${word(job?.id) || 'job'}`, name: word(job?.item?.name) || word(job?.name) || 'Something made',
+    kind: 'gear', qty: 1, equipped: false, costCp: 0 };
 }
 
 /** What the Story is told of a job: the same for its beginning and its end. `item` is the name of the row in the pack. */

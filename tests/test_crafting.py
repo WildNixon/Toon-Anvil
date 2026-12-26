@@ -144,6 +144,52 @@ say({ early: [early.landed, early.hero === hero], first: [first.landed, first.he
                                "again": [None, 2], "stale": [None, None, 2], "arrows": [arrow, arrow], "none": None,
                                "untouched": 1})
 
+    def test_a_job_is_held_to_the_book_before_anybody_lands_it_for_them(self):
+        """`making` is the player's own field to write. What the DM's Deck lands and
+        announces is a job the book has: this tool makes it, for these materials, in these days."""
+        got = ask(START + """
+const crafts = feats.craftsOf("Smith's Tools", equipment);
+const job = begun().making;
+const arrows = { ...job, tool: "Woodcarver's Tools", name: 'Arrows', paidCp: 50, days: 1, item: { id: 'a', name: 'Arrow', qty: 20 } };
+const why = (j, list = crafts, able = true) => { const r = C.byTheBook(j, list, able); return r.made ? r.made.id : r.why; };
+say([why(job), why({ ...job, workers: 2, days: 1 }), why({ ...job, workers: 3, days: 1 }),
+  why({ ...job, paidCp: 0 }), why({ ...job, paidCp: 749 }), why({ ...job, days: 1 }), why({ ...job, workers: 4, days: 1 }), why({ ...job, workers: 1.5 }),
+  why({ ...job, name: 'Plate Armor', paidCp: 0, days: 1 }), why({ ...job, name: 'Potion of Healing', paidCp: 2500, days: 1 }),
+  why(job, crafts, false), why(job, []), why(null), why({ ...job, item: { ...job.item, qty: 20 } }),
+  why(arrows, feats.craftsOf("Woodcarver's Tools", equipment)), why({ ...arrows, item: { ...arrows.item, qty: 500 } }, feats.craftsOf("Woodcarver's Tools", equipment)),
+  C.manyOf({ note: 'Makes 20' }), C.manyOf({})]);""")
+        self.assertEqual(got, [
+            "longsword", "longsword", "longsword",
+            "it paid 0 CP where the materials cost 7 GP, 5 SP", "it paid 7 GP, 4 SP, 9 CP where the materials cost 7 GP, 5 SP",
+            "it says 1 day where the book takes 2", "that is not a number of people who can work on it", "that is not a number of people who can work on it",
+            "it paid 0 CP where the materials cost 75 PP", "Smith's Tools do not make a Potion of Healing",
+            "they are not proficient with Smith's Tools", "Smith's Tools do not make a Longsword", "there is no job",
+            "it makes 20 where the book makes 1", "arrow", "it makes 500 where the book makes 20", 20, 1])
+
+    def test_what_lands_for_a_job_may_be_the_books_own_row(self):
+        """A job's `item` is what a browser wrote. Given the book's row, that is what goes into the pack, under the job's id."""
+        got = ask(START + """
+const forged = { ...begun().making, item: { id: 'it-9', name: 'Longsword', kind: 'weapon', qty: 1, ac: 25, damage: '9d12', effects: [{ type: 'ac_bonus', value: 5 }] } };
+const hero = { ...kim(), making: forged };
+const book = { id: 'other', name: 'Longsword', kind: 'weapon', qty: 1, damage: '1d8', costCp: 1500 };
+const a = C.land(hero, at(14), book);
+const b = C.land(hero, at(14));
+say([a.landed, a.hero.inventory.at(-1), a.hero.making, b.landed.ac, C.land(hero, at(13), book).landed, C.land(a.hero, at(14), book).landed,
+  C.plainRow(forged), C.plainRow({ item: { id: 7, name: ['x'] }, name: 'A thing' }), C.plainRow({ id: 'j', item: { id: 'i', qty: 1e9 } })]);""")
+        row = {"id": "it-9", "name": "Longsword", "kind": "weapon", "qty": 1, "damage": "1d8", "costCp": 1500}
+        self.assertEqual(got, [row, row, None, 25, None, None,
+                               {"id": "it-9", "name": "Longsword", "kind": "gear", "qty": 1, "equipped": False, "costCp": 0},
+                               {"id": "made-job", "name": "A thing", "kind": "gear", "qty": 1, "equipped": False, "costCp": 0},
+                               {"id": "i", "name": "Something made", "kind": "gear", "qty": 1, "equipped": False, "costCp": 0}])
+
+    def test_a_thing_made_for_nothing_names_no_price(self):
+        """A Candle costs 1 CP, so half of it rounded down is nothing: "0 CP" was what the Story said."""
+        got = ask(START + """
+const events = await import(app + 'core/events.js');
+say([events.describe('making_begun', { name: 'Candle', priceCp: 0, days: 1 }), events.describe('making_begun', { name: 'Candle', days: 1 }),
+  events.describe('making_begun', { name: 'Sickle', priceCp: 50, days: 1 })]);""")
+        self.assertEqual(got, ["Began making a Candle: 1 day", "Began making a Candle: 1 day", "Began making a Sickle: 5 SP, 1 day"])
+
     def test_the_words_for_a_thing(self):
         got = ask(START + """
 say([['Longsword', 1], ['Arrows', 20], ['Rations', 1], ['Antitoxin', 1], ['Magnifying Glass', 1]].map(([name, qty]) => C.aThing(name, qty)));""")

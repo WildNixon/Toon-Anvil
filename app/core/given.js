@@ -25,6 +25,16 @@ const FITS = {
   rules: (x) => Array.isArray(x) && x.every((r) => dict(r) && line(r.type)),
 };
 
+/**
+ * Who an effect is from, in the words that follow its name: "from Ann". A hero
+ * who is Hidden hides from foes, and "Hidden from the DM" reads as its
+ * opposite: that one is "as the DM says".
+ */
+const hides = (e) => e?.key === 'own:hidden' || e?.name === 'Hidden';
+export const fromWords = (e) => (hides(e) ? `as ${e.from?.name || 'somebody'} says` : `from ${e?.from?.name || 'somebody'}`);
+/** "Bless from Ann", "Hidden, as the DM says". */
+export const givenWords = (e) => `${e?.name}${hides(e) ? ',' : ''} ${fromWords(e)}`;
+
 /** The entries that can be read, and of an odd one what can be: one hero from anywhere stops no screen. */
 export function sound(effects) {
   return (Array.isArray(effects) ? effects : []).filter((e) => dict(e) && line(e.id)).map((e) => {

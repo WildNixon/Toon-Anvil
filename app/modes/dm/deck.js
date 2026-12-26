@@ -10,7 +10,7 @@
  * from the campaign's seed.
  */
 
-import { getState, setState, plainLinks, el, toast, keeping, whenTyped, giveBack, bothWordings, savedField } from '../../core/store.js';
+import { getState, setState, plainLinks, el, toast, keeping, whenTyped, giveBack, bothWordings, savedField, sources } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { forCampaign, logAfter, wholeLog } from '../../core/events.js';
@@ -47,7 +47,11 @@ import { dmSay } from './timeline.js';
 import { readSuggested, suggestedPanel } from './suggested.js';
 import { state as fight, pull, tokensStayOn } from './runner.js';
 import { fillClock, turnDay as passDay } from '../../core/strikes.js';
-import { aThing, daysOf, isAside, isDone, jobFacts, land } from '../../core/crafting.js';
+import { aThing, byTheBook, daysOf, isAside, isDone, jobFacts, land, manyOf, plainRow } from '../../core/crafting.js';
+import { derive } from '../../core/derive.js';
+import { craftsOf } from '../../core/feats.js';
+import { slug } from '../../core/rules2024.js';
+import { carry } from '../shop/stock.js';
 import { tiesOf } from '../../core/ties.js';
 import { calendarPanel } from './calendar.js';
 import { deckDay, dueStrip, once, readEvents, repaintDays } from './days.js';
@@ -360,23 +364,30 @@ const makers = (heroes, c) => (heroes || []).filter((h) => h.making && h.making.
  * is told. True when something landed. One that could not be saved is said by
  * name: the button on that hero's sheet is still there.
  */
-async function landMade() {
+async function landMade(only = null) {
   const here = campaign;
   const now = dayNow(here);
   // Read now, not from the screen: a job begun a moment ago is in no list here yet.
   const heroes = await db.list('characters').catch(() => null);
-  const due = makers(heroes, here).filter((h) => isDone(h.making, now));
+  const due = makers(heroes, here).filter((h) => isDone(h.making, now) && (!only || (h.id === only.hero && h.making.id === only.job)));
   let any = false;
   for (const hero of due) {
     const job = hero.making;
     const name = hero.name || 'Unnamed';
+    // `making` is the player's own field to write. Only a job the book has is
+    // landed by itself; another waits for the DM's word, on the line beside the day.
+    const book = heldTo(hero);
+    if (!book.made && !only) continue;
+    const row = bookRow(job, book.made);
     let got = null;
     try {
       // Worked out again on the record as it is if somebody saved in between: a
       // press on the sheet in the same second finds no job here, and lands nothing.
       // eslint-disable-next-line no-await-in-loop
       await changeRecord('characters', hero, (c) => {
-        const res = land(c, now);
+        // Another job by now is another question: it is not landed on this answer.
+        if (JSON.stringify(c.making) !== JSON.stringify(job)) return c;
+        const res = land(c, now, row);
         got = res.landed;
         return res.hero;
       });
@@ -394,13 +405,72 @@ async function landMade() {
   return any;
 }
 
+/**
+ * Is this hero's job one the book has: this tool makes it, they are proficient
+ * with the tool, and it paid the materials and takes the days the book says?
+ * { made } or { why } (core/crafting.js byTheBook).
+ */
+function heldTo(hero) {
+  const job = hero.making;
+  const { equipment } = getState().compendium || {};
+  let able = false;
+  try {
+    able = derive(hero, sources()).tools.some((t) => slug(t.name) === slug(String(job?.tool || '')));
+  } catch { /* a hero that cannot be worked out is proficient with nothing */ }
+  return byTheBook(job, craftsOf(String(job?.tool || ''), equipment), able);
+}
+
+/**
+ * What goes into the pack for a job: the thing as the price list has it, in the
+ * book's number, and nothing a browser wrote into the job's `item` but its id.
+ * A thing the book does not make with that tool is found by its name. One that
+ * is in no list at all is its name and no more.
+ */
+function bookRow(job, made = null) {
+  const { equipment } = getState().compendium || {};
+  for (const [list, kind] of [['weapons', 'weapon'], ['armor', 'armor'], ['gear', 'gear']]) {
+    const thing = (equipment?.[list] || []).find((x) => (made ? x.id === made.id : x.name === job.item?.name || x.name === job.name));
+    if (thing) return { ...carry({ ...thing, kind }), qty: made ? manyOf(made) : 1 };
+  }
+  return plainRow(job);
+}
+
+/** The DM lets a job stand that the book does not have, or drops it. */
+async function settleJob(hero, job, allow) {
+  if (allow) {
+    if (await landMade({ hero: hero.id, job: job.id })) await moved();
+    return;
+  }
+  try {
+    await changeRecord('characters', hero, (c) => (c.making?.id === job.id ? { ...c, making: null } : c));
+  } catch (err) {
+    toast(`${hero.name || 'Unnamed'}'s ${job.name} is still there. ${err.message}`, 'warn');
+    return;
+  }
+  setState({ characters: await db.list('characters').catch(() => getState().characters) });
+  toast(`${hero.name || 'Unnamed'}'s ${job.name} is dropped`, 'ok');
+  await moved();
+}
+
 /** "Being made: Kim, a Longsword, 1 of 2 days", or null: nobody makes anything here. */
 function beingMade() {
   const now = dayNow(campaign);
   const jobs = makers(getState().characters, campaign);
   if (!jobs.length) return null;
-  return el('p', { class: 'fine being-made' }, `Being made: ${jobs.map(({ name, making: job }) => `${name || 'Unnamed'}, ${
+  const line = el('p', { class: 'fine being-made' }, `Being made: ${jobs.map(({ name, making: job }) => `${name || 'Unnamed'}, ${
     aThing(job.name, job.item?.qty || 1)}, ${!isDone(job, now) && isAside(job, now) ? 'put aside at ' : ''}${daysOf(job, now)}`).join('; ')}`);
+  // A job the book does not have is never landed by itself: the DM is told why, and says what becomes of it.
+  const odd = jobs.map((hero) => ({ hero, job: hero.making, why: heldTo(hero).why })).filter((x) => x.why);
+  if (!odd.length) return line;
+  return el('div', {}, line, odd.map(({ hero, job, why }) => {
+    const done = isDone(job, now);
+    const press = (words, allow) => el('button', { class: 'act ghost small', type: 'button', 'data-keep': `unbooked:${hero.id}:${words}`,
+      'aria-label': `${words}: ${hero.name || 'Unnamed'}'s ${job.name}`, onClick: () => once(`unbooked:${hero.id}:${words}`, () => settleJob(hero, job, allow)) }, words);
+    return el('div', { class: 'desk-row', 'data-unbooked': hero.id },
+      el('p', { class: 'fine grow' }, `${hero.name || 'Unnamed'}'s ${job.name} was not begun on the sheet as the book has it: ${why}. `,
+        'It is not put in their pack by itself.'),
+      el('span', { class: 'btnrow' }, done ? press('Put it in their pack', true) : null, press('Drop it', false)));
+  }));
 }
 
 /** The party goes to a region: from its row, or from the flag on the map. */
