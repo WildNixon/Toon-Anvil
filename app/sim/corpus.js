@@ -13,7 +13,7 @@ import { authHeaders } from '../core/session.js';
 
 /** Load the corpus index and every archetype file. */
 export async function loadCorpus() {
-  const listing = await (await fetch(`${serverBase()}/api/drop`, { headers: authHeaders() })).json();
+  const listing = await (await fetch(`${serverBase()}/api/drop?peek=1`, { headers: authHeaders() })).json();
   // Skip the corpus index - it is metadata, not an archetype, and counting it
   // as a failed ingest overstates the failure rate.
   const files = (listing.files || []).filter(

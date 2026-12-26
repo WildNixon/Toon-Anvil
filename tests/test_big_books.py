@@ -568,6 +568,21 @@ class OnThePage(Bench):
         page.wait_for_timeout(300)
         self.assertEqual(page.locator(".hb-offer").count(), 0)
 
+    def test_a_book_sent_from_the_deck_has_its_card_in_the_workshop(self):
+        """The Deck and the Lobby send it with the same words of core/shelf.js, and have no card of their own."""
+        page = self.bench()
+        page.goto(f"{self.base}/#dm-stage")
+        page.wait_for_function("() => location.hash === '#dm-stage'")
+        said = page.evaluate("""async (data) => { const { uploadPdf, getAdventure } = await import('/core/shelf.js');
+          const got = await uploadPdf(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], 'Rime Almanac.pdf', { type: 'application/pdf' }));
+          await fetch('/api/library?peek=1'); return [got.document, got.alreadyKnown]; }""", base64.b64encode(pdfs.CASES["word_like"]()[0]).decode())
+        self.assertEqual(said, ["Rime-Almanac", False])
+        self.assertEqual(page.locator(".hb-offer").count(), 0)
+        page.goto(f"{self.base}/#dm-setup")
+        page.wait_for_selector(".hb-drop")
+        self.press(page, "Open library")
+        self.shows(page, "Read: Rime-Almanac", ".hb-offer")
+
     def test_the_app_is_closed_again_while_it_reads_again(self):
         page = self.bench()
         digest = Together.cut_off(self, pdfs.CASES["word_like"]()[0])

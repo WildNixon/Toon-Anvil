@@ -141,9 +141,11 @@ const d = (document, n = 1) => ({ document, subclasses: Array(n).fill({}) });
 const names = (x) => [x.news.map((y) => y.document), x.seen];
 out.asked = names(b.newBooks(null, [d('old'), d('open'), d('said')], ['said'], { open: false, said: true }));
 out.first = names(b.newBooks(null, [d('old'), d('now')], ['now']));
+out.file = names(b.newBooks(null, [d('old'), { ...d('My-Book'), source: 'My Book.pdf' }], ['My Book.pdf']));
 out.later = names(b.newBooks(['old', 'gone'], [d('old'), d('new'), d('maps', 0)]));
 """)
         self.assertEqual(got["first"], [["now"], ["old"]])
+        self.assertEqual(got["file"], [["My-Book"], ["old"]], "the server names the file, and not the folder")
         self.assertEqual(got["later"], [["new"], ["old", "maps"]], "and it is news until the card is answered")
         self.assertEqual(got["asked"], [["open"], ["old", "said"]])
 

@@ -267,9 +267,10 @@ _inbox_lock = threading.Lock()
 INBOX_WAIT = 1.5        # a small file is done by then, and is in the first answer
 
 
-def read_inbox() -> list[str]:
+def read_inbox(take: bool = True) -> list[str]:
     """Start reading what is new in the inbox, if nobody does. The names of the
-    files that were finished since the last call."""
+    files that were finished since the last call, those sent from a page too.
+    `take` False leaves them for the next one who asks."""
     global _inbox_reader
     started = None
     with _inbox_lock:
@@ -279,7 +280,8 @@ def read_inbox() -> list[str]:
     if started:
         started.join(INBOX_WAIT)
     names = _split_now[:]
-    del _split_now[:len(names)]
+    if take:
+        del _split_now[:len(names)]
     return names
 
 
@@ -2383,6 +2385,8 @@ class Handler(SimpleHTTPRequestHandler):
     def _shelve(shelf_mod, tmp: Path, category, name: str, digest: str) -> tuple[dict, int]:
         try:
             entry = shelf_mod.shelve_file(tmp, category, origin="upload", paths=_shelf_paths(), name=name, digest=digest)
+            if entry.get("file") and not entry.get("alreadyKnown"):
+                _split_now.append(entry["file"])       # news for the workshop, whichever screen sent it
             return book_answer(entry, digest), 200
         except ImportError as exc:
             import extras                                      # noqa: PLC0415
@@ -3932,7 +3936,7 @@ class Handler(SimpleHTTPRequestHandler):
             # One structured view of everything the app can see, grouped by
             # where it came from. The old flat list mixed 118 generated files
             # in with the corpus and whatever the user had dropped.
-            just_split = read_inbox()
+            just_split = read_inbox(take="peek" not in parse_qs(parsed.query))
 
             tools_on_path()
             import pdf_guard                                   # noqa: PLC0415

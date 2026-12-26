@@ -334,12 +334,12 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {} }) {
 /**
  * Which books of the library are new, and what to remember of it. `seen` is
  * null the first time: then the shelf that was there already is not news, but
- * what was read just now is (`fresh`, by name), and what the card asked about
+ * what was read just now is (`fresh`, by the book's or its file's name), and what the card asked about
  * before, `asked`: { name: was it answered }. News is not seen before somebody
  * answers the card.
  */
 export function newBooks(seen, documents, fresh = [], asked = {}) {
-  const isNew = ({ document: d }) => asked[d] !== true && (seen ? !seen.includes(d) : fresh.includes(d) || d in asked);
+  const isNew = ({ document: d, source }) => asked[d] !== true && (seen ? !seen.includes(d) : fresh.includes(d) || fresh.includes(source) || d in asked);
   const news = documents.filter((d) => isNew(d) && d.subclasses?.length);
   return { news, seen: documents.filter((d) => !news.includes(d)).map((d) => d.document) };
 }

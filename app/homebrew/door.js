@@ -137,7 +137,7 @@ async function foundInPdf(row, res) {
   const doc = res.document || res.slug;
   if (!Array.isArray(res.subclasses)) {
     try {
-      const list = await (await fetch(`${serverBase()}/api/library`, { headers: authHeaders() })).json();
+      const list = await (await fetch(`${serverBase()}/api/library?peek=1`, { headers: authHeaders() })).json();
       const book = (list.documents || []).find((d) => d.document === doc);
       res.subclasses = (book?.subclasses || []).map((s, index) => ({ ...s, index, url: `/library/extracted/${doc}/subclasses.json` }));
       res.kinds = Object.entries(book?.other || {}).map(([kind, rows]) => ({ kind, count: rows.length })).filter((k) => k.count);

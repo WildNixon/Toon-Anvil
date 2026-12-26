@@ -239,7 +239,7 @@ export async function getAdventure(book, name = book) {
   try {
     const tree = await leaf(book, 'sections.json');
     if (tree) {
-      const [monsters, items, shelf] = await Promise.all([leaf(book, 'monster.json'), leaf(book, 'magic_item.json'), jfetch('/api/library')]);
+      const [monsters, items, shelf] = await Promise.all([leaf(book, 'monster.json'), leaf(book, 'magic_item.json'), jfetch('/api/library?peek=1')]);
       const row = (Array.isArray(shelf.documents) ? shelf.documents : []).find((d) => d?.adventure?.url?.includes(`/${encodeURIComponent(book)}/`));
       return { status: 200, sections: tree, monsters: monsters || [], items: items || [], about: row?.adventure || {} };
     }

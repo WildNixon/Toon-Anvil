@@ -35,6 +35,7 @@ def own_library(sandbox):
         (sandbox.dir / sub).mkdir()
         sandbox._rebind(serve, name, sandbox.dir / sub)
     sandbox._rebind(serve, "MANIFEST", sandbox.dir / "_manifest.json")
+    sandbox._rebind(serve, "_split_now", [])
 
 
 def inbox_done():
@@ -258,6 +259,19 @@ class Upload(Shelf):
         inbox_done()
         docs = self.get("/api/library").body["documents"]
         self.assertEqual([s["name"] for d in docs for s in d["subclasses"]], ["Path of the Avalanche"])
+
+    def test_a_book_sent_from_any_screen_is_named_once_as_read_just_now(self):
+        self.assertEqual(self.get("/api/library").body["justSplit"], [])
+        data = pdfs.CASES["word_like"]()[0]
+        got = self.drop(data, "Rime Almanac.pdf").body
+        # A list read for something else, as the Deck does for an adventure, leaves the news for the workshop.
+        self.assertEqual(self.get("/api/library?peek=1").body["justSplit"], ["Rime Almanac.pdf"])
+        listed = self.get("/api/library").body
+        self.assertEqual(listed["justSplit"], ["Rime Almanac.pdf"])
+        self.assertEqual([(d["document"], d["source"]) for d in listed["documents"]], [(got["document"], "Rime Almanac.pdf")])
+        self.assertEqual(self.get("/api/library").body["justSplit"], [])
+        self.assertTrue(self.drop(data, "Rime Almanac.pdf").body["alreadyKnown"])
+        self.assertEqual(self.get("/api/library").body["justSplit"], [], "one that was here already is no news")
 
     def test_a_failed_reading_leaves_the_old_one(self):
         got = self.drop(pdfs.CASES["word_like"]()[0]).body
