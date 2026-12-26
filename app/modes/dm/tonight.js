@@ -16,6 +16,7 @@ import { heroesFor } from '../../core/reveal.js';
 import { STEPS, changeLine, countLeft, endSheet, leftOver, linesOf, openSheet, setUsed, sheetsOf, tellClue } from '../../core/prep.js';
 import { keepUndo } from './reveal.js';
 import { named } from './shared.js';
+import { callButtons } from './callit.js';
 
 let sheets = [];
 let ready = false;
@@ -153,7 +154,7 @@ export function stagePrep(campaign, deploy) {
       return [el('h4', { class: 'eyebrow' }, step.name), ...mine.map((line) => {
         const fight = line.fight ? fightOf(campaign, line) : null;
         return el('div', { class: `prep-line${line.used ? ' is-used' : ''}`, 'data-line': line.id },
-          tickButton(campaign, line, step.used, ':stage'), el('div', { class: 'grow' }, named(line.text),
+          tickButton(campaign, line, step.used, ':stage'), el('div', { class: 'grow' }, named(line.text), callButtons(line.text),
             step.id === 'clues' ? clueRow(campaign, line, ':stage') : null),
           fight ? el('button', { type: 'button', class: 'act small', 'aria-label': `To the fight: ${fight.name}`, 'data-keep': `prep:fight:${line.id}`,
             onClick: () => { if (deploy(fight)) onSheet(campaign, line.id, (sheet) => setUsed(sheet, line.id, true)); } }, 'To the fight') : null);

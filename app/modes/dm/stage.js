@@ -26,12 +26,13 @@ import { openBoard } from './board.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
 import {
   runnerPanel, followHeroes, onFightMoved, publish, state as fight, addMonsters, setTokenPosition, standsOn,
-  sendTrouble, onSendTrouble, ritualsHeard, ritualSeen,
+  sendTrouble, onSendTrouble, ritualsHeard, ritualSeen, lain,
 } from './runner.js';
 import * as desk from './fightdesk.js';
 import { mapView } from '../../ui/map.js';
 import { sheetPrompt } from '../../ui/kit.js';
 import { partyPanel } from './party.js';
+import { hiddenPanel } from './hidden.js';
 import { diceRail } from '../../ui/components/dicerail.js';
 import { doneStrip } from '../../ui/components/liveside.js';
 import { BEDS, playBed, stopBed, nowPlaying, bedForSky } from '../../core/providers.js';
@@ -163,6 +164,10 @@ function paint() {
   if (campaign?.mapId && fight.combatants.length) {
     rail.append(fold('Board', boardPanel()));
   }
+  // Who hides, and what each foe makes of it: over the party, fight or none.
+  const hidden = hiddenPanel(getState().characters || [], { foes: fight.combatants, statOf: (c) => (c.kind === 'pc' ? null : desk.statOf(c, ctx.monsters)),
+    laid: lain, redraw: draw });
+  if (hidden) rail.append(hidden);
   rail.append(fold('The party',
     partyPanel(getState().characters || [], ctx.sources(), { packs: true })));
   // The players' rolls, as they land - the DM sees the nat 20 without

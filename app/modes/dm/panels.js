@@ -17,6 +17,7 @@ import { askCover, giftCampaign, giveVeiled, intoPack, mayVeil, saidNo } from '.
 import { carry, findInCatalog, loadCatalog } from '../shop/stock.js';
 import { askMade, smithy } from '../shop/magic.js';
 import * as gen from './generators.js';
+import { trapCalls } from './callit.js';
 import { capabilities, dealFor, dealName, generateText, inCents, onTerms } from '../../core/providers.js';
 import { drawPortrait } from '../../core/portraits.js';
 import { logAfter } from '../../core/events.js';
@@ -594,6 +595,9 @@ export function improvPanel({ tables, monsters, improv, redraw, sendToFight }) {
     `DC ${r.trap.dc} ${String(r.trap.save).toUpperCase()} save — ${r.trap.effect}`,
     r.trap.damage ? `Damage: ${r.trap.damage}` : null,
   ], 'authored');
+  // Its DC is a save's. Disarming it is the tool's own task, from the book.
+  const calls = trapCalls(r.trap);
+  if (calls) panel.append(calls);
 
   const e = r.encounter;
   block(`Encounter — ${e.terrain}`,

@@ -81,14 +81,17 @@ export const hasWords = (about) => Boolean(about.facts.length || about.text || a
  * The words about one thing, folded away under its name. `key` tells it from
  * every other fold on the screen, so one that is open stays open when the
  * screen is drawn again. `onNote`, when given, lets the holder write their
- * own words about it.
+ * own words about it. `after(text)` may give something to stand under the
+ * book's words: the DM's screens put the checks of the text there.
  */
-export function aboutItem(key, item, books, { onNote = null, more = [] } = {}) {
+export function aboutItem(key, item, books, { onNote = null, more = [], after = null } = {}) {
   const about = describeItem(item, books || {});
   const lines = [...more, ...about.facts].filter(Boolean);
   const body = el('div', { class: 'item-about-body' });
   if (lines.length) body.append(el('p', { class: 'item-facts' }, lines.join(' · ')));
   if (about.text) body.append(el('div', { class: 'item-text', html: md(about.text) }));
+  const under = about.text && after ? after(about.text) : null;
+  if (under) body.append(under);
   // Read by the DM or another player, it is the holder's note and not theirs.
   if (about.note) body.append(el('p', { class: 'item-note' }, el('small', {}, onNote ? 'Your note' : 'Their note'), ' ', about.note));
   if (!lines.length && !about.text && !about.note) {

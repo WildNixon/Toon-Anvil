@@ -21,6 +21,7 @@ import { asPrice } from '../shop/pricing.js';
 import { RARITIES } from '../shop/stock.js';
 import { entriesNamed, smithy } from '../shop/magic.js';
 import { aboutItem } from '../shop/describe.js';
+import { callButtons } from './callit.js';
 import { MAKING, PROBLEM_WORDS, basesOf, madeName, makeItem, rollRecipe } from '../shop/making.js';
 import { homeOf } from './trades.js';
 import {
@@ -552,7 +553,7 @@ function waitingCard(record, act, { onShelf, redraw, saveCharacter }) {
     'data-keep': `drawer:${record.id}:${words}`, ...more, onClick }, words);
   return el('li', { class: 'drawer-thing', 'data-thing': record.id },
     el('h4', { tabindex: '-1' }, thing.name), el('p', { class: 'drawer-worth' }, `${worth(thing)}.`), quirk ? el('p', { class: 'muted' }, quirk) : null,
-    aboutItem(`drawer:${record.id}`, thing, books),
+    aboutItem(`drawer:${record.id}`, thing, books, { after: callButtons }),
     el('div', { class: 'loot-give' }, who, button('Give', give(false)), mayVeil(thing) ? button('Give veiled', give(true)) : null),
     el('div', { class: 'btnrow' },
       record.made ? button('Change', () => { intoForm(record.made, record.id); redraw(); document.querySelector('.drawer-make')?.scrollIntoView({ block: 'nearest' }); }) : null,
@@ -588,7 +589,7 @@ function outRow(record, act, { saveCharacter }) {
     'data-keep': `drawer:${record.id}:${words}`, onClick }, words);
   const veiled = ['veiled', 'known'].includes(record.state);
   return el('li', { class: 'drawer-thing', 'data-thing': record.id }, el('h4', { tabindex: '-1' }, thing.name), el('p', { 'data-where': '' }, `${whereabouts(record)}.`),
-    aboutItem(`drawer:${record.id}`, thing, read.books),
+    aboutItem(`drawer:${record.id}`, thing, read.books, { after: callButtons }),
     el('div', { class: 'btnrow' },
       veiled ? button('Say what it is', async () => {
         const curse = /\bcurse/i.test(thing.text || entriesNamed(thing.magic || thing.name, read.books?.items || [])[0]?.text || '');

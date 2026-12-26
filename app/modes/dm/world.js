@@ -23,6 +23,7 @@ import { hoardFromWords } from './loot.js';
 import { chooseForShelf, readShops, shopsPanel } from './shops.js';
 import { drawerPanel, readDrawer } from './drawer-panel.js';
 import { wantedInWorld } from './shared.js';
+import { callButtons } from './callit.js';
 
 let sub = 'bestiary';
 // partyLevels null: nobody has typed any, so it is the party's own.
@@ -432,6 +433,9 @@ export function statBlock(m) {
       const box = el('div', { class: 'statblock-text', html: md(entry.text) });
       (box.querySelector('p') || box).prepend(el('strong', { class: 'term' }, `${entry.name}.`), ' ');
       card.append(box);
+      // A check its words ask for, to put into the Stage's fold. Null on a player's screen.
+      const calls = callButtons(entry.text);
+      if (calls) card.append(calls);
     }
   }
   if (m.abilitiesPatched) {
@@ -472,6 +476,8 @@ function referencePanel() {
       if (g.tag) s.append(el('span', { class: 'chip' }, g.tag));
       d.append(s);
       d.append(el('div', { class: 'rule-text', html: md(g.text) }));
+      const calls = callButtons(g.text);
+      if (calls) d.append(calls);
       out.append(d);
     }
   }
