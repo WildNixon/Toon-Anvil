@@ -29,7 +29,7 @@ import { begin, idleWords, kindPicker, ruleForm, ruleLine, whatItHas } from './r
 import { loadSheet } from '../ui/kit.js';
 import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
-import { nowReading, readAgain, stopReading } from '../core/shelf.js';
+import { noAnswer, nowReading, readAgain, readingWords, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
 import { recompute, go } from '../app.js';
 
@@ -160,7 +160,7 @@ async function loadDrop() {
     dropListing = res.status === 401 || res.status === 403
       ? { refused: true } : await res.json();
   } catch {
-    dropListing = { error: 'needs serve.py running', inbox: [], documents: [] };
+    dropListing = { error: await noAnswer('The library could not be read. Try it again.'), inbox: [], documents: [] };
   }
   try {
     examples = (await (await fetch(`${serverBase()}/api/examples`)).json()).files || [];
@@ -189,7 +189,6 @@ function watchReading() {
     watchReading();
   }, 2000);
 }
-const readingWords = (now) => `Reading it${now.page ? `, page ${now.page}` : ''}...`;
 
 const ROW = 'display:flex;gap:9px;align-items:center;padding:6px 0;'
           + 'border-bottom:1px solid var(--etch)';
@@ -247,7 +246,7 @@ function dropPanel() {
   }
   if (dropListing.error) {
     panel.append(el('div', { class: 'empty' },
-      `The library ${dropListing.error}. Start it with "python run.py".`));
+      dropListing.error));
     return panel;
   }
 
@@ -340,14 +339,12 @@ function dropPanel() {
           row.append(el('span', { style: 'flex:1;font-size:13px' }, s.name));
           // Say whether the document named this or we guessed, because the
           // two deserve very different amounts of trust.
+          const named = s.nameSource && s.nameSource !== 'inferred';
           row.append(el('span', {
             class: 'chip',
-            style: s.nameSource === 'text'
-              ? 'background:rgba(47,107,98,.25)' : 'background:rgba(154,106,18,.25)',
-            title: s.nameSource === 'text'
-              ? 'The document names this subclass explicitly'
-              : 'Nothing named it - grouped by level order, so check it',
-          }, s.nameSource === 'text' ? 'named' : 'guessed'));
+            style: named ? 'background:rgba(47,107,98,.25)' : 'background:rgba(154,106,18,.25)',
+            title: named ? 'The book prints this name' : 'Nothing named it - grouped by level order, so check it',
+          }, named ? 'named' : 'guessed'));
           row.append(el('span', { class: 'muted', style: 'font-size:11px' },
             `${s.features} feat · p${(s.pages || []).join('-')}`));
           row.append(el('button', {
@@ -401,18 +398,26 @@ function dropPanel() {
         // got their subclasses and silently lost their monsters.
         const KIND_LABEL = {
           monster: 'Monsters', magic_item: 'Magic items', spell: 'Spells',
-          feat: 'Feats', species: 'Species',
+          feat: 'Feats', species: 'Species', class: 'Whole classes', class_options: 'Class options',
         };
+        const TO_READ = new Set(['feat', 'species', 'class', 'class_options']);      // nothing in the app can use them yet
         for (const [kind, rows] of Object.entries(doc.other || {})) {
           if (!rows.length) continue;
           box.append(el('h3', { style: 'margin:14px 0 4px;font-size:14px' },
             `${KIND_LABEL[kind] || kind} (${rows.length})`));
+          if (TO_READ.has(kind)) box.append(el('p', { class: 'muted', style: 'font-size:12px' }, 'Build cannot use these yet. You can read them here.'));
           for (const [i, r] of rows.entries()) {
             const row = el('div', { style: ROW });
             row.append(el('span', { class: 'chip' }, kind.replace(/_/g, ' ')));
             row.append(el('span', { style: 'flex:1;font-size:13px' }, r.title));
             row.append(el('span', { class: 'muted', style: 'font-size:11px' },
               `${r.chars} chars · p${r.page ?? '?'}`));
+            if (TO_READ.has(kind)) {
+              row.append(el('button', { class: 'act small', 'aria-label': `Read ${r.title}`, 'aria-expanded': 'false',
+                onClick: (e) => readBelow(e.target, row, `/library/extracted/${doc.document}/${kind}.json`, i) }, 'Read'));
+              box.append(row);
+              continue;
+            }
             row.append(el('button', {
               class: 'act small',
               onClick: () => ingestDropFile({
@@ -447,6 +452,20 @@ function dropPanel() {
 }
 
 /** Ingest one drop-folder file through the right adapter. */
+/** The words of one entry of a book, under its row; a second press puts them away. */
+async function readBelow(button, row, url, index) {
+  const open = button.getAttribute('aria-expanded') === 'true';
+  button.setAttribute('aria-expanded', String(!open));
+  if (open) { row.nextElementSibling?.remove(); return; }
+  const text = el('p', { style: 'white-space:pre-line;font-size:13px;margin:4px 0 12px 8px' }, 'Reading it.');
+  row.after(text);
+  try {
+    const res = await fetch(`${serverBase()}${url}`, { headers: authHeaders() });
+    if (!res.ok) throw new Error(String(res.status));
+    text.textContent = (await res.json())[index]?.text || 'There is no text in it.';
+  } catch { text.textContent = await noAnswer('It could not be read. Try it again.'); }
+}
+
 async function ingestDropFile(f) {
   if (f.kind !== 'content' && f.kind !== 'subclass' && f.kind !== 'subclass-merge' && f.kind !== 'pdf') {
     // The same readers as for a file that is dropped.
@@ -968,7 +987,7 @@ function outputsBlock(rawBrew) {
         saveFile(`${brew.id}-level-${lvl}.pdf`, await res.blob());
         toast(`Level ${lvl} sheet PDF downloaded`, 'ok');
       } catch (err) {
-        toast(`PDF needs serve.py running: ${err.message}`, 'bad');
+        toast(await noAnswer(`The PDF was not made: ${err.message}`), 'bad');
       }
     },
   }, 'Character sheet (PDF)'));
