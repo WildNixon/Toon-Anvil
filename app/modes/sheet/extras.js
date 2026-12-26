@@ -154,10 +154,14 @@ const without = (r, die) => ({ ...r, total: r.total - die.n, added: r.added.filt
  *   settle    as in offerDice(): what hung on the total
  *   passes(r) for a death save, where a 1 and a 20 are more than a number
  *   again(r)  puts a death save right that was rolled again. False when that was not saved.
+ *   heard(total, nat, words)  for a check the DM asked for: told each time the
+ *             total on the card has become another one, by whatever way, with
+ *             what it was changed by ("Tactical Mind and Heroic Inspiration").
+ *             `settle` is not for that: it is never asked by Tactical Mind.
  */
 export function secondTry(one, redraw) {
   if (!TRIED.includes(one.kind)) { offerDice(one.card, { ...one, total: one.roll.total }, redraw); return; }
-  const st = { ...one, redraw, hero: one.hero ?? getState().character?.id, names: [], lines: [], mind: null };
+  const st = { ...one, redraw, hero: one.hero ?? getState().character?.id, names: [], lines: [], mind: null, told: one.roll.total };
   if (st.settle === null && !st.again) return;
   tries.add(st);
   // Another roll has been made: a thumb on its way to a skill must not spend something here.
@@ -184,6 +188,14 @@ function show(st) {
     offerDice(st.offers, { kind: st.kind, label: st.label, total: given, settle: (sum) => dieFell(st, sum, given) }, st.redraw);
   }
   paintTries(st);
+  // Every way a total changes ends here: a die added, a die fallen again, and
+  // Tactical Mind taken off again when it could not be paid for.
+  if (st.heard && st.roll.total !== st.told) {
+    st.told = st.roll.total;
+    try {
+      st.heard(st.roll.total, st.roll.nat, inWords([...st.names, ...(st.redone ? [HEROIC] : [])]) || 'nothing added after all');
+    } catch (err) { console.error('[extras] heard threw', err); }
+  }
 }
 
 /** With no DC, only the player hears whether that was enough. */
@@ -399,7 +411,34 @@ const smiteSpell = () => (getState().compendium?.spells || []).find((s) => s.nam
 export async function swing(atk, d) {
   const what = atk.key || atk.id || atk.name;
   if (paidFor === what && performance.now() - paidLast < BOUNCE_MS) return null;
-  return swings(() => swingNow(atk, d, what), what);
+  const res = await swings(() => swingNow(atk, d, what), what);
+  // An attack roll ends hiding, after it: this one had its advantage. The next
+  // attack waits until that is known, and this one is not held up by it.
+  if (res) swings(() => comeOut('attack').catch(() => {}));
+  return res;
+}
+
+const HIDDEN = 'own:hidden';
+const WHY_SEEN = { attack: 'you made an attack roll', words: 'that spell has words' };
+
+/**
+ * The hero in hand hid with the Hide action (the DM laid "Hidden" on them),
+ * and has now made an attack roll ('attack') or cast a spell with a Verbal
+ * component ('words'): "You stop being hidden immediately after" either. It
+ * does nothing for who is not hidden, and for any other reason.
+ */
+export async function comeOut(why) {
+  const { character, derived } = getState();
+  const on = WHY_SEEN[why] && (character?.effects || []).find((e) => e && e.key === HIDDEN && !e.over);
+  if (!on) return;
+  // Thief 9: a Stealth Attack "doesn't end that condition on you if you end the
+  // turn behind Three-Quarters Cover or Total Cover". Where they end it, the app cannot know.
+  if (why === 'attack' && derived?.features?.some((f) => f.name === 'Supreme Sneak')) {
+    toast('Supreme Sneak: the DM says if you are still hidden.', 'info');
+    return;
+  }
+  const fx = await import('../../ui/components/effects.js');
+  if (await fx.takeOff({ hero: character.id }, on.id)) toast(`You are not hidden any more: ${WHY_SEEN[why]}.`, 'warn');
 }
 /** Another weapon while the first is being paid for is the next attack. */
 const swings = inTurn();

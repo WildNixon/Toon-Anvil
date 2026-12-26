@@ -187,6 +187,42 @@ say(out);""")
         self.assertGreater(sum(not giving.may_know(who, s) for who, _ in got for s in ("history", "medicine", "survival", "nature")), 30)
 
 
+@unittest.skipUnless(NODE, "node is needed to ask the shipped modules")
+class WithATool(unittest.TestCase):
+    """Help "with the chosen skill or tool" (SRD 5.2.1, Help): the tool's own check, with a skill beside it or not."""
+
+    KIT = "{ customFeatures: [{ id: 'f', name: 'Trained', effects: [{ type: 'proficiency', kind: 'tool', values: ['Disguise Kit'] }] }] }"
+
+    def test_it_is_in_that_tools_check_and_in_no_other(self):
+        got = ask(START + """
+const d = derive(hero([help('t', 'tool-thieves-tools')], %s), sources);
+const see = (x) => [x.advantage, (x.next || []).map((n) => n.id), x.tilt.up];
+say([see(d.checkFor({ tool: "Thieves' Tools" })), see(d.checkFor({ tool: "Thieves' Tools", ability: 'int' })),
+  see(d.checkFor({ tool: 'Disguise Kit' })), see(d.skills['sleight of hand']), see(d.skills.stealth),
+  see(d.checkFor({ ability: 'dex' })), see(d.checks.dex), see(d.saves.dex), Boolean(d.initiativeAdvantage),
+  d.checkFor({ tool: "Thieves' Tools" }).passive - d.checkFor({ tool: "Thieves' Tools" }).mod]);""" % self.KIT)
+        one, none = [True, ["t"], ["Help: Thieves' Tools"]], [False, [], []]
+        self.assertEqual(got, [one, one, none, none, none, none, none, none, False, 10])
+
+    def test_a_tool_with_a_skill_takes_a_help_for_either(self):
+        got = ask(START + """
+const d = derive(hero([help('t', 'tool-thieves-tools'), help('s', 'sleight-of-hand')]), sources);
+const see = (x) => [x.advantage, (x.next || []).map((n) => n.id)];
+say([see(d.checkFor({ tool: "Thieves' Tools", skill: 'sleight of hand' })), see(d.checkFor({ tool: "Thieves' Tools" })),
+  see(d.skills['sleight of hand']), see(d.checkFor({ tool: "Thieves' Tools", skill: 'stealth' }))]);""")
+        self.assertEqual(got, [[True, ["t", "s"]], [True, ["t"]], [True, ["s"]], [True, ["t"]]])
+
+    def test_words_alone_name_no_tool(self):
+        """Only the rule's own `tool` counts. A sentence somebody typed does not begin to change rolls."""
+        got = ask(START + """
+const typed = { id: 'f', name: 'A knack', effects: [{ type: 'advantage_rule', on: "Thieves' Tools checks", mode: 'advantage' }] };
+const d = derive(hero([], { customFeatures: [typed] }), sources);
+const { readRolls, keysOf } = await import(app + 'core/tilts.js');
+say([d.checkFor({ tool: "Thieves' Tools" }).advantage, readRolls("Thieves' Tools checks"),
+  keysOf({ on: "Thieves' Tools checks", tool: 'thieves-tools' }), keysOf({ on: 'Stealth checks' })]);""")
+        self.assertEqual(got, [False, None, ["check:tool:thieves-tools"], ["check:stealth"]])
+
+
 class TwoPhones(Screens):
     def setUp(self):
         super().setUp()
@@ -261,6 +297,49 @@ class TwoPhones(Screens):
         self.came(lambda: self.rolled()[3:], [("Stealth", False, [3])])
         self.assertEqual([e["payload"]["why"] for e in self.story("effect_ended")], ["used"])
         self.assertEqual(kim.crashed, [])
+
+    def test_help_with_a_tool_is_for_the_check_with_that_tool(self):
+        rogue = {"classes": [{"class": "rogue", "subclass": None, "level": 3}], "background": "", "campaignId": "c"}
+        self.keep("characters", {**hero("ann", "Ann Reed"), **rogue, "skills": ["stealth"]})
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), **rogue, "skills": ["sleight of hand"]})
+        ann, kim = self.at_table()
+        ann.click("[data-keep='check:help']")
+        self.shows(ann, "Help with a tool is for a check made with that tool.")
+        asked = "label:has-text('With which skill or tool?')"
+        self.assertEqual(ann.locator(f"{asked} optgroup").evaluate_all("(gs) => gs.map((g) => [g.label, [...g.children].map((o) => o.textContent)])"),
+                         [["Skills", ["Stealth"]], ["Tools", ["Thieves' Tools"]]])
+        ann.select_option(f"{asked} select", "tool-thieves-tools")
+        self.shows(ann, "Advantage on your next check with Thieves' Tools. That uses it up.")
+        if not ann.locator(".give-who input").first.is_checked():
+            ann.locator(".give-who label", has_text="Kim").click()
+        ann.click("button:text-is('Give it')")
+        self.shows(kim, "Help: Thieves' Tools", ".effects")
+        # A skill alone is another check, and leaves it.
+        self.fall(kim, 11, 4, 17, 3)
+        self.skill(kim, "Sleight of hand").click()
+        self.came(lambda: len(self.rolled()), 1)
+        self.assertEqual(self.has(), ["Help: Thieves' Tools"])
+        tool = kim.locator("details[data-keep=\"tool:Thieves' Tools\"]")
+        tool.locator("summary").first.click()
+        tool.locator(".tool-roll button").click()
+        self.came(lambda: self.rolled()[1:], [("Thieves' Tools", True, [4, 17])])
+        self.came(self.has, [])
+        self.until(kim, "() => !document.querySelector('main .effects')")
+        tool = kim.locator("details[data-keep=\"tool:Thieves' Tools\"]")
+        if not tool.evaluate("(d) => d.open"):
+            tool.locator("summary").first.click()
+        tool.locator(".tool-roll button").click()
+        self.came(lambda: self.rolled()[2:], [("Thieves' Tools", False, [3])])
+        self.assertEqual(ann.crashed if hasattr(ann, "crashed") else [], [])
+        self.assertEqual(kim.crashed, [])
+
+    def test_nothing_to_help_with_is_said_in_plain_words(self):
+        self.keep("characters", {**hero("ann", "Ann Reed"), "skills": [], "background": "", "campaignId": "c"})
+        ann, _ = self.at_table()
+        ann.evaluate("""() => { window.said = []; new MutationObserver(() => { const t = document.querySelector('#toast');
+          if (t && !t.hidden) window.said.push(t.innerText.trim()); }).observe(document.querySelector('#toast'), { childList: true, subtree: true, attributes: true, characterData: true }); }""")
+        ann.click("[data-keep='check:help']")
+        self.until(ann, "() => window.said.some((s) => s.includes('You can only help with a skill or tool you are proficient in'))")
 
     def test_another_hero_picked_up_meanwhile_does_not_get_the_roll(self):
         kim = self.open("sheet")

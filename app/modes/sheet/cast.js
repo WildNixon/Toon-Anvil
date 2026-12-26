@@ -19,6 +19,7 @@ import { saveWorked } from '../../app.js';
 import { actionSheet, askSheet } from '../../ui/kit.js';
 import { askFirst, fightRuns, paidAlready, payCast } from './agree.js';
 import { newTap, oneAtATime, secondTap, stillBusy, tapped } from '../../ui/taps.js';
+import { comeOut } from './extras.js';
 
 /**
  * What the spells do in numbers. A big file that only casting needs, so it is
@@ -113,6 +114,14 @@ async function castOnce(spell, how, screen) {
   } finally { fx?.release(one); screen.draw(); }
 }
 
+/**
+ * Does casting this end hiding? 'words' for a spell with a Verbal component,
+ * 'attack' for one that makes an attack roll, else null. (SRD, Hide: "you make
+ * an attack roll, or you cast a spell with a Verbal component".)
+ */
+export const spokenOrAimed = (spell, plan) => (/(^|[^A-Za-z])V([^A-Za-z]|$)/.test(String(spell?.components || '')) ? 'words'
+  : plan?.kind === 'attack' ? 'attack' : null);
+
 /** Pay, roll and tell. Resolves what payCast() did, or null. */
 async function castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes }) {
   // Nothing is rolled until it is paid for: a refused casting that left its
@@ -144,6 +153,9 @@ async function castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes
   // Said, not refused: the table may have trained them some way we cannot read.
   if (was.condition.idle.length) toast(`${was.condition.idle[0]}: by the rules you can take no action`, 'warn');
   if (was.hampered.length) toast('By the rules nobody casts in armour they are not trained in', 'warn');
+  // After the dice: an attack made from hiding has its advantage.
+  const seen = spokenOrAimed(spell, plan);
+  if (seen) comeOut(seen).catch(() => {});
   screen.draw();
   return done;
 }
