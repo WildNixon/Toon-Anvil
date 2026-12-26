@@ -175,3 +175,32 @@ so the DM's line also says when the caster's sheet has another DC. A Ritual is
 refused too for a hero another player holds. The other players hear of the cast
 without its save DC, and no phone is sent who among the foes was asked, how they rolled or why, which casts
 are settled, or the damage waiting.
+
+## What a player does reaches the fight (unreleased)
+
+**A hit.** The line of an attack in the Story has its damage by kind (`parts`),
+and a cast that needs no save has its `hits`, one for each ray or dart.
+`openHits()` in `core/fight.js` says which wait for the DM: of this fight, at
+most ten minutes old, not a natural 1, not taken back, not seen to. The fight
+keeps the ids it has seen to in `struck`, which no player is sent. The DM says who
+it was for. Hits or misses against the Armor Class is a hint, and either can be
+pressed: cover and Shield are the DM's to know. A hit in the name of a hero another
+player holds is refused.
+
+**Healing** goes through the same door as an effect (`/api/give`, `do: "heal"`),
+under the same rules: with your own hero, to a hero of this table, unless the DM has
+turned giving off. It happens once however often it is asked. The browser works out
+the maximum and sends it; the server never goes over it and never lowers anybody.
+An ally of the DM's without a sheet can be healed at a table. A foe is not offered.
+Who gets it is asked before anything is spent. When the healing cannot be delivered
+after that, the player is told what to tell the DM.
+
+**A condition on a failed save.** `failureDoes()` reads it out of a monster's own
+text, with its end. What hangs on something ("If the target is Large or smaller")
+is left empty for the DM. It lands with Apply, on whoever failed, and ends by itself
+like any other timer. For a spell whose caster says on the phone who has it, the
+form says so and fills nothing in, so nobody gets it twice.
+
+**Not in it:** Goodberry, Mass Heal and Power Word Heal have no dice to roll and are
+still played from their text. Lay On Hands does not end Poisoned by itself. A weapon's
+mastery is not laid on whoever was hit.

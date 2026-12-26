@@ -19,6 +19,8 @@ Checks: a skill, a tool or a saving throw outside a fight, from "what are my
 chances" to the DM asking every phone at once. The 2024 rules. Not released: the
 version is still 3.12.0.
 
+What a player does reaches the fight. Reload any page that is still open.
+
 ### Added
 - **The chance of a check.** A skill or a tool on the sheet says its chance against
   a DC in words and as a figure, with what lies on the hero counted in. What it
@@ -60,14 +62,30 @@ version is still 3.12.0.
   the pack. With no campaign, long rests count. It can be put aside, gone on with
   or given up; the materials are then lost. The Story tells you when one is begun
   and when it is done.
+- **A player's hit waits on the DM's screen.** "Ann's Longsword: 19 to hit, 9
+  slashing", with a button for each foe that says whether it hits their Armor
+  Class. One press and it lands, by kind of damage, and counts for whoever rolled
+  it. The darts of Magic Missile and the rays of Scorching Ray come one by one.
+  Missed puts one away. What nobody answers is gone after ten minutes.
+- **Healing heals whoever it was for.** Cure Wounds and the other healing spells
+  that roll ask who, before the slot is spent, and the hit points arrive on that
+  hero's sheet. Whoever was at 0 is up again, and their death saves are cleared.
+- **Give a healing potion to somebody else**, with Give to… beside Drink.
+- **Heal with Lay On Hands**: how many points, and for whom.
+- **A called save can carry a condition**, one or two, with its end. A monster's own
+  save fills it in where its text says it plainly. Whoever is immune is left out
+  and named.
 
 ### Changed
 - Heavy armour's disadvantage on Stealth is counted in a check, which it was not.
 - In a talk, Reliable Talent counts. A Help for the next check is not used up by a
   talk, which has its own.
 - A check card is drawn at a table with or without a fight.
+- After a save, the DM is told **who failed**, by name, and no longer only how many.
+- The Story says who healed a hero, and with what.
 
 ### Fixed
+- False Life puts its temporary hit points on the caster's sheet.
 What three reviews of the joined work found, each with a test.
 - Nobody rolls for another player's hero: the server refuses such a roll. Once the
   phones were asked, the desk takes a roll of the log only for a hero somebody

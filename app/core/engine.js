@@ -76,6 +76,8 @@ export function resolveAttack(attack, opts = {}) {
       damage: total, damageType: attack.damageTypes?.[0] || null,
       crit: hitRoll.isCrit, advantage: hitRoll.advantage,
       disadvantage: hitRoll.disadvantage,
+      // Kind by kind, for the DM's fight: fire and slashing are resisted apart.
+      ...(damageParts.length ? { parts: damageParts.map(({ amount, type }) => ({ amount, type })) } : {}),
     },
   }];
   if (hitRoll.isCrit && hit) {

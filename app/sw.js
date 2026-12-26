@@ -107,6 +107,7 @@ const SHELL = [
   './core/crafting.js',
   './modes/sheet/agree.js',
   './modes/sheet/cast.js',
+  './modes/sheet/heal.js',
   './ui/taps.js',
   './modes/sheet/words.js',
   './modes/sheet/use.js',

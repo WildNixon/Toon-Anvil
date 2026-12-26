@@ -148,7 +148,9 @@ export function planWords(p) {
  * the ones an attack brings with it (a critical hit, a natural 1, homebrew);
  * the casting itself is the caller's to log, since a slot was paid for it.
  * `asked` is the damage that the save is for, [{amount, type}], one for each
- * kind, with a null type for one the player still has to choose.
+ * kind, with a null type for one the player still has to choose. `hits` is what
+ * lands with no save, one for each ray or dart: [{total, nat, crit, parts}],
+ * with a null total for one that never misses.
  */
 export function rollSpell(p, d, { advantage = false, disadvantage = false, rng } = {}) {
   const rolls = [];
@@ -156,6 +158,7 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
   const told = [];
   const amounts = [];
   const asked = [];
+  const hits = [];
 
   if (p.kind === 'attack') {
     const atk = { name: p.name, attackBonus: p.toHit, damage: p.dice, damageBonus: 0,
@@ -165,6 +168,7 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
         advantage: advantage || p.advantage || d.condition?.attacksUp.length > 0,
         disadvantage: disadvantage || p.disadvantage || d.condition?.attacks.length > 0 });
       amounts.push(res.total);
+      if (!res.fumble) hits.push({ total: res.roll.total, nat: res.roll.nat, crit: res.crit, parts: [{ amount: res.total, type: p.type || null }] });
       rolls.push({ label: `${p.name}${p.times > 1 ? ` ${i} of ${p.times}` : ''} to hit`, d20: res.roll,
         total: res.roll.total, crit: res.crit, extra: res.fumble ? 'A miss' : `${res.total} ${typeWords(p)}`,
         why: [p.note, tiltWords(p.tilt).join(', ')].filter(Boolean).join(' · ') });
@@ -190,6 +194,12 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
       if (same) same.amount += x.n; else asked.push({ amount: x.n, type });
     }
     amounts.push(total);
+    if (p.kind === 'auto') {
+      const [second] = p.also ? parts.slice(-1) : [];
+      const each = second ? parts.slice(0, -1) : parts;
+      hits.push(...each.map((x, i) => ({ total: null, nat: null, crit: false,
+        parts: [x, ...(second && !i ? [second] : [])].map((y) => ({ amount: y.n, type: y.type || null })) })));
+    }
     const what = p.kind === 'healing' ? 'healed' : p.kind === 'temp' ? 'temporary hit points' : typeWords(p);
     rolls.push({ label: p.save ? `${p.name}, ${saveWords(p)}` : p.name, d20: null, total, faces,
       extra: p.also ? `${parts.map((x) => `${x.n} ${x.type}`).join(' and ')} damage` : what,
@@ -208,7 +218,7 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
     sum += next.sum;
     asked.push(...next.asked);
   }
-  return { rolls, events, told, sum, line, asked };
+  return { rolls, events, told, sum, line, asked, hits };
 }
 
 /** Does a bigger slot do anything? Then which one is the player's to say. */

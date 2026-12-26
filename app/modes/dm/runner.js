@@ -81,6 +81,8 @@ export const state = {
   notes: null,
   // The casts whose save the DM has seen to, by the id of their line.
   asked: [],
+  // Hits of the players that the DM has put on somebody, or put away.
+  struck: [],
   // Calls for a reaction the DM has answered: no other window asks again.
   heard: [],
   // What lies on whoever has no sheet, by row. At a table the server writes it.
@@ -105,6 +107,7 @@ export function reset() {
   state.notes = null;
   state.asked = [];
   state.heard = [];
+  state.struck = [];
   steps = [];
   lastHp.clear();
   state.effects = null;
@@ -188,6 +191,7 @@ export function snapshot() {
     notes: state.notes,
     asked: state.asked,
     heard: state.heard,
+    struck: state.struck,
     ...(state.effects ? { effects: state.effects } : {}),
     combatants: state.combatants.map(({ stat, ...rest }) => rest),
   };
@@ -209,6 +213,7 @@ export function adopt(record) {
   state.notes = record.notes || null;
   state.asked = Array.isArray(record.asked) ? record.asked : [];
   state.heard = Array.isArray(record.heard) ? record.heard : [];
+  state.struck = Array.isArray(record.struck) ? record.struck : [];
   state.effects = record.effects || null;
   // Keep the id counter ahead of whatever arrived, or the next combatant
   // added collides with one already in the list.
@@ -914,6 +919,7 @@ export function rollInitiative() {
   }
   rolled = new Map();   // they were for this fight
   state.heard = [];
+  state.struck = [];
   sort();
   state.round = 1;
   state.turn = 0;
@@ -1119,13 +1125,14 @@ function outcome(res, delta) {
  * One blow or one healing on anybody in the fight: saved, said and written in
  * the Story. Hit and Heal, the bar, a monster's attack and a save for many
  * all come through here. `quiet` leaves the saying to the caller, who has
- * several to say at once. `parts` is one blow of several kinds of damage.
+ * several to say at once. `parts` is one blow of several kinds of damage. `from`
+ * is the hero it counts for when that is known, and not whoever's turn it is.
  */
-export async function blow(id, delta, type = null, { quiet = false, parts = null } = {}) {
+export async function blow(id, delta, type = null, { quiet = false, parts = null, from } = {}) {
   const c = find(id);
   if (!c || !delta) return null;
   // Read before the save: by the time it lands the turn may have moved on.
-  const by = creditedHero();
+  const by = from === undefined ? creditedHero() : from;
   const linked = isLinked(c);
   const res = linked ? await applyToHero(id, delta, type, parts) : applyTo(id, delta, type, parts);
   if (!quiet) {
@@ -1371,7 +1378,7 @@ function outOfCall(ids) {
  * Everybody who has answered takes what the save leaves them, as one press.
  * Whoever has not answered stays asked, and so does whoever's sheet could not
  * be saved. Resolves to what was done:
- * [{ id, name, pass, amount, healed, stays, downed }], or to null when this
+ * [{ id, name, pass, amount, healed, stays, downed, puts }], or to null when this
  * save is being applied already: a second press is no second blow.
  *
  * The fight goes to the table first, and `atTable` is called when it is there.
@@ -1385,10 +1392,28 @@ export async function applyCall(statOf = (c) => c.stat || null, atTable = () => 
   const settled = rules3.settleCall(call, state.combatants, { statOf, rng: cryptoRng('save'), lain });
   if (!settled.length) return [];
   applying.set(call.id, call);
-  try { return await landAll(call, settled, atTable); } finally { applying.delete(call.id); }
+  try { return await landAll(call, settled, atTable, statOf); } finally { applying.delete(call.id); }
 }
 
-async function landAll(call, settled, atTable) {
+/** The conditions of a failed save, on one of them: { got, never }, by name. */
+async function putOn(c, { names, ends }, statOf) {
+  const out = { got: [], never: [] };
+  // A foe who fell by it needs none.
+  if (!c || (c.kind !== 'pc' && Number(c.hp) <= 0)) return out;
+  const hero = isLinked(c) && (getState().characters || []).find((x) => x.id === c.characterId);
+  const never = (hero ? derive(hero, rules || {}).conditionImmunities || [] : rules3.neverHas(statOf(c))).map((x) => String(x).toLowerCase());
+  for (const name of names) {
+    if (never.includes(name.toLowerCase())) { out.never.push(name); continue; }
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await addEffect(c.id, name, ends && { ...ends, whose: ends.whose === 'self' ? c.id : ends.whose });
+      out.got.push(name);
+    } catch (err) { toast(`${name} could not be put on ${c.name}: ${err.message || err}`, 'bad'); }
+  }
+  return out;
+}
+
+async function landAll(call, settled, atTable, statOf) {
   const heroes = settled.filter((d) => isLinked(find(d.id)));
   const did = rules3.landCall(state, settled, { linked: isLinked, by: creditedHero() });
   // In the rows that are there: the screen holds them.
@@ -1425,6 +1450,7 @@ async function landAll(call, settled, atTable) {
     await logAfter(ev.type, ev.payload, { characterId: ev.characterId });
   }
   for (const tell of tells) await tell(); // eslint-disable-line no-await-in-loop
+  if (call.puts) for (const d of done) if (!d.pass) d.puts = await putOn(find(d.id), call.puts, statOf); // eslint-disable-line no-await-in-loop
   return done;
 }
 
@@ -1490,6 +1516,28 @@ const openedAt = Date.now();
 /** The casts that wait for the DM: [{ id, characterId, spell, ask }]. */
 export const castsWaiting = () => rules3.openAsks(castLines || [], state);
 
+/** What the players rolled that nobody has taken yet: openHits() in core/fight.js. */
+export const hitsWaiting = () => rules3.openHits(castLines || [], state);
+
+/** These are seen to: they landed, or they missed. */
+export function answerHits(ids) {
+  state.struck = [...state.struck.filter((x) => !ids.includes(x)), ...ids].slice(-rules3.ASKED_KEPT);
+}
+
+/** Put one on somebody. Resolves to what blow() says, or null when it was seen to already. */
+export async function landHit(hit, id) {
+  if (!find(id) || state.struck.includes(hit.id)) return null;
+  answerHits([hit.id]);          // now: a second press is no second blow
+  const total = hit.parts.reduce((n, p) => n + p.amount, 0);
+  if (!total) return { landed: 0 };
+  try {
+    return await blow(id, -total, null, { quiet: true, parts: hit.parts, from: hit.characterId });
+  } catch (err) {
+    state.struck = state.struck.filter((x) => x !== hit.id);
+    throw err;
+  }
+}
+
 /** "Nothing to ask": this one is seen to. */
 export function answerCast(id) {
   state.asked = [...state.asked.filter((x) => x !== id), id].slice(-rules3.ASKED_KEPT);
@@ -1509,7 +1557,7 @@ export function ritualSeen(id) { seenRituals.add(id); }
 
 /** Take the casts in, and the lines of those that were taken back. True when what waits, or a Ritual to tell of, is not what it was. */
 export function takeCasts(events) {
-  const key = () => JSON.stringify([castsWaiting().map((x) => x.id), ritualsHeard().map((x) => x.id)]);
+  const key = () => JSON.stringify([castsWaiting().map((x) => x.id), hitsWaiting().map((x) => x.id), ritualsHeard().map((x) => x.id)]);
   const was = key();
   // A Ritual from before this page was opened is in the Story. The clocks are
   // asked once, for the first read: what comes after that is new.
@@ -1539,11 +1587,14 @@ const wordTurn = turns();
 export async function hearCasts() {
   if (isShared() && !session.isDm()) return false;
   const newest = castTurn();
-  const casts = await query({ type: 'spell_cast', limit: rules3.ASKED_KEPT }).catch(() => null);
-  if (!casts) return false;
+  const [cast, swung] = await Promise.all([query({ type: 'spell_cast', limit: rules3.ASKED_KEPT }).catch(() => null),
+    state.started ? query({ type: 'attack', limit: 60 }).catch(() => null) : []]);
+  if (!cast || !swung) return false;
+  const casts = [...cast, ...swung];
   // Was one of those that wait taken back? The journal is read from the oldest
   // of them on, and whole: a limit would lose the line, or crowd out the casts.
-  const waits = new Set(rules3.openAsks(casts, { ...state, call: null }).map((x) => x.id));
+  const waits = new Set([...rules3.openAsks(casts, { ...state, call: null }).map((x) => x.id),
+    ...rules3.openHits(cast, state).map((x) => x.id.split(':')[0])]);
   const [since] = casts.filter((ev) => waits.has(ev.id)).map((ev) => ev.ts).sort();
   const back = since ? await query({ type: 'journal', since }).catch(() => null) : [];
   return Boolean(back) && newest() && takeCasts([...casts, ...back]);

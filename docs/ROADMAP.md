@@ -82,6 +82,12 @@ and README.
   card**, and solo Combat moved onto the same fight as the table's.
 - **Dice that tumble.** Real dice are on the table.
 
+## Unreleased: what a player does reaches the fight
+
+Hits wait for the DM to say who they were for, healing heals others, and a called
+save carries its condition. `docs/COMBAT.md`, last section, and
+`tests/test_v37_reach.py`.
+
 ## 3.8: items that do things
 
 **Built and released as 3.8.0.** Planned in `docs/ACTION-PLAN-3.7.md`, section 4, and built

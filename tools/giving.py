@@ -1280,6 +1280,27 @@ def build(ask, dm, giver=None, brew=None) -> tuple:
     return entry, spec
 
 
+MOST_HEALED = 300               # by one act: Heal from the highest slot is 110
+
+
+def healed(hero, amount, top=None) -> tuple:
+    """(the hero with that many hit points more, how many it was). `top` is
+    their maximum as the page that asks worked it out: only the browser has the
+    rules for that, and it reads a hero over their maximum as being at it. Who
+    gets up from 0 is not dying any more."""
+    hp = _dict(hero.get("hp"))
+    if not _count(hp.get("current")):
+        return hero, 0                  # never hurt yet
+    was = _whole(hp["current"])
+    now = was + amount
+    if _count(top) and top >= 1:
+        now = max(was, min(now, _whole(top)))
+    out = {**hero, "hp": {**hp, "current": now}}
+    if now > 0 and hero.get("deathSaves"):
+        out["deathSaves"] = {"successes": 0, "failures": 0}
+    return out, now - was
+
+
 def lay(effects, entry) -> list:
     """Put it on. One from the same giver by the same name takes its place, and
     so does any other of which they can have only one (a bard's die)."""
