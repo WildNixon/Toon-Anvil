@@ -15,6 +15,12 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Changed
+- **Only the DM has things made.** A player's Market shows the shops the DM has opened
+  and makes none of its own. One who plays alone gets a button to the DM's desk. The
+  portrait button left Roleplay, and no screen outside the DM's seat can ask for words,
+  pictures or sounds. The server refused players at a table already.
+
 ### Fixed
 - Play no longer stops when a fight was saved without a number of its own.
 - Settings names the Screen among the DM's screens.

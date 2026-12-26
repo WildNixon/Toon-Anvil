@@ -57,7 +57,7 @@ const MODES = [
     blurb: 'Log the story as it happens: promises made, people met, and moments worth keeping.',
     load: () => import('./modes/rp/rp.js') },
   { id: 'shop',      label: 'Market',    shell: 'player', group: 'Adventure', ribbon: true,
-    blurb: 'Generate shops, browse their stock, buy kit, and sell your loot.',
+    blurb: 'Browse the shops the DM has opened, buy kit, and sell your loot.',
     load: () => import('./modes/shop/shop.js') },
   { id: 'chronicle', label: 'Chronicle', shell: 'player', group: 'Adventure', ribbon: true,
     blurb: 'The full record of your adventures: every roll, purchase, and story beat, kept by day.',

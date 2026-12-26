@@ -21,6 +21,7 @@
 
 import * as audio from './audio.js';
 import { authHeaders, serverBase } from './db.js';
+import { refs } from './store.js';
 
 /* ------------------------------------------------------------------ */
 /* capability discovery                                                */
@@ -115,6 +116,10 @@ export async function spendSummary() {
  * would take the working thing down with it.
  */
 async function call(path, body, { timeout = 60000 } = {}) {
+  // Only the DM's seat has things made. The trial of a key is Settings' own.
+  if (refs.seat() !== 'dm' && !String(body.capability || '').endsWith('_test')) {
+    return { ok: false, reason: 'Only the DM can have things made.' };
+  }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
   try {

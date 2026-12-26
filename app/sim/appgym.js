@@ -6282,8 +6282,11 @@ export const SUITES = [
           const real = window.fetch;
           const was = localStorage.getItem('toonanvil.token');
           const keys = [];
+          const { refs } = await import('/core/store.js');
+          const seated = refs.seat;
           try {
             localStorage.setItem('toonanvil.token', 'gym-seat');
+            refs.seat = () => 'dm';
             window.fetch = async (url, o) => {
               keys.push(o?.headers?.['X-Toon-Token']);
               return new Response('{}', { status: 200 });
@@ -6292,8 +6295,14 @@ export const SUITES = [
             await providers.generateImage({ prompt: 'a door' });
             await providers.searchSounds({ query: 'rain' });
             await providers.generateSound({ prompt: 'a bell' });
+            for (const seat of ['player', 'alone']) {
+              refs.seat = () => seat;
+              const made = await providers.generateText({ prompt: 'hello' });
+              c.eq([made.ok, keys.length], [false, 4], `and from the seat "${seat}" nothing is asked for`);
+            }
           } finally {
             window.fetch = real;
+            refs.seat = seated;
             if (was) localStorage.setItem('toonanvil.token', was); else localStorage.removeItem('toonanvil.token');
           }
           c.eq(keys, Array(4).fill('gym-seat'), 'every call says which seat it comes from');

@@ -3,6 +3,9 @@
  *
  * Every transaction is an event, so the Chronicle can tell your DM that you
  * spent 340 GP on rope and antitoxin and none on armour.
+ *
+ * A player buys here and makes nothing here: every shop is one the DM opened,
+ * in World (dm/shops.js), also when one person plays both.
  */
 
 import { getState, el, inTurn, keeping, sign, toast } from '../../core/store.js';
@@ -19,7 +22,7 @@ import {
   WAYS, addedAfter, askingPrice, boughtUp, comesBack, haggleDoor, haggleEvent, hereOf, nextCart, purchaseEvent, regardNow, tradeOf, tryHaggle,
 } from './market.js';
 import {
-  SHOP_TYPES, SETTLEMENT, carry, editShelf, loadCatalog, makeShop, onShelf, shopsOf, standing, standingOf,
+  SETTLEMENT, carry, onShelf, shopsOf, standing, standingOf,
 } from './stock.js';
 import { aboutItem } from './describe.js';
 import { askMade, smithy } from './magic.js';
@@ -38,7 +41,6 @@ let container = null;
 let shop = null;
 let kept = [];
 let events = [];
-let catalog = null;
 let campaign = null;
 let dmTables = null;
 let books = null;
@@ -46,7 +48,6 @@ let unsubscribe = null;
 
 export async function render(root) {
   container = root;
-  catalog = await loadCatalog();
   campaign = await activeCampaign();
   await readShops();
   if (!dmTables) dmTables = await dataFile('dm-tables.json', null);
@@ -55,14 +56,12 @@ export async function render(root) {
 
   // The DM's Deck turns a region's price dial or moves the party, or the DM
   // accepts a new magic item; an open Market must feel it without a reload.
-  // The shop already on screen keeps its stock: new goods come with a new one.
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe(['campaigns', 'custom-items', 'shops', 'events'], async ({ changes, gap }) => {
     if (container.dataset.rendered !== 'shop') {
       unsubscribe?.(); unsubscribe = null; return;
     }
     if (gap || changes.some((c) => c.kind === 'custom-items')) {
-      catalog = await loadCatalog();
       books = await smithy().catch(() => books);
     }
     if (!gap && !changes.some((c) => ['campaigns', 'shops', 'events'].includes(c.kind))) return;
@@ -106,7 +105,7 @@ function draw() {
   const open = keptPanel();
   if (open) container.append(open);
   if (shop) container.append(stockPanel());
-  container.append(generatorPanel());
+  if (!kept.length) container.append(noShop());
   const { derived } = getState();
   if (derived) container.append(sellPanel(derived), adjustPanel());
 }
@@ -172,40 +171,24 @@ const TRADE = { general: 'Rope, rations and lamp oil', smith: 'Blades, mail and 
   alchemist: 'Potions, acids and oils', arcane: 'Wonders, at a price' };
 const keeps = (s) => [s.vendor && `${s.vendor} at the counter`, SETTLEMENT[s.size]?.label].filter(Boolean).join(', ');
 
-function generatorPanel() {
-  const type = el('select', { 'data-keep': 'market:type' });
-  for (const [k, v] of Object.entries(SHOP_TYPES)) {
-    type.append(el('option', { value: k }, v.label));
-  }
-  const size = el('select', { 'data-keep': 'market:size' });
-  for (const [k, v] of Object.entries(SETTLEMENT)) {
-    size.append(el('option', { value: k, selected: k === 'town' }, v.label));
-  }
-  const body = [el('div', { class: 'find-shop' }, wrap('Shop type', type), wrap('Settlement', size),
-    el('button', { class: `act${shop ? ' ghost' : ''}`, onClick: () => { generate(type.value, size.value); } },
-      'Generate stock'))];
-  if (shop || kept.length) {
-    return el('details', { class: 'more find-fold', 'data-keep': 'market:find', 'data-opened': 'false' },
-      el('summary', {}, 'Look for another shop'), el('div', { class: 'panel rivets' }, body));
-  }
+/** No shop is open. A table waits for its DM; one who plays alone opens it from the DM's seat. */
+function noShop() {
+  const alone = !session.isOpen();
   return el('div', { class: 'panel rivets accent' }, el('span', { class: 'lvl accent' }, 'Market'),
-    el('h3', {}, 'Which shop do you walk into?'), body);
+    el('h3', {}, 'No shop is open'),
+    el('p', { class: 'muted' }, alone ? 'Shops are made at the DM\'s desk. You play alone, so that is you as well.'
+      : 'The DM opens the shops. The next one shows here by itself.'),
+    alone ? el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: toTheDesk }, 'Open a shop as the DM')) : null);
 }
 
-function wrap(label, control) {
-  return el('label', { class: 'field' }, label, control);
+/** To the DM's seat, at the shops of the World. */
+async function toTheDesk() {
+  const { openAt } = await import('../dm/shared.js');
+  await session.setLocalRole('dm');
+  openAt('dm-world', { tab: 'shops' });
 }
 
-function generate(typeKey, sizeKey) {
-  shop = makeShop(catalog, typeKey, sizeKey, { campaignId: campaign?.id || null });
-  // A shop on a player's own screen has no DM to say how it regards anybody,
-  // so it keeps nothing back: what nobody could ever be shown is not stock.
-  if (session.isOpen() && !session.isDm()) shop = editShelf(shop, { op: 'holdBack', on: false });
-  toast(`${shop.name} - ${onShelf(shop).length} items in stock`);
-  draw();
-}
-
-/** The shops that are written down: the DM's at a table, your own alone. */
+/** The shops the DM has opened. */
 function keptPanel() {
   if (!kept.length) return null;
   return el('nav', { class: 'open-shops', 'aria-label': 'Open shops' },
@@ -216,25 +199,6 @@ function keptPanel() {
         onClick: () => { shop = s; draw(); },
       }, s.name),
       el('small', {}, TRADE[s.type] || 'Goods of all sorts'))));
-}
-
-async function keepShop() {
-  // Whether the dearest were held back was a choice about the draft, and is not kept with the shop.
-  const { holdBack, ...asStocked } = shop;
-  try { await db.put('shops', asStocked); } catch (err) {
-    toast(String(err.message || err), 'bad'); return;
-  }
-  await readShops();
-  toast(`${shop.name} will be here next time`, 'ok');
-  draw();
-}
-
-async function closeShop() {
-  await db.del('shops', shop.id);
-  toast(`${shop.name} has closed`, 'ok');
-  shop = null;
-  await readShops();
-  draw();
 }
 
 /* ------------------------------------------------------------------ */
@@ -250,18 +214,12 @@ function stockPanel() {
   const { day } = hereOf(campaign);
   const cart = nextCart(shop, day);
   const next = cart === null ? '' : `in ${cart - day} ${cart - day === 1 ? 'day' : 'days'}`;
-  const mine = !session.isOpen() || session.isDm();
-  const isKept = kept.some((s) => s.id === shop.id);
 
   const panel = el('div', { class: 'panel rivets accent stall' });
   panel.append(el('div', { class: 'awning', 'aria-hidden': 'true' }));
   panel.append(el('div', { class: 'stall-sign' },
     el('h3', {}, shop.name), el('p', {}, keeps(shop) || TRADE[shop.type] || ''),
     next ? el('p', { class: 'stall-cart' }, `Goods come in every ${tradeOf(shop).every} days, next ${next}.`) : null));
-  if (!mine && !isKept) {
-    panel.append(el('p', { class: 'muted' },
-      'This shop is on your screen only. The DM can open one for everybody.'));
-  }
   const step = regard();
   const { raised } = regardNow(shop, events);
   if (step.id !== 'neutral' || raised) {
@@ -311,12 +269,6 @@ function stockPanel() {
   }
   table.append(body);
   panel.append(el('div', { class: 'scroll-x' }, table));
-  if (mine) {
-    panel.append(el('div', { class: 'btnrow stall-foot' }, el('button', {
-      class: 'act ghost small', onClick: isKept ? closeShop : keepShop,
-    }, isKept ? 'Close this shop' : 'Keep this shop'),
-    el('span', { class: 'muted' }, isKept ? 'It is kept: its goods and what is sold stay.' : 'Kept, it is still here next time.')));
-  }
   return panel;
 }
 

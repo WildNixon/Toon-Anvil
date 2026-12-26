@@ -341,6 +341,44 @@ class AtAnOpenTable(Screens):
         self.assertTrue(-15 <= said["payload"]["attitude"] <= 10)
 
 
+class OnlyTheDmMakes(Screens):
+    """A player's screens have no generator, and nothing made comes from there."""
+    ASK = """async () => { const p = await import('/core/providers.js'); const { drawFor } = await import('/core/portraits.js');
+      const got = await Promise.all([p.generateText({ prompt: 'x' }), p.generateImage({ prompt: 'x' }), p.generateSound({ prompt: 'x' }),
+        p.searchSounds({ query: 'x' })]);
+      return got.map((r) => [r.ok, r.reason]); }"""
+
+    def test_a_player_has_no_generator_and_reaches_the_dms_when_alone(self):
+        page = self.open("shop")
+        self.assertNotRegex(page.inner_text("main"), "Stock a shop|Generate|Settlement|Keep this shop")
+        self.assertEqual(page.locator("main button:has-text('Close this shop')").count(), 0)
+        (self.sandbox.data / "shops" / "s1.json").unlink()
+        page = self.open("shop")
+        self.shows(page, "No shop is open", "main")
+        self.press(page, "Open a shop as the DM")
+        page.wait_for_selector("main button:text-is('Stock a shop')")
+        self.assertEqual(page.evaluate("location.hash"), "#dm-world")
+        self.assertEqual(page.crashed, [])
+
+    def test_at_a_table_the_player_waits_for_the_dm(self):
+        (self.sandbox.data / "shops" / "s1.json").unlink()
+        self.host()
+        page = self.page(token=self.seat("Kim", claim="kim"), last="kim")
+        page.goto(f"{self.base}/#shop")
+        self.shows(page, "The DM opens the shops", "main")
+        self.assertEqual(page.locator("main button:has-text('as the DM')").count(), 0)
+
+    def test_words_pictures_and_sounds_are_made_for_the_dm_only(self):
+        self.keep("npcs", {"id": "npc-x", "name": "Ilse", "disposition": 0, "notes": []})
+        page = self.open("rp")
+        asked = []
+        page.on("request", lambda r: asked.append(r.url) if r.method == "POST" and "/api/" in r.url else None)
+        self.assertEqual(page.evaluate(self.ASK), [[False, "Only the DM can have things made."]] * 4)
+        self.assertEqual([u for u in asked if "llm" in u or "image" in u or "sfx" in u], [])
+        self.shows(page, "Ilse", "main")
+        self.assertEqual(page.locator("main button:has-text('portrait')").count(), 0)
+
+
 class InThePack(Screens):
     def test_a_thing_in_the_pack_says_what_it_is_and_keeps_a_note(self):
         page = self.open("sheet")

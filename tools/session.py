@@ -431,27 +431,33 @@ class Night:
         self.save("custom-monsters", {"id": "gym-beast", "name": "Gym Beast", "cr": 1, "crText": "1",
                                       "ac": 12, "hp": 20, "size": "Large", "type": "Beast"})
         shows("4 a custom monster", dm, text % "Gym Beast", look, "gym bea")
-        # 5. An item on the counter. A shop stocks a random part of what there
-        # is, so many shops are opened: 60 without it is one chance in millions.
+        # 5. An item on the counter. The DM stocks the shop, a random part of
+        # what there is: 60 shops without it is one chance in millions.
         ash.evaluate("location.hash = '#shop'")
-        ash.wait_for_selector("main button:text-is('Generate stock')")
+        ash.wait_for_selector("main .purse-bar")
         ash.fill("main input[type=number]", "7")
         self.save("custom-items", {"id": "gym-lamp", "name": "Gym Lamp", "kind": "Wondrous Item",
                                    "rarity": "Rare", "attunement": False, "text": "It glows."})
         ash.wait_for_timeout(900)
         if ash.input_value("main input[type=number]") != "7":
             self.wrong.append("5 a custom item wiped what was being typed")
-        found = ash.evaluate("""async () => {
+        opened = dm.evaluate("""async () => {
+          const [{ db }, { loadCatalog, makeShop }] = await Promise.all([
+            import('/core/db.js'), import('/modes/shop/stock.js')]);
+          const catalog = await loadCatalog();
           for (let i = 0; i < 60; i += 1) {
-            const [type, size] = [...document.querySelectorAll('main select')];
-            type.value = 'arcane'; size.value = 'city';
-            [...document.querySelectorAll('main button')].find((b) => b.textContent === 'Generate stock').click();
-            const row = [...document.querySelectorAll('main tr')].find((r) => r.textContent.includes('Gym Lamp'));
-            if (row) return row.children[2].textContent; }
-          return null; }""")
-        self.taps += 1
-        if not found:
+            const shop = { ...makeShop(catalog, 'arcane', 'city'), name: 'The Gym Counter', campaignId: 'c', holdBack: false };
+            if (!shop.stock.some((r) => r.name === 'Gym Lamp')) continue;
+            await db.put('shops', { ...shop, stock: shop.stock.map((r) => ({ ...r, reserve: false })) });
+            return true; }
+          return false; }""")
+        if not opened:
             self.wrong.append("5 a custom item was in none of 60 shops")
+        shows("5 the DM's shop", ash, text % "The Gym Counter", "main input[type=number]", "7")
+        if ash.locator("main button:text-is('Generate stock')").count():
+            self.wrong.append("5 a player can make a shop")
+        ash.evaluate(TAP, "The Gym Counter")
+        shows("5 a custom item on the counter", ash, text % "Gym Lamp")
         # Six edits to one hero with no waiting, and the levels are refused:
         # only the DM gives those once the forge is shut.
         self.taps += 1

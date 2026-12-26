@@ -33,6 +33,44 @@ async function shelfHash(bytes) {
 }
 
 /**
+ * A shop, the only way there is one: the DM opens it in World. Ends in the
+ * player's Market, at that shop's counter. True when there is something to buy.
+ */
+async function openAShop(doc, name) {
+  await ensureSeat(doc, 'dm');
+  await goToMode(doc, 'World');
+  button(doc, 'Shops')?.click();
+  (await waitFor(() => button(doc, 'Stock a shop')))?.click();
+  const box = await waitFor(() => doc.querySelector('main input[aria-label="Shop name"]'));
+  if (!box) return false;
+  setField(box, name);
+  button(doc, 'Open this shop')?.click();
+  await waitFor(() => [...doc.querySelectorAll('main summary')].some((s) => s.textContent === name));
+  button(doc, 'Bestiary')?.click();
+  await ensureSeat(doc, 'player');
+  await goToMode(doc, 'Market');
+  (await waitFor(() => button(doc, name)))?.click();
+  return Boolean(await waitFor(() => button(doc, 'Buy')));
+}
+
+/** The DM closes it again, and the player has the seat back. */
+async function closeTheShop(doc, name) {
+  await ensureSeat(doc, 'dm');
+  await goToMode(doc, 'World');
+  button(doc, 'Shops')?.click();
+  const fold = await waitFor(() => [...doc.querySelectorAll('main details')]
+    .find((d) => d.querySelector('summary')?.textContent === name));
+  const press = (word) => [...(fold?.isConnected ? fold : doc).querySelectorAll('button')].find((b) => b.textContent.trim() === word)?.click();
+  press('Close this shop');
+  await waitUntilSettled(doc);
+  button(doc, 'Close it for good?')?.click();
+  const gone = await waitFor(() => !doc.querySelector('main').textContent.includes(name));
+  button(doc, 'Bestiary')?.click();
+  await ensureSeat(doc, 'player');
+  return Boolean(gone);
+}
+
+/**
  * One flow's result, in one place.
  *
  * This literal used to be written out nine times, which is nine chances for
@@ -904,7 +942,7 @@ export const FLOWS = [
 
       // The ribbon is the point of not being on the sheet: check it in the
       // Market and in Combat, the screens a player actually switches between.
-      c.ok(await goToMode(doc, 'Market', 'Generate stock'), 'the Market opens');
+      c.ok(await goToMode(doc, 'Market', 'Purse'), 'the Market opens');
       c.ok(ribbon() && !ribbon().hidden, 'the ribbon is present in the Market');
       const whoText = doc.querySelector('#who')?.textContent || '';
       c.ok(whoText.length > 0, 'and names the active character', whoText.slice(0, 60));
@@ -1358,10 +1396,10 @@ export const FLOWS = [
     title: 'Generate a shop and buy something',
     async run(c, { doc }) {
       c.feature('ui', 'shop', 'inventory');
-      c.ok(await goToMode(doc, 'Market', 'Generate stock'), 'Shop mode opens');
-      const gen = button(doc, 'Generate stock');
-      c.ok(!!gen, 'there is a way to generate stock');
-      gen?.click();
+      c.ok(await goToMode(doc, 'Market', 'No shop is open'), 'the Market opens with no shop in it');
+      c.ok(!/Stock a shop|Generate|Settlement/.test(mainText(doc)), 'and nothing there makes one');
+      c.ok(!!button(doc, 'Open a shop as the DM'), 'it says who opens them');
+      c.ok(await openAShop(doc, "Gym's store"), 'the DM opens one, and it is on the counter');
 
       const stocked = await waitFor(() => {
         const t = mainText(doc);
@@ -1418,20 +1456,15 @@ export const FLOWS = [
       const left = () => [...doc.querySelectorAll('main .scroll-x td:nth-child(4)')]
         .reduce((n, td) => n + Number(td.textContent), 0);
       const count = left();
-      const name = [...doc.querySelectorAll('main h3')].map((h) => h.textContent)
-        .find((t) => /'s General store/.test(t));
-      button(doc, 'Keep this shop')?.click();
-      c.ok(!!await waitFor(() => button(doc, 'Close this shop')), 'a shop can be kept');
+      const name = "Gym's store";
       await goToMode(doc, 'Chronicle');
-      await goToMode(doc, 'Market', 'Generate stock');
-      button(doc, 'Generate stock')?.click();
-      await waitUntilSettled(doc);
+      await goToMode(doc, 'Market', 'Purse');
       const back = await waitFor(() => button(doc, name));
       c.ok(!!back, 'it is still listed after leaving', name);
       back?.click();
       c.ok(!!await waitFor(() => left() === count), 'with the same number of things left', `${left()} of ${count}`);
-      button(doc, 'Close this shop')?.click();
-      c.ok(!!await waitFor(() => !button(doc, name)), 'and it can be closed');
+      c.ok(!button(doc, 'Close this shop'), 'a player cannot close it');
+      c.ok(await closeTheShop(doc, name), 'the DM can');
     },
   },
 
@@ -2627,8 +2660,7 @@ export const FLOWS = [
       c.ok(!!applied, 'and the Deck says who pays it');
 
       // Cross the counter: the player's Market must charge it.
-      c.ok(await ensureSeat(doc, 'player'), 'one plaque click to the player app');
-      c.ok(await goToMode(doc, 'Market', 'Generate stock'), 'the Market opens');
+      c.ok(await openAShop(doc, 'The Dear Gym'), 'the DM opens a shop there, and the player walks in');
       const strip = await waitFor(() => (/Prices in The Vale/
         .test(mainText(doc)) ? mainText(doc) : null), { timeout: 6000 });
       c.ok(!!strip, 'the counter names the region');
@@ -2638,8 +2670,6 @@ export const FLOWS = [
         'with the campaign day - the world reaches the shop');
 
       // And the coin that leaves the purse is the coin on the label.
-      button(doc, 'Generate stock')?.click();
-      await waitUntilSettled(doc);
       // Compare the WHOLE purse line: a copper-priced purchase leaves the
       // leading GP figure untouched, and reading only that number once made
       // this check blind to a real, correct debit.
@@ -2658,6 +2688,7 @@ export const FLOWS = [
       } else {
         c.ok(true, 'nothing affordable at x2 - which is also the dial working');
       }
+      await closeTheShop(doc, 'The Dear Gym');
     },
   },
 
@@ -2679,7 +2710,7 @@ export const FLOWS = [
         .some((s) => s.textContent === 'The Gilded Gym')), 'opened, it is on the list');
 
       c.ok(await ensureSeat(doc, 'player'), 'over to the player');
-      c.ok(await goToMode(doc, 'Market', 'Generate stock'), 'the Market opens');
+      c.ok(await goToMode(doc, 'Market', 'Purse'), 'the Market opens');
       const there = await waitFor(() => button(doc, 'The Gilded Gym'));
       c.ok(!!there, "the DM's shop is there");
       there?.click();

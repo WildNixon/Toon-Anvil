@@ -343,7 +343,6 @@ details.time-what ul { margin: 6px 0; padding-left: 18px; font-family: var(--ui)
 .goods .is-gone td:first-child { text-decoration: line-through; }
 /* A box of its own, or the line through the name would go through these words too. */
 .goods .is-gone td:first-child small { display: inline-block; width: 100%; text-decoration: none; }
-.stall-foot { align-items: center; margin-top: 14px; font-family: var(--ui); font-size: 15px; }
 @media (max-width: 720px) {
   .purse-bar { padding: 7px 12px; }
   .goods thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
@@ -362,10 +361,6 @@ details.time-what ul { margin: 6px 0; padding-left: 18px; font-family: var(--ui)
   .goods td:nth-child(5) button { width: 100%; }
 }
 
-.find-fold { margin: 0 2px 16px; }
-.find-shop { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; }
-.find-shop .field { margin: 6px 0 0; }
-.find-shop select { margin-top: 4px; }
 .pack-lines { list-style: none; margin: 0; padding: 0; }
 .pack-lines li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; font-family: var(--ui); }
 .pack-lines li + li { border-top: 1px solid var(--etch); }

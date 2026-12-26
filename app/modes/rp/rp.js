@@ -13,7 +13,6 @@ import { log, logOf, openThreads, questKey, EVENT_TYPES, READERS } from '../../c
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { activeCampaign, castOf, writePerson } from '../../core/campaign.js';
-import { drawPortrait } from '../../core/portraits.js';
 import { mark } from '../chronicle/marks.js';
 import { readersField } from '../chronicle/readers.js';
 
@@ -521,33 +520,8 @@ function personCard(npc) {
   if (npc.last) card.append(el('p', { class: 'person-last' }, `${day(npc.last.ts)}: ${npc.last.payload?.what || npc.last.summary}`));
   const row = el('div', { class: 'person-acts' });
   row.append(el('button', { class: 'act ghost small', onClick: () => talkTo(npc) }, 'Talked to them'));
-  // The picture is drawn on the DM's machine and the list is the DM's.
-  if (!npc.own && (!session.isOpen() || session.isDm())) {
-    row.append(el('button', {
-      class: 'act ghost small', disabled: drawing === npc.id,
-      onClick: () => portray(npc),
-    }, drawing === npc.id ? 'Drawing...' : npc.portrait ? 'Draw again' : 'Draw a portrait'));
-  }
   card.append(row);
   return card;
-}
-
-let drawing = null;
-
-async function portray(npc) {
-  if (drawing) return;
-  const show = () => container.querySelector('[data-people]')?.replaceWith(npcPanel());
-  drawing = npc.id;
-  show();
-  const r = await drawPortrait(npc.name, [npc.where && `Seen at ${npc.where}`]);
-  try {
-    if (!r.ok) throw new Error(r.reason || 'no answer');
-    // Saved onto the person as they are now: drawing takes a minute.
-    const saved = await changeRecord('npcs', npcs.find((n) => n.id === npc.id), (n) => ({ ...n, portrait: r.portrait }));
-    npcs = npcs.map((n) => (n.id === npc.id ? saved : n));
-  } catch (err) { toast(String(err.message || err), 'bad'); }
-  drawing = null;
-  show();
 }
 
 async function shift(npc, delta) {
