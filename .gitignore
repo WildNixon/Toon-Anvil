@@ -88,3 +88,5 @@ night/
 /.claude/worktrees/
 /out/sweeps/
 /out/gym/
+# What tools/cue_trial.mjs writes: a trial of a model on your own computer
+/out/cue-trial/

@@ -546,6 +546,50 @@ export function cueFor(scene, npcId, move, seed, rules) {
 }
 
 /* ------------------------------------------------------------------ */
+/* the same line in other words                                        */
+/* ------------------------------------------------------------------ */
+
+/** So many letters of a line are kept with a turn. */
+const CUE_LONG = 300;
+const oneLine = (text) => String(text ?? '').trim().replace(/\s+/g, ' ');
+
+/**
+ * What a model on the DM's computer is asked, to say `cue` another way. It has
+ * how the person feels, in words, and none of the DC, the clocks, or what they
+ * have not said. tools/cue_trial.mjs asks the very same.
+ */
+export function cueAsk(scene, npcId, cue, rules) {
+  const person = scene.people[npcId] || {};
+  const feel = inWords(person);
+  const kind = Object.hasOwn(rules.archetypes, person.archetype ?? '') ? rules.archetypes[person.archetype].name.toLowerCase() : 'stranger';
+  return { system: 'You write short stage directions for a tabletop game master. No rules, no dice, no numbers.',
+    prompt: `${person.name || 'Somebody'}, a ${kind} in a talk. They are: ${feel.mood}. ${feel.text} `
+      + `What they do now: ${cue} Write that as one or two short lines for the game master to play them by.`,
+    maxTokens: 120 };
+}
+
+/** The words as they are kept: one line that fits, with no half letter at its end. '' for none. */
+export const cueKept = (text) => oneLine(text).slice(0, CUE_LONG).replace(/[\uD800-\uDBFF]$/, '');
+/** Is there more of it than is kept? */
+export const cueTooLong = (text) => oneLine(text).length > CUE_LONG;
+
+const FAULTS = {
+  empty: (t) => !t,
+  number: (t) => /\d/.test(t),
+  long: cueTooLong,
+  thinking: (t) => /<\/?think/i.test(t),
+  preface: (t) => /^\W*(sure|okay|ok)\b/i.test(t) || /^\W*here(['\u2019]s| is| are|:)/i.test(t) || /^[^,.;:!?]*:/.test(t),
+  list: (t) => /^([-*]\s|\d+\.)/.test(t),
+};
+/**
+ * What is wrong with an answer, for a person who reads many: 'empty', 'number',
+ * 'long', 'thinking' (the model's own thoughts are in it), 'preface' ("Sure!",
+ * or an opening that ends in a colon), 'list'. A guide and no judge: a fair
+ * line may have a colon of its own.
+ */
+export const cueFaults = (text) => Object.keys(FAULTS).filter((f) => FAULTS[f](oneLine(text)));
+
+/* ------------------------------------------------------------------ */
 /* the end                                                             */
 /* ------------------------------------------------------------------ */
 

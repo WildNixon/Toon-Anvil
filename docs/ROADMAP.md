@@ -8,7 +8,9 @@ Planned in `docs/ACTION-PLAN-3.12.md`; the design is
 `docs/foundry/research/3.12-design.md`; the rows are SOC-01 to 06 in
 `docs/foundry/ROADMAP.md`.
 
-**Next:** two real talks at a real table, before anything is changed or added.
+**Next:** two real talks at a real table, before anything is changed or added. The
+script for that evening is `docs/PLAYTEST.md`: talks, checks and a fight, and
+`tools/tried.py` counts afterwards what was tried.
 
 ## 3.11: a forge for items
 

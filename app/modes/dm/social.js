@@ -27,7 +27,7 @@ import { standingWords } from '../../core/regard.js';
 import { tiesOf } from '../../core/ties.js';
 import { capabilities, dealFor, generateText, onTerms } from '../../core/providers.js';
 import {
-  attitudeOf, byHand, catchClaim, cueFor, endOf, hidden, inWords, isOver, openScene, playTurn, preview, rankReplies,
+  attitudeOf, byHand, catchClaim, cueAsk, cueFor, cueKept, cueTooLong, endOf, hidden, inWords, isOver, openScene, playTurn, preview, rankReplies,
   readShort, standing, tagsOf, takeBack, bandOf,
 } from '../../core/social.js';
 import {
@@ -651,33 +651,34 @@ function whatNow(scene) {
     el('p', { class: 'talk-feel' }, `${feel.mood}. ${feel.text ?? ''}`),
     el('div', { class: 'btnrow talk-might' }, el('span', { class: 'eyebrow' }, 'They might'),
       might.map((m) => btn(rules.moves[m].name, () => play(m), { pressed: m === mine?.move }))),
-    mine && local ? anotherWay(scene, t, id, mine, feel) : null);
+    mine && local ? anotherWay(scene, t, id, mine) : null);
 }
 
 const keepReply = (scene, n, npc, reply) => lay(scene.id, `reply:${n}:${npc}:${reply.cue}`, (now) => ({ ...now, turns: now.turns.map((t) => (t.n === n && t.replies
   ? { ...t, replies: { ...t.replies, [npc]: reply } } : t)) }), { tap: `talk:${scene.id}:hand` });
 
-function anotherWay(scene, t, npc, mine, feel) {
+function anotherWay(scene, t, npc, mine) {
   const key = `${scene.id}:${t?.n || 0}:${npc}`;
   const other = view.other?.key === key ? view.other : null;
   return el('div', { class: 'talk-other' },
     other?.text != null ? [line(`other:${key}`, 'Another way to say it', other.text, (v) => { other.text = v; }, { long: 300 }),
       btn('Keep', () => {
-        const cue = clean(other.text).slice(0, 300).replace(/[\uD800-\uDBFF]$/, '');
+        const cue = cueKept(other.text);
         view.other = null;
         if (!cue) { paintTalks(); return; }
         if (t) keepReply(scene, t.n, npc, { move: mine.move, cue }); else { view.said = { key, move: mine.move, cue }; paintTalks(); }
-      }, { name: 'Keep these words' })] : null,
+      }, { name: 'Keep these words' }),
+      other.cut ? fine('It stopped in the middle. Change it, or ask again.') : null] : null,
     btn(other?.busy ? 'Writing' : 'Say it another way', async () => {
       view.other = { key, busy: true };
       paintTalks();
-      const prompt = `${nameOf(scene, npc)}, a ${rules.archetypes[scene.people[npc].archetype]?.name.toLowerCase() || 'stranger'} in a talk. They are: ${feel.mood}. ${feel.text} `
-        + `What they do now: ${mine.cue} Write that as one or two short lines for the game master to play them by.`;
-      const r = await onTerms('social_cue', (agreed) => generateText({ agreed, capability: 'social_cue', maxTokens: 120,
-        system: 'You write short stage directions for a tabletop game master. No rules, no dice, no numbers.', prompt })).catch(() => ({ ok: false }));
+      const { maxTokens, system, prompt } = cueAsk(scene, npc, mine.cue, rules);
+      const r = await onTerms('social_cue', (agreed) => generateText({ agreed, capability: 'social_cue', maxTokens, system, prompt }))
+        .catch(() => ({ ok: false }));
       if (view.other?.key !== key) return;
-      view.other = r.ok ? { key, text: clean(r.text).replace(/\s+/g, ' ') } : null;
-      if (!r.ok) toast(r.reason || 'It wrote nothing. Try again.', 'warn');
+      const text = r.ok ? cueKept(r.text) : '';
+      view.other = text ? { key, text, cut: r.cut === true || cueTooLong(r.text) } : null;
+      if (!text) toast(r.reason || 'It wrote nothing. Try again.', 'warn');
       paintTalks();
     }, { off: other?.busy }));
 }
