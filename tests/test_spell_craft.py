@@ -91,6 +91,17 @@ class Made(unittest.TestCase):
         self.assertEqual([got[2]["half"], got[5]["half"]], [True, False])
         self.assertEqual([got[2]["save"], got[5]["save"]], ["dex", "con"])
 
+    def test_both_kinds_of_damage_are_rolled_and_said(self):
+        """Every die in its middle: a d20 is 11, a d6 is 4, a d8 is 5."""
+        got = craft("""const two = (way, a, b) => work.recordOf({ ...work.blankForm(), ...base, name: 'Two Coats', way, save: 'con', damage: '1d6', type: a, damage2: '2d8', type2: b }, 'own-two');
+          say([['attack', '', ''], ['attack', 'cold', 'fire'], ['save', 'thunder', ''], ['save', 'cold', 'fire']].map(([way, a, b]) => { const p = plan(two(way, a, b));
+            const r = sc.rollSpell(p, {}, { rng: { die: (n) => n / 2 + 1 } }); return [sc.planWords(p).replace(/, CON.*/, ''), r.sum, r.line.replace(/, CON.*/, ''), r.rolls[0].extra]; }));""")
+        self.assertEqual(got, [
+            ["1d6 and 2d8", 14, "14 damage of the type you choose", "14 damage of the type you choose"],
+            ["1d6 cold and 2d8 fire", 14, "4 cold and 10 fire damage", "4 cold and 10 fire damage"],
+            ["1d6 thunder and 2d8", 14, "4 thunder damage and 10 damage of the type you choose", "4 thunder damage and 10 damage of the type you choose"],
+            ["1d6 cold and 2d8 fire", 14, "4 cold and 10 fire damage", "4 cold and 10 fire damage"]])
+
     def test_a_casting_takes_its_slot_and_holds_its_concentration(self):
         got = craft("""const h = hero('wizard', 9, { spells: { known: [], prepared: Object.values(made).map((r) => r.id) } });
           const a = cast(h, made.condition), b = cast(h, made.cantrip), c = cast(h, made.ritual, { ritual: true }), d = cast(h, made.half, { level: 5 });

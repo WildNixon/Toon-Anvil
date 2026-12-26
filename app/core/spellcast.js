@@ -138,12 +138,19 @@ function leanOf(by, m) {
 
 const saveWords = (p) => `${p.save.toUpperCase()} save DC ${p.dc}`;
 const typeWords = (p) => (p.type ? `${p.type} damage` : 'damage of the type you choose');
+/** "4 cold and 10 fire damage" of [{n, type}]. What has no type yet is said as one. */
+const partWords = (parts) => {
+  const typed = parts.filter((x) => x.type);
+  const open = parts.filter((x) => !x.type);
+  return [typed.length ? `${typed.map((x) => `${x.n} ${x.type}`).join(' and ')} damage` : '',
+    open.length ? `${open.reduce((n, x) => n + x.n, 0)} ${typeWords({})}` : ''].filter(Boolean).join(' and ');
+};
 
 /** "10d6 fire, DEX save DC 15": what a choice of slots says beside each. */
 export function planWords(p) {
   if (!p) return '';
   const dice = p.dice ? `${p.times > 1 ? `${p.times} x ` : ''}${p.dice}` : '';
-  const also = p.also ? ` and ${p.also.dice} ${p.also.type}` : '';
+  const also = p.also ? ` and ${p.also.dice}${p.also.type ? ` ${p.also.type}` : ''}` : '';
   if (p.kind === 'healing') return `heals ${dice}`;
   if (p.kind === 'temp') return `${dice} temporary hit points`;
   return [dice ? `${dice}${p.type ? ` ${p.type}` : ''}${also}` : '',
@@ -171,12 +178,13 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
     const atk = { name: p.name, attackBonus: p.toHit, damage: p.dice, damageBonus: 0,
       damageTypes: [p.type || 'chosen'] };
     for (let i = 1; i <= p.times; i += 1) {
-      const res = resolveAttack(atk, { attackerName: d.name, rng, dice: p.dieMore || [],
+      const res = resolveAttack(atk, { attackerName: d.name, rng, dice: p.dieMore || [], extraDamage: p.also ? [p.also] : [],
         advantage: advantage || p.advantage || d.condition?.attacksUp.length > 0,
         disadvantage: disadvantage || p.disadvantage || d.condition?.attacks.length > 0 });
       amounts.push(res.total);
       rolls.push({ label: `${p.name}${p.times > 1 ? ` ${i} of ${p.times}` : ''} to hit`, d20: res.roll,
-        total: res.roll.total, crit: res.crit, extra: res.fumble ? 'A miss' : `${res.total} ${typeWords(p)}`,
+        total: res.roll.total, crit: res.crit, extra: res.fumble ? 'A miss'
+          : p.also ? partWords(res.damageParts.map((x, at) => ({ n: x.amount, type: [p, p.also][at].type }))) : `${res.total} ${typeWords(p)}`,
         why: [p.note, tiltWords(p.tilt).join(', ')].filter(Boolean).join(' · ') });
       events.push(...res.events.filter((ev) => ev.type !== 'attack'));
       const set = natTriggers(d, res.roll.nat, rng);
@@ -202,13 +210,13 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
     amounts.push(total);
     const what = p.kind === 'healing' ? 'healed' : p.kind === 'temp' ? 'temporary hit points' : typeWords(p);
     rolls.push({ label: p.save ? `${p.name}, ${saveWords(p)}` : p.name, d20: null, total, faces,
-      extra: p.also ? `${parts.map((x) => `${x.n} ${x.type}`).join(' and ')} damage` : what,
+      extra: p.also ? partWords(parts) : what,
       why: [p.times > 1 ? parts.map((x) => x.n).join(' + ') : '',
         p.save ? (p.half ? 'half on a save' : 'none on a save') : '', p.note].filter(Boolean).join(' · ') });
   }
 
   let sum = amounts.reduce((n, x) => n + x, 0);
-  let line = [!p.dice ? '' : p.also ? rolls[0].extra : `${amounts.join(' and ')} ${
+  let line = [!p.dice ? '' : p.also ? rolls.map((r) => r.extra).join(', ') : `${amounts.join(' and ')} ${
     p.kind === 'healing' ? 'healed' : p.kind === 'temp' ? 'temporary hit points' : typeWords(p)}`,
   p.save ? saveWords(p) : ''].filter(Boolean).join(', ');
   if (p.then) {
