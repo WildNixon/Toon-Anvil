@@ -65,6 +65,16 @@ export function roll(expr, { crit = false, crits = 'double', rng = null } = {}) 
 }
 
 /**
+ * Does a check or a save make it? `byFace` where a 20 on the die always does
+ * and a 1 never (byFace() in tablerules.js). A die that a rule lifted, such as
+ * Reliable Talent, counts as what it was lifted to, and typed dice have no face.
+ */
+export function makesIt({ total, nat = null, lifted = null }, dc, byFace = false) {
+  const face = lifted ? lifted.to : nat;
+  return byFace && face === 20 ? true : byFace && face === 1 ? false : total >= dc;
+}
+
+/**
  * A d20 test: attack roll, ability check or saving throw.
  *
  * Returns every d20 face rolled so callers can inspect naturals. `nat` is the

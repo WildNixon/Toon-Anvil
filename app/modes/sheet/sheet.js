@@ -10,7 +10,7 @@ import { log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { askMade, byName, entriesNamed, smithy, unmade } from '../shop/magic.js';
 import { aboutItem } from '../shop/describe.js';
-import { fmt, rollOwn } from '../../core/dice.js';
+import { fmt, makesIt, rollOwn } from '../../core/dice.js';
 import {
   shortRest as engineShortRest, longRest as engineLongRest, nightDice, OUTLASTS_A_NIGHT,
   useSlot as engineUseSlot, slotForSpell, pickSlot, pactLeft, useRecovery,
@@ -22,7 +22,7 @@ import { bringing } from '../../core/given.js';
 import {
   ABILITIES, ABILITY_NAMES, fromCopper, CONDITIONS, isExhaustion,
 } from '../../core/rules2024.js';
-import { settingsOf } from '../../core/tablerules.js';
+import { byFace, settingsOf } from '../../core/tablerules.js';
 import { compendiumWithCustom, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { otherSpeeds, setChoice } from '../../core/derive.js';
@@ -78,7 +78,8 @@ const rollNow = (own) => rollOwn(own, takeRollMode());
  */
 function tellTable(kind, label, r, extra = null, why = null, because = [], settle = undefined, { dc = null, floor = null, death = null, hero = getState().characterId } = {}) {
   const as = death ? 'death' : kind;
-  const said = { label, extra, why: [why, because.join(', ')].filter(Boolean).join(' · ') || null, kind: as, dc: death ? null : dc, floor };
+  const said = { label, extra, why: [why, because.join(', ')].filter(Boolean).join(' · ') || null, kind: as, dc: death ? null : dc, floor,
+    byFace: byFace(getState().tableRules, as) };
   const card = showCard(cardModel({ ...said, roll: r }), hero);
   secondTry({ card, hero, kind, label, roll: r, settle, dc, floor, said, ...death }, draw);
   log('roll', rollPayload(kind, label, r, as), { characterId: hero });
@@ -130,7 +131,7 @@ export async function render(root) {
     if (container?.dataset.rendered !== 'sheet') {
       unsubscribe?.(); unsubscribe = null; return;
     }
-    if (live.onlyEvents(news)) { refreshFeeds(container); return; }
+    if (live.onlyEvents(news)) { refreshFeeds(container); countRests(); return; }
     await refreshLive(news).catch(() => {});
     // Only the side panels: the hero's own numbers move when the hero or the
     // table does, and the shell renders this screen again for both (app.js).
@@ -462,6 +463,7 @@ function heroPanel(d) {
       short,
       el('button', { class: 'act ghost', onClick: () => rest('long') }, 'Long rest')));
   const most = restRule()?.shortRests || 0;
+  countRests = () => {};
   if (most) hands.append(restsLeft(ch.id, most, short));
 
   if (d.concentration || ch.concentrationLast) hands.append(focusLine(d));
@@ -734,8 +736,9 @@ async function restsToday(heroId) {
   return events && acts.shortRestsToday(events, heroId, campaign);
 }
 
-/** What the table allows, and what is left of it. A new count is read each time the sheet is drawn. */
+/** What the table allows, and what is left of it. Counted anew when the sheet is drawn and when the Story has news. */
 let restsRead = { id: null, n: 0 };
+let countRests = () => {};      // the day may have turned: the line is written anew where it stands
 function restsLeft(heroId, most, button) {
   const line = el('p', { class: 'hero-note hero-rests-said' });
   const paint = () => {
@@ -745,7 +748,10 @@ function restsLeft(heroId, most, button) {
     button.disabled = n >= most;
   };
   paint();
-  restsToday(heroId).then((n) => { if (n !== null) { restsRead = { id: heroId, n }; paint(); } });
+  countRests = () => {
+    restsToday(heroId).then((n) => { if (n !== null) { restsRead = { id: heroId, n }; paint(); } });
+  };
+  countRests();
   return line;
 }
 
@@ -1090,6 +1096,7 @@ function chance(own, dc = null, more = {}) {
 function showChances() {
   const mode = { advantage: armed() === 'adv', disadvantage: armed() === 'dis' };
   const typed = dcNow();
+  const naturals = byFace(getState().tableRules, 'check');
   const unsaid = [...new Set(spots.flatMap((x) => x.own.unsaid || []))];
   if (notCounted) {
     notCounted.hidden = typed === null || !unsaid.length;
@@ -1098,7 +1105,7 @@ function showChances() {
   for (const { at, own, dc: fixed, inHand } of spots) {
     const dc = fixed ?? typed;
     const of = (dice = []) => {
-      const { figure, words } = chanceWords(checkChance({ ...own, dice: [...own.dice, ...dice] }, dc, mode));
+      const { figure, words } = chanceWords(checkChance({ ...own, naturals, dice: [...own.dice, ...dice] }, dc, mode));
       return [figure, el('span', { class: 'vh' }, `, ${words}`)];
     };
     at.hidden = dc === null;
@@ -1117,7 +1124,7 @@ async function rollCheck(own, dc = dcNow()) {
     if (!own) return;
   }
   const r = rollNow(own);
-  const missed = dc !== null && r.total < dc && own.unsaid;
+  const missed = dc !== null && !makesIt(r, dc, byFace(getState().tableRules, 'check')) && own.unsaid;
   // Another hero may have been picked up while the Help was used up. The roll is still the first one's.
   log('journal', { text: `${own.label}: ${fmt(r)}` }, { characterId: hero });
   tellTable(own.tool ? 'tool' : 'skill', own.label, r, missed ? `Not counted: ${inWords(own.unsaid)}` : null,

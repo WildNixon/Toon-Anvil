@@ -17,7 +17,7 @@
 
 import { el, getState, inWords, sign, sources, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
-import { rollOwn } from '../../core/dice.js';
+import { makesIt, rollOwn } from '../../core/dice.js';
 import { again } from '../../core/db.js';
 import { log, logOf } from '../../core/events.js';
 import * as session from '../../core/session.js';
@@ -25,7 +25,7 @@ import * as live from '../../core/live.js';
 import * as sfx from '../../core/sfx.js';
 import { chanceWords } from '../../core/fight.js';
 import { tiltWords } from '../../core/tilts.js';
-import { CHECK_TYPES, askWords, chanceOf, heroCheck, readCalls } from '../../core/checks.js';
+import { CHECK_TYPES, askWords, chanceOf, heroCheck, madeIt, readCalls } from '../../core/checks.js';
 import { cardModel, pushRollCard } from './rollcard.js';
 
 const TRIES = 12;                 // CHECK_TRIES in tools/table.py: so many second tries of one throw
@@ -243,7 +243,7 @@ async function rollIt(c, redraw) {
   const equipment = sources().equipment;
   // Fetched with the first press: the second tries, the Help that is used up, and the roll mode of the sheet.
   const [extras, mode] = await Promise.all([again(() => import('../../modes/sheet/extras.js')), again(() => import('../../modes/sheet/rollmode.js'))]);
-  let { own } = heroCheck(sheetOf(c.hero), c.ask, equipment, c.dc);
+  let { own } = heroCheck(sheetOf(c.hero), c.ask, equipment, c.dc, getState().tableRules);
   if (own.next) {
     // Somebody helps with this one. It is used up before the dice fall.
     const fx = await again(() => import('./effects.js'));
@@ -256,8 +256,8 @@ async function rollIt(c, redraw) {
   const r = rollOwn(own, mode.takeRollMode());
   const kind = c.ask.save ? 'save' : own.tool ? 'tool' : own.skill ? 'skill' : 'check';
   const { label } = own;
-  const missed = c.dc !== null && r.total < c.dc && own.unsaid?.length;
-  const said = { label, kind, dc: c.dc, floor: own.floor || null, why: tiltWords(own.tilt).join(', ') || null,
+  const missed = c.dc !== null && !makesIt(r, c.dc, own.naturals) && own.unsaid?.length;
+  const said = { label, kind, dc: c.dc, floor: own.floor || null, byFace: Boolean(own.naturals), why: tiltWords(own.tilt).join(', ') || null,
     extra: missed ? `Not counted: ${inWords(own.unsaid)}` : null };
   const card = pushRollCard(cardModel({ ...said, roll: r }));
   const seat = session.colourOf(c.hero);
@@ -278,7 +278,7 @@ function askCard(c, redraw) {
   const d = sheetOf(c.hero);
   const name = nameOf(c.hero);
   const words = askWords(c.ask, equipment);
-  const at = d ? heroCheck(d, c.ask, equipment, c.dc) : null;
+  const at = d ? heroCheck(d, c.ask, equipment, c.dc, getState().tableRules) : null;
   const box = el('div', { class: 'panel accent save-ask check-ask', role: 'group', 'aria-label': `${words} for ${name}`, tabindex: '-1', 'data-check': key });
   box.append(el('span', { class: 'lvl accent' }, 'The DM asks'),
     el('h3', {}, `${whose(c)}${words}${c.dc !== null ? `, DC ${c.dc}` : ''}`));
@@ -335,14 +335,17 @@ function askCard(c, redraw) {
 function standing(c) {
   const k = kept.get(keyOf(c));
   const a = c.answer;
-  if (k?.sent && (!a || (a.by !== 'dm' && a.throw === k.throw && a.n < k.n))) return k.total;
-  return a ? a.total : k.total;
+  if (k?.sent && (!a || (a.by !== 'dm' && a.throw === k.throw && a.n < k.n))) return k;
+  return a || k;
 }
 
 /** How it went, once it is answered: a line and not a panel. Made it or not only against a DC the DM said. */
 function answeredLine(c) {
-  const total = standing(c);
-  const how = c.dc === null ? 'the DM has it' : total >= c.dc ? 'made it' : 'failed';
+  const at = standing(c);
+  const { total } = at;
+  const d = c.dc === null ? null : sheetOf(c.hero);
+  const own = d && heroCheck(d, c.ask, sources().equipment, c.dc, getState().tableRules)?.own;
+  const how = c.dc === null ? 'the DM has it' : madeIt(own, at, c.dc) ? 'made it' : 'failed';
   // "Ada Reed, Thieves' Tools: 12, failed.": one colon, before the number.
   return el('div', { class: 'strip save-said check-said', role: 'status', tabindex: '-1', 'data-check': keyOf(c) },
     `${whose(c, ', ')}${askWords(c.ask, sources().equipment)}: ${total}, ${how}.`);

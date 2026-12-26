@@ -21,7 +21,7 @@ import { ABILITIES, ABILITY_NAMES, SKILLS, fromCopper, slug, toCopper } from '..
 import { title, toolFacts } from '../../core/feats.js';
 import { DC_LADDER, chanceWords, groupChance } from '../../core/fight.js';
 import {
-  CHECK_TYPES, askWords, callLines, chanceOf, closeLine, heroCheck, isCheck, newCall, readCalls, takeCheckRolls, tally, usualAbility,
+  CHECK_TYPES, askWords, callLines, chanceOf, closeLine, heroCheck, isCheck, madeIt, newCall, readCalls, takeCheckRolls, tally, usualAbility,
 } from '../../core/checks.js';
 import { tiltWords } from '../../core/tilts.js';
 import { logAll, logOf, query, subscribe as onLogged } from '../../core/events.js';
@@ -414,7 +414,7 @@ function oddsPart(setDc) {
   const box = el('div', { class: 'call-picks' });
   const paint = () => {
     const dc = dcNow();
-    const here = inIt().map((h) => ({ ...h, at: heroCheck(h.d, check, gear, dc) }));
+    const here = inIt().map((h) => ({ ...h, at: heroCheck(h.d, check, gear, dc, getState().tableRules) }));
     const able = here.filter((h) => h.at);
     if (!able.length) {
       box.replaceChildren(el('p', { class: 'fine' }, here.length ? 'Choose an ability: no book says which one this tool uses.' : 'Nobody tries it.'));
@@ -435,7 +435,7 @@ function oddsPart(setDc) {
         chanceSaid(groupChance(able.map((h) => chanceOf(h.at, dc))))));
     }
     parts.push(el('div', { class: 'btnrow call-who', role: 'group', 'aria-label': 'How hard it is' }, DC_LADDER.map((step) => {
-      const ps = able.map((h) => chanceOf(heroCheck(h.d, check, gear, step.dc), step.dc));
+      const ps = able.map((h) => chanceOf(heroCheck(h.d, check, gear, step.dc, getState().tableRules), step.dc));
       const [best, worst] = [Math.max(...ps), Math.min(...ps)].map((p) => chanceWords(p).figure);
       return el('button', { class: 'act ghost small', type: 'button', 'aria-pressed': String(step.dc === dc), onClick: () => setDc(step.dc) },
         `${step.words}, DC ${step.dc}`, el('small', {}, best === worst ? ` ${best}` : ` best ${best}, worst ${worst}`));
@@ -458,7 +458,7 @@ function curveFold() {
     const curves = new Map();
     for (const h of inIt()) {
       if (!heroCheck(h.d, check, gear)) continue;
-      const points = dcs.map((dc) => ({ x: dc, y: drawnAt(chanceOf(heroCheck(h.d, check, gear, dc), dc)) }));
+      const points = dcs.map((dc) => ({ x: dc, y: drawnAt(chanceOf(heroCheck(h.d, check, gear, dc, getState().tableRules), dc)) }));
       const key = points.map((p) => p.y).join();
       curves.set(key, { points, who: [...(curves.get(key)?.who || []), h] });
     }
@@ -601,14 +601,14 @@ function watchPart(paint) {
   const gotOf = (h) => {
     const one = sent ? mine.calls.get(h.id) : null;
     if (one && one.call !== mine.call) return { other: true };
-    if (one?.answer) return { total: one.answer.total, note: answerNote(one.answer) };
+    if (one?.answer) return { total: one.answer.total, nat: one.answer.nat, note: answerNote(one.answer) };
     const rolled = mine.got.get(h.id) || null;
     if (!sent || !rolled) return rolled;
     // The phones were asked, and this is a roll of the log and no answer. The
     // server lets nobody roll for another player's hero, but a hero nobody
     // plays is anybody's to write a roll for: that one is typed in by the DM.
     // For the others it is said where the total is from.
-    return played(h.id) ? { total: rolled.total, note: [rolled.note, 'rolled on their sheet'].filter(Boolean).join(', ') } : null;
+    return played(h.id) ? { total: rolled.total, nat: rolled.nat, note: [rolled.note, 'rolled on their sheet'].filter(Boolean).join(', ') } : null;
   };
   /** A Stealth total of 15 or more may be kept as what it takes to find them. Never by itself. */
   const hideButtons = (h, got) => {
@@ -635,7 +635,7 @@ function watchPart(paint) {
       const has = got && !got.other;
       // Asked something else since: a total for this check would be refused.
       for (const node of typing) node.hidden = Boolean(got?.other);
-      const pass = has && dc ? got.total >= dc : null;
+      const pass = has && dc ? madeIt(heroCheck(h.d, check, gear, dc, getState().tableRules)?.own, got, dc) : null;
       marks.push(pass);
       line.className = `call-one ${pass ? 'is-made' : pass === false ? 'is-failed' : 'is-waiting'}`;
       // "13, was 7, with Tactical Mind" where no DC says more: the number never runs into the words.

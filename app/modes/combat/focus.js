@@ -7,9 +7,10 @@
  */
 
 import { readRolls } from '../../core/tilts.js';
-import { el, sign, toast } from '../../core/store.js';
+import { el, getState, sign, toast } from '../../core/store.js';
 import { describe } from '../../core/events.js';
-import { addedWords, rollOwn } from '../../core/dice.js';
+import { addedWords, makesIt, rollOwn } from '../../core/dice.js';
+import { byFace } from '../../core/tablerules.js';
 import { laidOn } from '../../core/laid.js';
 import { asHolder } from '../../core/combatant.js';
 import { endConcentration, savesDue, startConcentration } from '../../core/engine.js';
@@ -19,11 +20,11 @@ import { endConcentration, savesDue, startConcentration } from '../../core/engin
    that one has a line to write ---------- */
 
 /** Answer one save, by the app's roll or by what the table says. */
-export function answerSave(who, id, { kept = false, roll = null } = {}) {
+export function answerSave(who, id, { kept = false, roll = null, byFace: faces = false } = {}) {
   const due = savesDue(who);
   const one = due.find((x) => x.id === id);
   if (!one) return { hero: who, counted: false, events: [] };
-  const holds = roll ? roll.total >= one.dc : kept;
+  const holds = roll ? makesIt(roll, one.dc, faces) : kept;
   const rest = due.filter((x) => x !== one);
   const hero = { ...who, concentrationSaves: rest.length ? { on: who.concentration, due: rest } : null };
   const said = { counted: true, kept: holds, dc: one.dc };
@@ -155,8 +156,8 @@ export const rowNote = (c, d, { laid, ...more }, done, failed) => focusNote({ ke
  * For offerDice(): a save that was lost, and the die somebody may still add.
  * `out` is what respond() answered; what ended comes back when it reaches the DC.
  */
-export const saveAfterAll = (out, change) => async (total) => {
-  if (total < out.dc) return true;
+export const saveAfterAll = (out, change) => async (total, roll = out.rolled) => {
+  if (!makesIt({ ...roll, total }, out.dc, byFace(getState().tableRules, 'save'))) return true;
   const back = await change((who) => takeBack(who, out.hero.concentrationLast?.id)).catch(() => null);
   if (!back) return false;
   toast(back.counted ? `${out.spell} holds after all: ${total} against DC ${out.dc}` : 'That was already settled', back.counted ? 'ok' : 'info');
@@ -183,7 +184,7 @@ export async function respond(kind, id, { name = null, roll = null, mode = () =>
       return who.concentrationLast?.id === id
         ? { hero: { ...who, concentrationLast: null }, counted: true, events: [] } : { ...undone(who), counted: true };
     }
-    return answerSave(who, id, { kept: kind === 'kept', roll: rolled });
+    return answerSave(who, id, { kept: kind === 'kept', roll: rolled, byFace: byFace(getState().tableRules, 'save') });
   });
   if (!out) return null;
   if (!out.counted) { toast('That was already settled', 'info'); return out; }

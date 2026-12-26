@@ -272,6 +272,58 @@ class Dying(unittest.TestCase):
         self.assertEqual(got, [{"successes": 0, "failures": 1}, {"successes": 0, "failures": 2, "keep": "long"}, {"successes": 0, "failures": 2, "keep": "long"}])
 
 
+@unittest.skipUnless(NODE, "needs node")
+class NaturalTwentyAndOne(unittest.TestCase):
+    RULE = "const on = lay({ 'natural-rolls': { on: true, settings: { checks: true, saves: true } } }); const half = lay({ 'natural-rolls': { on: true, settings: { saves: true } } });\n"
+
+    def test_the_file_says_it_is_built(self):
+        self.assertTrue(built("natural-rolls"))
+
+    def test_what_makes_it(self):
+        got = ask(DICE + self.RULE + """const D = await import(app + 'core/dice.js');
+          const r = (nat, total, lifted) => ({ nat, total, ...(lifted ? { lifted: { from: nat, to: lifted } } : {}) });
+          say([[r(20, 12), r(1, 18), r(9, 15), r(9, 14), r(1, 18, 10), r(null, 18)].map((x) => [D.makesIt(x, 15), D.makesIt(x, 15, true)]),
+            ['check', 'skill', 'tool', 'save', 'death', 'initiative', 'attack'].map((k) => [T.byFace(on, k), T.byFace(half, k), T.byFace(lay({}), k), T.byFace(undefined, k)])])""")
+        self.assertEqual(got[0], [[False, True], [True, False], [True, True], [False, False], [True, True], [True, True]])
+        self.assertEqual(got[1], [[True, False, False, False]] * 3 + [[True, True, False, False]] + [[False] * 4] * 3)
+
+    def test_the_chance_counts_them(self):
+        got = ask(DICE + self.RULE + """const F = await import(app + 'core/fight.js'); const C = await import(app + 'core/checks.js');
+          const go = (own, dc, mode) => F.checkChance({ mod: 5, dice: [], ...own }, dc, mode);
+          const d = { saves: { dex: { mod: 20 } }, skills: { stealth: {} }, checkFor: () => ({ mod: -5, dice: [], label: 'Stealth' }) };
+          const of = (ask, rules, dc) => C.chanceOf(C.heroCheck(d, ask, null, dc, rules), dc);
+          say([go({}, 5), go({ naturals: true }, 5), go({}, 40), go({ naturals: true }, 40), go({ naturals: true }, 40, { advantage: true }), go({ naturals: true, floor: { at: 10 } }, 5), go({ naturals: true }, 15), go({}, 15),
+            of({ skill: 'stealth' }, on, 30), of({ skill: 'stealth' }, half, 30), of({ save: 'dex' }, half, 5), of({ save: 'dex' }, undefined, 5)])""")
+        want = [1, 0.95, 0, 0.05, 1 - 0.95 ** 2, 1, 0.55, 0.55, 0.05, 0, 0.95, 1]
+        self.assertEqual([round(x, 9) for x in got], [round(x, 9) for x in want])
+
+    def test_a_save_the_dm_calls_for(self):
+        got = ask(DICE + """const F = await import(app + 'core/fight.js');
+          const go = (naturals) => { const c = F.newCall({ ability: 'dex', dc: 15, targets: ['a', 'b', 'c'], ...(naturals ? { naturals } : {}) });
+            F.answerCall(c, 'a', { total: 12, nat: 20 }); F.answerCall(c, 'b', { total: 19, nat: 1 }); F.answerCall(c, 'c', { total: 19 }); return [c.answers.a.pass, c.answers.b.pass, c.answers.c.pass, 'naturals' in c]; };
+          say([go(false), go(true)])""")
+        self.assertEqual(got, [[False, True, True, False], [True, False, True, True]])
+
+    def test_the_card_and_what_is_kept_by_a_save(self):
+        got = ask(DICE + """const R = await import(app + 'ui/components/rollcard.js'); const X = await import(app + 'modes/combat/focus.js');
+          const card = (nat, total, byFace) => { const m = R.cardModel({ label: 'x', kind: 'save', dc: 15, byFace, roll: { nat, total, faces: [nat] } }); return [m.verdict.passed, m.lines]; };
+          const who = { concentration: 'Bless', concentrationId: 'k', concentrationSaves: { on: 'Bless', due: [{ id: 's', dc: 15 }] } };
+          const kept = (nat, total, byFace) => X.answerSave(structuredClone(who), 's', { roll: { nat, total }, byFace }).kept;
+          say([card(20, 12, false), card(20, 12, true), card(1, 18, true), card(9, 18, true), kept(1, 18, false), kept(1, 18, true), kept(20, 12, true)])""")
+        self.assertEqual(got[0], [False, []])
+        self.assertEqual(got[1], [True, ["At this table a 20 on the die always makes it."]])
+        self.assertEqual(got[2], [False, ["At this table a 1 on the die never makes it."]])
+        self.assertEqual(got[3:], [[True, []], True, False, True])
+
+    def test_a_roll_the_dm_reads_keeps_its_face(self):
+        got = ask(DICE + """const C = await import(app + 'core/checks.js'); const w = { mark: null, seen: new Set(), got: new Map() };
+          const e = (id, total, nat, label = 'Stealth') => ({ id, characterId: 'ann', payload: { kind: 'skill', label, total, ...(nat ? { nat } : {}) } });
+          const names = () => [{ kind: 'skill', label: 'Stealth' }]; const out = [];
+          C.takeCheckRolls(w, [e('1', 12, 20)], names); out.push(w.got.get('ann').nat);
+          C.takeCheckRolls(w, [e('1', 12, 20), { ...e('2', 16, null, 'Stealth, with Bardic Inspiration'), }], names); out.push(w.got.get('ann').nat); say(out)""")
+        self.assertEqual(got, [20, 20], "a die added to a roll does not change the face")
+
+
 GRITTY = """{ rests: { settings: { hitPoints: 'none', hitDice: 'none', exhaustion: 0, shortRests: 1 } }, 'critical-hits': { settings: { damage: 'all', plainBelow: 10 } },
   dying: { settings: { dc: 15, keep: 'long', exhaustion: 2 } }, 'instant-death': { on: true }, 'system-shock': { on: true }, flanking: { on: true },
   'natural-rolls': { on: true, settings: { checks: true, saves: true } }, initiative: { settings: { rolls: 'sides', ties: 'foes' } } }"""

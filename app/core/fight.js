@@ -13,7 +13,7 @@
  */
 
 import { conditionRules } from './conditions.js';
-import { addedWords, parse, rollOwn } from './dice.js';
+import { addedWords, makesIt, parse, rollOwn } from './dice.js';
 import { CONDITIONS } from './rules2024.js';
 import { DAMAGE_TYPES, concentrationDc, endConcentration, mitigate, oweSave } from './engine.js';
 import { bends, counted } from './laid.js';
@@ -75,7 +75,10 @@ export function checkChance(own, dc, mode = {}) {
   let [chance, all, none] = [0, true, true];
   for (const [t, p] of extra) {
     const need = dc - (own.mod || 0) - t;
-    const faces = need <= (own.floor?.at || 1) ? 20 : Math.max(0, 21 - need);
+    const low = own.floor?.at || 1;
+    let faces = need <= low ? 20 : Math.max(0, 21 - need);
+    // Where the die decides: a 20 always makes it, and a 1 that nothing lifts never does.
+    if (own.naturals) faces = Math.max(1, low > 1 ? faces : Math.min(19, faces));
     chance += p * both(faces / 20, lean);
     if (faces < 20) all = false;
     if (faces > 0) none = false;
@@ -918,7 +921,7 @@ export function openHits(events, fight, now = Date.now()) {
  * None of the four is ever sent to a player.
  */
 export function newCall({ ability, dc, targets, label = '', showDc = false, damage = null, type = null, half = true,
-  parts = null, inAura = null, from = null, puts = null }) {
+  parts = null, inAura = null, from = null, puts = null, naturals = false }) {
   const kinds = parts && parts.map((p) => ({ amount: Math.floor(Number(p?.amount)) || 0, type: p?.type || null }))
     .filter((p) => p.amount > 0);
   const n = kinds ? kinds.reduce((sum, p) => sum + p.amount, 0) : Math.floor(Number(damage));
@@ -926,7 +929,7 @@ export function newCall({ ability, dc, targets, label = '', showDc = false, dama
     label: String(label || '').trim().slice(0, 60), showDc: Boolean(showDc),
     damage: Number.isFinite(n) && n > 0 ? n : null,
     type: (kinds ? kinds.length === 1 && kinds[0].type : type) || null, half: Boolean(half),
-    targets: [...new Set(targets)], answers: {},
+    targets: [...new Set(targets)], answers: {}, ...(naturals ? { naturals: true } : {}),
     ...(kinds ? { parts: kinds } : {}), ...(inAura ? { inAura: [...new Set(inAura)] } : {}), ...(from ? { from: { ...from } } : {}),
     ...(puts?.names?.length ? { puts: { names: [...new Set(puts.names)], ends: puts.ends || null } } : {}) };
 }
@@ -934,7 +937,7 @@ export function newCall({ ability, dc, targets, label = '', showDc = false, dama
 /** A total came in. The first one stands: a second is not a second try. */
 export function answerCall(call, id, { total, nat = null, by = 'app', faces = null, why = null }) {
   if (!call.targets.includes(id) || call.answers[id] || !Number.isFinite(total)) return false;
-  call.answers[id] = { total, nat, by, pass: total >= call.dc, ...(faces ? { faces } : {}), ...(why ? { why } : {}) };
+  call.answers[id] = { total, nat, by, pass: makesIt({ total, nat }, call.dc, call.naturals), ...(faces ? { faces } : {}), ...(why ? { why } : {}) };
   return true;
 }
 
@@ -1050,7 +1053,7 @@ export function settleCall(call, rows, { statOf = itsOwn, rng = defaultRng, lain
     if (before > 0 && hp === 0 && !radiant && has(stat, 'Undead Fortitude')) {
       const dc = 5 + amount;
       const r = rollEdge(foeEdge(c, { ability: 'con', inAura: call.inAura }, { rows, statOf, lain }), saveMod(stat, 'con') ?? 0, rng);
-      stays = { dc, face: r.nat, total: r.total, saved: r.total >= dc };
+      stays = { dc, face: r.nat, total: r.total, saved: makesIt(r, dc, call.naturals) };
       if (stays.saved) hp = 1;
     }
     return { id: c.id, name: c.name, pass: call.answers[c.id].pass, amount, healed, stays, hp, temp: had - spared,

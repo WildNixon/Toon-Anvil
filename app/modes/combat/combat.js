@@ -28,7 +28,7 @@ import { saveCharacter, saveWorked } from '../../app.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
-import { settingsOf } from '../../core/tablerules.js';
+import { byFace, settingsOf } from '../../core/tablerules.js';
 import { byHand, rowNote, saveAfterAll } from './focus.js';
 import { armed, takeRollMode, rollModeBar } from '../sheet/rollmode.js';
 import { addedDice, deathAfterAll, extrasBar, offerDice, stand, swing } from '../sheet/extras.js';
@@ -157,7 +157,7 @@ function heldNote(c) {
     if (yours && out?.rolled && out.counted) takeRollMode();
     if (out?.rolled && out.kept === false) {
       const label = `${c.name}: save to keep ${out.spell}`;
-      offerFor(c, cardModel({ label, roll: out.rolled, extra: `DC ${out.dc}`, kind: 'save' }),
+      offerFor(c, cardModel({ label, roll: out.rolled, extra: `DC ${out.dc}`, kind: 'save', byFace: byFace(getState().tableRules, 'save') }),
         { kind: 'save', label, total: out.rolled.total, settle: saveAfterAll(out, (work) => changeHeld(c, work)) });
     }
     draw();

@@ -12,7 +12,7 @@ import { logAfter } from '../../core/events.js';
 import * as acts from '../../core/heroacts.js';
 import { SMITE, smites } from '../../core/spellcast.js';
 import { castEvent } from '../../core/casting.js';
-import { fmt, roll } from '../../core/dice.js';
+import { fmt, makesIt, roll } from '../../core/dice.js';
 import { spendResource } from '../../core/engine.js';
 import { chanceWords, flankGives, spread } from '../../core/fight.js';
 import { settingsOf } from '../../core/tablerules.js';
@@ -180,7 +180,7 @@ export function secondTry(one, redraw) {
   show(st);
 }
 
-const passed = (st, r = st.roll) => (st.passes ? st.passes(r) : st.dc === null ? Boolean(st.yes) : r.total >= st.dc);
+const passed = (st, r = st.roll) => (st.passes ? st.passes(r) : st.dc === null ? Boolean(st.yes) : makesIt(r, st.dc, st.said?.byFace));
 
 /** The card as it stands now: one total, and under it what may still be done. */
 function show(st) {
@@ -357,7 +357,7 @@ async function rollAgain(st) {
     if (next === false) return false;
     st.settle = next;
     return true;
-  } : st.settle ? () => st.settle(st.roll.total) : null;
+  } : st.settle ? () => st.settle(st.roll.total, st.roll) : null;
   await count(st);
 }
 
@@ -383,7 +383,7 @@ async function dieFell(st, sum, given) {
     .find((c) => ![...tries].some((x) => x.card === c) && c.querySelector('.rc-label')?.textContent.startsWith(start));
   const name = theirs?.querySelector('.rc-label').textContent.slice(start.length) || 'a die';
   st.roll = plus(before, { n: sum - given, from: name });
-  if (st.settle && await st.settle(st.roll.total) === false) { st.roll = before; return false; }
+  if (st.settle && await st.settle(st.roll.total, st.roll) === false) { st.roll = before; return false; }
   st.names.push(name);
   st.changed = true;
   if (theirs) dropCard(theirs);

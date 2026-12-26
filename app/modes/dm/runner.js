@@ -45,7 +45,7 @@ import { againstWords } from '../../core/conditions.js';
 import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
 import { cryptoRng } from '../../core/rng.js';
 import { log, logAfter, query, RULE_STAMPED, setContext } from '../../core/events.js';
-import { isOn, settingsOf } from '../../core/tablerules.js';
+import { byFace, isOn, settingsOf } from '../../core/tablerules.js';
 import { CONDITIONS, CR_XP, SKILLS, encounterBudget, fightDifficulty } from '../../core/rules2024.js';
 import { title } from '../../core/feats.js';
 import * as rules3 from '../../core/fight.js';
@@ -1425,7 +1425,7 @@ export const ownRoll = (c, mod, ...keys) => laidOn(mod, { effects: lain(c), cond
  * and `edgeOf(row)` what bends their roll: foeEdge() in core/fight.js.
  */
 export function openCall(spec, modOf, edgeOf = null) {
-  state.call = rules3.newCall(spec);
+  state.call = rules3.newCall({ ...spec, naturals: byFace(getState().tableRules, 'save') });
   const { call } = state;
   rules3.rollCall(call, state.combatants, modOf, cryptoRng('save'), edgeOf && ((c) => edgeOf(c, call)), lain);
   return call;

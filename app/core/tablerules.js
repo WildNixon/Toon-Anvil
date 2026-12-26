@@ -193,6 +193,12 @@ export function settingsOf(rules, id) {
 
 export const isOn = (rules, id, otherwise = false) => rules?.get(id)?.state.on ?? otherwise;
 
+/** Does the face of a 20 or a 1 decide this roll here? `kind` as on a roll's card: check, skill, tool or save. No other has it. */
+export function byFace(rules, kind) {
+  const r = settingsOf(rules, 'natural-rolls');
+  return Boolean(r?.on && (kind === 'save' ? r.saves : ['check', 'skill', 'tool'].includes(kind) && r.checks));
+}
+
 /** Is this rule for that hero? */
 export const reaches = (rule, heroId) => (!rule.state.only || rule.state.only.includes(heroId)) && !rule.state.not.includes(heroId);
 

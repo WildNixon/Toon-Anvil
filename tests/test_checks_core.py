@@ -510,7 +510,7 @@ say({ made: made.map((e) => [e.id, e.type, e.cat, e.characterId, e.summary]), he
 
     def test_the_module_draws_nothing(self):
         text = (ROOT / "app/core/checks.js").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r"from '([^']+)'", text), ["./rules2024.js", "./feats.js", "./fight.js"])
+        self.assertEqual(re.findall(r"from '([^']+)'", text), ["./rules2024.js", "./feats.js", "./dice.js", "./fight.js", "./tablerules.js"])
         self.assertNotRegex(text, r"document\.|window\.|modes/|store\.js")
 
 

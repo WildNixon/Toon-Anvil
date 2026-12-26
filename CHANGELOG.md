@@ -49,6 +49,9 @@ What a player does reaches the fight. Reload any page that is still open.
   before plays on without it, and the DM is offered it once.
 - **System shock.** After one blow of half a hero's hit points the fight offers the DM
   a Constitution save. What a failure does is the DM's to say.
+- **Natural 20 and 1 outside attacks.** On checks, on saving throws or on both, a 20 on
+  the die always makes it and a 1 never does. The chances, the roll's card, the DM's
+  list and the save for a concentration count it the same.
 - **A change that waits for the end of a fight** is made when the DM clears the fight,
   and before the next initiative is rolled.
 - **Whose phone is behind.** When a player's last roll was by the rules as they were,
