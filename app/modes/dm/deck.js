@@ -385,6 +385,8 @@ async function landMade(only = null) {
       // press on the sheet in the same second finds no job here, and lands nothing.
       // eslint-disable-next-line no-await-in-loop
       await changeRecord('characters', hero, (c) => {
+        // This runs again when the save was refused: what the first try landed never reached the disk.
+        got = null;
         // Another job by now is another question: it is not landed on this answer.
         if (JSON.stringify(c.making) !== JSON.stringify(job)) return c;
         const res = land(c, now, row);
