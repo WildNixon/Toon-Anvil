@@ -391,7 +391,7 @@ class TheDesk(Table):
         dm = self.desk()
         dm.evaluate(FALLS, MID)
         self.fight(dm, ("Zombie", 1), ("Ogre", 1))
-        ann = self.open("sheet", token=self.ann)
+        ann = self.open("now", token=self.ann)
         first = self.cast("Fireball", {**BALL, "damage": [{"amount": 13, "type": "fire"}, {"amount": 9, "type": "cold"}]})
         second = self.cast("Hold Person", HOLD)
         self.shows(dm, "Kim Ironhand cast Fireball: DEX save DC 13", ".cast-call")
@@ -865,7 +865,7 @@ class FromTheSheet(Table):
         kim = self.open("sheet", token=self.kim)
         kim.set_viewport_size({"width": 390, "height": 844})
         kim.evaluate(FALLS, MID)                                 # each d6 a 4: 32 fire
-        ann = self.open("sheet", token=self.ann)
+        ann = self.open("now", token=self.ann)
         kim.click("main .tabs button:text-is('Spells')")
         self.tap(kim, "Fireball")
         self.shows(kim, "The DM is asked: DEX save DC 14")

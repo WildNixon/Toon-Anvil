@@ -24,6 +24,8 @@ import * as audio from './core/audio.js';
 import * as sfx from './core/sfx.js';
 import * as moments from './ui/moments.js';
 import * as perf from './core/perf.js';
+import { menuOf, partIn, placeOf, screenIn } from './core/places.js';
+import { icon } from './ui/icons.js';
 import { askForServer, askToCloseTab, offerAwayHeroes, serverAdvice, watchForServer } from './ui/noserver.js';
 
 /**
@@ -41,40 +43,49 @@ import { askForServer, askToCloseTab, offerAwayHeroes, serverAdvice, watchForSer
 // numeric tokens on screen) and nothing that needs updating when a feature
 // lands, or fourteen sentences become fourteen small lies.
 const MODES = [
-  { id: 'sheet',     label: 'Play',      shell: 'player', group: 'Your Hero', ribbon: true,
-    blurb: 'Your character in play: roll checks, cast spells, take damage, and rest.',
+  // First: an app that is opened at the table opens on what is going on.
+  { id: 'now',       label: 'Now',       shell: 'player',
+    blurb: 'What you can do this moment: your turn, a talk, or the place you are in.',
+    load: () => import('./modes/now/now.js') },
+  { id: 'sheet',     label: 'Hero',      shell: 'player',
+    blurb: 'Your character: every number to roll, every spell, and what your class can do.',
     load: () => import('./modes/sheet/sheet.js') },
-  { id: 'build',     label: 'Build',     shell: 'player', group: 'Your Hero', ribbon: true,
+  { id: 'build',     label: 'Build',     shell: 'player',
     blurb: 'Make and grow characters: abilities, class, species, background, and gear.',
     load: () => import('./modes/build/build.js') },
-  { id: 'combat',    label: 'Combat',    shell: 'player', group: 'Adventure', ribbon: true,
+  { id: 'combat',    label: 'Combat',    shell: 'player',
     // The solo tracker. At a table the DM's runner IS the fight; a second,
     // unsynced initiative list is clutter that disagrees with the real one.
     soloOnly: true,
     blurb: 'A solo fight tracker: line up combatants, roll initiative, and keep every hit point straight.',
     load: () => import('./modes/combat/combat.js') },
-  { id: 'rp',        label: 'Roleplay',  shell: 'player', group: 'Adventure', ribbon: true,
+  { id: 'rp',        label: 'Roleplay',  shell: 'player',
     blurb: 'Log the story as it happens: promises made, people met, and moments worth keeping.',
     load: () => import('./modes/rp/rp.js') },
-  { id: 'shop',      label: 'Market',    shell: 'player', group: 'Adventure', ribbon: true,
+  { id: 'pack',      label: 'Pack',      shell: 'player',
+    blurb: 'What you carry: use it, wear it, give it away, or put down something you found.',
+    load: () => import('./modes/pack/pack.js') },
+  { id: 'shop',      label: 'Market',    shell: 'player',
     blurb: 'Browse the shops the DM has opened, buy kit, and sell your loot.',
     load: () => import('./modes/shop/shop.js') },
-  { id: 'chronicle', label: 'Chronicle', shell: 'player', group: 'Adventure', ribbon: true,
+  { id: 'chronicle', label: 'Chronicle', shell: 'player',
     blurb: 'The full record of your adventures: every roll, purchase, and story beat, kept by day.',
     load: () => import('./modes/chronicle/chronicle.js') },
-  { id: 'table',     label: 'Party',     shell: 'player', group: 'Adventure', tableOnly: true, ribbon: true,
+  { id: 'table',     label: 'Party',     shell: 'player', tableOnly: true,
     blurb: 'Everyone at the table: who is playing, how the party is doing, and the world you are in.',
     load: () => import('./modes/table/table.js') },
 
   // The DM shell: an entirely different app. Same solo as at a table.
-  { id: 'dm-stage',  label: 'Stage', shell: 'dm', group: 'The Session',
-    blurb: 'Run the session live: the fight, the party board, and the levers only you hold.',
-    load: () => import('./modes/dm/stage-mode.js') },
-  // Not first: the DM's app opens on the first of these.
-  { id: 'dm-screen', label: 'Screen', shell: 'dm', group: 'The Session',
+  // First: the DM's app opens here. Its five parts are the five places of the rail.
+  { id: 'dm-screen', label: 'Screen', shell: 'dm',
     blurb: 'The whole evening on one screen: the numbers, the fight, the scene, the talk, and the campaign.',
     load: () => import('./modes/dm/screen-mode.js') },
-  { id: 'dm-deck',   label: 'Deck',  shell: 'dm', group: 'The Session',
+  // No button of its own: the fight is on the Screen's Combat, and the rest beside it.
+  // The address goes on working, for a link and for who has it bookmarked.
+  { id: 'dm-stage',  label: 'Stage', shell: 'dm',
+    blurb: 'Run the session live: the fight, the party board, and the levers only you hold.',
+    load: () => import('./modes/dm/stage-mode.js') },
+  { id: 'dm-deck',   label: 'Deck',  shell: 'dm',
     blurb: 'The campaign dashboard: the calendar, the sky, regions, factions, clocks, and the map.',
     // Asked for with the Deck. Else a browser finds them one after the other, inside each other.
     load: () => {
@@ -82,19 +93,19 @@ const MODES = [
         () => import('./ui/find-data.js'), () => import('./core/calendar-text.js')]) get().catch(() => {});
       return import('./modes/dm/deck.js');
     } },
-  { id: 'dm-prep',   label: 'Prep',  shell: 'dm', group: 'The Session',
+  { id: 'dm-prep',   label: 'Prep',  shell: 'dm',
     blurb: 'Get ready for the next session: the prep sheet, the recap, and who is coming.',
     load: () => import('./modes/dm/prep.js') },
-  { id: 'dm-world',  label: 'World', shell: 'dm', group: 'The Campaign',
+  { id: 'dm-world',  label: 'World', shell: 'dm',
     blurb: 'Prep and reference: the bestiary, encounter building, treasure, and the rules.',
     load: () => import('./modes/dm/world-mode.js') },
-  { id: 'dm-book',   label: 'World book', shell: 'dm', group: 'The Campaign',
+  { id: 'dm-book',   label: 'World book', shell: 'dm',
     blurb: 'Everybody and everything you have written down: people, regions, factions, and pages.',
     load: () => import('./modes/dm/book.js') },
-  { id: 'dm-story',  label: 'Story', shell: 'dm', group: 'The Campaign',
+  { id: 'dm-story',  label: 'Story', shell: 'dm',
     blurb: 'How the campaign is going: pacing, spotlight, and what the record says between sessions.',
     load: () => import('./modes/dm/story-mode.js') },
-  { id: 'dm-setup',  label: 'Setup', shell: 'dm', group: 'The Campaign',
+  { id: 'dm-setup',  label: 'Setup', shell: 'dm',
     blurb: 'Get ready to play: forge a ready party, open the forge, and accept homebrew and books.',
     load: () => import('./modes/dm/setup-mode.js') },
 
@@ -102,7 +113,7 @@ const MODES = [
   // because hosting and joining are one room seen from two sides. Listed
   // LAST on purpose: the boot mode falls back to visibleModes()[0], and
   // putting the lobby earlier would quietly move the DM's home screen.
-  { id: 'lobby',     label: 'Lobby',     always: true,    group: 'The Table',
+  { id: 'lobby',     label: 'Lobby',     always: true,
     blurb: 'Where a session starts: set the campaign, host the table, and watch everyone arrive.',
     load: () => import('./modes/lobby/lobby.js') },
 
@@ -418,6 +429,7 @@ function paintNameplate(entry) {
   if (!head) return;
   const look = CLASSES[document.documentElement.dataset.class];
   head.hidden = false;
+  head.dataset.for = entry.id;
   head.innerHTML = `<div class="head"><h2>${esc(entry.label)}</h2>`
     + (look ? `<span class="voice">${esc(look.voice)}</span>` : '')
     + '<div class="bar"></div></div>'
@@ -460,7 +472,7 @@ async function renderMode() {
   if (!entry) {
     entry = allowed[0] || MODES[0];
     setState({ mode: entry.id });
-    if (location.hash.replace('#', '') !== entry.id) location.hash = `#${entry.id}`;
+    if (screenIn(location.hash.slice(1)) !== entry.id) location.hash = `#${entry.id}`;
     // That drew it already. Going on would take the word that it is on the
     // screen off the one that is, and it would hear no news from then on.
     if (seq !== renderSeq) return newest;
@@ -593,15 +605,20 @@ async function renderMode() {
   renderNav();
 }
 
-export function go(mode) {
-  if (getState().mode === mode) return;
-  setState({ mode });
-  location.hash = `#${mode}`;
+/** `to` is a screen, or a part of one: "dm-screen/talk". */
+export function go(to) {
+  const mode = screenIn(to);
+  const part = partIn(to);
+  const { mode: at, part: seen } = getState();
+  if (at === mode && (!part || part === seen)) return;
+  setState(at === mode ? { part } : { mode, part });
+  location.hash = `#${to}`;
 }
 
 /** The same for one thing on that screen, which may be the screen already open. */
-export function goTo(mode) {
-  if (getState().mode !== mode) { go(mode); return; }
+export function goTo(to) {
+  if (getState().mode !== screenIn(to)) { go(to); return; }
+  if (partIn(to)) go(to);
   paintedMode = null;      // arriving, so what is typed there is not put back
   renderMode();
 }
@@ -641,12 +658,6 @@ export async function refreshChrome() {
   if (!visibleModes().some((m) => m.id === getState().mode)) await renderMode();
 }
 
-// A cog, drawn inline so it inherits currentColor and ships no asset.
-const GEAR_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-  + 'stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/>'
-  + '<path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1'
-  + 'M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>';
-
 /**
  * The seat plaque: which app this is, always on screen.
  *
@@ -675,60 +686,93 @@ function renderSeatPlaque() {
   wearLook();
 }
 
+let navShows = '';         // what the menu was last built for
+let workshopOpen = false;
+
+const labelOf = (id) => MODES.find((m) => m.id === id)?.label || id;
+
+/** A button of the menu. `data-mode` is where it goes, which the tests and the marks look for. */
+function navButton(address, label, { pic = null, cls = '' } = {}) {
+  const b = el('button', { type: 'button', class: cls || null, 'data-mode': address, onClick: () => { workshopOpen = false; go(address); renderNav(); } });
+  if (pic) b.append(icon(pic));
+  b.append(el('span', {}, label));
+  return b;
+}
+
+/**
+ * The menu: five places, always in sight. At the foot of a phone, in the bar
+ * at the top on a wide screen, and down the left side of the DM's desk, with
+ * the Workshop under them for what is done between sessions.
+ *
+ * It is built when the screens there are change, and only marked otherwise, so
+ * a finger or the keyboard stays on the button it is on.
+ */
 function renderNav() {
   renderSeatPlaque();
   const nav = $('#modes');
-  const { mode } = getState();
-  nav.innerHTML = '';
-
-  const makeButton = (m) => {
-    const b = document.createElement('button');
-    if (m.gear) {
-      b.className = 'gearbtn';
-      // The word stays in textContent (visually hidden) so the button still
-      // answers to "Settings" - for screen readers and for the UI tests,
-      // which find buttons by their text.
-      b.innerHTML = `${GEAR_SVG}<span class="vh">Settings</span>`;
-      b.title = 'Settings';
-    } else {
-      b.textContent = m.label;
+  const dm = session.isDm();
+  const { mode, part, marks = {} } = getState();
+  const ids = visibleModes().map((m) => m.id);
+  const { places, more } = menuOf(dm ? 'dm' : 'player', ids);
+  const shows = JSON.stringify([dm, places, more]);
+  if (shows !== navShows) {
+    navShows = shows;
+    nav.replaceChildren(...places.map((p) => {
+      const b = navButton(p.parts[0].address, p.label, { pic: p.id, cls: 'place' });
+      b.dataset.place = p.id;
+      b.dataset.modes = p.parts.map((x) => x.address).join(' ');
+      return b;
+    }));
+    if (dm) {
+      nav.append(el('button', { type: 'button', class: 'place is-quiet', id: 'workshop', 'aria-controls': 'workshop-list',
+        title: 'What is done between sessions', onClick: () => { workshopOpen = !workshopOpen; renderNav(); } }, icon('workshop'), el('span', {}, 'Workshop')),
+      el('div', { id: 'workshop-list', class: 'workshop', role: 'group', 'aria-label': 'Between sessions' },
+        more.map((id) => {
+          const b = navButton(id, labelOf(id));
+          b.append(el('small', { 'aria-hidden': 'true', 'data-says': MODES.find((m) => m.id === id).blurb.split(':')[0] }));
+          return b;
+        })));
     }
-    b.setAttribute('aria-current', String(m.id === mode));
-    b.addEventListener('click', () => go(m.id));
+    nav.append(navButton('settings', 'Settings', { pic: 'settings', cls: 'place is-quiet gearbtn' }));
+  }
+  const here = placeOf(places, mode, part);
+  for (const b of nav.querySelectorAll('[data-place]')) {
+    b.setAttribute('aria-current', String(b.dataset.place === here?.id));
+    const n = marks[b.dataset.place];
+    if (n) { b.dataset.mark = n.n || ''; b.setAttribute('aria-label', `${b.textContent}, ${n.words}`); } else { delete b.dataset.mark; b.removeAttribute('aria-label'); }
+  }
+  nav.querySelector('.gearbtn')?.setAttribute('aria-current', String(mode === 'settings'));
+  const list = $('#workshop-list');
+  if (list) {
+    list.hidden = !workshopOpen;
+    const shut = $('#workshop');
+    shut.setAttribute('aria-expanded', String(workshopOpen));
+    shut.setAttribute('aria-current', String(more.includes(mode)));
+    for (const b of list.children) b.setAttribute('aria-current', String(b.dataset.mode === mode));
+  }
+  // The parts of a place that has more than one.
+  const parts = $('#parts');
+  parts.hidden = !here || here.parts.length < 2;
+  parts.replaceChildren(...(parts.hidden ? [] : here.parts.map((x) => {
+    const b = navButton(x.address, x.label);
+    const on = screenIn(x.address) === mode;
+    b.setAttribute('aria-current', String(on));
     return b;
-  };
-
-  // Group labels are spans, never buttons - they must not be clickable and
-  // must never collide with a button-by-label lookup.
-  let currentGroup = null;
-  let groupBox = null;
-  for (const m of visibleModes()) {
-    if (m.gear) continue;
-    if (m.group !== currentGroup) {
-      currentGroup = m.group;
-      groupBox = document.createElement('div');
-      groupBox.className = 'navgroup';
-      const label = document.createElement('span');
-      label.className = 'navgroup-label';
-      label.textContent = m.group;
-      groupBox.append(label);
-      nav.append(groupBox);
-    }
-    groupBox.append(makeButton(m));
-  }
-  const gear = MODES.find((m) => m.gear);
-  if (gear) nav.append(makeButton(gear));
-
-  // On a phone the row scrolls, and it is rebuilt from its start: without
-  // this the screen you are on is off the edge from Combat onwards.
-  const here = nav.querySelector('[aria-current="true"]');
-  if (here && nav.scrollWidth > nav.clientWidth) {
-    const left = here.offsetLeft;
-    const right = left + here.offsetWidth;
-    if (right > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = right - nav.clientWidth + 24;
-    else if (left < nav.scrollLeft) nav.scrollLeft = left - 24;
-  }
+  })));
 }
+
+// The fold of the Workshop closes as a menu does.
+document.addEventListener('pointerdown', (e) => {
+  if (workshopOpen && !e.target.closest?.('#workshop, #workshop-list')) { workshopOpen = false; renderNav(); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !workshopOpen) return;
+  workshopOpen = false;
+  renderNav();
+  $('#workshop')?.focus();
+});
+watch('part', () => renderNav());
+watch('marks', () => renderNav());
 
 // The corner readout became the hero ribbon (ui/ribbon.js), mounted at boot.
 // This stays as the one call site the rest of the shell knows about.
@@ -739,7 +783,10 @@ function renderWho() { ribbonModule?.refresh(); }
 async function mountRibbon() {
   ribbonModule = await again(() => import('./ui/ribbon.js'));
   ribbonModule.mount($('#ribbon'), {
-    ribbonModes: MODES.filter((m) => m.ribbon).map((m) => m.id),
+    shown: () => !session.isDm(),
+    behind: () => menuOf('player', visibleModes().map((m) => m.id)).more.map((id) => ({ id, label: labelOf(id) })),
+    seat: () => (session.isOpen() || session.waiting() ? null : () => $('#seat')?.click()),
+    find: openFind,
     describeClasses,
     adjustHp,
     selectCharacter,
@@ -748,7 +795,7 @@ async function mountRibbon() {
     // A ribbon heal repaints only the modes that display vitals; anything
     // else keeps its half-typed state.
     rerenderVitals: () => {
-      if (['sheet', 'combat', 'table'].includes(getState().mode)) renderMode();
+      if (['now', 'sheet', 'combat', 'table'].includes(getState().mode)) renderMode();
     },
     rerenderMode: () => renderMode(),
   });
@@ -773,7 +820,7 @@ function ownHeroes(characters) {
     ? characters.filter((c) => session.mayEdit(c)) : [];
 }
 
-const HERO_SCREENS = ['sheet', 'build', 'combat', 'shop', 'table'];
+const HERO_SCREENS = ['now', 'sheet', 'pack', 'build', 'combat', 'shop', 'table'];
 
 /** "No" and "that file is damaged" are answers: asking again changes nothing. */
 const isAnswer = (err) => Boolean(err?.refused || err?.damaged);
@@ -899,7 +946,7 @@ async function watchTheTable() {
       // Build's locks read them, so the visible mode repaints. Rare events;
       // nothing worth protecting is typed on those screens.
       // Another hero in hand is every hero screen's business.
-      else if ((handed ? [...HERO_SCREENS, 'rp'] : ['sheet', 'build']).includes(getState().mode)) await renderMode();
+      else if ((handed ? [...HERO_SCREENS, 'rp'] : ['now', 'sheet', 'pack', 'build']).includes(getState().mode)) await renderMode();
       // And it can be the table opening or closing around a browser that
       // never joined - the gate appears and disappears live.
       await mountGates();
@@ -1005,7 +1052,7 @@ async function mountGates() {
           // mode already being the sheet, so adding the lobby silently left
           // a player who had just picked a character sitting in the queue
           // looking at it. You chose someone - here they are.
-          go('sheet');
+          go('now');
         }
         return renderMode();
       },
@@ -1224,7 +1271,7 @@ const started = () => window.__toonStarted?.();
 
 // The texts of the spells are a sixth of what a start downloads, and only these
 // screens show them. The others open without.
-for (const m of MODES.filter(({ id }) => ['sheet', 'build', 'dm-setup'].includes(id))) {
+for (const m of MODES.filter(({ id }) => ['now', 'sheet', 'build', 'dm-setup'].includes(id))) {
   const { load } = m;
   m.load = () => Promise.all([load(), withSpells()]).then(([mod]) => mod);
 }
@@ -1333,21 +1380,21 @@ async function boot() {
 
   // Legacy hash: the DM screen used to be one mode with lens tabs.
   const rawHash = location.hash.replace('#', '');
-  const hash = rawHash === 'dm' ? 'dm-stage' : rawHash;
+  const hash = rawHash === 'dm' ? 'dm-screen' : rawHash;
   // A table that is open but not started means everyone is still gathering,
   // and the lobby is where gathering happens - so that is where a boot lands
   // rather than dropping someone onto a character sheet with no sense that
   // anyone else is there. An explicit hash still wins: somebody who
   // bookmarked their sheet gets their sheet.
   const gathering = session.waiting() || (session.isOpen() && !session.started());
-  const mode = visibleModes().some((m) => m.id === hash)
-    ? hash
+  const mode = visibleModes().some((m) => m.id === screenIn(hash))
+    ? screenIn(hash)
     : gathering ? 'lobby'
       : (visibleModes()[0]?.id || 'build');
   // On its way while the hero is read. renderMode asks again, and says so if it fails.
   MODES.find((m) => m.id === mode)?.load().catch(() => {});
   if (first) await selectCharacter(first.id);
-  setState({ mode });
+  setState({ mode, part: mode === screenIn(hash) ? partIn(hash) : null });
 
   // Watch BEFORE anything renders. The watcher baselines on the current
   // revision the moment it starts; putting it after the first paint left a
@@ -1397,7 +1444,9 @@ async function boot() {
 
 window.addEventListener('hashchange', () => {
   const hash = location.hash.replace('#', '');
-  if (visibleModes().some((m) => m.id === hash)) setState({ mode: hash });
+  const mode = screenIn(hash);
+  if (!visibleModes().some((m) => m.id === mode)) return;
+  setState({ mode, ...(partIn(hash) || getState().mode !== mode ? { part: partIn(hash) } : {}) });
 });
 
 // The page itself can go: a reload, a closed tab, a phone that puts the app

@@ -131,8 +131,8 @@ class Evening(Screens):
     def scene(self, rid=None):
         return self.disk("scenes", rid or self.rid)
 
-    def go(self, words_, mode):
-        self.desk.click(f"header :is(button, a):text-is('{words_}')")
+    def go(self, mode):
+        self.desk.evaluate("(m) => { location.hash = m; }", mode)
         self.desk.wait_for_selector(f"main [data-rendered='{mode}']")
 
     def way(self, page, name):
@@ -169,7 +169,7 @@ class Evening(Screens):
         self.rid = dm.get_attribute("[data-talk-ready]", "data-talk-ready")
         self.assertEqual([o["text"] for o in self.scene()["objections"]], [SAID, NEXT, THEN, HELD])
 
-        self.go("World book", "dm-book")
+        self.go("dm-book")
         dm.locator(f"main [data-rendered='dm-book'] :text('{NAME}')").first.click()
         fold = dm.locator(".talk-sheet > details")
         fold.locator("summary").first.click()
@@ -193,7 +193,7 @@ class Evening(Screens):
         self.assertEqual(kim.locator(".talk-card").count() + ren.locator(".talk-card").count(), 0)
 
         # 2. It opens. Hidden still, the person is "Someone"; then the DM shows them.
-        self.go("Stage", "dm-stage")
+        self.go("dm-stage")
         dm.wait_for_selector("[data-talk-ready], .talk-panel > summary")
         if not dm.locator("[data-talk-ready] button").first.is_visible():
             dm.click(".talk-panel > summary")
@@ -308,8 +308,8 @@ class Evening(Screens):
         self.assertEqual([t["id"] for t in after["talks"]], [self.rid])
         self.keep("scenes", {**self.scene(), "id": "scn-later00000", "title": WAITS, "state": "ready", "turns": [], "end": None, "facts": [],
                              "claims": [], "heard": [], "interest": 2, "patience": 3, "objections": []})
-        self.go("World book", "dm-book")
-        self.go("Stage", "dm-stage")
+        self.go("dm-book")
+        self.go("dm-stage")
         dm.wait_for_selector("[data-talk-ready], .talk-panel > summary")
         if not dm.locator("[data-talk-ready] button").first.is_visible():
             dm.click(".talk-panel > summary")

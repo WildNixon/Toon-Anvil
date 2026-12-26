@@ -52,7 +52,7 @@ class Table(effects.Effects):
         return {k: v for k, v in (self.disk("characters", hid).get("slotState") or {}).items() if v}
 
     def overview(self, page):
-        page.click("main .tabs button:text-is('Overview')")
+        page.click("#modes [data-place='hero']")
 
 
 class SoloFight(Table):
@@ -545,7 +545,7 @@ class Phones(trades.Trading):
         self.keep("characters", {**self.disk("characters", "bob"), "effects": [DIE]})
         bob = self.phone("bob")
         bob.set_viewport_size({"width": 320, "height": 700})
-        bob.get_by_role("tab", name="Overview").click()
+        bob.click("#modes [data-place='hero']")
         bob.click("main .is-init")
         bob.wait_for_selector("#rollcards button")
         self.ask(self.seats["ann"], "offer", **{"from": "ann", "to": "bob", "give": {"coins": {"gp": 1}}})
@@ -588,7 +588,7 @@ class OwnDevice(Screens):
         page.evaluate("""async (rows) => { const { db } = await import('/core/db.js'); for (const [k, r] of rows) await db.put(k, r); }""",
                       [["campaigns", CAMPAIGN], ["characters", trades.ANN], ["characters", trades.BOB], ["trades", t]])
         page.reload()
-        page.get_by_role("tab", name="Inventory").click()
+        page.click("#modes [data-place='pack']")
         page.wait_for_selector(".trades .trade-card")
         self.assertEqual(page.locator(".trade-card button").all_inner_texts(), ["Call it off"])
         page.click(".trade-card button")

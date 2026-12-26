@@ -388,9 +388,9 @@ function actionsFor(e) {
     case 'rules': return [{ label: 'Open in the rules', main: leaveTo((s) => s.openInWorld('reference', record)) }];
     case 'events': return [{ label: 'Open in the Story', main: leaveTo((s) => s.openInStory(record.ev)) }];
     case 'fights':
-      return [walk('Go to the Stage', 'dm-stage'), { label: 'Add to the fight', main: () => toFight((record.monsters || [])
+      return [walk('Go to Combat', 'dm-screen/combat'), { label: 'Add to the fight', main: () => toFight((record.monsters || [])
         .map((m) => ({ monster: box.finds.record('monsters', m.monsterId) || QUICK_FOES.find((q) => q.id === m.monsterId), count: m.count })), record.name) }];
-    case 'heroes': return [walk('Go to the Stage', 'dm-stage')];
+    case 'heroes': return [walk('Go to Combat', 'dm-screen/combat')];
     case 'maps': {
       const kind = LINKS[record.pin?.linkKind];
       return [{ label: 'Open on the Deck', main: leaveTo((s) => s.openEntry('maps', e.id)) }, kind && record.pin.linkId
@@ -403,12 +403,13 @@ function actionsFor(e) {
 function forPlayer(e, record) {
   switch (e.group) {
     case 'people': return [walk('Go to Roleplay', 'rp')];
-    case 'spells': case 'items': return [walk('Go to Play', 'sheet')];
+    case 'spells': return [walk('Go to Hero', 'sheet')];
+    case 'items': return [walk('Go to Pack', 'pack')];
     case 'events': return [walk('Go to the Chronicle', 'chronicle')];
     case 'pages': if (record.kind === 'recap') return [walk('Read it in the Chronicle', 'chronicle')]; break;
     case 'heroes':
       if (record.own) {
-        return [{ label: 'Open on Play', main: async () => {
+        return [{ label: 'Open this hero', main: async () => {
           close(false);
           if (getState().characterId !== e.id) await selectCharacter(e.id);
           goTo('sheet');           // Play may be open already, with the other hero on it
@@ -437,7 +438,7 @@ async function toFight(list, name) {
     if (!there.length) { toast('None of those monsters are in the bestiary any more', 'warn'); return; }
     // Also over the Stage: that it is the screen does not say it has read the fight yet.
     if (!await runner.bringToFight(add)) return;
-    if (getState().mode === 'dm-stage') live.wake('encounters');
+    if (['dm-stage', 'dm-screen'].includes(getState().mode)) live.wake('encounters');
     toast(`${name} added to the fight`, 'ok');
   } catch (err) {
     toast(String(err.message || err), 'bad');

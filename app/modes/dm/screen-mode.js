@@ -19,7 +19,8 @@
  * screen-main.js, screen-scene.js and screen-campaign.js.
  */
 
-import { el, getState, inTurn, keeping, setState, toast } from '../../core/store.js';
+import { el, getState, inTurn, keeping, setState, toast, watch } from '../../core/store.js';
+import { go as openPlace } from '../../app.js';
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
@@ -28,7 +29,7 @@ import { derive } from '../../core/derive.js';
 import { allPages, changePage, keepPages, pagesOf } from '../../core/pages.js';
 import { TABS, chapterOf, draftsOf, isTab, openGaps, opensOn, scenesIn, sceneOf, screenOf } from '../../core/screen.js';
 import { recover, hearFight, hearTable, followHeroes, onFightMoved, publish, state as fight } from './runner.js';
-import { loadSheet, tabs } from '../../ui/kit.js';
+import { loadSheet } from '../../ui/kit.js';
 import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
 import { sendNotice } from './stage.js';
@@ -65,8 +66,13 @@ const remember = () => { try { localStorage.setItem(KEY, JSON.stringify(mine)); 
 
 const left = () => !container || container.dataset.rendered !== NAME;
 
+// The five tabs are the five places of the rail, so the address says which is open.
+watch('part', ({ part }) => { if (left() || !isTab(part) || part === mine.tab) return; mine.tab = part; remember(); draw(); });
+
 export async function render(root) {
   container = root;
+  const { part } = getState();
+  if (isTab(part)) { mine.tab = part; remember(); } else setState({ part: mine.tab });
   const here = () => root === container && !left();
   let drawn = false;
   const cast = db.list('npcs').catch(() => []);
@@ -162,6 +168,7 @@ function stand() {
 function go(tab) {
   mine.tab = isTab(tab) ? tab : 'main';
   remember();
+  openPlace(`${NAME}/${mine.tab}`);
   draw();
 }
 
@@ -196,12 +203,13 @@ function draw({ fresh = false } = {}) {
 function paint() {
   followHeroes(getState().characters || [], makeCtx({ redraw: draw }).sources());
   const S = stand();
+  // What is still to be filled in, on the rail's own buttons.
   const open = (tab) => S.gaps.filter((g) => g.tab === tab).length;
-  const label = (id) => { const n = !S.run && open(id); return n ? `${TABS[id]} (${n} open)` : TABS[id]; };
-  const body = el('div', { class: 'scr-body', role: 'tabpanel', 'aria-label': TABS[mine.tab] },
+  const marks = S.run ? {} : Object.fromEntries(Object.keys(TABS).filter(open).map((id) => [id, { n: open(id), words: `${open(id)} open` }]));
+  if (JSON.stringify(marks) !== JSON.stringify(getState().marks || {})) setState({ marks });
+  const body = el('div', { class: 'scr-body', role: 'region', 'aria-label': TABS[mine.tab] },
     { main: mainTab, combat: combatTab, out: outTab, talk: talkTab, campaign: campaignTab }[mine.tab](S));
   container.replaceChildren(...[sendNotice(), campaign ? dueStrip(() => ({ campaign, keep: adopt })) : null, sceneBar(S),
-    tabs({ items: Object.keys(TABS).map((id) => ({ id, label: label(id) })), active: mine.tab, onSelect: go }),
     !S.scene && campaign && mine.tab === 'main' && !S.run ? noScene(S) : null, body].filter(Boolean));
   publish();
 }

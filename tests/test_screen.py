@@ -145,7 +145,7 @@ class Bell(Screens):
         return self.open("dm-screen", role="dm")
 
     def tab(self, page, name):
-        page.locator(".tab").filter(has_text=name).first.click()
+        page.locator("#modes [data-place]").filter(has_text=name if name != "Combat" else re.compile("^Combat")).first.click()
 
     def words(self, page):
         return page.inner_text("main")
@@ -183,7 +183,7 @@ class OneScreen(Bell):
             page.select_option("[data-keep='scr:scene']", scene)
             for run in ("scr:setup", "scr:run"):
                 page.click(f"[data-keep='{run}']")
-                self.assertEqual(page.locator("main .tab").count(), 5)
+                self.assertEqual(page.locator("#modes [data-place]").count(), 5)
                 for name in ("Main", "Combat", "Out", "Talk", "Campaign"):
                     self.tab(page, name)
                     self.assertGreater(len(self.words(page)), 150)

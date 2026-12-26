@@ -14,7 +14,7 @@ from unittest import mock
 
 import tests.test_v37_crew as crew
 import tests.test_words as words
-from tests._harness import serve
+from tests._harness import serve, hp_box, hurt
 from tests.test_link import hero
 from tests.test_words import CAMPAIGN, Screens
 
@@ -226,8 +226,6 @@ class ThePhone(Fight):
             box = ann.locator(part).bounding_box()
             self.assertLess(box["y"] + box["height"], PHONE["height"], part)
         crew.fight.shoot(ann, "first-screen")
-        # And the first number on the page is still the damage.
-        self.assertEqual(ann.locator("main input[type=number]").first.input_value(), "5")
 
     def test_two_heroes_of_one_player_are_told_apart(self):
         self.keep("characters", hero("bo", "Bo Reed"))
@@ -266,12 +264,12 @@ class OnTheSheet(Screens):
         page = self.open("sheet")
         self.slow(page)
         was = self.disk("characters", "kim")["hp"]["current"]
-        page.locator("main input[type=number]").first.fill("10")
-        page.locator("main button:text-is('Damage')").dblclick()
+        hp_box(page).fill("10")
+        page.locator("#rb-hp button:text-is('Damage')").dblclick()
         page.wait_for_timeout(1500)
         self.assertEqual(self.disk("characters", "kim")["hp"]["current"], was - 10)
-        page.locator("main button:text-is('Damage')").click()          # a new press counts
-        self.came(lambda: self.disk("characters", "kim")["hp"]["current"], was - 15)
+        page.locator("#rb-hp button:text-is('Damage')").click()          # a new press counts
+        self.came(lambda: self.disk("characters", "kim")["hp"]["current"], was - 11)
 
     def test_a_death_save_tapped_twice_is_one(self):
         self.keep("characters", {**self.disk("characters", "kim"), "hp": {"current": 0, "max": 28, "temp": 0},

@@ -522,7 +522,7 @@ class OnThePhone(screens.Table):
         self.came(lambda: len(self.story("concentration_broken")), 1)
         self.came(lambda: len(self.story("effect_ended")), 1)
         # Bob's wand goes to Ann.
-        bob.click("main .tabs button:text-is('Inventory')")
+        bob.click("#modes [data-place='pack']")
         self.press(bob, "Trade or give")
         bob.select_option(".trade-whos select", "ann")
         bob.click(".trade-thing label:has-text('Wand of Fireballs')")
@@ -538,7 +538,7 @@ class OnThePhone(screens.Table):
         self.came(lambda: [i["name"] for i in self.disk("characters", "ann").get("inventory") or []], [WAND["name"]])
         its = self.disk("characters", "ann")["inventory"][0]
         self.assertEqual((its["charges"], its["attuned"], its["listCp"]), (WAND["charges"], False, WAND["listCp"]))
-        ann.click("main .tabs button:text-is('Inventory')")
+        ann.click("#modes [data-place='pack']")
         self.until(ann, "() => [...document.querySelectorAll('.item-name')].some((n) => n.innerText.includes('Wand of Fireballs'))")
         ann.evaluate("() => document.querySelector('.item-name').scrollIntoView({ block: 'center' })")
         self.picture(ann, "8-ann-has-the-wand")

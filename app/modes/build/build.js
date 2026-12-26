@@ -210,7 +210,7 @@ function equipmentPanel(ch, compendium) {
       ch.startingEquipment === 'skipped'
         ? 'Kept the 15 GP stake. The Market is open whenever you are.'
         : `Took option ${ch.startingEquipment.toUpperCase()}. `
-          + 'Armour arrived equipped; the rest is in your inventory on Play.'));
+          + 'Armour arrived equipped; the rest is in your Pack.'));
   } else {
     panel.append(el('p', { class: 'fine' },
       'One package, once - taking it replaces the 15 GP stake with the '
@@ -319,7 +319,7 @@ function spellsPanel(ch, compendium) {
     const given = el('div', { class: 'panel rivets' }, el('h3', {}, 'Spellbook'),
       el('p', {}, [...granted].sort().join(', ')),
       el('p', { class: 'fine' }, `From ${[...new Set(getState().derived.grantedSpells.map((s) => s.from))].join(' and ')}. `
-        + 'Cast them on Play, under Spells. Those of a feat are picked above, under Feats.'));
+        + 'Cast them on Now, or on Hero under Spells. Those of a feat are picked above, under Feats.'));
     given.dataset.choice = 'spells';
     return given;
   }

@@ -117,10 +117,10 @@ class OneEvening(Trading):
         dm.locator(".drawer-thing").filter(has_text=what).locator("button:text-is('Say what it is')").click()
 
     def armor_class(self, page):
-        page.get_by_role("tab", name="Overview").click()
+        page.click("#modes [data-place='hero']")
         page.wait_for_selector("main .is-ac")
         n = int(re.search(r"\d+", page.inner_text("main .is-ac")).group())
-        page.get_by_role("tab", name="Inventory").click()
+        page.click("#modes [data-place='pack']")
         page.wait_for_selector(".trades button")
         return n
 

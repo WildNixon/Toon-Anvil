@@ -80,7 +80,7 @@ function fight(page, host) {
           c.encounterTemplates = [...(c.encounterTemplates || []), { id, name: page.name.slice(0, 60), monsters: all.map((f) => ({ monsterId: f.m.id, count: f.count })) }];
         });
         toast(`Prepared: ${page.name}`, 'ok');
-      }, 'adv-keep')), button('Open the Stage', () => go('dm-stage'))));
+      }, 'adv-keep')), button('Open Combat', () => go('dm-screen/combat'))));
   }, () => box.replaceChildren(el('p', { class: 'muted fine' }, 'The monsters could not be read. Open the page again.')));
   return box;
 }

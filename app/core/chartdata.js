@@ -427,7 +427,7 @@ export const METRICS = {
       return { rowHead: 'Foe', valueHead: 'Hit points',
         rows: (ctx.encounter?.combatants || []).filter((c) => c?.side === 'enemy' && Number(c.hpMax) > 0)
           .map((c) => ({ id: c.id, label: c.name, value: Number(c.hp) || 0, max: Number(c.hpMax) })),
-        empty: 'No foes on the Stage.' };
+        empty: 'No foes in Combat.' };
     },
   },
 };

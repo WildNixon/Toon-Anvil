@@ -900,7 +900,7 @@ class OnTheSheet(Screens):
     def test_a_worn_cloak_is_in_the_armor_class_and_the_row_says_so(self):
         page = self.open("sheet")
         self.shows(page, "12", ".is-ac")                        # 10 + 1 Dexterity + 1 cloak, once
-        self.press(page, "Inventory")
+        page.click("#modes [data-place='pack']")
         page.wait_for_selector(".item:has-text('Cloak of Protection') .item-counted")
         said = page.locator(".item .item-counted").all_inner_texts()
         self.assertEqual(said, ["counted", "Counted once", "Attune to count it"])
@@ -922,13 +922,13 @@ class OnTheSheet(Screens):
         # What no roll can know of stays in words.
         self.press(page, "Features")
         self.shows(page, "saving throws against spells")
-        self.press(page, "Inventory")
+        page.click("#modes [data-place='pack']")
         self.shows(page, "You say when it counts")
         self.assertEqual(page.crashed, [])
 
     def test_attuning_to_the_gauntlets_makes_strength_19(self):
         page = self.open("sheet")
-        self.press(page, "Inventory")
+        page.click("#modes [data-place='pack']")
         page.click(".item:has-text('Gauntlets of Ogre Power') button:text-is('Attune')")
         self.came(lambda: self.attuned("gaunt"), True)
         page.wait_for_selector(".item:has-text('Gauntlets of Ogre Power') .item-counted:text-is('counted')")
@@ -938,7 +938,7 @@ class OnTheSheet(Screens):
 
     def test_a_fighter_is_told_who_may_attune_and_is_not_attuned(self):
         page = self.open("sheet")
-        self.press(page, "Inventory")
+        page.click("#modes [data-place='pack']")
         page.click(".item:has-text('Holy Avenger') button:text-is('Attune')")
         self.shows(page, "Only a Paladin can attune to Holy Avenger.")
         page.click(".item:has-text('Wand of Web') button:text-is('Attune')")
@@ -951,7 +951,7 @@ class OnTheSheet(Screens):
         kim["classes"] = [{"class": "paladin", "subclass": None, "level": 3}]
         self.keep("characters", kim)
         page = self.open("sheet")
-        self.press(page, "Inventory")
+        page.click("#modes [data-place='pack']")
         page.click(".item:has-text('Holy Avenger') button:text-is('Attune')")
         self.came(lambda: self.attuned("sword"), True)
         # Three now. A fourth is refused for the number, and one may still be ended.

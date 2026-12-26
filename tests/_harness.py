@@ -165,3 +165,23 @@ class LiveServer(unittest.TestCase):
 
     def join(self, code, name) -> dict:
         return table.join(code, name)
+
+
+def hp_box(page):
+    """The box for hit points, at the top of every screen of a player. It is opened first."""
+    if not page.locator("#hp-amount").is_visible():
+        page.click(".rb-hp")
+    return page.locator("#hp-amount")
+
+
+def hurt(page, n, word="Damage"):
+    """Damage, Heal or Temp, the way a player does it."""
+    hp_box(page).fill(str(n))
+    page.click(f"#rb-hp button:text-is('{word}')")
+
+
+def play_as(page, hero):
+    """Another hero of theirs: behind the name at the top."""
+    if not page.locator("[aria-label='Active character']").is_visible():
+        page.click("#who")
+    page.select_option("[aria-label='Active character']", hero)

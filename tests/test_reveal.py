@@ -570,6 +570,7 @@ class OnTheScreens(Screens):
         seen.get_by_text(SECRET).first.wait_for()
         self.assertNotIn("ONLYTHEDM", seen.locator("body").inner_text())
         self.shot(desk, "look-as")
+        seen.locator("#who").click()
         seen.locator("button:text-is('Try a sandbox')").click()
         seen.get_by_text("You are only looking.").first.wait_for()
         frame = [f for f in desk.frames if f != desk.main_frame][0]

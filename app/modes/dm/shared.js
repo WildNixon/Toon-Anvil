@@ -61,7 +61,7 @@ export function makeCtx({ redraw }) {
     monsters, glossary, magicItems, tables,
     sources,
     redraw,
-    goToLens: (id) => go(`dm-${id}`),
+    goToLens: (id) => go(id === 'stage' ? 'dm-screen/combat' : `dm-${id}`),
   };
 }
 
@@ -102,7 +102,7 @@ export const openAdventure = (book, name) => openAt('dm-deck', { adventure: { bo
 /** Open what a link names, or an entry of Find. A pin is "<map>/<pin>". */
 export function openEntry(kind, id) {
   if (kind === 'maps') openOnDeck(...id.split('/'));
-  else if (kind === 'heroes') go('dm-stage');
+  else if (kind === 'heroes') go('dm-screen/combat');
   else if (kind === 'monsters') openMonster(id);
   else openInBook(kind, id);
 }

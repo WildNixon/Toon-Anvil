@@ -382,7 +382,7 @@ class OnlyTheDmMakes(Screens):
 class InThePack(Screens):
     def test_a_thing_in_the_pack_says_what_it_is_and_keeps_a_note(self):
         page = self.open("sheet")
-        self.press(page, "Inventory")
+        page.click("#modes [data-place='pack']")
         page.click(".item:has-text('Javelin') summary")
         self.shows(page, "1d6 Piercing", "main")
         page.click(".item:has-text('Cloak of Protection') summary")

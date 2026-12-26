@@ -47,20 +47,20 @@ if(t.tagName==='SCRIPT'&&!up){say('Part of the page was lost on the way');if(n<3
      for the DM. -->
 <script>(function(){var dm=document.documentElement.dataset.seat==='dm';
 if(dm&&!/^(#|#dm|#dm-stage)?$/.test(location.hash))return;
-var list=dm?`modes/dm/stage-mode.js modes/dm/trades.js core/pages.js modes/dm/runner.js modes/dm/fightdesk.js ui/map.js
-modes/dm/stage.js modes/dm/social.js core/social.js core/scenes.js core/ties.js ui/taps.js
-modes/dm/quests.js modes/dm/tonight.js modes/dm/days.js
-modes/dm/reveal.js modes/dm/shared.js core/combatant.js modes/dm/board.js
-modes/dm/party.js modes/shop/describe.js modes/shop/magic.js
-modes/shop/stock.js modes/shop/market.js core/providers.js modes/dm/soundboard.js modes/dm/look.js
-core/speak.js core/reveal.js core/quests.js core/prep.js core/timeline.js
-data/compendium/monsters.json data/compendium/magic-items.json
-data/compendium/glossary.json data/dm-tables.json`
-:`modes/sheet/sheet.js modes/shop/stock.js modes/shop/magic.js core/heroacts.js
-modes/shop/describe.js modes/shop/market.js
-core/spellcast.js core/casting.js core/materials.js core/sorcery.js
-modes/sheet/rollmode.js modes/sheet/extras.js modes/sheet/cast.js modes/sheet/heal.js modes/sheet/agree.js
-modes/sheet/use.js core/charges.js core/owed.js ui/taps.js
+var list=dm?`modes/dm/screen-mode.js core/pages.js core/screen.js modes/dm/runner.js ui/map.js modes/dm/stage.js
+modes/dm/quests.js modes/dm/tonight.js modes/dm/days.js modes/dm/reveal.js modes/dm/social.js
+modes/dm/strikes.js modes/dm/shared.js modes/dm/screen-parts.js modes/dm/screen-main.js
+modes/dm/screen-scene.js modes/dm/screen-campaign.js modes/dm/screen-model.js
+modes/dm/screen-things.js core/scene-things.js core/adventure.js core/combatant.js
+modes/dm/trades.js modes/dm/board.js modes/dm/fightdesk.js modes/dm/party.js core/providers.js
+modes/dm/soundboard.js modes/dm/look.js core/speak.js core/reveal.js core/quests.js core/prep.js
+core/timeline.js core/ties.js core/social.js core/scenes.js core/calendar-text.js core/strikes.js
+ui/prose.js modes/dm/adventure-pages.js core/portraits.js homebrew/parse-content.js
+modes/dm/adventure.js core/shelf.js modes/dm/founding.js data/compendium/glossary.json
+data/compendium/magic-items.json data/compendium/monsters.json data/dm-tables.json`
+:`modes/now/now.js modes/sheet/sheet.js core/heroacts.js modes/sheet/rollmode.js core/casting.js
+modes/sheet/agree.js modes/sheet/heal.js modes/sheet/cast.js modes/sheet/extras.js
+modes/sheet/use.js core/materials.js core/owed.js core/spellcast.js core/sorcery.js core/charges.js
 data/compendium/spells.json`;
 list.split(/\s+/).forEach(function(f){
 var l=document.createElement('link');l.href='./'+f;
@@ -136,6 +136,13 @@ document.head.append(l)})})()</script>
 <link rel="preload" as="fetch" crossorigin href="./data/compendium/feats.json">
 <link rel="preload" as="fetch" crossorigin href="./data/compendium/species.json">
 <link rel="preload" as="fetch" crossorigin href="./data/srd-effects.json">
+<link rel="modulepreload" href="./core/places.js">
+<link rel="modulepreload" href="./ui/icons.js">
+<link rel="modulepreload" href="./modes/shop/stock.js">
+<link rel="modulepreload" href="./modes/shop/magic.js">
+<link rel="modulepreload" href="./modes/shop/describe.js">
+<link rel="modulepreload" href="./ui/taps.js">
+<link rel="modulepreload" href="./modes/shop/market.js">
 </head>
 <body>
 <div id="app">
@@ -147,7 +154,7 @@ document.head.append(l)})})()</script>
         aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K /"><svg viewBox="0 0 24 24" fill="none"
         stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path
         d="M15.5 15.5L21 21"/></svg><span>Find</span></button>
-      <nav class="modes" id="modes" aria-label="Modes"></nav>
+      <nav class="modes" id="modes" aria-label="Places"></nav>
     </header>
     <div id="ribbon" class="ribbon" hidden></div>
     <!-- Shown when the server stops answering. Lives in the chrome rather
@@ -161,6 +168,8 @@ document.head.append(l)})})()</script>
        modes (which own and wipe #view) and the gym's main-scoped text
        probes never collide with it. Dumb text only - no controls. -->
   <div id="modehead" class="modehead" hidden></div>
+  <!-- The parts of a place that has more than one: Carried and Market. -->
+  <nav id="parts" class="parts" aria-label="Parts of this place" hidden></nav>
   <main id="view" tabindex="-1">
     <div class="empty">Loading&hellip;</div>
   </main>

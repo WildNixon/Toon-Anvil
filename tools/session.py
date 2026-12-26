@@ -54,7 +54,7 @@ CALL = """async ([method, path, body, token]) => (await fetch(path, {method,
   body: JSON.stringify(body)})).json()"""
 # Waits for the button, because a screen can be mid-redraw when a finger lands.
 TAP = """async (label) => { for (let i = 0; i < 80; i += 1) {
-  const b = [...document.querySelectorAll('main button')].find((x) => x.textContent === label);
+  const b = [...document.querySelectorAll('main button, #rb-hp button')].find((x) => x.textContent === label);
   if (b) { b.click(); return; } await new Promise((r) => setTimeout(r, 20)); }
   throw new Error('no button: ' + label); }"""
 # How many gifts the DM's screen has said are done, counted from the first call.
@@ -144,7 +144,7 @@ class Night:
             call("PUT", f"/api/characters/{hid}", hero(hid), dm)
             call("POST", "/api/table/claim", {"characterId": hid}, token)
             page = self.open(token, "sheet", **self.phone)
-            page.wait_for_selector("#hp-amount")
+            page.wait_for_selector(".hero-vitals")
             page.route(re.compile("/api/characters") if self.scene == "reads"
                        else "**/api/characters/*", self.wifi)
             self.phones[hid] = page
@@ -251,7 +251,7 @@ class Night:
         """The sheet after a reload. When every try of the first read is lost,
         the app says that it could not start, and a person presses the button."""
         end = time.time() + seconds
-        while not page.locator("#hp-amount").is_visible():
+        while not page.locator(".hero-vitals").is_visible():
             if time.time() > end:
                 raise AssertionError(f"{hid}'s sheet never came back. The phone shows: "
                                      f"{page.evaluate('document.body.innerText')[:300]!r}")
@@ -269,6 +269,8 @@ class Night:
         redraws between them leaves the number nowhere.
         """
         for _ in range(10):
+            if not page.locator("#hp-amount").is_visible():
+                page.click(".rb-hp")
             page.fill("#hp-amount", n)
             if page.input_value("#hp-amount") == n:
                 return
@@ -687,7 +689,7 @@ class Night:
         def fall(hp):
             self.save("characters", {**hero("ren"), "hp": {"max": HP_MAX, "current": hp}})
             ren.wait_for_selector("main button:text-is('Death save')" if not hp
-                                  else "main button:text-is('Damage')")
+                                  else ".hero-rests")
             wait(400)
 
         for heal in (20, 0):

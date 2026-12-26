@@ -52,7 +52,7 @@ class Trading(Screens):
         page.goto(f"{self.base}/#{mode}")
         page.wait_for_selector(f"main [data-rendered='{mode}'] button:visible")
         if mode == "sheet":
-            page.get_by_role("tab", name="Inventory").click()
+            page.click("#modes [data-place='pack']")
             page.wait_for_selector(".trades button")
         return page
 
@@ -363,7 +363,7 @@ class Alone(Screens):
                     page.evaluate("""async (rows) => { const { db } = await import('/core/db.js');
                       for (const [k, r] of rows) await db.put(k, r); }""", [["campaigns", CAMPAIGN], ["characters", ANN], ["characters", BOB]])
                     page.reload()
-                page.get_by_role("tab", name="Inventory").click()
+                page.click("#modes [data-place='pack']")
                 page.wait_for_selector(".trades button:text-is('Trade or give')")
                 self.press(page, "Trade or give")
                 page.select_option(".trade-whos select", "bob")

@@ -11,7 +11,7 @@ import os
 import unittest
 
 import tests.test_words as words
-from tests._harness import table
+from tests._harness import table, hp_box, hurt
 from tests.test_link import hero
 from tests.test_words import Screens
 
@@ -57,8 +57,7 @@ class Held:
         return self.disk("characters", "kim").get("concentration")
 
     def hurt(self, page, n):
-        page.fill("#hp-amount", str(n))
-        self.press(page, "Damage")
+        hurt(page, n)
 
 
 class AtTheTable(Held, Screens):
