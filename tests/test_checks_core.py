@@ -361,7 +361,8 @@ say({ lines: ways.map((how) => callLines('chk-000000000001', ask_, ['kim', 'bo']
                 ("check_called", {"id": "chk-000000000001.bo", "characterId": "bo"})])
             for _, said, _ in lines:
                 self.assertEqual(set(said), {"call", "skill", "tool", "ability", "save", "said", "dc", "group"})
-                self.assertEqual((said["said"], said["dc"]), (True, 87) if i == 5 else (i > 5, None), i)
+                # Said with a DC that is none: the server would refuse that, and the whole request with it. So it is kept.
+                self.assertEqual((said["said"], said["dc"]), (True, 87) if i == 5 else (False, None), i)
             if i != 5:
                 self.assertNotIn("87", json.dumps(lines))
         self.assertEqual(got["save"][0][1], {"call": "chk-000000000002", "skill": None, "tool": None, "ability": "", "save": "con",

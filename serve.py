@@ -793,10 +793,35 @@ def checks_sent(mod, heroes: set) -> list:
         with path.open("rb") as fh:
             for line in fh:
                 ev = parse_event(line) if b'"check_' in line else None
-                if ev and ev.get("type") in mod.CHECKS and ev.get("characterId") in heroes \
-                        and isinstance(ev.get("payload"), dict):
+                # A hero that is not a word is nobody's line: a backup is put back with
+                # nobody asking what is in it, and a list cannot be looked up in a set.
+                if ev and ev.get("type") in mod.CHECKS and isinstance(ev.get("characterId"), str) \
+                        and ev["characterId"] in heroes and isinstance(ev.get("payload"), dict):
                     sent.append(ev)
     return sent
+
+
+def lines_there(events: list) -> set:
+    """Which of these lines (by their place in the list) are in the log already:
+    the same id, kind, hero, reader and payload. Asked only when a request is
+    seen to be a second sending, so a plain write never reads the log for it."""
+    names = {json.dumps(ev["id"]).encode(): i for i, ev in enumerate(events) if isinstance(ev.get("id"), str)}
+    there = set()
+    if not names:
+        return there
+    same = ("id", "type", "characterId", "for", "payload")
+    for path in event_files():
+        with path.open("rb") as fh:
+            for line in fh:
+                for name in names:
+                    if name not in line:
+                        continue
+                    had = parse_event(line)
+                    for i, ev in enumerate(events):
+                        if had and all(had.get(k) == ev.get(k) for k in same):
+                            there.add(i)
+                    break
+    return there
 
 
 def seal_place(viewer: str, file: int, offset: int) -> str:
@@ -3318,8 +3343,11 @@ class Handler(SimpleHTTPRequestHandler):
         opened = moment(mod.read().get("createdAt")) or ""
         log, new = checks_sent(mod, {ev.get("characterId") for ev in events if ev.get("type") in mod.CHECKS}), []
         again = ({"error": "That one was sent already."}, 409)
+        dm_has = ({"error": "The DM has a total for this already."}, 409)
+        beside, twice = [], False         # the other lines of this request; was a check line of it sent before?
         for ev in events:
             if ev.get("type") not in mod.CHECKS:
+                beside.append(ev)
                 new.append(ev)
                 continue
             ev = mod.plain_check(ev)
@@ -3329,6 +3357,7 @@ class Handler(SimpleHTTPRequestHandler):
             if same:
                 if same.get("type") != ev["type"] or same["payload"] != said:
                     return [], again
+                twice = True
                 continue
             if ev["type"] == mod.CHECK_ANSWERED:
                 call = next((e for e in reversed(mine) if e.get("type") == mod.CHECK_CALLED), None)
@@ -3342,15 +3371,26 @@ class Handler(SimpleHTTPRequestHandler):
                     told = [e["payload"] for e in mine if e.get("type") == mod.CHECK_ANSWERED and e["payload"].get("call") == said["call"]]
                     if any(t.get("by") != "dm" and t.get("throw") != said["throw"] for t in told):
                         return [], ({"error": "You have sent a total for this already."}, 409)
-                    if said["n"] == 0 and any(t.get("by") == "dm" for t in told):
-                        return [], ({"error": "The DM has a total for this already."}, 409)
+                    # What the DM typed is not thrown over. A second try of a throw that is
+                    # here may still follow it, since it holds the whole total. One of a
+                    # throw this phone never sent is a throw under another name.
+                    if any(t.get("by") == "dm" for t in told) and (said["n"] == 0 or all(t.get("by") == "dm" for t in told)):
+                        return [], dm_has
                     step = next((t for t in told if t.get("by") != "dm" and t.get("n") == said["n"]), None)
                     if step:
                         if step != said:
                             return [], again
+                        twice = True
                         continue
             log.append(ev)
             new.append(ev)
+        if twice and beside:
+            # The phone sends its roll with its total. When the total was here already,
+            # the request is a second sending, and a roll of it that is here is not
+            # written again. Any other line is written as it always was.
+            had = lines_there(beside)
+            gone = [ev for i, ev in enumerate(beside) if i in had]
+            new = [ev for ev in new if not any(ev is g for g in gone)]
         return new, None
 
     @saves

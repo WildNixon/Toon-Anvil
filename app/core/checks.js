@@ -124,10 +124,19 @@ const isDc = (dc) => Number.isInteger(dc) && dc >= 1 && dc <= 99;
  * The lines that ask these heroes: [[type, payload, { id, characterId }]], what
  * logAll() of core/events.js takes. One line a hero, so nobody is told who else
  * was asked. The DC goes in ONLY when it is said: anything but `said: true`
- * writes null, whatever `dc` holds.
+ * with a whole DC from 1 to 99 writes a kept call, `said: false` and null,
+ * whatever `dc` holds.
+ *
+ * Sending them: the server puts its own time on a line of a check, so after a
+ * lost reply logAll() cannot tell that they were written and throws. Send the
+ * SAME lines (the same ids) again: the server leaves out what it has and
+ * answers ok. So keep the call's name until the reply is there.
  */
 export function callLines(call, ask, heroIds, { dc = null, said = false, group = false } = {}) {
-  const told = said === true;
+  // Said, with a DC that can be said. With none (15.5, "15", 0, nothing) the
+  // call is a kept one: the server refuses `said` without a whole DC from 1 to
+  // 99, and a refusal takes every line of the request with it.
+  const told = said === true && isDc(dc);
   const payload = {
     call,
     skill: ask.save ? null : ask.skill || null,
@@ -135,7 +144,7 @@ export function callLines(call, ask, heroIds, { dc = null, said = false, group =
     ability: ask.save ? '' : ask.ability || '',
     save: ask.save || null,
     said: told,
-    dc: told && isDc(dc) ? dc : null,
+    dc: told ? dc : null,
     group: group === true,
   };
   return heroIds.map((hero) => ['check_called', { ...payload }, { id: `${call}.${hero}`, characterId: hero }]);

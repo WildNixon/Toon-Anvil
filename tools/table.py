@@ -273,7 +273,10 @@ def open_table(dm_name: str = "DM", campaign_id: str | None = None,
         # UTC with its offset, like every event's ts. A bare local wall clock
         # was read by each phone in the PHONE's zone, so the dice rail scoped
         # tonight's rolls against the wrong hour (RAIL-1).
-        data["createdAt"] = _stamp()
+        # To the millisecond, as the time of a check is: a call belongs to the
+        # table that was open then, and one made in the second before this one
+        # opened is not this table's.
+        data["createdAt"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         dm_id = "p-dm"
         data["profiles"][dm_id] = {
             "id": dm_id, "name": dm_name or "DM", "role": "dm",
@@ -2889,24 +2892,55 @@ def plain_check(ev: dict) -> dict:
         out = {"call": said["call"]}
     line = {"id": ev["id"], "ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             "type": ev["type"], "characterId": ev["characterId"]}
-    if isinstance(ev.get("campaignId"), str):
-        line["campaignId"] = ev["campaignId"][:128]
+    # The name of a campaign as every record's name is, and no sentence: a phone
+    # reads this line, and nothing a screen could write a DC into is kept in it.
+    if isinstance(ev.get("campaignId"), str) and _LINK_ID.match(ev["campaignId"]):
+        line["campaignId"] = ev["campaignId"]
     return {**line, "cat": "social", "v": 2, "payload": out}
 
 
-_CHECK_SAYS = {CHECK_CALLED: ("call", "skill", "tool", "ability", "save", "said", "dc", "group"),
-               CHECK_ANSWERED: ("call", "throw", "n", "total", "nat", "by", "with"), CHECK_CLOSED: ("call",)}
+def _word(low: int, high: int):
+    return lambda x: isinstance(x, str) and low <= len(x) <= high and x.isprintable()
+
+
+# What each field of a check may hold, as _refuse_check takes it; anything else is
+# read out as nothing (None, or "" for the ability).
+_CHECK_SAYS = {
+    CHECK_CALLED: {"call": lambda x: isinstance(x, str) and bool(_CALL_ID.match(x)),
+                   "skill": lambda x: isinstance(x, str) and x in CHECK_SKILLS, "tool": _word(1, 60),
+                   "ability": lambda x: isinstance(x, str) and x in ABILITIES,
+                   "save": lambda x: isinstance(x, str) and x in ABILITIES,
+                   "said": lambda x: x is True, "dc": lambda x: _whole(x, 1, 99), "group": lambda x: x is True},
+    CHECK_ANSWERED: {"call": lambda x: isinstance(x, str) and bool(_CALL_ID.match(x)),
+                     "throw": lambda x: isinstance(x, str) and bool(_THROW.match(x)),
+                     "n": lambda x: _whole(x, 0, CHECK_TRIES), "total": lambda x: _whole(x, -20, 99),
+                     "nat": lambda x: _whole(x, 1, 20), "by": lambda x: isinstance(x, str) and x in ("dm", "player", "hand"),
+                     "with": _word(1, 60)},
+    CHECK_CLOSED: {"call": lambda x: isinstance(x, str) and bool(_CALL_ID.match(x))},
+}
+_CHECK_EMPTY = {"ability": "", "said": False, "group": False, "n": 0}
+# What stands beside the payload, as plain_check and stamp_events write it.
+_A_TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d{1,6})?)?(Z|[+-]\d\d:\d\d)?\Z")
+_CHECK_BESIDE = {"id": lambda x: isinstance(x, str) and bool(_LINK_ID.match(x)),
+                 "ts": lambda x: isinstance(x, str) and bool(_A_TIME.match(x)),
+                 "type": lambda x: x in CHECKS, "cat": lambda x: x == "social", "v": lambda x: _whole(x, 1, 99),
+                 "characterId": lambda x: isinstance(x, str) and bool(_LINK_ID.match(x)),
+                 "campaignId": lambda x: isinstance(x, str) and bool(_LINK_ID.match(x)),
+                 "sessionId": lambda x: isinstance(x, str) and bool(_LINK_ID.match(x)),
+                 "fightId": lambda x: isinstance(x, str) and bool(_LINK_ID.match(x))}
 
 
 def _check_heard(ev: dict) -> dict:
-    """A line of a check as a player is given it: the fields of its kind, and a
-    DC only where the call says that it was said. A second lock: no such line
-    is taken with more in it, but a backup is put back with nobody asking."""
+    """A line of a check as a player is given it: a NEW line from the fields a
+    check has, each only when it holds what such a field may hold, and a DC only
+    where the call says that it was said. A second lock: no such line is taken
+    with more in it, but a backup is put back with nobody asking. So a line that
+    was put back gives a phone nothing that one this server took could not."""
     said = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
-    out = {k: said[k] for k in _CHECK_SAYS[ev["type"]] if k in said}
-    if "dc" in out and said.get("said") is not True:
+    out = {k: said[k] if ok(said[k]) else _CHECK_EMPTY.get(k) for k, ok in _CHECK_SAYS[ev["type"]].items() if k in said}
+    if "dc" in out and out.get("said") is not True:
         out["dc"] = None
-    return {**{k: v for k, v in ev.items() if k != "summary"}, "payload": out}
+    return {**{k: ev[k] for k, ok in _CHECK_BESIDE.items() if k in ev and ok(ev[k])}, "payload": out}
 
 
 def for_some(ev: dict) -> bool:

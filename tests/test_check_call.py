@@ -188,6 +188,45 @@ class ALinePutBack(Checks):
         self.assertEqual([e["payload"]["dc"] for e in self.lines(self.dm)[:3]], [87, 87, 87], "the DM's own backup is the DM's")
 
 
+    def test_a_hero_that_is_not_a_word_stops_no_check(self):
+        """Such a line is nobody's. It was read as if it could be somebody's, and every check after it got no reply."""
+        table.close_table()
+        odd = [{"id": f"x{i}", "type": kind, "characterId": hero, "ts": f"2026-12-01T10:00:0{i}.000Z", "payload": {"call": CALL}}
+               for i, (kind, hero) in enumerate((("check_answered", ["ann"]), ("check_called", {"ann": 1}), ("check_closed", None),
+                                                 ("check_answered", 7), ("check_called", [["ann"]])))]
+        self.assertEqual(self.post("/api/events/restore", odd).body["added"], 5)
+        self.open()
+        self.taken(called())
+        self.taken(answered(), token=self.ann)
+        self.taken(closed())
+        self.assertEqual(self.ids(self.ann), [f"{CALL}.ann", "ans-ann-1", f"{CALL}.ann.end"])
+        self.assertEqual(self.ids(None), [])
+
+    def test_what_stands_beside_the_payload_reaches_no_phone(self):
+        """A line is read out from the fields a check has, each as a check has it: not as all but one."""
+        table.close_table()
+        at = "2026-12-01T10:00:0%d.000Z"
+        forged = [{**called(dc=87, skill="passed, the DC was 87", ability=["DC 87"], group="failed"), "ts": at % 0, "verdict": "passed",
+                   "note": "the DC was 87", "summary": "DC 87", "dc": 87, "passed": True, "cat": {"dc": 87}, "sessionId": ["DC 87"], "v": 2},
+                  {**answered(total="87 passed", nat={"dc": 87}, throw=["failed"], by="passed"), "ts": at % 1, "verdict": "failed", "margin": 87,
+                   "campaignId": "the DC was 87", "fightId": "f 87"},
+                  {**closed(), "ts": "the DC was 87", "why": "failed against DC 87", "payload": {"call": CALL, "passed": False}}]
+        self.assertEqual(self.post("/api/events/restore", forged).body["added"], 3)
+        self.open()
+        for path in ("/api/events?limit=0&type=" + CHECKS, "/api/events?cursor=&type=" + CHECKS, "/api/events?limit=0&own=*", "/api/events?limit=0"):
+            for token, look in ((self.ann, ""), (self.dm, "&as=ann")):
+                with self.subTest(path=path + look):
+                    raw = self.get(path + look, token=token).raw.decode()
+                    self.assertNotRegex(raw, KEPT)
+                    self.assertNotRegex(raw, "passed|failed|verdict|note|margin|why")
+        mine = self.lines(self.ann)
+        self.assertEqual([sorted(e) for e in mine], [["characterId", "id", "payload", "ts", "type", "v"],
+                                                     ["characterId", "id", "payload", "ts", "type"], ["characterId", "id", "payload", "type"]])
+        self.assertEqual([e["payload"] for e in mine], [
+            {"call": CALL, "skill": None, "tool": None, "ability": "", "save": None, "said": False, "dc": None, "group": False},
+            {"call": CALL, "throw": None, "n": 0, "total": None, "nat": None, "by": None, "with": None}, {"call": CALL}])
+
+
 class WhoReads(Checks):
     def test_their_own_lines_and_nobody_elses(self):
         self.taken(called(said=True, dc=14), called("bo", said=True, dc=14), called("dee"))
@@ -233,6 +272,13 @@ class WhoReads(Checks):
             at = datetime.fromisoformat(ev["ts"].replace("Z", "+00:00"))
             self.assertLess(abs((now - at).total_seconds()), 60, "the server's own clock, not the sender's")
         self.assertNotRegex(self.files(), "passed|verdict|made it|1999")
+
+    def test_the_campaign_of_a_line_is_a_name_and_no_sentence(self):
+        """A phone reads that field. What is not the name of a record is not kept in it."""
+        self.taken({**called(), "campaignId": "the DC was 87"}, {**called("bo"), "campaignId": "camp-1"})
+        self.assertNotRegex(self.files(), KEPT)
+        self.assertNotRegex(self.get("/api/events?limit=0&type=" + CHECKS, token=self.ann).raw.decode(), KEPT)
+        self.assertEqual([e.get("campaignId") for e in self.lines(self.dm)], [None, "camp-1"])
 
     def test_the_status_says_that_this_server_takes_them(self):
         for token in (self.dm, self.ann, None):
@@ -415,13 +461,22 @@ class WhichTotalStands(Checks):
     def test_what_the_dm_typed(self):
         self.taken(typed(total=14))
         self.refused(DM_HAS, answered(total=12), token=self.ann, status=409)
-        # A second try holds the whole total, so it is taken, and so is what the DM types after it.
-        self.taken(answered(i=2, n=1, total=19, **{"with": "Tactical Mind"}), token=self.ann)
-        self.taken(typed(i=2, total=11))
-        self.refused(DM_HAS, answered(i=3, total=12), token=self.ann, status=409)
+        # Nor by calling it a second try: this phone never threw, so there is nothing to try again.
+        mind = {"with": "Tactical Mind"}
+        self.refused(DM_HAS, answered(i=2, n=1, total=30, **mind), token=self.ann, status=409)
+        self.refused(DM_HAS, answered(i=2, throw="t-9", n=3, total=30, **mind), token=self.ann, status=409)
+        self.assertEqual([e["payload"]["total"] for e in self.lines(self.dm) if e["type"] == "check_answered"], [14])
+        # Bo threw, and the DM typed over it. Bo's second try of that throw holds the whole total, so it
+        # is taken, and so is what the DM types after it.
+        self.taken(answered("bo", total=12), token=self.bo)
+        self.taken(typed("bo", total=14))
+        self.taken(answered("bo", i=2, n=1, total=19, **mind), token=self.bo)
+        self.taken(typed("bo", i=2, total=11))
+        self.refused(DM_HAS, answered("bo", i=3, total=12), token=self.bo, status=409)
+        self.assertEqual([e["payload"]["total"] for e in self.lines(self.bo) if e["type"] == "check_answered"], [12, 14, 19, 11])
         # Dee has no player: the DM types, and types again.
         self.taken(typed("dee", total=8), typed("dee", i=2, total=9))
-        self.assertEqual([e["payload"]["total"] for e in self.lines(self.dm) if e["type"] == "check_answered"], [14, 19, 11, 8, 9])
+        self.assertEqual([e["payload"]["total"] for e in self.lines(self.dm) if e["type"] == "check_answered"], [14, 12, 14, 19, 11, 8, 9])
 
     def test_over_is_over_in_the_same_words(self):
         def over(*events, token=None):
@@ -451,6 +506,19 @@ class WhichTotalStands(Checks):
         self.refused(OVER, typed("dee"), status=409)
         self.assertEqual(self.ids(self.ann), [f"{CALL}.ann"], "it is still theirs to read; the page says that it is over")
 
+    def test_a_table_opened_again_in_the_same_second(self):
+        """The call and the new table share a second of the clock. The call is still of the table before."""
+        while datetime.now(timezone.utc).microsecond > 400_000:
+            pass
+        self.taken(called(call=NEXT, skill="perception"))
+        table.close_table()
+        self.open()
+        self.assertEqual(self.lines(self.dm)[-1]["ts"][:19], table.read()["createdAt"][:19], "not the same second: run it again")
+        self.refused(OVER, answered(call=NEXT), token=self.ann, status=409)
+        self.refused(OVER, typed("dee"), status=409)
+        self.taken(called(call="chk-000000000003"))
+        self.taken(answered(call="chk-000000000003"), token=self.ann)
+
     def test_a_new_call_takes_the_place_of_an_open_one(self):
         self.taken(called(call=NEXT, skill="perception"))
         self.refused(OVER, answered(), token=self.ann, status=409)
@@ -475,6 +543,23 @@ class WhichTotalStands(Checks):
         self.taken({"id": "j1", "type": "journal", "characterId": "ann", "payload": {"text": "we sneak"}}, answered(), token=self.ann)
         self.assertEqual(self.seen(self.bo), ["j1"])
         self.assertEqual(self.ids(self.ann), [f"{CALL}.ann", "ans-ann-1"])
+
+    def test_a_roll_sent_again_with_its_answer_is_written_once(self):
+        """The phone sends its roll and its total in one request. The reply is lost, and it sends both again."""
+        roll = {"id": "e-roll-1", "type": "roll", "characterId": "ann", "payload": {"label": "Stealth", "total": 17, "expr": "1d20+5"}}
+        self.taken(roll, answered(), token=self.ann)
+        self.taken(roll, answered(), token=self.ann, written=0)
+        self.taken(answered(), roll, token=self.ann, written=0)
+        self.assertEqual(self.seen(self.dm, "&type=roll"), ["e-roll-1"])
+        # Another roll under that name is another roll: ids start again when a page loads.
+        other = {**roll, "payload": {**roll["payload"], "total": 9}}
+        self.taken(other, answered(), token=self.ann, written=1)
+        self.taken({**roll, "characterId": "bo"}, answered("bo"), token=self.bo)
+        self.taken({**roll, "characterId": "bo"}, answered("bo"), token=self.bo, written=0)
+        self.assertEqual(self.seen(self.dm, "&type=roll"), ["e-roll-1"] * 3)
+        # With no check line left out, nothing is looked up: a roll alone is written as it always was.
+        self.taken(roll, token=self.ann)
+        self.assertEqual(len(self.seen(self.dm, "&type=roll")), 4)
 
 
 class Making(Checks):
