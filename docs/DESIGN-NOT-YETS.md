@@ -29,8 +29,8 @@ large is more than one step.
 | 3.11.0 | "An unidentified thing cannot be sold in a shop, only handed over or traded." | Open. In the code it can be sold today, at one press, for its plain base's price or for nothing; the line is not true as written | small | LOOT-a |
 | 3.11.0 | "The app has no rules for curses. It shows the words you wrote." | Open | middle to large | LOOT-b |
 | 3.11.0 | "No table of people has played a night on this version yet." | Open | with the kit | TABLE |
-| 3.10.0 | "A failed save does not set the condition by itself, and the DM says who stands near a Hobgoblin Captain." | Open, both halves | middle; small | FIGHT-A1, FIGHT-A2 |
-| 3.10.0 | "A cast made while no fight runs is not kept for a later one." | Open | small | FIGHT-B |
+| 3.10.0 | "A failed save does not set the condition by itself, and the DM says who stands near a Hobgoblin Captain." | The captain: built (unreleased). The condition: built for a save the DM calls and a monster's own; open for a player's spell | middle; small | FIGHT-A1, FIGHT-A2 |
+| 3.10.0 | "A cast made while no fight runs is not kept for a later one." | Built (unreleased) | small | FIGHT-B |
 | 3.10.0 | "Several small stacks of one material are not added together." | Open | small | LOOT-c |
 | 3.10.0 | "No table of people has played a night on this version yet." | Open | with the kit | TABLE |
 | 3.7.0 | "A magic weapon spell counts on every weapon of the hero, and the temporary hit points of Heroism are a reminder each turn." | Open, both halves | middle; middle | FIGHT-C1, FIGHT-C2 |
@@ -936,6 +936,22 @@ The checks design does not touch these two files. Its crafting counts raw materi
 
 ## FIGHT-A1. A failed save sets the condition by itself
 
+**Partly built (unreleased).** The design below was written on 3.12.0. Since then:
+
+- Built, in another shape than below: a called save carries one or two conditions
+  with their end (`call.puts`, not `cond` and `condEnds`), a monster's save fills
+  them in (`failureDoes()`), they land with Apply on whoever failed, on a hero's
+  sheet and in the Story too, whoever is immune is left out and named, and the
+  DM is told who failed. The two-condition stat blocks are read. "none" in the
+  form does what the tick below did.
+- Built with FIGHT-A2 and FIGHT-B: who cannot have it is said on the card before
+  the roll, an immunity laid by a spell counts, and `owedCasts()` with its line.
+- **Open, middle:** a player's own spell. `onFail` in `effects.json`, `laysOf`,
+  `notFor` with the kinds of creature, `landingOf`, `layFailed`, and `castOnce()`
+  that no longer asks "Who gets it?". It needs `effects.json`, `cast.js` and the
+  giving door together. Until then the caster says it, and the form says so.
+- **Open:** an attack with a save inside it, and the save repeated each turn.
+
 Changelog: 3.10.0. Middle, the largest of the fight items. No hard-rule file. After the checks' guard (`effects.json`) and phone hand (`cast.js`).
 
 Drawn in `docs/NOT-YETS-WIRING.html`: the wiring of its group, and its own strip in the flow map.
@@ -1314,6 +1330,10 @@ copy).
 
 ## FIGHT-A2. Who stands near a Hobgoblin Captain
 
+**Built (unreleased)**, tests in `tests/test_fails.py`. One change: the form keeps
+no list of its own (`draft.inAura` is gone). The form and the button read and
+write the one set of the page, so they cannot disagree.
+
 Changelog: 3.10.0. Small. No hard-rule file. Same hand as FIGHT-A1 or FIGHT-B (`fightdesk.js`).
 
 Drawn in `docs/NOT-YETS-WIRING.html`: the wiring of its group, and its own strip in the flow map.
@@ -1388,6 +1408,16 @@ button, not pressed.
 ---
 
 ## FIGHT-B. A cast made just before the fight is kept for it
+
+**Built (unreleased)**, tests in `tests/test_fails.py`. Beyond the design:
+
+- The page also listens for casts while the DM is on another of their screens.
+  Else a cast of an hour ago would count as new when they come back to the Stage.
+- What the page wrote itself is noted at once: the server does not tell it back.
+- One taken back is known at the press of Start, not only at the next line heard.
+- One the DM has seen to is not taken along by a second fight within the ten minutes.
+- Known limit: a computer that slept hears a cast when it wakes, and counts from
+  then. The DM presses "Nothing to ask".
 
 Changelog: 3.10.0. Small. No hard-rule file. Can be built now.
 

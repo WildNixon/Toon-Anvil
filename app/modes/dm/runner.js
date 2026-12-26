@@ -31,7 +31,7 @@
  */
 
 import { el, getState, inWords, setState, sign, toast } from '../../core/store.js';
-import { bringing } from '../../core/given.js';
+import { bringing, rulesNow } from '../../core/given.js';
 import { derive } from '../../core/derive.js';
 import {
   applyDamage, DAMAGE_TYPES, settleDeathSaves, gainTemp, setExhaustion,
@@ -43,7 +43,7 @@ import { counted, laidOn } from '../../core/laid.js';
 import { againstWords } from '../../core/conditions.js';
 import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
 import { cryptoRng } from '../../core/rng.js';
-import { log, logAfter, query, setContext } from '../../core/events.js';
+import { log, logAfter, query, setContext, subscribe } from '../../core/events.js';
 import { CONDITIONS, CR_XP, SKILLS, encounterBudget, fightDifficulty } from '../../core/rules2024.js';
 import { title } from '../../core/feats.js';
 import * as rules3 from '../../core/fight.js';
@@ -81,6 +81,8 @@ export const state = {
   notes: null,
   // The casts whose save the DM has seen to, by the id of their line.
   asked: [],
+  // And those made just before it began, which wait in it like any other.
+  early: [],
   // Hits of the players that the DM has put on somebody, or put away.
   struck: [],
   // Calls for a reaction the DM has answered: no other window asks again.
@@ -96,6 +98,7 @@ let seq = 0;
 const nextId = () => `c${(seq += 1)}`;
 
 export function reset() {
+  seenTo(state.asked);
   state.combatants = [];
   state.round = 0;
   state.turn = 0;
@@ -106,6 +109,7 @@ export function reset() {
   state.call = null;
   state.notes = null;
   state.asked = [];
+  state.early = [];
   state.heard = [];
   state.struck = [];
   steps = [];
@@ -190,6 +194,7 @@ export function snapshot() {
     call: state.call,
     notes: state.notes,
     asked: state.asked,
+    ...(state.early.length ? { early: state.early } : {}),
     heard: state.heard,
     struck: state.struck,
     ...(state.effects ? { effects: state.effects } : {}),
@@ -212,6 +217,7 @@ export function adopt(record) {
     ? { ...record.call, answers: record.call.answers || {} } : null;
   state.notes = record.notes || null;
   state.asked = Array.isArray(record.asked) ? record.asked : [];
+  state.early = Array.isArray(record.early) ? record.early : [];
   state.heard = Array.isArray(record.heard) ? record.heard : [];
   state.struck = Array.isArray(record.struck) ? record.struck : [];
   state.effects = record.effects || null;
@@ -928,6 +934,7 @@ export function rollInitiative() {
   state.gone = [];
   state.notes = null;
   state.asked = [];
+  state.early = rules3.earlyOf(heardAt, Date.now());
   steps = [];
   syncFightMood();
 }
@@ -1395,13 +1402,20 @@ export async function applyCall(statOf = (c) => c.stat || null, atTable = () => 
   try { return await landAll(call, settled, atTable, statOf); } finally { applying.delete(call.id); }
 }
 
+/** Which conditions this one never has, by their stat block or their sheet and by what lies on them. Lower case. */
+export function cannotHave(c, stat) {
+  const hero = isLinked(c) && (getState().characters || []).find((x) => x.id === c.characterId);
+  const never = hero ? derive(hero, rules || {}).conditionImmunities || []
+    : [...rules3.neverHas(stat), ...rulesNow(lain(c)).filter((r) => r.type === 'condition_immunity').flatMap((r) => r.conditions || [])];
+  return never.map((x) => String(x).toLowerCase());
+}
+
 /** The conditions of a failed save, on one of them: { got, never }, by name. */
 async function putOn(c, { names, ends }, statOf) {
   const out = { got: [], never: [] };
   // A foe who fell by it needs none.
   if (!c || (c.kind !== 'pc' && Number(c.hp) <= 0)) return out;
-  const hero = isLinked(c) && (getState().characters || []).find((x) => x.id === c.characterId);
-  const never = (hero ? derive(hero, rules || {}).conditionImmunities || [] : rules3.neverHas(statOf(c))).map((x) => String(x).toLowerCase());
+  const never = cannotHave(c, statOf(c));
   for (const name of names) {
     if (never.includes(name.toLowerCase())) { out.never.push(name); continue; }
     try {
@@ -1513,8 +1527,26 @@ let castLines = null;
 const seenRituals = new Set();
 const openedAt = Date.now();
 
-/** The casts that wait for the DM: [{ id, characterId, spell, ask }]. */
+// When this page heard of each cast that asks for a save and belongs to no fight, by its own clock.
+// 0 is one that was there already, and nobody here can say since when: a fight
+// takes only those of the last minutes with it.
+const heardAt = new Map();
+let listening = false;
+const hearCast = (ev, at) => {
+  if (ev.type === 'spell_cast' && ev.payload?.ask && !ev.fightId && ev.id && !heardAt.has(ev.id)) heardAt.set(ev.id, at);
+};
+// What this page wrote itself is not told to it by the server.
+subscribe((ev) => hearCast(ev, Date.now()));
+/** The DM has seen to these: no later fight takes them along. */
+function seenTo(ids) { for (const id of ids) if (heardAt.has(id)) heardAt.set(id, 0); }
+/** [[id, when]], oldest first. */
+export const heardCasts = () => [...heardAt];
+
+/** The casts that wait for the DM: [{ id, characterId, spell, ask, early }]. */
 export const castsWaiting = () => rules3.openAsks(castLines || [], state);
+
+/** Those seen to that nobody has yet: [{ id, characterId, spell }]. */
+export const castsOwed = () => rules3.owedCasts(castLines || [], state, getState().characters);
 
 /** What the players rolled that nobody has taken yet: openHits() in core/fight.js. */
 export const hitsWaiting = () => rules3.openHits(castLines || [], state);
@@ -1591,9 +1623,13 @@ export async function hearCasts() {
     state.started ? query({ type: 'attack', limit: 60 }).catch(() => null) : []]);
   if (!cast || !swung) return false;
   const casts = [...cast, ...swung];
+  for (const ev of cast) hearCast(ev, listening ? Date.now() : 0);
+  listening = true;
   // Was one of those that wait taken back? The journal is read from the oldest
   // of them on, and whole: a limit would lose the line, or crowd out the casts.
-  const waits = new Set([...rules3.openAsks(casts, { ...state, call: null }).map((x) => x.id),
+  // With no fight yet, of those that would wait if it began now.
+  const about = state.started ? { ...state, call: null } : { started: true, fightId: 'next', early: rules3.earlyOf(heardAt, Date.now()) };
+  const waits = new Set([...rules3.openAsks(casts, about).map((x) => x.id),
     ...rules3.openHits(cast, state).map((x) => x.id.split(':')[0])]);
   const [since] = casts.filter((ev) => waits.has(ev.id)).map((ev) => ev.ts).sort();
   const back = since ? await query({ type: 'journal', since }).catch(() => null) : [];

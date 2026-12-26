@@ -75,6 +75,17 @@ What a player does reaches the fight. Reload any page that is still open.
 - **A called save can carry a condition**, one or two, with its end. A monster's own
   save fills it in where its text says it plainly. Whoever is immune is left out
   and named.
+- **A cast made just before the fight waits in it.** A spell that asks for a save,
+  cast in the ten minutes before you press Start, stands on your screen when the
+  fight begins: "Mira cast Hold Person before the fight". Nothing to ask puts it
+  away.
+- **Who stands near a Hobgoblin Captain is said once.** It holds for the rest of the
+  fight, for every save and now for every attack too. A button beside the attack
+  changes it when somebody moves. No phone hears of it.
+- **Who cannot have the condition is said on the save**, before anybody rolls, and an
+  immunity that a spell laid on a foe counts.
+- **A spell that is paid for and that nobody has** is named on your screen once you
+  have seen to its save, so nobody is held by it in words only.
 
 ### Changed
 - Heavy armour's disadvantage on Stealth is counted in a check, which it was not.
@@ -126,6 +137,14 @@ What three reviews of the joined checks found, each with a test, and False Life.
 - Whether a helper may help, and whether those who work on a thing may, is yours
   to say. The app does not check it.
 - A Spell Scroll, and anything the book gives no price, cannot be made.
+- When a player's own spell asks for the save, as Hold Person does, whoever fails
+  does not have it by themselves: the caster still says on their phone who does.
+- An attack with a save inside it, such as a Ghoul's claw, asks for no save. You
+  call for it.
+- The save that somebody repeats at the end of their turns is yours to call.
+- A cast is kept for the fight only while your page has been open since the Stage
+  was first shown. A reload just before Start forgets it.
+- The app does not measure 10 feet, and a reload forgets who stands near the captain.
 - Halfling Luck and Indomitable Might are named beside a chance and not counted
   in it.
 

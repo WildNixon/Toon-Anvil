@@ -796,21 +796,50 @@ function takenBack(events) {
   return (ev) => Boolean(ev.payload?.act) && back.has(`${ev.characterId} ${ev.payload.act}`);
 }
 
+/** A cast made at most this long before the fight waits in it. */
+export const EARLY_MS = 10 * 60 * 1000;
+const EARLY_MOST = 20;
+
 /**
- * The casts of this fight that ask for a save and that the DM has not seen
- * to: [{ id, characterId, spell, ask }], oldest first. One that is being asked
- * now is not among them, nor one whose caster took it back since: nobody got
- * that spell, and it cost nothing.
+ * The ids of the casts a fight that begins `now` takes with it. `heardAt` says
+ * when the DM's own page heard each, by its own clock: a phone's may be wrong.
  */
-export function openAsks(events, fight) {
+export const earlyOf = (heardAt, now) => [...heardAt].filter(([, at]) => at >= now - EARLY_MS && at <= now)
+  .map(([id]) => id).slice(-EARLY_MOST);
+
+/** The casts of this fight that ask for a save and are not being asked now. `early` in it has the ids of those from just before. */
+function castsOf(events, fight) {
   if (!fight?.started || !fight.fightId) return [];
-  const done = new Set(fight.asked || []);
+  const early = new Set(Array.isArray(fight.early) ? fight.early : []);
   const now = fight.call?.from?.event;
   const back = takenBack(events);
-  return (events || []).filter((ev) => ev?.type === 'spell_cast' && !back(ev) && ev.fightId === fight.fightId
-    && typeof ev.id === 'string' && ev.id && !done.has(ev.id) && ev.id !== now && isSound(ev.payload?.ask))
-    .map((ev) => ({ id: ev.id, characterId: ev.characterId || null,
-      spell: String(ev.payload.spell || 'a spell').slice(0, 60), ask: ev.payload.ask }));
+  return (events || []).filter((ev) => ev?.type === 'spell_cast' && !back(ev)
+    && (ev.fightId ? ev.fightId === fight.fightId : early.has(ev.id))
+    && typeof ev.id === 'string' && ev.id && ev.id !== now && isSound(ev.payload?.ask));
+}
+const spellOf = (ev) => ({ id: ev.id, characterId: ev.characterId || null, spell: String(ev.payload.spell || 'a spell').slice(0, 60) });
+
+/**
+ * The casts of this fight that ask for a save and that the DM has not seen
+ * to: [{ id, characterId, spell, ask }], oldest first, with `early` on one made
+ * just before it. One that is being asked now is not among them, nor one whose
+ * caster took it back since: nobody got that spell, and it cost nothing.
+ */
+export function openAsks(events, fight) {
+  const done = new Set(fight?.asked || []);
+  return castsOf(events, fight).filter((ev) => !done.has(ev.id))
+    .map((ev) => ({ ...spellOf(ev), ask: ev.payload.ask, ...(ev.fightId ? {} : { early: true }) }));
+}
+
+/**
+ * Those the DM has seen to, and that nobody has all the same: [{ id,
+ * characterId, spell }]. It stands on the caster's sheet, in `toGive`.
+ */
+export function owedCasts(events, fight, heroes) {
+  const done = new Set(fight?.asked || []);
+  const owes = (ev) => (heroes || []).find((h) => h.id === ev.characterId)?.toGive;
+  return castsOf(events, fight).filter((ev) => done.has(ev.id) && ev.payload.act
+    && [owes(ev) || []].flat().some((x) => x?.act === ev.payload.act)).map(spellOf);
 }
 
 /** One of those as what newCall() is asked with. */
