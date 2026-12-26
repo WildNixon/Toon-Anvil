@@ -21,6 +21,11 @@ makes, a species, a background, a feat and a whole class of your own in Build,
 and more of a PDF read. Reload any page that is still open.
 
 ### Added
+- **A check reaches a player on any screen.** Reading the pack or the Story, a phone
+  says "The DM asks for a check" at the foot, and one press goes to it.
+- **"Call it" beside every check of a scene** on the DM's Screen. It fills "A check" at
+  the side and asks nobody by itself. Who hides stands there too, on every tab.
+- **A craft is finished by the day that turns**, on the Screen as on the Deck.
 - **Make a spell.** World has a tab "Spells", and the search offers it when it finds
   nothing. The DM fills in a form, starts from a spell that is there, or pastes the
   words and looks over what the app read. The card says in plain sentences what a
