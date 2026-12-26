@@ -9,7 +9,7 @@
 
 import { namesFor, readRolls } from './tilts.js';
 import {
-  resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave, upAgain,
+  resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave, keeps, upAgain,
 } from './engine.js';
 
 /**
@@ -159,9 +159,6 @@ export function rollDeathSave(d, rng, mode = {}, rule = undefined) {
     advantage: Boolean(mode.advantage) || edge.advantage,
     disadvantage: Boolean(mode.disadvantage) || edge.disadvantage }) };
 }
-
-/** Does this table keep failures past the first hit point? `rule` is settingsOf(rules, 'dying'). */
-export const keeps = (rule) => ['short', 'long'].includes(rule?.keep);
 
 /**
  * Put a rolled death save on the hero as they are now. `counted` is false

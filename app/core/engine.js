@@ -531,6 +531,9 @@ export function settleDeathSaves(character) {
   return !ds.successes && ds.failures === deathSaves.failures ? character : { ...character, deathSaves };
 }
 
+/** Does this table keep failures past the first hit point? `rule` is settingsOf(rules, 'dying'). */
+export const keeps = (rule) => ['short', 'long'].includes(rule?.keep);
+
 /**
  * The death saves of somebody who has hit points again. A table can keep the
  * failures until a rest: whoever put them down wrote `keep` beside them ('short'

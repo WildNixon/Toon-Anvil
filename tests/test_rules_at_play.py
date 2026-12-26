@@ -369,7 +369,7 @@ class TheFightOnScreens(Browser):
           const wait = async (is) => { for (let i = 0; i < 100 && !is(); i += 1) await new Promise((ok) => { setTimeout(ok, 100); }); return is(); };
           const { getState, sources } = await import('/core/store.js'); await wait(() => getState().tableRules);
           const r = await import('/modes/dm/runner.js'); const desk = await import('/modes/dm/fightdesk.js');
-          r.addCharacter(getState().characters.find((c) => c.id === 'kim'), sources()); await r.startFight(); const kim = r.state.combatants.find((c) => c.characterId === 'kim');
+          r.addCharacter(getState().characters.find((c) => c.id === 'kim'), sources()); r.followHeroes(getState().characters, sources()); await r.startFight(); const kim = r.state.combatants.find((c) => c.characterId === 'kim');
           const ctx = { characters: getState().characters, sources: sources(), monsters: [], redraw() {} };
           const top = () => desk.top(ctx); const shock = () => top().map((n) => n.textContent).filter((t) => t.includes('system shock'));
           const out = []; await r.blow(kim.id, -13); out.push(shock()); await r.blow(kim.id, 13); await r.blow(kim.id, -14); out.push(shock());
@@ -458,8 +458,12 @@ class TheFightOnScreens(Browser):
           const out = []; await put('a1', 'roll', 'old'); out.push(await lines());
           await put('a2', 'roll', now); out.push(await lines());
           await put('a3', 'roll', 'older'); await put('a4', 'rule_changed', null, { payload: { rule: 'flanking', on: true } }); out.push(await lines());
+          // A rule is hidden or shown: another stamp, and no line of it. What was rolled before says nothing.
+          await put('a5', 'roll', now); await lines(); const c = await db.get('campaigns', 'camp'); c.tableRules.set.flanking.settings = { gives: 'adv' };
+          await db.put('campaigns', c); await S.refresh(); out.push(S.current().rules !== now, await lines()); await put('a6', 'roll', now); out.push(await lines());
           return out; }""")
         self.assertEqual((len(got[0]), got[1], got[2]), (1, [], []), got)
+        self.assertEqual((got[3], got[4], len(got[5])), (True, [], 1), got)
         self.assertRegex(got[0][0], r"^Kim.*'s phone has not got the newest rules of this table yet\..* load the app again\.")
         self.assertNotIn(";", got[0][0])
 

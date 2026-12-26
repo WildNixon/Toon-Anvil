@@ -35,12 +35,11 @@ import { bringing } from '../../core/given.js';
 import { derive } from '../../core/derive.js';
 import {
   applyDamage, DAMAGE_TYPES, settleDeathSaves, gainTemp, setExhaustion,
-  conditionEnds, dropStances, endConcentration, oweSave, savesDue, startConcentration,
+  conditionEnds, dropStances, endConcentration, keeps, oweSave, savesDue, startConcentration,
 } from '../../core/engine.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { addedWords, rollOwn } from '../../core/dice.js';
 import { counted, laidOn } from '../../core/laid.js';
-import { keeps } from '../../core/heroacts.js';
 import { againstWords } from '../../core/conditions.js';
 import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
 import { cryptoRng } from '../../core/rng.js';
@@ -989,15 +988,23 @@ async function waitedFor() {
 /**
  * Whose phone rolled by rules older than the table's, since the last change:
  * their hero's ids. The order of the Story decides, every phone has its own clock.
+ * A rule that is hidden or shown changes the stamp and has no line there: then
+ * what was rolled until this screen noticed says nothing of anybody's phone.
  */
 let behind = [];
+let stamped = { now: undefined, last: null, from: null };
 export const phonesBehind = () => behind;
 export async function hearPhones() {
   if (!isShared() || !session.isDm() || !getState().tableRules) { behind = []; return false; }
   const [events, desk] = await Promise.all([query({ type: [...RULE_STAMPED, 'rule_changed'], limit: 120 }), import('../../core/ruledesk.js')]).catch(() => []);
   if (!events) return false;
-  const since = events.slice(events.findLastIndex((e) => e.type === 'rule_changed') + 1);
-  const now = desk.whoseIsBehind(since, session.current()?.rules);
+  const at = (id) => events.findLastIndex((e) => e.id === id);
+  const told = events.findLastIndex((e) => e.type === 'rule_changed');
+  const stamp = session.current()?.rules ?? null;
+  const quiet = stamped.now !== undefined && stamped.now !== stamp && told <= at(stamped.last);
+  const last = events.at(-1)?.id ?? null;
+  stamped = { now: stamp, last, from: quiet ? last : stamped.from };
+  const now = desk.whoseIsBehind(events.slice(Math.max(told, stamped.from ? at(stamped.from) : -1) + 1), stamp);
   const changed = now.join() !== behind.join();
   behind = now;
   return changed;
