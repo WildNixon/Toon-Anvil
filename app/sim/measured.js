@@ -18,8 +18,8 @@ export const CAMPAIGN = 1;
  *   3  toughness was how often the whole party fell. The fight ends when the
  *      hero falls, so an early fall saved the party, and a tough hero came out
  *      weaker. Any action of a feature counted as strength, whatever it did
- *   4  toughness is how often the hero falls, and what no fight weighs is named
- *      and not counted
+ *   4  toughness is how often the hero falls. What no fight weighs is named, and
+ *      neither side is played with it (fitted.js)
  */
 export const MEASURE_VERSION = 4;
 

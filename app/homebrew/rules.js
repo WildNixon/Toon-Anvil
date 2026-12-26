@@ -386,6 +386,14 @@ export const withOwnNumbers = ({ balancedBy, ...brew }) => ({ ...brew, features:
     ...(s.opened ? { opened: ownBack(s.opened) } : {}),
     ...(s.was ? { was: { ...s.was, effect: ownBack(s.was.effect) } } : {}) })) } : {}) })) });
 
+/**
+ * A saved one on the bench with the author's numbers, to be balanced from there
+ * and not from where an older measure left it. What was opened stays known, so
+ * that a save finds the rules it belongs to.
+ */
+export const fromOwnNumbers = (brew) => ({ ...brew, features: brew.features.map((f) => ({ ...f,
+  suggestions: (f.suggestions || []).map((s) => ({ ...s, effect: ownBack(s.effect) })) })) });
+
 const NUMBER_NAMES = { base: 'the armour class starts at', die: 'the unarmed strike is', dice: 'the extra damage is',
   'cost.amount': 'it costs', natRange: 'it happens on' };
 /** 'base' -> "the armour class starts at" */

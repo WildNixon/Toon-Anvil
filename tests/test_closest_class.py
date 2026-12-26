@@ -228,6 +228,16 @@ out.gap = x.class.composite; out.tune = [x.tune, y.tune]; out.words = x.words;
         self.assertTrue(got["words"]["line"].startswith("Measured against Wizard (Evoker), the closest standard class: "), got["words"])
         self.assertTrue(any("The class Tinker by itself" in p for p in got["words"]["parts"]))
 
+    def test_a_button_that_does_nothing_is_worth_nothing_in_a_class_of_your_own_too(self):
+        got = rules(self.SHORT + """
+const wink = [f(1, 'Wink', 'You wink.', { type: 'action_option', name: 'Wink', action: 'bonus', cost: { resource: 'Winks', amount: 1 }, conditions: ['charmed'] }, { type: 'resource', name: 'Winks', max: '1', recharge: 'short' }),
+  f(1, 'Warmth', 'You heal.', spellsAt({ 1: ['Cure Wounds'] }))];
+const [a, b] = [sub('brass', '1d4'), sub('lead', '1d4', wink)];
+const x = await measureOwn({ ...how, sub: b, subs: [a, b] });
+out.itself = x.itself.composite; out.same = JSON.stringify(x.level.mine.brass) === JSON.stringify(x.level.mine.lead); out.left = x.itself.left.map((l) => l.name);
+""")
+        self.assertEqual(got, {"itself": 0, "same": True, "left": ["Wink", "Warmth"]})
+
     def test_the_balance_brings_one_to_the_level_of_its_class(self):
         got = rules(self.SHORT + """
 const subs = [sub('brass', '1d4'), sub('lead', '1d4'), sub('gold', '3d8')];

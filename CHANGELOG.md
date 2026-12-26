@@ -198,7 +198,7 @@ What a player does reaches the fight. Reload any page that is still open.
 - **The balance number is the average of two things**: the damage a hero does, and how
   often the hero goes down in a fight. Why it changed stands under Fixed. Inside the
   10% it now says "No large difference seen" and no longer "Balanced".
-- **Beside a standard class** a class of your own has one band, 75%. Four in five pairs
+- **Beside a standard class** a class of your own has one band, 45%. Four in five pairs
   of the twelve standard classes lie within that by the new number, and those that are
   alike lie no nearer to each other than others. It was 40%, or 135% for some.
 - **The words of a homebrew feature are read more strictly.** A rule is taken only
@@ -216,16 +216,30 @@ What a player does reaches the fight. Reload any page that is still open.
     not. It now counts how often the hero goes down.
   - *Any button counted as strength.* A bonus action that does nothing at all made a
     standard subclass "121% over", and changes to its dice were offered for that. No
-    simulated fight plays what a condition, a push or a help does. Such actions are no
-    longer in the number: they are named beside it, as "Not weighed". While there is
-    one that its neighbour has not, a subclass is called "at least level" and never
-    under, and no number is made stronger to make up for it.
+    simulated fight plays what a condition, a push or a help does. Neither side is
+    played with such actions any more, so that they are worth nothing whatever they
+    cost: paid from a pool that a short rest fills, one still sent the whole party to
+    rest and counted for that. They are named beside the number, as "Not weighed". So
+    are damage to an area, for the number has only damage to one foe, and healing
+    spells, which heal nobody in these fights. While there is one that its neighbour
+    has not, a subclass is called "at least level" and never under, and no number is
+    made stronger to make up for it.
+  - *An action was used in place of better attacks*, and one behind an idle one was never
+    used, nor was a Magic action. The hero now uses the best there is, and none that does
+    less than the own attacks.
+  - *The search raised a price until nobody could pay it.* It changes no number of
+    something no fight weighs, and no price goes above what the pool holds.
   - Many verdicts change. By a count made from stored runs before this was built, 75 of
     120 homebrew subclasses get another. That count was not made again in the app.
     What was measured before is not used any more and is measured anew.
   - **Subclasses that were balanced by the old number keep their numbers.** The library
-    names them once and offers to balance them again. "Go back to your own numbers"
-    works as before.
+    names them until each is measured again or you leave them as they are. They are
+    measured from your own number, and when that is level the row says so, with "Go back
+    to your own numbers" beside it. In the library they say "Changed by an older
+    measure", and others "Numbers changed" and no longer "Balanced".
+  - The bench, the page you download and "Balance all" say the same when nothing or too
+    little of a subclass is measured. What most of a difference comes from says which
+    way: the hero goes down less often, or more often.
 - **A damaged page of a PDF is named.** One broken link could cost a whole page
   without a word. It costs nothing now, and a page that cannot be read, or only in
   part, is said by its number. Letters far too small to see, or printed as in a
@@ -295,8 +309,9 @@ What a player does reaches the fight. Reload any page that is still open.
   and tested, and no screen shows it yet.
 - The balance hardly sees one point of armour class, and of holding foes, healing and
   help for others it sees nothing. The simulated days and fights are the same as before,
-  with one hero and three plain allies; healing spells heal nobody there. An action
-  that takes the hero's whole turn and does no damage can still lower the number.
+  with one hero and three plain allies; healing spells heal nobody there. The damage of
+  an action is counted, but not taken off the foe, so one that takes the whole turn comes
+  out a little too low. It is named, and never called under for that.
 - "Plays most like" in the play guide is silent until the reference library is measured
   again on the simulator page. The numbers that came with the app are of an older
   measure, and are no longer laid beside new ones.

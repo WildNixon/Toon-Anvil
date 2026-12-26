@@ -16,7 +16,8 @@
 
 import { derive } from '../core/derive.js';
 import { expectedDamage } from './engine.js';
-import { runCampaign, makeCharacter } from './campaign.js';
+import { makeCharacter } from './campaign.js';
+import { playFitted } from './fitted.js';
 import { leftOut, score, SIBLING, wordOf } from './tune.js';
 import { project, nearest, axisGaps, FAR } from './vectors.js';
 import { executableSplit, danglingCosts, notWeighedWords } from './executable.js';
@@ -165,8 +166,8 @@ function resourceEconomy(brew, sources, runs) {
           + (res.recharge === 'short'
             ? 'Short rests refill it, so push for them.'
             : 'Nothing refills it until a long rest - pace accordingly.')
-        : 'The simulator never had cause to spend it, which usually means the '
-          + 'feature it powers competes badly with just attacking.',
+        : 'The simulator never spent it. What it pays for is weighed in no fight, '
+          + 'or does less than just attacking.',
       { resource: res.name, max: res.max },
     ));
   }
@@ -296,7 +297,8 @@ function roleplay(brew) {
 /* ------------------------------------------------------------------ */
 
 /** Nearest neighbours in the corpus on the measured vector. */
-function comparative(metrics, sibling, corpus, brew, left) {
+function comparative(metrics, sibling, corpus, brew, left, { cannot = null, thin = '' } = {}) {
+  if (cannot) return [insight('comparative', 'Cannot be measured', cannot)];
   const out = [];
   // A corpus entry can BE the SRD sibling (the Open5e Champion is the SRD
   // Champion). Comparing it to itself yields a confident "about the same on
@@ -321,7 +323,7 @@ function comparative(metrics, sibling, corpus, brew, left) {
         atleast: 'without what is not weighed, so call it at least level and not weaker.' }[wordOf(s.composite, left, 0.10)]
         || `which is outside the ±10% band - ${s.composite > 0 ? 'stronger' : 'weaker'} `
           + 'than the baseline by more than the band allows.')
-      + (left.length ? ` ${notWeighedWords(left)}` : ''),
+      + [thin, notWeighedWords(left)].filter(Boolean).map((words) => ` ${words}`).join(''),
       { composite: s.composite, axes: s.axes, left }));
   }
 
@@ -421,7 +423,8 @@ const withBrew = (sources, brew) =>
  *   `runs` and `siblingRuns` are the campaigns of seeds 0 to seeds - 1, for a
  *   caller who has run them: the same seed gives the same campaign.
  *   `compared` when the caller has another measure to show beside the guide,
- *   as across.js is for a class of the user's own.
+ *   as across.js is for a class of the user's own. `cannot` says why there is
+ *   nothing to compare, and `thin` why the answer says little.
  */
 export function buildGuide(cfg) {
   const {
@@ -432,7 +435,7 @@ export function buildGuide(cfg) {
   const srcs = { ...sources, homebrew: withBrew(sources, brew) };
   const base = { sources: srcs, monsters, spells, mechanics, maxLevel };
 
-  const runs = cfg.runs || Array.from({ length: seeds }, (_, s) => runCampaign({
+  const runs = cfg.runs || Array.from({ length: seeds }, (_, s) => playFitted({
     classId: brew.class, subclassId: brew.id, seed: s, ...base,
   }));
   const mean = (k) => runs.reduce((n, r) => n + r.metrics[k], 0) / runs.length;
@@ -449,7 +452,7 @@ export function buildGuide(cfg) {
   let sibling = null;
   const sibId = SIBLING[brew.class];
   if (sibId) {
-    const sibRuns = cfg.siblingRuns || Array.from({ length: seeds }, (_, s) => runCampaign({
+    const sibRuns = cfg.siblingRuns || Array.from({ length: seeds }, (_, s) => playFitted({
       classId: brew.class, subclassId: sibId, seed: s, ...base,
     }));
     const sMean = (k) => sibRuns.reduce((n, r) => n + r.metrics[k], 0) / sibRuns.length;
@@ -468,7 +471,7 @@ export function buildGuide(cfg) {
     ...featureValues(ablations),
   ];
   const rp = roleplay(brew);
-  const compare = comparative(metrics, sibling, corpus, brew, leftOut(brew, sources));
+  const compare = comparative(metrics, sibling, corpus, brew, leftOut(brew, sources, { spells, mechanics }), cfg);
 
   // Measured at a mid tier, where every feature but the capstone is online.
   const execution = executableSplit(brew);
@@ -505,7 +508,7 @@ export function buildGuide(cfg) {
       rp.length === 0 && 'No roleplay advice: the brew carries no flavour text or tables.',
       !sibling && !cfg.compared && `No SRD sibling known for class "${brew.class}", so no baseline comparison.`,
       !corpus?.vectors?.length
-        && 'No corpus vectors of this measure, so no "plays like" positioning.',
+        && 'What it plays most like is not said: the reference subclasses were measured in an older way.',
       execution.counts.inert > 0
         && `${execution.counts.inert} mapped effect(s) the simulator does not run `
           + `(${Object.entries(execution.reasons).map(([t, why]) => `${t}: ${why}`)

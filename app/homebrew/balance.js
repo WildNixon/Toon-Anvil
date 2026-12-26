@@ -15,7 +15,7 @@
 import { acceptSuggestions, isOn } from './mapping.js';
 import { cap, inWords, ownOf } from '../core/store.js';
 import { fingerprint, numberName, readAt, same, withOwnNumbers, writeAt } from './rules.js';
-import { inert, NOT_EXECUTED } from '../sim/executable.js';
+import { inert, NOT_EXECUTED, notWeighed, notWeighedWords } from '../sim/executable.js';
 import { MARK } from '../sim/measured.js';
 import { hashString } from '../core/rng.js';
 import { mainAbilities } from '../sim/closest.js';
@@ -33,8 +33,8 @@ const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 /* ------------------------------------------------------------------ */
 
 const mapped = (f) => (f.effects || []).filter((e) => e.type !== 'narrative_only');
-/** Does a simulated fight weigh this rule? A skill is a rule, and no fight asks for it. An action that only frightens is pressed there, and nothing comes of it. */
-const inFights = (e) => (['reaction_option', 'action_option'].includes(e.type) ? inert(e) !== 'all'
+/** Does a simulated fight weigh this rule? A skill is a rule, and no fight asks for it. A pool counts when something that is weighed is paid from it: `spent`. */
+const inFights = (e, spent) => (e.type === 'resource' ? spent.has(String(e.name).toLowerCase()) : ['reaction_option', 'action_option'].includes(e.type) ? inert(e) !== 'all'
   : e.type === 'always_prepared_spells' ? Object.values(e.byLevel || {}).flat().some((name) => playable(name, book))
     : !(e.type in NOT_EXECUTED));
 /** What the simulator knows of spells, { spells, mechanics }. Until it is told, no spell counts: Light and Knock are in no fight. */
@@ -44,8 +44,9 @@ export const useSpells = (known) => { book = known; };
 /** Of how many features the measure knows something: { all, mapped, counted }. */
 export function countsOf(brew) {
   const { features } = acceptSuggestions(brew);
+  const spent = new Set(features.flatMap(mapped).filter((e) => e.cost?.resource && inert(e) !== 'all').map((e) => String(e.cost.resource).toLowerCase()));
   return { all: features.length, mapped: features.filter((f) => mapped(f).length).length,
-    counted: features.filter((f) => mapped(f).some(inFights)).length };
+    counted: features.filter((f) => mapped(f).some((e) => inFights(e, spent))).length };
 }
 /** So little of it was in the measure that its answer says little about the subclass. */
 export const isThin = ({ all, counted }) => counted * 2 < all;
@@ -55,6 +56,12 @@ export const isThin = ({ all, counted }) => counted * 2 < all;
  * such as an armour class for whoever wears no armour, on somebody who does.
  */
 export const isUnseen = ({ after, axes }) => after === 0 && Object.values(axes || { none: 1 }).every((n) => n === 0);
+
+/** Why its answer says little about it, in words, or ''. The list and the bench say the same. */
+export function thinWords({ brew, result }) {
+  if (!result.own && isUnseen(result)) return 'It played every fight just as the other did, so no rule of it was ever used. This does not say that it is balanced.';
+  return isThin(countsOf(brew)) ? 'Less than half of it was measured, so this does not say that it is balanced.' : '';
+}
 
 /** Why nobody can play it, whatever its features are, in words, or null. */
 export function whyNoClass(brew, siblings, own = null) {
@@ -74,6 +81,8 @@ export function whyNot(brew, siblings, own = null) {
   if (why) return why;
   const n = countsOf(brew);
   if (!n.mapped) return `${n.all === 1 ? 'Its one feature is' : `None of its ${n.all} features is`}${n.all === 1 ? ' not' : ''} mapped to a rule, so there is nothing to measure. Open it to add rules by hand.`;
+  const left = n.counted ? [] : notWeighed(acceptSuggestions(brew), null, book);
+  if (left.length) return notWeighedWords(left);
   if (!n.counted) return `${many(n.mapped, 'feature is', 'features are')} mapped, but only to rules no fight shows, such as a skill.`;
   return null;
 }
@@ -233,12 +242,12 @@ export function offWords(n, left = []) {
   return by ? `${by}% ${n > 0 ? 'over' : 'under'}` : 'level';
 }
 
-const AXES = { dDmg: 'the damage it does', dSurv: 'how often the hero goes down in a fight' };
+const AXES = { dDmg: ['it does less damage', 'it does more damage'], dSurv: ['the hero goes down more often', 'the hero goes down less often'] };
 /** What most of a difference comes from, or null when it is level. */
 export function mostly(result) {
   if (Math.abs(result.after) <= BAND || !result.axes) return null;
-  const [axis] = Object.entries(result.axes).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0];
-  return `Most of that is ${AXES[axis]}.`;
+  const [axis, n] = Object.entries(result.axes).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0];
+  return `Mostly because ${AXES[axis][n > 0 ? 1 : 0]}.`;
 }
 
 /** What the measure saw of it: "3 of its 6 features are in the measure. 2 are not mapped..." */

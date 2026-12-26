@@ -94,7 +94,7 @@ out.mostly = [b.mostly({ after: 0.9, axes }), b.mostly({ after: 0.05, axes })];
         self.assertEqual(got["added"], [["change", False], ["change", False]])
         self.assertEqual(got["round"], ["off", False])
         self.assertEqual(got["seen"], "1 of its 4 features is in the measure. Left out: 2 not mapped and 1 with rules no fight shows.")
-        self.assertEqual(got["mostly"], ["Most of that is how often the hero goes down in a fight.", None])
+        self.assertEqual(got["mostly"], ["Mostly because the hero goes down more often.", None])
         self.assertEqual(got["words"], ["39% over", "12% under", "level"])
 
     def test_a_spell_no_fight_can_play_is_not_in_the_measure(self):

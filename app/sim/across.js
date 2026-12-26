@@ -31,9 +31,9 @@
  */
 
 import { inWords } from '../core/store.js';
-import { runCampaign } from './campaign.js';
 import { closestClass } from './closest.js';
 import { inert, notWeighed, notWeighedWords, ruled } from './executable.js';
+import { playFitted } from './fitted.js';
 import { notJudged, shows, strikesInWords, withClass } from './ownhero.js';
 import { score, SIBLING, wordOf } from './tune.js';
 
@@ -41,14 +41,13 @@ import { score, SIBLING, wordOf } from './tune.js';
 export const SUBCLASS_BAND = 0.10;
 /**
  * Between two classes 10 % says nothing. The twelve SRD heroes by this measure
- * (measured.js: 4), 24 campaigns each: of the 66 pairs 16 lie within 10 %. Half
- * lie within 34 %, four in five within 73 %, and the furthest are 121 % apart;
- * the first 12 campaigns and the last 12 say the same. The class closest to a
- * standard one by closest.js is no nearer than any other: 1 to 81 %, half of
- * them within 31 %. So there is one band for all, and not a narrower one for
- * those that are alike.
+ * (measured.js: 4), 24 campaigns each, every pair both ways round: of the 132
+ * comparisons 33 lie within 10 %. Half lie within 24 %, four in five within
+ * 45 %, and the furthest are 102 % apart. The class closest to a standard one by
+ * closest.js is no nearer than any other: 2 to 73 %, half of them within 26 %.
+ * So there is one band for all, and not a narrower one for those that are alike.
  */
-export const CLASS_BAND = 0.75;
+export const CLASS_BAND = 0.45;
 
 const KEYS = ['stDpr', 'dpr', 'fallRate', 'wipeRate', 'cpa', 'downRate'];
 const each = (fn) => Object.fromEntries(KEYS.map((k) => [k, fn(k)]));
@@ -57,7 +56,7 @@ const average = (list) => each((k) => list.reduce((n, m) => n + m[k], 0) / list.
 async function measure(cfg, seeds, pause) {
   const runs = [];
   for (const seed of seeds) {
-    runs.push(runCampaign({ ...cfg, seed }).metrics);
+    runs.push(playFitted({ ...cfg, seed }).metrics);
     // eslint-disable-next-line no-await-in-loop
     if (pause) await pause();
   }
@@ -103,7 +102,7 @@ export function judging(cls, sub, closestId, book) {
   if (strikesInWords(cls) || strikesInWords(sub)) why.push('strikes');
   if (mine.hero.missing * 2 > mine.hero.fights) why.push('little');
   if (mine.own.missing * 2 >= mine.own.fights) why.push('subclass');
-  const left = { whole: notWeighed(both(cls, sub), both(itsRules, theirRules)), class: notWeighed(cls, itsRules), itself: notWeighed(sub) };
+  const left = { whole: notWeighed(both(cls, sub), both(itsRules, theirRules), book), class: notWeighed(cls, itsRules, book), itself: notWeighed(sub, null, book) };
   // A pressed button is no feature in the measure when nothing it does is weighed.
   const pressed = both(cls, sub).features.filter((f) => (f.effects || []).some((e) => inert(e) === 'all')
     && !f.effects.some((e) => shows(e, book) && inert(e) !== 'all') && !mine.parts.some((p) => p.name === f.name)).length;

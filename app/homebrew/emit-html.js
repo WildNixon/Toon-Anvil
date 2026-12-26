@@ -144,16 +144,17 @@ function rollTableSection(tables) {
 
 function verdictBlock(analysis) {
   if (!analysis) return '';
-  const { composite, axes, sibling, inBand, word, left = [], changes = [], metricVersion } = analysis;
+  const { composite, axes, sibling, inBand, word, left = [], changes = [], metricVersion, thin } = analysis;
   const atleast = word === 'atleast';
   const pct = (v) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(0)}%`;
   return `<div class="verdict">
     <div class="eyebrow" style="color:var(--accent)">Balance</div>
-    <h2>${inBand ? 'No large difference seen' : atleast ? 'At least level' : 'Outside the band'}</h2>
+    <h2>${thin && !changes.length ? 'Too little was measured to say' : inBand ? 'No large difference seen' : atleast ? 'At least level' : 'Outside the band'}</h2>
     <p>Measured against <strong>${esc(sibling?.name || 'its SRD sibling')}</strong>
       over simulated campaigns to level 20.
       Composite <strong>${pct(composite)}</strong>
       ${inBand ? '&mdash; inside the &plusmn;10% band.' : atleast ? '&mdash; without what is not weighed, so it is not called weaker.' : '&mdash; outside the &plusmn;10% band.'}</p>
+    ${thin ? `<p>${esc(thin)}</p>` : ''}
     ${left.length ? `<p>${esc(notWeighedWords(left))}</p>` : ''}
     <div class="stats">
       <div class="stat"><div class="k">Damage</div><div class="v">${pct(axes.dDmg)}</div></div>
@@ -169,13 +170,13 @@ function verdictBlock(analysis) {
         <button data-v="original" aria-pressed="false">Original</button>
       </div>
       <p style="font-size:14px;color:rgba(238,241,239,.6)">
-        These adjustments are this tool's opinion, computed under metric
+        These adjustments are this tool's opinion, computed with
         ${esc(metricVersion || 'not named')}. A subclass can be deliberately strong for a
         particular table &mdash; the original is one click away and the source file
         was never modified.</p>`
       : `<p style="font-size:14px;color:rgba(238,241,239,.6)">${
         inBand || atleast
-          ? (inBand ? 'No changes were needed &mdash; this is already inside the band.' : 'No number was made stronger: it could be making up for what is not weighed.')
+          ? (inBand ? (thin ? 'Nothing was changed.' : 'No changes were needed &mdash; this is already inside the band.') : 'No number was made stronger: it could be making up for what is not weighed.')
           : 'Auto-balance was not run, so nothing here has been changed. The '
             + 'measurement above says it sits outside the band; whether that is '
             + 'a problem is a decision for your table. Re-run with auto-balance '
@@ -270,7 +271,7 @@ ${coverage ? `<section>
 <footer>
   ${brew.source?.document ? `Source: ${esc(brew.source.title || brew.source.document)}${
     brew.source.licenseUrl ? ` — <a href="${esc(brew.source.licenseUrl)}">licence</a>` : ''}<br>` : ''}
-  Analysed by Toon Anvil${analysis?.metricVersion ? ` under metric ${esc(analysis.metricVersion)}` : ''}
+  Analysed by Toon Anvil${analysis?.metricVersion ? ` with ${esc(analysis.metricVersion)}` : ''}
   on ${esc(new Date().toISOString().slice(0, 10))}.
   Balance figures come from simulated campaigns, not from play. Homebrew remains
   the property of its author.

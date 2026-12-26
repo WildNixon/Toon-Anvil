@@ -17,8 +17,10 @@
  * before it is accepted).
  */
 
-import { runCampaign } from './campaign.js';
-import { notWeighed, ruled } from './executable.js';
+import { derive } from '../core/derive.js';
+import { makeCharacter } from './campaign.js';
+import { inert, notWeighed, ruled } from './executable.js';
+import { playFitted } from './fitted.js';
 import { MEASURED_BY } from './measured.js';
 
 /** SRD sibling each homebrew subclass is measured against. */
@@ -45,9 +47,13 @@ const DICE_STEPS = ['1d4', '1d6', '1d8', '1d10', '1d12', '2d6', '2d8', '2d10', '
 
 /**
  * Enumerate the tunable numbers inside a homebrew record.
- * Each knob knows how to read, step and write its own value.
+ * Each knob knows how to read, step and write its own value. A number that no
+ * fight weighs is none of them: whatever it did to the balance would be chance.
+ *
+ * `holds(pool, level)` says how many uses a pool has when a feature of that
+ * level is gained. No price is raised above it, for then nobody could pay it.
  */
-export function findKnobs(brew) {
+export function findKnobs(brew, holds = () => 6) {
   const knobs = [];
   brew.features.forEach((f, fi) => {
     (f.effects || []).forEach((eff, ei) => {
@@ -86,28 +92,13 @@ export function findKnobs(brew) {
           },
         });
       }
-      if (eff.type === 'action_option' && eff.cost?.amount) {
+      if (eff.type === 'action_option' && eff.cost?.amount && inert(eff) !== 'all') {
         knobs.push({
           ...at, id: `${f.id}.cost`, path: 'cost.amount', kind: 'int',
           label: `${f.name}: resource cost`,
           get: (b) => b.features[fi].effects[ei].cost.amount,
           set: (b, v) => { b.features[fi].effects[ei].cost.amount = v; },
-          steps: (v) => [v - 1, v + 1].filter((x) => x >= 1 && x <= 6),
-        });
-      }
-      if (eff.type === 'trigger' && Array.isArray(eff.natRange)) {
-        knobs.push({
-          ...at, id: `${f.id}.nat_range`, path: 'natRange', kind: 'range',
-          label: `${f.name}: trigger range`,
-          get: (b) => b.features[fi].effects[ei].natRange,
-          set: (b, v) => { b.features[fi].effects[ei].natRange = v; },
-          steps: (v) => {
-            const hi = Math.max(...v);
-            const out = [];
-            if (hi > 1) out.push(Array.from({ length: hi - 1 }, (_, i) => i + 1));
-            if (hi < 5) out.push(Array.from({ length: hi + 1 }, (_, i) => i + 1));
-            return out;
-          },
+          steps: (v) => [v - 1, v + 1].filter((x) => x >= 1 && x <= 6 && (x < v || x <= holds(eff.cost.resource, f.level || 1))),
         });
       }
     });
@@ -140,7 +131,8 @@ export const FALL_SCALE = 0.25;
  * Control is no part of it. No fight plays what a condition or a push does, so
  * all that could be counted was how often a button is pressed, and a bonus
  * action that does nothing at all made a subclass "121% over". What is left out
- * so is named beside the number (notWeighed in executable.js).
+ * so is named beside the number (notWeighed in executable.js), and neither side
+ * is played with it (fitted.js).
  */
 export function score(mine, sib) {
   const rel = (a, b) => (b === 0 ? (a === 0 ? 0 : 1) : (a - b) / Math.abs(b));
@@ -159,11 +151,11 @@ export function score(mine, sib) {
 export const wordOf = (composite, left = [], band = HOW.band) => (Math.abs(composite) <= band ? 'level'
   : composite > 0 ? 'over' : left?.length ? 'atleast' : 'under');
 
-/** What no fight weighs in a subclass of one of the standard classes and its sibling has not. */
-export function leftOut(brew, sources) {
+/** What no fight weighs in a subclass of one of the standard classes and its sibling has not. `book` is { spells, mechanics }. */
+export function leftOut(brew, sources, book = null) {
   const classId = String(brew.class || '').toLowerCase();
   const its = (sources.classes || []).find((c) => c.id === classId)?.subclasses?.find((s) => s.id === SIBLING[classId]);
-  return notWeighed(brew, its && ruled(its, classId, sources.srdEffects));
+  return notWeighed(brew, its && ruled(its, classId, sources.srdEffects), book);
 }
 
 /**
@@ -176,7 +168,7 @@ export const HOW = { band: 0.10, seeds: 6, maxRounds: 4, check: 12 };
 async function measure(cfg, seeds, pause = null) {
   const runs = [];
   for (const seed of seeds) {
-    runs.push(runCampaign({ ...cfg, seed }));
+    runs.push(playFitted({ ...cfg, seed }));
     // eslint-disable-next-line no-await-in-loop
     if (pause) await pause();
   }
@@ -236,12 +228,19 @@ export async function tune(cfg) {
 
   // Work on a deep copy. The stored record is never mutated.
   let current = structuredClone(brew);
-  const left = cfg.left || leftOut(brew, sources);
+  const left = cfg.left || leftOut(brew, sources, { spells, mechanics });
   const withBrew = (b) => ({
     ...base,
     sources: { ...sources, homebrew: [...sources.homebrew.filter((h) => h.id !== b.id), b] },
     classId, subclassId: b.id,
   });
+
+  // How much each pool holds at a level, by the sheet: its own pools and those of its class.
+  const sheets = new Map();
+  const holds = (pool, level) => {
+    if (!sheets.has(level)) { const { sources: s } = withBrew(brew); sheets.set(level, derive(makeCharacter(classId, brew.id, level, s), s).resources); }
+    return sheets.get(level).find((r) => r.name.toLowerCase() === String(pool).toLowerCase())?.max || 0;
+  };
 
   // The search comes back to numbers it has tried: a step up, and then the step
   // down again. The same numbers with the same seeds are the same campaigns.
@@ -275,7 +274,7 @@ export async function tune(cfg) {
       break;
     }
 
-    const knobs = findKnobs(current);
+    const knobs = findKnobs(current, holds);
     if (!knobs.length) { reason = 'no tunable knobs found'; break; }
 
     let best = null;

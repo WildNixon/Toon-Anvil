@@ -16,7 +16,7 @@ import { isDm } from '../core/session.js';
 import { MEASURE_VERSION } from '../sim/measured.js';
 import { VERSION } from '../version.js';
 import { afterPress } from './correct.js';
-import { answerKey, changesOf, countsOf, doubtsOf, groupOf, inKeepAll, isThin, isUnseen, makeRun, mostly, newBooks, offWords, seenWords, useSpells } from './balance.js';
+import { answerKey, changesOf, doubtsOf, groupOf, inKeepAll, makeRun, mostly, newBooks, offWords, seenWords, thinWords, useSpells } from './balance.js';
 import { openLanes } from './balance-lanes.js';
 import { notWeighedWords } from '../sim/executable.js';
 import { isOldBalance } from './rules.js';
@@ -88,6 +88,7 @@ const what = () => inWords(titles.length > 3 ? [...titles.slice(0, 2), `${titles
 const count = (group) => run.items.filter((x) => groupOf(x) === group).length;
 
 function changed(step) {
+  measuredOld();
   if (step === 'end' && !app.onScreen()) {
     const n = count('change');
     toast(`Measured: ${what()}. ${n ? `${n} would change. Nothing is changed until you say so in the workshop.` : 'No number would change.'}`, 'ok');
@@ -112,6 +113,7 @@ async function begin(title, get) {
     if (!titles.includes(title)) titles.push(title);
     titles.sort((a, b) => asked.indexOf(a) - asked.indexOf(b));
     run.add(app.withOwn(items, SIBLING));
+    measuredOld();
     run.start();
   } catch (err) {
     toast(`${title} could not be measured: ${err.message}`, 'bad');
@@ -139,13 +141,9 @@ export function oldNotice(homebrew, get) {
   if (!isDm()) return null;
   const seen = recall(OLD);
   const told = seen?.measure === MEASURE_VERSION ? seen.ids || [] : [];
-  const old = homebrew.filter((b) => b && !b._error && b.features && !told.includes(b.id) && !hushed.has(b.id) && isOldBalance(b));
+  const old = homebrew.filter((b) => b && !b._error && b.features && !told.includes(b.id) && !hushed.has(b.id) && !inHand(b.id) && isOldBalance(b));
   if (!old.length) return null;
   const one = old.length === 1;
-  const answer = () => {
-    old.forEach((b) => hushed.add(b.id));
-    remember(OLD, { measure: MEASURE_VERSION, ids: [...new Set([...told, ...hushed])] });
-  };
   return el('div', { class: 'hb-old', role: 'group', 'aria-label': 'Balanced by an older measure' },
     el('p', {}, `${one ? 'This one was' : `These ${old.length} were`} balanced by a measure that counted toughness the wrong way round and took any button for strength: `,
       el('strong', {}, inWords(old.map((b) => b.name || b.id))), '. ', one ? 'Balance it again?' : 'Balance them again?'),
@@ -153,13 +151,28 @@ export function oldNotice(homebrew, get) {
     el('div', { class: 'btnrow' },
       el('button', { type: 'button', class: 'act small', disabled: wanted > 0, onClick: async () => {
         const ids = old.map((b) => b.id);
-        answer();
+        ids.forEach((id) => starting.add(id));
         await begin('those balanced before', async () => get(ids));
+        starting.clear();
+        app.draw();
         toPanel();
       } }, one ? 'Balance it again' : 'Balance them again'),
-      el('button', { type: 'button', class: 'act ghost small', onClick: () => { answer(); app.draw(); } }, 'Leave the numbers as they are')));
+      el('button', { type: 'button', class: 'act ghost small', onClick: () => { answerOld(old.map((b) => b.id)); app.draw(); } }, 'Leave the numbers as they are')));
 }
 const hushed = new Set();                 // answered on this page, where a browser keeps nothing
+const starting = new Set();               // asked for just now, and not in the list yet
+/** In the list on the screen: not asked about meanwhile. Closed or reloaded before it was measured, it is asked about again. */
+const inHand = (id) => starting.has(id) || Boolean(run?.items.some((x) => x.old && x.id === id));
+function answerOld(ids) {
+  const seen = recall(OLD);
+  ids.forEach((id) => hushed.add(id));
+  remember(OLD, { measure: MEASURE_VERSION, ids: [...new Set([...(seen?.measure === MEASURE_VERSION ? seen.ids || [] : []), ...hushed])] });
+}
+/** Those of the list that have an answer now, or never get one, are answered. */
+function measuredOld() {
+  const ids = (run?.items || []).filter((x) => x.old && ['done', 'cannot'].includes(x.status) && !hushed.has(x.id)).map((x) => x.id);
+  if (ids.length) answerOld(ids);
+}
 
 /* ------------------------------------------------------------------ */
 /* after an import                                                     */
@@ -295,6 +308,12 @@ function row(item) {
   const lines = [];
   const say = (words, cls = 'fine') => lines.push(el('p', { class: cls }, words));
   if (item.why) say(item.why);
+  if (item.old && result) {
+    const [was, single] = [inWords(item.old.map((n) => `${n.feature}: ${n.what} ${n.own}, and ${n.now} since an older measure moved it`)), item.old.length === 1];
+    say(`Measured with your own ${single ? 'number' : 'numbers'}. ${was}.`);
+    if (group === 'level') say(`Your own ${single ? 'number is' : 'numbers are'} level, so there is no need for the ${single ? 'one' : 'ones'} in use now.`);
+  }
+  if (item.returned) say('It has your own numbers again.');
   if (result) {
     const moves = group === 'change' || group === 'unsure' ? changesOf(item.brew, result) : [];
     if (group === 'unsure') {
@@ -310,8 +329,8 @@ function row(item) {
     if (!result.own && result.left?.length) say(notWeighedWords(result.left));
     if (group === 'atleast') say('So no number is made stronger: it could be making up for just that.', 'muted fine');
     say(seenWords(item.brew), 'muted fine');
-    if (!moves.length && !result.own && isUnseen(result)) say('It played every fight just as the other did, so no rule of it was ever used. This does not say that it is balanced.', 'is-warn fine');
-    else if (!moves.length && group !== 'unjudged' && isThin(countsOf(item.brew))) say('Less than half of it was measured, so this does not say that it is balanced.', 'is-warn fine');
+    const thin = !moves.length && group !== 'unjudged' && thinWords(item);
+    if (thin) say(thin, 'is-warn fine');
     const doubts = group === 'change' && !item.kept ? doubtsOf(item) : [];
     if (doubts.length) say(`Not in Keep all. ${doubts.join(' ')}`, 'is-warn fine');
   }
@@ -322,6 +341,7 @@ function row(item) {
       titles.length > 1 ? el('span', { class: 'chip' }, item.from) : null,
       item.kept ? el('span', { class: 'chip ok' }, 'Kept') : null, lines),
     item.kept ? small('Go back to your own numbers', item, () => one(item, async () => { if (await app.back(item)) setBack(item, true); }))
+      : item.old && group !== 'change' && !item.returned ? small('Go back to your own numbers', item, () => one(item, async () => { if (await app.back(item)) Object.assign(item, { old: null, returned: true }); }))
       : group === 'change' ? small('Keep', item, () => one(item, () => keep(item)), 'act small') : null,
     item.kept ? null : small('Open', item, () => app.open(item)));
 }
@@ -351,6 +371,7 @@ async function keep(item, quiet = false, books = undefined) {
   try {
     await app.keep(item, books);
     setBack(item, false);
+    item.old = null;
     if (!quiet) toast(`${item.name} is saved with the balanced numbers.`, 'ok');
     return true;
   } catch (err) {

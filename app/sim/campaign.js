@@ -177,7 +177,7 @@ function fillHp(character, sources, sheetOf = (ch) => derive(ch, sources)) {
  * points on it. The key is everything the character is but those two numbers,
  * and derive() uses them for nothing but `hp`. What is kept goes with the level.
  */
-export function sheetsOf(sources) {
+export function sheetsOf(sources, fit = (sheet) => sheet) {
   const seen = new Map();
   let level = null;
   return (character) => {
@@ -187,7 +187,7 @@ export function sheetsOf(sources) {
     const key = JSON.stringify({ ...character, hp });
     const had = current === undefined ? null : seen.get(key);
     if (!had) {
-      const sheet = derive(character, sources);
+      const sheet = fit(derive(character, sources));
       seen.set(key, sheet);
       return sheet;
     }
@@ -659,12 +659,14 @@ export function featureControlScore(a) {
  * Run one character from level 1 to `maxLevel`.
  *
  * @param {object} cfg {classId, subclassId, seed, sources, monsters, spells,
- *                      mechanics, maxLevel, ablate}
+ *                      mechanics, maxLevel, ablate, fit}
+ *   `fit` is given each sheet and gives back the one that is played (fitted.js).
+ *   Without it the hero is played as derive() has it.
  */
 export function runCampaign(cfg) {
   const {
     classId, subclassId, seed, sources: rules, monsters, spells, mechanics,
-    maxLevel = 20, ablate = null,
+    maxLevel = 20, ablate = null, fit = undefined,
   } = cfg;
   const own = ownClass(classId, rules);
   const sources = own ? withOwnRules(rules, own) : rules;
@@ -696,7 +698,7 @@ export function runCampaign(cfg) {
     ? { ...sources, homebrew: ablateEffect(sources.homebrew, ablate) }
     : sources;
 
-  const sheetOf = sheetsOf(activeSources);
+  const sheetOf = sheetsOf(activeSources, fit);
   const state = {
     character, derived: sheetOf(character), sheetOf, sources: activeSources, spells, mechanics, classDef,
   };

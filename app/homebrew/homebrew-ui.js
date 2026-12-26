@@ -27,7 +27,7 @@ import { acceptSuggestions, isOn, mappingStats } from './mapping.js';
 import { EFFECT_TYPES, describeEffect, effectProblems } from './effects.js';
 import { ITEM_RULE_KINDS, setItemRules } from '../core/items.js';
 import {
-  anyChange, balancedNumbers, fingerprint, finished, goneBack, hasMore, isChanged, isTouched, keysOf, mergedInto, reopen, same, settle, stage,
+  anyChange, balancedNumbers, fingerprint, finished, fromOwnNumbers, goneBack, hasMore, isChanged, isOldBalance, isTouched, keysOf, mergedInto, reopen, same, settle, stage,
   withBalance, withClashes, withOwnNumbers,
 } from './rules.js';
 import { begin, idleWords, kindPicker, ruleForm, ruleLine, whatItHas } from './rule-form.js';
@@ -37,7 +37,7 @@ import { downloadHtml } from './emit-html.js';
 import { noAnswer, nowReading, readAgain, readingWords, SAY_ELSE, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
 import { balanceButton, balancePanel, bookRead, libraryRead, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
-import { doubtsOf, isConfirmed, keyOf, offWords, tunedOf, useSpells, whyNoClass, withOwn } from './balance.js';
+import { doubtsOf, isConfirmed, keyOf, offWords, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
 import { notWeighedWords } from '../sim/executable.js';
 import { MEASURED_BY } from '../sim/measured.js';
 import { recompute, go } from '../app.js';
@@ -704,7 +704,9 @@ async function probeSamples() {
 /** `brew` is a copy to the last rule: what is changed on the bench meanwhile must not reach into the list. */
 const asItem = ({ _from, ...brew }, where, from, more = {}) => ({ key: keyOf(brew), id: brew.id, name: brew.name, brew: structuredClone(brew), where, from, ...more });
 const itemsOfBench = () => onBench().filter((b) => b.features && !b._other).map((b) => asItem(b, b._saved ? 'saved' : 'bench', 'the pages you imported', { uid: b._uid }));
-const itemsOfSaved = () => getState().homebrew.filter((b) => !b._error && b.features && (b.kind || 'subclass') === 'subclass').map((b) => asItem(reopen(b), 'saved', 'your homebrew'));
+/** One an older measure moved is measured with its author's numbers: `old` says which those are, and what stands there now. */
+const asSaved = (b, from) => (isOldBalance(b) ? asItem(fromOwnNumbers(reopen(b)), 'saved', from, { old: balancedNumbers(b) }) : asItem(reopen(b), 'saved', from));
+const itemsOfSaved = () => getState().homebrew.filter((b) => !b._error && b.features && (b.kind || 'subclass') === 'subclass').map((b) => asSaved(b, 'your homebrew'));
 
 /** The subclasses of a book as it is read now: [{ rec, page, brew }], `brew` as it would lie on the bench. */
 async function readBook(doc) {
@@ -720,7 +722,7 @@ async function itemsOfBook(doc) {
     const twice = met.has(brew.id);
     met.add(brew.id);
     // `title` is what a book read by an older version was called.
-    if (had?.features && [rec.source?.document, rec.source?.title || rec.source?.document].includes(had.source?.document)) return asItem(reopen(had), 'saved', doc);
+    if (had?.features && [rec.source?.document, rec.source?.title || rec.source?.document].includes(had.source?.document)) return asSaved(had, doc);
     const item = asItem(brew, `book:${doc}:${i}`, doc, { page, doc });
     if (had) item.why = 'You have another subclass of this name in your homebrew, which is not from this book. Open it to choose between them.';
     else if (twice) item.why = 'The book has two of this name. Open it and give it a name of its own.';
@@ -752,6 +754,7 @@ async function keepItem(item, books = new Map()) {
     if (!brew) throw new Error('It is no longer in the book. The book was read again since it was measured.');
   }
   if (!brew) throw new Error(item.where === 'saved' ? 'It is no longer in your homebrew.' : 'It is no longer open here. If you saved it, balance it in your homebrew.');
+  if (item.old && now && isOldBalance(now)) brew = fromOwnNumbers(brew);
   if (keyOf(brew) !== item.key || (item.doc && !same(wordsIn(brew), wordsIn(item.brew)))) throw new Error('It was changed after it was measured. Balance it again.');
   const lack = missing(brew);
   if (lack) throw new Error(lack.say);
@@ -982,12 +985,14 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   if (own) own = withOwn([{ brew: rawBrew }, ...itemsOfBench(), ...await itsBook(rawBrew)], saved, SIBLING)[0].own;
   const brew = acceptSuggestions(rawBrew);
   const { compendia, dataFile } = await import('../core/db.js');
-  const { runCampaign } = await import('../sim/campaign.js');
+  const { playFitted } = await import('../sim/fitted.js');
   const { buildGuide } = await import('../sim/playguide.js');
 
   const c = await compendia('monsters', 'spells');
   const mechFile = await dataFile('spell-mechanics.json');
   useSpells({ spells: c.spells, mechanics: mechFile.mechanics });
+  // The same words as in "Balance all": what cannot be measured has no number here either.
+  const cannot = whyNot(rawBrew, SIBLING, own);
   let sources = rules();
   sources.homebrew = [...saved.filter((h) => h.id !== brew.id), brew];
   if (own) sources = (await import('../sim/ownhero.js')).withClass(sources, own.cls);
@@ -998,7 +1003,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
 
   const mean = (runs, k) => runs.reduce((n, r) => n + r.metrics[k], 0) / runs.length;
   const measure = (subclassId, more = {}) => {
-    const runs = Array.from({ length: seeds }, (_, s) => runCampaign({
+    const runs = Array.from({ length: seeds }, (_, s) => playFitted({
       classId: brew.class, subclassId, seed: s, ...base, ...more,
     }));
     return {
@@ -1012,8 +1017,8 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   const sibId = SIBLING[brew.class];
   let sibling = null;
   let sc = null;
-  let left = leftOut(brew, sources);
-  if (sibId) {
+  let left = leftOut(brew, sources, { spells: c.spells, mechanics: mechFile.mechanics });
+  if (sibId && !cannot) {
     const sibM = measure(sibId, { sources: { ...sources, homebrew: [] } });
     const cls = sources.classes.find((x) => x.id === brew.class);
     sibling = {
@@ -1024,7 +1029,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
     sc = score(mine, sibM);
   }
   let across = null;
-  if (own) {
+  if (own && !cannot) {
     const { measureOwn } = await import('../sim/across.js');
     across = await measureOwn({ cls: own.cls, subs: own.subs, sub: brew, sources, monsters: c.monsters, spells: c.spells, mechanics: mechFile.mechanics, seeds });
     if (across.judging.judged && across.itself.hold !== 'alone') {
@@ -1042,7 +1047,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
       if (!['ac_formula', 'unarmed_strike', 'damage_rider', 'trigger',
         'ability_substitution', 'crit_range', 'action_option'].includes(eff.type)) continue;
       // With the effect on is what was measured above: the same seed is the same campaign.
-      const off = Array.from({ length: seeds }, (_, s) => runCampaign({
+      const off = Array.from({ length: seeds }, (_, s) => playFitted({
         classId: brew.class, subclassId: brew.id, seed: s, ...base,
         ablate: { brewId: brew.id, featureId: f.id, effectType: eff.type },
       }));
@@ -1074,10 +1079,11 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
     corpus = await loadVectors();
   } catch { /* corpus optional */ }
 
+  const thin = sc ? thinWords({ brew: rawBrew, result: { after: sc.composite, axes: sc.axes, own: across } }) : '';
   const guide = buildGuide({
     brew, sources, monsters: c.monsters, spells: c.spells,
     mechanics: mechFile.mechanics, seeds, ablations, corpus,
-    runs: mine.runs, siblingRuns: sibling?.metrics.runs, compared: Boolean(across?.judging.judged),
+    runs: mine.runs, siblingRuns: sibling?.metrics.runs, compared: Boolean(across?.judging.judged), cannot, thin,
   });
 
   // --- auto-balance -----------------------------------------------------
@@ -1110,11 +1116,12 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   const analysis = sc ? {
     composite: sc.composite, axes: sc.axes, sibling,
     inBand: word === 'level', word, left, by: MEASURED_BY,
-    changes, again, metricVersion: `measure ${MEASURED_BY.measure}, test campaign ${MEASURED_BY.campaign}`,
+    changes, again, metricVersion: `balance measure ${MEASURED_BY.measure}, test campaign ${MEASURED_BY.campaign}`,
     metrics: { stDpr: mine.stDpr, fallRate: mine.fallRate },
+    thin,
   } : null;
 
-  return { brew, balanced, tuned, triedBalance: autoBalance, searched, of: fingerprint(rawBrew), analysis, across: across?.words || null, guide, ablations, seeds };
+  return { cannot, brew, balanced, tuned, triedBalance: autoBalance, searched, of: fingerprint(rawBrew), analysis, across: across?.words || null, guide, ablations, seeds };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1278,13 +1285,14 @@ function analysisSummary(res, rawBrew) {
 
   if (analysis) {
     box.append(el('div', { style: 'display:flex;gap:9px;align-items:baseline;flex-wrap:wrap' },
-      el('strong', {}, VERDICT[analysis.word]),
+      el('strong', {}, analysis.thin ? 'Too little was measured to say' : VERDICT[analysis.word]),
       el('span', { class: `chip ${analysis.inBand ? 'ok' : 'warn'}` },
         pct(analysis.composite)),
       el('span', { class: 'muted', style: 'font-size:13px' },
         `vs ${analysis.sibling?.name || 'SRD sibling'} · ${seeds} paired seeds`)));
     box.append(el('div', { class: 'mono muted', style: 'font-size:12px;margin-top:5px' },
       `damage ${pct(analysis.axes.dDmg)} · toughness ${pct(analysis.axes.dSurv)}`));
+    if (analysis.thin) box.append(el('p', { class: 'fine is-warn', style: 'margin:8px 0 0' }, analysis.thin));
     if (analysis.left.length) {
       box.append(el('p', { class: 'fine hb-left', style: 'margin:8px 0 0' }, `${analysis.word === 'atleast'
         ? `At least level with ${analysis.sibling?.name || 'its sibling'}, and ${offWords(analysis.composite)} without what is not weighed. ` : ''}${notWeighedWords(analysis.left)}`));
@@ -1303,8 +1311,10 @@ function analysisSummary(res, rawBrew) {
       box.append(el('p', { class: 'muted', style: 'font-size:14px;margin-top:8px' }, 'So no number was made stronger: it could be making up for just that.'));
     } else if (res.triedBalance && (analysis.inBand || res.searched)) {      // else what is said below tells why none was tried
       box.append(el('p', { class: 'muted', style: 'font-size:14px;margin-top:8px' }, analysis.inBand
-        ? 'No large difference was seen, so no number was changed.' : 'No change of a number brought it closer, so none was changed.'));
+        ? (analysis.thin ? 'No number was changed.' : 'No large difference was seen, so no number was changed.') : 'No change of a number brought it closer, so none was changed.'));
     }
+  } else if (res.cannot) {
+    box.append(el('strong', {}, 'Cannot be measured'), el('p', { class: 'fine', style: 'margin:8px 0 0' }, res.cannot));
   } else if (!res.across) {
     box.append(el('p', { class: 'muted' },
       'No SRD sibling known for this class, so no balance comparison.'));
@@ -1642,7 +1652,7 @@ function libraryPanel() {
       class: 'chip', style: b.accent ? `background:${b.accent};color:#fff` : '',
     }, cap(b.kind || 'subclass')));
     const info = el('div', { class: 'hb-info' });
-    info.append(el('div', {}, el('strong', {}, b.name || b.id), moved.length ? el('span', { class: 'chip ok', style: 'margin-left:8px' }, 'Balanced') : null));
+    info.append(el('div', {}, el('strong', {}, b.name || b.id), moved.length ? el('span', { class: `chip${isOldBalance(b) ? ' warn' : ''}`, style: 'margin-left:8px' }, isOldBalance(b) ? 'Changed by an older measure' : 'Numbers changed') : null));
     info.append(el('div', { class: 'mono muted', style: 'font-size:11px' },
       isOrigin(b) && !b._error ? originLine(b) : `${b.class ? classNamed(b.class) : 'class not known'} · ${stats.live}/${stats.features} features live · `
       + `${stats.effects} effects · ${b.sourceFile || 'manual'}`));

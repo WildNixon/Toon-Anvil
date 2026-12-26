@@ -13,8 +13,8 @@
  * the metric would have reproduced it exactly.
  */
 
-import { runCampaign } from './campaign.js';
 import { executableSplit } from './executable.js';
+import { playFitted } from './fitted.js';
 import { CAMPAIGN, MEASURE_VERSION } from './measured.js';
 import { hashString } from '../core/rng.js';
 import { serverBase } from '../core/db.js';
@@ -67,7 +67,7 @@ export function brewHash(brew) {
 /** Measure one subclass over `seeds` INDEPENDENT campaigns (seeds 0..n-1).
  *  Nothing here is paired - pairing is the ablation harness's job. */
 export function measure(classId, subclassId, base, seeds = 6) {
-  const runs = Array.from({ length: seeds }, (_, s) => runCampaign({
+  const runs = Array.from({ length: seeds }, (_, s) => playFitted({
     classId, subclassId, seed: s, ...base,
   }));
   const mean = (k) => runs.reduce((n, r) => n + r.metrics[k], 0) / runs.length;
