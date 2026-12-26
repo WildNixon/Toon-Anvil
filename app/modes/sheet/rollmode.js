@@ -16,6 +16,7 @@ function sync() {
   for (const b of document.querySelectorAll('#rollmode button')) {
     b.setAttribute('aria-pressed', String((b.dataset.mode || null) === rollMode));
   }
+  document.dispatchEvent(new Event('rollmode'));
 }
 
 /** Consume the armed mode - one roll spends it, back to normal. */

@@ -186,6 +186,7 @@ function bestHealingSpell(ctx) {
 function preparedList(ctx) {
   const { derived, classLevel, classDef } = ctx;
   const out = [...(derived.spellcasting?.alwaysPrepared || [])];
+  if (ctx.ownSpells) return [...out, ...ctx.ownSpells];
   const maxLevel = Math.max((derived.spellcasting?.slots || []).length,
     derived.spellcasting?.pact?.lvl || 0);
   const list = classDef?.spellList || [];

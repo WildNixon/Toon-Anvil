@@ -149,6 +149,18 @@ export function makeCharacter(classId, subclassId, level, sources, opts = {}) {
   return hero;
 }
 
+/** A hero as they are after a good night: nothing spent, nothing wrong with them, and nothing laid on them. */
+function rested(hero) {
+  return { ...structuredClone(hero), effects: [], conditions: [], exhaustion: 0, slotState: {}, resourceState: {},
+    deathSaves: { successes: 0, failures: 0 }, concentration: null, hp: { ...(hero.hp?.override ? { override: hero.hp.override } : {}), temp: 0 } };
+}
+
+/** The spells a hero has picked, as the policy wants them. */
+function spellsOf(hero, spells) {
+  const mine = new Set([...(hero.spells?.known || []), ...(hero.spells?.prepared || [])]);
+  return (spells || []).filter((s) => mine.has(s.id)).map((s) => ({ name: s.name, level: s.level }));
+}
+
 /**
  * Full hit points, by the sheet's own arithmetic. The simulator had a copy of
  * it, and the copy did not know that a level 20 barbarian's Constitution goes
@@ -272,7 +284,7 @@ function runCombat(state, encounter, rng, cov, violations, where, allies,
           const action = chooseAction({
             character, derived: state.derived, enemies, party,
             spells: state.spells, mechanics: state.mechanics,
-            classDef: state.classDef, rng,
+            classDef: state.classDef, ownSpells: state.ownSpells, rng,
           });
           // Extra Attack multiplies weapon attacks only - a spell is still one
           // spell, which is exactly the martial/caster tradeoff the game makes.
@@ -618,11 +630,15 @@ export function featureControlScore(a) {
  *
  * @param {object} cfg {classId, subclassId, seed, sources, monsters, spells,
  *                      mechanics, maxLevel, ablate}
+ *
+ * With `hero`, a character of their own at the one level they are, for `days`
+ * adventuring days. With `ownSpells` they cast what they have picked, and not
+ * the best of their class's whole list.
  */
 export function runCampaign(cfg) {
   const {
     classId, subclassId, seed, sources, monsters, spells, mechanics,
-    maxLevel = 20, ablate = null,
+    maxLevel = 20, ablate = null, hero = null, days: daysAsked = null, ownSpells = false,
   } = cfg;
 
   const rng = seededRng(seed, `${classId}:${subclassId}`);
@@ -642,7 +658,7 @@ export function runCampaign(cfg) {
   const perLevel = [];
   const notes = [];
 
-  let character = makeCharacter(classId, subclassId, 1, sources);
+  let character = hero ? rested(hero) : makeCharacter(classId, subclassId, 1, sources);
   const classDef = (sources.classes || []).find((c) => c.id === classId);
 
   // Ablation: strip one effect from the homebrew so the SAME seed can be run
@@ -655,6 +671,7 @@ export function runCampaign(cfg) {
   let derived = derive(character, activeSources);
   const state = {
     character, derived, sources: activeSources, spells, mechanics, classDef,
+    ownSpells: ownSpells ? spellsOf(hero, spells) : null,
   };
 
   let died = false;
@@ -663,8 +680,9 @@ export function runCampaign(cfg) {
   let wipes = 0;
   const wipeLevels = [];
 
-  for (let level = 1; level <= maxLevel; level += 1) {
-    character.classes[0].level = level;
+  const heroLevel = hero ? hero.classes.reduce((n, c) => n + (Number(c.level) || 0), 0) : null;
+  for (let level = heroLevel || 1; level <= (heroLevel || maxLevel); level += 1) {
+    if (!hero) character.classes[0].level = level;
     fillHp(character, activeSources);
     character.hitDice = { die: classDef?.hitDie || 8, remaining: level };
     state.derived = derive(character, activeSources);
@@ -676,7 +694,8 @@ export function runCampaign(cfg) {
       roundCaps: 0,
     };
 
-    const { days, encounters: perDay } = pacing(level);
+    const { days: usual, encounters: perDay } = pacing(level);
+    const days = daysAsked || usual;
     for (let day = 0; day < days; day += 1) {
       let sinceRest = 0;
       // Fresh party at the start of each adventuring day (they long-rested too).
@@ -779,7 +798,7 @@ export function runCampaign(cfg) {
     classId, subclassId, seed, ablate,
     // "Completed" now means the run produced data at every level, which is
     // what the sweep needs. Survivability lives in wipeRate, not here.
-    completed: perLevel.length === maxLevel,
+    completed: perLevel.length === (hero ? 1 : maxLevel),
     reachedLevel: maxLevel,
     wipes,
     wipeLevels,

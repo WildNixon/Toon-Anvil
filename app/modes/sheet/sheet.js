@@ -248,7 +248,7 @@ function paint() {
       main.append(el('button', { class: 'act ghost small to-choose', type: 'button',
         onClick: () => undecided.scrollIntoView({ block: 'start' }) }, 'You have choices still to make'));
     }
-    main.append(rollModeBar());
+    main.append(rollModeBar(), oddsSwitch());
     main.append(el('div', { class: 'play-columns' },
       el('div', {}, attacksPanel(derived), spendPanel(derived), defencesPanel(derived)),
       el('div', {}, abilitiesPanel(derived), skillsPanel(derived))));
@@ -929,7 +929,7 @@ function abilitiesPanel(d) {
         ]), tiltWords(d.checks[ab].tilt));
       },
     }, el('span', { class: 'k' }, ab.toUpperCase()), el('span', { class: 'sub' }, leaning(d.checks[ab]) || 'check'),
-    el('span', { class: 'v' }, sign(mod))),
+    el('span', { class: 'v' }, sign(mod)), oddsUnder({ ...d.checks[ab], mod })),
     el('button', {
       type: 'button', class: `stat clickable ability-save${save.proficient ? ' is-prof' : ''}`,
       'aria-label': `${ABILITY_NAMES[ab]} saving throw, ${sign(save.mod)}${save.proficient ? ', proficient' : ''}${leaning(save) && `, with ${leaning(save)}`}`,
@@ -947,7 +947,7 @@ function abilitiesPanel(d) {
       },
     }, el('span', { class: 'sub' }, save.fails ? 'save fails'
       : [save.proficient ? 'save, prof' : 'save', leaning(save)].filter(Boolean).join(', ')),
-    el('span', { class: 'v' }, sign(save.mod))));
+    el('span', { class: 'v' }, sign(save.mod)), oddsUnder(save)));
   }
   side.append(rows);
   panel.append(side);
@@ -960,6 +960,33 @@ function abilitiesPanel(d) {
   }
   return panel;
 }
+
+/** odds.js, asked for with the button: the first screen does not wait for it. */
+let odds = null;
+let showOdds = false;
+
+function oddsSwitch() {
+  return el('div', { class: 'odds-switch' }, el('button', { type: 'button', class: 'act ghost small', 'aria-pressed': String(showOdds),
+    onClick: async () => {
+      if (!odds) try { odds = await import('../../core/odds.js'); } catch { toast('The odds did not open. Try again.', 'bad'); return; }
+      showOdds = !showOdds;
+      draw();
+    } }, showOdds ? 'Hide the odds' : 'Show the odds'),
+  showOdds ? el('span', { class: 'fine' }, 'How often a roll works out: easy is 10, medium 15, hard 20. It follows the next roll above.') : null);
+}
+
+/** The chances of one roll, under it, with whatever is armed for the next one. */
+function oddsUnder(own, attack = false) {
+  if (!showOdds || !odds) return null;
+  const node = el('small', { class: 'roll-odds' });
+  node.say = () => {
+    const mode = { advantage: armed() === 'adv', disadvantage: armed() === 'dis' };
+    node.textContent = odds.oddsWords(odds.oddsOf(own, mode, attack ? odds.FOES : odds.TASKS, attack));
+  };
+  node.say();
+  return node;
+}
+document.addEventListener('rollmode', () => { for (const n of document.querySelectorAll('.roll-odds')) n.say(); });
 
 /** Which way a roll leans by the hero's own rules, or ''. */
 const leaning = (x) => (x.advantage === x.disadvantage ? '' : x.advantage ? 'advantage' : 'disadvantage');
@@ -992,7 +1019,7 @@ function skillsPanel(d) {
       },
     }, el('span', { class: 'skill-name' }, cap(skill), why || info.from || leaning(info)
       ? el('small', {}, [why, info.from && `from ${info.from}`, leaning(info)].filter(Boolean).join(' · ')) : null),
-    el('span', { class: 'skill-mod' }, sign(info.mod))));
+    el('span', { class: 'skill-mod' }, sign(info.mod)), oddsUnder(info)));
   }
   panel.append(list);
   panel.append(...toolLines(d));
@@ -1180,6 +1207,7 @@ function attacksPanel(d) {
       el('button', {
         class: 'act', 'aria-label': `Roll ${atk.name}`, onClick: () => rollAttack(atk, d),
       }, 'Roll'),
+      oddsUnder({ ...atk, mod: atk.attackBonus }, true),
       atk.mastery || atk.properties ? wordsUnder(atk, seen[atk.name], d) : null));
   }
   if (!d.attacks.length) panel.append(el('p', { class: 'muted' }, 'Nothing in hand. The Market sells things with edges.'));
