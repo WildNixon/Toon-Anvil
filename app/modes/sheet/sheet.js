@@ -44,6 +44,7 @@ import { forgetTry } from './agree.js';
 import { castSpell, fontButton, otherTime, ritualButton } from './cast.js';
 import { addedDice, deathAfterAll, extrasBar, hasMind, rollPayload, secondTry, stand, swing } from './extras.js';
 import { useRow } from './use.js';
+import { makeButton, makingPanel } from './craft.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
 import {
@@ -1127,8 +1128,10 @@ function skillsPanel(d) {
 
 function toolLines(d) {
   const open = grouped(d.choices.filter((c) => c.tool && !c.value));
-  if (!d.tools.length && !open.length) return [];
-  return [el('h4', { class: 'sub-head' }, 'Tools'),
+  // What is being made stands first, also when the tool it was begun with is no longer theirs.
+  const making = makingPanel(draw);
+  if (!d.tools.length && !open.length && !making) return [];
+  return [el('h4', { class: 'sub-head' }, 'Tools'), making,
     d.tools.length ? el('ul', { class: 'tools' }, d.tools.map((t) => el('li', {}, toolFold(d, t)))) : null,
     ...open.map((g) => el('p', { class: 'fine' },
       `Still to choose: ${g[0].groupName.toLowerCase()}${g.length > 1 ? ` (${g.length} more)` : ''}, from ${g[0].from}.`)),
@@ -1176,12 +1179,16 @@ function toolFold(d, t) {
       el('span', {}, x.what), el('span', { class: 'tool-dc' }, `DC ${x.dc} `, chance(own, x.dc))))));
   }
   const made = makes(t.name, equipment);
+  const busy = Boolean(getState().character?.making);
   if (made.length) {
     fold.append(el('details', { class: 'fold tool-makes', 'data-keep': `tool:${t.name}:makes`, 'data-opened': 'false' },
       el('summary', {}, `What it can make (${made.length})`),
       el('p', { class: 'fine' }, 'Materials cost half the price. A day is 8 hours of work. One helper who is proficient with it too halves the time.'),
+      // One thing at a time: the days of two would be counted twice.
+      busy ? el('p', { class: 'fine' }, 'Finish what you are making first.') : null,
       el('dl', { class: 'makes' }, made.flatMap((x) => [el('dt', {}, x.name), el('dd', {}, [x.days
-        ? `${fromCopper(x.materialsCp)} of materials, ${x.days} ${x.days === 1 ? 'day' : 'days'}` : null, x.note].filter(Boolean).join('. '))]))));
+        ? `${fromCopper(x.materialsCp)} of materials, ${x.days} ${x.days === 1 ? 'day' : 'days'}` : null, x.note].filter(Boolean).join('. '),
+      busy ? null : makeButton(x, t.name, draw))]))));
   }
   return fold;
 }

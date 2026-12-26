@@ -10,7 +10,7 @@
  * from the campaign's seed.
  */
 
-import { setState, plainLinks, el, toast, keeping, whenTyped, giveBack, bothWordings, savedField } from '../../core/store.js';
+import { getState, setState, plainLinks, el, toast, keeping, whenTyped, giveBack, bothWordings, savedField } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { forCampaign, logAfter, wholeLog } from '../../core/events.js';
@@ -47,6 +47,7 @@ import { dmSay } from './timeline.js';
 import { readSuggested, suggestedPanel } from './suggested.js';
 import { state as fight, pull, tokensStayOn } from './runner.js';
 import { fillClock, turnDay as passDay } from '../../core/strikes.js';
+import { aThing, daysOf, isAside, isDone, jobFacts, land } from '../../core/crafting.js';
 import { tiesOf } from '../../core/ties.js';
 import { calendarPanel } from './calendar.js';
 import { deckDay, dueStrip, once, readEvents, repaintDays } from './days.js';
@@ -344,8 +345,62 @@ async function turnDay(field = null, to = null) {
       filled: s.filled, size: s.size, struck: true, day }, here);
   }
   await strikesSaved(campaign, struck, adopt);
+  const landed = await landMade();
   // The day is on the screen already. A strike changes the campaign once more.
-  if (campaign === drawn) await hearLog(); else await moved();
+  if (campaign === drawn && !landed) await hearLog(); else await moved();
+}
+
+/** The day of this campaign, as core/crafting.js counts by it. */
+const dayNow = (c) => ({ campaignId: c.id, day: Number(c.day) || 1 });
+/** The heroes who make something in this campaign. */
+const makers = (heroes, c) => (heroes || []).filter((h) => h.making && h.making.campaignId === c.id);
+
+/**
+ * The day has turned: what is finished goes into its maker's pack, and the DM
+ * is told. True when something landed. One that could not be saved is said by
+ * name: the button on that hero's sheet is still there.
+ */
+async function landMade() {
+  const here = campaign;
+  const now = dayNow(here);
+  // Read now, not from the screen: a job begun a moment ago is in no list here yet.
+  const heroes = await db.list('characters').catch(() => null);
+  const due = makers(heroes, here).filter((h) => isDone(h.making, now));
+  let any = false;
+  for (const hero of due) {
+    const job = hero.making;
+    const name = hero.name || 'Unnamed';
+    let got = null;
+    try {
+      // Worked out again on the record as it is if somebody saved in between: a
+      // press on the sheet in the same second finds no job here, and lands nothing.
+      // eslint-disable-next-line no-await-in-loop
+      await changeRecord('characters', hero, (c) => {
+        const res = land(c, now);
+        got = res.landed;
+        return res.hero;
+      });
+    } catch {
+      toast(`${name}'s ${job.name} could not be put in their pack. The button on their sheet is still there`, 'warn');
+      continue;
+    }
+    if (!got) continue;
+    any = true;
+    // eslint-disable-next-line no-await-in-loop
+    await logAfter('making_done', { ...jobFacts(job), day: now.day }, { characterId: hero.id, campaignId: here.id });
+    toast(`${name} has finished ${aThing(job.name, got.qty || 1)}. It is in their pack.`, 'ok');
+  }
+  if (any) setState({ characters: await db.list('characters').catch(() => getState().characters) });
+  return any;
+}
+
+/** "Being made: Kim, a Longsword, 1 of 2 days", or null: nobody makes anything here. */
+function beingMade() {
+  const now = dayNow(campaign);
+  const jobs = makers(getState().characters, campaign);
+  if (!jobs.length) return null;
+  return el('p', { class: 'fine being-made' }, `Being made: ${jobs.map(({ name, making: job }) => `${name || 'Unnamed'}, ${
+    aThing(job.name, job.item?.qty || 1)}, ${!isDone(job, now) && isAside(job, now) ? 'put aside at ' : ''}${daysOf(job, now)}`).join('; ')}`);
 }
 
 /** The party goes to a region: from its row, or from the flag on the map. */
@@ -554,6 +609,9 @@ function dialsPanel() {
     });
     panel.append(week);
   }
+
+  const made = beingMade();
+  if (made) panel.append(made);
 
   const row = el('div', { class: 'btnrow today-do' });
   row.append(el('button', {

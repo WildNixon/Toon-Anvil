@@ -210,6 +210,15 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
 .makes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 0 12px; margin: 8px 0 0; font-size: 15px; }
 .makes > * { margin: 0; padding: 6px 0; border-top: 1px solid var(--etch); overflow-wrap: anywhere; }
 .makes dd { color: var(--muted); }
+.makes dd .make-it { display: block; margin: 6px 0 0; min-height: 44px; }
+
+/* What the hero is making with a tool: first under "Tools". */
+.making { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--etch); border-radius: 8px; }
+.making p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.making .btnrow { margin: 8px 0 0; }
+.making .btnrow .act { min-height: 44px; }
+.make-who { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.make-who .act { min-height: 44px; }
 
 /* What a check is up against, and the chance it leaves. */
 .check-line { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 8px; font-size: 15px; }

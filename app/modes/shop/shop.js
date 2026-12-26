@@ -12,7 +12,7 @@ import { fmt } from '../../core/dice.js';
 import { tiltWords } from '../../core/tilts.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { offerDice } from '../sheet/extras.js';
-import { fromCopper, toCopper, COIN_CP } from '../../core/rules2024.js';
+import { fromCopper, subtractCoins, toCopper } from '../../core/rules2024.js';
 import { saveCharacter, go } from '../../app.js';
 import { asPrice, haggleRules, offerFor, repute } from './pricing.js';
 import {
@@ -471,18 +471,6 @@ async function pay(item, priceCp) {
   await readShops();
   draw();
   return null;
-}
-
-/** Spend copper, making change from larger coins as needed. */
-function subtractCoins(purse, cp) {
-  let remaining = toCopper(purse) - cp;
-  const out = { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 };
-  for (const coin of ['pp', 'gp', 'sp', 'cp']) {
-    const mult = COIN_CP[coin];
-    out[coin] = Math.floor(remaining / mult);
-    remaining -= out[coin] * mult;
-  }
-  return out;
 }
 
 /* ------------------------------------------------------------------ */
