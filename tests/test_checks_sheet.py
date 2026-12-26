@@ -10,6 +10,7 @@ import os
 import unittest
 
 import tests.test_words as words
+from tests._harness import hp_box
 from tests.test_items import NODE, ask
 from tests.test_link import hero
 from tests.test_v37_fix_screens import DIE
@@ -503,9 +504,12 @@ class Hands(Checks):
                 self.assertEqual(page.crashed, [])
                 page.close()
 
-    def test_the_damage_box_is_still_the_first_number(self):
+    def test_the_damage_box_is_not_the_dc(self):
+        """It stands at the top, opened by the hit points, and there it is the first number."""
         page = self.sheet(ROGUE)
-        self.assertEqual(page.evaluate("() => document.querySelector('main input[type=number]').id"), "hp-amount")
+        hp_box(page)
+        self.assertEqual(page.evaluate("() => { const box = document.querySelector('#hp-amount'); return [!!box.closest('main'), box.parentElement.querySelector('input[type=number]').id]; }"),
+                         [False, "hp-amount"])
 
 
 if __name__ == "__main__":

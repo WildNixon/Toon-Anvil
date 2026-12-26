@@ -188,9 +188,9 @@ window.EventSource = class extends Own { constructor(...a) { super(...a); this.a
         return [e for e in map(json.loads, lines) if e["type"].startswith(kind)]
 
     def stage(self, page):
-        page.wait_for_selector("main [data-rendered='dm-stage'] button:visible")
+        page.wait_for_selector("main :is([data-rendered='dm-stage'], [data-rendered='dm-screen']) button:visible")
         return page.evaluate(f"""() => {{ const f = document.querySelector("{FOLD}");
-          return [f.open, f.closest('.rail-fold').open, f.querySelector("[data-keep='party:check:what']").value,
+          return [f.open, (f.closest('.rail-fold')?.open ?? f.getClientRects().length > 0), f.querySelector("[data-keep='party:check:what']").value,
             f.querySelector("[data-keep='party:check:dc']").value, f.querySelector("[data-keep='party:check:skill']")?.value ?? null]; }}""")
 
 
