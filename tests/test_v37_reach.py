@@ -325,7 +325,7 @@ class Healing(Fight):
         self.came(lambda: self.hp("kim"), 4)
         self.came(lambda: self.disk("characters", "ann")["resourceState"], {"Lay On Hands": 11})
         self.assertEqual(self.disk("characters", "kim")["deathSaves"], {"successes": 0, "failures": 0})
-        ann.click("main .tabs button:text-matches('^(Pack|Gear|Inventory)')")
+        ann.click("#modes [data-place='pack']")
         ann.click("button[aria-label='Give Potion of Healing to somebody to drink']")
         self.pick(ann, "Kim Ironhand")
         self.came(lambda: self.hp("kim") >= 8, True)

@@ -160,10 +160,12 @@ class Evening(_Table):
         page.set_viewport_size({"width": 1280, "height": 900})
         page.click("#seat")
         page.wait_for_selector("main .cockpit .cockpit-main")
-        self.assertEqual(page.evaluate("() => document.querySelector('main .cockpit').closest('[data-rendered]:not(main)')?.dataset.rendered"), "dm-stage")
+        self.assertEqual(page.evaluate("() => document.querySelector('main .cockpit').closest('[data-rendered]:not(main)')?.dataset.rendered"), "dm-screen")
         page.keyboard.press("Control+k")
         page.fill(".find input", "owlbear")
         page.click(".find-acts button:text-is('Add to the fight')")
+        page.keyboard.press("Escape")
+        page.evaluate("() => { location.hash = '#dm-screen/combat'; }")
         self.until(page, "() => document.querySelector('main').innerText.includes('Owlbear')")
         self.assertEqual(page.crashed, [])
 

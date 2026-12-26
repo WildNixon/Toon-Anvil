@@ -357,5 +357,7 @@ class Setup(Screens):
 
     def test_settings_names_every_dm_screen(self):
         page = self.open("settings", role="dm")
-        names = page.evaluate("async () => (await import('/app.js')).MODES.filter((m) => m.shell === 'dm').map((m) => m.label).join(', ')")
-        self.shows(page, names, "main")
+        names = page.evaluate("async () => (await import('/app.js')).MODES.filter((m) => m.shell === 'dm').map((m) => m.label)")
+        page.click("#moved > summary")
+        said = page.inner_text("#moved")
+        self.assertEqual([n for n in names if n not in said], ["Screen"], "the one they stand on now")

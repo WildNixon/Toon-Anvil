@@ -374,7 +374,7 @@ class Volume(Screens):
         self.until(page, "() => window.started.length === 2")
 
     def test_the_soundboard_follows_too(self):
-        page = self.open("settings")
+        page = self.open("settings", role="dm")
         got = page.evaluate("""async () => {
           window.Audio = class extends EventTarget { constructor() { super(); window.beside = this; }
             play() { return Promise.resolve(); } pause() {} };

@@ -534,9 +534,10 @@ only on a network you trust.
 A player's menu is about playing: Now, Hero, Pack, Story, Party — no DM screen,
 no homebrew analyser, no solo Combat tracker (the DM's runner IS the fight), and
 Build only when the forge or a grant opens it. The DM has five places too: Main,
-Combat, Out of combat, Talk and Campaign, and a **Workshop** for what is done between
-sessions: Prep, World, World book, Story, Setup and the Lobby. The Stage has no
-button any more; its fight is on Combat, and its old address still opens. That is navigation,
+Combat, Out of combat, Talk and Campaign, all on one screen, and a **Workshop** for
+what is done between sessions. The DM sees nine screens: Screen, Stage, Deck, Prep, World, World book, Story, Setup and Lobby.
+The Stage has no button any more; its fight is on Combat, and its old address still
+opens. That is navigation,
 not security: what stops a player changing the fight is the server refusing
 the write.
 

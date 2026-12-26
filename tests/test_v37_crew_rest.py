@@ -140,7 +140,7 @@ class TheSave(Fight):
         dm.click(crew.APPLY)
         self.came(lambda: self.hp("kim"), 13)
         self.came(lambda: (self.disk("characters", "ann").get("deathSaves") or {}).get("failures"), 1)
-        self.assertEqual(len([e for e in self.story("damage_taken") if e.get("characterId") == "kim"]), 1)
+        self.came(lambda: len([e for e in self.story("damage_taken") if e.get("characterId") == "kim"]), 1)
         out = dm.evaluate("""async () => { const f = await import('/core/fight.js'); const e = await import('/core/engine.js');
           const call = f.newCall({ ability: 'con', dc: 10, targets: ['a'], parts: [{ amount: 9, type: 'piercing' }, { amount: 7, type: 'necrotic' }] });
           f.decideCall(call, 'a', false); const all = f.savedParts(call, 'a'); f.decideCall(call, 'a', true); const half = f.savedParts(call, 'a');
@@ -185,7 +185,7 @@ class ThePhone(Fight):
         self.fight(dm, ("Ogre", 1))
         self.press(dm, "Next turn")
         self.press(dm, "Next turn")
-        ann = self.open("sheet", token=self.ann)
+        ann = self.open("now", token=self.ann)
         ann.click(".react-bar button:text-is('Reaction used')")
         self.came(lambda: self.used(ann), "true")
         ann.reload()
@@ -197,14 +197,14 @@ class ThePhone(Fight):
         for _ in range(3):
             self.press(dm, "Next turn")
         self.came(lambda: (self.shared()["round"], self.shared()["turn"]), (2, 2))
-        ann.evaluate("() => { location.hash = '#sheet'; }")
+        ann.evaluate("() => { location.hash = '#now'; }")
         ann.wait_for_selector(".react-bar")
         self.came(lambda: self.used(ann), "false")
 
     def test_they_react_reaches_the_phone_and_is_asked_once(self):
         dm = self.dm_page
         self.fight(dm, ("Ogre", 1))
-        ann = self.open("sheet", token=self.ann)
+        ann = self.open("now", token=self.ann)
         ann.click(".react-bar button:text-is('Reaction!')")
         self.shows(dm, "Ann Ashdown calls a reaction", ".react-call")
         self.press(dm, "They react", ".react-call")
@@ -219,7 +219,7 @@ class ThePhone(Fight):
     def test_next_and_reaction_are_on_the_first_screen(self):
         dm = self.dm_page
         self.fight(dm, ("Ogre", 1))
-        ann = self.open("sheet", token=self.ann)
+        ann = self.open("now", token=self.ann)
         ann.set_viewport_size(PHONE)
         self.shows(ann, "You are next", ".on-deck")
         for part in (".on-deck", ".react-bar .react"):
@@ -232,7 +232,7 @@ class ThePhone(Fight):
         self.assertEqual(self.post("/api/table/claim", {"characterId": "bo"}, token=self.ann).status, 200)
         dm = self.dm_page = self.desk()
         self.fight(dm, ("Ogre", 1))                    # Kim, Ann, and then Bo and the ogre
-        page = self.open("sheet", token=self.ann)
+        page = self.open("now", token=self.ann)
         bar = lambda who: page.locator(f".react-bar[aria-label='Reaction of {who}']")  # noqa: E731
         bar("Ann Ashdown").locator("button:text-is('Reaction used')").click()
         self.came(lambda: bar("Ann Ashdown").locator(".react").is_disabled(), True)
