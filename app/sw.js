@@ -144,6 +144,8 @@ const SHELL = [
   './homebrew/blocks.js',
   './homebrew/rules.js',
   './homebrew/rule-form.js',
+  './homebrew/spell-power.js',
+  './homebrew/spell-power-numbers.js',
   './homebrew/homebrew.css',
   './modes/build/build.js',
   './modes/sheet/sheet.js',
