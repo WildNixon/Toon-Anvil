@@ -385,18 +385,56 @@ _write_lock = threading.Lock()
 # pdfplumber passes into one output dir; the second request gets a 409 with the
 # hash, and the page follows the first reading.
 _shelving: dict[str, str] = {}
+_coming: set[Path] = set()        # the files this server writes uploads to
+LEFT_ALONE = 300.0                # seconds untouched, and nobody is at it any more
+
+
+def being_read(digest: str) -> bool:
+    """An upload on its way, or a book of the shelf that is read again."""
+    tools_on_path()
+    import pdf_guard                                           # noqa: PLC0415
+    return digest in _shelving or any(r["hash"] == digest for r in pdf_guard.reading())
 
 
 def clear_leftovers() -> None:
     """What a server that was ended half way left: parts of uploads, and the
-    unfinished folder of a reading. Only at the start, when nothing is under way."""
-    for left in SHELF.glob(".incoming/*"):
+    unfinished folder of a reading. A second server may be at work in the same
+    folder, on another port. So each one touches its own uploads, which can wait
+    long for their turn, and only what nobody touched for minutes goes."""
+    for mine in list(_coming):
         try:
-            left.unlink()
+            os.utime(mine)
+        except OSError:
+            pass                           # filed meanwhile
+    old = time.time() - LEFT_ALONE
+    for left in [*SHELF.glob(".incoming/*"), *EXTRACTED.glob("*/.new-*")]:
+        try:
+            if left in _coming or left.stat().st_mtime > old:
+                continue
+            if left.is_dir():
+                shutil.rmtree(left, ignore_errors=True)
+            else:
+                left.unlink()
         except OSError:
             pass                           # in use, or not ours to remove
-    for left in EXTRACTED.glob("*/.new-*"):
-        shutil.rmtree(left, ignore_errors=True)
+
+
+def _keep_clear() -> None:
+    while True:
+        try:
+            clear_leftovers()
+        except Exception as exc:                               # noqa: BLE001
+            sys.stderr.write(f"  leftovers not cleared: {exc}\n")
+        time.sleep(60)
+
+
+def room_for_books() -> int | None:
+    """The bytes a book may still take, or None if the disk does not say."""
+    try:
+        at = next(p for p in (SHELF, *SHELF.parents) if p.exists())
+        return max(0, shutil.disk_usage(at).free - KEEP_FREE)
+    except OSError:
+        return None
 
 
 def event_files() -> list[Path]:
@@ -1743,6 +1781,7 @@ class Handler(SimpleHTTPRequestHandler):
                      "/api/table/open", "/api/table/close"}
 
     BEING_READ = {"busy": True, "error": "That book is being read now. Wait until it is done."}
+    NO_SUCH_PART = {"error": "The shelf has no such part. Choose Settings, Adventures, Player options, Bestiaries or Unsorted."}
 
     # What only the tools and the simulator write.
     TOOL_POSTS = {"/api/vectors", "/api/appgym", "/api/sim"}
@@ -2245,17 +2284,26 @@ class Handler(SimpleHTTPRequestHandler):
             return self._refuse(*err)
         name = self.headers.get("X-Filename") or ""
         name = (unquote(name) if self.headers.get("X-Filename-Encoded") else name).strip()
-        if not name.lower().endswith(".pdf") or re.search(r"[/\\\x00-\x1f]|\.\.", name):
-            return self._refuse({"error": "X-Filename must be a .pdf file name"}, 400)
+        if not name.lower().endswith(".pdf") or re.search(r"[/\\\x00-\x1f]", name):
+            return self._refuse({"error": "The name of this file cannot be used. Give it a simple name that ends in .pdf, and drop it again."}, 400)
         category = (parse_qs(parsed.query).get("category") or [None])[0]
         if category is not None and category not in shelf_mod.CATEGORIES:
-            return self._refuse({"error": "unknown category"}, 400)
+            return self._refuse(self.NO_SUCH_PART, 400)
         n, err = self._book_length()
         if err:
             return self._refuse(*err)
         tmp = SHELF / ".incoming" / f"{secrets.token_hex(8)}.part"
+        _coming.add(tmp)
+        try:
+            self._file_book(shelf_mod, n, tmp, category, name)
+        finally:
+            _coming.discard(tmp)
+
+    def _file_book(self, shelf_mod, n: int, tmp: Path, category, name: str) -> None:
+        """The body of the upload: received, filed, read and answered."""
         digest, err = self._receive_book(n, tmp)
         if err:
+            _coming.discard(tmp)               # gone already, and the refusal can take a while
             return self._refuse(*err)
         with _write_lock:
             twice = digest in _shelving
@@ -2288,7 +2336,8 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception as exc:                               # noqa: BLE001
             if getattr(exc, "errno", None) in DISK_FULL:
                 return {"error": "The disk is full, so the book could not be read. Make room, and drop it again."}, 507
-            return {"error": f"{type(exc).__name__}: {exc}"}, 500
+            sys.stderr.write(f"  a book was not filed: {type(exc).__name__}: {exc}\n")
+            return {"error": "The book could not be filed. Drop it again."}, 500
 
     def _shelf_guard(self):
         """(allowed, response_tuple). The forge posture exactly: with no table
@@ -2749,11 +2798,11 @@ class Handler(SimpleHTTPRequestHandler):
             tools_on_path()
             import shelf as shelf_mod                          # noqa: PLC0415
             digest = str(payload.get("hash") or "")
-            if digest in _shelving:
+            if being_read(digest):
                 return self._send_json(self.BEING_READ, 409)
             category = str(payload.get("category") or "")
             if category not in shelf_mod.CATEGORIES:
-                return self._send_json({"error": "unknown category"}, 400)
+                return self._send_json(self.NO_SUCH_PART, 400)
             with shelf_mod.MANIFEST_LOCK:
                 man = read_manifest()
                 entry = man.get("processed", {}).get(digest)
@@ -2815,7 +2864,7 @@ class Handler(SimpleHTTPRequestHandler):
             tools_on_path()
             import shelf as shelf_mod                          # noqa: PLC0415
             digest = str(payload.get("hash") or "")
-            if digest in _shelving:
+            if being_read(digest):
                 return self._send_json(self.BEING_READ, 409)
             with shelf_mod.MANIFEST_LOCK:
                 man = read_manifest()
@@ -3790,7 +3839,8 @@ class Handler(SimpleHTTPRequestHandler):
 
         if parts == ["api", "shelf", "reading"]:
             # What is being read now: hash, name, pages done, seconds. `upload`
-            # is the name a page gave its sending. `most` is asked before one.
+            # is the name a page gave its sending. `most` and `room`, the bytes
+            # a book may have and the bytes the disk has for it, are asked before one.
             allowed, err = self._shelf_guard()
             if not allowed:
                 return self._send_json(*err)
@@ -3800,7 +3850,7 @@ class Handler(SimpleHTTPRequestHandler):
             seen = {r["hash"] for r in now}
             now += [{"hash": d, "name": "", "page": 0, "seconds": 0} for d in sent if d not in seen]
             return self._send_json({"reading": [{**r, **({"upload": sent[r["hash"]]} if r["hash"] in sent else {})} for r in now],
-                                    "most": MAX_BOOK_BYTES})
+                                    "most": MAX_BOOK_BYTES, "room": room_for_books()})
 
         if len(parts) == 4 and parts[:3] == ["api", "shelf", "book"]:
             # What came of a reading, for a page that was not there at its end.
@@ -4532,7 +4582,8 @@ def main() -> int:
 
     finish_acts()
     srv = Server((args.host, args.port), Handler)
-    clear_leftovers()              # after the port is ours: a second start ends above
+    # After the port is ours: a second start on it ends above.
+    threading.Thread(target=_keep_clear, daemon=True).start()
     if args.host in ("0.0.0.0", ""):
         # 0.0.0.0 is a bind address, not a place a browser can go - print
         # the two URLs people actually type.

@@ -310,6 +310,8 @@ def why_unread(exc: Exception) -> tuple[str, str]:
     if isinstance(exc, pdf_guard.Stopped):
         return "You stopped the reading of this PDF. Drop it again to read it.", "stopped"
     name = f"{kind_of(exc)} {exc!r}"
+    if "[Errno 28]" in name:               # no room, on every system
+        return "The disk was full while this PDF was read. Make room, and drop it again.", "full"
     if "Password" in name:
         return ("This PDF is locked with a password. Open it in your PDF reader, print it to a new PDF, "
                 "and drop that one."), "locked"
@@ -341,8 +343,8 @@ def found_in(entry: dict) -> dict:
 
 
 def is_stale(entry: dict) -> bool:
-    """Read by an older splitter, not at all, or gone since."""
-    return report_of(entry.get("outputDir")).get("splitter", 0) < VERSION
+    """Read by an older splitter, not to its end, or gone since."""
+    return entry.get("why") == "unfinished" or report_of(entry.get("outputDir")).get("splitter", 0) < VERSION
 
 
 # One book is read once at a time, however many screens ask for it.
@@ -393,8 +395,9 @@ def refresh(digest: str, paths: dict | None = None, inbox: Path | None = None, a
         with MANIFEST_LOCK:
             man = read_manifest(paths)
             now = man.setdefault("processed", {}).get(digest)
-            if now is None:
-                return new                                 # removed while it was read
+            if now is None:                                # removed while it was read
+                _forget(new, source, man, paths)
+                return None
             for key in ("outputDir", "written", "pages", "error", "say", "why", "tried"):
                 if key in new:
                     now[key] = new[key]
@@ -402,6 +405,15 @@ def refresh(digest: str, paths: dict | None = None, inbox: Path | None = None, a
                     now.pop(key, None)
             write_manifest(man, paths)
             return now
+
+
+def _forget(entry: dict, source: Path, man: dict, paths: dict) -> None:
+    """What a removed book gave goes too. If its PDF is there, nobody removed
+    it: the list was lost, and then nothing is deleted."""
+    folder = Path(entry["outputDir"]).resolve() if entry.get("outputDir") else None
+    used = {Path(e["outputDir"]).resolve() for e in man["processed"].values() if e.get("outputDir")}
+    if folder and not source.exists() and folder not in used and paths["extracted"].resolve() in folder.parents:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def refresh_folder(name: str, paths: dict | None = None, inbox: Path | None = None) -> None:
@@ -468,7 +480,7 @@ def failed_entry(entry: dict, exc: Exception) -> dict:
     return {**entry, "tried": VERSION, "error": f"{kind_of(exc)}: {exc}".rstrip(": "), "say": say, "why": why}
 
 
-UNFINISHED = "This book is still being read. If the app was closed meanwhile, open the library in the workshop and it is read again."
+UNFINISHED = "This book is not read to its end. If nothing reads it now, open the library in the workshop, and it is read again."
 
 
 def shelve_file(src: Path, category: str | None = None, *,
@@ -530,10 +542,29 @@ def _shelve(src: Path, digest: str, category: str | None, origin: str, name: str
     dest_dir = paths["shelf"] / category
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / true_name
-    if src.resolve() != dest.resolve():
+    moved = src.resolve() != dest.resolve()
+    if moved:
         with _move_lock:
             dest = _unique_dest(dest)
             shutil.move(str(src), str(dest))
+
+    def write_down(what: dict) -> None:
+        # Re-read under the lock: another thread may have shelved a DIFFERENT
+        # book while our split ran, and a stale write would erase its entry.
+        nonlocal moved
+        try:
+            with MANIFEST_LOCK:
+                man = read_manifest(paths)
+                man.setdefault("processed", {})[digest] = what
+                write_manifest(man, paths)
+        except Exception:
+            if moved:                      # on the shelf and on no list, no screen would show it
+                try:
+                    shutil.move(str(dest), str(src))
+                except OSError as exc:
+                    sys.stderr.write(f"  {dest} is on no list, and could not be moved back: {exc}\n")
+            raise
+        moved = False
 
     # Extract it - unless a previous run already did.
     new_entry = dict(entry or {})
@@ -542,22 +573,14 @@ def _shelve(src: Path, digest: str, category: str | None, origin: str, name: str
     if not halted and is_stale(new_entry):
         # Written down before the reading, which takes minutes: if the app is
         # closed meanwhile, the book is known, and is read at the next visit.
-        with MANIFEST_LOCK:
-            man = read_manifest(paths)
-            man.setdefault("processed", {})[digest] = {**new_entry, **filed, "error": UNFINISHED, "why": "unfinished", "say": UNFINISHED}
-            write_manifest(man, paths)
+        write_down({**new_entry, **filed, "error": UNFINISHED, "why": "unfinished", "say": UNFINISHED})
     if halted:
         new_entry = failed_entry(new_entry, halted)
     elif is_stale(new_entry):
         new_entry = read_book(dest, digest, new_entry, paths)
 
     new_entry.update(filed)
-    # Re-read under the lock: another thread may have shelved a DIFFERENT
-    # book while our split ran, and a stale write would erase its entry.
-    with MANIFEST_LOCK:
-        man = read_manifest(paths)
-        man.setdefault("processed", {})[digest] = new_entry
-        write_manifest(man, paths)
+    write_down(new_entry)
     return {**new_entry, "alreadyKnown": False}
 
 

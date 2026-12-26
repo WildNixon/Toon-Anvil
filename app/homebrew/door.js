@@ -84,9 +84,9 @@ function sayLeft(other, folder, tooMany) {
 function tellOn(row) {
   return (now) => {
     const was = row.now;
-    row.now = now;
+    row.now = { hash: was?.hash, ...now };
     if (now.hash && now.hash !== was?.hash) keepNote(row);
-    if (was?.stage !== now.stage || Boolean(was?.hash) !== Boolean(now.hash)) { app.draw(); return; }
+    if (was?.stage !== now.stage || Boolean(was?.hash) !== Boolean(row.now.hash)) { app.draw(); return; }
     const at = document.querySelector(`[data-on-its-way="${row.id}"]`);
     if (at) at.textContent = now.words;
   };
@@ -126,7 +126,8 @@ async function bringPdf(row) {
 
 /** What the server found in a PDF. It says it itself; an older one is asked for its list. */
 async function foundInPdf(row, res) {
-  keepNote(null);
+  // With the app gone in the middle of a reading, the next visit asks for the book again.
+  if (res.status || !row.now?.hash) keepNote(null);
   row.busy = false;
   row.results = [];
   row.pdf = res;
@@ -308,9 +309,10 @@ function reportRow(r) {
     box.append(el('p', { class: 'muted', 'aria-live': 'off', 'data-on-its-way': String(r.id) }, r.now?.words || (r.sent ? 'Sending it.' : 'Waiting for the file before it.')),
       el('p', { class: 'muted' }, r.now?.stage === 'reading'
         ? 'A big book takes a minute or two. You can leave this page: the reading goes on, and what was found is kept in the library.'
-        : 'You can go to another part of the app, but do not close or reload this window until the file is sent.'));
+        : r.now?.stage === 'gone' ? 'If you closed it, start it again. This page then goes on by itself.'
+          : 'You can go to another part of the app, but do not close or reload this window until the file is sent.'));
     const stop = r.now?.stop || (r.now?.hash && (async () => (await stopReading(r.now.hash)).stopped));
-    if (stop) box.append(el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Stop ${name}`, onClick: async (e) => { const at = e.target; at.disabled = true; if (await stop() === false) at.disabled = false; } }, 'Stop'));
+    if (stop && r.now?.stage !== 'gone') box.append(el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Stop ${name}`, onClick: async (e) => { const at = e.target; at.disabled = true; if (await stop() === false) at.disabled = false; } }, 'Stop'));
     return box;
   }
   if (r.note) box.append(el('p', { class: 'is-warn' }, r.note));
@@ -366,7 +368,7 @@ function bookRows(r) {
     out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, `Also in it: ${kindWords(Object.fromEntries(kinds.map((k) => [k.kind, k.count])))}.`),
       small('Show them in the library', () => app.openBook(r.book), { class: 'act ghost small' })));
   }
-  if (!subs.length && !kinds.length) out.push(byHand());
+  if (!subs.length && !kinds.length && pdf.why !== 'unfinished') out.push(byHand());
   if (pdf.adventure) {
     out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, 'It is an adventure. Its pages, people, monsters and items come in after you have looked them over.'),
       small('Open this adventure', async () => (await import('../modes/dm/shared.js')).openAdventure(pdf.document || pdf.slug, pdf.name))));

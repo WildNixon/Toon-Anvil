@@ -6,6 +6,7 @@ import collections
 import errno
 import http.client
 import json
+import os
 import re
 import socket
 import threading
@@ -123,7 +124,8 @@ class Arrives(Line):
     def test_one_that_is_too_big_is_told_so_while_it_is_sent(self):
         with mock.patch.object(serve, "MAX_BOOK_BYTES", 1 << 20):
             got = self.request("POST", "/api/shelf", raw=b"%PDF-1.4\n" + bytes(30 << 20), headers=HEAD)
-            self.assertEqual(self.get("/api/shelf/reading").body, {"reading": [], "most": 1 << 20})
+            said = self.get("/api/shelf/reading").body
+            self.assertEqual((said["reading"], said["most"]), ([], 1 << 20))
         self.assertEqual(got.status, 413)
         self.assertIn("This PDF has 31 MB. A book may have 1 MB at most.", got.body["error"])
         self.assertEqual(self.kept(), [])
@@ -141,6 +143,52 @@ class Arrives(Line):
             got = self.request("POST", "/api/shelf", raw=data, headers=HEAD)
         self.assertEqual((got.status, self.kept()), (507, []))
         self.assertIn("The disk is full", got.body["error"])
+
+    def test_the_disk_fills_before_the_book_is_written_down(self):
+        """Moved home and on no list, the book took the room and no screen showed it."""
+        data = b"%PDF-1.4\n" + bytes(1 << 20)
+        pages = [(1, "a gazetteer")]
+        for sniff in ({"return_value": pages}, {"side_effect": pdf_guard.Heavy("time")}):
+            with self.subTest(sniff=sniff), mock.patch.object(shelf, "write_manifest", side_effect=OSError(errno.ENOSPC, "no room")), \
+                    mock.patch.object(pdf_guard, "run", **sniff):
+                got = self.request("POST", "/api/shelf", raw=data, headers=HEAD)
+            self.assertEqual((got.status, self.kept()), (507, []))
+            self.assertIn("Make room, and drop it again.", got.body["error"])
+        # A book of the person's own is put back where it was.
+        mine = self.sandbox.dir / "mine.pdf"
+        mine.write_bytes(data)
+        with mock.patch.object(shelf, "write_manifest", side_effect=OSError(errno.ENOSPC, "no room")), self.assertRaises(OSError):
+            shelf.shelve_file(mine, "options", origin="cli", paths=serve._shelf_paths())
+        self.assertEqual((mine.read_bytes() == data, self.kept()), (True, []))
+
+    def test_the_room_there_is_can_be_asked_first(self):
+        with mock.patch.object(serve.shutil, "disk_usage", return_value=Room(0, 0, serve.KEEP_FREE + 700)):
+            self.assertEqual(self.get("/api/shelf/reading").body["room"], 700)
+        with mock.patch.object(serve.shutil, "disk_usage", return_value=Room(0, 0, 5)):
+            self.assertEqual(self.get("/api/shelf/reading").body["room"], 0)
+        with mock.patch.object(serve.shutil, "disk_usage", side_effect=OSError("cannot say")):
+            self.assertIsNone(self.get("/api/shelf/reading").body["room"])
+
+    def test_names_and_kinds_are_refused_in_plain_words(self):
+        filed = self.enterContext(mock.patch.object(shelf, "shelve_file", side_effect=lambda *_a, name, **_k: {"file": name, "category": "options"}))
+        for name, kept in (("Vol..2.pdf", "Vol.2.pdf"), ("What now...pdf", "What now.pdf")):
+            got = self.drop(b"%PDF-1.4\n" + name.encode(), name)
+            self.assertEqual((got.status, got.body.get("name")), (200, kept), got.raw[:200])
+        filed.reset_mock()
+        for bad in ("../x.pdf", "a\\b.pdf", "a\nb.pdf", "x.exe", ".."):
+            got = self.drop(b"%PDF-1.4\n", bad)
+            self.assertEqual((got.status, got.body["error"]), (400, "The name of this file cannot be used. Give it a simple name that ends in .pdf, and drop it again."))
+        for got in (self.request("POST", "/api/shelf?category=../..", raw=b"%PDF-1.4\n", headers=HEAD), self.post("/api/shelf/refile", {"hash": "a", "category": "x"})):
+            self.assertEqual((got.status, got.body["error"]), (400, "The shelf has no such part. Choose Settings, Adventures, Player options, Bestiaries or Unsorted."))
+        self.assertFalse(filed.called)
+
+    def test_a_failure_nobody_foresaw_is_not_shown_raw(self):
+        with mock.patch.object(shelf, "shelve_file", side_effect=FileNotFoundError(2, "No such file", "/home/kim/library/x.part")), \
+                mock.patch.object(serve.sys, "stderr") as err:
+            got = self.request("POST", "/api/shelf", raw=b"%PDF-1.4\n", headers=HEAD)
+        self.assertEqual(got.status, 500)
+        self.assertEqual(got.body["error"], "The book could not be filed. Drop it again.")
+        self.assertIn("/home/kim/library/x.part", "".join(c.args[0] for c in err.write.call_args_list))
 
     def test_a_player_is_refused_before_a_byte_is_saved(self):
         table.open_table("The table")
@@ -165,8 +213,32 @@ class Arrives(Line):
             d.mkdir(parents=True)
         part.write_bytes(b"%PDF-")
         kept.write_text("{}", encoding="utf-8")
+        for old in (part, half, kept):
+            os.utime(old, (time.time() - 3600,) * 2)
         serve.clear_leftovers()
         self.assertEqual((part.exists(), half.exists(), kept.exists()), (False, False, True))
+
+    def test_a_second_server_leaves_what_the_first_is_at(self):
+        """Another port, the same folder: what is on its way there is not left over."""
+        half = serve.EXTRACTED / "Book" / ".new-1"
+        half.mkdir(parents=True)
+        s = self.line("Content-Length: 3000009", first=b"%PDF-1.4\n" + b"x" * 2000000)
+        (name,) = self.until(self.kept)
+        part = serve.SHELF / ".incoming" / name
+        with mock.patch.object(serve, "_coming", set()):       # as the second one sees it
+            serve.clear_leftovers()
+        self.assertTrue(part.exists() and half.exists())
+        # A book can wait long for its turn. The first server says that it is still at it.
+        os.utime(part, (time.time() - 3600,) * 2)
+        serve.clear_leftovers()
+        with mock.patch.object(serve, "_coming", set()):
+            serve.clear_leftovers()
+        self.assertTrue(part.exists())
+        with mock.patch.object(shelf, "shelve_file", return_value={"file": "book.pdf", "category": "options"}):
+            s.sendall(b"x" * 1000000)
+            self.assertEqual(self.said(s)[0], 200)
+        self.gone()
+        self.assertEqual(serve._coming, set())
 
     def test_the_server_stays_while_a_book_is_read_for_somebody_who_left(self):
         srv = mock.Mock()
@@ -241,12 +313,92 @@ class Together(Line):
         with mock.patch.object(shelf, "read_book", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             shelf.shelve_file(src, origin="upload", paths=serve._shelf_paths())      # the app is closed
         (digest,) = serve.read_manifest()["processed"]
-        self.assertIn("still being read", self.get(f"/api/shelf/book/{digest}").body["say"])
+        self.assertIn("not read to its end", self.get(f"/api/shelf/book/{digest}").body["say"])
         self.get("/api/library")
         inbox_done()
         got = self.get(f"/api/shelf/book/{digest}").body
         self.assertEqual(([s["name"] for s in got["subclasses"]], got["why"]), (["Path of the Avalanche"], None))
         self.assertEqual(self.kept(), ["book.pdf"])
+
+    def cut_off(self, data):
+        """The app is closed while it reads a book. Its hash."""
+        src = self.sandbox.dir / "book.pdf"
+        src.write_bytes(data)
+        with mock.patch.object(shelf, "read_book", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            shelf.shelve_file(src, origin="upload", paths=serve._shelf_paths())
+        return shelf.file_hash(next(serve.SHELF.glob("*/book.pdf")))
+
+    def test_a_book_that_is_read_again_is_not_moved_or_removed_meanwhile(self):
+        digest = self.cut_off(pdfs.CASES["word_like"]()[0])
+        go, at = threading.Event(), threading.Event()
+        self.addCleanup(go.set)
+        really = pdf_guard._watched
+
+        def slow(*a):
+            at.set()
+            go.wait(20)
+            return really(*a)
+        self.enterContext(mock.patch.object(pdf_guard, "_watched", slow))
+        t = threading.Thread(target=lambda: self.post("/api/shelf/retry", {"hash": digest}))
+        t.start()
+        at.wait(10)
+        for route in ("remove", "refile"):
+            got = self.post(f"/api/shelf/{route}", {"hash": digest, "category": "options"})
+            self.assertEqual((got.status, got.body.get("busy")), (409, True), got.body)
+        go.set()
+        t.join(20)
+        self.assertEqual(len(self.get(f"/api/shelf/book/{digest}").body["subclasses"]), 1)
+        self.assertEqual(self.post("/api/shelf/remove", {"hash": digest}).body["removed"], ["pdf", "extraction"])
+
+    def test_what_a_removed_book_gave_does_not_stay(self):
+        """Removed in the moment before the reading shows, or after it."""
+        digest = self.cut_off(pdfs.CASES["word_like"]()[0])
+        really = shelf.read_book
+        man = serve.read_manifest()
+
+        def removed(pdf, *a, gone=True):
+            new = really(pdf, *a)
+            if gone:
+                Path(pdf).unlink()
+            serve.write_manifest({"processed": {}})
+            return new
+        with mock.patch.object(shelf, "read_book", removed):
+            self.assertEqual(self.post("/api/shelf/retry", {"hash": digest}).status, 404)
+        self.assertEqual(list(serve.EXTRACTED.iterdir()), [])
+        # A list that was lost is no removal: the PDF is there, and so is what it gave.
+        digest = self.cut_off(pdfs.CASES["word_like"]()[0])
+        with mock.patch.object(shelf, "read_book", lambda *a: removed(*a, gone=False)):
+            self.post("/api/shelf/retry", {"hash": digest})
+        self.assertEqual(len(list(serve.EXTRACTED.iterdir())), 1)
+        self.assertTrue(man)
+
+    def test_the_disk_fills_after_the_reading(self):
+        """What it gave is there, and the list still says it is not. Dropped again, it is right."""
+        data = pdfs.CASES["word_like"]()[0]
+        really, calls = shelf.write_manifest, []
+
+        def second_fails(*a):
+            calls.append(1)
+            if len(calls) == 2:
+                raise OSError(errno.ENOSPC, "no room")
+            really(*a)
+        with mock.patch.object(shelf, "write_manifest", second_fails):
+            self.assertEqual(self.drop(data).status, 507)
+        self.assertEqual(self.kept(), ["book.pdf"])
+        # As with a book that was read before, whose folder the list knows.
+        man = serve.read_manifest()
+        (entry,) = man["processed"].values()
+        entry["outputDir"] = str(next(serve.EXTRACTED.iterdir()))
+        serve.write_manifest(man)
+        self.assertEqual(self.drop(data).body["error"], None)
+        self.assertEqual(self.kept(), ["book.pdf"])
+
+    def test_a_disk_that_fills_in_the_middle_does_not_make_the_book_damaged(self):
+        data = pdfs.CASES["word_like"]()[0]
+        with mock.patch.object(shelf, "split", side_effect=pdf_guard.Unread("OSError", "[Errno 28] No space left on device")):
+            got = self.drop(data).body
+        self.assertEqual((got["why"], got["say"]), ("full", "The disk was full while this PDF was read. Make room, and drop it again."))
+        self.assertEqual(self.drop(data).body["why"], None)
 
     def test_the_reader_says_how_many_pages_there_are(self):
         seen = []
@@ -361,6 +513,79 @@ class OnThePage(Bench):
         self.drop_file(page, b"%PDF-1.4\n", "Gone.pdf")
         self.shows(page, "The app does not answer. Start it again")
         page.crashed.clear()
+
+    def sent_before(self, page, digest, name="Volume.pdf"):
+        """The page is opened anew, and this browser had sent that book."""
+        page.evaluate("(n) => localStorage.setItem('toonanvil.bookOnItsWay', n)", json.dumps({"name": name, "id": "ab", "hash": digest}))
+        page.reload()
+
+    def test_a_reading_that_was_cut_off_goes_on_by_itself(self):
+        page = self.bench()
+        digest = Together.cut_off(self, pdfs.CASES["word_like"]()[0])
+        go = self.slowly()
+        self.sent_before(page, digest)
+        self.shows(page, "Reading page 12 of 308.")
+        self.assertEqual(page.get_by_role("button", name="Write it by hand").count(), 0)
+        go.set()
+        self.shows(page, "Path of the Avalanche (barbarian")
+
+    def test_the_app_is_closed_again_while_it_reads_again(self):
+        page = self.bench()
+        digest = Together.cut_off(self, pdfs.CASES["word_like"]()[0])
+        lost = []
+
+        def cut(route):
+            lost.append(1)
+            if len(lost) == 1:
+                route.abort()
+            else:
+                route.continue_()
+        page.route("**/api/shelf/retry", cut)
+        self.sent_before(page, digest)
+        self.shows(page, "Path of the Avalanche (barbarian")
+        self.assertEqual(len(lost), 2)
+        page.crashed.clear()
+
+    def test_a_cut_off_book_that_cannot_be_read_again_says_so(self):
+        page = self.bench()
+        digest = Together.cut_off(self, pdfs.CASES["word_like"]()[0])
+        next(serve.SHELF.glob("*/book.pdf")).unlink()
+        self.sent_before(page, digest)
+        self.shows(page, "This book is not read to its end")
+        self.assertEqual(page.get_by_role("button", name="Write it by hand").count(), 0)
+
+    def test_a_book_that_was_lost_with_the_app_is_said_to_be_lost(self):
+        page = self.bench()
+        self.sent_before(page, "0123456789abcdef")
+        self.shows(page, "Nothing of this book was kept. Perhaps the app was closed before it was filed. Drop it again.")
+
+    def test_the_app_goes_away_while_it_reads_and_comes_back(self):
+        page = self.bench()
+        page.evaluate("""() => { const real = window.setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms === 1000 ? 60 : ms, ...a); }""")
+        data = pdfs.CASES["word_like"]()[0]
+
+        def dies(handler, *_a):
+            """The server ends while it reads: the line breaks, and only the cut off book is there."""
+            page_gone.set()
+            handler.connection.shutdown(socket.SHUT_RDWR)
+        page_gone = threading.Event()
+        shut = []
+        page.route("**/api/**", lambda r: r.abort() if page_gone.is_set() and not shut else r.continue_())
+        with mock.patch.object(serve.Handler, "_take_book", dies):
+            self.drop_file(page, data)
+            self.shows(page, "The app does not answer. Waiting for it to come back.")
+            self.assertNotIn("the reading goes on, and", page.inner_text("body"))
+            self.shows(page, "The app does not answer. Start it again")
+        self.assertNotIn("Look for it in the library", page.inner_text("body"))
+        page.crashed.clear()
+
+    def test_a_book_for_which_there_is_no_room_is_not_sent(self):
+        page = self.bench()
+        with mock.patch.object(serve.shutil, "disk_usage", return_value=Room(0, 0, serve.KEEP_FREE + (1 << 20))), \
+                mock.patch.object(serve.Handler, "_take_book") as sent:
+            self.drop_file(page, b"%PDF-1.4\n" + bytes(3 << 20), "Full.pdf")
+            self.shows(page, "The disk is full. This book has 4 MB, and there is room for 1 MB. Make room, and drop it again.")
+            self.assertFalse(sent.called)
 
     def test_the_deck_says_why_its_shelf_is_not_there(self):
         page = self.open("dm-deck", role="dm")

@@ -53,6 +53,8 @@ export function readingWords(now) {
 
 export const uploadId = () => [...crypto.getRandomValues(new Uint8Array(8))].map((n) => n.toString(16).padStart(2, '0')).join('');
 
+const GONE = 'The app does not answer. Waiting for it to come back.';
+
 /** Tell how far a reading is. `mine` finds its row. Until `over` says so, or
  *  without it until the row is gone. The hash, once it was seen. */
 async function follow(mine, tell, over = null) {
@@ -67,7 +69,10 @@ async function follow(mine, tell, over = null) {
     if (now) {
       hash = now.hash;
       tell({ stage: 'reading', words: readingWords(now), hash });
-    } else if (!over && (status || silent > 20)) break;      // it is over, or the app is gone
+    } else {
+      if (!over && (status || silent > 20)) break;           // it is over, or the app is gone
+      if (silent > 2) tell({ stage: 'gone', words: GONE });
+    }
     // eslint-disable-next-line no-await-in-loop
     await later(LOOK_MS);
   }
@@ -77,8 +82,17 @@ async function follow(mine, tell, over = null) {
 /** A book another press, another window or an earlier visit sent: wait for it, then its answer. */
 export async function followBook({ hash = null, id = null }, tell = () => {}) {
   const seen = await follow((r) => (hash ? r.hash === hash : Boolean(id) && r.upload === id), tell) || hash;
-  if (!seen) return { status: 0, error: 'The PDF was sent, but its answer was lost on the way. Look for it in the library.' };
-  return jfetch(`/api/shelf/book/${encodeURIComponent(seen)}`);
+  if (!seen) return { status: 0, error: await noAnswer('The PDF was sent, but its answer was lost on the way. Look for it in the library.') };
+  const got = await jfetch(`/api/shelf/book/${encodeURIComponent(seen)}`);
+  if (got.status === 404) return { ...got, error: 'Nothing of this book was kept. Perhaps the app was closed before it was filed. Drop it again.' };
+  if (got.status !== 200 || got.why !== 'unfinished') return got;
+  // The app was closed while it read: it reads it again, and this waits for it.
+  let done = false;
+  const again = readAgain(seen).finally(() => { done = true; });
+  await follow((r) => r.hash === seen, tell, () => done);
+  const res = await again;
+  // It is read by somebody else's wish, or the app was closed once more.
+  return res.status === 409 || !res.status ? followBook({ hash: seen }, tell) : res;
 }
 
 function send(file, category, id, tell) {
@@ -92,7 +106,9 @@ function send(file, category, id, tell) {
     let sent = false;
     let done = false;
     let stopped = false;
-    const end = (answer) => { done = true; resolve({ sent, stopped, ...answer }); };
+    let seen = null;
+    const hear = (now) => { seen = now.hash || seen; tell(now); };
+    const end = (answer) => { done = true; resolve({ sent, stopped, seen, ...answer }); };
     const stop = () => { stopped = true; xhr.abort(); };
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && e.total && !sent) tell({ stage: 'sending', words: `Sending it: ${Math.floor((e.loaded / e.total) * 100)}% of ${mb(e.total)} MB.`, stop });
@@ -100,7 +116,7 @@ function send(file, category, id, tell) {
     xhr.upload.onload = () => {
       sent = true;
       tell({ stage: 'reading', words: readingWords(null) });
-      later(LOOK_MS).then(() => follow((r) => r.upload === id, tell, () => done));
+      later(LOOK_MS).then(() => follow((r) => r.upload === id, hear, () => done));
     };
     xhr.onload = () => {
       let body = {};
@@ -121,11 +137,14 @@ async function bringBook(file, category, id, tell) {
   if (first.most && file.size > first.most) {
     return { status: 413, error: `This PDF has ${mb(file.size)} MB. A book may have ${mb(first.most)} MB at most. Print the part you need to a new PDF, and drop that one.` };
   }
-  const { sent, stopped, ...res } = await send(file, category, id, tell);
+  if (Number.isFinite(first.room) && file.size > first.room) {
+    return { status: 507, error: `The disk is full. This book has ${mb(file.size)} MB, and there is room for ${Math.floor(first.room / 1048576)} MB. Make room, and drop it again.` };
+  }
+  const { sent, stopped, seen, ...res } = await send(file, category, id, tell);
   if (res.status === 409 && res.hash) return followBook({ hash: res.hash }, tell);
   if (res.status) return res;
   if (stopped) return { status: 0, error: 'You stopped it. Nothing of the PDF was kept.' };
-  if (sent) return followBook({ id }, tell);
+  if (sent) return followBook({ hash: seen, id }, tell);
   return { status: 0, error: await noAnswer('The PDF could not be sent. Perhaps the file was moved or changed, or the line broke. Nothing of it was kept. Drop it again.') };
 }
 
@@ -145,7 +164,7 @@ const going = new Map();        // the books on their way, so that a second pres
 
 /**
  * Send a PDF and wait for what was found in it. A 300-page book takes a minute
- * or two: `tell` hears { stage: 'sending' | 'reading', words, hash?, stop? } on the way.
+ * or two: `tell` hears { stage: 'sending' | 'reading' | 'gone', words, hash?, stop? } on the way.
  */
 export function uploadPdf(file, category = null, tell = null, id = uploadId()) {
   const key = [file.name, file.size, file.lastModified, category].join('\n');
@@ -170,8 +189,8 @@ export const refileBook = (hash, category) => jfetch('/api/shelf/refile',
 export const removeBook = (hash) => jfetch('/api/shelf/remove',
   { method: 'POST', body: JSON.stringify({ hash }) });
 
-/** What is being read now, and the most bytes a book may have:
- *  { reading: [{ hash, name, page, pages, job, seconds, upload }], most }. */
+/** What is being read now, the most bytes a book may have, and the bytes the disk has for one:
+ *  { reading: [{ hash, name, page, pages, job, seconds, upload }], most, room }. */
 export const nowReading = () => jfetch('/api/shelf/reading');
 
 export const stopReading = (hash) => jfetch('/api/shelf/stop',
