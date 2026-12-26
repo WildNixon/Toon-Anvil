@@ -14,7 +14,7 @@ import copy
 import re
 import unicodedata
 
-from pdf_layout import MARK, PAGE_NO, SITE
+from pdf_layout import MARK, MARK_ALONE, PAGE_NO, SITE, level_from
 
 # What an entry says of itself, and not of the page.
 OURS = {"id", "evidence", "confidence", "page", "pages", "order", "chars", "source", "fidelity", "adapter", "nameSource", "classSource",
@@ -130,12 +130,15 @@ def _reach(entry):
 
 
 def _joined(doc, lines):
-    """[words of each line], where a word that a line's end cuts in two belongs whole to the first line."""
-    out = [words(ln.text) for ln in lines]
+    """[words of each line], where a word that a line's end cuts in two belongs whole to the first line;
+    and the numbers of the lines that have no word left for that."""
+    out, gone = [words(ln.text) for ln in lines], []
     for i, (a, b) in enumerate(zip(lines, lines[1:])):
         if out[i] and out[i + 1] and re.search(r"\w[-\u2010\u00ad]$", a.text) and re.match(r"\w", b.text):
             out[i][-1] += out[i + 1].pop(0)
-    return out
+            if not out[i + 1]:
+                gone.append(i + 1)
+    return out, gone
 
 
 def page_texts(doc) -> list[str]:
@@ -162,6 +165,37 @@ def _row(title, text, page, why):
     return {"title": title, "text": text, "page": page, "chars": len(text), "untitled": not title, "kind": "unclassified", "confidence": 0.0, "evidence": why}
 
 
+def _at_the_edge(texts):
+    """What stands at the edge of the pages, each once. Lines that differ in their number alone stand
+    together, with every number they had."""
+    alike = {}
+    for t in texts:
+        if len(re.sub(r"[\W\d_]+", "", t)) > 2 and not PAGE_NO.fullmatch(t) and not SITE.search(t):
+            mine = alike.setdefault(re.sub(r"[\W_]+", "", re.sub(r"\d+", "#", t.lower())), {})
+            mine.setdefault(re.sub(r"[\W_]+", "", t.lower()), t)
+    out = []
+    for mine in alike.values():
+        said = list(mine.values())
+        if len(said) > 12:                     # the number of the page beside the name of the book
+            first = re.findall(r"\d+", said[0])
+            moved = [list(dict.fromkeys(n)) for n in zip(*(re.findall(r"\d+", t) for t in said))]
+            said = [f"{said[0]} (on other pages with {' and '.join(_in_runs(n) for n, a in zip(moved, first) if len(n) > 1)} for a number)"]
+        out += said
+    return out
+
+
+def _in_runs(numbers):
+    """"2 to 40, 52 and 60"."""
+    runs = []
+    for n in sorted(set(map(int, numbers))):
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    said = [str(a) if a == b else f"{a} to {b}" for a, b in runs]
+    return ", ".join(said[:-1]) + (" and " if len(said) > 1 else "") + said[-1]
+
+
 def unclaimed(doc, files: dict, also=()) -> list[dict]:
     """Rows for what no entry of `files` holds. `also` are (page, words) of lines that are taken care of already."""
     lines = [ln for ln in doc.lines]
@@ -180,7 +214,7 @@ def unclaimed(doc, files: dict, also=()) -> list[dict]:
         by_page.setdefault(n, []).append(Claimed([*texts, " ".join(texts)]))
     anywhere.append(Claimed([t for t in _loose(files)]))
     on = {p["number"]: OnPage([*by_page.get(p["number"], []), *anywhere]) for p in doc.pages}
-    each = _joined(doc, lines)
+    each, tails = _joined(doc, lines)
     free = []
     for i, ln in enumerate(lines):
         before, after = each[i - 1] if i else [], each[i + 1] if i + 1 < len(lines) else []
@@ -213,6 +247,8 @@ def unclaimed(doc, files: dict, also=()) -> list[dict]:
     for i, ln in enumerate(lines):
         if free[i] and MARK.match(ln.text) and (i and not free[i - 1] or i + 1 < len(lines) and not free[i + 1]):
             free[i] = False
+    for i in tails:                            # the end of a word goes where its beginning went
+        free[i] = free[i - 1]
     rows, bare, i = [], [], 0
     while i < len(lines):
         if not free[i]:
@@ -225,7 +261,9 @@ def unclaimed(doc, files: dict, also=()) -> list[dict]:
         for sec in doc._sections(mine):
             text = "\n\n".join([*(k for k in sec.kinds), *([sec.text] if sec.text else [])])
             if text:
-                rows.append(_row(sec.title, text, sec.page if sec.title else lines[i].page, "no other list has these words"))
+                # "Level 3" by itself over a text is its title here, where nothing has the level.
+                named = sec.title or next((ln.text for ln in mine if sec.level and ln.page == sec.page and (m := MARK_ALONE.match(ln.text)) and level_from(m) == sec.level), "")
+                rows.append(_row(named, text, sec.page if sec.title else lines[i].page, "no other list has these words"))
             elif sec.title:
                 bare.append((sec.title, sec.page))
         # What the building of sections used for itself, or left out.
@@ -240,12 +278,7 @@ def unclaimed(doc, files: dict, also=()) -> list[dict]:
     contents = [f"{c['title']}, {c['page']}" if c["page"] else c["title"] for c in doc.contents]
     if contents:
         rows.append(_row("The book's list of contents", "\n".join(contents), 1, "a list of contents"))
-    edge, seen = [], set()
-    for t in doc.furniture:
-        k = re.sub(r"[\W\d_]+", "", t.lower())
-        if len(k) > 2 and k not in seen and not PAGE_NO.fullmatch(t) and not SITE.search(t):
-            seen.add(k)
-            edge.append(t)
+    edge = _at_the_edge(doc.furniture)
     if edge:
         rows.append(_row("Printed at the edge of the pages", "\n".join(edge), 1, "a running title or a note at the foot"))
     return rows

@@ -496,13 +496,12 @@ async function ingestDropFile(f) {
       // Monsters, magic items and spells. These do NOT go through the subclass
       // review panel - they are not subclasses - so they are parsed, reported
       // on, and saved straight to their own store.
-      const { parseContent } = await import('./parse-content.js');
+      const { parseBlock } = await import('./parse-content.js');
       const rows = await res.json();
       const block = rows[f.index];
       if (!block) throw new Error(`entry ${f.index} is not in that file`);
 
-      const parsed = parseContent(f.contentKind, block.text, {
-        name: block.title,
+      const parsed = parseBlock(f.contentKind, block, {
         source: { document: f.url.split('/')[3], page: block.page },
       });
 

@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import re
 
-from pdf_layout import GENERIC, _flat, dice_of, shown
+from pdf_feats import first_feat
+from pdf_layout import ANY_CLASS, GENERIC, _flat, dice_of, shown
 from pdf_parts import bold_entries, end_of, is_title, labels_in, over, paragraphs, row, text_of
 
 SPECIES = {
@@ -46,7 +47,14 @@ def _size_of(text):
 
 def _speed_of(text):
     m = re.search(r"(\d+)\s*(?:feet|foot|ft)", text or "", re.I)
-    return f"{m.group(1)} feet" if m else None
+    if m:
+        return f"{m.group(1)} feet"
+    m = re.search(r"\b(\d+(?:[.,]\d+)?)\s*(?:m|met(?:re|er)s?)\b", text or "", re.I)      # 1.5 metres are 5 feet in every such book
+    return f"{round(float(m.group(1).replace(',', '.')) / 1.5) * 5} feet ({m.group(1)} metres)" if m else None
+
+
+OF_A_KIND = re.compile(r"^\W*(?:(?:you|your)\b.{0,60}\b|an? |the )?(?:aberration|beast|celestial|construct|dragon|elemental|fey|fiend|giant|humanoid|monstrosity|ooze|plant|undead)", re.I)
+TO_YOU = re.compile(r"^\W*(?:\d|tiny\b|small\b|medium\b|large\b)|\byour?\b", re.I)
 
 
 def read_species(secs, document=""):
@@ -67,7 +75,7 @@ def read_species(secs, document=""):
                 at, name = j, shown(home.title)
         if CHAPTER.match(name) or not name:
             continue
-        stop = end_of(secs, at)
+        stop = first_feat(secs, i, end_of(secs, at), lines_only=True)
         # A second one within the first ("Elf" and "Dwarf" under a title nobody took for a chapter's) is not swallowed.
         inner = [k for k in range(max(at, i) + 1, stop) if is_title(secs[k]) and _is_species(labels_in(_until_title(secs, k), SPECIES))]
         if inner:
@@ -92,6 +100,9 @@ def read_species(secs, document=""):
 
 
 def _is_species(said):
+    # A story about a people has such labels too, but it does not speak to whoever plays one.
+    if "increase" not in said and not (OF_A_KIND.match(said.get("creatureType", "")) and TO_YOU.search(said.get("size", "")) and TO_YOU.search(said.get("speed", ""))):
+        return False
     return "size" in said and "speed" in said and bool(_size_of(said["size"])) and bool(_speed_of(said["speed"])) \
         and ("increase" in said or "creatureType" in said) and len(said) >= 3
 
@@ -121,6 +132,20 @@ def _purse(text):
     return m.group(1) if m else text
 
 
+PERSON = re.compile(rf"^\W*(?:[A-Z][\w'-]+[ /]){{1,4}}(?:{ANY_CLASS})\b\W*(?:(?:level )?\d+(?:st|nd|rd|th)?(?: level)?\b\W*)?(?:$|(?=(?:Ability|Background|Skills?|Size|Speed|Alignment|Languages)\b))|^\W*level \d+ .{{0,40}}\b(?:{ANY_CLASS})\b", re.I)
+
+
+def _is_a_person(secs, i, near):
+    """Somebody of a story, or a hero ready to be played, has skills and belongings as well."""
+    words = "\n".join(p for kind, p in near if kind == "p")
+    if re.search(r"(?:^|\n)\W*(?:Background|Speed|Size|Hit Points|Armou?r Class)\W{0,3}[:.]", words) or any(PERSON.match(p.split("\n")[0]) for kind, p in near[:2] if kind == "p"):
+        return True
+    if re.search(r"skill proficienc|proficien", words, re.I):
+        return False
+    return not any(re.match(r"(?:background )?feature\b", x.title, re.I) for x in secs[i + 1:i + 8]) and not re.search(r"\bability scores?\W", words, re.I) \
+        and not any(re.search(r"\b(?:backgrounds?|origins?)\b", o.title, re.I) for o in over(secs, i))
+
+
 def read_backgrounds(secs, document=""):
     rows, taken = [], set()
     for i, s in enumerate(secs):
@@ -129,6 +154,8 @@ def read_backgrounds(secs, document=""):
         near = _until_title(secs, i)
         said = labels_in(near, BACKGROUND)
         if "skillProficiencies" not in said or len(said) < 2 or GENERIC.match(s.title) or CREATING.search(s.title) or CLASS_ONLY.search(_begins(secs, i)):
+            continue
+        if _is_a_person(secs, i, near):
             continue
         at, name = i, shown(s.title)
         if CHAPTER.match(name) or re.search(r"\b(?:proficienc(?:y|ies)|traits?)$", name, re.I):
@@ -144,6 +171,7 @@ def read_backgrounds(secs, document=""):
             if stop > i and is_title(secs[stop]) and not ITS_PART.match(secs[stop].title) and "skillProficiencies" in labels_in(_until_title(secs, stop), BACKGROUND):
                 break
             stop += 1
+        stop = first_feat(secs, i, stop)
         mine = [secs[k] for k in range(at, stop) if not (secs[k].box and secs[k].box != secs[at].box)]
         parts = paragraphs(mine)
         said = labels_in(parts, BACKGROUND)

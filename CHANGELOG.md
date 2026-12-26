@@ -97,6 +97,23 @@ What a player does reaches the fight. Reload any page that is still open.
 - The Story says who healed a hero, and with what.
 
 ### Fixed
+- **A damaged page of a PDF is named.** One broken link could cost a whole page
+  without a word. It costs nothing now, and a page that cannot be read, or only in
+  part, is said by its number. Letters far too small to see, or printed as in a
+  mirror, are counted and said.
+- **More scans are known as scans**: with a margin, cropped, one picture for each
+  line, or with a different stamp on each page.
+- **Four and five columns, small cards, and titles such as "Room 1" to "Room 8"**
+  keep their order and their place. The end of a word on a last line is kept.
+- **Fewer things are taken for others.** Doors and ships are no creatures, people of
+  a story are no backgrounds or species, a found treasure is no shop list, and the
+  levels of a companion are no subclass.
+- **More is found in a PDF.** Feats after the last background, "Talents", armour in
+  groups, trade goods and services, "Mask, rare", speeds in metres, spells counted
+  in rings, and creatures with their challenge beside the name.
+- **What you keep from a PDF is what was read.** A spell keeps its classes and
+  material, a creature its traits and experience. A creature without ability scores
+  can be kept, and what is missing is named.
 What three reviews of the joined checks found, each with a test, and False Life.
 - False Life puts its temporary hit points on the caster's sheet.
 - Nobody rolls for another player's hero: the server refuses such a roll. Once the

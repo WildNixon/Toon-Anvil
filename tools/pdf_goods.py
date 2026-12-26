@@ -23,17 +23,20 @@ PRICE = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s*(cp|sp|ep|gp|pp|(?:copper|
 WEIGHT = re.compile(r"^(?:\d[\d,./\u00bc-\u00be]*\s*)(?:lbs?\.?|pounds?|kg)(?:\s*\([^)]*\))?$", re.I)
 DAMAGE = re.compile(r"^(\d*d\d+(?:\s*\+\s*\d+)?|\d+)\s+(acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder)(?:\s+damage)?$", re.I)
 JOINED = re.compile(r"^(\D{3,50}?)\s+((?:\d*d\d+|\d+)\s+(?:bludgeoning|piercing|slashing)\b.*)$", re.I)      # name and damage in one cell
+JOINED_AC = re.compile(r"^(\D{3,50}?)\s+(\d{1,2}(?:\s*\+\s*Dex\b.*)?|\+\d)$", re.I)
 COLUMN = {
-    "cost": r"(?:base |market |average )?(?:cost|price|value)s?(?: \(?[gsc]p\)?)?(?: per .*)?|gp|sp|cp|gp value|cost per .*", "weight": r"weight|wt\.?|lbs?\.?", "damage": r"damage|dmg",
+    "cost": r"(?:base |market |average )?(?:cost|price|value)s?(?: \(?[gsc]p\)?)?(?:(?: per |\s*/\s*).*)?|pay|wages?|fees?|gp|sp|cp|gp value", "weight": r"weight|wt\.?|lbs?\.?", "damage": r"damage|dmg",
     "properties": r"propert(?:y|ies)|qualit(?:y|ies)", "mastery": r"mastery", "ac": r"armou?r class(?: \(ac\))?|ac", "strength": r"strength|str\.?", "stealth": r"stealth",
     "category": r"type|kind|category", "rarity": r"rarity", "text": r"effects?|description|benefits?|details|notes?|uses?|special",
 }
 NAME = re.compile(r"^(?:(?:simple|martial|exotic|new|firearms?|modern|adventuring|trade|magic|crafting|common|special|raw|light|medium|heavy|melee|ranged|mundane)\s+)*(?P<what>names?|items?|things?|objects?|weapons?|armou?rs?|shields?|gears?|goods|wares?|tools?|"
                   r"materials?|metals?|ores?|woods?|ingredients?|components?|reagents?|herbs?|plants?|poisons?|toxins?|venoms?|drugs?|potions?|elixirs?|ammunition|explosives?|mounts?(?: or other animal)?|"
-                  r"vehicles?|ships?|carts?|food|meals?|drinks?|services?|clothes|clothing|outfits?|instruments?|kits?|gems?|gemstones?|treasures?|commodit(?:y|ies)|supplies|equipment)(?: name)?$", re.I)
+                  r"vehicles?|ships?|carts?|food|meals?|drinks?|services?|lifestyles?|dish(?:es)?|hirelings?|clothes|clothing|outfits?|instruments?|kits?|gems?|gemstones?|treasures?|commodit(?:y|ies)|supplies|equipment)(?: name)?$", re.I)
 GENERAL = re.compile(r"^(?:names?|items?|things?|objects?|treasures?|components?|plants?)$", re.I)         # a name of goods only beside a price
 KIND = (("weapon", r"weapon|firearm|ammunition"), ("armor", r"armou?r|shield"), ("poison", r"poison|toxin|venom"), ("material", r"material|metal|ore\b|wood|ingredient|reagent|herb"),
         ("tool", r"tool|kit\b|instrument"), ("vehicle", r"vehicle|ship|mount|cart"), ("service", r"service|food|drink|meal|lodging|inn\b"))
+TREASURE = re.compile(r"\b(?:treasures?|loot|hoard|spoils|rewards?|valuables)\b", re.I)       # what is found, and not what is sold
+FOR_SALE = re.compile(r"\b(?:equipment|gear|goods|trade|shops?|market|merchants?|prices?|materials?|metals?|wares)\b", re.I)
 NO_GOODS = re.compile(r"^(?:\W*|\d[\d\s\u2013-]*(?:st|nd|rd|th)?|(?:very )?(?:common|uncommon|rare|legendary)|artifact|level.*|total|\d+d\d+.*)$", re.I)
 PRICED = re.compile(r"^(.{3,60}?)\s*(?:\(\s*|[,:\u2013\u2014-]\s*)([^()]*?\d[\d,.]*\s*(?:cp|sp|ep|gp|pp)\b[^()]*)\)?$", re.I)
 
@@ -50,10 +53,27 @@ def _columns(cells):
     out = []
     for c in cells:
         t = c.strip(" *:.")
-        m = re.match(r"^(names?|weapons?|items?|armou?r)\s+(damage|cost|price|weight|ac)$", t, re.I)
+        m = re.match(r"^(names?|weapons?|items?|armou?r)\s+(damage|cost|price|weight|ac|armou?r class(?: \(ac\))?)$", t, re.I)
         for word in (m.groups() if m else (t,)):         # "Name Damage" stood too near one another
             out.append(next((k for k, p in COLUMN.items() if re.fullmatch(p, word, re.I)), None) or ("name" if NAME.match(word) else word.lower()))
     return out
+
+
+def _price_last(rows):
+    """"Cost | Goods": the name stands in the second column. The same rows with the name first."""
+    for n, cells in enumerate(rows[:3]):
+        if len(cells) == 2 and _columns(cells) == ["cost", "name"]:
+            return rows[:n] + [[r[1], r[0]] for r in rows[n:]]
+    return rows
+
+
+def _is_found(table, cols, n, s, named, above):
+    """Is this a list of what somebody finds, with what it is worth?"""
+    if any(TREASURE.search(t) for t in (s.title or "", named)):
+        return True
+    heads = [c.strip(" *:.").lower() for c in table[n]] if n >= 0 else []
+    worth = any(re.match(r"(?:gp )?values?\b", h) for h in heads) and not any(re.match(r"(?:cost|price)", h) for h in heads)
+    return worth and bool(GENERAL.match(heads[0])) and not any(FOR_SALE.search(t) for t in (s.title or "", named, *above))
 
 
 def _header(rows):
@@ -64,7 +84,7 @@ def _header(rows):
         cols = _columns(cells)
         if cols[0] != "name" or len(cols) < 2:
             continue
-        what = NAME.match(re.split(r"\s+(?=damage|cost|price|weight|ac$)", cells[0].strip(" *:."), flags=re.I)[0])
+        what = NAME.match(re.split(r"\s+(?=damage|cost|price|weight|ac$|armou?r class)", cells[0].strip(" *:."), flags=re.I)[0])
         general = not what or GENERAL.match(what.group("what"))
         if "cost" in cols or not general and set(cols[1:]) & {"damage", "ac", "properties", "text", "rarity", "category", "weight"} or {"weight", "damage"} <= set(cols):
             return cols, n
@@ -77,7 +97,7 @@ def _kind(words):
 
 def _thing(cells, cols, group, kind):
     cells = [c.strip() for c in cells]
-    joined = JOINED.match(cells[0])
+    joined = JOINED.match(cells[0]) or cols[1:2] == ["ac"] and JOINED_AC.match(cells[0])
     if joined and len(cells) < len(cols):
         cells = [joined.group(1), joined.group(2), *cells[1:]]
     got = {"name": cells[0]}
@@ -95,7 +115,7 @@ def _thing(cells, cols, group, kind):
     cost = got.get("cost")
     if cost and re.fullmatch(r"\d[\d,.]*", cost):       # the coin is over the column
         cost = f"{cost} {got.get('coin') or 'GP'}"
-    known = {"id": _slug(got["name"]), "name": shown(got.pop("name")), "kind": kind, "category": got.pop("category", None) or group, "cost": cost, "costCp": in_copper(cost)}
+    known = {"id": _slug(got["name"]), "name": shown(got.pop("name")), "kind": kind, "category": got.pop("category", None) or ("Shield" if cells[0].lower() == "shield" else group), "cost": cost, "costCp": in_copper(cost)}
     got.pop("cost", None)
     return {**known, **got}
 
@@ -108,10 +128,13 @@ def _from_table(rows, cols, start, title, group=None):
         filled = [c for c in cells if c.strip()]
         if not filled:
             continue
+        if len(filled) == 2 and len(cells) > 2 and cells[1].strip().isalpha() and cells[1].strip().islower() and cells[0].strip()[-1:].islower() and NAME.match(cells[0].strip() + cells[1].strip()):
+            cells = [cells[0].strip() + cells[1].strip()] + [""] * (len(cells) - 1)          # "Martial Sli|ngs": the edge of a cell went through it
+            filled = cells[:1]
         if len(filled) == 1 and cells[0].strip():
             joined = JOINED.match(cells[0])
             if not joined:
-                group = shown(cells[0])                  # "Simple Melee Weapons" over those that follow
+                group = re.sub(r"\s*\([^)]*\)$", "", shown(cells[0]))                  # "Simple Melee Weapons" over those that follow
                 continue
         if NO_GOODS.match(cells[0].strip()) or len(cells[0]) > 80:
             bad += 1
@@ -138,6 +161,19 @@ def pieces(table):
     return [table[a:b] for a, b in zip(starts, [*starts[1:], len(table)])]
 
 
+def _tables(parts):
+    """[(table, the short line right over it)]: "Simple Slings" between two halves of a list is over the rows that follow."""
+    out, lead = [], None
+    for kind, p in parts:
+        if kind == "table":
+            for x in pieces(p):
+                out.append((_price_last(x), lead))
+                lead = None
+        else:
+            lead = shown(p) if len(p) < 50 and NAME.match(p.strip(" *:.")) else None
+    return out
+
+
 def read_goods(secs, document=""):
     rows, done = [], set()
     before = None                                        # the last table, that may go on
@@ -156,8 +192,13 @@ def read_goods(secs, document=""):
                 done.update(range(i, stop))
                 before = None
                 continue
-        for table in [x for kind, p in s.parts if kind == "table" for x in pieces(p)]:
+        for table, lead in _tables(s.parts):
+            if lead and before:
+                before["group"] = lead
             head = _header(table)
+            if head and _is_found(table, *head, s, named, [o.title for o in over(secs, i)]):
+                before = None
+                continue
             if head:
                 cols, n = head
                 goods, group = _from_table(table, cols, n + 1, f"{named} {s.title}")

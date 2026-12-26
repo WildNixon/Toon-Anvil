@@ -24,12 +24,14 @@ AC_LINE = re.compile(r"^(?:Armor Class|AC)\b\s*:?\s*\d", re.I)
 FIELDS = {"armor class": "ac", "ac": "ac", "initiative": "initiative", "hit points": "hp", "hp": "hp", "speed": "speed",
           "saving throws": "saves", "skills": "skills", "damage vulnerabilities": "vulnerabilities", "vulnerabilities": "vulnerabilities",
           "damage resistances": "resistances", "resistances": "resistances", "damage immunities": "immunities", "immunities": "immunities",
-          "condition immunities": "conditions", "senses": "senses", "languages": "languages", "gear": "gear",
+          "condition immunities": "conditions", "resistant": "resistances", "immune": "immunities", "vulnerable": "vulnerabilities", "senses": "senses", "languages": "languages", "gear": "gear",
           "challenge rating": "challenge", "challenge": "challenge", "cr": "challenge", "proficiency bonus": "pb"}
 FIELD = re.compile(rf"^({'|'.join(sorted(FIELDS, key=len, reverse=True))})\b\s*:?\s*(.*)$", re.I)
 HEADS = {"traits": "traits", "actions": "actions", "bonus actions": "bonusActions", "reactions": "reactions",
          "legendary actions": "legendaryActions", "mythic actions": "legendaryActions"}
 KEYS = ("str", "dex", "con", "int", "wis", "cha")
+# "Hill Lurk   CR 1/2": the challenge may stand beside the name, and nowhere else.
+NAME_CR = re.compile(r"^(?P<name>.*\w\W?)\s+(?:CR|Challenge(?: Rating)?)\s*:?\s*(?P<cr>\d+(?:/\d+)?|[\u00bc\u00bd\u215b])(?:\s*\([\d,]+ XP\))?$", re.I)
 XP = {0: 10, .125: 25, .25: 50, .5: 100, 1: 200, 2: 450, 3: 700, 4: 1100, 5: 1800, 6: 2300, 7: 2900, 8: 3900, 9: 5000, 10: 5900}
 
 RARITY = r"(?:very rare|uncommon|common|rare|legendary|artifact|unique|rarity varies|varies)"
@@ -108,7 +110,7 @@ def _cut_blocks(doc):
                 and 0 < lines[start].gap <= 1.5 * name.size and name.size > doc.body:
             start -= 1
         size = Counter(ln.size for ln in lines[i + 1:i + 9]).most_common(1)[0][0]
-        done, j = False, i + 1
+        done, j = bool(NAME_CR.match(_plain(lines[i - 1].text))), i + 1
         while j < len(lines):
             ln = lines[j]
             head = re.sub(r"[.:]$", "", ln.text.strip()).lower() in HEADS
@@ -169,7 +171,8 @@ def _name_of(ln, bold):
 
 def _monster(doc, lines, document):
     at = next(i for i, ln in enumerate(lines) if TYPE_LINE.match(_plain(ln.text)))
-    name = shown(" ".join(ln.text for ln in lines[:at]))
+    beside = NAME_CR.match(_plain(" ".join(ln.text for ln in lines[:at])))
+    name = shown(beside.group("name") if beside else " ".join(ln.text for ln in lines[:at]))
     size, kind, _, tags, alignment = TYPE_LINE.match(_plain(lines[at].text)).groups()
     if kind.lower().startswith("swarm"):
         kind = re.sub(r"(?<!s)(?<!undead)$", "s", kind)
@@ -180,6 +183,10 @@ def _monster(doc, lines, document):
         if re.sub(r"[.:]$", "", t).lower() in HEADS:
             break
         m = FIELD.match(t) if t[:1].isupper() else None
+        if beside and now != "senses" and re.match(r"(?:Perception|Stealth)\s+\d+\b", t):           # what others must beat to see it, or to hide from it
+            now = "passive"
+            said[now] = f"{said[now]} {t}" if now in said else t
+            continue
         if OVER_SCORES.match(t):
             continue
         if m:
@@ -187,6 +194,8 @@ def _monster(doc, lines, document):
             said[now] = m.group(2)
         elif re.match(r"^STR\b", t, re.I):
             now, numbers = "abilities", t
+        elif now == "abilities" and beside and len(re.findall(r"(?<!\d)[+-]\s?\d+", numbers)) >= 6:
+            break                                      # no line with the challenge stands between the scores and the traits
         elif now == "abilities":
             numbers += " " + t
         elif now in ("challenge", "pb") and "challenge" in said:
@@ -194,6 +203,8 @@ def _monster(doc, lines, document):
         elif now:
             said[now] += " " + t
     body = lines[i:]
+    if beside and "challenge" not in said:
+        said["challenge"] = beside.group("cr")
 
     abilities = {}
     pairs = re.findall(r"(\d{1,2})\s*\(\s*([+-]?\s*\d+)\s*\)", re.sub(r"[\u2013\u2014]", "-", numbers))
@@ -271,6 +282,11 @@ def _monster(doc, lines, document):
     # Written out the way a stat block is, for whoever reads the text.
     text = [name, _plain(lines[at].text), f"Armor Class {said.get('ac', '')}",
             *([f"Initiative {said['initiative']}"] if said.get("initiative") else []), f"Hit Points {said.get('hp', '')}", f"Speed {said.get('speed', '')}"]
+    if said.get("passive"):
+        text.append(said["passive"])
+    bare = re.findall(r"(?<![\d+-])[+-]\s?\d+", numbers) if not abilities else []
+    if len(bare) == 6:                             # some books print no scores, only what is added to a roll
+        text.append("Ability modifiers: " + ", ".join(f"{k.upper()} {n.replace(' ', '')}" for k, n in zip(KEYS, bare)))
     if len(abilities) == 6:
         text += ["STR DEX CON INT WIS CHA", " ".join(f"{abilities[k]['score']} ({abilities[k]['mod']:+d})" for k in KEYS)]
     better = ", ".join(f"{k.capitalize()} {a['save']:+d}" for k, a in abilities.items() if a["save"] != a["mod"])

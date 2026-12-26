@@ -25,7 +25,9 @@ WHAT = r"(?:wondrous items?|weapons?|armou?rs?|shields?|rings?|rods?|staffs?|sta
 LINE = re.compile(rf"^[*_]*(?P<kind>{WHAT}(?:\s*\([^)]*\))?)[*_]*\s*[,:\u2013\u2014-]?\s*[*_]*"
                   rf"(?P<rarity>rarity (?:varies|by [^(.\n]{{3,30}})|varies|(?:unknown|varying) rarity|{RARE}(?:\s*\((?![^)]*attun)[^)]{{1,40}}\))?(?:\s*(?:,\s*or|,|/|or|to|and)\s*{RARE}(?:\s*\((?![^)]*attun)[^)]{{1,40}}\))?)*)"
                   r"[*_]*(?:\s*,?\s*\(?\s*(?P<bond>(?:requires |cursed, requires )?attunement\b[^).\n]*)\)?)?[*_.]*(?=\s|$)\s*", re.I)
-BACKWARD = re.compile(rf"^[*_]*(?P<rarity>{RARE})\s+(?P<kind>{WHAT}(?:\s*\([^)]*\))?)[*_]*(?:\s*,?\s*\(?\s*(?P<bond>(?:requires )?attunement\b[^).\n]*)\)?)?[*_.]*\s*$", re.I)
+BACKWARD = re.compile(rf"^[*_]*(?P<rarity>{RARE})\s+(?P<kind>{WHAT}(?:\s*\([^)]*\))?)[*_]*(?:\s*,?\s*\(?\s*(?P<bond>(?:requires )?attunement\b[^).\n]*)\)?)?[*_.]*(?:\s*$|\s+(?=[A-Z]))", re.I)
+# Any thing at all, where the line says no more than this: "Longsword, legendary (requires attunement)", "Mask, rare".
+BRIEF = re.compile(rf"^[*_]*(?P<kind>(?!(?:the|an?|its?|very|this|some)\b)[A-Z][\w'\u2019-]+(?: [\w'\u2019-]+){{0,2}}(?:\s*\([^)]*\))?),\s*(?P<rarity>{RARE})[*_]*(?:\s*,?\s*\(?\s*(?P<bond>requires attunement\b[^).\n]*)\)?)?[*_.]*\s*$", re.I)
 STATE = r"(?:dormant|awakened|awakening|exalted|stirring|wakened|ascended|unawakened|attuned|slumbering|empowered|perfected|base|final)"
 STEP = re.compile(rf"^(?:(?P<state>{STATE}(?:\s+(?:state|form|stage))?)|(?P<rare>{RARE})(?:\s*\((?P<bonus>\+\d)\))?|(?P<plus>\+\d)|(?:tier|stage|rank|step|grade|form)\s+(?P<tier>\d+|[ivx]+)"
                   rf"|(?:at\s+)?(?P<nth>{NTH})[- ]level|(?:at\s+)?level\s+(?P<level>\d{{1,2}}))(?:\s*[(:\u2013\u2014-]\s*(?P<more>.{{0,60}}?)\)?)?$", re.I)
@@ -115,9 +117,13 @@ def head_of(s):
     if not s.parts or s.parts[0][0] != "p":
         return None
     text = s.parts[0][1]
-    m = LINE.match(text) or BACKWARD.match(text)
-    # "Weapon, common in the south, ..." is a sentence.
-    if not m or text[m.end():m.end() + 1].islower():
+    m = LINE.match(text) or BACKWARD.match(text) or BRIEF.match(text)
+    if not m and (first := re.match(r"[*_]*[^.*_]{5,90}?(?:\)[*_]*|[*_]+)(?=\s+[A-Z])", text)):        # the text may run on after it
+        m = BRIEF.match(first.group())
+    if not m and (first := re.match(rf"[A-Z][^.,]{{3,40}}, {RARE}(?=\s+(?:You|While|This|The|When|As|If|Any|An?|It)\b)", text)):
+        m = BRIEF.match(first.group())
+    # "Weapon, common in the south, ..." is a sentence, and so is "Ring, Rare Metals and other finds ...".
+    if not m or text[m.end():m.end() + 1].islower() or not m.group("bond") and re.match(r"\s*[A-Z][a-z]+ (?:and|or|of|in)\b", text[m.end():]):
         return None
     return m, text[m.end():].strip()
 

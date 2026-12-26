@@ -22,6 +22,7 @@ SORTS = (
 SCORE = re.compile(r"\b(?:has|have|gains?|adds?|roll|begins? with|starts? with|track)\b[^.]{0,60}\b(?:new|seventh|additional|extra|another) (?:ability )?(?:score|ability|statistic)\b"
                    r"|\b(?:this|the) (?:new |seventh |additional )(?:ability )?(?:score|ability|statistic)\b|\bseventh ability\b", re.I)
 GROUP = re.compile(r"^(?:(?:the |new |additional |special |setting |house |home ?brew |optional |variant |table |campaign |extra )*rules?(?: (?:options|variants|modules))?|(?:new|optional|variant) (?:mechanics|systems|conditions|actions|skills))$", re.I)
+TO_A_PLAYER = re.compile(r"\byour?\b|\bd(?:4|6|8|10|12|20|100)\b|\bDC\b|\b(?:ability|saving throws?|scores?|checks?|bonus action|initiative|advantage|proficien\w+|short rest|long rest)\b", re.I)
 SORT_WORDS = {"optional": "Optional rule", "variant": "Variant rule", "house": "House rule", "new": "New rule", "score": "New score"}
 # "Variant: Feral Elf" under a species, and "Variant Human", are kinds of a thing.
 OF_ELSE = re.compile(r"\b(?:species|races?|lineages?|backgrounds?|monsters?|bestiary|creatures?|spells?|magic items?|classes)\b", re.I)
@@ -54,6 +55,8 @@ def read_rules(secs, document="", taken=()):
         text = text_of(parts)
         if len(re.sub(r"\W", "", text)) < 60 or re.match(r"^\W*(?:prerequisite|level \d+\b)", text, re.I):
             continue
+        if sort == "new" and not TO_A_PLAYER.search(text):
+            continue                                      # "The New Rules of the House" may be a story
         record = {"sort": sort, "says": SORT_WORDS[sort], "on": False, "text": text}
         rows.append({**row(s.title, text, s.page, record, [], document), "last": max(secs[k].ends for k in mine)})
         used.update(mine)

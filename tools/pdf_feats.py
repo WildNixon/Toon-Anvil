@@ -52,6 +52,22 @@ def _read(s):
     return {"needs": needs, "kind": None, "line": False, "text": rest}
 
 
+def first_feat(secs, i, stop, lines_only=False):
+    """Where feats begin among sections i+1 to stop: they may follow the last background under smaller titles.
+
+    A feat says so itself, or several titles alike, one after the other, each give "the following benefits"."""
+    def gives(k):
+        return bool(re.search(r"\bfollowing benefits?\b", secs[k].text, re.I)) and not secs[k].box
+
+    titles = [k for k in range(i + 1, stop) if is_title(secs[k])]
+    for n, k in enumerate(titles):
+        if _read(secs[k])["line"]:
+            return k
+        if not lines_only and n + 1 < len(titles) and secs[k].style == secs[titles[n + 1]].style and gives(k) and gives(titles[n + 1]):
+            return k
+    return stop
+
+
 def read_feats(secs, document=""):
     placed, asked = set(), set()
     told = {}
@@ -64,9 +80,14 @@ def read_feats(secs, document=""):
         elif told[i]["needs"] and not OF_A_CLASS.search(told[i]["needs"]) and STRONG.search(_all(secs, i)) and not _other(s):
             asked.add(i)
     for i, s in enumerate(secs):                 # by their place under "Feats"
-        if not is_title(s) or not FEATS.match(s.title.strip(" :")):
+        beside = is_title(s) and re.search(r"\b(?:and|&) (?:new )?feats$", s.title.strip(" :"), re.I)
+        if not is_title(s) or not beside and not FEATS.match(s.title.strip(" :")):
             continue
+        # In "Backgrounds and Feats" the backgrounds are taken already: of them no word is left.
         kids = [j for j in _entries(secs, i) if j in told]
+        if beside:
+            left = [j for j in range(i + 1, end_of(secs, i)) if j in told and is_title(secs[j]) and secs[j].text.strip()]
+            kids = [j for j in left if secs[j].rank >= max(secs[k].rank for k in left) - 0.1]
         good = [j for j in kids if _is_feat(secs, j, told[j])]
         if len(good) >= 2 and len(good) >= 0.6 * len([j for j in kids if not ABOUT.match(secs[j].title)]) or len(kids) == len(good) == 1:
             placed.update(good)

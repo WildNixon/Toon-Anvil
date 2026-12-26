@@ -38,7 +38,7 @@ STAT_LINE = re.compile(r"(?<=[^\n(]) (?=(?:Hit Points|Speed|Saving Throws|Skills
 # Titles about the class, wherever they stand.
 ABOUT = re.compile(r"^(?:creating|playing|building|becoming) an?\b|^quick build$|^multi-?class|^equipment$|^starting\b|^hit points?$|^proficienc|"
                    r"^spell ?casting$|^ability score (?:improvement|increase)$|\bspell list$|\bspells$|\bclass features?$|\bsubclass(?:es)?$", re.I)
-FEATS = re.compile(r"^(?:new |general |origin |epic boon |epic |racial |species |weapon |fighting style |class |other |more )*feats$", re.I)
+FEATS = re.compile(r"^(?:new |general |origin |epic boon |epic |racial |species |weapon |fighting style |class |other |more |magic |martial |technical |combat |character |player )*(?:feats|talents)$", re.I)
 # A title over things to choose from, each with a name of its own.
 LISTS = re.compile(r"\b(?:talents|invocations|infusions|maneuvers|metamagic|options|rites|mutagens|tricks|techniques|formulas|runes|gadgets|secrets|curses)$", re.I)
 CONDITION = re.compile(r"^(?:restrictions?|prerequisites?|requirements?)\b", re.I)

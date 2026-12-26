@@ -12,6 +12,7 @@ import re
 
 from pdf_book import KEYS, XP, lacking
 from pdf_layout import _slug, shown
+from pdf_parts import is_title
 
 SIZE = r"(?:tiny|small|medium|large|huge|gargantuan)"
 KIND = r"(?:aberration|beast|celestial|construct|dragon|elemental|fey|fiend|giant|humanoid|monstrosity|ooze|plant|undead)"
@@ -23,6 +24,10 @@ COLUMN = {
     **{k: rf"{k}|{word}" for k, word in zip(KEYS, ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"))},
 }
 NUMBERS = {"ac", "hp", "hd", "att", "damage", "speed", "cr", "init", "save", "pp", *KEYS}
+# What has armour and hit points, and is no creature.
+A_THING = re.compile(r"\b(?:doors?|gates?|walls?|windows?|locks?|chests?|portcullis|objects?|items?|materials?|structures?|buildings?|vehicles?|ships?|boats?|barges?|rafts?|galleys?|skiffs?|carts?|wagons?|carriages?|"
+                     r"siege|ballistas?|catapults?|cannons?|ropes?|statues?|barrels?|bridges?|towers?|airships?|vessels?)\b", re.I)
+OF_A_CREATURE = {"type", "att", "damage", "cr", "xp", "save", "pp", "special", *KEYS}
 CRS = {"\u215b": "1/8", "\u00bc": "1/4", "\u00bd": "1/2"}
 
 
@@ -126,10 +131,27 @@ def _tables(secs):
     return out
 
 
-def read_rows(secs, document=""):
+def _of_things(s, above, keys, table):
+    """Doors, walls and ships in a table of the same make."""
+    names = [r[0] for r in table if r[0].strip()]
+    some = sum(1 for x in names if A_THING.search(x))
+    return bool(A_THING.search(s.title or above)) or some > 1 and some >= 0.3 * len(names) or not OF_A_CREATURE & {k for c in keys for k in c}
+
+
+def read_rows(secs, document="", refused=None):
+    """`refused` is given the ids of tables that look like one of these, and are of things."""
     out, now = [], None
+    titles, above = {}, ""
+    for s in secs:
+        above = s.title if is_title(s) else above
+        titles[id(s)] = above
     for s, table in _tables(secs):
         head = _header(table)
+        if head and _of_things(s, titles[id(s)], head[0], table[head[1] + 1:]):
+            now = None
+            if refused is not None:
+                refused.add(id(table))
+            continue
         if head:
             keys, first = head[0], head[1] + 1
             now = (keys, s.ends)

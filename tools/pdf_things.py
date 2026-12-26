@@ -43,10 +43,11 @@ def find(secs, document, skip=()):
         taken |= mine
         for i in mine:
             secs[i].parts = []                      # the title stays, as the border of what stands before it
-    kinds["monster"] = pdf_rows.read_rows(secs, document)
+    refused = set()
+    kinds["monster"] = pdf_rows.read_rows(secs, document, refused)
     if kinds["monster"]:
         for s in secs:
-            s.parts = [(k, p) for k, p in s.parts if k != "table" or not pdf_rows.is_theirs(p)]
+            s.parts = [(k, p) for k, p in s.parts if k != "table" or id(p) in refused or not pdf_rows.is_theirs(p)]
     kinds["equipment"], goods = pdf_goods.read_goods(secs, document)
     kinds["rule"], _ = pdf_rules.read_rules(secs, document, taken | goods)
     return {"kinds": {k: v for k, v in kinds.items() if v}, "taken": taken}

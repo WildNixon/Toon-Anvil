@@ -45,7 +45,9 @@ SCORE = re.compile(r"\d+\s*\(\s*[+\u2212\u2013-]?\s*\d+\s*\)")
 ABILITIES = re.compile(r"^STR\W+DEX\W+CON\W+INT\W+WIS\W+CHA$", re.I)
 # "Str 19 +4 +4 Dex 14 +2 +2 Con 17 +3 +3": the abilities as the 2024 books set them, over two lines.
 SCORES = re.compile(r"\b(str|dex|con|int|wis|cha)\w*\s+(\d+)\s+([+\u2212\u2013-]?\d+)\s+([+\u2212\u2013-]?\d+)", re.I)
-WORDS = {"spell", "level", "lvl", "of", "the", "school", "ritual", "a", "magic"}
+# Some books count spells in rings, and say by which source of magic they are.
+WORDS = {"spell", "level", "lvl", "ring", "of", "the", "school", "ritual", "a", "magic"}
+SOURCES = re.compile(r"\b(?:arcane|divine|primordial|wyrd)(?:(?:\s*,\s*|\s*(?:,\s*)?(?:and|or|&)\s+)(?:arcane|divine|primordial|wyrd))*\b", re.I)
 # What else has a level: powers of a class, things, places, folk.
 NO_SCHOOL = {"slot", "slots", "spells", "feature", "features", "feat", "power", "powers", "character", "ability", "cantrips", "and", "or", "to", "at", "by", *CLASSES,
              "technique", "maneuver", "manoeuvre", "discipline", "invocation", "convocation", "infusion", "talent", "trait", "trick", "stance", "strike", "exploit", "mutation",
@@ -114,7 +116,7 @@ def head_of(text) -> dict | None:
     beside = " , ".join(re.findall(r"[(\[]([^)\]]*)[)\]]?", text))
     rest = re.sub(r"[(\[][^)\]]*[)\]]?", " ", text)
     level, school, odd, strange = None, None, None, []
-    m = re.search(rf"\b(?:({NTH}|0)[-\s]*(?:level|lvl)|(?:level|lvl)\.?\s*(\d))\b", rest, re.I)
+    m = re.search(rf"\b(?:({NTH}|0)[-\s]*(?:level|lvl|ring)|(?:level|lvl)\.?\s*(\d))\b", rest, re.I)
     if m:
         raw = (m.group(1) or m.group(2)).lower()
         level = int(re.match(r"\d+", raw).group()) if raw[0].isdigit() else ORDINALS.index(raw) + 1
@@ -123,6 +125,7 @@ def head_of(text) -> dict | None:
         level, rest = 0, re.sub(r"\bcantrip\b", " ", rest, flags=re.I)
     if level is None or level > 9 or len(rest) > 60:
         return None
+    rest = SOURCES.sub(" ", rest)
     ritual = bool(re.search(r"\britual\b", f"{rest} {beside}", re.I))
     # Outside the brackets there is nothing but the school. A slip of a letter in it is no other school.
     for word in re.findall(r"[^\W\d_]+", rest):
@@ -147,7 +150,7 @@ def head_of(text) -> dict | None:
 def _head_at(lines, i):
     """(the level and school said from line i on, how many lines it takes): a long list of classes goes on below."""
     head = head_of(lines[i].text)
-    if head or not re.search(r"level|cantrip", lines[i].text, re.I):
+    if head or not re.search(r"level|cantrip|\bring\b", lines[i].text, re.I):
         return head, 1
     text = lines[i].text
     for n in (1, 2, 3):
@@ -707,7 +710,7 @@ def _near(a, b):
 def _tells(ln):
     """A line that says something, as no title does: most of its words begin small."""
     words = [w for w in re.findall(r"[^\W\d_][\w']*", ln.text)[1:] if len(w) > 3 or w[0].isupper()]
-    return len(ln.cells) == 1 and sum(w[0].islower() for w in words) * 2 > len(words) and (ln.italic or len(words) > 2) and not re.search(r"level|cantrip", ln.text, re.I)
+    return len(ln.cells) == 1 and sum(w[0].islower() for w in words) * 2 > len(words) and (ln.italic or len(words) > 2) and not re.search(r"level|cantrip|\bring\b", ln.text, re.I)
 
 
 def _over(doc, a, b):

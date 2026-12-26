@@ -8,7 +8,10 @@ says only that it reads the made ones.
 """
 from __future__ import annotations
 
+import json
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,7 +19,7 @@ from pathlib import Path
 from tests import _harness  # noqa: F401  (puts tools/ on the path)
 import extras
 import split_pdf
-from tests._harness import LiveServer
+from tests._harness import ROOT, LiveServer
 from tests.test_pdf_import import inbox_done, own_library
 
 READY = not extras.missing(extras.READ_PDF + extras.WRITE_PDF)
@@ -32,7 +35,6 @@ def read(key, name="book.pdf", **more):
 
 
 def _again(key, name, more):
-    import json                                                                     # noqa: PLC0415
     with tempfile.TemporaryDirectory() as td:
         pdf, out = Path(td) / name, Path(td) / "out"
         pdf.write_bytes(key["data"])
@@ -554,6 +556,300 @@ class OwnRules(Case):                                                          #
         p.title("Variant: Older Lurk", 14)
         p.text(p.w.prose(3))
         self.assertEqual(names(read(p.key()), "rule"), [])
+
+
+THREE = ("Barrel Rider", "Kiln Hands", "Slow Reader")
+
+
+class NotTaken(Case):
+    """What a review of these readers found: things of one kind taken for another, or left out."""
+
+    def sheet(self, seed, **more):
+        return Sheet(seed, **{"size": 10, "edge": 60, **more})
+
+    def table(self, seed, title, rows, at, **more):
+        p = self.sheet(seed, **more)
+        p.title("The Works", 22)
+        p.text(p.w.prose(5))
+        p.title(title, 16)
+        p.text(p.w.prose(3))
+        p.rows(rows, at)
+        p.text(p.w.prose(5))
+        return read(p.key())
+
+    def test_feats_under_smaller_titles_after_the_last_background_or_species(self):           # LIB-13, 14, 15
+        for what, line in (("background", "General Feat (Prerequisite: Level 4+)"), ("species", "Origin Feat"), ("background", None)):
+            with self.subTest((what, line)):
+                p = self.sheet(301, cols=2, size=9.5)
+                p.title("Backgrounds and Feats" if line is None else "Origins", 26)
+                p.text(p.w.prose(2))
+                for name in ("Bell Founder", "Weir Keeper"):
+                    if what == "species":
+                        pdf_kinds.species_2024(p, name, [("Marsh", "a", "b"), ("Bog", "c", "d")], 16)
+                    else:
+                        (pdf_kinds.background_2024 if line else pdf_kinds.background_2014)(p, name, 16)
+                for name in THREE:
+                    p.title(name, 14)
+                    if line:
+                        p.italic(line)
+                    p.text("You gain the following benefits:", "- " + p.w.rule(), "- " + p.w.rule())
+                got = read(p.key())
+                self.assertEqual((names(got, what), names(got, "feat")), (["Bell Founder", "Weir Keeper"], list(THREE)))
+                self.assertNotIn("following benefits", one(got, what, "Weir Keeper")["text"])
+
+    def test_talents_are_feats(self):                                                          # LIB-13
+        p = self.sheet(302, cols=2, size=9.5)
+        p.title("Talents", 24)
+        p.text(p.w.prose(2))
+        p.title("Magic Talents", 16)
+        p.text(p.w.prose(1))
+        for name, needs in zip(THREE, ("Ability to cast a spell", None, "Wisdom 13 or higher")):
+            p.title(name, 11)
+            if needs:
+                p.italic("Prerequisite: " + needs)
+            p.text("You can call one ember to your hand. " + p.w.rule())
+        self.assertEqual(names(read(p.key()), "feat"), list(THREE))
+
+    def test_a_table_whose_first_row_is_over_the_next(self):                                   # LIB-19
+        rows = [("Armor", "Armor Class (AC)", "Strength", "Stealth", "Weight", "Cost"), ("Light Armor (1 Minute to Don or Doff)", "", "", "", "", ""),
+                ("Reed Coat", "11 + Dex modifier", "-", "Disadvantage", "8 lb.", "5 GP"), ("Slate Coat", "12 + Dex modifier", "-", "-", "10 lb.", "10 GP"),
+                ("Heavy Armor (10 Minutes to Don)", "", "", "", "", ""), ("Kiln Plate", "18", "Str 15", "Disadvantage", "65 lb.", "1,500 GP"),
+                ("Weir Mail", "16", "Str 13", "Disadvantage", "55 lb.", "75 GP")]
+        got = self.table(303, "Armor", rows, (0, 140, 250, 310, 380, 430))
+        self.assertEqual([(g["name"], g["ac"], g["category"], g["cost"]) for g in one(got, "equipment", "Armor")["record"]["goods"]],
+                         [("Reed Coat", "11 + Dex modifier", "Light Armor", "5 GP"), ("Slate Coat", "12 + Dex modifier", "Light Armor", "10 GP"),
+                          ("Kiln Plate", "18", "Heavy Armor", "1,500 GP"), ("Weir Mail", "16", "Heavy Armor", "75 GP")])
+
+    def test_other_words_for_a_price_and_a_price_that_stands_first(self):                      # LIB-19
+        for title, rows in (("Barter", [("Cost", "Goods"), ("1 cp", "1 lb. of reeds"), ("2 cp", "1 lb. of moss"), ("5 sp", "one goose")]),
+                            ("Hands", [("Service", "Pay"), ("Porter", "2 sp per day"), ("Guide", "1 gp per day"), ("Ferry", "3 cp per mile")]),
+                            ("Upkeep", [("Lifestyle", "Price/Day"), ("Damp", "1 sp"), ("Dry", "1 gp"), ("Warm", "4 gp")]),
+                            ("Fare", [("Dish", "Cost"), ("Eel pie", "3 sp"), ("Reed soup", "4 cp"), ("Bread", "2 cp")])):
+            with self.subTest(title):
+                goods = one(self.table(304, title, rows, (0, 150)), "equipment", title)["record"]["goods"]
+                prices = rows[1:] if rows[0][0] != "Cost" else [(b, a) for a, b in rows[1:]]
+                self.assertEqual([(g["name"], g["cost"]) for g in goods], prices)
+
+    def test_what_is_found_is_not_for_sale(self):                                              # LIB-19
+        found = [("Silver cup", "25 gp"), ("Bent crown", "250 gp"), ("Mossy coins", "40 gp")]
+        for title, head in (("Treasure", ("Item", "Cost")), ("What the Wreck Holds", ("Item", "Value"))):
+            with self.subTest(title):
+                got = self.table(305, title, [head, *found], (0, 150))
+                self.assertEqual(names(got, "equipment"), [])
+                self.assertIn("Bent crown", str(got["files"]["unclassified"]))
+        self.assertEqual(names(self.table(305, "Trade Goods", [("Item", "Value"), *found], (0, 150)), "equipment"), ["Trade Goods"])
+
+    def test_doors_and_ships_in_a_tight_table_are_no_creatures(self):                          # LIB-11
+        for title, rows in (("Doors", [("Name", "AC", "HP"), ("Oak door", "15", "18"), ("Iron gate", "19", "60")]),
+                            ("Vehicles", [("Name", "AC", "HP", "Speed"), ("River Barge", "11", "100", "20 ft."), ("Hand Cart", "10", "18", "10 ft.")]),
+                            ("Rough Numbers", [("Name", "AC", "HP"), ("Reed", "11", "4"), ("Slate", "17", "30")])):
+            with self.subTest(title):
+                self.assertEqual(names(self.table(306, title, rows, (0, 150, 210, 270)), "monster"), [])
+        self.assertEqual(names(self.table(306, "Folk", [("Name", "Race", "Hit Points", "AC"), ("Old Marrow", "dwarf", "9", "10"), ("Tib Reed", "halfling", "4", "12")],
+                                          (0, 150, 230, 310)), "monster"), ["Old Marrow", "Tib Reed"])
+
+    def test_a_sentence_with_armour_and_hit_points_is_no_creature(self):                       # LIB-12
+        p = self.sheet(307)
+        p.title("Running Fights", 22)
+        p.text(p.w.prose(3))
+        p.title("Breaking Things", 14)
+        p.text("A wooden door has Armor Class 15 and Hit Points 18, and an iron one has more. " + p.w.prose(4))
+        p.title("How Armor Works", 14)
+        p.para("Armor Class 15 is what most guards of the town have, and that is enough for the walls.")
+        p.para("Hit Points 30 or fewer means the guard gives up at once.")
+        p.text(p.w.prose(3))
+        self.assertEqual(names(read(p.key()), "monster"), [])
+
+    def test_the_friend_that_a_feature_calls_costs_no_subclass(self):                          # LIB-12
+        p = self.sheet(308, cols=2, size=9.5)
+        p.title("Path of Reeds", 20)
+        p.italic("Barbarian Subclass")
+        p.text(p.w.prose(2))
+        for name, level in (("Reed Skin", "3rd"), ("Reed Friend", "6th"), ("Reed Storm", "10th")):
+            p.title(name, 12)
+            p.text(f"At {level} level, you call a reed friend. It has Armor Class 13 and Hit Points 20. " + p.w.rule())
+        got = read(p.key())
+        self.assertEqual(names(got, "monster"), [])
+        self.assertEqual([(s["name"], s["class"], [f["level"] for f in s["features"]]) for s in got["files"]["subclasses"]], [("Path of Reeds", "barbarian", [3, 6, 10])])
+
+    def test_the_people_of_a_story_are_no_backgrounds(self):                                   # LIB-15
+        p = self.sheet(309)
+        p.title("The Ferryman's Debt", 22)
+        p.text(p.w.prose(4))
+        for name, line, fields in (("Marrow", None, (("Skills:", "Athletics, Perception"), ("Languages:", "Common and Dwarvish"), ("Equipment:", "an oar and a lantern"))),
+                                   ("Tilda Reed", "Halfling Rogue, level 3", (("Ability Scores:", "Str 8, Dex 17"), ("Skills:", "Stealth"), ("Languages:", "Common"), ("Feat:", "Lucky"))),
+                                   ("Odo Kiln", None, (("Background:", "Criminal"), ("Skill Proficiencies:", "Stealth"), ("Equipment:", "Dagger, rope, 15 gp")))):
+            p.title(name, 14)
+            if line:
+                p.italic(line)
+            for a, b in fields:
+                p.field(a, b)
+            p.text(p.w.prose(2))
+        self.assertEqual(names(read(p.key()), "background"), [])
+
+    def test_a_people_in_a_story_is_no_species(self):                                          # LIB-14
+        p = self.sheet(310)
+        p.title("Travels in the Marsh", 22)
+        p.text(p.w.prose(4))
+        p.title("The Reedlings of the North Bank", 14)
+        p.run_in("Creature Type", "Scholars still argue about what the Reedlings are.")
+        p.run_in("Size", "Some are Small and some are Large.")
+        p.run_in("Speed", "A runner of theirs covers 30 feet in a breath.")
+        p.text(p.w.prose(3))
+        self.assertEqual(names(read(p.key()), "species"), [])
+
+    def test_a_speed_in_metres(self):                                                          # LIB-14
+        p = self.sheet(311)
+        p.title("Species", 24)
+        p.text(p.w.prose(1))
+        for name, speed in (("Reedling", "9 m"), ("Salter", "7.5 metres")):
+            p.title(name, 18)
+            p.text(p.w.prose(2))
+            for a, b in (("Ability Score Increase", "Your Dexterity score increases by 2."), ("Size", "You are Medium."), ("Speed", f"Your walking speed is {speed}."), ("Languages", "Common.")):
+                p.run_in(a, b)
+        got = read(p.key())
+        self.assertEqual([one(got, "species", n)["record"]["speed"] for n in ("Reedling", "Salter")], ["30 feet (9 metres)", "25 feet (7.5 metres)"])
+
+    def test_any_kind_of_thing_with_a_rarity(self):                                            # LIB-18
+        lines = (("Weir Cup", "Very rare wondrous item", "Very Rare", False), ("Bell Rope", "Rope, rare", "Rare", False), ("Moss Book", "Tome, uncommon (requires attunement)", "Uncommon", True),
+                 ("Oar Sword", "Longsword, legendary (requires attunement)", "Legendary", True), ("Lamp Mask", "Mask, rare", "Rare", False), ("Ash Vial", "Poison, uncommon", "Uncommon", False))
+        p = self.sheet(312)
+        p.title("Magic Items", 22)
+        for name, line, _, _ in lines:
+            p.title(name, 13)
+            p.italic(line)
+            p.text(p.w.rule())
+        got = read(p.key())
+        self.assertEqual([(x["title"], x["record"]["rarity"], x["record"]["attunement"]) for x in got["files"]["magic_item"]], [(a, c, d) for a, _, c, d in lines])
+
+    def test_rare_metals_in_a_sentence_are_no_item(self):                                      # LIB-18
+        p = self.sheet(313)
+        p.title("The Tale of the Ring", 20)
+        p.text(p.w.prose(3))
+        for name, text in (("The Vault", "Ring, Rare Metals and other finds lay about. "), ("The Forge", "Weapons, rare and terrible, hung on every wall. ")):
+            p.title(name, 14)
+            p.text(text + p.w.prose(2))
+        self.assertEqual(names(read(p.key()), "magic_item"), [])
+
+    def test_the_levels_of_a_companion_are_no_subclass(self):                                  # LIB-17
+        p = self.sheet(314)
+        p.title("Friends of the Road", 20)
+        p.text(p.w.prose(2))
+        pdf_kinds.monster(p, "Hedge Pup", kind="Small beast, unaligned")
+        p.title("Hedge Pup Levels", 14)
+        for name, level in (("Bite Harder", 3), ("Run Faster", 6), ("Bark Louder", 10)):
+            p.title(name, 12, label=f"Level {level}: ")
+            p.text(p.w.rule())
+        got = read(p.key())
+        self.assertEqual((names(got, "subclasses"), names(got, "monster")), ([], ["Hedge Pup"]))
+        words = str(got["files"])
+        for name in ("Bite Harder", "Run Faster", "Bark Louder"):
+            self.assertIn(name, words)
+
+    def test_new_rules_in_a_story_are_none_of_the_game(self):                                  # LIB-23
+        p = self.sheet(315)
+        p.title("The Two Kings", 20)
+        p.text(p.w.prose(3))
+        p.title("The New Rules of the House", 14)
+        p.text("The king made a new law for the kitchen, and nobody was glad. " + p.w.prose(3))
+        p.title("New Actions of the Guild", 14)
+        p.text(p.w.prose(4))
+        self.assertEqual(names(read(p.key()), "rule"), [])
+
+
+class BesideTheName(Case):
+    """LIB-12 and LIB-22: a book that prints the challenge beside the name, no scores, and spells in rings."""
+
+    def creature(self, p, name, cr, kind, talk=True):
+        p.title(f"{name}   CR {cr}", 9.5)
+        p.italic(kind)
+        p.text("Armor Class 13 (natural armor)", "Hit Points 25", "Speed 30 ft.", "Perception 13 Stealth 14", "Senses darkvision 60 ft.", "Languages Common")
+        p.rows([("STR", "DEX", "CON", "INT", "WIS", "CHA"), ("-2", "+4", "+1", "-3", "+1", "-2")], (0, 34, 68, 102, 136, 170))
+        p.run_in("Reed Step", "The lurk leaves no track in the reeds.")
+        p.title("ACTIONS", 9)
+        p.run_in("Bite", "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) piercing damage.")
+
+    def test_a_creature_is_named_by_its_name(self):
+        p = Sheet(320, cols=2, size=9.5)
+        p.title("Monsters", 24)
+        p.text(p.w.prose(3))
+        folk = (("Reed Lurk", "1/2", "Small Beast"), ("Weir Captain", "3", "Medium Humanoid (Any Lineage)"), ("Kiln Hound", "10", "Large Fiend (Demon)"))
+        for name, cr, kind in folk:
+            p.title(name.split()[1] + "s of the Weir", 18)
+            p.text(p.w.prose(3))
+            self.creature(p, name, cr, kind)
+        got = read(p.key())
+        self.assertEqual([(m["title"], m["record"]["crText"], m["record"]["size"]) for m in got["files"]["monster"]], [(n, c, k.split()[0]) for n, c, k in folk])
+        m = one(got, "monster", "Weir Captain")
+        self.assertEqual((m["record"]["ac"], m["record"]["hp"], m["record"]["speed"], m["record"]["languages"]), (13, 25, "30 ft.", "Common"))
+        self.assertEqual([e["name"] for e in m["record"]["traits"] + m["record"]["actions"]], ["Reed Step", "Bite"])
+        self.assertEqual((m["record"]["abilities"], m["missing"]), ({}, ["ability scores"]))
+        self.assertIn("Ability modifiers: STR -2, DEX +4", m["text"])
+
+    def test_a_name_at_the_head_of_a_page(self):
+        p = Sheet(321, size=10)
+        p.title("Monsters", 24)
+        p.text(p.w.prose(3))
+        for n, name in enumerate(("Reed Lurk", "Weir Captain", "Kiln Hound", "Salt Crab")):
+            p.c.showPage()
+            p.y = 792 - 40
+            self.creature(p, name, str(n + 1), "Medium Humanoid (Any Lineage)")
+            p.text(p.w.prose(4))
+        self.assertEqual(names(read(p.key()), "monster"), ["Reed Lurk", "Weir Captain", "Kiln Hound", "Salt Crab"])
+
+    def test_spells_in_rings_of_a_source(self):
+        p = Sheet(322, cols=2, size=9.5)
+        p.title("Spells", 24)
+        spells = (("Reed Dart", "Arcane Cantrip (Evocation)", 0, "evocation"), ("Salt Ward", "3rd-Ring Arcane (Abjuration)", 3, "abjuration"),
+                  ("Kiln/Weir Sight", "2nd-Ring Arcane and Divine (Divination)", 2, "divination"))
+        for name, line, _, _ in spells:
+            p.title(name.upper(), 10)
+            p.text(line, "Casting Time: 1 action", "Range: 60 feet", "Components: V, S", "Duration: Instantaneous", p.w.rule())
+        got = read(p.key())
+        self.assertEqual([(x["title"], x["record"]["level"], x["record"]["school"].lower()) for x in got["files"]["spell"]], [(a, c, d) for a, _, c, d in spells])
+
+
+@unittest.skipUnless(READY and shutil.which("node"), "node, or the PDF packages, are not installed")
+class IntoTheApp(Case):
+    """LIB-12 and LIB-24: what is kept from a book is what the reader of PDFs found, and not its text read once more."""
+
+    def app(self, rows):
+        out = subprocess.run([shutil.which("node"), "--input-type=module", "-e", """
+import { pathToFileURL } from 'node:url';
+const { parseBlock } = await import(pathToFileURL(process.argv[1] + '/app/homebrew/parse-content.js').href);
+let text = ''; for await (const x of process.stdin) text += x;
+console.log(JSON.stringify(JSON.parse(text).map(([kind, block]) => parseBlock(kind, block, { source: { document: 'weir', page: 7 } }))));""", str(ROOT)],
+                             input=json.dumps(rows), capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr[-800:])
+        return json.loads(out.stdout)
+
+    def test_a_creature_without_scores_is_kept_and_what_is_missing_is_named(self):
+        p = Sheet(323, cols=2, size=9.5)
+        p.title("Monsters", 24)
+        p.text(p.w.prose(3))
+        BesideTheName.creature(self, p, "Reed Lurk", "5", "Small Beast")
+        got = self.app([["monster", x] for x in read(p.key())["files"]["monster"]])[0]
+        self.assertEqual((got["ok"], got["missing"], got["record"]["name"], got["record"]["cr"]), (True, ["ability scores"], "Reed Lurk", 5))
+        self.assertEqual(([t["name"] for t in got["record"]["traits"]], got["record"]["source"]), (["Reed Step"], {"document": "weir", "page": 7}))
+
+    def test_a_spell_keeps_its_classes_and_its_material(self):                                # LIB-24
+        p = Sheet(324, cols=2, size=9.5)
+        p.title("Spells", 24)
+        p.title("Salt Ward", 12)
+        p.text("Level 3 Abjuration (Cleric, Ranger)", "Casting Time: Action", "Range: 60 feet", "Components: V, S, M (a pinch of grey salt)", "Duration: 1 hour", p.w.rule())
+        r = self.app([["spell", x] for x in read(p.key())["files"]["spell"]])[0]["record"]
+        self.assertEqual((r["classes"], r["material"], r["range"], r["level"]), (["Cleric", "Ranger"], "a pinch of grey salt", "60 feet", 3))
+
+    def test_the_text_alone_gives_traits_saves_and_the_whole_of_the_experience(self):
+        text = ("Reed Lurk\nSmall beast, unaligned\nArmor Class 13\nHit Points 25 (4d8 + 7)\nSpeed 30 ft.\nSTR DEX CON INT WIS CHA\n10 (+0) 14 (+2) 12 (+1) 3 (-4) 10 (+0) 5 (-3)\n"
+                "Saving Throws Dex +5, Wis +3\nChallenge 10 (5,900 XP)\nReed Step. The lurk leaves no track.\nActions\nBite. Melee Weapon Attack: +4 to hit.")
+        r = self.app([["monster", {"title": "Reed Lurk", "text": text, "page": 1}]])[0]["record"]
+        self.assertEqual((r["xp"], [t["name"] for t in r["traits"]], [t["name"] for t in r["actions"]]), (5900, ["Reed Step"], ["Bite"]))
+        self.assertEqual((r["abilities"]["dex"]["save"], r["abilities"]["wis"]["save"], r["abilities"]["con"]["save"]), (5, 3, 1))
+
+    def test_a_ranger_is_no_range(self):
+        text = "1st-level evocation (Druid, Ranger)\nCasting Time: 1 action\nRange: 60 feet\nComponents: V\nDuration: Instantaneous\nA reed leaps up."
+        self.assertEqual(self.app([["spell", {"title": "Reed Dart", "text": text, "page": 1}]])[0]["record"]["range"], "60 feet")
 
 
 if __name__ == "__main__":

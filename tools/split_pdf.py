@@ -72,7 +72,7 @@ INBOX = ROOT / "inbox"
 
 # One more with every change to what comes out. A book read by an older one is
 # read again when it is opened (shelf.refresh).
-VERSION = 5
+VERSION = 6
 
 
 DMG = ("Acid|Bludgeoning|Cold|Fire|Force|Lightning|Necrotic|Piercing|Poison|"
@@ -355,7 +355,10 @@ def extract_pages(path: Path, layout: list | None = None, tick=lambda at: None) 
         tick(f"pages {len(pdf.pages)}")
         for number, page in enumerate(pdf.pages, start=1):
             tick(number - 1)
+            harm = None
             try:
+                page = pdf_layout.whole_sheet(page)
+                harm = pdf_layout.damage(page)
                 pdf_layout.plain_letters(page.chars, proved)
             except MemoryError:
                 raise
@@ -367,7 +370,10 @@ def extract_pages(path: Path, layout: list | None = None, tick=lambda at: None) 
                 except MemoryError:
                     raise
                 except Exception:                      # noqa: BLE001
-                    layout.append({"lines": [], "height": 0, "picture": False, "number": number, "meta": meta, "failed": True})
+                    layout.append({"failed": True})        # its words are put in below, as far as they can be had
+                if harm and not layout[-1].get("failed"):
+                    layout[-1]["broken"] = harm if layout[-1]["lines"] else "all"
+                    layout[-1]["picture"] = False
                 if not layout[-1].get("failed"):
                     pages.append("")
                     page.close()
@@ -392,12 +398,19 @@ def extract_pages(path: Path, layout: list | None = None, tick=lambda at: None) 
             except MemoryError:
                 raise
             except Exception:                          # noqa: BLE001
-                text = page.extract_text() or ""
+                try:
+                    text = page.extract_text() or ""
+                except MemoryError:
+                    raise
+                except Exception:                      # noqa: BLE001
+                    text = ""
             # layout=True pads with runs of spaces to preserve position; collapse
             # them so line content is comparable to any other adapter's output.
             text = re.sub(r"[ \t]{2,}", " ", text)
             text = "\n".join(ln.rstrip() for ln in text.split("\n"))
             pages.append(text)
+            if layout is not None:
+                layout[-1] = {**pdf_layout.plain_page(repair_spaces(text), number), "meta": meta}
             page.close()                   # a big book's letters are not all kept at once
         if layout:
             layout[0]["outline"] = outline_of(pdf)
@@ -766,6 +779,24 @@ def is_heading_title(title: str) -> bool:
     return bool(HEADING_TITLE.match(t))
 
 
+AC_AT = re.compile(r"(?:^|\n)\W*(?:Armou?r Class|AC)\W*\d+", re.I)
+HP_AT = re.compile(r"(?:^|\n)\W*(?:Hit Points|HP)\W*\d+", re.I)
+SIZE_AND_KIND = re.compile(rf"(?:^|\n)\W*(?:{pdf_book.SIZES})\b[^.\n]{{0,40}}\b(?:{pdf_book.TYPES})s?\b[^.\n]{{0,70}}(?=\n|$)", re.I)
+
+
+def _is_statblock(text: str) -> bool:
+    """Two of a stat block's own lines, and what only a creature has.
+
+    "A door has Armor Class 15 and Hit Points 18" is a sentence, and the friend that
+    a feature calls has armour too. A run of abilities alone is mostly the head of a table."""
+    lines = bool(AC_AT.search(text[:900])) + bool(HP_AT.search(text[:900]))
+    scores = bool(re.search(r"\bSTR\b.{0,30}\bDEX\b.{0,30}\bCON\b", text, re.S))
+    if LEVEL_RE.search(text) and not scores:
+        return False
+    more = scores or bool(SIZE_AND_KIND.search(text[:600])) or bool(re.search(r"(?:^|\n)\W*(?:Challenge|CR)\b\W*[\d\u00bc\u00bd\u215b]", text))
+    return lines == 2 and more or scores and (lines > 0 or bool(re.search(r"(?:^|\n)\W*(?:Armor Class|Hit Points|Challenge)\b", text, re.I)))
+
+
 def classify(block: dict) -> tuple[str, float, str]:
     """Return (kind, confidence, evidence)."""
     t = block["text"]
@@ -792,17 +823,11 @@ def classify(block: dict) -> tuple[str, float, str]:
     if m:
         return "magic_item", 0.85, m.group(0)[:48]
 
-    if (re.search(r"Armor Class\s*\d+", head, re.I)
-            and re.search(r"Hit Points\s*\d+", head, re.I)):
+    if _is_statblock(t) and not LEVEL_RE.search(title):
         # Same again: two AC lines means several statblocks ran together.
-        if len(re.findall(r"Armor Class\s*\d+", t, re.I)) > 1:
+        if len(AC_AT.findall(t)) > 1:
             return "unclassified", 0.0, "several statblocks in one block"
         return "monster", 0.9, "AC + Hit Points"
-    # An ability run ALONE is not a monster - it is most often the header row
-    # of a table. Require a second statblock signal before believing it.
-    if re.search(r"\bSTR\b.{0,30}\bDEX\b.{0,30}\bCON\b", t, re.S) and (
-            re.search(r"Armor Class|Hit Points|Challenge\b", t, re.I)):
-        return "monster", 0.7, "ability run + a statblock label"
 
     if re.search(r"Prerequisite:", head, re.I):
         return "feat", 0.85, "Prerequisite:"
@@ -814,7 +839,7 @@ def classify(block: dict) -> tuple[str, float, str]:
     if LEVEL_RE.search(t):
         return "subclass_feature", 0.75, LEVEL_RE.search(t).group(0).strip()
     # 2020-era UA puts the level marker in the SUBHEADING and writes pure
-    # prose beneath it - "3rd-level Oath of Heroism feature" over a body
+    # prose beneath it - "3rd-level Oath of the Kiln feature" over a body
     # with no level phrasing at all. Reading only the body dropped whole
     # subclasses with perfect names into unclassified.
     if LEVEL_RE.search(title):
@@ -846,8 +871,8 @@ SUBCLASS_HINT = re.compile(
     r"order|tradition|discipline|creed|bloodline|origin)\b", re.I)
 
 
-# A TITLE that is the name of a subclass: "College of Creation", "Twilight
-# Domain", "Oath of Heroism". Both word orders 5e uses, bounded length so a
+# A TITLE that is the name of a subclass: "College of Kilns", "Salt
+# Domain", "Oath of the Kiln". Both word orders 5e uses, bounded length so a
 # sentence can't qualify. This is the shape the grouping census counts and
 # the anchor detector matches - one regex, so the ruler and the assembler
 # cannot drift apart.
@@ -932,7 +957,7 @@ def _collect_anchors(blocks: list[dict]) -> list[dict]:
     """Subclass anchors from the block stream, with their spell tables.
 
     Two heading styles anchor a subclass: a name-shaped title ("College of
-    Creation"), and the 2026 style "WARRIOR OF THE MYSTIC ARTS (MONK)" -
+    Kilns"), and the 2026 style "WARRIOR OF THE MYSTIC ARTS (MONK)" -
     where the parenthesised class is carried as an EXPLICIT class, the
     strongest signal there is. Spell-table rows that follow an anchor
     ("3 Detect Magic, Shield") attach to it as {level, spells}.
@@ -1002,7 +1027,7 @@ def assemble_subclasses(features: list[dict], doc_title: str,
        feature". Explicit, so features are grouped by that name no matter how
        far apart they sit or how their levels run.
     2. An ANCHOR heading - a block titled like a subclass name ("College of
-       Creation") sitting above the features. Real documents are built this
+       Kilns") sitting above the features. Real documents are built this
        way, and ignoring the headings named groups after their first feature.
        A feature attaches to the nearest preceding anchor within five pages.
     3. Nothing says. Fall back to level ordering: a new subclass starts where
@@ -1119,7 +1144,7 @@ def assemble_subclasses(features: list[dict], doc_title: str,
         # parenthesised class beats everything; then the name's shape
         # ("College of X" is a bard's wherever the word bard hides); then
         # the anchor's intro prose; then the features' joined text - the
-        # search that once called the Twilight Domain a druid.
+        # search that once called a cleric's domain a druid.
         cls = g.get("explicitClass")
         if not cls:
             cls = next((c for s, c in NAME_SHAPE_CLASS if s.search(name)),
@@ -1653,6 +1678,17 @@ def _unread(report: dict) -> str:
         out += f" On {on(titled)} only a few words stand over a picture. Those words are kept, and what the picture shows is not read."
     if report.get("garbled"):
         out += f" The letters on {on(report['garbled'])} are kept in a way that does not say which letters they are, so {'that page' if len(report['garbled']) == 1 else 'those pages'} could not be read."
+    broken = report.get("broken") or {}
+    if broken.get("all"):
+        said = on(broken["all"])
+        out += f" {said[0].upper()}{said[1:]} could not be read."
+    if broken.get("part"):
+        out += f" The PDF is damaged on {on(broken['part'])}, so some words of {'that page' if len(broken['part']) == 1 else 'those pages'} may be missing."
+    if broken.get("order"):
+        out += f" Of {on(broken['order'])} only the bare words could be read. They are kept, but may stand in the wrong order."
+    small = report.get("leftOut")
+    if small and small["pages"]:
+        out += f" {_many(small['count'], 'letter', 'letters')} on {on(small['pages'])} {'is' if small['count'] == 1 else 'are'} far too small to see or printed as in a mirror, and {'was' if small['count'] == 1 else 'were'} not read."
     lost = report.get("lostLetters")
     if lost and lost["pages"]:
         out += f" {_many(lost['count'], 'letter', 'letters')} on {on(lost['pages'])} could not be told, and {'stands' if lost['count'] == 1 else 'stand'} as \ufffd in the text."
@@ -1701,6 +1737,8 @@ def sentence(report: dict) -> tuple[str, str | None]:
     if pages and scanned >= pages:
         return ("Nothing found: every page of this PDF is a picture, so there are no letters to read. "
                 "Scan it again with text recognition, or type the text in."), "scan"
+    if pages and len((report.get("broken") or {}).get("all", [])) >= pages:
+        return "Nothing found: no page of this PDF could be read. The file may be damaged, so try to open it in your PDF reader and save it once more.", "nothing"
     return (f"Nothing found in {_many(pages, 'page', 'pages')}. There is text, but no titles with levels such as "
             f'"At 3rd level" to make a subclass of.{look}'), "nothing"
 
@@ -1713,7 +1751,10 @@ def _creatures(book: list[dict], chapters: list[dict]) -> list[dict]:
     flat = lambda m: (pdf_layout._flat(m["title"]), m.get("page"))        # noqa: E731
     among = {flat(m): m for m in chapters}
     known = {flat(m): m for m in book if flat(m) not in among or len(m["text"]) < 1.5 * len(among[flat(m)]["text"]) + 100}
-    out = [*known.values(), *(m for at, m in among.items() if at not in known)]
+    # What holds the block of one that is known by its looks is the text around it ("Animals").
+    whole = [(re.compile(rf"(?<!\w){re.escape(m['title'])}(?: CR [\d/]+)?\s+(?:{pdf_book.SIZES})\b", re.I), m.get("page")) for m in known.values() if m.get("record")]
+    out = [*known.values(), *(m for at, m in among.items() if at not in known and (m.get("record") or not any(
+        page == at[1] and name.search(m["text"]) for name, page in whole)))]
     return sorted(out, key=lambda m: m.get("page") or 0)
 
 
@@ -1816,7 +1857,11 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
             buckets.setdefault("magic_item", []).append(pdf_things.grown_thing(s, path.stem))
     # A rule or a list in the middle of a class is the class's, and the class itself is none of its subclasses.
     of_class = pdf_layout._flat("|".join(c["text"] for c in whole))
-    dropped = [s for s in subclasses if id(s) in grown or whole and pdf_things.is_class_itself(s, of_class)]
+    # The levels of a companion stand right after its stat block, and are of no class.
+    beasts = [(pdf_layout._flat(m["title"]), m.get("page") or 0) for m in buckets.get("monster", [])]
+    pets = {id(s) for s in subclasses if not s.get("class") and any(
+        len(name) > 3 and pdf_layout._flat(s["name"]).startswith(name) and -1 <= s["pages"][0] - page <= 1 for name, page in beasts)}
+    dropped = [s for s in subclasses if id(s) in grown or id(s) in pets or whole and pdf_things.is_class_itself(s, of_class)]
     if dropped:
         lost = {pdf_layout._flat(x) for s in dropped for x in (s["name"], *(f["name"] for f in s["features"]))}
         buckets.setdefault("unclassified", []).extend(b for b in buckets.get("subclass_feature", []) if pdf_layout._flat(b["title"]) in lost)
@@ -1879,6 +1924,8 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
         "titled": doc.titled,
         "garbled": doc.garbled,
         "lostLetters": doc.lost,
+        "broken": doc.broken,
+        "leftOut": doc.left_out,
         "form": doc.form,
         "ocr": doc.ocr,
         "blocks": len(blocks),
