@@ -145,7 +145,8 @@ class Tools(Checks):
         inner.locator("summary").click()
         self.assertIn("Potion of Healing\n25 GP of materials, 1 day", inner.inner_text())
         self.assertIn("halves the time", inner.inner_text())
-        self.assertEqual(inner.locator("button").count(), 0)
+        # Each priced thing can be begun (tests/test_crafting.py); nothing else is a button here.
+        self.assertEqual(inner.locator("button:not(.make-it)").count(), 0)
         # A redraw keeps both open.
         page.select_option("[data-keep='check:ability']", "int")
         self.assertTrue(inner.locator("dl").is_visible())

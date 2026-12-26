@@ -148,6 +148,18 @@ export function toCopper(purse = {}) {
     .reduce((n, [coin, mult]) => n + (Number(purse[coin]) || 0) * mult, 0);
 }
 
+/** Spend copper, making change from larger coins as needed. */
+export function subtractCoins(purse, cp) {
+  let remaining = toCopper(purse) - cp;
+  const out = { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 };
+  for (const coin of ['pp', 'gp', 'sp', 'cp']) {
+    const mult = COIN_CP[coin];
+    out[coin] = Math.floor(remaining / mult);
+    remaining -= out[coin] * mult;
+  }
+  return out;
+}
+
 /**
  * Render copper as the largest sensible coins: 1234 -> "12 GP, 3 SP, 4 CP".
  *

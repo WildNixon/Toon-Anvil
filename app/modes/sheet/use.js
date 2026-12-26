@@ -33,8 +33,8 @@ let following = false;
 const keeping = new Set();  // the counts being put on today's day, so one is saved once
 let redraw = null;        // draws the sheet again: whatever the last row was given
 
-/** Rows of ours on the screen. None means the pack is not what is being looked at. */
-const shown = () => Boolean(document.querySelector('.item-use'));
+/** Rows of ours on the screen, or what is being made. None means nothing here goes by the day. */
+const shown = () => Boolean(document.querySelector('.item-use, .making'));
 
 /**
  * Asked of the server and not of listCampaigns(), which answers a lost read
@@ -77,11 +77,22 @@ function follow() {
  * is a guess. `now` asks afresh: a phone that slept through a dawn holds a day
  * that is over, and a count written on it would fill again at the next look.
  */
-async function dayIsKnown({ now = false } = {}) {
+export async function dayIsKnown({ now = false } = {}) {
   follow();
   const sure = now ? await read() : (await reading, known);
   if (!sure) toast('The campaign could not be read, so the day is not known. Try again', 'warn');
   return sure;
+}
+
+/**
+ * The day this hero is on, as { campaignId, day }: the campaign's, or with no
+ * campaign their long rests. Null until the campaign has answered: a day that
+ * is a guess is not given out. `again` draws the sheet again when it has.
+ */
+export function today(hero, again = null) {
+  if (again) redraw = again;
+  follow();
+  return known ? { campaignId: campaign?.id ?? null, day: dayOf(campaign, hero) } : null;
 }
 
 function recount(it, hero) {
