@@ -8,11 +8,12 @@ import unittest
 from tests.test_items import NODE, ask
 
 LOAD = """
-const { closestClass } = await import(app + 'sim/closest.js');
-const { priorityOf, kitOf, notJudged, withClass } = await import(app + 'sim/ownhero.js');
-const { measureOwn, CLASS_BAND } = await import(app + 'sim/across.js');
+const { closestClass, traitsOf } = await import(app + 'sim/closest.js');
+const { priorityOf, kitOf, notJudged, withClass, withOwnRules } = await import(app + 'sim/ownhero.js');
+const { measureOwn, judging, classWords, CLASS_BAND } = await import(app + 'sim/across.js');
 const { runCampaign, makeCharacter } = await import(app + 'sim/campaign.js');
 const { tune, SIBLING } = await import(app + 'sim/tune.js');
+const { derive } = await import(app + 'core/derive.js');
 const { seededRng } = await import(app + 'core/rng.js');
 const [classes, equipment, srdEffects, monsters, spells, m] = await Promise.all(['compendium/classes.json', 'compendium/equipment.json',
   'srd-effects.json', 'compendium/monsters.json', 'compendium/spells.json', 'spell-mechanics.json'].map(read));
@@ -34,6 +35,12 @@ const caller = { id: 'caller', kind: 'class', custom: true, name: 'Caller', prim
   armorTraining: 'Light and Medium armor', weaponProficiencies: 'Simple weapons', subclasses: [], spellList: [], casting: null,
   features: [f(1, 'Shout', 'An ally may attack.'), f(2, 'Drums', 'You have drums.', { type: 'resource', name: 'Drums', max: 'classLevel', recharge: 'short' }),
     f(2, 'March', 'Each friendly creature moves.'), f(5, 'Extra Attack', 'You attack twice.')] };
+// Quick and light, the likes of a Rogue, of which a fight shows least of all twelve.
+const blade = { id: 'blade', kind: 'class', custom: true, name: 'Blade', primaryAbility: 'Dexterity', hitDie: 8, savingThrows: ['dex', 'int'], armorTraining: 'Light armor',
+  weaponProficiencies: 'Simple weapons and Martial weapons that have the Finesse property', subclasses: [], spellList: [], casting: null,
+  features: [f(1, 'Edge', 'More.', { type: 'damage_rider', dice: '1d6', trigger: 'on_hit' }), f(5, 'Extra Attack', 'You attack twice.')] };
+const words = (n) => f(3 + n, `Deed ${n}`, 'You deal 8d6 extra damage.');
+const cut = (id, dice, more = []) => ({ id, class: 'blade', name: id, features: [...dice.map((d, i) => f(3, `${id} cut ${i}`, 'More on a hit.', { type: 'damage_rider', dice: d, trigger: 'on_hit' })), ...more] });
 const says = (list) => list.join(' ');
 const out = {};
 """
@@ -81,6 +88,43 @@ out.why = closestClass({ ...tinker, measuredAgainst: 'sorcerer' }, classes).why;
         got = rules("out.x = closestClass(caller, classes);")["x"]
         self.assertEqual(got["sure"], "tie")
         self.assertTrue(any("nearly as good a match" in w for w in got["why"]), got["why"])
+
+    def test_a_record_that_says_too_little_is_not_a_sure_match(self):
+        got = rules("""
+const pick = (cls) => { const x = closestClass({ id: 'x', name: 'X', ...cls }, classes); return [x.sure, x.why.at(-1)]; };
+out.nothing = pick({ features: [] }); out.ability = pick({ ...blade, id: 'x', primaryAbility: '' });
+out.only = pick({ primaryAbility: 'Intelligence', features: [] }); out.enough = pick({ ...blade, id: 'x' })[0];
+""")
+        for k in ("nothing", "ability", "only"):
+            self.assertEqual(got[k][0], "unknown", k)
+            self.assertIn("says too little", got[k][1])
+        self.assertNotEqual(got["enough"], "unknown")
+
+    def test_training_is_read_in_other_words_too(self):
+        got = rules("""
+const t = (armorTraining, weaponProficiencies) => { const x = traitsOf({ ...blade, armorTraining, weaponProficiencies }); return [x.armour, x.shield, x.weapons]; };
+out.all = t('All armor, shields', 'All weapons'); out.each = t('Any armour', 'Simple weapons, martial weapons');
+out.but = t('All armor except heavy, no shields', 'All simple weapons'); out.odd = t('Whatever it finds', 'Daggers and nets');
+out.none = t('None', 'None'); out.shield = t('Shields', 'Martial weapons with the Light property'); out.mute = t('', '');
+const twice = { ...blade, armorTraining: 'All armor, shields', weaponProficiencies: 'All weapons', primaryAbility: 'Strength', hitDie: 10, savingThrows: ['str', 'con'],
+  features: [f(5, 'Double Strike', 'You can attack twice, instead of once, whenever you take the Attack action.')] };
+const x = closestClass(twice, classes); out.pick = [x.id, x.sure, says(x.why)]; out.kit = kitOf(twice);
+const all = withOwnRules(withClass(book.sources, twice), twice);
+out.trained = derive(makeCharacter('blade', null, 5, all), all).untrained;
+out.words = judging(twice, cut('a', ['1d6']), 'fighter', book).why;
+out.told = closestClass({ ...blade, armorTraining: 'Whatever it finds' }, classes).why.join(' ');
+""")
+        self.assertEqual(got["all"], [3, True, 3])
+        self.assertEqual(got["each"], [3, False, 3])
+        self.assertEqual(got["but"], [2, False, 1])
+        self.assertEqual(got["odd"], [None, False, None], "not understood is not the same as none")
+        self.assertEqual((got["none"], got["shield"], got["mute"]), ([0, False, 0], [0, True, 2], [None, False, None]))
+        self.assertEqual(got["pick"][:2], ["fighter", "clear"])
+        self.assertIn("Both attack twice from level 5.", got["pick"][2])
+        self.assertEqual(got["kit"], {"weapon": "Greatsword", "armor": "Chain Mail"})
+        self.assertEqual(got["trained"], [])
+        self.assertIn("strikes", got["words"], "a second attack in words alone is half of its damage missing")
+        self.assertIn("its armour training in words the app does not know", got["told"])
 
     def test_each_standard_class_is_most_like_itself(self):
         got = rules("""
@@ -170,13 +214,76 @@ out.from = t.baselineScore.composite; out.after = t.finalScore.composite; out.ap
         self.assertEqual(got["applied"][0], ["3d8", "2d10"])
         self.assertEqual(got["against"], "the level of Tinker")
 
-    def test_with_one_subclass_the_class_is_measured_without_it(self):
+    def test_one_subclass_alone_is_balanced_against_nothing(self):
         got = rules(self.SHORT + """
 const x = await measureOwn({ ...how, sub: sub('brass', '1d4') });
-out.by = x.level.by; out.says = says(x.words.parts);
+out.by = x.level.by; out.says = says(x.words.parts); out.tune = x.tune;
+const y = await measureOwn({ ...how, cls: { ...blade, measuredAgainst: 'monk' }, sub: cut('a', ['3d8', '3d8']) });
+out.monk = [y.tune, y.itself.verdict, y.itself.composite > 0, says(y.words.parts)];
 """)
-        self.assertEqual(got["by"], ["brass"])
-        self.assertIn("the class without one", got["says"])
+        self.assertEqual((got["by"], got["tune"]), (["brass"], None))
+        self.assertIn("nothing to be balanced against", got["says"])
+        self.assertEqual(got["monk"][:3], [None, "alone", True], "it adds to its class, whatever the Monk gets")
+        self.assertNotIn("the balance goes by", got["monk"][3])
+
+    def test_words_alone_are_never_made_up_for_with_a_number(self):
+        got = rules("""
+const how = { ...book, cls: blade, seeds: 2, maxLevel: 5 };
+const no = { ...how, pause: () => { throw new Error('a campaign was played'); } };
+const strong = ['b', 'c'].map((id) => cut(id, ['3d8', '3d8']));
+const go = async (cfg, s) => { const x = await measureOwn({ ...cfg, sub: s, subs: [s, ...strong] }); return [x.judging.judged, x.judging.why, x.itself?.verdict, x.tune, says(x.words.parts)]; };
+out.closest = closestClass(blade, classes).id;
+out.none = await go(no, cut('a', [], [words(1), words(2)]));
+out.half = await go(no, cut('a', ['1d4'], [words(1)]));
+out.skill = (await go(how, cut('a', ['1d4'], [f(3, 'Eye', 'Sharp.', { type: 'proficiency', kind: 'skill', values: ['Perception'] })])))[0];
+out.part = await go(how, cut('a', ['1d4', '1d4'], [words(1)]));
+out.hero = await go({ ...no, cls: { ...blade, features: [...blade.features, ...[1, 2, 3, 4].map(words)] } }, cut('a', ['1d4']));
+""")
+        self.assertEqual(got["closest"], "rogue")
+        self.assertEqual(got["none"][:2], [False, ["subclass"]])
+        self.assertEqual(got["half"][:2], [False, ["subclass"]])
+        self.assertTrue(got["skill"], "a skill is no power that a fight fails to show")
+        self.assertEqual((got["part"][0], got["part"][2:4]), (True, ["weak", None]))
+        self.assertIn("only words", got["part"][4])
+        self.assertEqual(got["hero"][:2], [False, ["little"]], "a Rogue with 18 of 19 missing is no excuse")
+
+    def test_one_strong_subclass_does_not_pull_the_sound_ones_up(self):
+        got = rules("""
+const how = { ...book, cls: blade, seeds: 2, maxLevel: 5 };
+const [a, b, gold] = [cut('a', ['1d8']), cut('b', ['1d8']), cut('gold', ['3d8', '3d8', '3d8'])];
+const x = await measureOwn({ ...how, sub: a, subs: [a, b, gold] });
+const y = await measureOwn({ ...how, sub: gold, subs: [a, b, gold], level: x.level });
+out.three = [x.itself.verdict, x.tune, y.itself.verdict, !!y.tune, says(x.words.parts)];
+const z = await measureOwn({ ...how, sub: a, subs: [a, gold] }); const w = await measureOwn({ ...how, sub: gold, subs: [a, gold], level: z.level });
+out.two = [z.tune, w.tune, says(z.words.parts)];
+const fair = cut('fair', ['2d8', '2d8']); const g2 = cut('g2', ['3d8', '3d8', '3d8']); const g3 = { ...g2, id: 'g3', name: 'g3' };
+const v = await measureOwn({ ...how, sub: fair, subs: [fair, gold, g2, g3] });
+out.most = [v.itself.verdict, v.itself.hold, v.whole.composite >= 0, v.tune];
+""")
+        self.assertEqual(got["three"][:4], ["level", None, "strong", True])
+        self.assertIn("this one among them", got["three"][4])
+        self.assertEqual(got["two"][:2], [None, None])
+        self.assertIn("do not agree", got["two"][2])
+        self.assertEqual(got["most"], ["weak", "whole", True, None], "already as strong as a standard hero")
+
+    def test_the_words_name_the_class_as_it_was_found(self):
+        got = rules("""
+const how = { ...book, seeds: 1, maxLevel: 3, sub: cut('a', ['1d8']) };
+const line = async (more) => (await measureOwn({ ...how, cls: { ...blade, ...more } })).words.line;
+out.said = await line({ basedOn: 'fighter' }); out.far = await line({ basedOn: 'wizard' }); out.chosen = await line({ measuredAgainst: 'fighter' });
+""")
+        self.assertIn("Fighter (Champion), the class its record names:", got["said"])
+        self.assertIn("Wizard (Evoker), the class its record names:", got["far"])
+        self.assertIn("the class you chose", got["chosen"])
+
+    def test_an_average_does_not_hide_what_is_far_apart(self):
+        got = rules("""
+const part = (dDmg, dSurv, dCtl) => classWords('Blade', { composite: (dDmg + dSurv + dCtl) / 3, axes: { dDmg, dSurv, dCtl }, band: CLASS_BAND, verdict: 'level' }, 'Rogue (Thief)');
+out.even = part(0.1, -0.1, 0); out.odd = part(-0.52, 0.5, -0.1);
+""")
+        self.assertIn("nothing out of the way", got["even"])
+        self.assertNotIn("nothing out of the way", got["odd"])
+        self.assertIn("damage 52% weaker", got["odd"])
 
     def test_what_the_simulator_cannot_play_is_neither_weak_nor_strong(self):
         got = rules("""

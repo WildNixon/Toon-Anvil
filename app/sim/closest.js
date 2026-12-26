@@ -21,6 +21,8 @@ export const FAR = 0.62;
 
 const ARMOUR = ['no', 'light', 'medium', 'heavy'];
 const WEAPONS = ['no', 'simple', 'some martial', 'martial'];
+/** "You can attack twice, instead of once", whatever the feature is called. */
+export const TWICE = /\battack (?:twice|two times)\b[^.]*\binstead of once\b|\b(?:two|2) attacks,? (?:instead of|rather than) one\b/i;
 const HEALS = /^(cure wounds|healing word)$/i;
 /** A feature for somebody else: Bardic Inspiration, an aura, a rally. */
 const FOR_OTHERS = /\b(?:all(?:y|ies)|friendly creatures?|another creature|willing creatures?)\b/i;
@@ -57,6 +59,35 @@ export function mainAbilities(cls) {
   return [];
 }
 
+/**
+ * A line of training, in the parts it says yes to and the parts it says no to:
+ * "All armor except heavy, no shields".
+ */
+function yesAndNo(text) {
+  const parts = text.split(/[,;.]/).map((x) => x.split(/\b(?:except|excluding|but|not|no|other than|without)\b/i));
+  return { yes: parts.map(([x]) => x.trim()).filter((x) => /\w/.test(x)), no: parts.flatMap((x) => x.slice(1)).join(', ') };
+}
+const NOTHING = /^\W*(?:none|nothing|no (?:armou?r|weapons?)|[-\u2013\u2014])\W*$/i;
+
+/** 0 to 3, and null for words that are not understood: that is not the same as none. */
+function armourOf(text) {
+  const { yes, no } = yesAndNo(text);
+  const all = yes.some((x) => /\b(?:all|any|every)\b/i.test(x) && /armou?r/i.test(x) && !/light|medium|heavy/i.test(x));
+  const top = [3, 2, 1].find((i) => !new RegExp(`\\b${ARMOUR[i]}\\b`, 'i').test(no)
+    && (all || new RegExp(`\\b${ARMOUR[i]}\\b`, 'i').test(yes.join(', '))));
+  if (top) return top;
+  return NOTHING.test(text.replace(/[,\s]+$/, '')) || (yes.length && yes.every((x) => /^(?:and )?shields?$/i.test(x) || NOTHING.test(x))) ? 0 : null;
+}
+
+function weaponsOf(text) {
+  const { yes, no } = yesAndNo(text);
+  const has = yes.join(', ');
+  if (/martial/i.test(has)) return /martial weapons? (?:that|which|with|without|having)\b/i.test(text) ? 2 : 3;
+  if (yes.some((x) => /\b(?:all|any|every)\b/i.test(x) && /weapon/i.test(x) && !/simple/i.test(x))) return /martial/i.test(no) ? 1 : 3;
+  if (/simple/i.test(has)) return 1;
+  return NOTHING.test(text.replace(/[,\s]+$/, '')) ? 0 : null;
+}
+
 /** What is compared. A trait the record does not say is null, and is not counted. */
 export function traitsOf(cls) {
   const armour = said(cls.armorTraining);
@@ -69,11 +100,11 @@ export function traitsOf(cls) {
     needs: / and /i.test(said(cls.primaryAbility)) ? mainAbilities(cls).length : 1,
     die: Number(cls.hitDie) || null,
     saves: cls.savingThrows?.length ? cls.savingThrows : null,
-    armour: armour ? ARMOUR.reduce((top, word, i) => (new RegExp(`\\b${word}\\b`, 'i').test(armour) ? i : top), 0) : null,
-    shield: /shield/i.test(armour),
-    weapons: !arms ? null : !/martial/i.test(arms) ? 1 : /martial weapons that have/i.test(arms) ? 2 : 3,
+    armour: armour ? armourOf(armour) : null,
+    shield: yesAndNo(armour).yes.some((x) => /shield/i.test(x)),
+    weapons: arms ? weaponsOf(arms) : null,
     magic: magicOf(cls),
-    strikes: (cls.features || []).some((f) => /^extra attack/i.test(f.name || '')),
+    strikes: (cls.features || []).some((f) => /^extra attack/i.test(f.name || '') || TWICE.test(f.text || '')),
     // Two features and a tenth of them: one line about an ally is no healer.
     helps: forOthers && forOthers * 10 >= features.length ? 2 : heals ? 1 : 0,
   };
@@ -138,6 +169,8 @@ function reasons(mine, its, parts, name) {
 }
 
 const MISSING = { ability: 'its main ability', die: 'its hit die', saves: 'its saving throws', armour: 'its armour training', weapons: 'its weapon training' };
+/** Half of the weight of what a record has to say itself. With less, or no main ability, every match looks good. */
+const ENOUGH = Object.keys(MISSING).reduce((n, k) => n + WEIGHT[k], 0) / 2;
 
 /**
  * The standard class a class of your own is measured against.
@@ -145,7 +178,8 @@ const MISSING = { ability: 'its main ability', die: 'its hit die', saves: 'its s
  * @returns {{ id, name, how, sure, like, why, runnersUp }}
  *   how        'chosen' by the DM (measuredAgainst), 'said' by the record
  *              (basedOn, castsAs) or 'reckoned' from its traits
- *   sure       'clear', 'tie' or 'far'
+ *   sure       'clear', 'tie', 'far' (like none of them) or 'unknown' (the
+ *              record says too little). Ask the DM unless it is 'clear'
  *   like       0 to 1
  *   why        sentences for the screen, what they share before what they do not
  *   runnersUp  [{ id, name, like }], the most alike first
@@ -173,15 +207,23 @@ export function closestClass(cls, bundled) {
     if (pick.like < FAR) sure = 'far';
   }
   why.push(...same, ...not);
-  const silent = Object.keys(MISSING).filter((k) => pick.parts[k] === null);
+  const text = { ability: cls.primaryAbility, armour: cls.armorTraining, weapons: cls.weaponProficiencies };
+  const unsaid = Object.keys(MISSING).filter((k) => pick.parts[k] === null);
+  const odd = unsaid.filter((k) => said(text[k]));
+  const silent = unsaid.filter((k) => !odd.includes(k));
+  if (odd.length) why.push(`The record says ${inWords(odd.map((k) => MISSING[k]))} in words the app does not know, so ${odd.length > 1 ? 'they are' : 'it is'} not counted.`);
   if (silent.length) why.push(`The record does not say ${inWords(silent.map((k) => MISSING[k]))}, so ${silent.length > 1 ? 'they are' : 'it is'} not counted.`);
   if (!named) {
     const near = others.filter((r) => pick.like - r.like < TIE);
-    if (pick.like < FAR) {
+    const told = Object.keys(MISSING).filter((k) => !unsaid.includes(k)).reduce((n, k) => n + WEIGHT[k], 0);
+    if (unsaid.includes('ability') || told < ENOUGH) {
+      sure = 'unknown';
+      why.push(`The record says too little to be sure of the ${pick.name}. Choose the one it is meant to stand beside.`);
+    } else if (pick.like < FAR) {
       sure = 'far';
       why.push(`No standard class is much like it. The ${pick.name} is the least unlike.`);
     } else if (near.length) sure = 'tie';
-    if (near.length) why.push(`The ${inWords(near.map((r) => r.name))} ${near.length > 1 ? 'are' : 'is'} nearly as good a match. Choose the one it is meant to stand beside.`);
+    if (near.length && sure !== 'unknown') why.push(`The ${inWords(near.map((r) => r.name))} ${near.length > 1 ? 'are' : 'is'} nearly as good a match. Choose the one it is meant to stand beside.`);
   }
   const at = Number(cls.subclassLevel);
   if (at && at !== 3) why.push(`Its subclass is chosen at level ${at}. Every standard class chooses at 3, so this does not count for any of them.`);

@@ -12,7 +12,7 @@
 import { derive } from '../core/derive.js';
 import { ABILITIES, atSteps } from '../core/rules2024.js';
 import { inWords } from '../core/store.js';
-import { COMMON, mainAbilities, traitsOf } from './closest.js';
+import { COMMON, mainAbilities, traitsOf, TWICE } from './closest.js';
 import { EXECUTABLE, reactionVerdict } from './executable.js';
 
 const uniq = (list) => [...new Set(list)];
@@ -60,6 +60,18 @@ export function kitOf(cls, sub = null) {
 export const withClass = (sources, cls) => ({ ...sources, classes: [...(sources.classes || []).filter((c) => c.id !== cls.id), cls] });
 
 /**
+ * The class with its training in the words derive() looks for: "All armor" has
+ * neither "heavy" nor "light" in it, and the hero would fight as untrained.
+ */
+function inPlainWords(cls) {
+  const t = traitsOf({ custom: true, ...cls });
+  const more = (text, word, add) => (new RegExp(word, 'i').test(text || '') ? text : `${text}; ${add}`);
+  return { ...cls,
+    ...(t.armour ? { armorTraining: more(cls.armorTraining, ['', 'light', 'medium', 'heavy'][t.armour], `${['', 'Light', 'Light and Medium', 'Light, Medium, and Heavy'][t.armour]} armor`) } : {}),
+    ...(t.weapons === 3 ? { weaponProficiencies: more(cls.weaponProficiencies, 'martial', 'Simple and Martial weapons') } : {}) };
+}
+
+/**
  * The rules of the class where derive() looks for the rules of a class: beside
  * the bundled ones. A class derive() reads by itself has the same ones twice
  * over, and it takes one of them.
@@ -69,7 +81,8 @@ export function withOwnRules(sources, cls) {
   const features = Object.fromEntries((cls.features || []).filter((f) => f.effects?.length).map((f) => [f.name, f.effects]));
   const lists = Object.fromEntries(Object.entries(cls.options || {}).map(([list, entries]) => [list,
     { ...here.options?.[list], ...Object.fromEntries(entries.map((o) => [o.name, o.effects || []])) }]));
-  return { ...sources, srdEffects: { ...here, [cls.id]: { ...here[cls.id], ...features }, options: { ...here.options, ...lists } } };
+  return { ...sources, classes: (sources.classes || []).map((c) => (c.id === cls.id ? inPlainWords(c) : c)),
+    srdEffects: { ...here, [cls.id]: { ...here[cls.id], ...features }, options: { ...here.options, ...lists } } };
 }
 
 /** A spell the simulator can cast for damage or for healing. */
@@ -122,6 +135,18 @@ export function pointsOf(cls, level, sheet) {
 
 const FOR_OTHERS = /\b(?:all(?:y|ies)|friendly creatures?|another creature|willing creatures?)\b/i;
 
+/** What has no part in a fight at all: nothing is missing when a fight does not show it. */
+const ASIDE = new Set(['proficiency', 'half_proficiency', 'skill_bonus', 'skill_ability', 'check_floor', 'speed_grant', 'speed_bonus',
+  'condition_immunity', 'carry_size', 'attunement', 'rest_exhaustion']);
+const isAside = (f) => {
+  const rules = (f.effects || []).filter((e) => e.type !== 'narrative_only');
+  return rules.length > 0 && rules.every((e) => ASIDE.has(e.type));
+};
+
+/** A second attack that is only in words: the sheet makes one attack, and half of the damage is missing. */
+export const strikesInWords = (thing) => (thing?.features || []).some((f) => TWICE.test(f.text || '')
+  && !/^((two|three) )?extra attacks?\b/i.test(f.name || '') && !(f.effects || []).some((e) => e.type === 'extra_attacks'));
+
 /** Why a fight shows nothing of this feature, or null when it shows something. */
 function unseen(f, cls, book) {
   if (/^((two|three) )?extra attacks?\b/i.test(f.name)) return null;
@@ -147,9 +172,11 @@ const WHY = {
 /**
  * How much of a class, with or without a subclass, a simulated fight sees.
  *
- * @returns {{ all, seen, share, parts, magic, words }}
+ * @returns {{ all, seen, share, parts, magic, words, hero, own }}
  *   share  of its features, what is NOT in the measure, 0 to 1
  *   parts  [{ name, level, why }], why 'others', 'words', 'pool' or 'quiet'
+ *   hero, own  { fights, missing } of all of it, and of the subclass by itself:
+ *          features that have a part in a fight, and how many of them it never shows
  *   magic  false when it has magic and not one spell of it can be cast here
  *   words  for the screen; '' when everything is in the measure
  */
@@ -161,12 +188,17 @@ export function notJudged(cls, sub, book) {
   if (magic) spent.add(cls.casting?.points?.pool);
   const paid = (f) => (f.effects || []).every((e) => e.type !== 'resource' || spent.has(e.name));
   const parts = features.map((f) => ({ f, why: unseen(f, cls, book) })).filter(({ f, why }) => why && !(why === 'pool' && paid(f)))
-    .map(({ f, why }) => ({ name: f.name, level: f.level, why }));
+    .map(({ f, why }) => ({ f, name: f.name, level: f.level, why }));
+  const count = (of) => {
+    const fights = of.filter((f) => !isAside(f));
+    return { fights: fights.length, missing: parts.filter((p) => fights.includes(p.f)).length };
+  };
   const said = Object.keys(WHY).map((why) => [why, parts.filter((p) => p.why === why).map((p) => p.name)]).filter(([, n]) => n.length)
     .map(([why, n]) => `${inWords(uniq(n))} ${WHY[why][uniq(n).length > 1 ? 1 : 0]}.`);
   if (magic === false) said.unshift('It has magic, and the simulator can cast none of its spells.');
   return { all: features.length, seen: features.length - parts.length, share: features.length ? parts.length / features.length : 1,
-    parts, magic, words: said.join(' ') };
+    parts: parts.map(({ name, level, why }) => ({ name, level, why })), magic, words: said.join(' '),
+    hero: count(features), own: count(features.filter((f) => sub?.features?.includes(f))) };
 }
 
 /** Can it cast a spell of level 1 or more at level 5? Null when it has no magic. */
