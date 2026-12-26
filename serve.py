@@ -2660,6 +2660,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if isinstance(was, dict):
                     was = {k: stored[k] if k in stored and v == seen[k] else v for k, v in was.items()}
             before = copy.deepcopy(stored) if parts[1] in SETTLES else None
+            # What players could read of the counts of rules: a secret rule's own is no news to them.
+            told = table.redact_rule_counts({**stored, "id": rid}, self.UNSEATED) if parts[1] == "rule-counts" and stored else None
             picture = (stored or {}).get(PICTURE_FIELD.get(parts[1]))
             had_lore = lore_count(stored) if parts[1] == "campaigns" else 0
             if new and stored is not None:
@@ -2711,6 +2713,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json(
                     {"error": "somebody changed that a moment ago",
                      "record": light_record(parts[1], self._reads(held, me), rid)}, 409)
+            if changed and stored is None and (why := table.refuse_rules(parts[1], payload)):
+                return self._send_json({"error": why}, 400)          # none was there, so all of it is written
             if changed and isinstance(was, dict) and not path.exists():
                 return self._send_json({"error": "that is not saved here any more"}, 404)
 
@@ -2759,7 +2763,8 @@ class Handler(SimpleHTTPRequestHandler):
                     mod._given.pop(key, None)
                 elif key not in mod._given and key != (old or {}).get("id"):
                     mod.just_given(payload)
-        rev = bump(parts[1], rid, self._client(), unseen=parts[1] == "scenes" and not (live or _live_talk(parts[1], payload)))
+        rev = bump(parts[1], rid, self._client(), unseen=parts[1] == "scenes" and not (live or _live_talk(parts[1], payload))
+                   or parts[1] == "rule-counts" and told == table.redact_rule_counts(payload, self.UNSEATED))
         if parts[1] == "characters":
             # A grant is a promise to reach a level; once the character is
             # there, the promise is kept and the gate closes again. Whoever
@@ -4434,6 +4439,8 @@ class Handler(SimpleHTTPRequestHandler):
                     raise FileNotFoundError(path.name)
                 try:
                     rec = read(path)
+                    if parts[1] in ("campaigns", "rule-counts") and isinstance(rec, dict):
+                        rec = {**rec, "id": path.stem}     # what is secret in it goes by its file's name
                     try:
                         out = fn(rec, me)
                     except Exception as err:               # noqa: BLE001

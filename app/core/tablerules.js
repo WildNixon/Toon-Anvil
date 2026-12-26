@@ -6,6 +6,7 @@
  * "own-..."):
  *
  *   id, family, name, kind, source, says, onSays, offSays, note, also (words to find it by)
+ *   tells        what a player has to do for it, on the players' page
  *   carried      how far the app carries it: a key of CARRIED
  *   waits        the packet that builds it. Until then it is "Not built yet",
  *                it is off, and there is nothing to press. `today` says in a
@@ -270,6 +271,7 @@ const KINDS = ['variant', 'subsystem', 'gate', 'effect', 'tracker', 'words'];
 const SETTINGS = ['switch', 'choice', 'number', 'dice'];
 const SOURCES = ['srd', 'house', 'book', 'own'];
 const NEVER = ['ability_set', 'ability_increase', 'spell_dc', 'hp_max', 'hp_bonus'];
+const SCOPES = ['unarmored_defense', 'attack', 'spell_attack', 'initiative', 'save'];     // and no other: see RULE_SCOPES in tools/table.py
 const EFFECT_FIELDS = new Set(['type', 'v', 'name', 'text', 'says', 'value', 'each', 'base', 'ability', 'secondAbility', 'allowShield',
   'requiresNoArmor', 'requiresNoShield', 'needsArmor', 'die', 'dice', 'types', 'magical', 'monkWeapons', 'with', 'replace', 'scope', 'max',
   'min', 'recharge', 'action', 'cost', 'resource', 'amount', 'range', 'save', 'dc', 'damageType', 'oncePerTurn', 'trigger', 'on',
@@ -286,7 +288,7 @@ const cut = (v, most) => (typeof v !== 'string' ? null : v.length <= most ? v : 
 export function changesAScore(effect) {
   if (NEVER.includes(effect.type)) return true;
   return effect.type === 'ability_substitution' && !(Array.isArray(effect.scope) && effect.scope.length
-    && effect.scope.every((s) => typeof s === 'string' && s !== 'all' && s !== 'save_dc'));
+    && effect.scope.every((s) => SCOPES.includes(s)));
 }
 
 /**

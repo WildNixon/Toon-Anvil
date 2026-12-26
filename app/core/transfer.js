@@ -310,6 +310,8 @@ export async function restore(db, plan, { replace = false } = {}) {
 /* ------------------------------------------------------------------ */
 
 const LINK_KINDS = { people: 'npcs', heroes: 'characters', pages: 'pages', maps: 'maps' };
+/** Found by their campaign's id, so they go where it goes and stand beside no other. They have no name. */
+const WITH_CAMPAIGN = ['chests', 'rules-dm', 'rule-counts'];
 const PLAIN = ['name', 'summary', 'text', 'title', 'kind', 'type', 'cat', 'after', 'say', 'claim'];   // never an id, even where they spell one
 const INSIDE = /\]\((people|heroes|pages|maps)\/([^()[\] \n]+)\)/g;
 
@@ -407,7 +409,8 @@ function intoChest(there, now, before, named) {
  * Write a sandbox's work beside what `real` holds, and change nothing there: a
  * record whose id is taken by another goes in under a new one, and what points
  * at it goes along. One that is there already is left, line and record alike.
- * A party chest is the one thing that is put together: see intoChest().
+ * A party chest is the one thing that is put together: see intoChest(). The
+ * rules of a table are not: beside others, their campaign goes in as a copy.
  *
  * `landed` remembers what this sandbox saved before ('kind/id' -> { id, saved }),
  * so that saving again brings that up to date, unless somebody has changed it
@@ -422,7 +425,7 @@ export async function keepIn(real, { records, events }, landed = new Map()) {
 
   const moves = () => {
     // Not a chest: its id is its campaign's or 'party', and both words mean something else everywhere else.
-    const moved = all.filter(({ kind, key, row }) => kind !== 'chests' && at.get(key) !== row.id);
+    const moved = all.filter(({ kind, key, row }) => !WITH_CAMPAIGN.includes(kind) && at.get(key) !== row.id);
     return { ids: new Map(moved.map(({ key, row }) => [row.id, at.get(key)])),
       links: new Map(moved.map(({ key }) => [key, at.get(key)])) };
   };
@@ -432,7 +435,7 @@ export async function keepIn(real, { records, events }, landed = new Map()) {
     // What lies in the drawer has no name of its own: the thing in it has.
     // A talk has a title.
     if (id !== row.id && kind === 'scenes') out.title = `${row.title || 'A talk'} (copy)`;
-    else if (id !== row.id && kind !== 'chests' && kind !== 'drawer') out.name = `${row.name || 'Untitled'} (copy)`;
+    else if (id !== row.id && !WITH_CAMPAIGN.includes(kind) && kind !== 'drawer') out.name = `${row.name || 'Untitled'} (copy)`;
     // Nobody asked for one that was on in the sandbox to be on the phones here.
     const there = have[kind].get(id);
     if (kind === 'scenes' && out.state === 'live' && !(there && same(there, out))) out.state = 'ready';
@@ -447,13 +450,16 @@ export async function keepIn(real, { records, events }, landed = new Map()) {
   // A record that moves changes what points at it, which may then have to move too.
   for (let again = true; again;) {
     again = false;
-    // A party chest is found by its campaign's id, so it goes where that goes, and nowhere else.
-    for (const { kind, row, key } of all) if (kind === 'chests') at.set(key, at.get(`campaigns/${row.id}`) || at.get(key));
+    for (const { kind, row, key } of all) if (WITH_CAMPAIGN.includes(kind)) at.set(key, at.get(`campaigns/${row.id}`) || at.get(key));
     const to = moves();
     for (const one of all) {
       if (one.kind === 'chests' || mayWrite(one) || same(have[one.kind].get(at.get(one.key)), final(one, to))) continue;
-      at.set(one.key, `${one.row.id}-copy-${Math.random().toString(36).slice(2, 7)}`);
+      // Other rules are there already. Neither table plays by the other's, so the campaign moves and takes these along.
+      const key = WITH_CAMPAIGN.includes(one.kind) ? `campaigns/${one.row.id}` : one.key;
+      if (!at.has(key)) continue;
+      at.set(key, `${one.row.id}-copy-${Math.random().toString(36).slice(2, 7)}`);
       again = true;
+      if (key !== one.key) break;
     }
   }
 
@@ -501,12 +507,12 @@ export async function keepIn(real, { records, events }, landed = new Map()) {
       if (await keepChest(one.key, record, there)) done.records += 1;
       continue;
     }
-    if (there && same(there, record)) continue;
+    if (there && (same(there, record) || (WITH_CAMPAIGN.includes(one.kind) && !mayWrite(one)))) continue;
     // eslint-disable-next-line no-await-in-loop
     const saved = (await real.put(one.kind, record)) || record;
     landed.set(one.key, { id: record.id, saved: structuredClone(saved) });
     done.records += 1;
-    if (!there && record.id !== one.row.id) done.copies += 1;
+    if (!there && record.id !== one.row.id && !WITH_CAMPAIGN.includes(one.kind)) done.copies += 1;
   }
   if (events.length) {
     // By id and moment, not whole: a line that is there may name the hero by its first id.

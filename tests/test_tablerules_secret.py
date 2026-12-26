@@ -25,7 +25,7 @@ BOOK = [
 ]
 STRESS = {"id": "own-k3x9", "family": "tracks", "name": "Stress", "kind": "tracker", "says": "It mounts.", "onSays": "It counts.",
           "offSays": "It is kept.", "scope": "hero", "hooks": ["dm:turn"], "also": ["ALSOWORD"], "needs": ["own-q7ra"], "note": "PLANTED",
-          "source": {"from": "book", "file": "FILENAME.pdf", "page": 417},
+          "source": {"from": "book", "file": "FILENAME.pdf", "page": 417417417417},
           "settings": [{"key": "most", "kind": "number", "says": "How far", "least": 1, "most": 10, "carried": "press", "tell": "PLANTED"},
                        {"key": "hush", "kind": "number", "says": "HUSHWORD", "dm": True}],
           "rules": [{"type": "check_bonus", "value": -1, "dm": "PLANTED"}],
@@ -44,7 +44,7 @@ DMS = {"id": "camp", "hidden": {"set": {"own-q7ra": {"on": True}, "dread": {"on"
 COUNTS = {"id": "camp", "counts": {"own-k3x9": {"heroes": {"kim": 6, "bo": 2, "x y": 3}, "table": "PLANTED", "note": "PLANTED"},
                                    "own-q7ra": {"table": 4}}, "note": "PLANTED"}
 SECRETS = ("own-q7ra", "Marsh", "follows them", "their scent", "dread", "Dread", "Winter table",
-           "PLANTED", "FILENAME", "417", "ALSOWORD", "HUSHWORD", "NOTREACHED", "777123", "777456", "unheard-of")
+           "PLANTED", "FILENAME", "417417417417", "ALSOWORD", "HUSHWORD", "NOTREACHED", "777123", "777456", "unheard-of")
 KIM = {"id": "p-kim", "role": "player", "characterIds": ["kim"]}
 FIXED = {"ability_set": {"ability": "str", "value": 19}, "ability_increase": {"add": {"str": 2}}, "spell_dc": {"value": 1},
          "hp_max": {"value": 5}, "hp_bonus": {"value": 5}, "ability_substitution": {"replace": "wis", "with": "con", "scope": ["save_dc"]}}
@@ -66,6 +66,7 @@ class Ruled(LiveServer):
         patch.start()
         self.addCleanup(patch.stop)
         self.sandbox.write_record("characters", "kim", {"id": "kim", "name": "Kim"})
+        self.sandbox.write_record("characters", "bo", {"id": "bo", "name": "Bo"})
         self.sandbox.write_record("campaigns", "camp", {"id": "camp", "name": "Camp", "tableRules": RULES})
         self.sandbox.write_record("rules-dm", "camp", DMS)
         self.sandbox.write_record("rule-counts", "camp", COUNTS)
@@ -168,6 +169,44 @@ class WhatASeatIsSent(Ruled):
         got = self.rules()["own"][0]
         self.assertLess(len(got["name"]) + len(got["says"]), 1000)
 
+    def test_a_name_nobody_may_read_is_not_told_by_where_a_text_is_cut(self):
+        """Cut inside a link, what is left looks like none, and its label stood there."""
+        self.sandbox.write_record("npcs", "npc-baron-vex", {"id": "npc-baron-vex", "name": "Vex", "shown": False})
+        link = "[Baron Vex](people/npc-baron-vex)"
+        def rule(text):
+            return {"id": "own-aaaa", "name": text(80), "kind": "words", "says": text(600), "onSays": text(600), "offSays": text(600), "starts": 1,
+                    "steps": [{"from": 1, "says": text(400)}], "rules": [{"type": "x", "text": text(400)}],
+                    "settings": [{"key": "a", "kind": "choice", "says": text(200), "options": [{"v": "b", "says": text(200)}]}]}
+        for back in range(len(link) + 4):
+            self.sandbox.write_record("campaigns", "camp", {"id": "camp", "tableRules": {"set": {}, "own": [
+                rule(lambda most, back=back: "y" * (most - back) + link + " and more")]}})
+            got = json.dumps(self.rules())
+            self.assertIn("own-aaaa", got)
+            for part in ("Bar", "Vex", "peop", "["  "B"):
+                self.assertNotIn(part, got, back)
+
+    def test_what_a_rule_counts_and_whom_it_is_for_names_heroes_and_nobody_else(self):
+        """An id is made out of a name."""
+        self.sandbox.write_record("npcs", "npc-baron-vex", {"id": "npc-baron-vex", "name": "Vex", "shown": False})
+        self.put("/api/rule-counts/camp", {"counts": {"own-k3x9": {"heroes": {"npc-baron-vex": 9, "kim": 2}}}}, token=self.dm)
+        self.assertEqual(self.get("/api/rule-counts/camp", token=self.kim).body["counts"], {"own-k3x9": {"heroes": {"kim": 2}}})
+        self.assertNotIn("steps", self.rules()["own"][0], "and nobody reached a step by it")
+        rules = copy.deepcopy(RULES)
+        rules["set"]["own-k3x9"].update({"only": ["npc-baron-vex", "kim"], "not": ["npc-baron-vex"]})
+        self.sandbox.write_record("campaigns", "camp", {"id": "camp", "tableRules": rules})
+        self.assertEqual({k: self.rules()["set"]["own-k3x9"][k] for k in ("only", "not")}, {"only": ["kim"], "not": []})
+
+    def test_a_file_that_says_it_is_another_campaign(self):
+        """What is secret goes by the name of the file, as everywhere else."""
+        self.sandbox.write_record("campaigns", "old", {"id": "WRONG", "name": "Old", "tableRules": {"set": {"dread": {"on": True}, "flanking": {"on": True}}}})
+        self.sandbox.write_record("rules-dm", "old", {"id": "old", "hidden": {"set": {"dread": {"on": True}}}})
+        self.sandbox.write_record("rule-counts", "old", {"id": "camp", "counts": {"own-k3x9": {"table": 3}, "dread": {"table": 2}}})
+        self.assertEqual(self.get("/api/campaigns/old", token=self.kim).body["tableRules"]["set"], {"flanking": {"on": True}})
+        for c in self.get("/api/campaigns", token=self.kim).body:
+            self.assertNotIn("dread", (c.get("tableRules") or {}).get("set", {}))
+        self.assertEqual(self.get("/api/rule-counts/old", token=self.kim).status, 404)
+        self.assertEqual([c["id"] for c in self.get("/api/rule-counts", token=self.kim).body], ["camp"])
+
     def test_a_rule_that_is_secret_too_is_secret(self):
         """Put back from a copy, the campaign may name a rule that was hidden since."""
         back = copy.deepcopy(RULES)
@@ -246,7 +285,11 @@ class TheStory(Ruled):
             self.assertEqual(self.heard(lambda: self.write(line(1, "rule_step", "own-q7ra", to=5)), token), [])
             self.assertEqual(self.heard(lambda: self.write(line(2, "rule_step", "own-k3x9", to=5)), token), [("events", None)])
             self.assertEqual(self.heard(lambda: self.write(line(3, "rule_step", "own-q7ra", to=5), line(4, "roll", None)), token), [("events", None)])
-            self.assertEqual(self.heard(lambda: self.put("/api/rule-counts/camp?changed=note", {"note": "x"}, token=self.dm), token), [("rule-counts", "camp")])
+            # Only what a player may read of the counts is news to them.
+            self.assertEqual(self.heard(lambda: self.put("/api/rule-counts/camp?changed=note", {"note": "x"}, token=self.dm), token), [("pages", None)])
+            for n, said in ((1, ("rule-counts", "camp")), (1, ("pages", None)), (2, ("rule-counts", "camp"))):
+                counts = {"own-k3x9": {"table": n + (token is None) * 5}, "own-q7ra": {"table": len(self.get("/api/changes?since=0", token=self.dm).raw)}}
+                self.assertEqual(self.heard(lambda c=counts: self.put("/api/rule-counts/camp?changed=counts", {"counts": c}, token=self.dm), token), [said], n)
             self.assertEqual(self.heard(lambda: self.put("/api/rule-counts/other", {"counts": {}}, token=self.dm), token), [("pages", None)])
         self.assertEqual(self.heard(lambda: self.put("/api/rules-dm/camp?changed=counts", step, token=self.dm), self.dm), [("rules-dm", "camp")])
         self.assertEqual(self.heard(lambda: self.write(line(5, "rule_step", "own-q7ra", to=5)), self.dm), [("events", None)])
@@ -277,9 +320,29 @@ class WhatIsSaved(Ruled):
         self.assertEqual(self.rules(self.dm), RULES, "and nothing was written")
         # Every word of a substitution but the ones that are named.
         self.assertEqual(self.save({"set": {}, "own": [{"id": "own-aaaa", "name": "A", "kind": "effect", "rules": [
-            {**FIXED["ability_substitution"], "type": "ability_substitution", "scope": ["initiative"]}, {"type": "check_bonus", "value": 1}]}]}).status, 200)
+            {**FIXED["ability_substitution"], "type": "ability_substitution", "scope": ["initiative", "attack", "spell_attack", "save", "unarmored_defense"]}, {"type": "check_bonus", "value": 1}]}]}).status, 200)
         self.assertEqual(self.save({"set": {}, "own": [{"id": "own-aaaa", "name": "A", "kind": "effect", "rules": [
             {"type": "ability_substitution", "replace": "con", "with": "str"}]}]}).status, 400, "without a scope it is every use of the score")
+        for scope in ("undefined", "all", "save_dc", "hp", "", None, ["attack"]):       # hit points are read with no scope, which JavaScript calls "undefined"
+            self.assertEqual(self.save({"set": {}, "own": [{"id": "own-aaaa", "name": "A", "kind": "effect", "rules": [
+                {"type": "ability_substitution", "replace": "con", "with": "cha", "scope": ["attack", scope]}]}]}).status, 400, scope)
+
+    def test_a_new_record_is_judged_whole(self):
+        """With `?changed=` and no record there yet, all of what was sent is written."""
+        bad = {"id": "own-aaaa", "name": "A", "kind": "effect", "rules": [{"type": "hp_max", "value": 50}]}
+        for kind, body in (("campaigns", {"name": "F", "tableRules": {"set": {}, "own": [bad]}}),
+                           ("campaigns", {"name": "F", "tableRules": {"set": {}, "own": [{**HUNT, "secret": True}]}}),
+                           ("rules-dm", {"log": [], "hidden": {"set": {"flanking": {"on": True}}}})):
+            res = self.put(f"/api/{kind}/fresh?changed={next(iter(body))}", body, token=self.dm)
+            self.assertEqual(res.status, 400, body)
+            self.assertFalse((self.sandbox.data / kind / "fresh.json").exists())
+        self.assertEqual(self.put("/api/campaigns/fresh?changed=name", {"name": "F", "tableRules": {"set": {}}}, token=self.dm).status, 200)
+
+    def test_what_the_dm_keeps_beside_the_secret_rules_is_looked_at_too(self):
+        for key, value in (("sets", [{"name": "a", "own": [{"id": "own-aaaa", "rules": [{"type": "hp_max", "value": 1}]}]}]),
+                           ("wait", {"minions": {"to": {"rules": [{"type": "spell_dc", "value": 1}]}}})):
+            self.assertEqual(self.put(f"/api/rules-dm/camp?changed={key}", {key: value}, token=self.dm).status, 400, key)
+        self.assertEqual(self.put("/api/rules-dm/camp", DMS, token=self.dm).status, 200)
 
     def test_an_id_is_the_apps_or_its_own(self):
         for rid in ("flanking", "stress", "own-", "own-K3X9", "own-a b", "__proto__", 7, None):
@@ -311,6 +374,18 @@ class WhatIsSaved(Ruled):
         for rid, status in (("flanking", 400), ("dread", 200), ("not-in-the-book-any-more", 200)):
             res = self.put("/api/rules-dm/camp?changed=hidden", {"hidden": {"set": {rid: {"on": True}}, "own": []}}, token=self.dm)
             self.assertEqual(res.status, status, rid)
+
+    def test_naming_a_rule_does_not_make_it_secret(self):
+        def hide(ids, own=()):
+            return self.put("/api/rules-dm/camp?changed=hidden", {"hidden": {"set": {i: {"on": True} for i in ids}, "own": list(own)}}, token=self.dm).status
+        self.assertEqual(hide(["own-k3x9"]), 400, "it is in the campaign, and it moves a number")
+        self.assertEqual(hide(["own-k3x9"], [{**HUNT, "id": "own-k3x9"}]), 400, "and so it does beside another of its id")
+        self.assertEqual(hide(["own-zzzz"]), 400, "nobody knows what it is")
+        self.assertEqual(self.rules()["own"][0]["id"], "own-k3x9")
+        self.assertEqual(hide(["own-q7ra"], [HUNT]), 200)
+        for broken in (b"{", b"[]", None):
+            table.RULE_BOOK.unlink() if broken is None else table.RULE_BOOK.write_bytes(broken)
+            self.assertEqual(hide(["flanking"]), 400, "a book nobody can read says nothing of a rule")
 
 
 class TheStamp(Ruled):

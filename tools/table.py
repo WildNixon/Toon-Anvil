@@ -1263,6 +1263,9 @@ RULE_SOURCES = {"srd", "house", "book", "own"}
 # No rule of a table reaches a score, a spell save DC or the most hit points:
 # the server's check of a DC a player asks for (dc_range) would be off.
 RULE_NEVER = {"ability_set", "ability_increase", "spell_dc", "hp_max", "hp_bonus"}
+# Where one ability may stand for another. Only what is named here: the sheet reads
+# hit points with no scope at all, so a word nobody thought of could reach them.
+RULE_SCOPES = {"unarmored_defense", "attack", "spell_attack", "initiative", "save"}
 RULE_REFUSED = ("not saved: a rule of the table cannot change an ability score, a spell save DC "
                 "or the most hit points a hero has.")
 _NO_KEYS = {"__proto__", "constructor", "prototype"}
@@ -1288,10 +1291,10 @@ def _figure(x) -> bool:
 def _changes_a_score(effect: dict) -> bool:
     if isinstance(effect.get("type"), str) and effect["type"] in RULE_NEVER:
         return True
-    # One ability in place of another: for a spell save DC, or with no scope for every use of the score.
+    # With no scope it is for every use of the score.
     scope = effect.get("scope")
     return effect.get("type") == "ability_substitution" and not (
-        isinstance(scope, list) and scope and all(isinstance(s, str) and s not in ("all", "save_dc") for s in scope))
+        isinstance(scope, list) and scope and all(isinstance(s, str) and s in RULE_SCOPES for s in scope))
 
 
 def _effect_seen(x, deep: int = 0):
@@ -1414,6 +1417,12 @@ def _secret_rules(campaign_id) -> frozenset | None:
     return frozenset() if kept is None else kept[0]
 
 
+def _heroes_among(ids) -> list:
+    """Those of the ids that are heroes. An id is made out of a name, so a
+    hidden person's, slipped in among them, would tell of that person."""
+    return [i for i in ids if isinstance(i, str) and _LINK_ID.match(i) and (ROOT / "data" / "characters" / f"{i}.json").is_file()]
+
+
 def _counts_of(record, rule_id: str) -> dict:
     """{"table": n, "heroes": {id: n}}, each only when it is there and a number."""
     counts = record.get("counts") if isinstance(record, dict) else None
@@ -1421,7 +1430,7 @@ def _counts_of(record, rule_id: str) -> dict:
     if not isinstance(c, dict):
         return {}
     heroes = c.get("heroes") if isinstance(c.get("heroes"), dict) else {}
-    heroes = {h: n for h, n in heroes.items() if _LINK_ID.match(h) and _figure(n)}
+    heroes = {h: heroes[h] for h in _heroes_among(heroes) if _figure(heroes[h])}
     return {**({"table": c["table"]} if _figure(c.get("table")) else {}), **({"heroes": heroes} if heroes else {})}
 
 
@@ -1588,6 +1597,7 @@ def _odd_rules(rules) -> str | None:
 
 def refuse_rules(kind: str, record: dict, keys=None) -> str | None:
     """Why a campaign or a `rules-dm` is not saved, or None. `keys`: only those are new."""
+    why = None
     if kind == "campaigns" and (keys is None or "tableRules" in keys):
         rules = record.get("tableRules")
         if (why := _odd_rules(rules)) or not rules:
@@ -1596,11 +1606,29 @@ def refuse_rules(kind: str, record: dict, keys=None) -> str | None:
             return "not saved: a secret rule is not kept with what players are sent."
     if kind == "rules-dm" and (keys is None or "hidden" in keys):
         hidden = record.get("hidden")
-        if (why := _odd_rules(hidden)) or not hidden:
+        if (why := _odd_rules(hidden)):
             return why
-        book = rule_book()
-        if not all(may_be_secret(r) for r in [*hidden.get("own", []), *(book[i] for i in hidden.get("set", {}) if i in book)]):
-            return "not saved: a rule that moves a number on a hero's sheet, or that a player presses, cannot be secret."
+        if hidden:
+            why = _odd_secret(hidden.get("set", {}), hidden.get("own", []), record.get("id"))
+    if kind == "rules-dm":             # what will be laid into a campaign one day
+        why = why or next((odd for k in ("sets", "wait") if (keys is None or k in keys) and (odd := _odd_in(record.get(k)))), None)
+    return why
+
+
+def _odd_secret(laid: dict, own: list, campaign_id) -> str | None:
+    """Why these rules cannot be the DM's own secret, or None. One that is only
+    named is looked up, also in what the campaign shows: one of the DM's own that
+    nobody can look up is refused. A name the app does not know (any more) passes:
+    no player is sent a rule of that name."""
+    book, ids = rule_book(), {*laid, *(r["id"] for r in own)}
+    if any(i not in book for i in ids if not _OWN_RULE.match(i)) and not book:
+        return "not saved: the app's own rules cannot be read, so nobody can say which may be secret."
+    if any(_OWN_RULE.match(i) and not any(r["id"] == i for r in own) for i in laid):
+        return "not saved: a rule of your own is kept secret with all that it says, and this one is only named."
+    shown = (_read_by_id("campaigns", campaign_id) or {}).get("tableRules")
+    shown = _dicts(shown.get("own") if isinstance(shown, dict) else None)
+    if not all(may_be_secret(r) for r in [*own, *(book[i] for i in ids if i in book), *(r for r in shown if any(r.get("id") == i for i in ids))]):
+        return "not saved: a rule that moves a number on a hero's sheet, or that a player presses, cannot be secret."
     return None
 
 
@@ -1678,7 +1706,10 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     if "board" in record:
         out["board"] = player_board(record)
     if "tableRules" in record:
-        out["tableRules"] = player_rules(record)
+        # Its links are read before its texts are cut to length: half a link looks like none, and keeps its name.
+        out["tableRules"] = player_rules({**record, "tableRules": without_links(record["tableRules"], profile, {})})
+        for state in out["tableRules"].get("set", {}).values():
+            state.update((k, _heroes_among(state[k])) for k in ("only", "not") if state.get(k))
     # Only a hidden map's id: one that is gone was never a secret.
     if hidden_map(record.get("mapId"), profile):
         out["mapId"] = None

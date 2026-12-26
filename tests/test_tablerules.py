@@ -242,6 +242,8 @@ class AsTheServerSaysIt(unittest.TestCase):
         self.addCleanup(box.__exit__, None, None, None)
         path = box.dir / "table-rules.json"
         path.write_text(json.dumps({"rules": BOOK}), encoding="utf-8")
+        for hid in ("kim", "bo"):                # a count is a hero's, and of nobody else
+            box.write_record("characters", hid, {"id": hid})
         with mock.patch.object(table, "RULE_BOOK", path):
             for n, (_, laid, dm, counts) in enumerate(cases):
                 cid = f"camp{n}"
@@ -264,6 +266,9 @@ class AsTheServerSaysIt(unittest.TestCase):
             {"steps": 7}, {"hooks": 7}, {"rules": 1}, {"rules": 0}, {"kind": "variant"}, {"kind": "variant", "hooks": ["dm:foe"]}))]
         want = [table.may_be_secret(c) for c in cases]
         self.assertEqual({True, False}, set(want))
+        scopes = [None, [], "attack", ["attack"], ["save"], ["spell_attack", "initiative"], ["unarmored_defense"], ["all"], ["save_dc"], ["undefined"], ["attack", "hp"], [7]]
+        subs = [{"type": "ability_substitution", "replace": "con", "with": "cha", "scope": s} for s in scopes]
+        self.assertEqual(ask(NODE_DB + f"console.log(JSON.stringify({json.dumps(subs)}.map(T.changesAScore)))"), [table._changes_a_score(e) for e in subs])
         self.assertEqual(ask(NODE_DB + f"console.log(JSON.stringify({json.dumps(cases)}.map(T.mayBeSecret)))"), want)
 
     def test_every_field_of_an_effect(self):
