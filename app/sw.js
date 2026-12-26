@@ -150,6 +150,8 @@ const SHELL = [
   './homebrew/balance-ui.js',
   './homebrew/balance-lanes.js',
   './homebrew/balance-worker.js',
+  './homebrew/spell-power.js',
+  './homebrew/spell-power-numbers.js',
   './homebrew/homebrew.css',
   './modes/build/build.js',
   './modes/sheet/sheet.js',
