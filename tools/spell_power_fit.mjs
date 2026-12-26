@@ -13,9 +13,9 @@
  * Every third spell is held back, level by level, by a hash of its id. The shape
  * of the sum (which columns, how the damage is bent, how many foes an area
  * holds) was chosen with the other two thirds only, by leaving an eighth of them
- * out at a time, and so is how wide the band is. The weights that are written
- * are those of the two thirds, so the error on the held-back third is the error
- * of what the app uses. There are only eight healing spells: each is guessed
+ * out at a time, and so is how wide the band is. The error on the held-back third
+ * is that of weights learned from the other two; the weights that are written are
+ * then learned from all of them. There are only eight healing spells: each is guessed
  * from the other seven instead.
  */
 import { readFile, writeFile } from 'node:fs/promises';
@@ -86,7 +86,8 @@ const leaveOut = (rows, kind, parts) => Array.from({ length: parts }, (_, k) => 
 /** The width that holds four in five of them. */
 const width = (out) => { const all = out.map((r) => Math.abs(r.x - r.level) / spreadAt(r.x, 'one', { spread: { one: 1 } })).sort((a, b) => a - b); return round(all[Math.ceil(all.length * 0.8) - 1]); };
 
-numbers.weights = { damage: fit(learn, 'damage'), healing: fit(healing, 'healing') };
+const trial = { damage: fit(learn, 'damage') };
+numbers.weights = { damage: fit(damage, 'damage'), healing: fit(healing, 'healing') };
 const inner = leaveOut(learn, 'damage', 8);
 const healed = leaveOut(healing, 'healing', healing.length);
 numbers.spread = { damage: width(inner), healing: width(healed) };
@@ -98,7 +99,11 @@ const miss = (r) => Math.abs(clamp(r.x, 0, 10) - r.level);
 const inBand = (r, kind) => { const { low, high } = bandOf(r.x, kind, numbers); return r.level >= low && r.level <= high; };
 const report = (rows, kind) => ({ n: rows.length, off: round(mean(rows.map(miss)), 2), most: round(Math.max(...rows.map(miss)), 1),
   within1: rows.filter((r) => miss(r) <= 1).length, band: rows.filter((r) => inBand(r, kind)).length });
-const out = guess(held, numbers.weights);
+const out = guess(held, trial);
+// And what the app itself says of all of them: how many it calls stronger or weaker than the rules made them.
+const judged = guess(damage, numbers.weights).map((r) => ({ ...r, ...bandOf(r.x, 'damage', numbers) }));
+const over = judged.filter((r) => r.level < r.low);
+const under = judged.filter((r) => r.level > r.high);
 const middle = mean(learn.map((r) => r.level));
 const kinds = { cantrips: (r) => r.level === 0, 'one creature, once': (r) => r.level && !r.t.again && !r.t.area && r.t.targets === 1,
   'an area or several, once': (r) => r.level && !r.t.again && (r.t.area || r.t.targets > 1), 'again on later turns': (r) => r.level && r.t.again,
@@ -122,14 +127,15 @@ numbers.alone = Object.fromEntries(Object.entries(cases.conditions).map(([c, ids
 const { default: before } = await import('../app/homebrew/spell-power-numbers.js').catch(() => ({ default: {} }));
 const { spellPower } = await import('../app/homebrew/spell-power.js');
 Object.assign(before, numbers, { slots: [-99, 99] });
-const slots = learn.filter((r) => r.level && r.t.how.up).map((r) => spellPower({ ...byId.get(r.id), how: r.t.how }).up?.each).filter(Number.isFinite).sort((a, b) => a - b);
+const slots = damage.filter((r) => r.level && r.t.how.up).map((r) => spellPower({ ...byId.get(r.id), how: r.t.how }).up?.each).filter(Number.isFinite).sort((a, b) => a - b);
 numbers.slots = [slots[0], slots.at(-1)];
 
 const whole = { held: report(out, 'damage'), guess: { off: round(mean(held.map((r) => Math.abs(r.level - middle))), 2) },
   learned: report(inner, 'damage'), kinds: Object.fromEntries(Object.entries(kinds).map(([k, is]) => [k, report(out.filter(is), 'damage')])),
   healing: { ...report(healed, 'healing'), guess: round(mean(healing.map((r) => Math.abs(learnedMean(r) - r.level))), 2) },
-  conditions: { n: states.length, off: round(stateMiss, 2), guess: round(stateNull, 2) }, left: Object.keys(cases.left).length, slots };
-numbers.say = `Measured against ${damage.length} spells of the rules that do damage. ${held.length} of them were kept aside to test it: it was off by ${String(whole.held.off)} levels on average, and ${whole.held.band} of the ${held.length} were in their band. Healing rests on ${healing.length} spells and is rougher.`;
+  conditions: { n: states.length, off: round(stateMiss, 2), guess: round(stateNull, 2) }, left: Object.keys(cases.left).length, slots, outside: { over: over.length, under: under.length } };
+const known = over.some((r) => r.id === 'fireball') ? ', Fireball among the stronger ones' : '';
+numbers.say = `Measured against ${damage.length} spells of the rules that do damage. In a trial with ${held.length} of them kept aside it was off by ${String(whole.held.off)} levels on average, and ${whole.held.band} of the ${held.length} were in their band. Of all ${damage.length}, ${over.length} come out stronger and ${under.length} weaker than their level${known}. So a spell outside its band is not always a mistake. Healing rests on ${healing.length} spells and is rougher.`;
 
 const words = (r) => `n ${r.n}, off by ${r.off} on average and ${r.most} at most, ${r.within1} within one level, ${r.band} in the band`;
 if (process.argv.includes('--json')) console.log(JSON.stringify({ report: whole, numbers }));
@@ -139,6 +145,7 @@ else {
   console.log(`two thirds, an eighth left out at a time: ${words(whole.learned)}`);
   console.log(`healing, one left out at a time: ${words(whole.healing)}   (average level: ${whole.healing.guess})`);
   console.log(`conditions alone, ${states.length} spells: off by ${whole.conditions.off}, always saying the average level: ${whole.conditions.guess}`);
+  for (const [k, list] of Object.entries({ over, under })) console.log(`the app calls ${k}: ${list.map((r) => r.id).join(', ')}`);
   console.log('weights', JSON.stringify(numbers.weights), 'spread', JSON.stringify(numbers.spread), 'slots', JSON.stringify(slots));
 }
 if (process.argv.includes('--list')) for (const [name, rows] of [['held back', out], ['learned from (left out)', inner], ['healing', healed]]) { console.log(name); for (const r of rows) console.log(`  ${r.id} ${r.level} -> ${r.x.toFixed(1)}`); }

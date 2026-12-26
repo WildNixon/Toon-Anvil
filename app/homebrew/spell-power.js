@@ -14,7 +14,10 @@
  * comes out of another book.
  *
  * What it cannot judge it says: conditions by themselves, bonuses, summons, what
- * stands only in the words. A spell with some of that is "at least" as strong.
+ * stands only in the words. A spell with some of that is "at least" as strong,
+ * and is never called too weak. The words are read by patterns: what they miss is
+ * missed. Whoever makes the spell may settle one thing outright: `how.again`,
+ * true or false, says whether its damage comes back on later turns.
  *
  * Pure: nothing here reads, shows or saves anything, and one spell takes less
  * than a millisecond, so it can be asked at every key press.
@@ -25,7 +28,7 @@ import { ABILITY_NAMES } from '../core/rules2024.js';
 import { inWords, isObject } from '../core/store.js';
 import NUMBERS from './spell-power-numbers.js';
 
-const line = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+const line = (v) => String(v ?? '').replace(/\s+/g, ' ').replace(/\u2019/g, '\'').trim();
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 const levelWord = (n) => (n === 0 ? 'a cantrip' : `level ${n}`);
 
@@ -59,19 +62,74 @@ function howOfMech(m) {
   return how;
 }
 
-/** Words that say the damage comes again on a later turn. A save at the end of each turn that only ends the spell is none of them. */
-const AGAIN = new RegExp(['\\bagain\\b', '\\blater turns\\b', '\\beach of (?:its|your|their) (?:later )?turns\\b', '\\b(?:starts?|ends?) (?:its|it|their) turns?\\b',
-  '\\bwhen(?:ever)? (?:a|the|any|that) creature [^.]*\\b(?:moves|enters)\\b', '\\bfirst time\\b[^.]*\\bturn\\b', '\\bonce per turn\\b', '\\b(?:every|each) (?:turn|round)\\b',
-  '\\brepeat (?:the|this|that) attack\\b', '\\b(?:magic|bonus) action\\b'].join('|'), 'i');
-const EACH_HIT = /\bextra \d*d\d+\b[^.]*\b(?:whenever|each time|every time)\b|\b(?:whenever|each time|every time)\b[^.]*\bhits?\b[^.]*\bextra\b|\byour (?:weapon )?attacks\b[^.]*\bextra\b/i;
+/* Words that say the damage comes again on a later turn. Each is asked of one sentence, and the sentence has to speak of harm (or of healing) as well,
+   unless it tells of a place that hurts whoever comes in or stays. */
+const HARM = /\b(?:damag\w*|sav(?:e|es|ing)|attacks?|strikes?|hurls?|burns?|lash(?:es)?|blasts?|explodes?|exhales?|targeting)\b|\bhits?\b(?! points?)|\btakes? (?:it|this|that|the same)\b|\b(?:new|another) (?:cone|cube|cylinder|emanation|line|ray|sphere|bolt)\b/i;
+const HEALS = /\b(?:heal(?:s|ed|ing)?|regains?|restores?|gains?)\b/i;
+const PLACE = new RegExp(['\\b(?:starts?|ends?|starting|ending) (?:its|it|their|his or her) turns?\\b', '\\bwhen(?:ever)? (?:a|the|any|that) creature [^.]*\\b(?:moves|enters)\\b', '\\bfirst time\\b[^.]*\\bturn\\b'].join('|'), 'i');
+const TURNS = new RegExp(['\\bagain\\b', '\\blater turns\\b', '\\b(?:each|any|every) (?:one )?of (?:its|your|their|the [a-z]+\'s) (?:later )?turns\\b', '\\bany turn\\b',
+  '\\bat the (?:start|end) of (?:its|your|their|each|every|the [a-z]+\'s|a [a-z]+\'s) turns?\\b',
+  '\\bonce per turn\\b', '\\b(?:every|each) (?:turn|round)\\b',
+  '\\brepeat (?:the|this|that) attack\\b'].join('|'), 'i');
+const EVERY_TIME = /\b(?:whenever|every time|each time)\b/i;
+const ACTION = /\b(?:magic|bonus) action\b|\b(?:as|use|uses|using|with|take|takes) (?:an|your|its|their) action\b/i;
+/** An action that gets rid of the spell, or a save that does. */
+const RID = /\b(?:end(?:s|ing)? (?:the|it|its|this|that)|free|frees|escapes?|put out|puts out|douses?|extinguish(?:es)?|clear(?:s|ed)?|remove[sd]?|break free|checks?)\b/i;
+const SAVES_OUT = /\brepeats?\b[^.]*\bsav|\bsav(?:e|ing throw)\b[^.]*\bat the end of (?:each|every one) of (?:its|their|the [a-z]+'s) turns\b/i;
+const DICE = '\\d*d\\d+';
+const EACH_HIT = new RegExp([`\\b(?:extra|additional) ${DICE}\\b[^.]*\\b(?:whenever|each time|every time)\\b`, '\\b(?:whenever|each time|every time)\\b[^.]*\\bhits?\\b[^.]*\\b(?:extra|additional)\\b',
+  '\\b(?:your|its|their|whose|weapon|melee|ranged) (?:[a-z]+ )?attacks\\b[^.]*\\b(?:extra|additional)\\b', '\\battacks (?:you|it|they|the target) makes?\\b[^.]*\\b(?:extra|additional)\\b',
+  '\\b(?:each|every) (?:[a-z]+ )?(?:attack|hit|strike)\\b[^.]*\\b(?:does|do|deals?)\\b[^.]*\\b(?:extra|additional)\\b'].join('|'), 'i');
 
-const SEVERAL = /\beach (?:creature|target|foe|enemy)\b|\bup to (?:two|three|four|five|six|seven|eight|nine|ten|\d+) (?:[a-z]+ )?(?:creatures|targets|foes|allies)\b/i;
+const SEVERAL = /\b(?:each|every) (?:other )?(?:creature|target|foe|enemy)\b|\ball (?:the |other |of the )?(?:[a-z]+ )?(?:creatures|targets|foes|enemies)\b|\bup to (?:two|three|four|five|six|seven|eight|nine|ten|\d+) (?:[a-z]+ )?(?:creatures|targets|foes|allies)\b/i;
+
+/* Strength that words may name and numbers may lack: [what it is called, how it is known, the kinds of rule that hold it]. */
+const STEMS = { Blinded: 'blind(?:s|ed)', Charmed: 'charm(?:s|ed)', Deafened: 'deafen(?:s|ed)', Frightened: 'frighten(?:s|ed)', Grappled: 'grappl(?:es|ed)', Incapacitated: 'incapacitate[sd]?',
+  Invisible: 'invisible', Paralyzed: 'paraly[sz]e[sd]?', Petrified: 'petrif(?:y|ies|ied)', Poisoned: 'poisoned', Prone: 'prone', Restrained: 'restrain(?:s|ed)?', Stunned: 'stun(?:s|ned)?', Unconscious: 'unconscious' };
+const STATES = Object.entries(STEMS).map(([name, stem]) => [name, new RegExp(`\\b${stem}\\b`, 'i')]);
+const NAMED = [
+  ['dying or dropping to 0 Hit Points', /\b(?:dies|slain|slays)\b|\b(?:is|are) killed\b|\bkills? (?:it|them|the|a|that)\b|\b(?:or|will|must|they|creatures|targets) die\b(?! roll)|\b0 hit points\b/i],
+  ['Exhaustion', /\bexhaust(?:ion|ed)\b/i],
+  ['Resistance', /\bresistan(?:ce|t)\b/i, ['resistance']],
+  ['Immunity', /\bimmun(?:e|ity|ities)\b/i, ['immunity']],
+  ['Vulnerability', /\bvulnerab(?:le|ility)\b/i, ['vulnerability']],
+  ['AC', /\bAC\b|\b[Aa]rmou?r [Cc]lass\b/, ['ac_bonus']],
+  ['Advantage', /\badvantage\b(?! on (?:this|that|the) sav)/i, ['advantage_rule']],
+  ['Disadvantage', /\bdisadvantage\b/i, ['advantage_rule']],
+  ['Speed', /\b(?:its|their|your|walking|fly|flying|swim|climb|[a-z]+'s) speed\b|\bspeed (?:is|of \d|becomes|drops|increases|decreases)\b|\bdifficult terrain\b|\bcan(?:'t|not) (?:move|take (?:an )?(?:actions?|reactions?))\b/i, ['speed_bonus', 'speed_times']],
+  ['moving a creature', /\b(?:pushed|pushes|pulled|pulls|teleports?|teleported)\b/i],
+  ['stopping healing', /\b(?:can't|cannot) regain\b/i],
+  ['healing', /(?<!\b(?:can't|cannot) )\bregains? (?:[^.]* )?hit points?\b|\bheals? (?:it|you|a|the|for)\b/i],
+  ['temporary hit points', /\btemporary hit points?\b/i],
+];
+/** These lie on many of the spells the weights were learned from. They keep one from being called too weak, and no more than that. */
+const SMALL = new Set(['Advantage', 'Disadvantage', 'Speed', 'moving a creature', 'stopping healing', 'the Invisible condition']);
+/** The sentence that tells when a spell is over is no strength of it. */
+const OVER = /\b(?:spell|effect|duration)\b[^.]*\bends?\b|\buntil\b[^.]*\b(?:dies|die|0 hit points)\b/i;
 
 const lasts = (spell) => /\b(?:\d+ (?:minute|hour|day)s?|(?:[2-9]|\d\d+) rounds|until dispelled)\b/i.test(String(spell.duration || '').split('\n')[0]);
-const comesAgain = (spell) => lasts(spell) && line(spell.text).split(/(?<=[.!?]) /)
-  .some((s) => AGAIN.test(s) && !(/\brepeats?\b[^.]*\bsav/i.test(s) && !/damage/i.test(s)));
+const sentences = (spell) => line(spell.text).split(/(?<=[.!?]) /);
+const comesAgain = (spell, kind) => lasts(spell) && sentences(spell).some((s, i, all) => {
+  const hurts = /\bdamage\b/i.test(s);
+  if (SAVES_OUT.test(s) && !hurts) return /\bdamage\b/i.test(all[i + 1] || '') && /\bfail/i.test(all[i + 1]);
+  if (PLACE.test(s)) return true;
+  if (!(kind === 'healing' ? HEALS : HARM).test(s)) return false;
+  if (TURNS.test(s)) return true;
+  if (EVERY_TIME.test(s)) return (hurts || kind === 'healing') && !/\bincreases? by\b/i.test(s);
+  return ACTION.test(s) && !RID.test(s);
+});
+
+/** What the words name of strength that is not among the numbers. */
+function namedIn(t) {
+  const text = t.said.filter((s) => !OVER.test(s)).join(' ');
+  const has = new Set(t.laid.map((r) => r.type));
+  const skip = { healing: Boolean(t.how.healing), 'temporary hit points': Boolean(t.how.tempHp) };
+  const states = STATES.filter(([name, re]) => !t.states.includes(name) && re.test(text)).map(([name]) => `the ${name} condition`);
+  return [...states, ...NAMED.filter(([name, re, rules = []]) => !skip[name] && !rules.some((r) => has.has(r)) && !t.states.includes(name) && re.test(text)).map(([name]) => name)];
+}
 
 const squaresOf = ({ size, shape }) => ({ cone: (size ** 2) / 2, cube: size ** 2, line: size * 5 }[shape] ?? Math.PI * size ** 2) / 25;
+const HUGE = squaresOf({ size: 60, shape: 'sphere' });
 /** How many foes such an area holds. A bigger one holds more, and never more than a fight has. */
 const foesIn = (area, n) => 1 + (n.most - 1) * (1 - Math.exp(-squaresOf(area) / n.squares));
 
@@ -99,15 +157,16 @@ export function traitsOf(spell, mech = null) {
   const area = isObject(how.area) && how.area.size > 0 ? how.area : null;
   const range = line(spell.range);
   const feet = Number(/^(\d+) (?:feet|foot|ft)/i.exec(range)?.[1] ?? NaN);
-  return {
+  const t = {
     kind, how, area, states, laid, amounts: kind === 'damage' ? list.map((d) => ({ dice: line(d.dice).replace(/ /g, ''), type: d.type || null })) : [{ dice: line(heals.dice).replace(/ /g, ''), type: null }],
     temp: kind === 'healing' && !how.healing, addsMod: Boolean(kind === 'damage' ? how.addsMod : heals.addsMod),
     attack: kind === 'damage' ? how.attack || null : null, save: kind === 'damage' && !how.attack ? how.save || null : null, half: Boolean(how.half),
     rays: kind === 'damage' && how.rays > 1 ? how.rays : 1, targets: how.targets > 1 ? how.targets : 1,
-    again: comesAgain(spell), lasting: lasts(spell), holds: Boolean(spell.concentration),
+    again: typeof how.again === 'boolean' ? how.again : comesAgain(spell, kind), told: typeof how.again === 'boolean', lasting: lasts(spell), holds: Boolean(spell.concentration),
     near: (/^(?:touch|self)\b/i.test(range) || feet <= 10) && !(area?.size > 30),
-    time: /^(?:1 )?bonus/i.test(time) ? 'bonus action' : /^(?:1 )?reaction/i.test(time) ? 'reaction' : 'action', text,
+    time: /^(?:1 )?bonus/i.test(time) ? 'bonus action' : /^(?:1 )?reaction/i.test(time) ? 'reaction' : 'action', text, said: sentences(spell),
   };
+  return landing(t, spell.level ?? 3, NUMBERS).whole > 0 ? t : { none: 'It rolls nothing yet.' };
 }
 
 /* ------------------------------------------------------------------ */
@@ -117,7 +176,7 @@ export function traitsOf(spell, mech = null) {
 /** A row of ten numbers, one for each slot level, read between two of them. */
 const at = (row, level) => { const x = clamp(level, 0, 9); const i = Math.floor(x); return row[i] + ((row[i + 1] ?? row[i]) - row[i]) * (x - i); };
 
-/** What lands on one creature, and on how many: { each, foes, chance }. */
+/** What lands on one creature, and on how many: { whole, each, foes, chance }. `whole` is all that is rolled for it. */
 function landing(t, level, n) {
   let whole = 0;
   let dice = 0;
@@ -132,7 +191,7 @@ function landing(t, level, n) {
   const chance = t.attack ? at(n.hits, level) : t.save ? at(n.fails[t.save], level) : 1;
   // A critical hit, one attack in twenty, rolls the dice once more.
   const each = t.rays * (t.attack ? chance * whole + dice / 20 : chance * whole + (1 - chance) * (t.half ? whole / 2 : 0));
-  return { each: Math.max(0, each), foes, chance };
+  return { whole, each: Math.max(0, each), foes, chance };
 }
 
 /** The columns the weights belong to. The first is always 1. */
@@ -155,10 +214,16 @@ export function levelOf(t, n = NUMBERS) {
 /** How far off it may be there, up or down. High levels have few spells to learn from. */
 export const spreadAt = (level, kind, n = NUMBERS) => n.spread[kind] * (1 + clamp(level, 0, 9) / 5);
 
-/** The whole levels it may be: 10 stands for more than any slot gives. */
+/**
+ * The whole levels it may be: 10 stands for more than any slot gives. One slot
+ * level alone looks surer than it is, so the nearer neighbour is always named too.
+ */
 export function bandOf(level, kind, n = NUMBERS) {
   const by = Math.max(0.5, spreadAt(level, kind, n));
-  return { low: clamp(Math.ceil(level - by), 0, 10), high: clamp(Math.floor(level + by), 0, 10) };
+  const low = clamp(Math.ceil(level - by), 0, 10);
+  const high = clamp(Math.floor(level + by), 0, 10);
+  if (low !== high || low === 0 || low === 10) return { low, high };
+  return level >= low ? { low, high: high + 1 } : { low: low - 1, high };
 }
 
 const bandWords = ({ low, high }) => (low > 9 ? 'more than level 9' : high > 9 ? `level ${low} or more` : low === high ? levelWord(low)
@@ -168,40 +233,51 @@ const bandWords = ({ low, high }) => (low > 9 ? 'more than level 9' : high > 9 ?
 /* other dice, and a bigger slot                                       */
 /* ------------------------------------------------------------------ */
 
-/** The same amounts with `n` dice of the first kind, or `n` points where it has no dice; the second kind keeps its share. */
-function scaled(amounts, n) {
+/** The same amounts with `n` dice of the first kind, or `n` points where it has no dice; the second kind keeps its share, and with `flats` so does what is added. */
+function scaled(amounts, n, flats = false) {
   const first = parse(amounts[0].dice);
-  const had = first.dice[0]?.n || first.flat || 1;
+  const times = n / (first.dice[0]?.n || first.flat || 1);
   return amounts.map((a, i) => {
     const { dice: [g], flat } = parse(a.dice);
-    const more = i ? Math.max(1, Math.round((g?.n || flat) * n / had)) : n;
-    return { ...a, dice: g ? `${more}d${g.sides}${flat ? `${flat > 0 ? '+' : ''}${flat}` : ''}` : String(more) };
+    const more = i ? Math.max(1, Math.round((g?.n || flat) * times)) : n;
+    const adds = flats ? Math.round(flat * times) : flat;
+    return { ...a, dice: g ? `${more}d${g.sides}${adds ? `${adds > 0 ? '+' : ''}${adds}` : ''}` : String(more) };
   });
 }
 const amountWords = (list) => list.map((a) => a.dice).join(' and ');
 
 /** What to roll so that it plays like `wish`: { from, to, say }, or { say } where dice alone do not do it. */
 function diceFor(t, wish, now) {
-  const step = parse(t.amounts[0].dice).dice.length ? 1 : 5;
+  const { dice: rolled, flat } = parse(t.amounts[0].dice);
   const less = now > wish;
-  const near = [];
-  for (let n = step; n <= 99 * step; n += step) {
-    const amounts = scaled(t.amounts, n);
-    const level = levelOf({ ...t, amounts });
-    if (level > wish + 0.5) break;
-    if (level > wish - 0.5 || wish === 0) near.push(amounts);
-  }
   const has = amountWords(t.amounts);
-  if (!near.length) {
+  // Whatever the answer would call fitting is looked for, first with what is added left alone.
+  const search = (flats) => {
+    const fits = [];
+    for (let n = 1; n <= (rolled.length ? 99 : 500); n += 1) {
+      const amounts = scaled(t.amounts, n, flats);
+      const level = levelOf({ ...t, amounts });
+      const { low, high } = bandOf(level, t.kind);
+      if (low > wish) break;
+      if (high >= wish) fits.push({ amounts, level });
+    }
+    return fits;
+  };
+  let fits = search(false);
+  if (!fits.length && rolled.length && flat) fits = search(true);
+  if (!fits.length) {
     const other = less ? [t.area && 'a smaller area', t.targets > 1 && 'fewer creatures', t.rays > 1 && 'fewer rays', t.again && 'damage that comes only once',
       t.half && 'no damage on a made save', t.states.length && 'no condition'].filter(Boolean) : [];
-    return { from: null, to: null, say: `${less ? 'Fewer' : 'More'} dice alone do not bring it to ${levelWord(wish)}.${other.length ? ` ${other.length > 1 ? 'These help too' : 'This helps too'}: ${inWords(other)}.` : ''}` };
+    const alone = rolled.length ? `${less ? 'Fewer' : 'More'} dice alone do` : `A ${less ? 'smaller' : 'bigger'} amount alone does`;
+    return { from: null, to: null, say: `${alone} not bring it to ${levelWord(wish)}.${other.length ? ` ${other.length > 1 ? 'These help too' : 'This helps too'}: ${inWords(other)}.` : ''}` };
   }
+  const near = fits.filter(({ level }) => (level > wish - 0.5 || wish === 0) && level <= wish + 0.5);
+  const list = near.length ? near : fits;
   // One end is enough: the one that is nearest to what it has.
-  const from = amountWords(near[0]);
-  const to = amountWords(near.at(-1));
-  const best = less ? to : from;
-  return { from, to, say: `For ${levelWord(wish)}, use ${wish === 0 && less ? `${to} or less` : from === to ? from : `${from} to ${to}`} instead of ${has}${t.rays > 1 ? ' with each ray' : ''}.`, best };
+  const from = amountWords(list[0].amounts);
+  const to = amountWords(list.at(-1).amounts);
+  const amount = wish === 0 && less ? `${to} or less` : `about ${from === to ? from : `${from} to ${to}`}`;
+  return { from, to, say: `To play like ${levelWord(wish)} it would ${rolled.length ? 'roll' : t.kind === 'healing' ? 'give' : 'do'} ${amount} instead of ${has}${t.rays > 1 ? ' with each ray' : ''}.`, best: less ? to : from };
 }
 
 /** What a bigger slot makes of it. */
@@ -233,7 +309,10 @@ function upOf(t, level) {
       : slow ? { each: null, verdict: 'flat', say: 'It grows more slowly than the cantrips of the rules.' } : { each: null, verdict: 'usual', say: 'It grows as the cantrips of the rules do.' };
   }
   if (!up || level > 8 || !Object.values(up).some(Boolean)) return null;
-  const top = Math.min(9, level + 3);
+  // Creatures past the sixth are not counted, so only the slots before that are looked at.
+  const room = up.targets > 0 ? Math.floor((NUMBERS.most - t.targets) / up.targets) : 9;
+  if (room < 1) return { each: null, verdict: 'none', say: `A higher slot adds creatures, and more than ${NUMBERS.most} are not counted.` };
+  const top = Math.min(9, level + Math.min(3, room));
   const each = Math.round(((levelOf(raised(t, top - level)) - levelOf(t)) / (top - level)) * 10) / 10;
   const [low, high] = NUMBERS.slots;
   const verdict = each > high ? 'steep' : each < low ? 'flat' : 'usual';
@@ -245,8 +324,12 @@ function upOf(t, level) {
 /* the answer                                                          */
 /* ------------------------------------------------------------------ */
 
-const levels = (x) => { const n = Math.round(Math.abs(x) * 10) / 10; return n === 1 ? '1 level' : `${n} levels`; };
+/** How much a part adds or takes, no finer than half a level: the weights are not known better than that. */
+const about = (x) => { const n = Math.round(Math.abs(x) * 2) / 2; return n === 0 ? 'a little' : n === 0.5 ? 'about half a level' : n === 1 ? 'about a level' : `about ${n} levels`; };
 const outOf = (p) => `${Math.round(p * 100)} times in 100`;
+
+/** The conditions on top that the weight for one stands for. */
+const counted = (t) => t.states.filter((s) => NUMBERS.states.includes(s));
 
 /** What the number is made of, in plain words. */
 function partsOf(t, level) {
@@ -254,40 +337,48 @@ function partsOf(t, level) {
   const w = NUMBERS.weights[t.kind];
   const out = [];
   const all = `${amountWords(t.amounts)}${t.addsMod ? ' and the spellcasting modifier' : ''}${t.rays > 1 ? `, ${t.rays} times` : ''}`;
-  const about = Math.round(each);
-  if (t.kind === 'healing') out.push({ what: 'amount', say: `${all} ${t.temp ? 'gives' : 'heals'} about ${about}${t.temp ? ' temporary hit points' : ''}.` });
+  const lots = Math.round(each);
+  if (t.kind === 'healing') out.push({ what: 'amount', say: `${all} ${t.temp ? 'gives' : 'heals'} about ${lots}${t.temp ? ' temporary hit points' : ''}.` });
   else {
     const lands = t.attack ? `An attack at that level hits the usual foe ${outOf(chance)}` : t.save ? `The usual foe fails a ${ABILITY_NAMES[t.save]} save ${outOf(chance)}${t.half ? ' and takes half on a made one' : ''}` : 'Nothing can make it miss';
-    out.push({ what: 'amount', say: `${all}: ${lands}. That comes to about ${about} damage on a foe.` });
+    out.push({ what: 'amount', say: `${all}: ${lands}. That comes to about ${lots} damage on a foe.` });
   }
   if (foes >= 1.15) {
-    out.push({ what: 'area', say: `${t.targets > 1 ? `${t.targets} creatures` : `A ${t.area.size}-foot ${t.area.shape} catches about ${Math.round(foes * 10) / 10} foes, and that`} ${t.targets > 1 ? 'add' : 'adds'} about ${levels(w[2] * Math.log2(foes))}.` });
+    const who = t.kind === 'healing' ? 'creatures' : 'foes';
+    const more = about(w[2] * Math.log2(foes));
+    out.push({ what: 'area', say: t.targets > 1 ? `${t.targets} creatures add ${more}.` : `A ${t.area.size}-foot ${t.area.shape} catches ${foes < 1.5 ? `a little more than one ${t.kind === 'healing' ? 'creature' : 'foe'}` : `about ${Math.round(foes)} ${who}`}, and that adds ${more}.` });
   }
   if (t.kind === 'damage') {
-    if (t.again) out.push({ what: 'again', say: `Its words say that the damage comes again on later turns: about ${levels(w[3])} more.` });
-    const [state] = t.states.filter((s) => NUMBERS.states.includes(s));
-    if (state) out.push({ what: 'condition', say: `The ${state} condition on top adds about ${levels(w[4])}. Only a few spells of the rules tell how much.` });
-    if (t.near) out.push({ what: 'range', say: `The caster has to be close: about ${levels(w[5])} less.` });
+    if (t.again) out.push({ what: 'again', say: `${t.told ? 'The' : 'By its words, the'} damage comes again on later turns: that adds ${about(w[3])}.` });
+    const states = counted(t);
+    if (states.length) out.push({ what: 'condition', say: `The ${inWords(states)} condition${states.length > 1 ? 's' : ''} on top add${states.length > 1 ? '' : 's'} ${about(w[4])}. Only a few spells of the rules tell how much.` });
+    if (t.near) out.push({ what: 'range', say: `The caster has to be close: that takes ${about(w[5])} off.` });
   }
   return out;
 }
 
-/** What is in it and not in the measure: [{ say, more }]. With `more` it is stronger than was measured. */
+/** What is in it and not in the measure: [{ say, more, small }]. With `more` it is stronger than was measured, with `small` only by what is usual. */
 function cannotOf(t) {
   const out = [];
-  const not = (say, more = false) => { out.push({ say, more }); };
+  const not = (say, more = false, small = false) => { out.push({ say, more, ...(small ? { small } : {}) }); };
   const odd = t.states.filter((s) => t.kind === 'healing' || !NUMBERS.states.includes(s));
   if (odd.length) not(`The ${inWords(odd)} condition${odd.length > 1 ? 's are' : ' is'} not in this number.`, true);
+  if (t.kind === 'damage' && counted(t).length > 1) not('Only one of its conditions is counted.', true);
+  if (t.kind === 'damage' && t.how.healing) not('The healing in it is not in this number.', true);
+  if (!t.temp && t.how.tempHp) not('The temporary hit points in it are not in this number.', true);
+  if (t.targets > NUMBERS.most || (t.targets === 1 && t.area && squaresOf(t.area) > HUGE)) not(`It reaches more than a usual fight holds. Only ${NUMBERS.most} are counted.`, true);
   if (t.laid.some((r) => r.type !== 'condition')) not('The bonus or penalty that it leaves is not in this number.', true);
   if (t.how.summons) not('What it brings is not in this number.', true);
   if (t.time !== 'action') not(`That it takes only a ${t.time} is not counted: the spells of the rules show no clear price for it.`);
   if (t.holds && !t.again) not('Concentration is not counted.');
   if (t.kind === 'healing' && t.temp) not('Temporary hit points are measured like healing, for want of enough spells that give them.');
   if (t.kind === 'healing') not('There are few healing spells to measure by, so this is rough.');
-  if (t.kind === 'damage' && t.lasting && !t.again) not('Its words do not say that the damage comes again on later turns, so it is counted once.');
+  if (t.kind === 'damage' && t.lasting && !t.again && !t.told) not('Nothing was found in its words that brings the damage back on later turns, so it is counted once.', true);
   // Where the words say more than the numbers do, the numbers were read or filled in short.
   if (t.kind === 'healing' && t.again) not('Its words say that it comes again on later turns, and it is counted once.', true);
   if (t.targets === 1 && !t.area && SEVERAL.test(t.text)) not('Its words reach several creatures, and its numbers one.', true);
+  const named = namedIn(t);
+  if (named.length) not(`Its words name ${inWords(named)}. That is not in this number.`, true, named.every((x) => SMALL.has(x)));
   if (!t.addsMod && /\bplus your spellcasting (?:ability )?modifier\b/i.test(t.text)) not('Its words add the spellcasting modifier, and its numbers do not.', true);
   if (t.save && !t.half && /\bhalf (?:as much|the (?:initial )?)\s*damage\b/i.test(t.text)) not('Its words give half damage on a made save, and its numbers none.', true);
   const own = JSON.stringify(t.how).match(/\d+d\d+/g) || [];
@@ -307,10 +398,11 @@ const NOTHING = { judged: false, kind: null, middle: null, low: null, high: null
  *   middle    where in it, for sorting. Not for a screen: it looks more exact than it is
  *   atLeast   part of it was not measured and makes it stronger than this
  *   verdict   'over' plays higher than its level, 'under' lower, 'level' in the band,
- *             'part' not over, but a part of it was not measured, 'none' nothing to compare
+ *             'part' not over, but a part of it was not measured (a small part, as many spells have it,
+ *             only keeps it from 'under'), 'none' nothing to compare
  *   say       "Plays like level 3 to 4. You set it to 2."
  *   parts     [{ what, say }] what it is made of
- *   cannot    [{ say, more }] what is not in it
+ *   cannot    [{ say, more, small }] what is not in it
  *   change    { from, to, best, say } dice that would bring it to `wish`, when it is over or under
  *   up        { each, verdict, say } what a bigger slot does, or null
  */
@@ -326,10 +418,10 @@ export function spellPower(spell, mech = null, { wish = spell?.level } = {}) {
   const cannot = cannotOf(t);
   const atLeast = cannot.some((c) => c.more);
   const set = Number.isInteger(wish) && wish >= 0 && wish <= 9;
-  const verdict = !set ? 'none' : wish < band.low ? 'over' : atLeast ? 'part' : wish > band.high ? 'under' : 'level';
+  const verdict = !set ? 'none' : wish < band.low ? 'over' : (wish > band.high ? atLeast : cannot.some((c) => c.more && !c.small)) ? 'part' : wish > band.high ? 'under' : 'level';
   const off = verdict === 'over' || verdict === 'under';
   const its = !set ? '' : verdict === 'level' ? ` That fits ${wish ? `level ${wish}` : 'a cantrip'}.`
-    : ` You set it to ${wish || 'a cantrip'}.${verdict !== 'part' ? '' : wish > band.high ? ' The part that is not measured may make up for that.' : ' The part that is not measured comes on top.'}`;
+    : ` You set it to ${wish || 'a cantrip'}.${verdict !== 'part' ? '' : wish > band.high ? ' The part that is not measured may make up for that.' : ' The part that is not measured may come on top.'}`;
   return { judged: true, kind: t.kind, middle, ...band, atLeast, verdict, say: `${atLeast ? 'What can be measured plays' : 'Plays'} like ${bandWords(band)}.${its}`,
     parts: partsOf(t, middle), cannot, change: off ? diceFor(t, wish, middle) : null, up: set ? upOf(t, wish) : null };
 }
@@ -345,7 +437,8 @@ export const GROUPS = [['over', 'Stronger than their level'], ['under', 'Weaker 
 /**
  * Many at once, such as a pack that was just read. `mechOf(spell)` gives the
  * numbers of one that has no `how` of its own. The furthest off come first.
- * { rows: [{ spell, power }], groups: { over: [...], ... }, say }
+ * { rows: [{ spell, power }], groups: { over: [...], ... }, say, note }
+ * `note` belongs above the list: what to do first where a machine read the numbers.
  */
 export function spellPowers(list, mechOf = () => null) {
   const rows = (list || []).filter((s) => isObject(s) && !s._error && !s.sameAs).map((spell) => ({ spell, power: spellPower(spell, isObject(spell.how) ? null : mechOf(spell)) }));
@@ -354,7 +447,8 @@ export function spellPowers(list, mechOf = () => null) {
   const groups = Object.fromEntries(GROUPS.map(([key]) => [key, rows.filter((r) => r.power.verdict === key)]));
   const n = rows.filter((r) => r.power.judged).length;
   const said = [['over', 'stronger than'], ['under', 'weaker than'], ['level', 'at']].filter(([k]) => groups[k].length).map(([k, words]) => `${groups[k].length} ${words} ${groups[k].length === 1 ? 'its' : 'their'} level`);
-  return { rows, groups, say: !rows.length ? 'There is no spell to measure.' : `${n} of ${rows.length} could be measured${said.length ? `: ${inWords(said)}` : ''}.` };
+  const read = rows.some(({ spell, power }) => power.judged && (!isObject(spell.how) || spell.look?.length));
+  return { rows, groups, note: read ? 'Some numbers were read out of the words by a machine. Look them over before you change a spell.' : null, say: !rows.length ? 'There is no spell to measure.' : `${n} of ${rows.length} could be measured${said.length ? `: ${inWords(said)}` : ''}.` };
 }
 
 /** How good the measure is, for the line under a list. */

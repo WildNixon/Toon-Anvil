@@ -32,7 +32,7 @@ export default {
   most: 6,
   squares: 60,
   weights: {
-    damage: [-4.091, 2.686, 0.43, 1.011, 0.96, -0.277],
+    damage: [-4.11, 2.685, 0.369, 1.201, 1.004, -0.276],
     healing: [-4.304, 2.596, 0.462],
   },
   spread: {
@@ -54,6 +54,6 @@ export default {
     Stunned: [['Power Word Stun', 8]],
   },
   slots: [0.3, 0.8],
-  say: 'Measured against 75 spells of the rules that do damage. 25 of them were kept aside to test it: it was off by 0.49 levels on average, and 21 of the 25 were in their band. Healing rests on 8 spells and is rougher.',
+  say: 'Measured against 75 spells of the rules that do damage. In a trial with 25 of them kept aside it was off by 0.49 levels on average, and 21 of the 25 were in their band. Of all 75, 5 come out stronger and 4 weaker than their level, Fireball among the stronger ones. So a spell outside its band is not always a mistake. Healing rests on 8 spells and is rougher.',
   states: ['Blinded', 'Frightened', 'Poisoned', 'Restrained'],
 };
