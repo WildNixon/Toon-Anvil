@@ -16,8 +16,9 @@ and are left as they are.
 ## [Unreleased]
 
 Checks: a skill, a tool or a saving throw outside a fight, from "what are my
-chances" to the DM asking every phone at once. The 2024 rules. Not released: the
-version is still 3.12.0.
+chances" to the DM asking every phone at once. The 2024 rules. Spells the DM
+makes, a species, a background, a feat and a whole class of your own in Build,
+and more of a PDF read. Not released: the version is still 3.12.0.
 
 What a player does reaches the fight. Reload any page that is still open.
 
@@ -28,6 +29,15 @@ What a player does reaches the fight. Reload any page that is still open.
   casting will do. A made spell is cast like one of the book: slot, attack, save,
   damage, Concentration, higher slots, what it leaves on somebody, the simulator.
   It can be kept from the players until it is shown to them.
+- **How strong a made spell is.** Under the maker's card: which level the spell
+  plays like beside the spells of the rules, what that is made of, what could not
+  be measured, and what would bring it to its own level. A note says when to look
+  yourself first, and a fold says how good the measure is. The form asks "Does the
+  damage come again on later turns?", and reads it from the words when you do not say.
+- **A book's spells into the maker.** Each spell a PDF gave has "Open in the spell
+  maker", which fills the form from what was read and marks what to look at. "Keep
+  all … spells" above the list keeps every one that is sound, writes over nothing,
+  and names those that are here already and those it refused, with the reason.
 - **Missing spells.** The same tab lists every spell the DM's homebrew names and no
   book here has. One press makes it, or says which spell is meant by the name.
 - **A pack of spells.** All of the DM's spells in one file and back again, with a look
@@ -109,16 +119,27 @@ What a player does reaches the fight. Reload any page that is still open.
   you answer. A book sent from the Deck or the Lobby has its card the next time you
   are in the workshop. "Always do this after an import" starts the measuring by
   itself, and never the keeping.
+- **A species, a background and a feat of your own.** Dropped as a page or a file,
+  or written by hand, looked over in a review and saved. Build then has them, marked
+  "(homebrew)", with their rules on the sheet.
+- **A whole class of your own.** With numbers of its own by level, points or dice to
+  spend, a list to choose from, and magic paid with points or with the slots of a
+  class of the rules. It is picked in Build with its subclasses, levels up, rests and
+  casts on the sheet. A hero whose class is not here keeps the hit points that were
+  saved, and a backup brings both back.
+- **A species, a background, a feat and a whole class that a PDF book lists** have
+  "Open the review" beside "Read" in the library.
 - **A subclass of a class of your own** is measured by the other subclasses of that
   class, beside the standard class most like it, with the reasons for that choice.
   What a simulated fight cannot play as itself is "not judged", and one subclass
-  alone has nothing to be balanced against. No number is changed for either.
+  alone has nothing to be balanced against. No number is changed for either. A
+  class that casts with the slots of a class of the rules casts in the measure too.
 - **More of a PDF is found.** Feats, species and backgrounds of both editions, a
   class alone in its PDF, things that grow by level or by state as one thing with
   its steps, lists of goods with their prices, creatures in a tight table, and the
   book's own rules, which are listed and never switched on. What the page did not
-  give is named. Build cannot use feats, species, backgrounds, goods, rules or whole
-  classes from a PDF yet: you can read them in the library.
+  give is named. Goods, rules and class options of a PDF are read in the library:
+  Build cannot use them yet.
 - **No word of a PDF is lost in silence.** What no list has stands under "other
   parts", and the answer names the pages that could not be read, a scan with a web
   site's line on every page among them.
@@ -150,7 +171,6 @@ What a player does reaches the fight. Reload any page that is still open.
 - **What became of a spell whose save is over** is named on your screen while the
   caster's phone still asks who has it: the save put its condition on the Ogre,
   nobody failed, or somebody failed and has nothing yet. You can put the line away.
-
 - **A script for the first evening at a table**, `docs/PLAYTEST.md`: seven steps with
   the button to press at each, a note sheet and three questions for the players.
   Afterwards `tools/tried.py` (on Windows `docs\playtest\WHAT-WAS-TRIED.bat`)
@@ -199,7 +219,7 @@ What a player does reaches the fight. Reload any page that is still open.
 - **What you keep from a PDF is what was read.** A spell keeps its classes and
   material, a creature its traits and experience. A creature without ability scores
   can be kept, and what is missing is named.
-What three reviews of the joined checks found, each with a test, and False Life.
+- What three reviews of the joined checks found, each with a test, and False Life:
 - Eleven spells of the rules (Charm Monster, Clone, Dancing Lights, Demiplane, Heat
   Metal, Knock, Message, Moonbeam, Planar Binding, Resurrection, Simulacrum) carried
   the first paragraph of their text in the duration too. The table of Reincarnate
@@ -247,10 +267,18 @@ What three reviews of the joined checks found, each with a test, and False Life.
   sold at the old price.** The Market says "It is not as it was. Look again."
 
 ### Not yet
-- A whole class of your own cannot be made or picked in Build yet. The measure knows one
-  that is in your homebrew, for its subclasses.
-- How much of a homebrew subclass the app carries out, rule by rule, and how strong a
-  made spell is, are worked out and tested, and no screen shows them yet.
+- How much of a homebrew subclass the app carries out, rule by rule, is worked out
+  and tested, and no screen shows it yet.
+- Balance all and "Measure" count the spells of the rules only. A spell you made
+  is cast in the simulator's own runs, and is not in those two measures.
+- How strong a made spell is, is said for damage and healing. A spell that does
+  neither is not judged.
+- "Keep all … spells" and "Open in the spell maker" are tried with books made for
+  the tests, and with no book of a publisher.
+- A background and a whole class out of a PDF book open in the review, and have not
+  been tried there. A species and a feat have.
+- A class of your own has no slot table of its own and no Pact Magic, and a
+  subclass page chosen with the forge closed is taken from level 3 on.
 - No table of people has played a night with any of this, nor a talk of 3.12. The
   script for that evening is ready; whether it fits in one, only the first shows.
 - "Say it another way" has still not been tried with a real model. The trial is
@@ -744,11 +772,8 @@ Reload any page that is still open from 3.6.0.
 
 ### Not yet
 - Species, backgrounds, feats and whole classes of your own are recognised, and
-  cannot be used in Build. They can, since the version after 3.12.0. A class may
-  have numbers of its own by level, points or dice to spend, a list to choose
-  from, and magic paid with points or with the slots of a class of the rules. Not
-  read out of a PDF book: whole classes, backgrounds, and species of the 2024
-  rules. Drop such a page by itself, or write it by hand.
+  cannot be used in Build. They can, since the version after 3.12.0: see
+  Unreleased.
 - An adventure is read into its parts. Its own screen comes with 3.8.
 
 ## [3.6.0] - 2026-12-24
