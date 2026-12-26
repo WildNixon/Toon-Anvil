@@ -152,7 +152,7 @@ export function planWords(p) {
  * lands with no save, one for each ray or dart: [{total, nat, crit, parts}],
  * with a null total for one that never misses.
  */
-export function rollSpell(p, d, { advantage = false, disadvantage = false, rng } = {}) {
+export function rollSpell(p, d, { advantage = false, disadvantage = false, crits, rng } = {}) {
   const rolls = [];
   const events = [];
   const told = [];
@@ -164,7 +164,7 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
     const atk = { name: p.name, attackBonus: p.toHit, damage: p.dice, damageBonus: 0,
       damageTypes: [p.type || 'chosen'] };
     for (let i = 1; i <= p.times; i += 1) {
-      const res = resolveAttack(atk, { attackerName: d.name, rng, dice: p.dieMore || [],
+      const res = resolveAttack(atk, { attackerName: d.name, crits, rng, dice: p.dieMore || [],
         advantage: advantage || p.advantage || d.condition?.attacksUp.length > 0,
         disadvantage: disadvantage || p.disadvantage || d.condition?.attacks.length > 0 });
       amounts.push(res.total);

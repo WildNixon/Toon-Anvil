@@ -226,6 +226,15 @@ def hp_given(effects) -> int:
                if r.get("type") == "hp_max")
 
 
+def up_again(saves) -> dict:
+    """The death saves of who has hit points again: upAgain() in app/core/engine.js.
+    A table can keep the failures until a rest, and then `keep` stands beside them."""
+    saves = _dict(saves)
+    if saves.get("keep") in ("short", "long") and 0 < _whole(saves.get("failures")) < 3:
+        return {"successes": 0, "failures": _whole(saves["failures"]), "keep": saves["keep"]}
+    return {"successes": 0, "failures": 0}
+
+
 def keep_hp(hero, before, ended, back) -> None:
     """The maximum moved with the effects, and hit points with it. Nobody is
     healed by one that ends and comes back, and nobody dies of it."""
@@ -239,7 +248,7 @@ def keep_hp(hero, before, ended, back) -> None:
     if more > 0:
         hp["current"] = now + (sum(_whole(_dict(e.get("over")).get("lost")) for e in back) if back else more)
         if now <= 0 < hp["current"]:
-            hero["deathSaves"] = {"successes": 0, "failures": 0}
+            hero["deathSaves"] = up_again(hero.get("deathSaves"))
     else:
         top = hp["max"] if _count(hp.get("max")) else now
         hp["current"] = min(now, top)
@@ -1297,7 +1306,7 @@ def healed(hero, amount, top=None) -> tuple:
         now = max(was, min(now, _whole(top)))
     out = {**hero, "hp": {**hp, "current": now}}
     if now > 0 and hero.get("deathSaves"):
-        out["deathSaves"] = {"successes": 0, "failures": 0}
+        out["deathSaves"] = up_again(hero["deathSaves"])
     return out, now - was
 
 

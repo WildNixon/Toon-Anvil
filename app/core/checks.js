@@ -16,7 +16,9 @@
 
 import { ABILITIES, ABILITY_NAMES, SKILLS } from './rules2024.js';
 import { title, toolFacts } from './feats.js';
+import { makesIt } from './dice.js';
 import { checkChance } from './fight.js';
+import { byFace } from './tablerules.js';
 
 export const CHECK_TYPES = ['check_called', 'check_answered', 'check_closed'];
 
@@ -43,14 +45,16 @@ export function askWords(ask, equipment) {
  *
  * A save is the hero's own save. `own.fails` says that the rules fail it, and
  * its two names are the two a save is logged by: the fight's and the sheet's.
+ * `rules` are the rules of the table: `own.naturals` says that a 20 and a 1 decide.
  */
-export function heroCheck(d, ask, equipment, dc = null) {
+export function heroCheck(d, ask, equipment, dc = null, rules = null) {
   const { skill = null, tool = null, ability = '', save = null } = ask;
+  const naturals = byFace(rules, save ? 'save' : 'check') ? { naturals: true } : {};
   if (save) {
     const own = d.saves?.[save];
     if (!own || !ABILITIES.includes(save)) return null;
     const label = `${ABILITY_NAMES[save]} save`;
-    return { own: { ...own, ability: save, label }, lacks: false,
+    return { own: { ...own, ...naturals, ability: save, label }, lacks: false,
       names: [{ kind: 'save', label }, { kind: 'save', label: `${save.toUpperCase()} save` }] };
   }
   const usual = usualAbility(ask, equipment);
@@ -60,16 +64,21 @@ export function heroCheck(d, ask, equipment, dc = null) {
   // for whoever helped with it (SRD 5.2.1, Help: only the helper needs the proficiency).
   own = own || d.checkFor({ skill, ability: ability || usual, ...(lacks ? { tried: tool } : {}) });
   if (!own) return null;
+  own = { ...own, ...naturals };
   const ways = [own];
   // Rage lets five skills be rolled with Strength. They will, when it is better.
   const other = !tool && !ability && d.skills[skill]?.other;
   if (other) {
-    ways.push(d.checkFor({ skill, ability: other.ability }));
+    ways.push({ ...d.checkFor({ skill, ability: other.ability }), ...naturals });
     const worth = (w) => (dc ? checkChance(w, dc) : w.passive);
     if (worth(ways[1]) > worth(own)) [, own] = ways;
   }
   return { own, lacks, names: ways.map((w) => ({ kind: w.tool ? 'tool' : w.skill ? 'skill' : 'check', label: w.label })) };
 }
+
+/** Did this total make it? `own` is heroCheck()'s: a low die that a rule of theirs lifts is no 1 any more. */
+export const madeIt = (own, { total, nat = null }, dc) => makesIt({ total, nat,
+  lifted: own?.floor && nat !== null && nat < own.floor.at ? { to: own.floor.at } : null }, dc, own?.naturals);
 
 /** The chance of what heroCheck() gave against a DC. What the rules fail has none. */
 export const chanceOf = (at, dc) => (at.own.fails ? 0 : checkChance(at.own, dc));
@@ -104,7 +113,8 @@ export function takeCheckRolls(w, events, namesOf) {
     const had = w.got.get(ev.characterId);
     // A die added to a roll from before the press belongs to that roll.
     if (!how || (how !== 'roll' && !had)) continue;
-    w.got.set(ev.characterId, { total, note: [had && 'rolled again', how !== 'roll' && how].filter(Boolean).join(', ') });
+    const nat = how === 'roll' ? ev.payload.nat ?? null : had.nat;
+    w.got.set(ev.characterId, { total, ...(nat === null || nat === undefined ? {} : { nat }), note: [had && 'rolled again', how !== 'roll' && how].filter(Boolean).join(', ') });
     changed = true;
   }
   return changed;

@@ -13,12 +13,13 @@
  */
 
 import { conditionRules } from './conditions.js';
-import { addedWords, parse, rollOwn } from './dice.js';
+import { addedWords, makesIt, parse, rollOwn } from './dice.js';
 import { CONDITIONS } from './rules2024.js';
 import { DAMAGE_TYPES, concentrationDc, endConcentration, mitigate, oweSave } from './engine.js';
 import { bends, counted } from './laid.js';
 import { defaultRng } from './rng.js';
 import { SKILLS } from './rules2024.js';
+import { settingsOf } from './tablerules.js';
 import { readRolls } from './tilts.js';
 
 /* ------------------------------------------------------------------ */
@@ -74,7 +75,10 @@ export function checkChance(own, dc, mode = {}) {
   let [chance, all, none] = [0, true, true];
   for (const [t, p] of extra) {
     const need = dc - (own.mod || 0) - t;
-    const faces = need <= (own.floor?.at || 1) ? 20 : Math.max(0, 21 - need);
+    const low = own.floor?.at || 1;
+    let faces = need <= low ? 20 : Math.max(0, 21 - need);
+    // Where the die decides: a 20 always makes it, and a 1 that nothing lifts never does.
+    if (own.naturals) faces = Math.max(1, low > 1 ? faces : Math.min(19, faces));
     chance += p * both(faces / 20, lean);
     if (faces < 20) all = false;
     if (faces > 0) none = false;
@@ -121,11 +125,13 @@ export const DC_LADDER = [{ dc: 5, words: 'Very easy' }, { dc: 10, words: 'Easy'
  * could already make, so 17d6 is seventeen small sums and the answer is
  * exact. `crit` doubles the dice and never the flat bonus, as roll() does.
  */
-export function spread(expr, { crit = false } = {}) {
+export function spread(expr, { crit = false, crits = 'double' } = {}) {
   const spec = parse(expr);
-  let chances = new Map([[spec.flat, 1]]);
+  const way = crit ? crits || 'double' : 'none';
+  const most = way === 'most' ? spec.dice.reduce((n, g) => n + g.sign * g.n * g.sides, 0) : 0;
+  let chances = new Map([[spec.flat * (way === 'all' ? 2 : 1) + most, 1]]);
   for (const g of spec.dice) {
-    for (let i = 0; i < (crit ? g.n * 2 : g.n); i += 1) {
+    for (let i = 0; i < (['double', 'all'].includes(way) ? g.n * 2 : g.n); i += 1) {
       const next = new Map();
       for (const [total, p] of chances) {
         for (let face = 1; face <= g.sides; face += 1) {
@@ -142,6 +148,16 @@ export function spread(expr, { crit = false } = {}) {
   return { min: Math.max(0, Math.min(...totals)), max: Math.max(0, ...totals), mean, chances };
 }
 
+/**
+ * What a critical hit of `by` on `target` does at this table (`crits` of roll()
+ * in dice.js). `rule` is settingsOf(rules, 'critical-hits'). A foe's may be a
+ * plain hit against a hero of a low level.
+ */
+export function critsOn(rule, by, target) {
+  if (!rule) return 'double';
+  return by.side === 'enemy' && target?.kind === 'pc' && target.level < rule.plainBelow ? 'none' : rule.damage;
+}
+
 /** What one swing does on the whole: misses count as nothing, crits as more. */
 export function usualDamage(act, ac, mode = {}) {
   const { hit, crit } = hitChance(act.bonus, ac, mode);
@@ -149,7 +165,7 @@ export function usualDamage(act, ac, mode = {}) {
   let doubled = 0;
   for (const part of act.parts || []) {
     plain += spread(part.dice).mean;
-    doubled += spread(part.dice, { crit: true }).mean;
+    doubled += spread(part.dice, { crit: true, crits: mode.crits }).mean;
   }
   return (hit - crit) * plain + crit * doubled;
 }
@@ -356,14 +372,42 @@ export const QUICK_FOES = [
 /* ------------------------------------------------------------------ */
 
 /**
- * Initiative, highest first. Then a place the DM gave by hand, then the
- * better modifier, then the name: the same order however often it is sorted.
+ * Initiative, highest first. Then a place the DM gave by hand, then the side
+ * that wins a tie at this table (`ties`: 'heroes', 'foes', or 'better' for
+ * neither), then the better modifier, then the name: the same order however
+ * often it is sorted.
  */
-export function sortOrder(list) {
+export function sortOrder(list, ties = 'better') {
+  const first = ties === 'heroes' ? 'ally' : ties === 'foes' ? 'enemy' : null;
   return list.sort((a, b) => (b.init ?? -99) - (a.init ?? -99)
     || (a.ord || 0) - (b.ord || 0)
+    || (first && (sideHere(b) === first) - (sideHere(a) === first))
     || ((b.initMod || 0) - (a.initMod || 0))
     || String(a.name).localeCompare(String(b.name)));
+}
+
+const sideHere = (c) => (c.side === 'enemy' ? 'enemy' : 'ally');
+
+/**
+ * Each side rolls once: a plain d20 for the heroes and theirs, one for the
+ * foes, and nothing is added. A number the DM typed stays. When both fall the
+ * same and no side wins a tie, they fall again, or the sides would mix.
+ */
+export function rollSides(list, ties, rng) {
+  const n = {};
+  do { n.ally = rng.die(20); n.enemy = rng.die(20); } while (n.ally === n.enemy && !['heroes', 'foes'].includes(ties));
+  for (const c of list) if (c.initBy !== 'dm') c.init = n[sideHere(c)];
+}
+
+/** What the side of somebody who walks in later rolled, or null when nobody of it is there. */
+export const sideNumber = (list, c) => list.find((x) => x !== c && x.initBy !== 'dm' && x.init != null && sideHere(x) === sideHere(c))?.init ?? null;
+
+/** What a tick on Flanking does to a melee attack at this table: { advantage, plus, words }, or null where it is not played. */
+export function flankGives(rules) {
+  const rule = settingsOf(rules, 'flanking');
+  if (!rule?.on) return null;
+  const plus = { plus2: 2, plus1: 1 }[rule.gives] || 0;
+  return { advantage: !plus, plus, words: plus ? `+${plus}` : 'Advantage' };
 }
 
 /**
@@ -841,6 +885,7 @@ function byKind(parts) {
  * oldest first. `total` is null for one that never misses. A natural 1 is not
  * among them: it missed whoever it was for.
  */
+const FLANKS = ['Advantage', '+2', '+1'];
 export function openHits(events, fight, now = Date.now()) {
   if (!fight?.started || !fight.fightId) return [];
   const done = new Set(fight.struck || []);
@@ -855,7 +900,8 @@ export function openHits(events, fight, now = Date.now()) {
       const id = swing ? ev.id : `${ev.id}:${i}`;
       if (done.has(id) || !soundParts(h?.parts) || (h.total !== null && !isWhole(h.total, -20, 99))) return;
       out.push({ id, at: ev.ts, characterId: ev.characterId || null, what: String((swing ? p.weapon : p.spell) || 'An attack').slice(0, 60),
-        total: h.total, crit: h.crit === true, parts: byKind(h.parts) });
+        total: h.total, crit: h.crit === true, parts: byKind(h.parts),
+        ...(FLANKS.includes(p.flank) ? { flank: p.flank } : {}) });
     });
   }
   return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
@@ -875,7 +921,7 @@ export function openHits(events, fight, now = Date.now()) {
  * None of the four is ever sent to a player.
  */
 export function newCall({ ability, dc, targets, label = '', showDc = false, damage = null, type = null, half = true,
-  parts = null, inAura = null, from = null, puts = null }) {
+  parts = null, inAura = null, from = null, puts = null, naturals = false }) {
   const kinds = parts && parts.map((p) => ({ amount: Math.floor(Number(p?.amount)) || 0, type: p?.type || null }))
     .filter((p) => p.amount > 0);
   const n = kinds ? kinds.reduce((sum, p) => sum + p.amount, 0) : Math.floor(Number(damage));
@@ -883,7 +929,7 @@ export function newCall({ ability, dc, targets, label = '', showDc = false, dama
     label: String(label || '').trim().slice(0, 60), showDc: Boolean(showDc),
     damage: Number.isFinite(n) && n > 0 ? n : null,
     type: (kinds ? kinds.length === 1 && kinds[0].type : type) || null, half: Boolean(half),
-    targets: [...new Set(targets)], answers: {},
+    targets: [...new Set(targets)], answers: {}, ...(naturals ? { naturals: true } : {}),
     ...(kinds ? { parts: kinds } : {}), ...(inAura ? { inAura: [...new Set(inAura)] } : {}), ...(from ? { from: { ...from } } : {}),
     ...(puts?.names?.length ? { puts: { names: [...new Set(puts.names)], ends: puts.ends || null } } : {}) };
 }
@@ -891,7 +937,7 @@ export function newCall({ ability, dc, targets, label = '', showDc = false, dama
 /** A total came in. The first one stands: a second is not a second try. */
 export function answerCall(call, id, { total, nat = null, by = 'app', faces = null, why = null }) {
   if (!call.targets.includes(id) || call.answers[id] || !Number.isFinite(total)) return false;
-  call.answers[id] = { total, nat, by, pass: total >= call.dc, ...(faces ? { faces } : {}), ...(why ? { why } : {}) };
+  call.answers[id] = { total, nat, by, pass: makesIt({ total, nat }, call.dc, call.naturals), ...(faces ? { faces } : {}), ...(why ? { why } : {}) };
   return true;
 }
 
@@ -1007,7 +1053,7 @@ export function settleCall(call, rows, { statOf = itsOwn, rng = defaultRng, lain
     if (before > 0 && hp === 0 && !radiant && has(stat, 'Undead Fortitude')) {
       const dc = 5 + amount;
       const r = rollEdge(foeEdge(c, { ability: 'con', inAura: call.inAura }, { rows, statOf, lain }), saveMod(stat, 'con') ?? 0, rng);
-      stays = { dc, face: r.nat, total: r.total, saved: r.total >= dc };
+      stays = { dc, face: r.nat, total: r.total, saved: makesIt(r, dc, call.naturals) };
       if (stays.saved) hp = 1;
     }
     return { id: c.id, name: c.name, pass: call.answers[c.id].pass, amount, healed, stays, hp, temp: had - spared,

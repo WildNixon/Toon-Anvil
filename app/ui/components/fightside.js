@@ -16,6 +16,7 @@
 import { el, getState, inWords, sign, sources, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
 import { rollOwn } from '../../core/dice.js';
+import { byFace } from '../../core/tablerules.js';
 import { log } from '../../core/events.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
@@ -150,7 +151,7 @@ function askCard(fight, c, redraw) {
       onClick: once(async () => {
         const r = rollOwn(save);
         const label = `${ability} save`;
-        pushRollCard(cardModel({ label, roll: r, kind: 'save', why: tiltWords(save.tilt).join(', ') || null }));
+        pushRollCard(cardModel({ label, roll: r, kind: 'save', byFace: byFace(getState().tableRules, 'save'), why: tiltWords(save.tilt).join(', ') || null }));
         // The table's dice show it like any other roll of theirs.
         log('roll', safeRollPayload({ kind: 'save', label, faces: r.faces, nat: r.nat, total: r.total,
           advantage: r.advantage, disadvantage: r.disadvantage, crit: false, fumble: false }),

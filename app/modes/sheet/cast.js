@@ -11,6 +11,7 @@ import { el, getState, toast } from '../../core/store.js';
 import { describe, logAfter } from '../../core/events.js';
 import { dataFile } from '../../core/db.js';
 import { gainTemp } from '../../core/engine.js';
+import { settingsOf } from '../../core/tablerules.js';
 import { payFor, planSpell, rollSpell, slotChoices } from '../../core/spellcast.js';
 import {
   askOf, askWords, canRitual, castEvent, castWords, loadMaterials, needsFocus, ritualMinutes, targetsAt,
@@ -145,7 +146,7 @@ async function castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes
 
   const { was, level, targets } = done;
   const plan = planSpell(spell, mech, was, { slotLevel: level });
-  const res = plan && rollSpell(plan, was, plan.kind === 'attack' ? screen.rollMode() : {});
+  const res = plan && rollSpell(plan, was, plan.kind === 'attack' ? { ...screen.rollMode(), crits: settingsOf(getState().tableRules, 'critical-hits')?.damage } : {});
   const ask = askOf(spell, mech, plan, res, { d: was, targets });
   const line = castEvent(done.hero, spell, done, { res, ask });
   // Asked before the line is sent: the turn may move on while it travels.

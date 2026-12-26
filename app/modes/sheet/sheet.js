@@ -10,9 +10,9 @@ import { log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { askMade, byName, entriesNamed, smithy, unmade } from '../shop/magic.js';
 import { aboutItem } from '../shop/describe.js';
-import { fmt, rollOwn } from '../../core/dice.js';
+import { fmt, makesIt, rollOwn } from '../../core/dice.js';
 import {
-  shortRest as engineShortRest, longRest as engineLongRest, OUTLASTS_A_NIGHT,
+  shortRest as engineShortRest, longRest as engineLongRest, nightDice, OUTLASTS_A_NIGHT,
   useSlot as engineUseSlot, slotForSpell, pickSlot, pactLeft, useRecovery,
   suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue,
 } from '../../core/engine.js';
@@ -22,6 +22,7 @@ import { bringing } from '../../core/given.js';
 import {
   ABILITIES, ABILITY_NAMES, fromCopper, CONDITIONS, isExhaustion,
 } from '../../core/rules2024.js';
+import { byFace, settingsOf } from '../../core/tablerules.js';
 import { compendiumWithCustom, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { otherSpeeds, setChoice } from '../../core/derive.js';
@@ -78,7 +79,8 @@ const rollNow = (own) => rollOwn(own, takeRollMode());
  */
 function tellTable(kind, label, r, extra = null, why = null, because = [], settle = undefined, { dc = null, floor = null, death = null, hero = getState().characterId } = {}) {
   const as = death ? 'death' : kind;
-  const said = { label, extra, why: [why, because.join(', ')].filter(Boolean).join(' · ') || null, kind: as, dc: death ? null : dc, floor };
+  const said = { label, extra, why: [why, because.join(', ')].filter(Boolean).join(' · ') || null, kind: as, dc: death ? null : dc, floor,
+    byFace: byFace(getState().tableRules, as) };
   const card = showCard(cardModel({ ...said, roll: r }), hero);
   secondTry({ card, hero, kind, label, roll: r, settle, dc, floor, said, ...death }, draw);
   log('roll', rollPayload(kind, label, r, as), { characterId: hero });
@@ -130,7 +132,7 @@ export async function render(root) {
     if (container?.dataset.rendered !== 'sheet') {
       unsubscribe?.(); unsubscribe = null; return;
     }
-    if (live.onlyEvents(news)) { refreshFeeds(container); return; }
+    if (live.onlyEvents(news)) { refreshFeeds(container); countRests(); return; }
     await refreshLive(news).catch(() => {});
     // Only the side panels: the hero's own numbers move when the hero or the
     // table does, and the shell renders this screen again for both (app.js).
@@ -422,7 +424,7 @@ function heroPanel(d) {
   const tilt = Number(d.initiativeAdvantage) - Number(d.initiativeDisadvantage);
   vitals.append(ac,
     speed, hp,
-    figure('Initiative', sign(d.initiative), tilt ? (tilt > 0 ? 'advantage' : 'disadvantage') : 'tap to roll', {
+    figure('Initiative', sign(d.initiative), settingsOf(getState().tableRules, 'initiative')?.rolls === 'sides' ? 'one roll a side' : tilt ? (tilt > 0 ? 'advantage' : 'disadvantage') : 'tap to roll', {
       cls: 'is-init',
       onClick: () => {
         const r = rollNow({ mod: d.initiative, advantage: d.initiativeAdvantage, disadvantage: d.initiativeDisadvantage, dice: d.initiativeDice });
@@ -450,6 +452,7 @@ function heroPanel(d) {
     return n;
   };
   const kind = damageKind(d, `${getState().characterId}:kind`);
+  const short = el('button', { class: 'act ghost', onClick: () => rest('short') }, 'Short rest');
   // There is room here for what the ribbon has to leave out.
   if (kind) kind.options[0].textContent = 'Damage of any other type';
   hands.append(el('div', { class: 'eyebrow' }, 'Adjust HP'),
@@ -466,13 +469,21 @@ function heroPanel(d) {
       el('button', { class: 'act ghost', onClick: () => adjustHp(take('heal')) }, 'Heal'),
       el('button', { class: 'act ghost', title: 'Temporary hit points', onClick: () => giveTemp(take('temp')) }, 'Temp')),
     el('div', { class: 'hero-rests' },
-      el('button', { class: 'act ghost', onClick: () => rest('short') }, 'Short rest'),
+      short,
       el('button', { class: 'act ghost', onClick: () => rest('long') }, 'Long rest')));
+  const most = restRule()?.shortRests || 0;
+  countRests = () => {};
+  if (most) hands.append(restsLeft(ch.id, most, short));
 
   if (d.concentration || ch.concentrationLast) hands.append(focusLine(d));
   if (d.hp.temp > 0) {
     hands.append(el('p', { class: 'hero-note' }, `${d.hp.temp} temporary, lost first. `,
       el('button', { type: 'button', class: 'act ghost small', onClick: dropTemp }, 'Clear')));
+  }
+  const kept = d.hp.current > 0 && d.deathSaves?.keep ? d.deathSaves.failures : 0;
+  if (kept) {
+    hands.append(el('p', { class: 'hero-note is-bad' },
+      `${kept} failed death save${kept === 1 ? '' : 's'} still count${kept === 1 ? 's' : ''}, until a ${d.deathSaves.keep} rest.`));
   }
   if (d.exhaustion >= 6) {
     hands.append(el('p', { class: 'hero-note is-bad' }, 'Exhaustion 6: dead.'));
@@ -724,27 +735,65 @@ async function dropTemp() {
   draw();
 }
 
+/** The rests as this table has them. */
+const restRule = () => settingsOf(getState().tableRules, 'rests');
+
+/** The short rests this hero took today, by the Story. Null when it cannot be read. */
+async function restsToday(heroId) {
+  const campaign = getContext().campaignId || null;
+  const events = await db.queryEvents({ type: ['rest_short', 'rest_long', 'day_advanced'] }).catch(() => null);
+  return events && acts.shortRestsToday(events, heroId, campaign);
+}
+
+/** What the table allows, and what is left of it. Counted anew when the sheet is drawn and when the Story has news. */
+let restsRead = { id: null, n: 0 };
+let countRests = () => {};      // the day may have turned: the line is written anew where it stands
+function restsLeft(heroId, most, button) {
+  const line = el('p', { class: 'hero-note hero-rests-said' });
+  const paint = () => {
+    const n = restsRead.id === heroId ? restsRead.n : 0;
+    line.textContent = `The table allows ${most} short rest${most === 1 ? '' : 's'} a day.${
+      !n ? '' : n >= most ? ` You have taken ${most === 1 ? 'it' : 'them'}.` : ` You have taken ${n}.`}`;
+    button.disabled = n >= most;
+  };
+  paint();
+  countRests = () => {
+    restsToday(heroId).then((n) => { if (n !== null) { restsRead = { id: heroId, n }; paint(); } });
+  };
+  countRests();
+  return line;
+}
+
 /**
  * "How many dice?", each class with its own. Resolves {fighter: 2}, or null
  * when the rest is called off. Not asked when there is nothing to gain by it.
  */
+const EASES = ['Exhaustion does not ease.', 'Exhaustion eases by one level.', 'Exhaustion eases by two levels.'];
+const LONGER = { slow: 'Is one of these over after a night?', quick: 'Is one of these over after 10 minutes?' };
+
 /**
  * What a rest cannot know by itself: how many Hit Dice, and which conditions are
  * over. Asked only when there is something to ask. Null is "not now".
  */
 function askRest(kind, d) {
   const long = kind === 'long';
-  const pools = long || d.hp.current >= d.hp.max ? [] : d.hitDice.pools.filter((p) => p.left > 0);
+  const rule = restRule();
+  const dry = long && rule?.hitPoints === 'none';          // a night that heals nothing by itself
+  const pools = (long && !dry) || d.hp.current >= d.hp.max ? [] : (long ? nightDice(d, rule) : d.hitDice.pools).filter((p) => p.left > 0);
+  const eased = rule?.exhaustion ?? 1;
+  const words = acts.restWords(rule, kind);
+  if (dry) words.push(`A long rest gives no hit points back here.${pools.length ? ' You can spend Hit Dice at it.' : ''}`);
   // Those an effect brings end with it, and not by a tick here.
   const own = getState().character.conditions || [];
   const over = new Set(long ? own.filter((c) => !OUTLASTS_A_NIGHT.includes(c)) : []);
-  if (!pools.length && !own.length) return Promise.resolve({ dice: {}, over: [] });
-  const pick = pools.length ? suggestHitDice(d) : {};
+  if (!pools.length && !own.length && !words.length) return Promise.resolve({ dice: {}, over: [] });
+  const pick = pools.length ? suggestHitDice({ ...d, hitDice: { pools } }) : {};
   const fades = () => (own.length ? el('fieldset', { class: 'rest-over' },
-    el('legend', {}, long ? 'These are over by morning' : 'Is one of these over after an hour?'),
+    el('legend', {}, long ? (rule?.length === 'slow' ? 'These are over when the week is' : rule?.length === 'quick' ? 'These are over after the rest' : 'These are over by morning')
+      : LONGER[rule?.length] || 'Is one of these over after an hour?'),
     own.map((c) => el('label', {}, el('input', { type: 'checkbox', checked: over.has(c),
       onChange: (ev) => { if (ev.target.checked) over.add(c); else over.delete(c); } }), ` ${c}`)),
-    el('p', { class: 'fine' }, long ? 'Untick what lasts longer, such as a curse. Exhaustion eases by one level.'
+    el('p', { class: 'fine' }, long ? `Untick what lasts longer, such as a curse. ${EASES[eased] || EASES[1]}`
       : 'A short rest ends no condition by itself. Tick what has run out.')) : null);
   return askSheet(long ? 'Long rest' : 'Short rest', (done) => {
     const rows = el('div', { class: 'rest-dice' });
@@ -768,7 +817,7 @@ function askRest(kind, d) {
       }
     };
     if (pools.length) paint();
-    return [...(pools.length
+    return [...words.map((w) => el('p', {}, w)), ...(pools.length
       ? [el('p', {}, `Hit dice: how many do you spend? You are ${d.hp.max - d.hp.current} hit points down.`), rows, said] : []),
       fades(),
       el('button', { type: 'button', class: 'act sheet-act', onClick: () => done({ dice: pick, over: [...over] }) },
@@ -785,6 +834,11 @@ function goneInAnHour(d) {
 
 async function rest(kind) {
   const { derived } = getState();
+  const most = kind === 'short' ? restRule()?.shortRests || 0 : 0;
+  if (most) {
+    const n = await restsToday(derived.id);
+    if (n >= most) { restsRead = { id: derived.id, n }; toast(`The table allows ${most} short rest${most === 1 ? '' : 's'} a day`, 'warn'); draw(); return; }
+  }
   // Said before anybody counts dice. The save below looks again.
   const said = derived.hp.current > 0 ? await askRest(kind, derived) : { dice: {}, over: [] };
   if (!said) return;
@@ -793,7 +847,7 @@ async function rest(kind) {
   const { effects, toGive, concentrationClock } = getState().character;
   const over = effects?.length || toGive?.length || concentrationClock ? (await needEffects()).restOver(kind) : null;
   const saved = await saveWorked((c, d) => {
-    const how = { ...said, spellOver: over?.spell(c) ?? (kind === 'long' || goneInAnHour(d)) };
+    const how = { ...said, spellOver: over?.spell(c) ?? (kind === 'long' || goneInAnHour(d)), rest: restRule() };
     res = kind === 'long' ? engineLongRest(c, d, how) : engineShortRest(c, d, how);
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
@@ -814,7 +868,7 @@ async function rest(kind) {
   });
   if (!saved) return;
   for (const ev of res.events) await log(ev.type, ev.payload);
-  toast((res.rolled?.length ? `Short rest taken: ${res.rolled.map((x) => x.face).join(' + ')} on the dice, ${res.healed} hit points back`
+  toast((res.rolled?.length ? `${kind === 'long' ? 'Long' : 'Short'} rest taken: ${res.rolled.map((x) => x.face).join(' + ')} on the dice, ${res.healed} hit points back`
     : `${kind === 'long' ? 'Long' : 'Short'} rest taken`) + (await over?.tell() || ''), 'ok');
   // Arcane Recovery and its kind belong to the end of a short rest.
   const ready = kind === 'short' ? getState().derived.resources.filter((r) => r.gives && r.current > 0
@@ -907,6 +961,8 @@ function deathPanel(d) {
       'Stable - unconscious, but the dice are done with you.'));
   } else {
     const edge = acts.deathEdge(d);
+    const { dc = 10 } = settingsOf(getState().tableRules, 'dying') || {};
+    if (dc !== 10) wrap.append(el('p', { class: 'death-word' }, `At this table a death save needs ${dc}.`));
     wrap.append(el('button', {
       class: 'act', onClick: () => { if (!secondTap('death')) oneAtATime('death', rollDeathSave); },
     }, `Death save${edge.advantage === edge.disadvantage ? '' : edge.advantage ? ', with advantage' : ', with disadvantage'}`));
@@ -915,13 +971,13 @@ function deathPanel(d) {
 }
 
 async function rollDeathSave() {
-  const res = acts.rollDeathSave(getState().derived, undefined, takeRollMode());
+  const res = acts.rollDeathSave(getState().derived, undefined, takeRollMode(), settingsOf(getState().tableRules, 'dying'));
   const change = (edit) => saveWorked((c) => Object.assign(c, edit(c)));
   const { twenty } = acts.deathEdge(getState().derived);
   let added = 0;           // the circles that this save filled in, which may be fewer than it says
-  tellTable('save', 'Death save', res.roll, null, null, tiltWords(acts.deathTilt(getState().derived)), deathAfterAll(res, change), { dc: 10,
-    death: { passes: (r) => r.nat !== 1 && (r.nat >= twenty || r.total >= 10),
-      again: res.failures ? (r) => deathAgain(r, twenty, added, change) : null } });
+  tellTable('save', 'Death save', res.roll, null, null, tiltWords(acts.deathTilt(getState().derived)), deathAfterAll(res, change), { dc: res.dc,
+    death: { passes: (r) => r.nat !== 1 && (r.nat >= twenty || r.total >= res.dc),
+      again: res.failures ? (r) => deathAgain(r, twenty, added, change, res) : null } });
   let counted = false;
   await saveCharacter((c) => {
     const out = acts.takeDeathSave(c, res);
@@ -940,10 +996,10 @@ async function rollDeathSave() {
  * in its place. Gives what a die added now would do, as deathAfterAll() does,
  * or false when it was not saved.
  */
-async function deathAgain(r, twenty, added, change) {
+async function deathAgain(r, twenty, added, change, { dc, keep }) {
   const [outcome, successes, failures] = r.nat >= twenty ? ['revive', 0, 0] : r.nat === 1 ? ['critical failure', 0, 2]
-    : r.total >= 10 ? ['success', 1, 0] : ['failure', 0, 1];
-  const res = { outcome, successes, failures, roll: r };
+    : r.total >= dc ? ['success', 1, 0] : ['failure', 0, 1];
+  const res = { outcome, successes, failures, roll: r, dc, keep };
   let counted = false;
   if (!await change((hero) => {
     // Healed in the meantime, there is nothing to save from any more.
@@ -1049,6 +1105,7 @@ function chance(own, dc = null, more = {}) {
 function showChances() {
   const mode = { advantage: armed() === 'adv', disadvantage: armed() === 'dis' };
   const typed = dcNow();
+  const naturals = byFace(getState().tableRules, 'check');
   const unsaid = [...new Set(spots.flatMap((x) => x.own.unsaid || []))];
   if (notCounted) {
     notCounted.hidden = typed === null || !unsaid.length;
@@ -1057,7 +1114,7 @@ function showChances() {
   for (const { at, own, dc: fixed, inHand } of spots) {
     const dc = fixed ?? typed;
     const of = (dice = []) => {
-      const { figure, words } = chanceWords(checkChance({ ...own, dice: [...own.dice, ...dice] }, dc, mode));
+      const { figure, words } = chanceWords(checkChance({ ...own, naturals, dice: [...own.dice, ...dice] }, dc, mode));
       return [figure, el('span', { class: 'vh' }, `, ${words}`)];
     };
     at.hidden = dc === null;
@@ -1076,7 +1133,7 @@ async function rollCheck(own, dc = dcNow()) {
     if (!own) return;
   }
   const r = rollNow(own);
-  const missed = dc !== null && r.total < dc && own.unsaid;
+  const missed = dc !== null && !makesIt(r, dc, byFace(getState().tableRules, 'check')) && own.unsaid;
   // Another hero may have been picked up while the Help was used up. The roll is still the first one's.
   log('journal', { text: `${own.label}: ${fmt(r)}` }, { characterId: hero });
   tellTable(own.tool ? 'tool' : 'skill', own.label, r, missed ? `Not counted: ${inWords(own.unsaid)}` : null,
@@ -1498,6 +1555,7 @@ async function rollAttack(atk, d) {
   const parts = res.damageParts || [];
   const why = [
     attackWhy(atk, d),
+    res.flank ? `Flanking: ${res.flank.words}` : '',
     parts.length > 1
       ? parts.map((p) => `${p.amount} ${p.type} (${p.source})`).join(' + ')
       : '',
