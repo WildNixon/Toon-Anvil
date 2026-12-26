@@ -23,7 +23,8 @@
  */
 export const KINDS = ['characters', 'campaigns', 'homebrew', 'npcs', 'pages', 'preps', 'shops', 'maps',
   'encounters',
-  'custom-monsters', 'custom-items', 'custom-spells', 'trades', 'chests', 'drawer', 'scenes', 'profiles'];
+  'custom-monsters', 'custom-items', 'custom-spells', 'trades', 'chests', 'drawer', 'scenes',
+  'rules-dm', 'rule-counts', 'profiles'];
 
 /** Which compendium each custom store extends. */
 export const CUSTOM_KINDS = {
@@ -33,7 +34,7 @@ export const CUSTOM_KINDS = {
 };
 
 const DB_NAME = 'toon-anvil';
-const DB_VERSION = 6;         // 2: pages, 3: prep sheets, 4: trades, 5: the drawer, 6: talks
+const DB_VERSION = 7;         // 2: pages, 3: prep sheets, 4: trades, 5: the drawer, 6: talks, 7: the rules of a table
 const EVENT_STORE = 'events';
 
 /* ------------------------------------------------------------------ */

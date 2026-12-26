@@ -428,7 +428,8 @@ class RedactEvents(WithTable):
             "day_advanced", "clock_advanced", "faction_standing", "region_moved",
             "campaign_founded", "section_filed", "price_changed", "quest_state",
             "clock_effect", "note_shown", "traded", "item_known",
-            "social_turn", "social_end", "rumour_heard"})
+            "social_turn", "social_end", "rumour_heard",
+            "rule_changed", "rule_step", "rule_roll"})
 
 
 if __name__ == "__main__":

@@ -58,6 +58,8 @@ KINDS = {"characters", "campaigns", "homebrew", "npcs", "pages", "preps", "shops
          "drawer",
          # Talks with the DM's people: app/core/scenes.js.
          "scenes",
+         # The rules a table plays by: the DM's own part, and what is counted. player_rules() in tools/table.py.
+         "rules-dm", "rule-counts",
          # Content ingested from a dropped PDF or written by hand. Kept apart
          # from app/data/compendium so the bundled SRD can be rebuilt without
          # taking somebody's homebrew with it.
@@ -1740,7 +1742,10 @@ class Handler(SimpleHTTPRequestHandler):
                 # would look, find nothing, and know. Left out, the number of
                 # the next one would say it. So it is what every save of a
                 # hidden page is. So is a talk that is only prepared, or a move
-                # that somebody sent the DM.
+                # that somebody sent the DM. What a secret rule did is not even
+                # that: it comes with a save of the DM's own, which is not said.
+                if about and mod and all(mod.of_a_rule(ev) for ev in about):
+                    continue
                 c.update(kind="pages", id=None)
             out.append(c)
         items = out
@@ -1759,8 +1764,8 @@ class Handler(SimpleHTTPRequestHandler):
                 rec = None
             return mod is None or mod.hidden_from(me, kind, rec)
 
-        # That others trade is not said either: it is what a hidden page's save is.
-        return [dict(c, id=None, kind="pages" if c["kind"] == "trades" else c["kind"]) if hidden(c["kind"], c["id"]) else c
+        # That others trade is not said either, nor what a hidden rule counts: it is what a hidden page's save is.
+        return [dict(c, id=None, kind="pages" if c["kind"] in ("trades", "rule-counts") else c["kind"]) if hidden(c["kind"], c["id"]) else c
                 for c in items]
 
     TOO_LONG = ({"error": "Not saved: that text is too long. What was there is still there."}, 413)
@@ -2629,6 +2634,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json({"error": f"not saved: the talk's {wrong} cannot be read"}, 400)
         if parts[1] == "npcs" and shape.wrong_in_social(payload, keys):
             return self._send_json({"error": "not saved: the person's social cannot be read"}, 400)
+        if (why := table.refuse_rules(parts[1], payload, keys)):
+            return self._send_json({"error": why}, 400)
 
         # Read, judge and write under one lock, so nothing lands in between.
         with _write_lock:
@@ -4365,7 +4372,9 @@ class Handler(SimpleHTTPRequestHandler):
                 # What this reader may read is another log once a hero is
                 # claimed, or once somebody changes who reads an old line.
                 # And so it is once something they were told is taken back.
-                mine = json.dumps([own, moves, [] if whole else me.get("characterIds"), fallen, bool(self._as)])
+                # And once a rule of the table is shown or hidden.
+                mine = json.dumps([own, moves, [] if whole else me.get("characterIds"), fallen, bool(self._as),
+                                   [] if whole or not mod else mod.rules_in_sight()])
                 key += "-" + hashlib.sha256(mine.encode()).hexdigest()[:12]
                 # A restore puts files in front of the ones a cursor counts.
                 key += f"+{len(list(DATA.glob('events-*-restored-*.jsonl')))}"

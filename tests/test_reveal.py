@@ -215,6 +215,8 @@ class SeeItAs(Table):
                              "objections": [{"id": "o1", "text": SECRET, "tags": [], "shown": False}], "people": {"n1": {"name": SECRET, "reply": SECRET}},
                              "tokens": [{"id": "t1", "heroId": h, "kind": "prep", "text": f"{h.upper()}ONLY"} for h in ("ann", "bo")]},
                   {"id": "scn-2", "campaignId": "camp-x", "title": SECRET, "state": "ready", "cast": ["n1"]})
+        self.fill("rules-dm", {"id": "camp-x", "hidden": {"set": {}, "own": [{"id": "own-aaaa", "name": SECRET}]}, "counts": {"own-aaaa": {"table": 2}}})
+        self.fill("rule-counts", {"id": "camp-x", "counts": {"own-aaaa": {"table": 2}}})
         for kind in ("shops", "homebrew", "custom-monsters", "custom-items", "custom-spells", "profiles"):
             self.fill(kind, {"id": f"{kind}-1", "name": f"A {kind}"})
         self.ids["characters"] = ["ann", "bo", "cy"]

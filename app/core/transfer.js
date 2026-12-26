@@ -17,8 +17,9 @@ export const BACKUP_FORMAT = 'toon-anvil-backup';
 // up to 1, and pages and prep sheets make it 2. 3.6.1 reads up to 2, and what newer() finds makes it 3.
 // 3.10 reads up to 3 and passes over a kind it does not know, so it would lose what veiled things
 // are: anything in the drawer makes it 4. 3.11 reads up to 4 and would leave a talk out, and hand
-// its lines to every phone: either makes it 5.
-export const BACKUP_VERSION = 5;
+// its lines to every phone: either makes it 5. 3.12 reads up to 5 and has no rules of a table: it would
+// leave the DM's own out, and hand a phone all that a campaign says of them and every line: that makes it 6.
+export const BACKUP_VERSION = 6;
 const SANDBOX = 'toon-anvil-sandbox';
 
 /** Seats belong to a table, not to the work: tokens and joins stay behind. */
@@ -34,6 +35,8 @@ const NOUNS = {
   'custom-spells': ['custom spell', 'custom spells'],
   drawer: ['thing in the drawer', 'things in the drawer'],
   scenes: ['talk', 'talks'],
+  'rules-dm': ['set of rules only you see', 'sets of rules only you see'],
+  'rule-counts': ['list of counts for the rules', 'lists of counts for the rules'],
   trades: ['trade', 'trades'], chests: ['party chest', 'party chests'],
   events: ['Story entry', 'Story entries'],
 };
@@ -235,8 +238,12 @@ const newer = (records) => Boolean(records.drawer?.length || records.trades?.len
 
 const OF_A_TALK = ['social_move', 'social_turn', 'social_end'];
 
+const OF_A_RULE = ['rule_changed', 'rule_step', 'rule_roll'];
+const hasRules = (records, events) => Boolean(records['rules-dm']?.length || records['rule-counts']?.length)
+  || Boolean(records.campaigns?.some((r) => r.tableRules)) || events.some((e) => OF_A_RULE.includes(e.type));
+
 /** The oldest number that is true of these records and lines. */
-const versionFor = (records, events) => (records.scenes?.length || events.some((e) => OF_A_TALK.includes(e.type)) ? 5
+const versionFor = (records, events) => (hasRules(records, events) ? 6 : records.scenes?.length || events.some((e) => OF_A_TALK.includes(e.type)) ? 5
   : records.drawer?.length ? 4 : newer(records) ? 3 : records.pages?.length || records.preps?.length ? 2 : 1);
 
 /** A sandbox as a file. It has no number, so one with something newer in it goes out as a backup, which has. */

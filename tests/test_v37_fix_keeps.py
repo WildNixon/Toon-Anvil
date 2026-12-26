@@ -58,6 +58,10 @@ class Rules(unittest.TestCase):
             "what a person feels": ({"npcs": [{"id": "n", "name": "Maren", "social": {"trust": 1}}]}, 3),
             "a person": ({"npcs": [{"id": "n", "name": "Maren"}]}, 1),
             "a turn's line": ({}, 5, "social_turn"), "a move's line": ({}, 5, "social_move"), "an end's line": ({}, 5, "social_end"),
+            # 3.12 has no rules of a table. It would leave the DM's own out, and hand a phone the rest whole.
+            "rules of the DM's own": ({"rules-dm": [{"id": "c"}], "scenes": [{"id": "scn-1"}]}, 6), "counts": ({"rule-counts": [{"id": "c"}]}, 6),
+            "a campaign with rules": ({"campaigns": [{"id": "c", "tableRules": {"set": {}}}]}, 6), "a campaign": ({"campaigns": [{"id": "c"}]}, 1),
+            "a rule's line": ({}, 6, "rule_step"),
             "a rumour's line": ({}, 1, "rumour_heard"),
         }
         got = self.node("""

@@ -104,6 +104,14 @@ What a player does reaches the fight. Reload any page that is still open.
   What a simulated fight cannot play as itself is "not judged", and one subclass
   alone has nothing to be balanced against. No number is changed for either.
 
+- **The server's guard for the rules of a table**, before there is a page to switch
+  them on. Players are sent the rules you show them, field by field, and never the
+  setting that is yours, your book's file name, or a step nobody has reached. Rules
+  you keep secret, with their counts and their lines in the Story, reach no phone,
+  and nothing says that one was saved. A rule you hide later takes its old lines
+  with it. No rule of a table can change an ability score, a spell save DC or the
+  most hit points. A backup that holds such rules is refused by 3.12.0 and older.
+
 ### Changed
 - Heavy armour's disadvantage on Stealth is counted in a check, which it was not.
 - In a talk, Reliable Talent counts. A Help for the next check is not used up by a
