@@ -1,0 +1,374 @@
+"""A big book on its way in: written in pieces, refused in words, followed on the page."""
+from __future__ import annotations
+
+import base64
+import collections
+import errno
+import http.client
+import json
+import re
+import socket
+import threading
+import time
+import tracemalloc
+import unittest
+from pathlib import Path
+from unittest import mock
+from urllib.parse import quote
+
+from tests._harness import serve, table
+from tests.test_pdf_import import Shelf, inbox_done, own_library
+from tests.test_v36_homebrew import Bench, setUpModule, tearDownModule  # noqa: F401
+import extras
+import pdf_guard
+import shelf
+
+if not extras.missing(extras.WRITE_PDF):
+    from tests import pdfs
+
+HEAD = {"Content-Type": "application/pdf", "X-Filename": "book.pdf"}
+Room = collections.namedtuple("Room", "total used free")
+no_pdf = unittest.skipIf(extras.missing(extras.READ_PDF + extras.WRITE_PDF), "the PDF packages are not installed")
+
+
+class Line(Shelf):
+    def kept(self):
+        """Every file of the shelf, the hidden ones too."""
+        return sorted(p.name for p in serve.SHELF.rglob("*") if p.is_file())
+
+    def until(self, what, seconds=20):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            got = what()
+            if got:
+                return got
+            time.sleep(0.02)
+        self.fail("it did not come")
+
+    def line(self, *heads, first=b""):
+        """A line to the server with the head of an upload on it, and `first` of its body."""
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+        self.addCleanup(s.close)
+        s.sendall("\r\n".join(["POST /api/shelf HTTP/1.1", f"Host: 127.0.0.1:{self.port}", "X-Filename: book.pdf", *heads, "", ""]).encode() + first)
+        return s
+
+    def said(self, s):
+        res = http.client.HTTPResponse(s)
+        res.begin()
+        return res.status, json.loads(res.read())
+
+    def gone(self):
+        self.until(lambda: not self.kept())
+
+
+class Arrives(Line):
+    def test_it_is_written_in_pieces_and_never_held_whole(self):
+        size = 80 << 20
+        seen = {}
+
+        def filed(src, *_a, digest=None, **_kw):
+            seen.update(size=Path(src).stat().st_size, right=shelf.file_hash(src) == digest, name=Path(src).name)
+            return {"file": "book.pdf", "category": "unsorted"}
+
+        def body():
+            yield b"%PDF-1.4\n"
+            left = size - 9
+            while left:
+                piece = bytes(min(left, 1 << 18))
+                left -= len(piece)
+                yield piece
+        self.enterContext(mock.patch.object(shelf, "shelve_file", filed))
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        got = self.request("POST", "/api/shelf", raw=body(), headers={**HEAD, "Content-Length": str(size)})
+        most = tracemalloc.get_traced_memory()[1]
+        self.assertEqual((got.status, seen["size"], seen["right"]), (200, size, True), got.raw[:200])
+        self.assertLess(most, 12 << 20)
+        self.assertTrue(seen["name"].endswith(".part"))
+        self.gone()
+
+    def test_a_length_that_is_missing_or_not_true(self):
+        data = b"%PDF-1.4\n" + b"x" * 500
+        for heads, body, status, words in (
+                ((), b"", 411, "size of the PDF was not sent"),
+                (("Transfer-Encoding: chunked",), b"5\r\n%PDF-\r\n0\r\n\r\n", 411, "size of the PDF was not sent"),
+                (("Content-Length: -5",), data, 400, "not a number"),
+                (("Content-Length: many",), data, 400, "not a number"),
+                (("Content-Length: 0",), b"", 400, "empty"),
+                (("Content-Length: 300",), data, 400, "More of the PDF came"),
+                (("Content-Length: 5",), b"hello", 400, "not a PDF"),
+                (("Content-Length: 2",), b"%P", 400, "not a PDF")):
+            with self.subTest(heads=heads):
+                got, answer = self.said(self.line(*heads, first=body))
+                self.assertEqual(got, status, answer)
+                self.assertIn(words, answer["error"])
+                self.assertEqual(self.kept(), [])
+
+    def test_a_sending_that_ends_early_leaves_nothing(self):
+        s = self.line("Content-Length: 900000", first=b"%PDF-1.4\n" + b"x" * 300000)
+        s.shutdown(socket.SHUT_WR)
+        status, answer = self.said(s)
+        self.assertEqual(status, 400)
+        self.assertIn("Only a part of the PDF arrived", answer["error"])
+        self.gone()
+        s = self.line("Content-Length: 9000000", first=b"%PDF-1.4\n" + b"x" * 3000000)
+        self.until(self.kept)
+        s.close()                                              # the window is closed
+        self.gone()
+        with mock.patch.object(serve, "BOOK_SILENCE", 0.3):
+            s = self.line("Content-Length: 9000000", first=b"%PDF-1.4\n" + b"x" * 3000000)
+            self.assertIn("Only a part", self.said(s)[1]["error"])        # the wifi went, and nobody said so
+        self.gone()
+
+    def test_one_that_is_too_big_is_told_so_while_it_is_sent(self):
+        with mock.patch.object(serve, "MAX_BOOK_BYTES", 1 << 20):
+            got = self.request("POST", "/api/shelf", raw=b"%PDF-1.4\n" + bytes(30 << 20), headers=HEAD)
+            self.assertEqual(self.get("/api/shelf/reading").body, {"reading": [], "most": 1 << 20})
+        self.assertEqual(got.status, 413)
+        self.assertIn("This PDF has 31 MB. A book may have 1 MB at most.", got.body["error"])
+        self.assertEqual(self.kept(), [])
+
+    def test_the_disk_is_full(self):
+        data = b"%PDF-1.4\n" + bytes(5 << 20)
+        room = 1 << 40
+        for free in ([serve.KEEP_FREE + 1000], [room, room, 100]):   # before it, and when another book took the room meanwhile
+            with self.subTest(free=free), mock.patch.object(serve.shutil, "disk_usage", side_effect=[Room(0, 0, f) for f in free]):
+                got = self.request("POST", "/api/shelf", raw=data, headers=HEAD)
+                self.assertEqual(got.status, 507)
+                self.assertIn("The disk is full.", got.body["error"])
+                self.assertEqual(self.kept(), [])
+        with mock.patch.object(shelf, "shelve_file", side_effect=OSError(errno.ENOSPC, "no room")):
+            got = self.request("POST", "/api/shelf", raw=data, headers=HEAD)
+        self.assertEqual((got.status, self.kept()), (507, []))
+        self.assertIn("The disk is full", got.body["error"])
+
+    def test_a_player_is_refused_before_a_byte_is_saved(self):
+        table.open_table("The table")
+        code = table.read()["code"]
+        kim = self.post("/api/table/join", {"code": code, "name": "Kim"}).body["token"]
+        for heads, status in (((f"X-Toon-Token: {kim}",), 403), ((), 401)):
+            with self.subTest(status=status):
+                # Only the head is sent: the answer does not wait for the book.
+                got, answer = self.said(self.line("Content-Length: 30000000", *heads))
+                self.assertEqual(got, status, answer)
+                # And with the book pushed after it the words still arrive.
+                got = self.request("POST", "/api/shelf", raw=b"%PDF-1.4\n" + bytes(30 << 20), headers={**HEAD, **dict(h.split(": ") for h in heads)})
+                self.assertEqual(got.status, status)
+                self.assertTrue(got.body["error"])
+        self.assertFalse((serve.SHELF / ".incoming").exists())
+
+    def test_what_a_dead_server_left_is_cleared_at_the_start(self):
+        part = serve.SHELF / ".incoming" / "abc.part"
+        half = serve.EXTRACTED / "Book" / ".new-1"
+        kept = serve.EXTRACTED / "Book" / "_report.json"
+        for d in (part.parent, half):
+            d.mkdir(parents=True)
+        part.write_bytes(b"%PDF-")
+        kept.write_text("{}", encoding="utf-8")
+        serve.clear_leftovers()
+        self.assertEqual((part.exists(), half.exists(), kept.exists()), (False, False, True))
+
+    def test_the_server_stays_while_a_book_is_read_for_somebody_who_left(self):
+        srv = mock.Mock()
+        self.enterContext(mock.patch.multiple(serve, IDLE_NAP=0.01, LAST_SEEN=time.time() - 9999))
+        self.enterContext(mock.patch.object(serve, "_overslept", return_value=False))
+        with mock.patch.object(pdf_guard, "reading", return_value=[{"hash": "a"}]) as asked:
+            watch = threading.Thread(target=serve._idle_watch, args=(srv, 0.05), daemon=True)
+            watch.start()
+            self.until(lambda: asked.call_count > 2)
+            self.assertFalse(srv.shutdown.called)
+        self.until(lambda: srv.shutdown.called)
+        watch.join(5)
+
+
+@no_pdf
+class Together(Line):
+    def both(self, *books):
+        got = [None] * len(books)
+
+        def one(i, data):
+            got[i] = self.drop(data)
+        lines = [threading.Thread(target=one, args=(i, data)) for i, data in enumerate(books)]
+        for x in lines:
+            x.start()
+        for x in lines:
+            x.join()
+        return got
+
+    def test_two_books_of_one_name_at_once(self):
+        a, b = pdfs.CASES["word_like"]()[0], pdfs.CASES["machine_read"]()[0]
+        really = shelf._unique_dest
+        with mock.patch.object(shelf, "_unique_dest", side_effect=lambda d: [really(d), time.sleep(0.4)][0]):
+            got = self.both(a, b)
+        self.assertEqual([r.status for r in got], [200, 200])
+        self.assertEqual(self.kept(), ["book (2).pdf", "book.pdf"])
+        self.assertEqual(len({r.body["document"] for r in got}), 2)
+
+    def test_the_same_book_twice_is_read_once_and_the_second_can_follow(self):
+        data = pdfs.CASES["word_like"]()[0]
+        readers = self.enterContext(mock.patch.object(pdf_guard, "_start", side_effect=pdf_guard._start))
+        got = sorted(self.both(data, data), key=lambda r: r.status)
+        self.assertEqual([r.status for r in got], [200, 409])
+        self.assertEqual(got[1].body["hash"], got[0].body["hash"])
+        self.assertEqual([c.args[0][0] for c in readers.call_args_list].count("book"), 1)
+        later = self.get(f"/api/shelf/book/{got[1].body['hash']}").body
+        self.assertEqual(later["subclasses"], got[0].body["subclasses"])
+        self.assertEqual(self.get("/api/shelf/book/nothing").status, 404)
+
+    def test_the_table_plays_on_while_a_book_is_read(self):
+        self.enterContext(mock.patch.multiple(pdf_guard, SILENCE=4.0))
+        got = []
+        t = threading.Thread(target=lambda: got.append(self.request("POST", "/api/shelf", raw=pdfs.endless(), headers={**HEAD, "X-Upload": "mine"})))
+        t.start()
+        row = self.until(lambda: self.get("/api/shelf/reading").body["reading"])[0]
+        self.assertEqual(row["upload"], "mine")
+        self.assertEqual(self.post("/api/shelf/remove", {"hash": row["hash"]}).status, 409)
+        self.assertEqual(self.get(f"/api/shelf/book/{row['hash']}").status, 404)
+        slow = 0
+        while t.is_alive():
+            start = time.monotonic()
+            self.assertEqual(self.get("/api/changes?since=0").status, 200)
+            self.assertEqual(self.put("/api/characters/kim", {"id": "kim", "name": "Kim"}).status, 200)
+            slow = max(slow, time.monotonic() - start)
+            time.sleep(0.05)
+        self.assertLess(slow, 1.0)
+        self.assertEqual(got[0].body["why"], "heavy")
+
+    def test_a_book_whose_reading_was_cut_off_is_read_at_the_next_visit(self):
+        data, _want = pdfs.CASES["word_like"]()
+        src = self.sandbox.dir / "book.pdf"
+        src.write_bytes(data)
+        with mock.patch.object(shelf, "read_book", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            shelf.shelve_file(src, origin="upload", paths=serve._shelf_paths())      # the app is closed
+        (digest,) = serve.read_manifest()["processed"]
+        self.assertIn("still being read", self.get(f"/api/shelf/book/{digest}").body["say"])
+        self.get("/api/library")
+        inbox_done()
+        got = self.get(f"/api/shelf/book/{digest}").body
+        self.assertEqual(([s["name"] for s in got["subclasses"]], got["why"]), (["Path of the Avalanche"], None))
+        self.assertEqual(self.kept(), ["book.pdf"])
+
+    def test_the_reader_says_how_many_pages_there_are(self):
+        seen = []
+        really = pdf_guard._watched
+
+        def watched(job, ask, mine):
+            try:
+                return really(job, ask, mine)
+            finally:
+                seen.extend((r["job"], r["page"], r["pages"]) for r in pdf_guard.reading())
+        self.enterContext(mock.patch.object(pdf_guard, "_watched", watched))
+        self.drop(pdfs.big_book(8)[0])
+        job, page, pages = seen[-1]
+        self.assertEqual((job, page), ("book", pages))
+        self.assertGreaterEqual(pages, 8)
+
+
+@no_pdf
+class OnThePage(Bench):
+    """What the person sees between the drop and the answer."""
+
+    def setUp(self):
+        super().setUp()
+        own_library(self.sandbox)
+        self.addCleanup(inbox_done)
+
+    def drop_file(self, page, data, name="Volume.pdf", times=1):
+        page.evaluate("""([data, name, times]) => { const f = new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], name, { type: 'application/pdf', lastModified: 5 });
+          for (let i = 0; i < times; i += 1) { const dt = new DataTransfer(); dt.items.add(f);
+          document.querySelector('[aria-label="Drop homebrew pages or PDF books"]')
+            .dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); } }""",
+                      [base64.b64encode(data).decode(), name, times])
+
+    def slowly(self):
+        """The reading waits until the test lets it go on."""
+        go = threading.Event()
+        self.addCleanup(go.set)
+        really = shelf.split
+
+        def split(pdf, folder, digest):
+            mine = {"name": pdf.name, "page": 12, "since": time.monotonic(), "stopped": False, "job": "book", "key": digest}
+            pdf_guard._lengths[digest] = 308
+            pdf_guard._now[digest] = mine
+            go.wait(30)
+            pdf_guard._now.pop(digest, None)
+            return really(pdf, folder, digest)
+        self.enterContext(mock.patch.object(shelf, "split", split))
+        return go
+
+    def test_the_stages_a_second_press_and_a_page_loaded_anew(self):
+        go = self.slowly()
+        sent = self.enterContext(mock.patch.object(serve.Handler, "_receive_book", autospec=True, side_effect=serve.Handler._receive_book))
+        page = self.bench()
+        data = pdfs.CASES["word_like"]()[0]
+        self.drop_file(page, data, times=2)
+        self.shows(page, "Reading page 12 of 308.")
+        self.shows(page, "You can leave this page")
+        self.drop_file(page, data)
+        self.assertEqual(page.locator(".hb-report").count(), 1)
+        page.reload()
+        self.shows(page, "Reading page 12 of 308.")
+        go.set()
+        self.shows(page, "Path of the Avalanche (barbarian")
+        self.assertEqual(sent.call_count, 1)
+        page.get_by_role("button", name="Open the review of Path of the Avalanche").click()
+        page.wait_for_selector(".hb-review")
+        self.assertIsNone(page.evaluate("localStorage.getItem('toonanvil.bookOnItsWay')"))
+
+    def test_a_screen_without_a_place_for_it_tells_it_in_a_toast(self):
+        go = self.slowly()
+        page = self.bench()
+        # As the Lobby and the Deck call it.
+        page.evaluate("""(data) => { const f = new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], 'Lobby.pdf');
+          import('/core/shelf.js').then((m) => m.uploadPdf(f)).then((r) => { window.came = r.status; }); }""",
+                      base64.b64encode(pdfs.CASES["word_like"]()[0]).decode())
+        self.shows(page, "Lobby.pdf: Reading page 12 of 308.")
+        go.set()
+        page.wait_for_function("window.came === 200")
+
+    def test_the_percent_while_it_is_sent_and_a_stop(self):
+        page = self.bench()
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        really = serve.Handler._receive_book
+
+        def slow(handler, n, put):
+            gate.wait(20)
+            return really(handler, n, put)
+        self.enterContext(mock.patch.object(serve.Handler, "_receive_book", slow))
+        self.drop_file(page, b"%PDF-1.4\n" + bytes(24 << 20))
+        page.locator("[data-on-its-way]", has_text=re.compile(r"^Sending it: \d+% of 25 MB\.$")).wait_for()
+        page.get_by_role("button", name="Stop Volume.pdf").click()
+        self.shows(page, "You stopped it. Nothing of the PDF was kept.")
+        gate.set()
+        self.came(lambda: [p for p in serve.SHELF.rglob("*") if p.is_file()], [])
+
+    def test_each_refusal_has_its_own_words(self):
+        page = self.bench()
+        with mock.patch.object(serve, "MAX_BOOK_BYTES", 1 << 20), mock.patch.object(serve.Handler, "_take_book") as sent:
+            self.drop_file(page, b"%PDF-1.4\n" + bytes(3 << 20))
+            self.shows(page, "This PDF has 4 MB. A book may have 1 MB at most.")
+            self.assertFalse(sent.called)
+        with mock.patch.object(serve.shutil, "disk_usage", return_value=Room(0, 0, 5)):
+            self.drop_file(page, b"%PDF-1.4\n" + bytes(3 << 20), "Full.pdf")
+            self.shows(page, "The disk is full.")
+        # The line breaks, and the app is there: that is not "the app does not answer".
+        page.route("**/api/shelf", lambda r: r.abort() if r.request.method == "POST" else r.continue_())
+        self.drop_file(page, b"%PDF-1.4\n", "Broken.pdf")
+        self.shows(page, "The PDF could not be sent.")
+        self.assertNotIn("does not answer", page.inner_text("body"))
+        page.route("**/api/**", lambda r: r.abort())
+        self.drop_file(page, b"%PDF-1.4\n", "Gone.pdf")
+        self.shows(page, "The app does not answer. Start it again")
+        page.crashed.clear()
+
+    def test_the_deck_says_why_its_shelf_is_not_there(self):
+        page = self.open("dm-deck", role="dm")
+        page.route("**/api/shelf", lambda r: r.fulfill(status=500, json={"error": "not read: the disk is slow"}))
+        page.reload()
+        self.shows(page, "not read: the disk is slow")
+        page.crashed.clear()
+
+
+if __name__ == "__main__":
+    unittest.main()

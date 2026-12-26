@@ -252,20 +252,24 @@ def sniff_pdf(path: Path, first: int = 6,
     from extras import READ_PDF, require
     require(READ_PDF, "Reading PDFs")
     from pypdf import PdfReader   # local: the detector itself needs no PDF lib
-    reader = PdfReader(str(path))
-    total = len(reader.pages)
-    idx = sorted({*range(min(first, total)),
-                  *(min(total - 1, int(total * m)) for m in marks)})
-    pages = []
-    for i in idx:
-        tick(i)
-        try:
-            text = reader.pages[i].extract_text() or ""
-        except MemoryError:
-            raise
-        except Exception:                                  # noqa: BLE001
-            text = ""
-        pages.append((i + 1, text))
+    # Given a path, pypdf takes the whole file into memory. A book can have a
+    # gigabyte, so it gets the open file.
+    with Path(path).open("rb") as fh:
+        reader = PdfReader(fh)
+        total = len(reader.pages)
+        tick(f"pages {total}")
+        idx = sorted({*range(min(first, total)),
+                      *(min(total - 1, int(total * m)) for m in marks)})
+        pages = []
+        for i in idx:
+            tick(i)
+            try:
+                text = reader.pages[i].extract_text() or ""
+            except MemoryError:
+                raise
+            except Exception:                              # noqa: BLE001
+                text = ""
+            pages.append((i + 1, text))
     return pages
 
 
@@ -346,6 +350,10 @@ _reading: dict[str, threading.RLock] = {}
 _reading_lock = threading.Lock()
 
 
+# Two books of one name that end together must not take the same place.
+_move_lock = threading.Lock()
+
+
 def one_at_a_time(digest: str):
     with _reading_lock:
         return _reading.setdefault(digest, threading.RLock())
@@ -411,6 +419,8 @@ def refresh_small(paths: dict | None = None, inbox: Path | None = None, pages: i
         if time.monotonic() - start > seconds:
             return
         failed = e.get("error")                            # a newer splitter may manage it
+        if any(r["hash"] == digest for r in pdf_guard.reading()):
+            continue                                       # somebody's upload, and it is under way
         small = e.get("outputDir") and (e.get("pages") or report_of(e["outputDir"]).get("pages") or 0) <= pages
         if (failed or small) and is_stale(e) and not refused(e):
             refresh(digest, paths, inbox)
@@ -458,9 +468,12 @@ def failed_entry(entry: dict, exc: Exception) -> dict:
     return {**entry, "tried": VERSION, "error": f"{kind_of(exc)}: {exc}".rstrip(": "), "say": say, "why": why}
 
 
+UNFINISHED = "This book is still being read. If the app was closed meanwhile, open the library in the workshop and it is read again."
+
+
 def shelve_file(src: Path, category: str | None = None, *,
                 origin: str, name: str | None = None,
-                paths: dict | None = None) -> dict:
+                paths: dict | None = None, digest: str | None = None) -> dict:
     """File one PDF onto the shelf. Idempotent by content hash, two notches:
 
     - hash known AND its shelf copy exists  -> no-op, alreadyKnown
@@ -474,7 +487,7 @@ def shelve_file(src: Path, category: str | None = None, *,
     src = Path(src)
     if category is not None and category not in CATEGORIES:
         raise ValueError(f"unknown category '{category}'")
-    digest = file_hash(src)
+    digest = digest or file_hash(src)
     with one_at_a_time(digest):
         return _shelve(src, digest, category, origin, name, paths or default_paths())
 
@@ -518,22 +531,27 @@ def _shelve(src: Path, digest: str, category: str | None, origin: str, name: str
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / true_name
     if src.resolve() != dest.resolve():
-        dest = _unique_dest(dest)
-        shutil.move(str(src), str(dest))
+        with _move_lock:
+            dest = _unique_dest(dest)
+            shutil.move(str(src), str(dest))
 
     # Extract it - unless a previous run already did.
     new_entry = dict(entry or {})
+    filed = {"file": dest.name, "hash": digest, "category": category, "confidence": confidence, "evidence": evidence,
+             "shelfPath": str(dest), "at": now_iso(), "origin": new_entry.get("origin", origin)}
+    if not halted and is_stale(new_entry):
+        # Written down before the reading, which takes minutes: if the app is
+        # closed meanwhile, the book is known, and is read at the next visit.
+        with MANIFEST_LOCK:
+            man = read_manifest(paths)
+            man.setdefault("processed", {})[digest] = {**new_entry, **filed, "error": UNFINISHED, "why": "unfinished", "say": UNFINISHED}
+            write_manifest(man, paths)
     if halted:
         new_entry = failed_entry(new_entry, halted)
     elif is_stale(new_entry):
         new_entry = read_book(dest, digest, new_entry, paths)
 
-    new_entry.update({
-        "file": dest.name, "hash": digest, "category": category,
-        "confidence": confidence, "evidence": evidence,
-        "shelfPath": str(dest), "at": now_iso(),
-        "origin": new_entry.get("origin", origin),
-    })
+    new_entry.update(filed)
     # Re-read under the lock: another thread may have shelved a DIFFERENT
     # book while our split ran, and a stale write would erase its entry.
     with MANIFEST_LOCK:
