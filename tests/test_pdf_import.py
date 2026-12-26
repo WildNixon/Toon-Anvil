@@ -261,17 +261,32 @@ class Upload(Shelf):
         self.assertEqual([s["name"] for d in docs for s in d["subclasses"]], ["Path of the Avalanche"])
 
     def test_a_book_sent_from_any_screen_is_named_once_as_read_just_now(self):
-        self.assertEqual(self.get("/api/library").body["justSplit"], [])
+        start = self.get("/api/library").body
+        self.assertEqual(start["justSplit"], [])
         data = pdfs.CASES["word_like"]()[0]
         got = self.drop(data, "Rime Almanac.pdf").body
-        # A list read for something else, as the Deck does for an adventure, leaves the news for the workshop.
-        self.assertEqual(self.get("/api/library?peek=1").body["justSplit"], ["Rime Almanac.pdf"])
-        listed = self.get("/api/library").body
+        # Asking uses nothing up: the DM's tablet and the workshop each hear of it, whoever asks first.
+        self.assertEqual(self.get("/api/library").body["justSplit"], ["Rime Almanac.pdf"])
+        listed = self.get(f"/api/library?news={start['news']}").body
         self.assertEqual(listed["justSplit"], ["Rime Almanac.pdf"])
         self.assertEqual([(d["document"], d["source"]) for d in listed["documents"]], [(got["document"], "Rime Almanac.pdf")])
-        self.assertEqual(self.get("/api/library").body["justSplit"], [])
+        heard = f"/api/library?news={listed['news']}"
+        self.assertEqual(self.get(heard).body["justSplit"], [], "and each screen hears it once")
         self.assertTrue(self.drop(data, "Rime Almanac.pdf").body["alreadyKnown"])
-        self.assertEqual(self.get("/api/library").body["justSplit"], [], "one that was here already is no news")
+        self.assertEqual(self.get(heard).body["justSplit"], [], "one that was here already is no news")
+        for other in ("another-1", "x", f"{serve.RUN}-99999999999999999999", f"{serve.RUN}-\u00b2"):
+            self.assertEqual(self.get(f"/api/library?news={quote(other)}").body["justSplit"], ["Rime Almanac.pdf"], "a number of another run says nothing")
+
+    def test_only_what_was_read_and_is_still_here_is_news(self):
+        self.assertTrue(self.drop(pdfs.locked(), "Locked.pdf").body["error"])
+        gone = self.drop(pdfs.CASES["word_like"]()[0], "Gone.pdf").body
+        self.assertEqual(self.post("/api/shelf/remove", {"hash": gone["hash"]}).status, 200)
+        (serve.INBOX / "Shut.pdf").write_bytes(pdfs.locked() + b"\n")
+        self.drop(pdfs.CASES["machine_read"]()[0], "Here.pdf")
+        self.get("/api/library")
+        inbox_done()
+        got = self.get("/api/library").body
+        self.assertEqual((got["justSplit"], [f["why"] for f in got["inbox"]]), (["Here.pdf"], ["locked"]))
 
     def test_a_failed_reading_leaves_the_old_one(self):
         got = self.drop(pdfs.CASES["word_like"]()[0]).body
@@ -352,7 +367,7 @@ class Heavy(Shelf):
         self.assertEqual([(r["name"], r["hash"]) for r in got["reading"]], [("laughs.pdf", got["inbox"][0]["hash"])])
         inbox_done()
         got = self.get("/api/library").body
-        self.assertEqual((got["reading"], got["justSplit"], got["inbox"][0]["why"]), ([], ["laughs.pdf"], "heavy"))
+        self.assertEqual((got["reading"], got["justSplit"], got["inbox"][0]["why"]), ([], [], "heavy"), "one that was not read is not said to be split")
         self.assertIn("too heavy", self.get("/library/inbox/laughs.pdf").body["error"])
         self.assertEqual(readers.call_count, 1)
 

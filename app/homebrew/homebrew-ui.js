@@ -32,7 +32,7 @@ import { downloadHtml } from './emit-html.js';
 import { noAnswer, nowReading, readAgain, readingWords, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
 import { balanceButton, balancePanel, bookRead, libraryRead, offerCard, pagesRead, useBalance } from './balance-ui.js';
-import { doubtsOf, isConfirmed, keyOf, offWords, tunedOf, withOwn } from './balance.js';
+import { doubtsOf, isConfirmed, keyOf, offWords, tunedOf, useSpells, whyNoClass, withOwn } from './balance.js';
 import { recompute, go } from '../app.js';
 
 export const title = 'Homebrew';
@@ -162,11 +162,20 @@ let openDocs = new Set();
 const selectedSubs = new Map();
 let examples = null;
 
+/** The server's mark of the books this page has heard of. A reload keeps it, and another tab has its own. */
+const HEARD = 'toonanvil.booksHeard';
+let heard = null;
+
 async function loadDrop() {
+  try { heard ??= sessionStorage.getItem(HEARD); } catch { /* no storage: this page remembers it */ }
   try {
-    const res = await fetch(`${serverBase()}/api/library`, { headers: authHeaders() });
+    const res = await fetch(`${serverBase()}/api/library${heard ? `?news=${encodeURIComponent(heard)}` : ''}`, { headers: authHeaders() });
     dropListing = res.status === 401 || res.status === 403
       ? { refused: true } : await res.json();
+    if (dropListing.news) {
+      heard = dropListing.news;
+      try { sessionStorage.setItem(HEARD, heard); } catch { /* as above */ }
+    }
   } catch {
     dropListing = { error: await noAnswer('The library could not be read. Try it again.'), inbox: [], documents: [] };
   }
@@ -616,6 +625,9 @@ async function itemsOfBook(doc) {
   });
 }
 
+/** The others of the book it is from. None when that book is not here. */
+const itsBook = (brew) => (brew.source?.document ? itemsOfBook(brew.source.document).catch(() => []) : []);
+
 const notKept = (err) => Object.assign(new Error(notSaved(err)), { lost: err instanceof TypeError });
 /** What a person reads of it. The key knows the rules alone. */
 const wordsIn = (b) => [b.name, b.features.map((f) => [f.name, f.level, f.text])];
@@ -853,19 +865,27 @@ const analysisOf = (brew) => { const a = analyses.get(brew.id); return a?.of ===
  * quietly burning that on every ingest would make the app feel broken.
  */
 export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
+  const { HOW, score, SIBLING, tune } = await import('../sim/tune.js');
+  const saved = rules().homebrew;
+  // One of a class of the user's own: measured by the level of that class, as "Balance all" does it.
+  let own = withOwn([{ brew: rawBrew }], saved, SIBLING)[0].own || null;
+  const why = whyNoClass(rawBrew, SIBLING, own);
+  if (why) {
+    const say = rawBrew.class ? why : `Choose the class first. ${rawBrew._otherClass ? why : 'Without it nobody can play it.'}`;
+    throw Object.assign(new Error(say), { said: true });
+  }
+  // Its level is that of all the subclasses there are: those beside it on the bench and in its book, and those saved.
+  if (own) own = withOwn([{ brew: rawBrew }, ...itemsOfBench(), ...await itsBook(rawBrew)], saved, SIBLING)[0].own;
   const brew = acceptSuggestions(rawBrew);
   const { compendia, dataFile } = await import('../core/db.js');
   const { runCampaign } = await import('../sim/campaign.js');
-  const { HOW, score, SIBLING, tune } = await import('../sim/tune.js');
   const { buildGuide } = await import('../sim/playguide.js');
 
   const c = await compendia('monsters', 'spells');
   const mechFile = await dataFile('spell-mechanics.json');
+  useSpells({ spells: c.spells, mechanics: mechFile.mechanics });
   let sources = rules();
-  const saved = sources.homebrew;
   sources.homebrew = [...saved.filter((h) => h.id !== brew.id), brew];
-  // One of a class of the user's own: measured by the level of that class, as "Balance all" does it.
-  const own = withOwn([{ brew: rawBrew }], saved, SIBLING)[0].own || null;
   if (own) sources = (await import('../sim/ownhero.js')).withClass(sources, own.cls);
   const base = {
     sources, monsters: c.monsters, spells: c.spells,
@@ -951,7 +971,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   const guide = buildGuide({
     brew, sources, monsters: c.monsters, spells: c.spells,
     mechanics: mechFile.mechanics, seeds, ablations, corpus,
-    runs: mine.runs, siblingRuns: sibling?.metrics.runs,
+    runs: mine.runs, siblingRuns: sibling?.metrics.runs, compared: Boolean(across?.judging.judged),
   });
 
   // --- auto-balance -----------------------------------------------------
@@ -959,12 +979,14 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   let balanced = null;
   let tuned = null;
   let again = '';
+  let searched = false;
   if (autoBalance && sc && Math.abs(sc.composite) > HOW.band && (!own || across.tune)) {
     const result = await tune({
       brew, sources, monsters: c.monsters, spells: c.spells,
       mechanics: mechFile.mechanics, ...HOW, seeds,
       ...(own ? across.tune : { measured: { mine, sibling: sibling.metrics } }),
     });
+    searched = true;
     changes = result.applied.map((a) => ({
       knob: a.knob, from: a.from, to: a.to, compositeAfter: a.compositeAfter,
       evidence: `composite ${(sc.composite * 100).toFixed(0)}% -> `
@@ -985,7 +1007,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
     metrics: { stDpr: mine.stDpr, wipeRate: mine.wipeRate, cpa: mine.cpa },
   } : null;
 
-  return { brew, balanced, tuned, triedBalance: autoBalance, of: fingerprint(rawBrew), analysis, across: across?.words || null, guide, ablations, seeds };
+  return { brew, balanced, tuned, triedBalance: autoBalance, searched, of: fingerprint(rawBrew), analysis, across: across?.words || null, guide, ablations, seeds };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1026,9 +1048,10 @@ function outputsBlock(rawBrew) {
       toast(`Analysis complete in ${secs}s`, 'ok');
       draw();
     } catch (err) {
-      console.error('[homebrew] analysis failed', err);
-      status.textContent = `failed: ${err.message}`;
-      toast(`Analysis failed: ${err.message}`, 'bad');
+      const say = err.said ? err.message : `Analysis failed: ${err.message}`;
+      if (!err.said) console.error('[homebrew] analysis failed', err);
+      status.textContent = say;
+      toast(say, 'bad');
       analysisRow.querySelectorAll('button').forEach((b) => { b.disabled = false; });
     }
     return null;
@@ -1067,7 +1090,7 @@ function outputsBlock(rawBrew) {
           a = await analyse(rawBrew, { seeds: 6, autoBalance: false });
           analyses.set(brew.id, a);
         } catch (err) {
-          console.error('[homebrew] analysis failed', err);
+          if (!err.said) console.error('[homebrew] analysis failed', err);
           toast(`Could not measure: ${err.message}. Emitting without it.`, 'warn');
         } finally {
           btn.disabled = false;
@@ -1164,7 +1187,7 @@ function analysisSummary(res, rawBrew) {
       box.append(el('p', { class: 'muted', style: 'font-size:14px;margin:8px 0' },
         'These are not in use yet. Keeping them saves them for every hero who has it. Your own numbers stay beside them, so you can go back at any time.'),
       el('button', { class: 'act small', onClick: () => keepVersion(rawBrew, res) }, 'Keep this version'));
-    } else if (res.triedBalance) {
+    } else if (res.triedBalance && (analysis.inBand || res.searched)) {      // else what is said below tells why none was tried
       box.append(el('p', { class: 'muted', style: 'font-size:14px;margin-top:8px' }, analysis.inBand
         ? 'It is balanced already, so no number was changed.' : 'No change of a number brought it closer, so none was changed.'));
     }

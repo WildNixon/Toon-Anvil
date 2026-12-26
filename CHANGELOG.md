@@ -125,6 +125,17 @@ What three reviews of the joined checks found, each with a test, and False Life.
   the first paragraph of their text in the duration too. The table of Reincarnate
   counts from 1 to 10.
 - Two subclasses of one name in a book are told apart, and so are two books of one name.
+- Moving a book to another part of the shelf no longer overwrites another book of its
+  name there. It gets a "(2)".
+- A table opened while a book is still arriving: whoever sends it is asked for their
+  leave again, before it is filed and before the answer.
+- A book that could not be read, or was removed, is no longer said to be split. Each of
+  the DM's screens hears of a new book, and not only the first to ask.
+- Two servers over one folder no longer lose each other's books from the list.
+- The balance counts a spell only when a simulated fight can play it. With no class
+  chosen, the button says to choose one. A subclass whose numbers are left alone on
+  purpose has its own part of the list, and the button compares one of your own class
+  with the others of its book and of the bench.
 - False Life puts its temporary hit points on the caster's sheet.
 - Nobody rolls for another player's hero: the server refuses such a roll. Once the
   phones were asked, the desk takes a roll of the log only for a hero somebody

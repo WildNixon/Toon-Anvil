@@ -49,6 +49,15 @@ State: **to do**, **fixed** (a test was red, and is green), **partly**, **needs 
 | LIB-25 | No way to keep all spells of a book at once | One press, after the list has been shown | to do |
 | LIB-26 | A book sent from the Deck or the Lobby has no "Balance them now" card | It has one the next time the DM is there | **fixed**: `test_pdf_import` "any_screen", `test_balance` "new_is_asked_about", `test_big_books` "from_the_deck". The server forgets the news when it is restarted before the workshop is opened for the first time |
 | LIB-27 | Eleven of the app's own rules spells carry their first paragraph as a duration | The paragraph is in the text again | **fixed**, in the list and in `tools/srd_convert.py`: `test_data` "head_holds", "right_under". It stood in the text already and is out of the duration. No other of the 339 has it. Reincarnate's table counts from 1 to 10: `test_data` "reincarnate" |
+| LIB-28 | A feature that only gives Light, Knock or another spell no fight can play counts as measured, so a subclass is called balanced | Only a spell the simulator can play counts | **fixed**: `test_balance` "no_fight_can_play" |
+| LIB-29 | A book that could not be read, or was removed again, is called "Split" | Only a book that was read and is still here is named | **fixed**: `test_pdf_import` "still_here", "while_the_inbox" |
+| LIB-30 | "Measure balance & playstyle" breaks off for a subclass with no class of the app | It says "Choose the class first", and why | **fixed**: `test_balance` "class_first" |
+| LIB-31 | A subclass whose number is left alone on purpose is told that no change helped, and that nothing was compared | It has its own part of the list, and the reason alone | **fixed**: `test_balance` "on_purpose" |
+| LIB-32 | "Measure + auto-balance" compares a subclass of your own class with the saved ones only | With those on the bench and in its book too, as Balance all does | **fixed**: `test_balance` "class_of_your_own" |
+| LIB-33 | A table that opens while a book is arriving: the sender, now a stranger, still files it and gets the whole answer | Asked again when it has arrived and before the answer | **fixed**: `test_big_books` "table_that_opens" |
+| LIB-34 | A book moved to a part that has another of its name overwrites that PDF | It gets a "(2)", as an upload does | **fixed**: `test_big_books` "moved_to_another_part". A PDF lost that way before does not come back |
+| LIB-35 | Who asks first uses up the news of a book, so another screen of the DM never hears | Each tab hears of it once | **fixed**: `test_pdf_import` "any_screen", `test_balance` "each_tab" |
+| LIB-36 | Two servers on one folder fail each other's uploads and lose books from the list | One at a time changes the list | **fixed** on Linux: `test_big_books` "two_servers". The Windows half is not run. The same book sent to both at once is still read twice |
 
 ## What the library asks of the rules themselves
 

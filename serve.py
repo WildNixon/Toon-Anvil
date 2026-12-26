@@ -249,28 +249,26 @@ def autosplit_inbox() -> list[str]:
             except ImportError:
                 break
             # Every manifest writer takes the one lock, and only after a change.
-            with shelf_mod.MANIFEST_LOCK:
+            with shelf_mod.manifest_lock(_shelf_paths()):
                 man = read_manifest()
                 man.setdefault("processed", {})[digest] = new
                 write_manifest(man)
         names.append(path.name)
-        _split_now.append(path.name)
+        _split_now.append(digest)
     if read_manifest().get("processed"):
         shelf_mod.refresh_small(_shelf_paths(), INBOX)
     return names
 
 
 # The reading of the inbox goes on beside the page that asked for the list.
-_split_now: list[str] = []
+_split_now: list[str] = []      # hashes, in the order they were read; nothing is taken out
 _inbox_reader: threading.Thread | None = None
 _inbox_lock = threading.Lock()
 INBOX_WAIT = 1.5        # a small file is done by then, and is in the first answer
 
 
-def read_inbox(take: bool = True) -> list[str]:
-    """Start reading what is new in the inbox, if nobody does. The names of the
-    files that were finished since the last call, those sent from a page too.
-    `take` False leaves them for the next one who asks."""
+def read_inbox() -> None:
+    """Start reading what is new in the inbox, if nobody does."""
     global _inbox_reader
     started = None
     with _inbox_lock:
@@ -279,10 +277,18 @@ def read_inbox(take: bool = True) -> list[str]:
             started.start()
     if started:
         started.join(INBOX_WAIT)
-    names = _split_now[:]
-    if take:
-        del _split_now[:len(names)]
-    return names
+
+
+def split_since(heard: str) -> tuple[list[str], str]:
+    """(files, mark): the books that were read in this run, from the inbox or
+    sent from a page, after the mark `heard`, which an earlier answer gave.
+    Asking uses nothing up, so each of the DM's screens hears of a book. One
+    that could not be read is not among them, nor one that is gone again."""
+    done = _split_now[:]
+    said = re.fullmatch(RUN + r"-([0-9]{1,9})", heard)
+    books = read_manifest().get("processed", {})
+    new = [books.get(d, {}) for d in dict.fromkeys(done[int(said[1]) if said else 0:])]
+    return [e["file"] for e in new if e.get("file") and e.get("outputDir") and not e.get("error")], f"{RUN}-{len(done)}"
 
 
 def book_answer(entry: dict, digest: str) -> dict:
@@ -2361,6 +2367,11 @@ class Handler(SimpleHTTPRequestHandler):
         if err:
             _coming.discard(tmp)               # gone already, and the refusal can take a while
             return self._refuse(*err)
+        # Big books take minutes, and a table can have been opened meanwhile.
+        allowed, err = self._shelf_guard()
+        if not allowed:
+            patiently(tmp.unlink)
+            return self._refuse(*err)
         with _write_lock:
             twice = digest in _shelving
             if not twice:
@@ -2376,8 +2387,9 @@ class Handler(SimpleHTTPRequestHandler):
                     _shelving.pop(digest, None)
             if tmp.exists():                   # known already, or not filed
                 patiently(tmp.unlink)
+        allowed, err = self._shelf_guard()     # so has the reading. It is on the shelf, and the DM sees it there
         try:
-            self._send_json(answer, status)
+            self._send_json(*((answer, status) if allowed else err))
         except ConnectionError:
             pass                               # they left. The book is on the shelf
 
@@ -2386,7 +2398,7 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             entry = shelf_mod.shelve_file(tmp, category, origin="upload", paths=_shelf_paths(), name=name, digest=digest)
             if entry.get("file") and not entry.get("alreadyKnown"):
-                _split_now.append(entry["file"])       # news for the workshop, whichever screen sent it
+                _split_now.append(digest)              # news for the workshop, whichever screen sent it
             return book_answer(entry, digest), 200
         except ImportError as exc:
             import extras                                      # noqa: PLC0415
@@ -2861,7 +2873,7 @@ class Handler(SimpleHTTPRequestHandler):
             category = str(payload.get("category") or "")
             if category not in shelf_mod.CATEGORIES:
                 return self._send_json(self.NO_SUCH_PART, 400)
-            with shelf_mod.MANIFEST_LOCK:
+            with shelf_mod.manifest_lock(_shelf_paths()):
                 man = read_manifest()
                 entry = man.get("processed", {}).get(digest)
                 if not entry or not entry.get("shelfPath"):
@@ -2878,8 +2890,10 @@ class Handler(SimpleHTTPRequestHandler):
                 dest_dir.mkdir(parents=True, exist_ok=True)
                 dest = dest_dir / src.name
                 if src.resolve() != dest.resolve():
+                    dest = shelf_mod._unique_dest(dest)        # another book may have this name there
                     shutil.move(str(src), str(dest))
                 entry.update({"category": category, "shelfPath": str(dest),
+                              "file": dest.name,
                               "confidence": 1.0,
                               "evidence": ["refiled by hand"],
                               "at": now_iso()})
@@ -2924,7 +2938,7 @@ class Handler(SimpleHTTPRequestHandler):
             digest = str(payload.get("hash") or "")
             if being_read(digest):
                 return self._send_json(self.BEING_READ, 409)
-            with shelf_mod.MANIFEST_LOCK:
+            with shelf_mod.manifest_lock(_shelf_paths()):
                 man = read_manifest()
                 done = man.get("processed", {})
                 entry = done.get(digest)
@@ -3936,7 +3950,8 @@ class Handler(SimpleHTTPRequestHandler):
             # One structured view of everything the app can see, grouped by
             # where it came from. The old flat list mixed 118 generated files
             # in with the corpus and whatever the user had dropped.
-            just_split = read_inbox(take="peek" not in parse_qs(parsed.query))
+            read_inbox()
+            just_split, news = split_since((parse_qs(parsed.query).get("news") or [""])[0])
 
             tools_on_path()
             import pdf_guard                                   # noqa: PLC0415
@@ -4053,6 +4068,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "documents": documents,
                 "corpus": corpus_files,
                 "justSplit": just_split,
+                "news": news,              # sent back as ?news= it asks for what came after
                 "reading": pdf_guard.reading(),
                 # Kept so older callers keep working during the transition.
                 "files": (

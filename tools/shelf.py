@@ -39,6 +39,7 @@ import sys
 import threading
 import time
 import unicodedata
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -55,15 +56,47 @@ MANIFEST = LIBRARY / "_manifest.json"
 
 CATEGORIES = ("settings", "adventures", "options", "bestiaries", "unsorted")
 
-# EVERY manifest writer takes this lock - shelve_file, seed_existing, and
-# serve.py's autosplit_inbox import it too. Two locks over one file is the
-# same as no lock. Held only around the read-modify-write, never across a
-# split (a big book takes minutes).
-MANIFEST_LOCK = threading.Lock()
-
 
 def default_paths() -> dict:
     return {"shelf": SHELF, "extracted": EXTRACTED, "manifest": MANIFEST}
+
+
+_manifest_lock = threading.Lock()
+
+
+@contextmanager
+def manifest_lock(paths: dict | None = None):
+    """EVERY writer of the manifest holds this, serve.py too, and so does every
+    move onto the shelf, whose free name must still be free. Held only around
+    the read-modify-write, never across a split (a big book takes minutes).
+
+    The file beside the manifest keeps out a second server on another port. A
+    disk that knows no such locks gives the lock inside this process alone."""
+    p = (paths or default_paths())["manifest"]
+    with _manifest_lock:
+        fh = None
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            fh = p.with_suffix(".lock").open("ab")
+            if sys.platform == "win32":
+                import msvcrt                                  # noqa: PLC0415
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl                                   # noqa: PLC0415
+                fcntl.flock(fh, fcntl.LOCK_EX)
+        except OSError as exc:
+            sys.stderr.write(f"  {p.name} is not locked for other servers: {exc}\n")
+        try:
+            yield
+        finally:
+            if fh:
+                if sys.platform == "win32":                    # closing it gives it up there too, but not at once
+                    try:
+                        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                    except OSError:
+                        pass                                   # it was never had
+                fh.close()                                     # and with it the lock
 
 
 # --------------------------------------------------------------------------
@@ -352,10 +385,6 @@ _reading: dict[str, threading.RLock] = {}
 _reading_lock = threading.Lock()
 
 
-# Two books of one name that end together must not take the same place.
-_move_lock = threading.Lock()
-
-
 def one_at_a_time(digest: str):
     with _reading_lock:
         return _reading.setdefault(digest, threading.RLock())
@@ -383,7 +412,7 @@ def refresh(digest: str, paths: dict | None = None, inbox: Path | None = None, a
     that was refused is tried again."""
     paths = paths or default_paths()
     with one_at_a_time(digest):
-        with MANIFEST_LOCK:
+        with manifest_lock(paths):
             entry = read_manifest(paths).get("processed", {}).get(digest)
         if not entry or not is_stale(entry) or (refused(entry) and not asked):
             return entry
@@ -392,7 +421,7 @@ def refresh(digest: str, paths: dict | None = None, inbox: Path | None = None, a
         if not source or missing(READ_PDF):
             return entry
         new = read_book(source, digest, entry, paths)
-        with MANIFEST_LOCK:
+        with manifest_lock(paths):
             man = read_manifest(paths)
             now = man.setdefault("processed", {}).get(digest)
             if now is None:                                # removed while it was read
@@ -505,7 +534,7 @@ def shelve_file(src: Path, category: str | None = None, *,
 
 
 def _shelve(src: Path, digest: str, category: str | None, origin: str, name: str | None, paths: dict) -> dict:
-    with MANIFEST_LOCK:
+    with manifest_lock(paths):
         entry = read_manifest(paths).get("processed", {}).get(digest)
 
     shelf_path = Path(entry["shelfPath"]) if entry and entry.get("shelfPath") else None
@@ -544,7 +573,7 @@ def _shelve(src: Path, digest: str, category: str | None, origin: str, name: str
     dest = dest_dir / true_name
     moved = src.resolve() != dest.resolve()
     if moved:
-        with _move_lock:
+        with manifest_lock(paths):
             dest = _unique_dest(dest)
             shutil.move(str(src), str(dest))
 
@@ -553,7 +582,7 @@ def _shelve(src: Path, digest: str, category: str | None, origin: str, name: str
         # book while our split ran, and a stale write would erase its entry.
         nonlocal moved
         try:
-            with MANIFEST_LOCK:
+            with manifest_lock(paths):
                 man = read_manifest(paths)
                 man.setdefault("processed", {})[digest] = what
                 write_manifest(man, paths)
@@ -590,7 +619,7 @@ def seed_existing(files, paths: dict | None = None) -> list[dict]:
     the six pre-shelf extractions were made via explicit CLI paths and the
     manifest never learned their hashes."""
     paths = paths or default_paths()
-    with MANIFEST_LOCK:
+    with manifest_lock(paths):
         return _seed_locked(files, paths)
 
 

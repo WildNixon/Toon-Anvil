@@ -167,7 +167,8 @@ hand is kept in the book's folder under `before`.
   The class of a subclass is then guessed from its levels, and can be wrong.
 - A second list of feats under a title of its own can stay unfiled.
 - After a crash the unfinished upload, up to 1 GB, stays for about 5 minutes.
-- Two servers on one folder can each read the same book. Not tested.
+- Two servers on one folder can each read the same book. Not tested. They take turns at
+  the list of books, which is.
 - If the server dies between moving a PDF and writing the list, the PDF is on
   the shelf and on no list. Seen in the code, not run.
 - All runs were on Linux. Windows and macOS were not tried.

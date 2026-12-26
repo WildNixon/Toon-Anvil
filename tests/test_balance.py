@@ -97,6 +97,35 @@ out.mostly = [b.mostly({ after: 0.9, axes }), b.mostly({ after: 0.05, axes })];
         self.assertEqual(got["mostly"], ["Most of that is how much it holds foes back.", None])
         self.assertEqual(got["words"], ["39% over", "12% under", "level"])
 
+    def test_a_spell_no_fight_can_play_is_not_in_the_measure(self):
+        got = rules("""
+const m = await import(app + 'homebrew/mapping.js');
+const spells = await read('compendium/spells.json'); const { mechanics } = await read('spell-mechanics.json');
+const said = (name, text) => ({ id: name, level: 3, name, text, suggestions: m.suggestForFeature({ name, text, level: 3 }) });
+const gives = (name) => said(`Gift of ${name}`, `You always have the ${name} spell prepared.`);
+const rider = { id: 'r', level: 3, name: 'Edge', text: '', suggestions: [{ effect: { type: 'damage_rider', dice: '1d8', trigger: 'on_hit' }, confidence: 1 }] };
+const thin = brew('a', 'ranger', [rider, said('Glow', 'You learn the Light cantrip.'), gives('Comprehend Languages'), gives('Knock')]);
+const good = brew('b', 'ranger', [rider, gives('Burning Hands'), gives('Knock')]);
+const only = brew('c', 'ranger', [gives('Knock')]);
+out.types = thin.features.slice(1).map((f) => f.suggestions.map((s) => s.effect.type).join());
+const g = (x, res) => { const it = item(x, { status: 'done', result: res }); return [b.groupOf(it), b.inKeepAll(it)]; };
+b.useSpells({ spells, mechanics });
+out.thin = [g(thin, answer(0.05)), b.seenWords(thin), g(thin, answer(0.04, [{ at: { ...at, path: 'dice' }, from: '1d8', to: '1d6' }], 0.39))];
+out.good = [g(good, answer(0.05)), b.seenWords(good)];
+out.why = b.whyNot(only, SIBLING);
+""")
+        self.assertEqual(got["types"], ["always_prepared_spells"] * 3, "the mapper reads them, and that is what makes it hard")
+        self.assertEqual(got["thin"], [["thin", False], "1 of its 4 features is in the measure. Left out: 3 with rules no fight shows.", ["change", False]])
+        self.assertEqual(got["good"], [["level", False], "2 of its 3 features are in the measure. Left out: 1 with rules no fight shows."])
+        self.assertIn("only to rules no fight shows", got["why"])
+
+    def test_one_left_as_it_is_on_purpose_has_a_place_of_its_own(self):
+        got = rules("""
+const own = (hold) => ({ judged: true, hold, line: '', why: [], parts: [] });
+out.at = ['words', 'whole', 'split', 'alone', null].map((hold) => b.groupOf(item(brew('a', 'blade', [plate(14)]), { status: 'done', result: { ...answer(-0.3), own: own(hold) } })));
+""")
+        self.assertEqual(got["at"], ["held", "held", "held", "unjudged", "off"])
+
     def test_a_change_the_wrong_way_or_one_the_dice_made_is_not_in_keep_all(self):
         got = rules("""
 const strike = { id: 'fist', level: 3, name: 'Fist', text: '', suggestions: [
@@ -284,8 +313,8 @@ out.breaths = breaths; out.check = one.check; out.against = one.against; out.how
         self.assertGreaterEqual(got["breaths"], 12)
 
 
-def book_of(*subs):
-    return [{"kind": "subclass", "ruleset": "2024", "source": {"document": "Rime Almanac"}, "pages": [1, 2], **s} for s in subs]
+def book_of(*subs, name="Rime Almanac"):
+    return [{"kind": "subclass", "ruleset": "2024", "source": {"document": name}, "pages": [1, 2], **s} for s in subs]
 
 
 def plate(ac):
@@ -318,9 +347,9 @@ class OnTheScreen(Bench):
         page.crashed = []
         page.on("pageerror", lambda e: page.crashed.append(str(e)))
         books = {"Rime Almanac": ALMANAC} if books is None else books
-        self.books, self.fresh = dict(books), []
-        page.route("**/api/library", lambda r: r.fulfill(json={
-            "inboxDir": "inbox", "accepts": [".pdf"], "inbox": [], "corpus": [], "justSplit": self.fresh, "reading": [],
+        self.books, self.fresh, self.asked = dict(books), [], []
+        page.route("**/api/library*", lambda r: self.asked.append(r.request.url.partition("?")[2]) or r.fulfill(json={
+            "inboxDir": "inbox", "accepts": [".pdf"], "inbox": [], "corpus": [], "justSplit": self.fresh, "news": f"run-{len(self.asked)}", "reading": [],
             "documents": [{"document": d, "contents": {"subclasses": len(s), "monster": 2}, "other": {}, "subclasses": [
                 {"name": x["name"], "class": x["class"], "features": len(x["features"]), "pages": x["pages"], "nameSource": "text"} for x in s]}
                 for d, s in self.books.items()]}))
@@ -399,7 +428,7 @@ class OnTheScreen(Bench):
                                    {"id": "edge", "level": 1, "name": "Edge", "text": "More.", "effects": [{"type": "damage_rider", "dice": "1d6", "trigger": "on_hit"}]},
                                    {"id": "extra-attack", "level": 5, "name": "Extra Attack", "text": "You attack twice.", "effects": []}]})
         page = self.bench({"Cog Almanac": book_of(sub("Cog One", "tinker", rider("Hot Cog", "1d8")), sub("Cog Two", "tinker", rider("Warm Cog", "1d8")),
-                                                  sub("Cog Three", "tinker", rider("Mute Cog", "1d4"), plain(1), plain(2)))}, real=True)
+                                                  sub("Cog Three", "tinker", rider("Mute Cog", "1d4"), plain(1), plain(2)), name="Cog Almanac")}, real=True)
         self.library(page)
         self.all_in(page, "Cog Almanac")
         level = self.section(page, "Balanced already (2)")
@@ -411,13 +440,55 @@ class OnTheScreen(Bench):
         self.assertRegex(said, r"Not judged against \w+ \(")
         self.assertNotRegex(said, "weaker|stronger|under|over ")
         self.assertNotRegex(page.inner_text(LIST), r"undefined|\[object|\bnull\b|NaN")
-        # And the button of a single one says the same: alone on the bench, with nothing to stand beside.
+        # And the button of a single one says the same: it stands beside the others of its book.
         page.click("button[aria-label='Open: Cog One']")
         self.press(page, "Measure + auto-balance", ".hb-review")
         self.until(page, "() => /Measured against/.test(document.querySelector('.hb-review')?.innerText || '')", timeout=90)
-        self.assertIn("nothing to be balanced against", page.inner_text(".hb-review"))
-        self.assertNotIn("Outside the band", page.inner_text(".hb-review"))
+        said = page.inner_text(".hb-review")
+        self.assertIn("beside the middle of the 2 subclasses of Tinker that can be measured", said)
+        self.assertIn("It is balanced already", said)
+        self.assertNotRegex(said, "Outside the band|nothing to be balanced against|no baseline comparison")
         self.assertEqual(page.crashed, [])
+
+    def test_one_that_is_held_on_purpose_does_not_say_that_nothing_helped(self):
+        def rider(name, dice):
+            return {"id": name.lower().replace(" ", "-"), "level": 3, "name": name, "mappingStatus": "unmapped", "effects": [],
+                    "text": f"When you hit a creature with a weapon attack, the target takes an extra {dice} fire damage."}
+        self.keep("homebrew", {"id": "tinker", "kind": "class", "name": "Tinker", "custom": True, "primaryAbility": "Dexterity", "hitDie": 8,
+                               "savingThrows": ["dex", "int"], "armorTraining": "Light armor", "weaponProficiencies": "Simple and Martial weapons",
+                               "casting": None, "spellList": [], "subclasses": [], "features": [
+                                   {"id": "edge", "level": 1, "name": "Edge", "text": "More.", "effects": [{"type": "damage_rider", "dice": "1d6", "trigger": "on_hit"}]},
+                                   {"id": "extra-attack", "level": 5, "name": "Extra Attack", "text": "You attack twice.", "effects": []}]})
+        weak = sub("Cog Weak", "tinker", rider("Dull Cog", "1d4"), rider("Dim Cog", "1d4"), plain(1))
+        page = self.bench({"Cog Almanac": book_of(weak, *[sub(f"Cog {n}", "tinker", rider(f"Hot {n}", "3d8"), rider(f"Warm {n}", "3d8")) for n in ("One", "Two")], name="Cog Almanac")}, real=True)
+        self.library(page)
+        self.all_in(page, "Cog Almanac")
+        said = self.section(page, "Not level, and left as it is on purpose (1)")
+        self.assertIn("Cog Weak", said)
+        self.assertIn("no number is made stronger", said)
+        page.click("button[aria-label='Open: Cog Weak']")
+        self.press(page, "Measure + auto-balance", ".hb-review")
+        self.until(page, "() => /Measured against/.test(document.querySelector('.hb-review')?.innerText || '')", timeout=90)
+        said = page.inner_text(".hb-review")
+        self.assertIn("no number is made stronger", said)
+        self.assertNotRegex(said, "No change of a number|no baseline comparison")
+
+    def test_the_button_asks_for_the_class_first(self):
+        page = self.bench({"Odd Almanac": book_of(sub("Lost One", "artificer", plate(14)))}, real=True)
+        self.library(page)
+        page.evaluate("""async (rec) => { const { fromBook } = await import('/homebrew/door.js'); const ui = await import('/homebrew/homebrew-ui.js');
+          window.why = []; for (const cls of ['artificer', null]) await ui.analyse(fromBook({ ...rec, class: cls })).catch((e) => window.why.push(e.message)); }""", self.books["Odd Almanac"][0])
+        why = page.evaluate("() => window.why")
+        self.assertEqual(why, ["Choose the class first. Its class is Artificer, and the rules of the app have no subclass of that class to measure it against.",
+                               "Choose the class first. Without it nobody can play it."])
+        page.click("button[aria-label='Balance all in Odd Almanac']")
+        page.wait_for_selector(f"{LIST} summary:has-text('Cannot be measured (1)')")
+        self.section(page, "Cannot be measured (1)")
+        page.click("button[aria-label='Open: Lost One']")
+        self.press(page, "Measure balance & playstyle", ".hb-review")
+        self.told(page, "Choose the class first.")
+        self.assertNotIn("null", page.inner_text(".hb-review").lower())
+        self.assertNotIn("failed", " ".join(page.evaluate("() => window.said")))
 
     def test_the_saved_ones_and_a_number_set_by_hand(self):
         hand = json.loads(json.dumps(GUARD).replace('"base": 13', '"base": 14'))
@@ -608,6 +679,15 @@ class OnTheScreen(Bench):
         self.done(page)
         self.assertEqual((page.locator(CARD).count(), self.homebrew()), (0, []))
         self.assertEqual(page.crashed, [])
+
+    def test_each_tab_asks_for_what_it_has_not_heard_of(self):
+        page = self.bench()
+        self.library(page)
+        self.press(page, "Hide library")
+        self.library(page)
+        page.reload()
+        self.library(page)
+        self.assertEqual(self.asked, ["", "news=run-1", "news=run-2"])
 
     def test_an_upload_is_asked_about_and_a_known_book_is_not(self):
         page = self.bench(books={})

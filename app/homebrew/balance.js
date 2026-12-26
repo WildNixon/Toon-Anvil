@@ -8,7 +8,7 @@
  * 'cannot' (with `why`) or 'failed' (with `why`). Its `result` is judge()'s:
  * { against, before, after, axes, applied, check, sibling, own? }. Nothing here changes a brew.
  *
- * Pure but for the lanes it is given.
+ * Pure but for the lanes and the spells it is given.
  */
 
 import { acceptSuggestions, isOn } from './mapping.js';
@@ -17,6 +17,7 @@ import { fingerprint, numberName, readAt, same, withOwnNumbers, writeAt } from '
 import { NOT_EXECUTED, reactionVerdict } from '../sim/executable.js';
 import { hashString } from '../core/rng.js';
 import { mainAbilities } from '../sim/closest.js';
+import { playable } from '../sim/ownhero.js';
 
 /** As in tune.js: this far from its sibling is as good as level with it. */
 export const BAND = 0.10;
@@ -31,7 +32,12 @@ const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 
 const mapped = (f) => (f.effects || []).filter((e) => e.type !== 'narrative_only');
 /** Does a simulated fight notice this rule? A skill is a rule, and no fight asks for it. */
-const inFights = (e) => (e.type === 'reaction_option' ? reactionVerdict(e).executable : !(e.type in NOT_EXECUTED));
+const inFights = (e) => (e.type === 'reaction_option' ? reactionVerdict(e).executable
+  : e.type === 'always_prepared_spells' ? Object.values(e.byLevel || {}).flat().some((name) => playable(name, book))
+    : !(e.type in NOT_EXECUTED));
+/** What the simulator knows of spells, { spells, mechanics }. Until it is told, no spell counts: Light and Knock are in no fight. */
+let book = { spells: [], mechanics: {} };
+export const useSpells = (known) => { book = known; };
 
 /** Of how many features the measure knows something: { all, mapped, counted }. */
 export function countsOf(brew) {
@@ -48,15 +54,22 @@ export const isThin = ({ all, counted }) => counted * 2 < all;
  */
 export const isUnseen = ({ after, axes }) => after === 0 && Object.values(axes || { none: 1 }).every((n) => n === 0);
 
-/** Why there is nothing to measure, in words, or null. `siblings` is SIBLING of sim/tune.js, `own` what withOwn() gives. */
-export function whyNot(brew, siblings, own = null) {
-  if (!brew.features?.length) return 'There is no feature in it.';
+/** Why nobody can play it, whatever its features are, in words, or null. */
+export function whyNoClass(brew, siblings, own = null) {
   const other = brew.class ? null : brew._otherClass;      // one the page names, and Build does not have
   if (!brew.class && !other) return 'Its class is not known. Open it and choose the class.';
   if (own && !mainAbilities(own.cls).length) return `Its class ${own.cls.name} does not say its main ability, so nobody can play it.`;
   if (!own && !siblings[String(other || brew.class).toLowerCase()]) {
     return `Its class is ${cap(String(other || brew.class))}, and the rules of the app have no subclass of that class to measure it against.`;
   }
+  return null;
+}
+
+/** Why there is nothing to measure, in words, or null. `siblings` is SIBLING of sim/tune.js, `own` what withOwn() gives. */
+export function whyNot(brew, siblings, own = null) {
+  if (!brew.features?.length) return 'There is no feature in it.';
+  const why = whyNoClass(brew, siblings, own);
+  if (why) return why;
   const n = countsOf(brew);
   if (!n.mapped) return `${n.all === 1 ? 'Its one feature is' : `None of its ${n.all} features is`}${n.all === 1 ? ' not' : ''} mapped to a rule, so there is nothing to measure. Open it to add rules by hand.`;
   if (!n.counted) return `${many(n.mapped, 'feature is', 'features are')} mapped, but only to rules no fight shows, such as a skill.`;
@@ -164,6 +177,7 @@ export const isStillOff = ({ after, check }) => Math.max(Math.abs(after), Math.a
  *   level     balanced already, and enough of it was in the measure to say so
  *   thin      nothing to move, and too little of it was measured, or none, to call it balanced
  *   off       not level, and no number that would help
+ *   held      not level, and no number was tried: across.js says why
  *   unjudged  of a class of the user's own, and no fight can play it as itself, or it
  *             is the only subclass, with nothing to be balanced against
  *   cannot, failed, waits
@@ -175,7 +189,8 @@ export function groupOf(item) {
   if (own && (!own.judged || own.hold === 'alone')) return 'unjudged';
   if (changesOf(item.brew, item.result).length) return isConfirmed(item.result) ? 'change' : 'unsure';
   if (isThin(countsOf(item.brew)) || (!own && isUnseen(item.result))) return 'thin';
-  return Math.abs(item.result.after) <= BAND ? 'level' : 'off';
+  if (Math.abs(item.result.after) <= BAND) return 'level';
+  return own?.hold ? 'held' : 'off';
 }
 
 /** Why a change is for a person to look at, and not for "Keep all": sentences, or none. */

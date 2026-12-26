@@ -38,6 +38,7 @@ inbox/*
 # clone has no "plays most like" at all.
 library/corpus/
 library/_manifest*.json
+library/_manifest.lock
 library/damaged/
 # The server's safety copy of the previous vectors artifact - measurement
 # data like _vectors.json, but a backup is not for the repo.

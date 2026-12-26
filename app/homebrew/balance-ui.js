@@ -10,11 +10,12 @@
  * rules are never measured twice.
  */
 
+import { compendia, dataFile } from '../core/db.js';
 import { el, inWords, selfPainting, repaint, toast } from '../core/store.js';
 import { isDm } from '../core/session.js';
 import { VERSION } from '../version.js';
 import { afterPress } from './correct.js';
-import { answerKey, changesOf, countsOf, doubtsOf, groupOf, inKeepAll, isThin, isUnseen, makeRun, mostly, newBooks, offWords, seenWords } from './balance.js';
+import { answerKey, changesOf, countsOf, doubtsOf, groupOf, inKeepAll, isThin, isUnseen, makeRun, mostly, newBooks, offWords, seenWords, useSpells } from './balance.js';
 import { openLanes } from './balance-lanes.js';
 
 const HOST = 'data-balance';
@@ -97,7 +98,8 @@ async function begin(title, get) {
   wanted += 1;
   repaint(HOST);
   try {
-    const [items, { SIBLING }] = await Promise.all([get(), import('../sim/tune.js')]);
+    const [items, { SIBLING }, { spells }, { mechanics }] = await Promise.all([get(), import('../sim/tune.js'), compendia('spells'), dataFile('spell-mechanics.json')]);
+    useSpells({ spells, mechanics });
     if (!run || anew) {
       anew = false;
       run = makeRun({ openLanes, siblings: SIBLING, cache, changed });
@@ -206,7 +208,7 @@ function paint() {
   if (!run) return [el('span', { class: 'lvl' }, 'Balance'), el('p', { class: 'muted' }, 'Getting it ready...')];
   const { n, of, now, left } = run.progress();
   const by = (g) => run.items.filter((x) => groupOf(x) === g);
-  const [change, unsure, level, thin, off, unjudged, cannot, failed] = ['change', 'unsure', 'level', 'thin', 'off', 'unjudged', 'cannot', 'failed'].map(by);
+  const [change, unsure, level, thin, off, held, unjudged, cannot, failed] = ['change', 'unsure', 'level', 'thin', 'off', 'held', 'unjudged', 'cannot', 'failed'].map(by);
   const all = change.filter(inKeepAll);
   const alone = change.filter((x) => !x.kept && !inKeepAll(x)).length;
   return [
@@ -227,6 +229,7 @@ function paint() {
     section('change', 'Would change', change, true),
     section('unsure', 'Not sure, so no change is offered', unsure),
     section('off', 'Not level, and no number that would help', off, true),
+    section('held', 'Not level, and left as it is on purpose', held, true),
     section('level', 'Balanced already', level),
     section('thin', 'Too little was measured to say', thin),
     section('unjudged', 'Not judged', unjudged),

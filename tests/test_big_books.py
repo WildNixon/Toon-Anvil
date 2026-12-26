@@ -9,6 +9,8 @@ import json
 import os
 import re
 import socket
+import subprocess
+import sys
 import threading
 import time
 import tracemalloc
@@ -204,6 +206,70 @@ class Arrives(Line):
                 self.assertEqual(got.status, status)
                 self.assertTrue(got.body["error"])
         self.assertFalse((serve.SHELF / ".incoming").exists())
+
+    def test_a_table_that_opens_while_a_book_arrives_takes_the_leave_back(self):
+        """Allowed at its head, with no table open. The DM opens one, and the rest comes from a stranger."""
+        with mock.patch.object(shelf, "shelve_file") as filed:
+            s = self.line("Content-Length: 3000009", first=b"%PDF-1.4\n" + b"x" * 1000000)
+            self.until(self.kept)
+            table.open_table("The table")
+            s.sendall(b"x" * 2000000)
+            status, answer = self.said(s)
+        self.assertEqual((status, sorted(answer), filed.called), (401, ["error", "needsJoin"], False), answer)
+        self.gone()
+
+    def test_a_table_that_opens_while_a_book_is_read_keeps_the_answer(self):
+        def filed(*_a, **_k):
+            table.open_table("The table")
+            return {"file": "The DM's own name.pdf", "category": "settings", "alreadyKnown": True}
+        with mock.patch.object(shelf, "shelve_file", filed):
+            got = self.request("POST", "/api/shelf", raw=b"%PDF-1.4\n" + b"x" * 500, headers=HEAD)
+        self.assertEqual((got.status, sorted(got.body)), (401, ["error", "needsJoin"]))
+
+    def test_a_book_moved_to_another_part_never_takes_the_place_of_one_of_its_name(self):
+        with mock.patch.object(shelf, "split", side_effect=lambda pdf, folder, digest: {"outputDir": str(folder), "written": {}, "pages": 1}):
+            hashes = [self.request("POST", f"/api/shelf?category={part}", raw=b"%PDF-1.4\n" + part.encode(), headers={**HEAD, "X-Filename": "Same.pdf"}).body["hash"]
+                      for part in ("settings", "adventures")]
+        self.assertEqual(self.post("/api/shelf/refile", {"hash": hashes[0], "category": "adventures"}).status, 200)
+        done = serve.read_manifest()["processed"]
+        self.assertEqual([Path(done[h]["shelfPath"]).read_bytes() for h in hashes], [b"%PDF-1.4\nsettings", b"%PDF-1.4\nadventures"])
+        self.assertEqual([done[h]["file"] for h in hashes], ["Same (2).pdf", "Same.pdf"])
+        # Where it lies already, it keeps its name.
+        self.assertEqual(self.post("/api/shelf/refile", {"hash": hashes[0], "category": "adventures"}).status, 200)
+        self.assertEqual(self.kept(), ["Same (2).pdf", "Same.pdf"])
+        self.assertEqual(self.post("/api/shelf/remove", {"hash": hashes[1]}).status, 200)
+        self.assertEqual(self.kept(), ["Same (2).pdf"])
+
+    def test_two_servers_over_one_folder_lose_no_book(self):
+        """The list is read, changed and written by one of them at a time, and no name is taken twice."""
+        work = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import extras, shelf
+extras.missing = lambda *_: []
+shelf.split = lambda pdf, folder, digest: {"outputDir": str(folder), "written": {}, "pages": 1}
+top, me = Path(sys.argv[2]), sys.argv[3]
+paths = {"shelf": top / "shelf", "extracted": top / "extracted", "manifest": top / "_manifest.json"}
+print("ready", flush=True)
+sys.stdin.readline()
+for n in range(25):
+    src = top / f"{me}-{n}.part"
+    src.write_bytes(f"%PDF-{me}-{n}".encode())
+    shelf.shelve_file(src, "options", origin="upload", name="Same.pdf", paths=paths)
+"""
+        both = [subprocess.Popen([sys.executable, "-c", work, str(Path(shelf.__file__).parent), str(self.sandbox.dir), me],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for me in "ab"]
+        for p in both:
+            p.stdout.readline()
+        for p in both:
+            p.stdin.write("go\n")
+            p.stdin.flush()
+        said = [p.communicate(timeout=90)[1] for p in both]
+        self.assertEqual([p.returncode for p in both], [0, 0], said)
+        done = serve.read_manifest()["processed"]
+        self.assertEqual((len(done), len(self.kept()), len({e["shelfPath"] for e in done.values()})), (50, 50, 50))
+        self.assertTrue(all(shelf.file_hash(Path(e["shelfPath"])) == d for d, e in done.items()))
 
     def test_what_a_dead_server_left_is_cleared_at_the_start(self):
         part = serve.SHELF / ".incoming" / "abc.part"
@@ -575,7 +641,7 @@ class OnThePage(Bench):
         page.wait_for_function("() => location.hash === '#dm-stage'")
         said = page.evaluate("""async (data) => { const { uploadPdf, getAdventure } = await import('/core/shelf.js');
           const got = await uploadPdf(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], 'Rime Almanac.pdf', { type: 'application/pdf' }));
-          await fetch('/api/library?peek=1'); return [got.document, got.alreadyKnown]; }""", base64.b64encode(pdfs.CASES["word_like"]()[0]).decode())
+          await fetch('/api/library'); return [got.document, got.alreadyKnown]; }""", base64.b64encode(pdfs.CASES["word_like"]()[0]).decode())
         self.assertEqual(said, ["Rime-Almanac", False])
         self.assertEqual(page.locator(".hb-offer").count(), 0)
         page.goto(f"{self.base}/#dm-setup")
