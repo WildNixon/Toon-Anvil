@@ -4244,7 +4244,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_file(path, "application/octet-stream")
 
         if parts == ["api", "examples"]:
-            # Shipped with the repo, MIT licensed. This is what a first-time
+            # Shipped with the repo, Apache 2.0 licensed. This is what a first-time
             # user presses when their inbox is empty, so it must always exist.
             found = []
             for p in sorted(EXAMPLES.glob("*.*")):
