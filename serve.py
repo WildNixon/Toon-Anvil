@@ -3104,7 +3104,7 @@ class Handler(SimpleHTTPRequestHandler):
 
             prices = connectors.catalogue().get("prices", {})
             free = not now["paid"] or now["service"] == "freesound" \
-                or (now["service"] == "openrouter" and cap_id == "connector_test")
+                or (now["service"] in connectors.FREE_TRY and how == "text" and cap_id == "connector_test")
             hold = None
             if not free:
                 hold, refusal = spend.reserve(now["cents"], connectors.most_cents(

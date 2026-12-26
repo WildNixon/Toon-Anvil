@@ -15,6 +15,38 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.13.0] - 2026-12-26
+
+The DM's whole evening on one screen.
+
+### Added
+- **Screen**, a new screen for the DM with five tabs: Main, Combat, Out of combat,
+  Talk and Campaign. It reads the adventure you brought in, whatever campaign it is:
+  the words to read aloud, checks with the party's chances, traps, foes, people, what
+  happens if they do this or that, and how far the road is.
+- **Set up and Run.** Set up shows what the book leaves open: what failing costs, how
+  a trap is made safe, what happens if the party loses. The app offers a line for each,
+  or a model on your computer writes one. You keep it, change it or leave it out. Run
+  shows only what you kept, and a scene opens on the tab it is played on.
+- **How the fight would go**, as a chart, with who hits whom and how often.
+- **Monsters, magic items and maps for a scene**, by hand or drafted. No model makes a
+  number: each has the numbers and rules of one in the rulebook. A map is a list of
+  rooms, and the app draws it.
+- **What a key adds.** Anthropic, OpenAI or OpenRouter writes one of those from the few
+  words you type. OpenRouter, OpenAI or Retro Diffusion draws it. ElevenLabs makes a
+  sound. You see the words and the price first, and the pages of your book are never sent.
+- **Retro Diffusion** has a place for its key in Settings, for pixel art.
+- **A journey** with miles, pace, water and food. A day on the road is one press.
+- **A map of the wiring**, docs/WIRING.html, from each screen to the server and the file
+  it is kept in. A test keeps it true.
+
+### Fixed
+- Monsters out of older books had no attacks in the fight. Theirs are written in plain
+  words, and are read now.
+- A monster that a page only speaks of is no longer put in the fight.
+
+### Also since 3.12.0
+
 What a player does reaches the fight. Reload any page that is still open.
 
 ### Added

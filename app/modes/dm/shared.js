@@ -1,7 +1,7 @@
 /**
  * Shared spine of the DM shell.
  *
- * The seven DM modes (Stage, Deck, Prep, World, World book, Story, Setup) are top-level modes
+ * The eight DM modes (Stage, Screen, Deck, Prep, World, World book, Story, Setup) are top-level modes
  * now - the DM's whole app, not tabs inside one. What they still share lives
  * here: the compendium data loaded once, the sources() bundle for derive(),
  * and the ctx factory the old lens system passed around - kept with the same
@@ -15,6 +15,7 @@ import { LINK, el, getState, sources, toast } from '../../core/store.js';
 import { compendium, compendiumWithCustom, dataFile } from '../../core/db.js';
 import { showSheet } from '../../ui/kit.js';
 import { go, goTo } from '../../app.js';
+export { goTo };
 
 let monsters = [];
 let glossary = [];

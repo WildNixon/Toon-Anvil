@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Toon Anvil wiring</title>
+<style>
+:root{color-scheme:light dark;--sea:light-dark(#e3e7e8,#10181d);--land:light-dark(#fcfdfc,#1a252c);--line:light-dark(#8a9aa3,#5b6d77);--ink:light-dark(#15232b,#e8eef0);--soft:light-dark(#4a5b64,#a9b9c0);--hot:light-dark(#8f1d22,#ff9a93);--read:light-dark(#1d6fc0,#6fb2f5);--write:light-dark(#a3480f,#f0a368)}
+*{box-sizing:border-box}body{margin:0;background:var(--sea);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+header,section{max-width:1280px;margin:auto;padding:24px 16px}h1{font-size:clamp(28px,4vw,42px);line-height:1.1;margin:0 0 10px}h2{font-size:24px;margin:0 0 10px}
+p{max-width:70ch;margin:0 0 12px}.soft{color:var(--soft)}.wide{overflow-x:auto;background:var(--land);border-radius:6px;padding:10px}
+svg{display:block;width:100%;min-width:1060px;height:auto}svg text{font:14px system-ui,sans-serif;fill:var(--ink)}svg .head{font-weight:700;font-size:16px}
+.n{cursor:pointer}.n rect{fill:var(--sea);stroke:var(--line)}.n:focus{outline:none}.n:focus-visible rect{stroke:var(--ink);stroke-width:3}.n.on rect{fill:var(--ink)}.n.on text{fill:var(--land)}
+.e{fill:none;stroke:var(--line);opacity:.22}.e.lit{opacity:1;stroke-width:2;stroke:var(--read)}.e.lit.w{stroke:var(--write);stroke-dasharray:7 3}.off{opacity:.16}.e.off{opacity:.04}
+#say{min-height:56px;font-weight:600;max-width:none;margin:12px 0}button{font:600 16px system-ui,sans-serif;min-height:44px;padding:6px 16px;border:2px solid var(--ink);border-radius:6px;background:none;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--read);outline-offset:2px}table{border-collapse:collapse;width:100%;min-width:760px}th,td{text-align:left;vertical-align:top;padding:8px 10px;border-top:1px solid var(--line)}
+dl{margin:0;columns:2 420px;column-gap:40px}dl div{break-inside:avoid;padding:0 0 12px}dt{font-weight:700}dd{margin:0}.tag{font-weight:700;white-space:nowrap}
+</style></head><body>
+<header><h1>Toon Anvil wiring</h1>
+<p>From each screen, to what it asks the server for, to the part of the server that answers, to the file it is kept in. It is read out of the code of version <span id="v"></span> by <code>tools/wiring.py</code>, and a test fails when it is no longer true.</p>
+<p class="soft">Press a box to follow its lines. A plain line is asked for, a dashed one is saved as well.</p>
+<button id="all" type="button">Show all lines</button><p id="say" role="status"></p></header>
+<section><div class="wide"><svg id="map" role="group" aria-label="Screens, doors, server and files. The same is in the table below."></svg></div></section>
+<section><h2>What is coming, and where it joins</h2><p>These are being built on another branch. For each: where the DM's Screen meets it, and what it still needs.</p><div class="wide"><table><thead><tr><th>What</th><th>From</th><th>To</th><th>How they join</th><th>Ready?</th></tr></thead><tbody id="plan"></tbody></table></div></section>
+<section><h2>Missed connections, mended</h2><dl id="mended"></dl></section>
+<section><h2>Still loose</h2><div id="loose"></div></section>
+<section><h2>Each screen in words</h2><div class="wide"><table><thead><tr><th>Screen</th><th>Reads</th><th>Saves</th><th>Other doors</th><th>Jobs for a model or a service</th></tr></thead><tbody id="words"></tbody></table></div></section>
+<section><h2>Each kind of record, and what a player gets of it</h2><div class="wide"><table><thead><tr><th>Kind</th><th>A player gets</th></tr></thead><tbody id="kinds"></tbody></table></div></section>
+<script>
+const D = /*DATA*/null;
+const $ = (id) => document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
+const s = (tag, a, ...kids) => { const n = document.createElementNS(NS, tag); for (const k in a) n.setAttribute(k, a[k]); n.append(...kids); return n; };
+const row = (cells) => { const tr = document.createElement('tr'); cells.forEach((c, i) => { const td = document.createElement(i ? 'td' : 'th'); td.append(c); tr.append(td); }); return tr; };
+$('v').textContent = D.version;
+// The columns. Doors of one family stand together.
+const family = (d) => { const p = d.split('/'); return p.length > 3 ? `/api/${p[2]}/...` : D.doorList.some((x) => x.startsWith(`${d}/`)) ? `${d}/...` : d; };
+const all = [...D.screens, D.frame];
+const cols = [['Screens', all.map((x) => x.label)], ['What they ask for', [...Object.keys(D.kinds).map((k) => `/api/${k}`), ...new Set(D.doorList.map(family))]], ['Server', []], ['Kept in', []]];
+const links = new Map();
+const link = (a, b, w) => { const k = `${a}\n${b}`; links.set(k, { a, b, w: w || links.get(k)?.w }); };
+const need = (c, n) => { if (!cols[c][1].includes(n)) cols[c][1].push(n); };
+for (const x of all) { for (const k of x.reads) link(`0${x.label}`, `1/api/${k}`); for (const k of x.writes) link(`0${x.label}`, `1/api/${k}`, true); for (const d of x.doors) link(`0${x.label}`, `1${family(d)}`); }
+need(2, 'serve.py'); need(2, 'tools/table.py');
+for (const k of Object.keys(D.kinds)) { link(`1/api/${k}`, '2serve.py', true); link(`1/api/${k}`, '2tools/table.py'); need(3, `data/${k}/`); link('2serve.py', `3data/${k}/`, true); }
+for (const d of D.doorList) { const v = D.doors[d]; const f = family(d);
+  link(`1${f}`, '2serve.py');
+  for (const m of v.modules) { need(2, `tools/${m}.py`); link(`1${f}`, `2tools/${m}.py`); for (const k of D.keeps[m] || []) { need(3, k); link(`2tools/${m}.py`, `3${k}`, true); } }
+  for (const k of v.own) { need(3, k); link('2serve.py', `3${k}`, true); } }
+const X = [0, 300, 640, 900], W = [200, 230, 170, 200], H = 27, at = new Map(), map = $('map');
+const tall = Math.max(...cols.map((c) => c[1].length));
+map.setAttribute('viewBox', `0 0 1110 ${tall * H + 40}`);
+const lines = s('g', {}), boxes = s('g', {});
+cols.forEach(([head, list], c) => { map.append(s('text', { x: X[c] + 4, y: 20, class: 'head' }, head)); const gap = c === 1 ? H : Math.min(H * 2, (tall * H) / list.length);
+  list.forEach((name, i) => { const y = 32 + i * gap; const id = `${c}${name}`; at.set(id, [X[c], y + 11, W[c]]);
+    const g = s('g', { class: 'n', tabindex: 0, role: 'button', 'aria-pressed': 'false' }, s('rect', { x: X[c] + 1, y, width: W[c], height: 22, rx: 4 }), s('text', { x: X[c] + 9, y: y + 16 }, name));
+    g.dataset.id = id; g.addEventListener('click', () => follow(id)); g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); follow(id); } }); boxes.append(g); }); });
+const drawn = [...links.values()].map((l) => { const [x1, y1, w] = at.get(l.a), [x2, y2] = at.get(l.b); const m = (x1 + w + x2) / 2;
+  const p = s('path', { class: `e${l.w ? ' w' : ''}`, d: `M${x1 + w + 1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}` }); lines.append(p); return { ...l, p }; });
+map.append(lines, boxes);
+let on = null;
+function follow(id) {
+  on = on === id ? null : id; const lit = new Set(), near = new Set([on]);
+  // Only the doors have lines both ways: past serve.py everything would light.
+  const go = (from, dir) => drawn.forEach((l) => { const [a, b] = dir > 0 ? [l.a, l.b] : [l.b, l.a]; if (a !== from || lit.has(l)) return; lit.add(l); near.add(b); if (!(dir > 0 && b === '2serve.py') && !(dir < 0 && b === '2serve.py')) go(b, dir); });
+  if (on) { go(on, 1); go(on, -1); for (const n of [...near]) { const kind = /^1\/api\/([\w-]+)$/.exec(n); if (kind && at.has(`3data/${kind[1]}/`)) { near.add(`3data/${kind[1]}/`); drawn.filter((l) => l.a === '2serve.py' && l.b === `3data/${kind[1]}/`).forEach((l) => { lit.add(l); near.add('2serve.py'); }); } } }
+  drawn.forEach((l) => { l.p.classList.toggle('lit', lit.has(l)); l.p.classList.toggle('off', Boolean(on) && !lit.has(l)); });
+  boxes.querySelectorAll('.n').forEach((g) => { const me = g.dataset.id; g.classList.toggle('on', me === on); g.setAttribute('aria-pressed', String(me === on)); g.classList.toggle('off', Boolean(on) && !near.has(me)); });
+  const names = (c) => [...near].filter((n) => n && n[0] === String(c)).map((n) => n.slice(1));
+  $('say').textContent = !on ? '' : `${on.slice(1)}. Screens: ${names(0).join(', ') || 'none'}. Doors: ${names(1).join(', ') || 'none'}. Kept in: ${names(3).join(', ') || 'nothing'}.`;
+}
+$('all').addEventListener('click', () => { if (on) follow(on); });
+D.planned.forEach((p) => $('plan').append(row([p.name, p.from, p.to, p.how, `${p.here ? 'It is here now. ' : ''}${p.ready}`])));
+D.mended.forEach(([a, b]) => { const d = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = a; dd.textContent = b; d.append(dt, dd); $('mended').append(d); });
+const loose = D.loose.map((x) => `${x.kind}: ${x.what}. ${x.why}`);
+for (const t of loose.length ? loose : ['Nothing.']) { const p = document.createElement('p'); p.textContent = t; $('loose').append(p); }
+const list = (x) => x.join(', ') || 'nothing';
+all.forEach((x) => $('words').append(row([x.label, list(x.reads), list(x.writes), list(x.doors), list(x.jobs.map((j) => D.jobs[j].title + (D.jobs[j].private ? ' (only on this computer)' : '')))])));
+Object.entries(D.kinds).forEach(([k, v]) => $('kinds').append(row([k, { never: 'Nothing, not even that there is one', 'all of it': 'All of it', 'a part': 'The part meant for them' }[v.players] || v.players])));
+</script></body></html>

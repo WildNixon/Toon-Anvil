@@ -9265,7 +9265,7 @@ export const SUITES = [
             { id: 'combat', shell: 'player', soloOnly: true },
             { id: 'shop', shell: 'player' },
             { id: 'table', shell: 'player', tableOnly: true },
-            { id: 'dm-stage', shell: 'dm' }, { id: 'dm-deck', shell: 'dm' },
+            { id: 'dm-stage', shell: 'dm' }, { id: 'dm-screen', shell: 'dm' }, { id: 'dm-deck', shell: 'dm' },
             { id: 'dm-prep', shell: 'dm' }, { id: 'dm-world', shell: 'dm' }, { id: 'dm-book', shell: 'dm' },
             { id: 'dm-story', shell: 'dm' },
             { id: 'dm-setup', shell: 'dm' },
@@ -9279,7 +9279,7 @@ export const SUITES = [
           // which is deliberate: the boot mode falls back to the FIRST
           // visible mode, and a lobby earlier in the list would silently
           // move the DM's home screen.
-          const DM_SHELL = 'dm-stage,dm-deck,dm-prep,dm-world,dm-book,dm-story,dm-setup,'
+          const DM_SHELL = 'dm-stage,dm-screen,dm-deck,dm-prep,dm-world,dm-book,dm-story,dm-setup,'
             + 'settings,lobby';
 
           // The claim worth pinning: the DM's app is the SAME app solo and

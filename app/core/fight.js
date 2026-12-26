@@ -131,6 +131,26 @@ function nameAndUse(raw) {
   return { name: m[1], recharge: r ? { min: Number(r[1]) } : null, note: r ? null : m[2] };
 }
 
+// A stat block out of an older book, or typed in by hand, has the same in
+// plain words: "Melee Weapon Attack: +4 to hit, ... Hit: 5 (1d6 + 2) piercing
+// damage", and "a DC 13 Dexterity saving throw, taking 10 (3d6) fire damage on
+// a failed save, or half as much".
+const PLAIN_ATTACK = /\b(?:Melee or Ranged|Melee|Ranged)\s+(?:Weapon\s+|Spell\s+)?Attack(?:\s+Roll)?:\s*([+-]\s*\d+)/i;
+const PLAIN_SAVE = /\bDC\s*(\d+)\s+(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)\s+(?:saving throw|save)\b/i;
+const FIRST_HARM = new RegExp(`\\b\\d+\\s*\\([^)]*\\d+d\\d+[^)]*\\)\\s*[A-Za-z]+\\s+damage`, 'i');
+
+function readPlain(act) {
+  const atk = PLAIN_ATTACK.exec(act.text);
+  const save = PLAIN_SAVE.exec(act.text);
+  if (atk) {
+    Object.assign(act, { kind: 'attack', bonus: Number(atk[1].replace(/\s+/g, '')), parts: damageParts(after(act.text, /\bHit:/i)) });
+  } else if (save) {
+    const at = act.text.search(FIRST_HARM);
+    Object.assign(act, { kind: 'save', ability: ABILITY[save[2].toLowerCase()], dc: Number(save[1]),
+      parts: at < 0 ? [] : damageParts(act.text.slice(at)), half: /\bhalf (?:as much|the|that|damage)\b/i.test(act.text), puts: null });
+  }
+}
+
 /**
  * Everything a monster can do, as far as its prose can be read:
  *   { key, name, from, kind, text, recharge, note, ... }
@@ -161,7 +181,7 @@ export function readActions(monster) {
         act.parts = damageParts(after(text, /_(?:First )?Failure:_/i));
         act.half = /_Success:_\s*Half damage/i.test(text);
         act.puts = failureDoes(text);
-      }
+      } else readPlain(act);
       out.push(act);
     }
   }
@@ -209,7 +229,15 @@ export function multiattack(monster, acts = readActions(monster)) {
     if (hit) named.push({ name: hit.name, n: COUNT[m[1].toLowerCase()] });
   }
   if (named.length) return [named];
-  const any = /\bmakes\s+(one|two|three|four|five|six)\s+attacks?\b/i.exec(multi.text);
+  // "two claw attacks", "one with its bite and two with its claws".
+  const same = (a, b) => { const [x, y] = [a, b].map((w) => w.trim().toLowerCase().replace(/s$/, '')); return x === y; };
+  for (const m of multi.text.matchAll(/\b(one|two|three|four|five|six)\s+(?:([\w' -]{3,24}?)\s+attacks?\b|with\s+(?:its|his|her|their)\s+([\w'-]+(?: [\w'-]+)?))/gi)) {
+    const words = m[2] || m[3];
+    const hit = attacks.find((a) => same(a.name, words) || same(a.name, words.split(' ')[0]));
+    if (hit && !named.some((x) => x.name === hit.name)) named.push({ name: hit.name, n: COUNT[m[1].toLowerCase()] });
+  }
+  if (named.length) return [named];
+  const any = /\bmakes\s+(one|two|three|four|five|six)\s+(?:melee\s+|ranged\s+|weapon\s+)*attacks?\b/i.exec(multi.text);
   if (!any) return [];
   const n = COUNT[any[1].toLowerCase()];
   const said = attacks.filter((a) => multi.text.includes(a.name));

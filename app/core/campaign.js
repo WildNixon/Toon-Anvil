@@ -215,13 +215,13 @@ export const changeMap = (id, fn) => changeRecord('maps', { id }, fn, {
 const claimMaps = (maps, campaign) => Promise.all(maps.filter((m) => !m.campaignId)
   .map((m) => changeMap(m.id, (now) => ({ ...now, campaignId: campaign.id }))));
 
-/** Save a new map beside `maps`. The first is shown, the rest are not. */
-export async function addMap(campaign, maps, { name, image, w, h }) {
+/** Save a new map beside `maps`. The first is shown, the rest are not, unless `shown` says. */
+export async function addMap(campaign, maps, { name, image, w, h, shown = !maps.length }) {
   await claimMaps(maps, campaign);
   // Random, and not made out of a name: ids travel in links.
   const id = `map-${[...crypto.getRandomValues(new Uint8Array(14))].map((b) => (b % 36).toString(36)).join('')}`;
   const map = { id, campaignId: campaign.id, name, image, w, h, pins: [],
-    shown: !maps.length, order: maps.length ? Math.max(...maps.map((m) => m.order ?? -1)) + 1 : 0,
+    shown, order: maps.length ? Math.max(...maps.map((m) => m.order ?? -1)) + 1 : 0,
     createdAt: new Date().toISOString() };
   await db.put('maps', map);
   return map;

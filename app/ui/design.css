@@ -637,6 +637,9 @@ nav.modes button[aria-current='true'] {
   color: var(--chrome-gold); margin-right: 4px;
   user-select: none;
 }
+/* Nine screens and the gear stand in one line on a laptop when the names of
+   their groups make room. The line between the groups stays. */
+@media (max-width: 1420px) { :root[data-seat='dm'] .navgroup-label { display: none; } }
 .seat-plaque {
   font-family: var(--ui); font-size: 15px; font-weight: 700; line-height: 1.2;
   white-space: nowrap;

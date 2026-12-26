@@ -65,7 +65,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.12.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.13.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 3.0 is the one that is ready for a table. Heroes follow the 2024 rules from
 level 1 to 20, every class has its own look, and the DM has a chart board. Bad
@@ -279,13 +279,14 @@ then step 3.
 
 ## Running a session
 
-The **DM app** is eight screens, built to stay open at the table, all of it
+The **DM app** is nine screens, built to stay open at the table, all of it
 working with no network. **Find** (Ctrl K or /) searches all of it from any
 screen, and **See it as a player** shows what one player has on their phone.
 
 | Screen | What it shows |
 |---|---|
 | **Stage** | The cockpit: the fight holds the middle (one initiative list, party and monsters together, resistances applied by the engine, **ally/foe sides**, concentration that actually asks for the save), and one foldable rail beside it carries the **battle board** (tokens on the campaign map, dragged by the DM and watched by the players), party vitals, the **dice rail**, the **prepared-encounter drawer**, one-tap ambience, and a **voice changer** - hold to speak through a pitch shifter, saved per monster and NPC, all on the DM's own machine. Under the fight stands **a talk**. Plus the DM's levers: the forge, per-character and party-wide level-up grants, assigning characters. |
+| **Screen** | A whole evening on one screen, for any campaign, in five tabs. **Main** has the numbers: how the party stands, how the fight would go, who hits whom, what a check's chances are, and the rules at a glance. **Combat** has the fight and the foes of the scene. **Out of combat** has the words to read aloud, checks, traps, the road, treasure, a map and a sound. **Talk** has the talk and the people of the scene. **Campaign** has the chapters, clocks, counters and house rules. All of it is read out of the adventure you brought in. **Set up** shows what the book leaves open, with something to fill it, from the app or from a model on your computer. **Run** shows only what you kept. |
 | **Deck** | The campaign as a control panel. The in-game **day** and its **weather** (computed from the campaign's seed — deterministic, so every screen derives the same sky and any day is recomputable), **clocks** (pressure that fills a segment at a time — tie one to the calendar and every day advances it; public ones show on the players' strip, secret ones are stripped by the server), the **interactive map** (drop the setting's image; pan, zoom, pin locations, factions, quests and the party; reveal pins one by one), **factions** with standings set on the chart and named from Hostile to Revered, public toggles and SECRET agendas plus a standing-over-days chart; when one moves, the Deck asks whether those tied to it move too, and only the DM is asked, and the **economy**: a price per region, set on its chart, that the players' Market actually charges — change it and their open screens re-price, live. The **chart board** holds the charts of the campaign: the DM chooses what each one asks, and which the players can see. Also ingests a setting document: split by headings, file each section as a region, faction, NPC or lore with one click. |
 | **World** | The prep: bestiary, encounter builder, treasure hoards, shops for the party, the **drawer** of things you made, improv generators, rules reference — behind sub-tabs, each with its own search. Nothing here redraws off the live feed, so a half-typed search survives a player's die roll. |
 | **Prep** | The next session: a sheet of eight short steps that opens beside the fight on the Stage, a recap drafted from what players may know, and the date, with who is coming. |
@@ -327,8 +328,8 @@ it, and choose which service and model does each job.
 
 | | |
 |---|---|
-| **Writing** | Ollama (local, no key), OpenRouter, Anthropic, or any OpenAI-compatible endpoint. Used for improvisation — NPC dialogue, room description — always as a draft you edit, never as a rules answer. |
-| **Pictures** | A local Stable Diffusion endpoint, OpenRouter or OpenAI. A paid picture is made only when the DM has chosen that service for the job, with its price and the words it sends shown first. |
+| **Writing** | Ollama (local, no key), OpenRouter, Anthropic, or any OpenAI-compatible endpoint. Used for improvisation — NPC dialogue, room description, a monster, magic item or map for a scene — always as a draft you edit, never as a rules answer. |
+| **Pictures** | A local Stable Diffusion endpoint, OpenRouter, OpenAI, or Retro Diffusion for pixel art. A paid picture is made only when the DM has chosen that service for the job, with its price and the words it sends shown first. |
 | **Sound** | Ambient beds synthesised in the browser (no key, no network, nothing to licence), Freesound search with attribution carried through, and ElevenLabs sound-effect generation. |
 
 **The keys are yours.** No key ships with this project. Paste yours in Settings
@@ -533,7 +534,7 @@ only on a network you trust.
 A player's menu is about playing: Play, Party, Roleplay, Market, Chronicle —
 no DM screen, no homebrew analyser, no solo Combat tracker (the DM's runner
 IS the fight), and Build only when the forge or a grant opens it. The DM
-sees eight screens and the gear: Stage, Deck and Prep for the session, World,
+sees nine screens and the gear: Stage, Screen, Deck and Prep for the session, World,
 World book, Story and Setup for the campaign, and the Lobby. That is navigation,
 not security: what stops a player changing the fight is the server refusing
 the write.

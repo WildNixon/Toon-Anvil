@@ -1,0 +1,217 @@
+/**
+ * THE DM'S ONE SCREEN: five tabs that hold an evening, whatever the campaign.
+ *
+ *   Main            how it stands, in numbers, and the rules at a glance
+ *   Combat          the fight, and what turns it
+ *   Out of combat   the scene: read aloud, checks, traps, what if, the road
+ *   Talk            the talk, and the people of the scene
+ *   Campaign        chapters, counters, factions, house rules, what comes
+ *
+ * It has two ways to stand. "Set up" shows what the book leaves open, with
+ * something to fill it. "Run" shows what is there and nothing that was not
+ * kept, and a scene opens on the tab it is played on.
+ *
+ * Nothing here is a second copy: the fight is runner.js, the talk social.js, a
+ * day or a clock core/strikes.js, a box read aloud core/adventure.js. What this
+ * screen saves of its own is said at the top of core/screen.js.
+ *
+ * This file has the data, the saves and the frame. The tabs are in
+ * screen-main.js, screen-scene.js and screen-campaign.js.
+ */
+
+import { el, getState, inTurn, keeping, setState, toast } from '../../core/store.js';
+import { db } from '../../core/db.js';
+import * as live from '../../core/live.js';
+import * as session from '../../core/session.js';
+import { activeCampaign, castOf, changeCampaign } from '../../core/campaign.js';
+import { derive } from '../../core/derive.js';
+import { allPages, changePage, keepPages, pagesOf } from '../../core/pages.js';
+import { TABS, chapterOf, draftsOf, isTab, openGaps, opensOn, scenesIn, sceneOf, screenOf } from '../../core/screen.js';
+import { recover, hearFight, hearTable, followHeroes, onFightMoved, publish, state as fight } from './runner.js';
+import { loadSheet, tabs } from '../../ui/kit.js';
+import { mapIdle } from '../../ui/map.js';
+import { refreshFeeds } from '../../ui/components/liveside.js';
+import { sendNotice } from './stage.js';
+import { readQuests } from './quests.js';
+import { readPrep } from './tonight.js';
+import { dueStrip, readEvents } from './days.js';
+import { lookAtReady } from './reveal.js';
+import { readTalks } from './social.js';
+import { dayTurned } from './strikes.js';
+import { DM_CUSTOM, dmData, makeCtx } from './shared.js';
+import { btn, forgetWriting } from './screen-parts.js';
+import { combatTab, mainTab } from './screen-main.js';
+import { noScene, outTab, talkTab } from './screen-scene.js';
+import { campaignTab } from './screen-campaign.js';
+import { lookForModel } from './screen-model.js';
+import { forgetThing } from './screen-things.js';
+import { thingsOf } from '../../core/scene-things.js';
+
+export const title = 'Screen';
+const NAME = 'dm-screen';
+
+let container = null;
+let unsubscribe = null;
+let campaign = null;
+let everybody = [];
+const kept = keepPages();
+const turn = inTurn();
+const EMPTY = sceneOf({ id: '', parts: [] });
+
+// Which tab, and Set up or Run, are this device's: two screens of one DM may differ.
+const KEY = 'toonanvil.dmscreen';
+const mine = { tab: 'main', run: false, ...(() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })() };
+const remember = () => { try { localStorage.setItem(KEY, JSON.stringify(mine)); } catch { /* the next visit starts on Main */ } };
+
+const left = () => !container || container.dataset.rendered !== NAME;
+
+export async function render(root) {
+  container = root;
+  const here = () => root === container && !left();
+  let drawn = false;
+  const cast = db.list('npcs').catch(() => []);
+  const styles = loadSheet(new URL('./screen.css', import.meta.url).href).catch(() => {});
+  const pages = allPages();
+  const around = Promise.all([readQuests(true, pages), readPrep(true), readEvents(true, pages)]).catch(() => {});
+  [campaign] = await Promise.all([activeCampaign(), dmData(), recover(() => { if (drawn && here()) draw(); }), kept.read(null, pages).catch(() => {}), styles, around]);
+  await hearTable();
+  everybody = await cast;
+  readTalks(campaign, everybody);
+  if (!here()) return;
+  drawn = true;
+  draw();
+  lookAtReady();
+  lookForModel(() => { if (!left()) draw(); });
+
+  if (unsubscribe) unsubscribe();
+  unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'events', 'encounters', 'homebrew', 'npcs', 'scenes', 'pages', ...DM_CUSTOM], hear);
+}
+
+async function hear(news) {
+  if (left()) { unsubscribe?.(); unsubscribe = null; return; }
+  // A roll is one line in one panel, unless it is an initiative the fight waits for.
+  if (live.onlyEvents(news)) {
+    if (await hearTable()) await drawSoon(); else if (!left()) refreshFeeds(container);
+    return;
+  }
+  const of = (...kinds) => news.gap || news.changes.some((c) => kinds.includes(c.kind));
+  // What a phone says into a talk comes as `pages` with no id. The talk's panel draws itself.
+  const talk = (c) => c.kind === 'scenes' || (c.kind === 'pages' && !c.id);
+  if (news.changes.some(talk)) readTalks(campaign);
+  if (!news.gap && news.changes.length && news.changes.every(talk)) return;
+  if (of('characters')) setState({ characters: await db.list('characters') });
+  if (of('table')) await session.refresh().catch(() => {});
+  if (of('homebrew')) setState({ homebrew: await db.list('homebrew') });
+  if (of(...DM_CUSTOM)) await dmData();
+  if (of('encounters')) await hearFight();
+  if (of('events')) await hearTable();
+  if (of('pages')) await kept.read(news).catch(() => {});
+  if (of('campaigns', 'table')) campaign = await activeCampaign();
+  if (of('npcs')) { everybody = await db.list('npcs').catch(() => everybody); readTalks(campaign, everybody); }
+  await drawSoon();
+}
+
+/** Not under the hand of a DM who is moving something on the map. */
+async function drawSoon() { await mapIdle(); if (!left()) draw(); }
+
+onFightMoved(() => { if (!left()) draw(); });
+
+/* ------------------------------------------------------------------ */
+/* the screen as it stands                                             */
+/* ------------------------------------------------------------------ */
+
+const adopt = (saved) => { if (saved) campaign = saved; if (!left()) draw(); };
+
+/** One thing at a time, the same press once. False when it was not saved, and it says so. */
+async function act(work, key = null) {
+  const doing = turn(work, key);
+  if (!doing) return false;
+  try { await doing; return true; } catch (err) { toast(err.message || String(err), 'bad'); return false; } finally { if (!left()) draw(); }
+}
+
+/** Change the campaign as it is saved now. The change may run twice, so it works from what it is given. */
+const save = async (change) => {
+  if (!campaign) { toast('There is no campaign yet. The Deck is where one begins.', 'warn'); return false; }
+  try { adopt(await changeCampaign(campaign, change)); return true; } catch (err) { toast(err.message || String(err), 'bad'); return false; }
+};
+const write = async (page, change) => kept.put(await changePage(kept.get(page.id) || page, change));
+
+function stand() {
+  const ctx = makeCtx({ redraw: draw });
+  const pages = campaign ? pagesOf(kept.all(), campaign) : [];
+  const at = screenOf(campaign);
+  const { root, scenes } = scenesIn(pages, at.root);
+  const scene = scenes.find((p) => p.id === at.scene) || scenes[0] || null;
+  const heroes = (getState().characters || []).map((ch) => ({ ...derive(ch, ctx.sources()), name: ch.name || 'Unnamed' }));
+  const read = scene ? sceneOf(scene) : EMPTY;
+  // Monsters the DM added stand with the book's.
+  const found = { ...read, foes: [...read.foes, ...thingsOf(scene, 'foe').filter((x) => x.record).map((x) => ({ id: x.record, count: 1 }))] };
+  const top = scene ? chapterOf(scenes, scene.id) : null;
+  return { ctx, campaign, pages, root, scenes, scene, heroes, found, run: mine.run,
+    level: heroes.length ? Math.round(heroes.reduce((n, d) => n + d.level, 0) / heroes.length) : 1,
+    people: castOf(everybody.filter((p) => !p._error), campaign),
+    gaps: scene ? openGaps(scene, read) : [], drafts: scene ? draftsOf(scene) : [], draftsOf,
+    opensBy: scene ? opensOn({ ...scene, run: null }, read) : 'main',
+    chapter: { top, scenes: top ? scenes.filter((p) => chapterOf(scenes, p.id) === top) : [] },
+    redraw: (how) => { if (!left()) draw(how); }, go, act, save, adopt, write, put: (page) => { kept.put(page); if (!left()) draw(); },
+    page: (change) => act(() => write(scene, change), `page:${scene.id}`),
+    dayTurned: (struck) => act(() => dayTurned(campaign, struck, adopt)),
+    pickScene, pickRoot: (id) => save((c) => { c.screen = { ...(c.screen || {}), root: id, scene: null }; }) };
+}
+
+function go(tab) {
+  mine.tab = isTab(tab) ? tab : 'main';
+  remember();
+  draw();
+}
+
+async function pickScene(id) {
+  const page = kept.get(id);
+  if (!page) return;
+  forgetWriting();
+  forgetThing();
+  if (!await save((c) => { c.screen = { ...(c.screen || {}), scene: id }; })) return;
+  // While it runs, a scene opens on the tab it is played on. A fight that is on stays in sight.
+  if (mine.run && !fight.started) go(opensOn(page));
+}
+
+function setRun(on) {
+  mine.run = on;
+  forgetWriting();
+  forgetThing();
+  remember();
+  draw();
+}
+
+/* ------------------------------------------------------------------ */
+/* drawing                                                             */
+/* ------------------------------------------------------------------ */
+
+/** `fresh`: a field that was sent is empty again. */
+function draw({ fresh = false } = {}) {
+  if (left()) return;
+  if (fresh) paint(); else keeping(container, paint);
+}
+
+function paint() {
+  followHeroes(getState().characters || [], makeCtx({ redraw: draw }).sources());
+  const S = stand();
+  const open = (tab) => S.gaps.filter((g) => g.tab === tab).length;
+  const label = (id) => { const n = !S.run && open(id); return n ? `${TABS[id]} (${n} open)` : TABS[id]; };
+  const body = el('div', { class: 'scr-body', role: 'tabpanel', 'aria-label': TABS[mine.tab] },
+    { main: mainTab, combat: combatTab, out: outTab, talk: talkTab, campaign: campaignTab }[mine.tab](S));
+  container.replaceChildren(...[sendNotice(), campaign ? dueStrip(() => ({ campaign, keep: adopt })) : null, sceneBar(S),
+    tabs({ items: Object.keys(TABS).map((id) => ({ id, label: label(id) })), active: mine.tab, onSelect: go }),
+    !S.scene && campaign && mine.tab === 'main' && !S.run ? noScene(S) : null, body].filter(Boolean));
+  publish();
+}
+
+function sceneBar(S) {
+  const at = S.scenes.indexOf(S.scene);
+  const step = (n, words) => btn(words, () => pickScene(S.scenes[at + n].id), { off: !S.scenes[at + n], name: `${words} scene`, keep: `scr:step:${n}` });
+  return el('div', { class: 'scr-bar' },
+    el('div', { class: 'scr-mode', role: 'group', 'aria-label': 'How the screen stands' }, btn('Set up', () => setRun(false), { pressed: !S.run, kind: S.run ? 'ghost small' : 'small', keep: 'scr:setup' }), btn('Run', () => setRun(true), { pressed: S.run, kind: S.run ? 'small' : 'ghost small', keep: 'scr:run' })),
+    S.scenes.length ? el('div', { class: 'scr-scene' }, step(-1, 'Before'), el('select', { 'aria-label': 'The scene', 'data-keep': 'scr:scene', onChange: (e) => pickScene(e.target.value) },
+      S.scenes.map((p) => el('option', { value: p.id, selected: p === S.scene || null }, `${'\u2003'.repeat(Math.min(Math.max((p.depth || 1) - 1, 0), 3))}${p.name || 'No name'}`))), step(1, 'Next')) : null,
+    S.chapter.top && S.chapter.top !== S.scene ? el('span', { class: 'muted fine' }, S.chapter.top.name) : null);
+}

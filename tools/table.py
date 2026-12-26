@@ -1280,6 +1280,9 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     # here for the same reason prepared encounters do: the campaign is
     # read-open to seated players, so a field that stays must be stripped.
     out.pop("timbres", None)
+    # The DM's one screen: which scene is on, the road ahead, the house rules
+    # as they are being tried. app/core/screen.js says what is in it.
+    out.pop("screen", None)
     # Threads the DM will not make quests of. A thread's key is its words.
     out.pop("questsLeft", None)
     # What a change of standing suggests for the factions tied to it. It names

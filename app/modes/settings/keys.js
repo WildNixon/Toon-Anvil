@@ -18,9 +18,11 @@ const SERVICES = {
   anthropic: { who: 'Anthropic', page: 'https://platform.claude.com/docs/en/get-api-key', cost: 'a small part of a cent' },
   openai: { who: 'OpenAI', page: 'https://platform.openai.com/api-keys', cost: 'a small part of a cent' },
   openrouter: { who: 'OpenRouter', cost: '' },
+  retrodiffusion: { who: 'Retro Diffusion', page: 'https://www.retrodiffusion.ai/app/devtools', cost: '' },
   elevenlabs: { who: 'ElevenLabs', page: 'https://elevenlabs.io/app/settings/api-keys', cost: 'less than a cent' },
   freesound: { who: 'Freesound', page: 'https://freesound.org/apiv2/apply', cost: '', free: true },
 };
+const OWN_PRICES = { openrouter: 'model', retrodiffusion: 'style' };
 const CAP = 'TOON_ANVIL_BUDGET_CENTS';
 
 /* ---- fields that outlive a redraw ---- */
@@ -125,7 +127,7 @@ async function attempt(id, ctx) {
     let text = r.reason;
     if (r.ok) {
       text = 'The key works.';
-      if (id === 'openrouter') {
+      if (id === 'openrouter' || id === 'retrodiffusion') {
         text += r.leftCents === null || r.leftCents === undefined ? ' It has no limit of its own.'
           : ` $${(r.leftCents / 100).toFixed(2)} is left on it.`;
       } else if (r.text) text += ` It wrote: "${r.text.slice(0, 160)}"`;
@@ -150,8 +152,8 @@ function keyField(id, ctx, prov) {
 function worth(id, caps) {
   const mine = (caps.capabilities || []).filter((c) => c.status === 'built' && !c.internal && c.providers?.includes(id));
   if (!mine.length) return null;
-  return mine.map((c) => (id === 'openrouter' ? c.title : `${c.title}: ${inCents(c.estCents?.[id])} each time`)).join('. ')
-    + (id === 'openrouter' ? '. Each model has its own price.' : '.');
+  return mine.map((c) => (OWN_PRICES[id] ? c.title : `${c.title}: ${inCents(c.estCents?.[id])} each time`)).join('. ')
+    + (OWN_PRICES[id] ? `. Each ${OWN_PRICES[id]} has its own price.` : '.');
 }
 
 export function keyCard(id, ctx) {

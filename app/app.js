@@ -70,6 +70,10 @@ const MODES = [
   { id: 'dm-stage',  label: 'Stage', shell: 'dm', group: 'The Session',
     blurb: 'Run the session live: the fight, the party board, and the levers only you hold.',
     load: () => import('./modes/dm/stage-mode.js') },
+  // Not first: the DM's app opens on the first of these.
+  { id: 'dm-screen', label: 'Screen', shell: 'dm', group: 'The Session',
+    blurb: 'The whole evening on one screen: the numbers, the fight, the scene, the talk, and the campaign.',
+    load: () => import('./modes/dm/screen-mode.js') },
   { id: 'dm-deck',   label: 'Deck',  shell: 'dm', group: 'The Session',
     blurb: 'The campaign dashboard: the calendar, the sky, regions, factions, clocks, and the map.',
     // Asked for with the Deck. Else a browser finds them one after the other, inside each other.

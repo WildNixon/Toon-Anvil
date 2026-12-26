@@ -1,0 +1,66 @@
+/* The DM's one screen (screen-mode.js). Colours are the tokens of
+   ui/design.css; nothing here names one of its own. */
+
+.scr-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-bottom: 10px; }
+.scr-bar .fine { margin: 0; }
+.scr-mode { display: flex; gap: 4px; }
+.scr-scene { display: flex; gap: 6px; align-items: center; flex: 1 1 320px; min-width: 0; max-width: 640px; }
+.scr-scene select { flex: 1 1 auto; min-width: 0; width: auto; }
+.scr-body { padding-top: 12px; }
+
+.scr-box > .eyebrow, .scr-box h4.eyebrow { margin: 10px 0 4px; }
+.scr-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.scr-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 16px; align-items: end; margin-bottom: 10px; }
+.scr-line { display: grid; gap: 3px; min-width: 0; }
+.scr-line textarea { width: 100%; resize: vertical; }
+.scr-box .stepper { display: inline-flex; align-items: center; gap: 6px; }
+.scr-box .stepper strong { min-width: 2ch; text-align: center; }
+.scr-pair > .act { justify-self: start; }
+.scr-box > .btnrow, .scr-box > .act { margin-top: 10px; }
+.scr-dcs { margin-bottom: 10px; }
+
+.scr-table { overflow-x: auto; }
+.scr-table table, .scr-rules { width: 100%; border-collapse: collapse; font-size: 15px; }
+.scr-table :is(th, td), .scr-rules :is(th, td) { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--etch); text-align: left; vertical-align: top; }
+.scr-table thead th { font-size: 13px; font-weight: 500; color: var(--muted); }
+.scr-table small { display: block; font-weight: 400; color: var(--muted); }
+.scr-rules th { width: 34%; font-weight: 600; }
+.scr-rule { white-space: pre-line; }
+.scr-slots { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 10px 0 0; font-size: 14px; }
+.scr-slots dt { font-weight: 600; }
+.scr-slots dd { margin: 0; color: var(--muted); }
+
+.scr-aloud { padding: 2px 0 10px 14px; border-left: 3px solid var(--gold); margin-bottom: 12px; font-family: var(--serif); font-size: 18px; line-height: 1.5; }
+.scr-aloud .btnrow { font-family: var(--ui); font-size: 15px; }
+.scr-check, .scr-if, .scr-gap { padding: 10px 0; border-bottom: 1px solid var(--etch); }
+.scr-box > :is(.scr-check, .scr-if, .scr-gap):last-child { border-bottom: 0; }
+.scr-check p, .scr-if p, .scr-gap p { margin: 4px 0; }
+.scr-check-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.scr-when { font-weight: 600; }
+.scr-gap { padding-left: 12px; border-left: 3px dashed var(--gold); }
+.scr-said { margin: 4px 0; }
+.scr-odds { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 4px 0; }
+.scr-odds .fine { margin: 0; }
+.scr-chance { display: inline-flex; align-items: center; gap: 8px; }
+.scr-chance-bar { display: block; width: 90px; height: 8px; border-radius: 4px; background: var(--etch); overflow: hidden; }
+.scr-chance-bar span { display: block; height: 100%; background: var(--chart-1); border-radius: 4px; }
+.scr-text { max-height: 60vh; overflow-y: auto; }
+.scr-chapters { list-style: none; margin: 0; padding: 0; }
+.scr-chapters li { padding: 4px 0 4px calc(var(--in, 0) * 14px); }
+.scr-chapters [aria-current='true'] { font-weight: 700; }
+.scr-coming { margin: 0; padding-left: 0; list-style: none; }
+.scr-coming li { padding: 5px 0; border-bottom: 1px solid var(--etch); }
+.scr-coming .num { display: inline-block; min-width: 86px; color: var(--muted); }
+
+.scr-picture { display: block; border-radius: 2px; margin: 6px 0; object-fit: cover; }
+
+/* A wide map is moved inside its own frame, and the page stays where it is. */
+.scr-map-host { overflow-x: auto; margin: 8px 0; }
+.scr-map { display: block; max-width: 100%; min-width: 280px; height: auto; color: var(--ink); font-family: var(--ui); }
+.scr-rooms { margin: 0 0 8px; padding-left: 26px; }
+.scr-rooms li { padding: 2px 0; }
+
+@media (max-width: 720px) {
+  .scr-scene { flex-basis: 100%; }
+  .scr-body .cockpit { display: block; }
+}

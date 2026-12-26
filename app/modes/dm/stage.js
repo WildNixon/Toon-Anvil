@@ -99,7 +99,7 @@ function fold(title, panel, open = true) {
  * Said for as long as it is true, not once in a toast: the DM looks up from
  * the dice eventually, and the screen has to still be saying it.
  */
-function sendNotice() {
+export function sendNotice() {
   const host = el('div', { 'data-send': '', role: 'alert' });
   paintSendNotice(host);
   return host;
@@ -114,8 +114,7 @@ function paintSendNotice(host) {
 }
 
 onSendTrouble(() => {
-  const host = box?.querySelector('[data-send]');
-  if (host) paintSendNotice(host);
+  document.querySelectorAll('[data-send]').forEach(paintSendNotice);
 });
 
 // Another window's fight took the place of this one's: show it.
@@ -147,7 +146,7 @@ function paint() {
   const main = el('div', { class: 'cockpit-main' });
   const rail = el('div', { class: 'cockpit-rail' });
 
-  main.append(...ritualNotes(), runnerPanel({
+  main.append(...ritualNotes(draw), runnerPanel({
     characters: getState().characters || [],
     sources: ctx.sources(), monsters: ctx.monsters, redraw: draw, desk,
   }));
@@ -194,13 +193,13 @@ function paint() {
  * so it is said until it is pressed away. No clock moves by it: what the time
  * costs is the DM's to say.
  */
-function ritualNotes() {
+export function ritualNotes(redraw) {
   return ritualsHeard().map(({ id, characterId, spell, minutes }) => {
     const who = (getState().characters || []).find((x) => x.id === characterId)?.name || 'A player';
     return el('div', { class: 'strip ritual-note', role: 'status' },
       el('span', { class: 'grow' }, `${who} casts ${spell} as a Ritual. ${minutes} minutes pass.`),
       el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Put away the note about ${spell}`,
-        onClick: () => { ritualSeen(id); draw(); } }, 'Put it away'));
+        onClick: () => { ritualSeen(id); redraw(); } }, 'Put it away'));
   });
 }
 
@@ -321,12 +320,12 @@ const saveTemplates = (make) => onCampaign((c) => {
  * Deliberately no grid, no fog, no measurement - tokens on a picture is
  * the couch sweet spot; a VTT is out of scope.
  */
-function boardPanel() {
+export function boardPanel(camp = campaign) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Board'));
   const host = el('div', {});
   panel.append(host);
-  db.get('maps', campaign.mapId).then((rec) => {
+  db.get('maps', camp.mapId).then((rec) => {
     if (!rec) {
       host.append(el('p', { class: 'muted fine' },
         'The campaign has no map on the Deck yet.'));
@@ -342,8 +341,8 @@ function boardPanel() {
     }));
     mapView(host, {
       record: rec,
-      viewKey: `stage:${campaign.mapId}`,
-      campaign,
+      viewKey: `stage:${camp.mapId}`,
+      campaign: camp,
       editable: false,
       tokens,
       tokensEditable: true,

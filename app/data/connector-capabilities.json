@@ -183,6 +183,60 @@
     "freesound": {
       "perSearch": 0,
       "note": "Free API, CC-licensed results. Attribution travels with them."
+    },
+    "retrodiffusion": {
+      "perImage": 5,
+      "models": {
+        "rd_lite__default": {
+          "name": "Any picture, Lite",
+          "perImage": 5
+        },
+        "rd_lite__dungeon_map": {
+          "name": "Dungeon map, Lite",
+          "perImage": 5
+        },
+        "rd_lite__topdown": {
+          "name": "Seen from above, Lite",
+          "perImage": 5
+        },
+        "rd_core__default": {
+          "name": "Any picture, Core",
+          "perImage": 10
+        },
+        "rd_core__inventory_items": {
+          "name": "Items, Core",
+          "perImage": 10
+        },
+        "rd_core__dungeon_map": {
+          "name": "Dungeon map, Core",
+          "perImage": 10
+        },
+        "rd_core__topdown": {
+          "name": "Seen from above, Core",
+          "perImage": 10
+        },
+        "rd_pro__default": {
+          "name": "Any picture, Pro",
+          "perImage": 18
+        },
+        "rd_pro__inventory_items": {
+          "name": "Items, Pro",
+          "perImage": 18
+        },
+        "rd_pro__dungeon_map": {
+          "name": "Dungeon map, Pro",
+          "perImage": 18
+        },
+        "rd_plus__topdown_map": {
+          "name": "Map seen from above, Plus",
+          "perImage": 6
+        },
+        "rd_fast__portrait": {
+          "name": "Portrait, Fast",
+          "perImage": 3
+        }
+      },
+      "note": "A flat price for each style, for one picture of 256 by 256."
     }
   },
   "capabilities": [
@@ -263,6 +317,43 @@
       "insteadOf": "Every reaction has a line of its own already, put together from lists that come with the app."
     },
     {
+      "id": "dm_screen_draft",
+      "title": "Draft what a scene leaves open",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "providers": [
+        "ollama"
+      ],
+      "est": {
+        "inTokens": 2600,
+        "outTokens": 500
+      },
+      "what": "On the Screen, while you set up: reads one scene and writes a line for each thing the book leaves open, or a monster, a magic item or a map for it. Numbers and rules of those come from the rulebook. You keep, change or throw away each one. It reads the pages of your book, so it stays on this computer.",
+      "insteadOf": "The app has a line of its own for every gap, and you can write yours."
+    },
+    {
+      "id": "dm_scene_idea",
+      "title": "A monster, item or map for a scene",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "none",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 500,
+        "outTokens": 350
+      },
+      "what": "On the DM's Screen, invents a monster, a magic item or the rooms of a map. A paid service gets the few words you type for it, which you see first, and never a page of your book.",
+      "insteadOf": "A model on this computer does it too, and may read the whole scene. You can also write each one by hand."
+    },
+    {
       "id": "lore_readback",
       "title": "Read back filed lore and region notes",
       "forSeat": "dm",
@@ -325,13 +416,52 @@
       "providers": [
         "sd-local",
         "openrouter",
-        "openai"
+        "openai",
+        "retrodiffusion"
       ],
       "est": {
         "images": 1
       },
       "what": "Draws a portrait from a person's name and a few words, on your own computer or at a service you choose for it.",
       "insteadOf": "Without a choice from you, only your own computer draws, so no picture is ever bought by accident."
+    },
+    {
+      "id": "dm_scene_picture",
+      "title": "A picture of a monster or an item",
+      "forSeat": "dm",
+      "kind": "image",
+      "status": "built",
+      "contentClass": "none",
+      "providers": [
+        "sd-local",
+        "openrouter",
+        "openai",
+        "retrodiffusion"
+      ],
+      "est": {
+        "images": 1
+      },
+      "what": "Draws a monster or a magic item that you added to a scene, from its name and look. You see the words before they go.",
+      "insteadOf": "Without a choice from you, only your own computer draws, so no picture is ever bought by accident."
+    },
+    {
+      "id": "dm_scene_map",
+      "title": "A drawn map",
+      "forSeat": "dm",
+      "kind": "image",
+      "status": "built",
+      "contentClass": "none",
+      "providers": [
+        "sd-local",
+        "openrouter",
+        "openai",
+        "retrodiffusion"
+      ],
+      "est": {
+        "images": 1
+      },
+      "what": "Draws a map from the names of its rooms and puts it among the campaign's maps, hidden from the players. You see the words before they go.",
+      "insteadOf": "The app draws a plain map out of the list of rooms by itself, for nothing."
     },
     {
       "id": "table_sfx",

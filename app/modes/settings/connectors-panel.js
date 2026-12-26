@@ -137,7 +137,7 @@ export function catalogueSection(caps) {
 /** What the DM wants to do, the services that can do it, and who does each job. */
 const GROUPS = [
   ['llm', 'Writing', ['openrouter', 'anthropic', 'openai', 'ollama']],
-  ['image', 'Pictures', ['sd-local']],
+  ['image', 'Pictures', ['retrodiffusion', 'sd-local']],
   ['sfx', 'Sound', ['elevenlabs', 'freesound']],
 ];
 

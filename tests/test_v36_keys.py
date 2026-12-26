@@ -31,7 +31,8 @@ import tests.test_words as words
 setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
 
 NAMES = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "openrouter": "OPENROUTER_API_KEY",
-         "elevenlabs": "ELEVENLABS_API_KEY", "freesound": "FREESOUND_API_KEY"}
+         "elevenlabs": "ELEVENLABS_API_KEY", "freesound": "FREESOUND_API_KEY",
+         "retrodiffusion": "RETRODIFFUSION_API_KEY"}
 # No word in them: a piece of a key is blotted out wherever it stands.
 GOOD = {s: "k-" + hashlib.sha256(s.encode()).hexdigest()[:26] for s in NAMES}
 WRONG = "Hj4Tn8Pb2Rc6Xk1Vd9QwZs3"
@@ -69,7 +70,7 @@ class StandIn(BaseHTTPRequestHandler):
 
     def key(self):
         h = self.headers
-        return (h.get("x-api-key") or h.get("xi-api-key") or (h.get("Authorization") or "").removeprefix("Bearer ")
+        return (h.get("x-api-key") or h.get("xi-api-key") or h.get("X-RD-Token") or (h.get("Authorization") or "").removeprefix("Bearer ")
                 or (re.search(r"token=([^&]+)", self.path) or [None, ""])[1])
 
     def say(self, body, status=200, ctype="application/json"):
@@ -117,6 +118,13 @@ class StandIn(BaseHTTPRequestHandler):
                              "usage": {"cost": 0.0456}})
         if path == "images/generations":
             return self.say({"data": [{"b64_json": base64.b64encode(png()).decode()}], "usage": {"input_tokens": 100, "output_tokens": 200}})
+        if path == "inferences":
+            return self.say({"status": "accepted", "task_id": "t-1"}, 202)
+        if path == "inferences/tasks/t-1":
+            box.looks = getattr(box, "looks", 0) + 1
+            return self.say(box.task if box.looks > 1 else {"status": "queued"})
+        if path == "inferences/credits":
+            return self.say({"credits": 0, "balance": 7.5})
         if path == "key":
             return self.say({"data": {"label": f"{key[:6]}...{key[-4:]}", "limit": 5, "limit_remaining": 4.2, "usage": 0.8}})
         if path == "sound-generation":
@@ -138,16 +146,18 @@ class Kept:
         self.box = ThreadingHTTPServer(("127.0.0.1", 0), StandIn)
         self.box.asked, self.box.text, self.box.instead, self.box.lists = [], "Rain on the quay.", None, True
         self.box.hangs, self.box.gate = False, None
+        self.box.task = {"status": "succeeded", "result": {"base64_images": [base64.b64encode(png(64)).decode()], "balance_cost": 0.05, "model": "rd_lite"}}
         threading.Thread(target=self.box.serve_forever, kwargs={"poll_interval": .05}, daemon=True).start()
         self.addCleanup(self.box.server_close)
         self.addCleanup(self.box.shutdown)
         at = f"http://127.0.0.1:{self.box.server_address[1]}"
         for name, path in (("ANTHROPIC_URL", "anthropic"), ("OPENAI_URL", "openai"), ("OPENROUTER_URL", "router"),
-                           ("ELEVENLABS_URL", "elevenlabs"), ("FREESOUND_URL", "freesound")):
+                           ("ELEVENLABS_URL", "elevenlabs"), ("FREESOUND_URL", "freesound"), ("RETRO_URL", "retrodiffusion")):
             self.patch(mock.patch.object(connectors, name, f"{at}/{path}"))
         self.patch(mock.patch.object(connectors, "_reachable", lambda *_a, **_k: False))
         gone = {n: "" for n in (*NAMES.values(), connectors.CAP, "OPENAI_URL", "OPENAI_MODEL", "ANTHROPIC_MODEL")}
         self.patch(mock.patch.dict(os.environ, gone))
+        self.patch(mock.patch.object(connectors, "RETRO_PAUSE", .01))
         connectors._lists.clear()
         local = serve.Handler._is_local
         self.patch(mock.patch.object(serve.Handler, "_is_local",
@@ -577,6 +587,78 @@ class WhoDoesWhat(Kept, LiveServer):
         self.assertEqual((res["ok"], res["leftCents"]), (True, 420))
         self.assertEqual([p for _w, p, *_ in self.box.asked], ["key"])
         self.assertEqual(self.ledger(), [])
+
+    MAP = {"prompt": "Map of a cellar.", "capability": "dm_scene_map"}
+
+    def pixels(self, style="rd_lite__dungeon_map"):
+        self.give("retrodiffusion")
+        self.choose("dm_scene_map", "retrodiffusion", style)
+        return self.buy("/api/image", self.MAP)
+
+    def test_pixel_art_is_ordered_once_and_fetched(self):
+        res = self.pixels()
+        self.assertEqual((res.status, res.body["ok"], res.body["image"][:31]), (200, True, "data:image/png;base64,iVBORw0KG"))
+        orders = [b for _w, p, _k, b in self.box.asked if p == "inferences"]
+        self.assertEqual(orders, [{"prompt": "Map of a cellar.", "prompt_style": "rd_lite__dungeon_map", "width": 256, "height": 256, "num_images": 1}])
+        self.assertEqual({k for _w, _p, k, _b in self.box.asked}, {GOOD["retrodiffusion"]})
+        self.assertEqual([(r["capability"], r["cents"], r["centsAreEstimate"]) for r in self.ledger()], [("dm_scene_map", 5.0, False)])
+
+    def test_the_answer_may_have_no_result_around_it(self):
+        self.box.task = {"base64_images": [base64.b64encode(png(64)).decode()], "balance_cost": 0.06, "model": "rd_plus"}
+        self.assertTrue(self.pixels().body["ok"])
+        self.assertEqual(self.ledger()[0]["cents"], 6.0)
+
+    def test_pixel_art_they_could_not_draw_costs_nothing(self):
+        self.box.task = {"status": "failed", "error": {"code": "inference_failed", "message": GOOD["retrodiffusion"]}}
+        res = self.pixels()
+        self.assertIn("gives the money back", res.body["error"])
+        self.assertNotIn(GOOD["retrodiffusion"].encode(), res.raw)
+        self.assertEqual(self.ledger(), [])
+
+    def test_pixel_art_that_never_comes_is_counted_as_paid(self):
+        self.box.task = {"status": "running"}
+        with mock.patch.object(connectors, "RETRO_WAIT", .3):
+            self.assertIn("did not answer in time", self.pixels().body["error"])
+        self.assertEqual([r["centsAreEstimate"] for r in self.ledger()], [True])
+
+    def test_an_error_while_it_draws_is_no_money_back(self):
+        self.box.task = {"status": "running", "error": {"code": 429}}
+        with mock.patch.object(connectors, "RETRO_WAIT", .3):
+            self.assertNotIn("money back", self.pixels().body["error"])
+        self.assertEqual(len(self.ledger()), 1)
+
+    def test_a_price_beyond_all_numbers_is_no_price(self):
+        self.box.task = {"status": "succeeded", "result": {"base64_images": [base64.b64encode(png(64)).decode()], "balance_cost": 10 ** 400}}
+        self.assertTrue(self.pixels().body["ok"])
+        self.assertEqual([r["centsAreEstimate"] for r in self.ledger()], [True])
+
+    def test_trying_a_key_is_never_a_free_picture(self):
+        for s in ("retrodiffusion", "openrouter"):
+            self.give(s)
+            self.assertNotEqual(connectors.plan("connector_test", "image", s).get("cents"), 0, s)
+
+    def test_something_else_than_a_picture_is_not_passed_on(self):
+        self.box.task = {"status": "succeeded", "result": {"base64_images": ["PHN2Zz4="], "balance_cost": 0.05}}
+        self.assertIn("sent no picture", self.pixels().body["error"])
+        self.assertEqual(self.ledger()[0]["cents"], 5.0)
+
+    def test_trying_the_pixel_key_costs_nothing(self):
+        self.give("retrodiffusion")
+        res = self.buy("/api/llm", {"prompt": "x", "provider": "retrodiffusion", "capability": "connector_test"}).body
+        self.assertEqual((res["ok"], res["leftCents"]), (True, 750))
+        self.assertEqual([p for _w, p, *_ in self.box.asked], ["inferences/credits"])
+        self.assertEqual(self.ledger(), [])
+        self.box.instead = ({"error": {"code": "invalid_token"}}, 401)
+        res = self.buy("/api/llm", {"prompt": "x", "provider": "retrodiffusion", "capability": "connector_test"}).body
+        self.assertIn("refused by Retro Diffusion", res["error"])
+
+    def test_the_pages_of_a_book_go_to_no_key(self):
+        for s in NAMES:
+            self.give(s)
+        res = self.buy("/api/llm", {"prompt": "x", "capability": "dm_screen_draft"})
+        self.assertFalse(res.body["ok"])
+        self.assertEqual(self.keys({"job": "dm_screen_draft", "service": "openrouter", "model": "ink/quill-1"}).status, 400)
+        self.assertEqual([p for _w, p, *_ in self.box.asked], [])
 
     def test_trying_one_key_never_spends_another(self):
         self.give("anthropic")

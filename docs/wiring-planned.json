@@ -1,0 +1,74 @@
+{
+  "_why": "What tools/wiring.py cannot read out of the code: connections that are coming, connections that were missing and are mended, and loose ends that wait for somebody. A planned row with a `file` is marked as arrived by itself once that file is here.",
+  "planned": [
+    {
+      "name": "One reader for checks",
+      "from": "Screen: Out of combat",
+      "to": "core/checks.js",
+      "file": "app/core/checks.js",
+      "how": "The Screen reads checks out of a page with checksIn() in core/screen.js. The coming asksIn() does the same for the Stage. Both already speak of a check as { skill, tool, ability, save }, so one can take the place of the other.",
+      "ready": "Same shape. Swap the reader, and keep what a failure costs, which only the Screen reads."
+    },
+    {
+      "name": "Call for a check",
+      "from": "Screen: Out of combat, each check",
+      "to": "modes/dm/callit.js",
+      "file": "app/modes/dm/callit.js",
+      "how": "A button beside each check sends it to the players' phones. callIt(ask, dc) goes to the Stage today, and one listener hears it.",
+      "ready": "It needs to be told which screen asks, so that the Screen stays open. Everything else fits."
+    },
+    {
+      "name": "Who is hidden",
+      "from": "Screen: Combat",
+      "to": "modes/dm/hidden.js",
+      "file": "app/modes/dm/hidden.js",
+      "how": "It stands in the fight's own panel. The Screen shows that panel and no copy of it.",
+      "ready": "Nothing to do. It comes along."
+    },
+    {
+      "name": "The Mechanics page and its rules",
+      "from": "Screen: Campaign, house rules",
+      "to": "two new kinds of record: rules-dm and rule-counts",
+      "file": null,
+      "how": "The house rules of the Screen are lines of text in the campaign. The coming page has rules the app can use. A line can then point at one.",
+      "ready": "House rules have an id each. A secret rule must never be named in anything a phone gets, and the Screen sends no rule at all."
+    },
+    {
+      "name": "Ready fights",
+      "from": "Screen: Combat, foes of this scene",
+      "to": "the test campaign and the balance pages",
+      "file": null,
+      "how": "A fight list there is { foes: [{ id or name, count }], level }. The Screen holds the foes of a scene as { id, count }.",
+      "ready": "Same shape. A scene can be tried out in the test campaign."
+    },
+    {
+      "name": "Ask a model",
+      "from": "Screen: every draft",
+      "to": "POST /api/ask/...",
+      "file": null,
+      "how": "One door for all that a model writes. The Screen asks through /api/llm with the jobs dm_screen_draft and dm_scene_idea.",
+      "ready": "All of it goes through modes/dm/screen-model.js, so one file changes. The rule stays: the pages of a book go to a model on this computer only."
+    },
+    {
+      "name": "A better reader of books",
+      "from": "Deck: bring in an adventure",
+      "to": "tools/pdf_*.py",
+      "file": null,
+      "how": "It gives cleaner words and no new fields. The Screen reads its scenes out of those words.",
+      "ready": "Nothing to do. Better words fill more of the Screen by themselves."
+    }
+  ],
+  "mended": [
+    ["Monsters named in a scene stood in the fight", "A page that says somebody fled last week put them among the foes. Now they start at none and say \"Only named here\"."],
+    ["Monsters out of older books had no attacks", "Their attacks are written in plain words, and the fight read only the marked style. They hit for nothing and the odds were wrong. Both styles are read now, and \"one with its bite and two with its claws\" too."],
+    ["A day passed only on the Deck", "Turning a day, with the clocks and what comes due, could be done on one screen. The steps are shared now, and a day on the road is one save."],
+    ["No way from a scene to a talk", "The people of a scene can be made ready for a talk with one press."],
+    ["Checks, traps and what failing costs", "They were words on a page and joined to nothing. The Screen reads them and shows the party's chances."],
+    ["A key had nowhere to go in an adventure", "Monsters, magic items, maps and sounds each have a place in a scene, and each place asks the service chosen for it in Settings. Retro Diffusion is a new one."],
+    ["A model's failure was told on one tab only", "It is said wherever the button was pressed."],
+    ["This map was made by hand", "It said that nothing was loose in a version long gone. It is read out of the code now, and a test keeps it true."]
+  ],
+  "waiting": {
+    "app/homebrew/scraper.js: scrapeFile": "Four lines nobody uses. The homebrew files are being changed on another branch, so it goes there."
+  }
+}

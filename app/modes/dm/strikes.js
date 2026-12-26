@@ -8,6 +8,9 @@ import { el, toast } from '../../core/store.js';
 import { calendarOf, dayWords } from '../../core/calendar.js';
 import { readWhen } from '../../core/calendar-text.js';
 import { finishStrikes, strikesOf, undoStrike, canUndo, tellStrike, isFull } from '../../core/strikes.js';
+import { logAfter } from '../../core/events.js';
+import * as sfx from '../../core/sfx.js';
+import { show as showMoment, strikeMoment } from '../../ui/moments.js';
 import { STATES } from '../../core/quests.js';
 import { standingWords } from '../../core/regard.js';
 import { clampRepute } from '../shop/pricing.js';
@@ -80,6 +83,42 @@ export async function strikesSaved(campaign, struck, keep) {
     if (fired) await tellStrike(campaign, clock, fired);
   }
   await finishThem(campaign, keep);
+}
+
+/**
+ * The rest of setting a clock by hand, once that is saved: `did` is what
+ * fillClock() answered. The Deck and the DM's one screen both do it here.
+ */
+export async function clockSet(campaign, { clock, struck, fired }, keep) {
+  sfx.play('clock-tick');
+  if (!struck) return;
+  // The id, not the label. The event log is read by every seat, and "the
+  // ritual completes" is the whole spoiler. The MOMENT names the clock,
+  // because it is drawn on this screen and nowhere else.
+  showMoment(strikeMoment(clock.label));
+  sfx.play('clock-strike');
+  await logAfter('clock_advanced', { clockId: clock.id, public: !!clock.public, filled: clock.filled, size: clock.size, struck: true },
+    { campaignId: campaign.id });
+  await strikesSaved(campaign, [{ clock, fired }], keep);
+}
+
+/** The rest of a day that was turned and saved: `struck` is what turnDay() answered. */
+export async function dayTurned(campaign, struck, keep, { jumped = false } = {}) {
+  const { day } = campaign;
+  const here = { campaignId: campaign.id };
+  // One moment per clock that struck: only the ones that came to full on THIS
+  // tick are handed back.
+  for (const s of struck) showMoment(strikeMoment(s.clock.label));
+  if (struck.length) sfx.play('clock-strike');
+  const named = dayWords(calendarOf(campaign), day);
+  toast(struck.length ? `${named}: ${struck.map((s) => s.clock.label).join(', ')}` : `${named} dawns`, struck.length ? 'warn' : 'ok');
+  await logAfter('day_advanced', jumped ? { day, jumped: true } : { day }, here);
+  for (const { clock: s } of struck) {
+    // eslint-disable-next-line no-await-in-loop
+    await logAfter('clock_advanced', { clockId: s.id, public: !!s.public,
+      filled: s.filled, size: s.size, struck: true, day }, here);
+  }
+  await strikesSaved(campaign, struck, keep);
 }
 
 /**

@@ -1,0 +1,223 @@
+/**
+ * The first two tabs of the DM's one screen: Main, for how it stands, and
+ * Combat. The fight is the Stage's own (runner.js): it is one fight, on both.
+ */
+
+import { el, getState, repaint, selfPainting, sign, toast } from '../../core/store.js';
+import { compendium } from '../../core/db.js';
+import { ABILITIES, ABILITY_NAMES, SKILLS } from '../../core/rules2024.js';
+import { PACE, askWords, duels, forecast, forecastWords, hardness, oddsOf, oddsWords, usualDc } from '../../core/screen.js';
+import { buildMetric } from '../../core/chartdata.js';
+import { draw as drawChart, lines } from '../../ui/charts/index.js';
+import { statTile } from '../../ui/kit.js';
+import { diceRail } from '../../ui/components/dicerail.js';
+import { doneStrip } from '../../ui/components/liveside.js';
+import * as session from '../../core/session.js';
+import { addMonsters, bringToFight, runnerPanel, state as fight } from './runner.js';
+import * as desk from './fightdesk.js';
+import { boardPanel, ritualNotes } from './stage.js';
+import { partyPanel } from './party.js';
+import { stagePrep, hasPrep } from './tonight.js';
+import { chartHeroes, openMonster } from './shared.js';
+import { deckDay } from './days.js';
+import { thingsBox } from './screen-things.js';
+import { box, btn, fine, fold, gapList, keptLines, ownLine, chance, percent, pick } from './screen-parts.js';
+
+/* ------------------------------------------------------------------ */
+/* the fight in numbers                                                */
+/* ------------------------------------------------------------------ */
+
+/** Both sides as they stand: those of the fight, or the party and the foes the scene has. */
+export function sidesOf(S) {
+  const on = fight.combatants.length > 0;
+  if (on) {
+    const as = (c) => ({ id: c.id, name: c.name, hp: Number(c.hp) || 0, max: Number(c.hpMax) || 1, ac: c.ac,
+      d: c.kind === 'pc' ? S.heroes.find((d) => d.id === c.characterId) || null : null, stat: desk.statOf(c, S.ctx.monsters) });
+    return { on, us: fight.combatants.filter((c) => c.side === 'ally').map(as), them: fight.combatants.filter((c) => c.side !== 'ally').map(as) };
+  }
+  return { on, us: S.heroes.map((d) => ({ id: d.id, name: d.name, d, hp: d.hp.current, max: d.hp.max || 1, ac: d.ac })),
+    them: foesHere(S).filter((f) => !f.named).flatMap((f) => Array.from({ length: f.count }, (_, i) => ({ id: `${f.id}-${i}`, name: f.count > 1 ? `${f.m.name} ${i + 1}` : f.m.name,
+      stat: f.m, hp: f.m.hp, max: f.m.hp || 1, ac: f.m.ac }))) };
+}
+const foesHere = (S) => S.found.foes.map((f) => ({ ...f, m: desk.monsterOf(f.id, S.ctx.monsters) })).filter((f) => f.m);
+
+// What each round came to, so that the line has a past. Kept for this tab of the browser.
+const KEY = 'toonanvil.screen.rounds';
+let past = null;
+function pastOf(id, round, us, them) {
+  if (!past) { try { past = JSON.parse(sessionStorage.getItem(KEY)); } catch { /* none yet */ } }
+  if (past?.id !== id) past = { id, rounds: {} };
+  // Going back a turn takes back what came after.
+  past.rounds = { ...Object.fromEntries(Object.entries(past.rounds).filter(([r]) => Number(r) < round)), [round]: [us, them] };
+  try { sessionStorage.setItem(KEY, JSON.stringify(past)); } catch { /* the line is shorter, and that is all */ }
+  return Object.entries(past.rounds).map(([r, v]) => ({ round: Number(r), us: v[0], them: v[1] }));
+}
+
+export function fightLine(S) {
+  const { on, us, them } = sidesOf(S);
+  if (!us.length || !them.length) return box('How the fight goes', fine(on ? 'It takes both sides to say how it goes.' : 'No foes in this scene, and no fight running. With one, this shows where it is heading.'));
+  const now = fight.started ? fight.round : 0;
+  const f = forecast(us, them, now);
+  const been = fight.started ? pastOf(fight.fightId || 'here', now, f.points[0].us, f.points[0].them).filter((p) => p.round < now) : [];
+  const all = [...been, ...f.points];
+  const points = (side) => all.map((p) => ({ x: p.round, y: Math.round(p[side] * 100), note: p.round > now ? 'If it goes on like this' : '' }));
+  const blank = them.filter((x) => !x.stat).length;
+  return box(on ? 'How the fight goes' : 'How this fight would go', lines({ id: 'scr-fight', title: 'Hit points left on each side', xLabel: 'Round', unit: '%', yMin: 0, yMax: 100, guessFrom: now,
+    series: [{ label: 'Party', colour: '--chart-1', points: points('us') }, { label: 'Foes', colour: '--chart-2', points: points('them') }],
+    answer: forecastWords(f), note: `A dashed line is worked out: everybody does what they are best at, and no dice are thrown.${
+      blank ? ` ${blank === 1 ? 'One of the foes has' : `${blank} of the foes have`} no stat block, and is counted as hitting nobody.` : ''}` }));
+}
+
+let against = null;       // the foe the table is about
+function hitTable(S) {
+  const { us, them } = sidesOf(S);
+  const heroes = us.filter((h) => h.d);
+  const kinds = [...new Map(them.filter((f) => f.stat && f.hp > 0).map((f) => [f.stat.name || f.name, f])).values()];
+  if (!heroes.length || !kinds.length) return null;
+  const foe = kinds.find((f) => (f.stat.name || f.name) === against) || kinds[0];
+  const one = (n) => (Math.round(n * 10) / 10).toString();
+  return box('Who hits whom', kinds.length > 1 ? pick('against', 'Against', kinds.map((f) => [f.stat.name || f.name, f.stat.name || f.name]), foe.stat.name || foe.name, (v) => { against = v; S.redraw(); }) : fine(`Against ${foe.stat.name || foe.name}, AC ${foe.ac}`),
+    el('div', { class: 'scr-table' }, el('table', {}, el('thead', {}, el('tr', {}, ['Hero', 'Hits', 'Deals a turn', 'Is hit', 'Takes a turn'].map((t) => el('th', { scope: 'col' }, t)))),
+      el('tbody', {}, duels(heroes, foe).map((r) => el('tr', {}, el('th', { scope: 'row' }, r.name, r.with ? el('small', {}, r.with) : null),
+        el('td', { class: 'num' }, percent(r.us)), el('td', { class: 'num' }, one(r.dealt)), el('td', { class: 'num' }, percent(r.them), r.act ? el('small', {}, r.act) : null), el('td', { class: 'num' }, one(r.taken))))))),
+    fine('The misses are counted in what is dealt.'));
+}
+
+/* ------------------------------------------------------------------ */
+/* the odds of any check                                               */
+/* ------------------------------------------------------------------ */
+
+const DCS = [[5, 'Very easy'], [10, 'Easy'], [15, 'Medium'], [20, 'Hard'], [25, 'Very hard'], [30, 'Nearly impossible']];
+const asked = { what: 'perception', dc: null };
+const askOf = (what) => (what.startsWith('save:') ? { skill: null, tool: null, ability: '', save: what.slice(5) }
+  : what.startsWith('ab:') ? { skill: null, tool: null, ability: what.slice(3), save: null } : { skill: what, tool: null, ability: '', save: null });
+const big = (w) => w.replace(/^./, (c) => c.toUpperCase());
+
+/** Set the calculator to a check of the scene. */
+export function showOdds(S, ask, dc) {
+  Object.assign(asked, { what: ask.save ? `save:${ask.save}` : ask.skill && !ask.ability ? ask.skill : `ab:${ask.ability || 'dex'}`, dc });
+  S.go('main');
+  document.querySelector('[data-scr-odds]')?.scrollIntoView({ block: 'center' });
+}
+
+const oddsPanel = (S) => selfPainting('data-scr-odds', () => {
+  const ask = askOf(asked.what);
+  const dc = asked.dc ?? usualDc(S.level);
+  const odds = oddsOf(S.heroes, ask, dc);
+  const names = [...Object.keys(SKILLS).map((k) => [k, big(k)]), ...ABILITIES.map((a) => [`ab:${a}`, `${ABILITY_NAMES[a]} check`]), ...ABILITIES.map((a) => [`save:${a}`, `${ABILITY_NAMES[a]} save`])];
+  return [el('span', { class: 'lvl' }, 'Can they do it?'),
+    el('div', { class: 'scr-pair' }, pick('odds-what', 'What', names, asked.what, (v) => { asked.what = v; repaint('data-scr-odds'); }),
+      el('div', { class: 'scr-line' }, el('span', { class: 'eyebrow' }, 'DC'), el('div', { class: 'stepper' }, btn('-', () => { asked.dc = Math.max(1, dc - 1); repaint('data-scr-odds'); }, { name: 'DC one lower', keep: 'scr:dc-' }),
+        el('strong', { class: 'num', role: 'status' }, String(dc)), btn('+', () => { asked.dc = Math.min(40, dc + 1); repaint('data-scr-odds'); }, { name: 'DC one higher', keep: 'scr:dc+' })))),
+    el('div', { class: 'btnrow scr-dcs' }, DCS.map(([n, word]) => btn(String(n), () => { asked.dc = n; repaint('data-scr-odds'); }, { pressed: n === dc, name: `DC ${n}, ${word.toLowerCase()}`, keep: `scr:dc:${n}` }))),
+    odds.each.length ? el('div', { class: 'scr-table' }, el('p', { class: 'fine' }, el('strong', {}, `DC ${dc} ${askWords(ask)}. `), `${oddsWords(odds)}.${odds.each.length < 2 ? ''
+      : ask.save ? ` All of them: ${percent(odds.all)}.` : ` One of them making it: ${percent(odds.any)}. As a group: ${percent(odds.group)}.`}`),
+    el('table', {}, el('tbody', {}, odds.each.map((h) => el('tr', {}, el('th', { scope: 'row' }, h.name, el('small', {}, `${sign(h.mod)}, needs ${h.needs > 20 ? 'more than 20' : h.needs}`)), el('td', {}, chance(h.p)))))))
+      : fine('No heroes here yet.')];
+}, { class: 'panel rivets scr-box' });
+
+/* ------------------------------------------------------------------ */
+/* rules at a glance                                                   */
+/* ------------------------------------------------------------------ */
+
+let conditions = null;
+const table = (rows) => el('table', { class: 'scr-rules' }, el('tbody', {}, rows.map(([a, b]) => el('tr', {}, el('th', { scope: 'row' }, a), el('td', {}, b)))));
+const RULES = [
+  ['dc', 'Difficulty Classes', DCS.map(([n, w]) => [`DC ${n}`, w])],
+  ['cover', 'Cover', [['Half', '+2 to AC and Dexterity saves'], ['Three-quarters', '+5 to AC and Dexterity saves'], ['Total', 'Cannot be targeted directly']]],
+  ['light', 'Light', [['Dim light', 'Disadvantage on Perception checks that need sight'], ['Darkness', 'Those who look into it count as Blinded']]],
+  ['rest', 'Harm and rest', [['Falling', '1d6 for each 10 feet, 20d6 at most'], ['Concentration', 'Constitution save, DC 10 or half the damage, 30 at most'],
+    ['Exhaustion', 'Each level: 2 off every D20 Test and 5 feet off the Speed. The sixth is death'], ['Short Rest', 'One hour. Hit Dice may be spent'], ['Long Rest', 'Eight hours. All hit points and Hit Dice come back, and one level of Exhaustion goes']]],
+  ['pace', 'On the road', Object.values(PACE).map((p) => [p.name, `${p.miles} miles a day. ${p.says}`])],
+];
+function rulesPanel() {
+  const list = el('div', {}, fine('Looking them up...'));
+  const fill = () => list.replaceChildren(...conditions.map((c) => fold(`cond:${c.id}`, c.name, el('p', { class: 'fine scr-rule' }, c.text.replace(/_/g, '')))));
+  if (conditions) fill(); else compendium('conditions').then((all) => { conditions = all; fill(); }, () => { list.replaceChildren(fine('They could not be read. Open this tab again.')); });
+  return box('Rules at a glance', ...RULES.map(([id, name, rows]) => fold(`rule:${id}`, name, table(rows), id === 'dc')), fold('rule:conditions', 'Conditions', list));
+}
+
+/* ------------------------------------------------------------------ */
+/* Main                                                                */
+/* ------------------------------------------------------------------ */
+
+const share = (side) => { const max = side.reduce((n, x) => n + x.max, 0); return max ? percent(side.reduce((n, x) => n + Math.max(0, x.hp), 0) / max) : 'None'; };
+
+export function mainTab(S) {
+  const { on, us, them } = sidesOf(S);
+  const up = us.filter((h) => h.hp > 0).length;
+  const spells = S.heroes.map((d) => [d.name, slotsLeft(d)]).filter(([, w]) => w);
+  return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' },
+    el('div', { class: 'scr-tiles' },
+      statTile('Party', share(us), us.length ? `${up} of ${us.length} standing` : 'No heroes yet'),
+      on ? statTile('Foes', share(them), `${them.filter((f) => f.hp > 0).length} of ${them.length} standing`) : statTile('Fight', them.length ? hardness(them.map((f) => ({ stat: f.stat })), S.heroes.map((d) => d.level)).word : 'None', them.length ? `${them.length} foes in this scene` : 'in this scene'),
+      on ? statTile('Round', fight.started ? fight.round : 'Not yet', fight.started ? `${fight.combatants[fight.turn]?.name || 'Nobody'} is up` : 'Initiative is not rolled') : statTile('Checks', S.found.checks.length + S.found.traps.length, 'in this scene'),
+      S.campaign ? statTile('Day', S.campaign.day || 1, deckDay(S.campaign, S.campaign.day || 1)) : null),
+    fightLine(S),
+    box('The party', drawChart(buildMetric('party', [], { seat: 'dm', heroes: chartHeroes() }), { id: 'scr-party' }),
+      spells.length ? el('dl', { class: 'scr-slots' }, spells.flatMap(([n, w]) => [el('dt', {}, n), el('dd', {}, w)])) : null),
+    hitTable(S)),
+  el('div', { class: 'cockpit-rail' }, oddsPanel(S),
+    S.campaign?.clocks?.length ? box('Running out', drawChart(buildMetric('clocks', [], { campaign: S.campaign, seat: 'dm' }), { id: 'scr-clocks' }), btn('Move them', () => S.go('campaign'))) : null,
+    session.isOpen() ? fold('dice', 'Dice', diceRail(getState().characters || []), true) : null,
+    rulesPanel()));
+}
+
+/** "Spell slots: level 1, 3 of 4". */
+function slotsLeft(d) {
+  const rows = (d.spellcasting?.slots || []).map((max, i) => ({ l: i + 1, max, left: Math.max(0, max - (Number(d.spellcasting.slotState?.[i + 1]) || 0)) })).filter((r) => r.max);
+  return rows.length ? `Spell slots: ${rows.map((r) => `level ${r.l}, ${r.left} of ${r.max}`).join('; ')}` : '';
+}
+
+/* ------------------------------------------------------------------ */
+/* Combat                                                              */
+/* ------------------------------------------------------------------ */
+
+const counts = new Map();       // scene and foe -> how many, when the DM changed it
+
+function sceneFoes(S) {
+  const foes = foesHere(S);
+  if (!foes.length) return null;
+  const key = (f) => `${S.scene.id}:${f.id}`;
+  const count = (f) => counts.get(key(f)) ?? (f.named ? 0 : f.count);
+  const set = (f, n) => { counts.set(key(f), Math.max(0, Math.min(20, n))); S.redraw(); };
+  const chosen = foes.map((f) => ({ ...f, n: count(f) })).filter((f) => f.n);
+  const { xp, word } = hardness(chosen.map((f) => ({ stat: f.m, count: f.n })), S.heroes.map((d) => d.level));
+  return box('Foes of this scene', foes.map((f) => el('div', { class: 'desk-row' },
+    el('div', { class: 'stepper' }, btn('-', () => set(f, count(f) - 1), { name: `One fewer: ${f.m.name}`, keep: `scr:foe-:${f.id}` }), el('strong', { class: 'num' }, String(count(f))),
+      btn('+', () => set(f, count(f) + 1), { name: `One more: ${f.m.name}`, keep: `scr:foe+:${f.id}` })),
+    el('button', { type: 'button', class: 'book-link grow', title: 'Read the stat block', onClick: () => openMonster(f.id) }, f.m.name),
+    el('span', { class: 'muted fine' }, `CR ${f.m.crText ?? f.m.cr ?? '?'}${f.named ? '. Only named here' : ''}`))),
+  S.heroes.length && chosen.length ? fine(`${word} for this party, ${xp.toLocaleString()} XP.`) : null,
+  btn('Put them in the fight', () => S.act(async () => {
+    if (!chosen.length) { toast('Say how many of them', 'warn'); return; }
+    if (await bringToFight(() => chosen.forEach((f) => addMonsters(f.m, f.n)))) toast(`In the fight: ${chosen.map((f) => `${f.n} ${f.m.name}`).join(', ')}`, 'ok');
+  }), { kind: 'small', keep: 'scr:foes' }));
+}
+
+const said = (name, list) => (list.length ? el('div', {}, el('h4', { class: 'eyebrow' }, name), list.map((t) => el('p', { class: 'scr-said' }, t))) : null);
+
+export function combatTab(S) {
+  const turns = [...keptLines(S, 'combat'), ...gapList(S, 'combat')];
+  const { waves, ways } = S.found;
+  return el('div', { class: 'cockpit' },
+    // First on the tab, for the damage field is the first one there.
+    el('div', { class: 'cockpit-main' }, ...ritualNotes(S.redraw), runnerPanel({ characters: getState().characters || [], sources: S.ctx.sources(), monsters: S.ctx.monsters, redraw: S.redraw, desk }),
+      fightLine(S)),
+    el('div', { class: 'cockpit-rail' }, S.scene ? sceneFoes(S) : null, thingsBox(S, 'foe'),
+      turns.length || waves.length || ways.length || S.scene ? box('When it turns', said('More of them, and alarms', waves), said('Another way out of it', ways), ...turns,
+        turns.length || waves.length || ways.length ? null : fine(S.run ? 'Nothing is written down for this fight.' : 'This scene has no foes, so there is nothing to fill.'), ownLine(S, 'combat')) : null,
+      session.isOpen() ? doneStrip(fight.round || 0, fight.fightId) : null,
+      S.campaign?.mapId && fight.combatants.length ? fold('board', 'Board', boardPanel(S.campaign), true) : null,
+      S.campaign && hasPrep(S.campaign) ? fold('prep', 'Prep sheet', stagePrep(S.campaign, (t) => deploy(S, t))) : null,
+      fold('party', 'The party in numbers', partyPanel(getState().characters || [], S.ctx.sources(), { packs: true }))));
+}
+
+/** A prepared fight, off the prep sheet. True when any of it is there. */
+function deploy(S, t) {
+  const all = (t.monsters || []).map((m) => ({ m: desk.monsterOf(m.monsterId, S.ctx.monsters), n: m.count })).filter((x) => x.m);
+  all.forEach((x) => addMonsters(x.m, x.n));
+  toast(all.length ? `${t.name} is in the fight` : 'None of those monsters are in the bestiary any more', all.length ? 'ok' : 'warn');
+  S.redraw();
+  return all.length > 0;
+}

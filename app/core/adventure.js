@@ -225,17 +225,24 @@ export function linker(own, srd = []) {
   }).join('');
 }
 
-/** The stat blocks of a page, with how many the text speaks of: [{ id, count }]. */
+/**
+ * The stat blocks of a page, with how many the text speaks of: [{ id, count,
+ * named }]. `named` is true for one that is only spoken of: not printed with
+ * the page, and with no number and no "a" before its name. "The bandit captain
+ * fled to the coast" puts nobody into this fight, so it is offered and not sent.
+ */
 export function foesOn(page) {
   const found = new Map(list(page.foes).map((id) => [id, 1]));
+  const here = new Set(found.keys());
   for (const part of partsOf(page)) {
     // "Three wary [thugs]": the number is one of the two words before the name.
     for (const m of part.text.matchAll(/((?:[\w-]+\s+){0,2})\[[^[\]\n]*\]\(monsters\/([^()[\] \n]+)\)/g)) {
       const said = m[1].toLowerCase().split(/\s+/).map((w) => (/^\d{1,2}$/.test(w) ? Number(w) : NUMBERS.indexOf(w) + 2)).reverse().find((c) => c > 1);
+      if (said || /\b(?:an?|one|another|single|lone)\s+(?:[\w-]+\s+)?$/i.test(m[1])) here.add(m[2]);
       found.set(m[2], Math.max(found.get(m[2]) || 1, Math.min(said || 1, 20)));
     }
   }
-  return [...found].map(([id, count]) => ({ id, count }));
+  return [...found].map(([id, count]) => (here.has(id) ? { id, count } : { id, count, named: true }));
 }
 
 /* ------------------------------------------------------------------ */
@@ -245,7 +252,9 @@ export function foesOn(page) {
 const words = (page) => longHash(JSON.stringify([page.name, partsOf(page).map((p) => p.text)]));
 // What bringIn() and showBox() write on a page, and then what showing it and moving it do.
 const CAME = new Set(['id', 'campaignId', 'kind', 'name', 'parts', 'source', 'within', 'adventure', 'book', 'holds', 'made', 'foes', 'boxOf', 'bookPage',
-  'createdAt', 'updatedAt', 'shown', 'names', 'given', 'tonight', 'pictureWho', 'order', 'depth']);
+  'createdAt', 'updatedAt', 'shown', 'names', 'given', 'tonight', 'pictureWho', 'order', 'depth',
+  // What a model wrote and nobody kept (core/screen.js) is no work of the DM's.
+  'drafts', 'draftOpens', 'ideas']);
 const holdsSomething = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== '' && v !== false);
 /**
  * Has the DM done anything to it since it came? On a page that is its name and

@@ -50,13 +50,11 @@ import { fillClock, turnDay as passDay } from '../../core/strikes.js';
 import { tiesOf } from '../../core/ties.js';
 import { calendarPanel } from './calendar.js';
 import { deckDay, dueStrip, once, readEvents, repaintDays } from './days.js';
-import { finishThem, strikePart, strikesSaved } from './strikes.js';
+import { clockSet, dayTurned, finishThem, strikePart } from './strikes.js';
 import { lookAtReady, readyList } from './reveal.js';
 import { lookButton } from './look.js';
 import { answering, ripplesOf } from '../../core/ripples.js';
 import { standingStep, standingWords } from '../../core/regard.js';
-import * as sfx from '../../core/sfx.js';
-import { show as showMoment, strikeMoment } from '../../ui/moments.js';
 
 export const title = 'Deck';
 
@@ -297,18 +295,7 @@ async function setClock(id, filled) {
   let did = null;
   await amend((now) => { did = fillClock(now, id, filled); });
   if (!did) return false;
-  const { clock: c, struck: strikes } = did;
-  sfx.play('clock-tick');
-  if (strikes) {
-    // The id, not the label. The event log is read by every seat, and "the
-    // ritual completes" is the whole spoiler. The MOMENT names the clock,
-    // because it is drawn on this screen and nowhere else.
-    showMoment(strikeMoment(c.label));
-    sfx.play('clock-strike');
-    await logAfter('clock_advanced', { clockId: c.id, public: !!c.public, filled, size: c.size, struck: true },
-      { campaignId: campaign.id });
-    await strikesSaved(campaign, [did], adopt);
-  }
+  await clockSet(campaign, did, adopt);
   return moved();
 }
 
@@ -322,28 +309,13 @@ async function moved() {
 /** One day on, or straight to a day. False when it was not saved. */
 async function turnDay(field = null, to = null) {
   let struck = [];
-  let day = 0;
   if (!await amendAndDraw((c) => {
     // The day carries the clocks with it: pressure that only moves when
     // somebody remembers is not pressure.
     struck = passDay(c, to);
-    day = c.day;
   }, field)) return;
   const drawn = campaign;
-  const here = { campaignId: campaign.id };
-  // One moment per clock that struck: advanceDayClocks hands back only the
-  // ones that came to full on THIS tick.
-  for (const s of struck) showMoment(strikeMoment(s.clock.label));
-  if (struck.length) sfx.play('clock-strike');
-  toast(struck.length ? `${deckDay(campaign, day)}: ${struck.map((s) => s.clock.label).join(', ')}` : `${deckDay(campaign, day)} dawns`,
-    struck.length ? 'warn' : 'ok');
-  await logAfter('day_advanced', to === null ? { day } : { day, jumped: true }, here);
-  for (const { clock: s } of struck) {
-    // eslint-disable-next-line no-await-in-loop
-    await logAfter('clock_advanced', { clockId: s.id, public: !!s.public,
-      filled: s.filled, size: s.size, struck: true, day }, here);
-  }
-  await strikesSaved(campaign, struck, adopt);
+  await dayTurned(campaign, struck, adopt, { jumped: to !== null });
   // The day is on the screen already. A strike changes the campaign once more.
   if (campaign === drawn) await hearLog(); else await moved();
 }
