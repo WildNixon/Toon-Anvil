@@ -5,14 +5,15 @@
  *   self     works by itself: the sheet's numbers have it
  *   press    has a button, a box or a counter on the sheet, with its price
  *   table    the table does it: moving, seeing, ground. No number to remember
- *   words    nothing to count
+ *   words    nothing to count: how the feature arrives, or a person said so
  *   missing  not live yet, with the reason
  *
  * A feature is live when no rule of it is missing. What nobody has read is
  * missing and never live: a rule counts only when every word of it is accounted
  * for, by a rule on the sheet that is switched on, whole and able to act, or by
- * a person's answer. So a new way to say a thing makes the count too low, and
- * never too high.
+ * a person's answer. So a new way to say a thing should make the count too low
+ * and not too high; tests/test_live_count.py holds the wordings that were tried.
+ * That a sentence is only a story, a person says and never the app.
  *
  * A person's answers stand in `feature.said`, beside `effects`: { key: 'words' |
  * 'table' | { by: { type, name } } }, the key being that of the clause. New
@@ -23,7 +24,7 @@
 
 import { CONDITIONS, SKILLS } from '../core/rules2024.js';
 import { effectProblems, EFFECT_TYPES } from './effects.js';
-import { CLASS_POOLS, isOn, plainly, sentencesOf, spellNow, suggestAll } from './mapping.js';
+import { CLASS_POOLS, isOn, nothingElse, plainly, sentencesOf, spellNow, suggestAll, withoutOpeners } from './mapping.js';
 import { ownBack, same } from './rules.js';
 
 /** Why a rule is not live yet, as the screens say it. */
@@ -38,17 +39,20 @@ export const REASONS = {
   companion: 'a companion with its own numbers',
   making: 'making things',
   spell: 'a spell the app does not have',
+  limit: 'when it holds',
   yes: 'waits for your yes',
   class: 'its class is not in the app',
   sheet: 'the sheet has no rule for this yet',
   unread: 'nobody has read this yet',
 };
 /**
- * What a missing rule waits for: a tick, a person who writes the rule or says
- * what the words are, or the app. A hint for the button beside it, no promise.
+ * What a missing rule waits for: 'yes', a tick; 'words', a person who says that
+ * there is nothing to count in it, since no word of the rules is in it; 'write',
+ * a person who writes the rule or says what the words are; or 'app'. A hint for
+ * the button beside it, no promise.
  */
-const NEXT = { yes: 'yes', unread: 'write', price: 'write', uses: 'write', time: 'write', spell: 'write' };
-const next = (r) => (r.state === 'missing' ? { ...r, next: NEXT[r.why] || 'app' } : r);
+const NEXT = { yes: 'yes', unread: 'write', limit: 'write', price: 'write', uses: 'write', time: 'write', spell: 'write' };
+const next = (r) => (r.state === 'missing' ? { ...r, next: r.next || NEXT[r.why] || 'app' } : r);
 export const STATES = { self: 'Works by itself', press: 'Has a button', table: 'You and the DM do this', words: 'Nothing to count', missing: 'Not live yet' };
 
 const CLASSES = ['barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk', 'paladin', 'ranger', 'rogue', 'sorcerer', 'warlock', 'wizard'];
@@ -102,18 +106,9 @@ export function clausesOf(text) {
 /* what is left of a clause when the rules on the sheet are taken out  */
 /* ------------------------------------------------------------------ */
 
-// How a feature arrives. Everybody has it at its level, so this is no rule.
-const OPENERS = [
-  rx('(?:when|after|once) you (?:choose|adopt|take|join|select|enter|gain|swear|follow|pick) (?:this|the) [\\w\' -]{2,40}?(?: at (?:\\d{1,2}(?:st|nd|rd|th) level|level \\d{1,2})(?=,| you\\b)|(?=,)),?', 'gi'),
-  rx('(?:also,? )?(?:(?:starting|beginning|also) )?(?:at|by|from|upon reaching|when you reach|once you reach) (?:\\d{1,2}(?:st|nd|rd|th) level|level \\d{1,2})(?: in this class)?,?', 'gi'),
-  rx('^(?:at )?\\d{1,2}(?:st|nd|rd|th)-level [\\w\' ]{0,40}feature\\b', 'gi'),
-  rx('\\b(?:additionally|in addition|also|furthermore|moreover),?', 'gi'),
-];
-// "You gain the ability to infuse your strikes with frost." and then what that
-// means. No rule by itself, where more is said after it.
-const LEAD = rx('^you (?:gain the ability|learn how|learn) to (?:infuse|channel|harness|unleash|draw|tap|weave|focus) (?:(?!\\b(?:grant|giv|allow|let|gain|caus|creat)\\w*)[^\\d.,;]){0,90}$');
-// What may stand between two rules and is none.
-const SMALL = new Set("you your can may and or to the a an also then this way it its with as so that of on for by in do be feature ability magical".split(' '));
+// "You gain the ability to infuse your strikes with frost." and then the damage
+// that means. No rule by itself, where the feature has that damage.
+const LEAD = rx("^you (?:gain the ability|learn how|learn) to (?:infuse|channel|imbue|weave|focus) (?:(?!\\b(?:that|which|who|whose|and|so|or|to|if|when|while)\\b)[^\\d.,;]){0,60}?\\byour (?:weapon(?:s|'s)?(?: strikes?| attacks?)?|strikes|attacks)(?: with (?:(?!\\b(?:that|which|who|whose|and|so|or|to|if|when|while)\\b)[^\\d.,;]){1,60})?$");
 
 // What a map or a pair of eyes settles. Each word of such a clause is one of these.
 const MAP = new Set(("you your yourself can may could be is are able to up feet foot ft a an the of or and in into onto from within any that which on at by through across over under along between around "
@@ -144,14 +139,16 @@ const RULE_WORDS = rx("\\d|\\b(?:you (?:can|may|could|must)|must|should|learn\\w
 
 const tokens = (s) => s.toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
 
-/** What the words left over ask for: null (nothing), 'map', 'words' or the name of a reason. */
-function asksFor(rest, more = false) {
-  let left = rest;
-  for (const re of OPENERS) left = left.replace(re, ' ');
-  if (more && LEAD.test(left.replace(/^[\s,]+|[.\s]+$/g, ''))) left = 'words';
-  if (tokens(left).every((w) => SMALL.has(w))) return null;
+/**
+ * What the words left over ask for: null (nothing), 'map', or the name of a
+ * reason. 'words' is what holds no word of the rules at all. It may be a story,
+ * and it may be a rule in a wording nobody listed: a person says which.
+ */
+function asksFor(rest, lead = false) {
+  const left = withoutOpeners(rest);
+  if (nothingElse(left) || (lead && LEAD.test(left.replace(/^[\s,]+|[.\s]+$/g, '')))) return null;
   const onMap = left.replace(LIGHTS, ' light ').replace(FEET, ' feet ');
-  if (MOVES.test(onMap) && tokens(onMap).every((w) => MAP.has(w)) && !/\bsee\s+(?:in|through|into|at)\b/i.test(onMap)) return 'map';
+  if (MOVES.test(onMap) && tokens(onMap).every((w) => MAP.has(w)) && !/\bno\b(?!\s+larger)/i.test(onMap) && !/\bsee\s+(?:in|through|into|at)\b/i.test(onMap)) return 'map';
   // The damage somebody resists is no dice of theirs.
   const asks = left.replace(/\b(?:resistan\w+|immun\w+|vulnerab\w+) to [^.,;]*?\bdamage\b/gi, 'resistance');
   const cue = CUES.find(([, re]) => re.test(asks));
@@ -161,7 +158,7 @@ function asksFor(rest, more = false) {
 
 /** May a person say that the table does this? Not where somebody has to remember a number. */
 export function tableFits(text) {
-  const left = plainly(text).replace(LIGHTS, ' ').replace(FEET, ' ').replace(OPENERS[0], ' ').replace(OPENERS[1], ' ').replace(OPENERS[2], ' ');
+  const left = withoutOpeners(plainly(text)).replace(LIGHTS, ' ').replace(FEET, ' ');
   return !['making', 'save', 'price', 'uses', 'dice'].some((k) => CUES.find(([n]) => n === k)[1].test(left))
     && !rx('\\d|\\bbonus (?:to|equal)|\\bequal to|\\bmodifier\\b|\\b(?:for|per|each) (?:\\w+ )?(?:rounds?|minutes?|hours?)|\\bdoubled?\\b|\\bhal(?:f|ved?)\\b|\\btwice\\b').test(left);
 }
@@ -183,7 +180,7 @@ function idle(e, have, level) {
   if (e.minLevel > (level || 1)) return 'sheet';
   switch (e.type) {
     case 'always_prepared_spells':
-      return Object.values(e.byLevel).flat().every((n) => have.spells.has(spellNow(n))) ? null : 'spell';
+      return Object.values(e.byLevel).flat().every((n) => have.spells.has(spellNow(n, have.spells))) ? null : 'spell';
     case 'action_option': return e.cost?.resource && !have.pools.has(e.cost.resource) ? 'price' : null;
     // A second pool of the class's own name would stand on the sheet twice.
     case 'resource': return have.classPools.has(e.name) ? 'uses' : null;
@@ -208,11 +205,21 @@ function pointedAt(by, rules) {
 }
 
 const TWICE = rx('(?:you can )?attack (?:twice|three times|four times),? (?:instead of once,? |rather than once,? )?when(?:ever)? you take the attack action(?: on your turn)?(?=[.,;]|$)');
-/** What the sheet does from a feature's own words, with no rule beside it: derive.js, attacksPerAction and trainingOf(). */
+/**
+ * What the sheet does from a feature's own words, with no rule beside it:
+ * derive.js, attacksPerAction and trainingOf(). It looks at the name alone and
+ * gives the attacks all day, so nothing else may stand in the sentence.
+ */
 function fromWords(f, text) {
-  const m = /^((Two|Three) )?Extra Attacks?\b/i.test(f.name || '') && TWICE.exec(text);
-  return m ? [[m.index, m.index + m[0].length]] : [];
+  if (!/^((Two|Three) )?Extra Attacks?\b/i.test(f.name || '')) return [];
+  return sentencesOf(text).flatMap((s) => {
+    const m = TWICE.exec(s.text);
+    return m && nothingElse(s.text.replace(m[0], ' ')) ? [[s.from + m.index, s.from + m.index + m[0].length]] : [];
+  });
 }
+/** Lists of spells under the names of today, so that a record of an older reader is still the same. */
+const oneName = (e) => (e?.type === 'always_prepared_spells' && e.byLevel
+  ? { ...e, byLevel: Object.fromEntries(Object.entries(e.byLevel).map(([l, names]) => [l, [].concat(names).map((n) => spellNow(n))])) } : e);
 const trains = (e) => e.type === 'proficiency' && (e.kind === 'armor' || e.kind === 'weapon');
 
 /* ------------------------------------------------------------------ */
@@ -243,9 +250,9 @@ function rulesIn(f, guesses, have) {
   const said = f.said && typeof f.said === 'object' ? f.said : {};
   // Each reading, beside the rule on the sheet that came of it.
   const readings = guesses.filter((g) => g.spans).map((g) => {
-    const i = own.findIndex((e) => same(e, g.effect));
+    const i = own.findIndex((e) => same(oneName(e), oneName(g.effect)));
     const effect = i >= 0 ? rules[i] : trains(g.effect) && !g.held ? g.effect : null;
-    const why = g.held ? (/chosen/.test(g.held) ? 'choice' : 'time') : effect ? idle(effect, have, f.level) : g.confidence >= 0.5 ? 'yes' : 'unread';
+    const why = g.held ? g.limit : effect ? idle(effect, have, f.level) : g.confidence >= 0.5 ? 'yes' : 'unread';
     return { ...g, effect: effect || g.effect, on: Boolean(effect), why };
   });
   const meets = (c, [a, b]) => a < c.to && b > c.from;
@@ -270,36 +277,41 @@ function rulesIn(f, guesses, have) {
     // One stretch of words that makes two rules is covered by both or not at all.
     const covers = (list) => list.flatMap((r) => r.spans).filter((s) => !bad.some((r) => !list.includes(r) && r.spans.some((t) => t[0] < s[1] && t[1] > s[0])));
     const spans = [...covers(good), ...words].filter((s) => meets(c, s));
-    const rest = asksFor(without(c, spans), i < all.length - 1);
+    const rest = asksFor(without(c, spans), i < all.length - 1 && rules.some((e) => e.type === 'damage_rider'));
     const by = good.filter((r) => r.spans.some((s) => spans.includes(s) && meets(c, s))).map((r) => r.effect);
     const states = [...by.map(stateOf), ...(words.some((s) => meets(c, s)) ? ['self'] : [])];
-    const acts = states.includes('table') || by.some((e) => e.type === 'action_option');
-    if (rest === null || rest === 'map' || (rest === 'words' && !acts)) {
+    // A place beside a rule that is always on is a limit of it: "In darkness, you have ...".
+    if (rest === null || (rest === 'map' && !states.includes('self'))) {
       if (!states.length) return { state: rest === 'map' ? 'table' : 'words' };
-      return { state: states.includes('press') ? 'press' : rest === 'map' || acts ? 'table' : 'self', by: by[0]?.type };
+      return { state: states.includes('press') ? 'press' : states.includes('table') ? 'table' : 'self', by: by[0]?.type };
     }
     // Asked of a person only where nothing in it counts.
     if (answer === 'words' || (answer === 'table' && tableFits(c.text))) return { state: answer };
     const spell = bad.find((r) => r.on && r.why === 'spell');
     if (spell) {
-      return { state: 'missing', why: 'spell', spells: Object.values(spell.effect.byLevel).flat().map(spellNow).filter((n) => !have.spells.has(n)) };
+      return { state: 'missing', why: 'spell', spells: Object.values(spell.effect.byLevel).flat().map((n) => spellNow(n, have.spells)).filter((n) => !have.spells.has(n)) };
     }
     const then = asksFor(without(c, mine.filter((r) => r.why !== 'unread').flatMap((r) => r.spans)));
-    if (bad.length && (then === null || then === 'map' || then === 'words' || then === bad[0].why)) return { state: 'missing', why: bad.find((r) => r.why !== 'yes')?.why || bad[0].why };
-    return { state: 'missing', why: rest === 'words' ? 'unread' : rest };
+    if (bad.length && (then === null || then === 'map' || then === 'words' || bad[0].why === 'limit' || then === bad[0].why)) return { state: 'missing', why: bad.find((r) => r.why !== 'yes')?.why || bad[0].why };
+    if (rest === 'words') return { state: 'missing', why: 'unread', ...(states.length ? {} : { next: 'words' }) };
+    return { state: 'missing', why: rest === 'map' ? 'limit' : rest };
   };
 
   const clauses = clausesOf(text).map((c) => ({ ...c, key: clauseKey(c.text) }));
+  const judged = clauses.map(judge);
+  // Uses beside a rule that is always on, and no button that spends them: the rule has them all day.
+  const spends = rules.some((e) => ['action_option', 'reaction_option', 'damage_rider', 'toggle'].includes(e.type));
+  const always = judged.some((r) => r.state === 'self');
   const out = clauses.map((c, i) => {
-    const got = judge(c, i, clauses);
-    const mute = got.state !== 'words' && !have.known;
+    const got = always && !spends && judged[i].by === 'resource' && !said[c.key] ? { state: 'missing', why: 'uses' } : judged[i];
+    const mute = got.state !== 'words' && got.next !== 'words' && !have.known;
     return { key: c.key, text: c.text, ...(mute ? { state: 'missing', why: 'class' } : got) };
   });
   // A table that came beside the words is a rule of its own.
   for (const r of readings) {
     if (clauses.some((c) => r.spans.some((s) => meets(c, s)))) continue;
     const why = r.on ? r.why : r.why || 'yes';
-    const spells = why === 'spell' ? Object.values(r.effect.byLevel).flat().map(spellNow).filter((n) => !have.spells.has(n)) : null;
+    const spells = why === 'spell' ? Object.values(r.effect.byLevel).flat().map((n) => spellNow(n, have.spells)).filter((n) => !have.spells.has(n)) : null;
     out.push({ key: clauseKey(r.evidence), text: r.evidence, ...(!have.known ? { state: 'missing', why: 'class' }
       : why ? { state: 'missing', why, ...(spells ? { spells } : {}) } : { state: stateOf(r.effect), by: r.effect.type }) });
   }
@@ -309,7 +321,7 @@ function rulesIn(f, guesses, have) {
 
 /**
  * The rules of one feature of `brew`: [{ key, text, state, why?, next?, by?, spells? }].
- * `why` is a key of REASONS, `next` 'yes', 'write' or 'app', `by` the kind of the rule that carries it.
+ * `why` is a key of REASONS, `next` 'yes', 'words', 'write' or 'app', `by` the kind of the rule that carries it.
  * @param {object} sources  { spells: names or records the app has, classes: ids it has }
  */
 export function rulesOf(brew, index, sources) {
@@ -321,15 +333,15 @@ const none = () => ({ self: 0, press: 0, table: 0, words: 0, missing: 0 });
 /**
  * The count of one subclass, on the bench or saved.
  * → { features, live, mapped, rules: { self, press, table, words, missing },
- *     next: { yes, write, app }, left: [{ at, feature, key, clause, why, reason, next, spells? }], each: [{ name, live, rules }] }
+ *     next: { yes, words, write, app }, left: [{ at, feature, key, clause, why, reason, next, spells? }], each: [{ name, live, rules }] }
  */
 export function liveCount(brew, sources) {
   const have = whatThereIs(brew, sources);
   const list = Array.isArray(brew.features) ? brew.features : [];
   // Read anew, so that a record saved by an older reader is not trusted for it.
-  const read = suggestAll({ ...brew, features: list.map((f) => ({ ...f, text: String(f.text ?? '') })) }).features;
+  const read = suggestAll({ ...brew, features: list.map((f) => ({ ...f, text: String(f.text ?? '') })) }, { spells: have.spells.size ? have.spells : null }).features;
   const rules = none();
-  const waits = { yes: 0, write: 0, app: 0 };
+  const waits = { yes: 0, words: 0, write: 0, app: 0 };
   const left = [];
   const each = list.map((f, at) => {
     const own = rulesIn(f, read[at].suggestions, have);
@@ -356,7 +368,7 @@ export function bookCount(brews, sources) {
   });
   const sum = (k) => each.reduce((n, c) => n + c[k], 0);
   const rules = none();
-  const waits = { yes: 0, write: 0, app: 0 };
+  const waits = { yes: 0, words: 0, write: 0, app: 0 };
   const why = {};
   const spells = {};
   for (const c of each) {

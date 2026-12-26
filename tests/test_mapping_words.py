@@ -84,6 +84,50 @@ class WhatIsTaken(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual([e for e in got["on"] if e["type"] not in ("action_option",)], [])
 
+    def test_a_limit_nobody_listed_holds_a_rule_back(self):
+        """Only a gift that stands alone, or beside another gift, is on all day."""
+        rows = [
+            "At night, you gain a flying speed of 60 feet.", "On holy ground you can't be frightened.", "In forests, you have advantage on Stealth checks.",
+            "From dusk to dawn, you have proficiency in Stealth.", "Once unleashed, you have a flying speed of 60 feet.",
+            "Within your sanctum, you are immune to the charmed condition.", "You put on the mask. You have a flying speed of 60 feet.",
+            "You have a flying speed of 60 feet, provided you carry nothing heavy.", "You have resistance to fire damage, except from dragons.",
+            "Those who love you have resistance to fire damage.", "In moonlight, while you aren't wearing armor, your AC equals 16 + your Dexterity modifier.",
+            "In fury, your unarmed strikes deal 1d10 damage.", "When you finish a long rest, you gain resistance to cold damage.",
+            "While you aren't wearing heavy armor, you have a flying speed of 30 feet.", "When you enter the forest, you gain a climbing speed of 30 feet.",
+            "You have a flying speed of 60 feet. To use this speed, you can't be wearing heavy armor.",
+            "You have resistance to fire damage or you have resistance to cold damage.",
+            "Your weapon attacks score a critical hit on a roll of 19 or 20 with longswords.",
+            "At night, your weapon attacks score a critical hit on a roll of 19 or 20.",
+            # Denied, wished for, or somebody else's.
+            "You don't have resistance to fire damage.", "You no longer have resistance to fire damage.", "You never gain resistance to fire damage.",
+            "You would have resistance to fire damage.", "You do not gain proficiency in Stealth.",
+            "Your companion's attacks score a critical hit on a roll of 19 or 20.", "Your spell attacks score a critical hit on a roll of 19 or 20.",
+            # One of several.
+            "The mask decides.\n\u2022 Ash. You have resistance to fire damage.\n\u2022 Ice. You have resistance to cold damage.",
+            "Each mask has its own boon.\n\u2022 Ash. You have resistance to fire damage.\n\u2022 Ice. You have resistance to cold damage.",
+            "You have resistance to cold damage. Or you have resistance to fire damage.",
+            "You gain one benefit. You have resistance to cold damage. You have resistance to fire damage.",
+            "You have resistance to fire damage and your shield must be raised.",
+            "When you finish a long rest, choose one. You have resistance to fire damage.",
+            "The mask decides. Ash. You have resistance to fire damage. Ice. You have a climbing speed of 30 feet.",
+        ]
+        for text, got in zip(rows, read(*[["fighter", 3, t] for t in rows])):
+            with self.subTest(text=text):
+                self.assertEqual(got["on"], [])
+        fire = {"type": "resistance", "types": ["fire"]}
+        self.takes(
+            ("fighter", 3, "You gain the following benefits.\n\u2022 Ash. You have resistance to fire damage.\n\u2022 Ice. You have resistance to cold damage.",
+             [fire, {"type": "resistance", "types": ["cold"]}]),
+            ("fighter", 3, "When you choose this archetype at 3rd level, you gain resistance to fire damage.", [fire]),
+            ("fighter", 3, "You gain resistance to fire damage, and you can breathe smoke.", [fire]),
+            ("rogue", 3, "You climb well, granting you these benefits. _Climber._ You gain a Climb Speed equal to your Speed. _Jumper._ You leap.",
+             [{"type": "speed_grant", "mode": "climb", "value": "equal"}]),
+            ("fighter", 3, "Your attack rolls with weapons can now score a Critical Hit on a roll of 19 or 20 on the d20.", [{"type": "crit_range", "range": 19}]),
+            ("fighter", 3, "You don't need to eat, and you have resistance to fire damage.", [fire]),
+            ("fighter", 3, "You and allies within 10 feet of you have resistance to fire damage.", [fire]),
+            ("fighter", 3, "Your study of ash grants you these benefits: You gain resistance to fire damage.", [fire]),
+        )
+
     def test_an_advantage_that_waits_is_a_reminder_when_ticked(self):
         got = ask("""
 const { suggestForFeature } = await import(app + 'homebrew/mapping.js');
@@ -137,6 +181,46 @@ console.log(JSON.stringify(['If you are tired, you have advantage on attack roll
         )
         cost = [[e.get("cost") for e in g["on"] if e["type"] == "action_option"] for g in got]
         self.assertEqual(cost, [[{"resource": "Focus Points", "amount": 2}]] * 2 + [[]] + [[{"resource": "Wild Shape", "amount": 1}]])
+
+    def test_a_price_that_buys_the_use_back_is_not_the_price_of_a_press(self):
+        got = read(
+            ["sorcerer", 14, "As a Bonus Action, you grow wings of ash. Once you use this feature, you can't use it again until you finish a Long Rest unless you "
+                             "spend 3 Sorcery Points (no action required) to restore your use of it."],
+            ["cleric", 3, "As a Magic action, you glow. You can use this feature twice, and you regain all expended uses when you finish a Long Rest. You can also "
+                          "expend a use of your Channel Divinity to regain one use."],
+            ["barbarian", 3, "While using Rage, you can jump up to 30 feet."],
+            ["barbarian", 3, "You are cloaked in ash until you use Rage."],
+            ["fighter", 3, "When you use Second Wind, you glow."],
+            ["bard", 3, "You can roll a d6 instead of expending a Bardic Inspiration."],
+            ["monk", 3, "If you have no uses left, you can spend 1 ki point to use it again."],
+            ["monk", 3, "As an action, you hum. You must finish a long rest before you hum again, or expend 2 ki points."],
+            ["monk", 3, "When you hit a creature, you can spend 1 ki point to regain hit points."],
+        )
+        own = {"resource": "Gift of Tests", "amount": 1}
+        cost = [[e.get("cost") for e in g["on"] if e["type"] == "action_option"] for g in got]
+        self.assertEqual(cost, [[own], [own], [], [], [], [], [], [None], [{"resource": "Focus Points", "amount": 1}]])
+        self.assertEqual([[e["max"] for e in g["on"] if e["type"] == "resource"] for g in got[:2]], [["1"], ["2"]])
+        marked = ask("""
+const { suggestForFeature, isOn } = await import(app + 'homebrew/mapping.js');
+const of = (text, raw) => suggestForFeature({ name: 'G', level: 3, text, costs: [{ raw, amount: 2, resource: 'ki points' }] }, { class: 'monk' })
+  .filter((s) => isOn(s)).map((s) => [s.effect.type, s.effect.cost?.resource]);
+console.log(JSON.stringify([
+  of("As an action, you hum. Once you use this feature, you can't use it again until you finish a long rest, unless you spend 2 ki points.", 'spend 2 ki points'),
+  of('As an action, you can spend 2 ki points to hum.', 'spend 2 ki points')]));
+""")
+        self.assertEqual(marked, [[["action_option", "G"], ["resource", None]], [["action_option", "Focus Points"]]])
+
+    def test_a_list_of_spells_is_doubted_only_where_the_list_is_chosen(self):
+        table = "\n\n| Paladin Level | Spells |\n|---|---|\n| 3 | Bless, Bane |"
+        two = table + "\n\n| Paladin Level | Spells |\n|---|---|\n| 3 | Fly, Haste |"
+        on = [bool(g["on"]) for g in read(
+            ["paladin", 3, "When you choose this oath, you always have the listed spells prepared." + table],
+            ["paladin", 3, "You always have the listed spells prepared. You learn the light cantrip. At 5th level you can choose to learn another cantrip." + table],
+            ["paladin", 3, "Choose a land. You always have the spells of its table prepared." + table],
+            ["paladin", 3, "You always have the listed spells prepared." + two],
+            ["paladin", 3, "These spells are paladin spells for you." + table],
+        )]
+        self.assertEqual(on, [True, True, False, False, False])
 
     def test_spells_by_name_and_by_table(self):
         spells = "always_prepared_spells"
@@ -195,11 +279,11 @@ class TheNamesItKnows(unittest.TestCase):
         source = (ROOT / "app" / "homebrew" / "mapping.js").read_text(encoding="utf-8")
         listed = re.findall(r"'([^']+)'", re.search(r"const WEAPONS = \[(.*?)\];", source, re.S)[1])
         self.assertEqual(sorted(listed), sorted(w["name"] for w in data("srd-effects.json")["lists"]["weapons"]))
-        old = re.findall(r"'([^']+)'", re.search(r"const SHORTER = new Set\(\[(.*?)\]\)", source, re.S)[1])
+        old = re.findall(r"'([^']+)'", re.search(r"const SHORTER = \{(.*?)\};", source, re.S)[1])
         have = {s["name"] for s in data("compendium/spells.json")}
         self.assertEqual([n for n in old if n not in have], [])
-        got = ask("const m = await import(app + 'homebrew/mapping.js'); console.log(JSON.stringify([\"Otto's irresistible dance\", 'feeblemind', 'Fireball'].map(m.spellNow)));")
-        self.assertEqual(got, ["Irresistible Dance", "Befuddlement", "Fireball"])
+        got = ask("const m = await import(app + 'homebrew/mapping.js'); console.log(JSON.stringify([\"Otto's irresistible dance\", 'feeblemind', 'Fireball', \"Reaper's Hand\", \"Queen's Sword\", \"Bigby's Hand\"].map((n) => m.spellNow(n))));")
+        self.assertEqual(got, ["Irresistible Dance", "Befuddlement", "Fireball", "Reaper's Hand", "Queen's Sword", "Arcane Hand"])
 
 
 if __name__ == "__main__":
