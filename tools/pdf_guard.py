@@ -30,6 +30,7 @@ TOTAL = 1200.0
 MEGABYTES = 1500
 
 _now: dict[str, dict] = {}
+_lengths: dict[str, int] = {}      # how many pages a book has, once a job said it
 _lock = threading.Lock()
 # Two at a time, so that one bad file does not keep the others waiting.
 _seats = threading.BoundedSemaphore(2)
@@ -92,7 +93,8 @@ def held(proc) -> int | None:
 
 def reading() -> list[dict]:
     with _lock:
-        return [{"hash": key, "name": r["name"], "page": r["page"], "seconds": round(time.monotonic() - r["since"])}
+        return [{"hash": key, "name": r["name"], "page": r["page"], "seconds": round(time.monotonic() - r["since"]),
+                 "job": r["job"], "pages": _lengths.get(key)}
                 for key, r in _now.items()]
 
 
@@ -106,13 +108,14 @@ def stop(key: str) -> bool:
 
 def run(job: str, ask: dict, key: str, name: str = ""):
     """The answer of a job of _do(). One file is one key."""
-    mine = {"name": name, "page": 0, "since": time.monotonic(), "stopped": False}
+    mine = {"name": name, "page": 0, "since": time.monotonic(), "stopped": False, "job": "waits", "key": key}
     with _lock:
         _now[key] = mine
     try:
         while not _seats.acquire(timeout=0.2):
             if mine["stopped"]:
                 raise Stopped()
+        mine["job"] = job
         try:
             return _watched(job, ask, mine)
         finally:
@@ -149,7 +152,9 @@ def _watched(job, ask, mine):
                 word, _, page = line.decode("ascii", "replace").strip().partition(" ")
                 heard["at"] = time.monotonic()
                 heard["saving"] = word == "saving"
-                if page.isdigit():
+                if word == "pages" and page.isdigit():
+                    _lengths[mine["key"]] = int(page)
+                elif page.isdigit():
                     mine["page"] = int(page)
         ear = threading.Thread(target=listen, daemon=True)
         ear.start()
@@ -208,9 +213,10 @@ def _do(job, ask, tick):
         require(READ_PDF[:1], "Reading PDFs")
         from pypdf import PdfReader                            # noqa: PLC0415
         pages = []
-        for n, page in enumerate(PdfReader(str(path)).pages, start=1):
-            pages.append(page.extract_text() or "")
-            tick(n)
+        with path.open("rb") as fh:            # by its path, all of it would be held in memory
+            for n, page in enumerate(PdfReader(fh).pages, start=1):
+                pages.append(page.extract_text() or "")
+                tick(n)
         return "\n\n".join(pages)
     raise ValueError(job)
 

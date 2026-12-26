@@ -415,9 +415,11 @@ const withBrew = (sources, brew) =>
  * Build the guide.
  *
  * @param {object} cfg {brew, sources, monsters, spells, mechanics, seeds,
- *                      ablations, corpus, runs, siblingRuns}
+ *                      ablations, corpus, runs, siblingRuns, compared}
  *   `runs` and `siblingRuns` are the campaigns of seeds 0 to seeds - 1, for a
  *   caller who has run them: the same seed gives the same campaign.
+ *   `compared` when the caller has another measure to show beside the guide,
+ *   as across.js is for a class of the user's own.
  */
 export function buildGuide(cfg) {
   const {
@@ -498,7 +500,7 @@ export function buildGuide(cfg) {
     limits: [
       combat.length === 0 && 'No combat advice: nothing measurable fired in simulation.',
       rp.length === 0 && 'No roleplay advice: the brew carries no flavour text or tables.',
-      !sibling && `No SRD sibling known for class "${brew.class}", so no baseline comparison.`,
+      !sibling && !cfg.compared && `No SRD sibling known for class "${brew.class}", so no baseline comparison.`,
       !corpus?.vectors?.length
         && 'No corpus vectors loaded, so no "plays like" positioning.',
       execution.counts.inert > 0

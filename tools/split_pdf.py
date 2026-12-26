@@ -2,6 +2,7 @@
 
     python tools/split_pdf.py inbox/your-compendium.pdf
     python tools/split_pdf.py --all
+    python tools/split_pdf.py --compare book.pdf    the book's own contents against what was found in it
 
 
 Homebrew PDFs are rarely one thing. A single Unearthed Arcana carries
@@ -20,6 +21,10 @@ Classification is SIGNATURE-based, the same approach srd_convert.py uses:
     subclass     level-gated feature phrasing ("At 3rd level", "Beginning at")
     equipment    a cost-and-weight table row shape
 
+Subclasses are found by the looks of the page first (pdf_layout), and in a book
+of whole classes by its chapters (pdf_chapters). That book's invocations,
+infusions and talents go to class_options.json, each with its class.
+
 
 Output goes to library/extracted/<pdf-stem>/ as one JSON file per type. The app
 lists them, subclasses too, under "From your PDFs".
@@ -33,6 +38,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import shutil
 import sys
@@ -41,6 +47,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pdf_book                                             # noqa: E402
+import pdf_chapters                                         # noqa: E402
 import pdf_layout                                           # noqa: E402
 
 
@@ -51,7 +58,7 @@ INBOX = ROOT / "inbox"
 
 # One more with every change to what comes out. A book read by an older one is
 # read again when it is opened (shelf.refresh).
-VERSION = 2
+VERSION = 3
 
 
 DMG = ("Acid|Bludgeoning|Cold|Fire|Force|Lightning|Necrotic|Piercing|Poison|"
@@ -284,9 +291,39 @@ def portable(name: str) -> str:
     return name
 
 
+def outline_of(pdf) -> list[dict]:
+    """The PDF's own list of its parts: [{title, page, depth}]. Many have none, and a broken one is none."""
+    from pdfminer.pdftypes import resolve1
+    from pdfminer.psparser import PSLiteral
+    try:
+        at = {p.page_obj.pageid: p.page_number for p in pdf.pages}
+        out = []
+        for level, title, dest, action, _ in pdf.doc.get_outlines():
+            if dest is None and action is not None:
+                dest = (resolve1(action) or {}).get("D")
+            if isinstance(dest, PSLiteral):
+                dest = dest.name
+            if isinstance(dest, (bytes, str)):
+                dest = pdf.doc.get_dest(dest.encode() if isinstance(dest, str) else dest)
+            dest = resolve1(dest)
+            dest = resolve1(dest.get("D")) if isinstance(dest, dict) else dest
+            page = at.get(getattr(dest[0], "objid", None)) if isinstance(dest, list) and dest else None
+            words = " ".join(str(title or "").replace("\x00", "").split())
+            if words:
+                out.append({"title": words, "page": page, "depth": level - 1})
+            if len(out) >= 5000:
+                break
+        return out
+    except MemoryError:
+        raise
+    except Exception:                                  # noqa: BLE001
+        return []
+
+
 def extract_pages(path: Path, layout: list | None = None, tick=lambda at: None) -> list[str]:
     """Layout-aware page text, column by column. `layout` is also given each
-    page as pdf_layout reads it. `tick` is told the number of each page done.
+    page as pdf_layout reads it. `tick` is told how many pages there are, and
+    then the number of each one done.
 
     pypdf reads glyphs in layout order, which interleaves columns and, on some
     documents, returns the encoded space glyph verbatim (UA_ModernMagic extracts
@@ -298,8 +335,15 @@ def extract_pages(path: Path, layout: list | None = None, tick=lambda at: None) 
     pages: list[str] = []
     with pdfplumber.open(str(path)) as pdf:
         meta = pdf.metadata or {}
+        tick(f"pages {len(pdf.pages)}")
         for number, page in enumerate(pdf.pages, start=1):
             tick(number - 1)
+            try:
+                pdf_layout.plain_letters(page.chars)
+            except MemoryError:
+                raise
+            except Exception:                          # noqa: BLE001
+                pass                                   # the page says for itself below what is wrong with it
             if layout is not None:
                 try:
                     layout.append({**pdf_layout.read_page(page, number), "meta": meta})
@@ -338,6 +382,8 @@ def extract_pages(path: Path, layout: list | None = None, tick=lambda at: None) 
             text = "\n".join(ln.rstrip() for ln in text.split("\n"))
             pages.append(text)
             page.close()                   # a big book's letters are not all kept at once
+        if layout:
+            layout[0]["outline"] = outline_of(pdf)
     return pages
 
 
@@ -1558,7 +1604,8 @@ def selftest() -> dict:
 # What a person calls each kind, one and many.
 KIND_WORDS = {"monster": ("monster", "monsters"), "magic_item": ("magic item", "magic items"),
               "spell": ("spell", "spells"), "feat": ("feat", "feats"), "species": ("species", "species"),
-              "equipment": ("piece of equipment", "pieces of equipment"), "class": ("whole class", "whole classes")}
+              "equipment": ("piece of equipment", "pieces of equipment"), "class": ("whole class", "whole classes"),
+              "class_options": ("class option", "class options")}
 
 
 def _many(n: int, one: str, more: str) -> str:
@@ -1601,6 +1648,19 @@ def sentence(report: dict) -> tuple[str, str | None]:
             f'"At 3rd level" to make a subclass of.{look}'), "nothing"
 
 
+def as_one_book(subclasses: list[dict], folder: str, title: str) -> None:
+    """Each subclass has an id of its own in its book, and names the folder it
+    lies in: two books can have one title. The app knows a saved one by both."""
+    met: set[str] = set()
+    for s in subclasses:
+        first, n = s["id"], 1
+        while s["id"] in met:
+            n += 1
+            s["id"] = f"{first}-{re.sub(r'[^a-z0-9]+', '-', s['class'].lower())}" if n == 2 and s["class"] else f"{first}-{n}"
+        met.add(s["id"])
+        s["source"] = {**s["source"], "document": folder, "title": title}
+
+
 def split(path: Path, out_dir: Path | None = None, digest: str | None = None, tick=lambda at: None) -> dict:
     """Read one PDF into a folder of its own. What the folder held before stays
     until all of the new is there, so a failed run costs nothing."""
@@ -1619,7 +1679,13 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
     doc = pdf_layout.Document(layout, path.stem, title, " ".join(str(meta.get(k) or "") for k in ("Producer", "Creator")))
     book = pdf_book.read_book(doc, path.stem)
     tick(len(pages))
-    subclasses, whole = ([], []) if book["adventure"] else pdf_layout.find_subclasses(doc, path.stem)
+    subclasses, whole, chapters = [], [], None
+    if not book["adventure"]:
+        secs = pdf_layout.with_levels(doc)
+        chapters = pdf_chapters.read_chapters(doc, secs, path.stem)
+        subclasses, whole = pdf_layout.find_subclasses(doc, path.stem, chapters["rest"] if chapters else secs)
+    if chapters:
+        subclasses, whole = chapters["subclasses"] + subclasses, chapters["classes"] + whole
     # The buyer's own line goes into no file.
     for line in doc.buyer:
         stamp = re.compile(r"\s*".join(re.escape(ch) for ch in re.sub(r"\s+", "", line)))
@@ -1629,26 +1695,39 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
         blocks = blocks_from(pages)
 
     buckets: dict[str, list] = {}
+    # What the chapters hold already, as letters only: the same words are not a rule of their own too.
+    held = pdf_layout._flat("|".join([x["text"] for s in subclasses for x in s["features"] + s["designNotes"]] + [
+        x["text"] for k in ("classes", "feats", "rules") for x in chapters[k]])) if chapters else ""
     for i, b in enumerate(blocks):
         b["order"] = i
         kind, conf, evidence = classify(b)
         b["kind"] = kind
         b["confidence"] = conf
         b["evidence"] = evidence
+        start = pdf_layout._flat(b["text"])[:60] if kind == "mechanic" else ""
+        if chapters and kind in ("spell", "magic_item", "mechanic", "feat") and (
+                pdf_layout._flat(b["title"]) in chapters["titles"] or len(start) == 60 and start in held):
+            kind = b["kind"] = "unclassified"
+            b["confidence"], b["evidence"] = 0.0, "a part of its class"
         buckets.setdefault(kind, []).append(b)
 
     # A stat block found by its looks is whole; one found by its words often is not.
     if book["adventure"]:
         buckets = {}
-    for kind, items in (("monster", book["monsters"]), ("magic_item", book["items"])):
+    for kind, items in (("monster", chapters["monsters"] if chapters else book["monsters"]), ("magic_item", book["items"])):
         if items and len(items) >= len(buckets.get(kind, [])):
             buckets[kind] = items
     if not subclasses and not whole and not book["adventure"]:
         # The page's looks gave nothing. Words alone may, where they give the name.
         subclasses = [s for s in assemble_subclasses(buckets.get("subclass_feature", []), path.stem, _collect_anchors(blocks))
                       if s["nameSource"] != "inferred"]
+    as_one_book(subclasses, out_dir.name, path.stem)
     if whole:
         buckets["class"] = whole
+    if chapters:
+        for kind, items in (("feat", chapters["feats"]), ("class_options", chapters["rules"])):
+            if items:
+                buckets[kind] = items
 
     written = {}
     files = {}
@@ -1692,6 +1771,10 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
             "sections": len(book["sections"]), "front": sum(1 for s in book["sections"] if s["front"]),
             "readAloud": book["readAloud"], "sidebars": book["sidebars"], "maps": book["maps"]}
         report["scanned"] = 0 if len(book["maps"]) >= doc.scanned else doc.scanned
+    if subclasses and not book["adventure"]:
+        # The book's own list of its parts, as a check on what was found.
+        report["contents"] = pdf_chapters.compare(
+            pdf_chapters.contents_of(doc), subclasses, [c["title"] for c in whole], (chapters or {}).get("titles") or ())
     report["say"], report["why"] = sentence(report)
     texts = {name: json.dumps(data, ensure_ascii=False, indent=1) for name, data in {**files, "_report.json": report}.items()}
     if sum(map(len, texts.values())) > MOST_TEXT:
@@ -1727,6 +1810,25 @@ def _put(out_dir: Path, files: dict) -> None:
         shutil.rmtree(new, ignore_errors=True)
 
 
+def compared(rep: dict) -> list[str]:
+    """The lines of --compare."""
+    c = rep.get("contents")
+    if not c:
+        return [f"  {rep['say']}", "  This book has no contents page, and no outline, that lists its subclasses. There is nothing to compare."]
+    on = lambda x: f" (page {x['page']})" if x["page"] else ""                                       # noqa: E731
+    out = [f"  The contents list {_many(c['listed'], 'subclass', 'subclasses')}. {c['same']} found under the class it is listed under."]
+    if c["missed"]:
+        out += [f"  Listed, but not found: {len(c['missed'])}"] + [f"    {x['name']}, {x['class']}{on(x)}" for x in c["missed"]]
+    if c["other"]:
+        out += [f"  Found under another class: {len(c['other'])}"] + [
+            f"    {x['name']}: {x['class'] or 'class not known'}, listed under {x['listed']}{on(x)}" for x in c["other"]]
+    if c["extra"]:
+        out += [f"  Found, but not listed: {len(c['extra'])}"] + [f"    {x['name']}, {x['class'] or 'class not known'}{on(x)}" for x in c["extra"]]
+    if not (c["missed"] or c["other"] or c["extra"]):
+        out.append("  Nothing is missing, and nothing is extra.")
+    return out
+
+
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     do_all = "--all" in sys.argv
@@ -1738,6 +1840,26 @@ def main() -> int:
             print(f"  {mark} {c['name']}  {c['note']}")
         print(f"{rep['passed']} passed, {rep['failed']} failed")
         return 0 if rep["ok"] else 1
+
+    if "--compare" in sys.argv:
+        logging.getLogger("pdfminer").setLevel(logging.ERROR)      # what it says of a font is no news here
+        # Read into a folder that is thrown away: nothing of the library is changed.
+        bad = not args
+        if bad:
+            print("Name the PDF: python tools/split_pdf.py --compare book.pdf", file=sys.stderr)
+        for path in map(Path, args):
+            if not path.is_file():
+                print(f"  MISSING {path}", file=sys.stderr)
+                bad = True
+                continue
+            print(path.name)
+            with tempfile.TemporaryDirectory(prefix="compare-") as tmp:
+                try:
+                    print("\n".join(compared(split(path, Path(tmp) / "book"))))
+                except Exception as exc:                  # noqa: BLE001
+                    print(f"  FAILED: {type(exc).__name__}: {exc}", file=sys.stderr)
+                    bad = True
+        return 1 if bad else 0
 
     if do_all:
         targets = sorted(SOURCE_DIR.glob("*.pdf"))

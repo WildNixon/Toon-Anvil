@@ -29,8 +29,10 @@ import { begin, idleWords, kindPicker, ruleForm, ruleLine, whatItHas } from './r
 import { loadSheet } from '../ui/kit.js';
 import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
-import { nowReading, readAgain, stopReading } from '../core/shelf.js';
+import { noAnswer, nowReading, readAgain, readingWords, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
+import { balanceButton, balancePanel, bookRead, libraryRead, offerCard, pagesRead, useBalance } from './balance-ui.js';
+import { doubtsOf, isConfirmed, keyOf, offWords, tunedOf, useSpells, whyNoClass, withOwn } from './balance.js';
 import { recompute, go } from '../app.js';
 
 export const title = 'Homebrew';
@@ -54,9 +56,13 @@ function paint() {
   container.innerHTML = '';
   container.append(importPanel());
   if (showDrop) container.append(dropPanel());
+  const measured = balancePanel();
+  if (measured) container.append(measured);
   if (staged) container.append(reviewPanel(staged));
   container.append(libraryPanel());
   if (own.length) container.append(ownPanel());
+  const card = offerCard(kindWords);
+  if (card) container.append(card);
 }
 
 /* ------------------------------------------------------------------ */
@@ -90,6 +96,8 @@ useDoor({
     container.querySelector('.hb-review .hb-name')?.focus();
   },
   saved: async () => { dropListing = null; await readOwn(); },
+  bookRead,
+  pagesRead,
   openBook(doc) {
     showDrop = true;
     dropListing = null;
@@ -154,18 +162,30 @@ let openDocs = new Set();
 const selectedSubs = new Map();
 let examples = null;
 
+/** The server's mark of the books this page has heard of. A reload keeps it, and another tab has its own. */
+const HEARD = 'toonanvil.booksHeard';
+let heard = null;
+
 async function loadDrop() {
+  try { heard ??= sessionStorage.getItem(HEARD); } catch { /* no storage: this page remembers it */ }
   try {
-    const res = await fetch(`${serverBase()}/api/library`, { headers: authHeaders() });
+    const res = await fetch(`${serverBase()}/api/library${heard ? `?news=${encodeURIComponent(heard)}` : ''}`, { headers: authHeaders() });
     dropListing = res.status === 401 || res.status === 403
       ? { refused: true } : await res.json();
+    if (dropListing.news) {
+      heard = dropListing.news;
+      try { sessionStorage.setItem(HEARD, heard); } catch { /* as above */ }
+    }
   } catch {
-    dropListing = { error: 'needs serve.py running', inbox: [], documents: [] };
+    dropListing = { error: await noAnswer('The library could not be read. Try it again.'), inbox: [], documents: [] };
   }
   try {
     examples = (await (await fetch(`${serverBase()}/api/examples`)).json()).files || [];
   } catch { examples = []; }
   draw();
+  if (dropListing.documents && !dropListing.error) {
+    libraryRead(dropListing.documents.map((d) => ({ ...d, found: d.contents })), dropListing.justSplit);
+  }
   watchReading();
 }
 
@@ -189,7 +209,6 @@ function watchReading() {
     watchReading();
   }, 2000);
 }
-const readingWords = (now) => `Reading it${now.page ? `, page ${now.page}` : ''}...`;
 
 const ROW = 'display:flex;gap:9px;align-items:center;padding:6px 0;'
           + 'border-bottom:1px solid var(--etch)';
@@ -247,7 +266,7 @@ function dropPanel() {
   }
   if (dropListing.error) {
     panel.append(el('div', { class: 'empty' },
-      `The library ${dropListing.error}. Start it with "python run.py".`));
+      dropListing.error));
     return panel;
   }
 
@@ -299,6 +318,7 @@ function dropPanel() {
       head.append(el('span', { style: 'flex:1;font-size:13px' }, doc.document));
       head.append(el('span', { class: 'muted', style: 'font-size:11px' },
         kindWords(doc.contents) || 'Nothing found in it'));
+      if (doc.subclasses?.length) head.append(balanceButton(doc.document, () => itemsOfBook(doc.document)));
       panel.append(head);
 
       if (open) {
@@ -340,14 +360,12 @@ function dropPanel() {
           row.append(el('span', { style: 'flex:1;font-size:13px' }, s.name));
           // Say whether the document named this or we guessed, because the
           // two deserve very different amounts of trust.
+          const named = s.nameSource && s.nameSource !== 'inferred';
           row.append(el('span', {
             class: 'chip',
-            style: s.nameSource === 'text'
-              ? 'background:rgba(47,107,98,.25)' : 'background:rgba(154,106,18,.25)',
-            title: s.nameSource === 'text'
-              ? 'The document names this subclass explicitly'
-              : 'Nothing named it - grouped by level order, so check it',
-          }, s.nameSource === 'text' ? 'named' : 'guessed'));
+            style: named ? 'background:rgba(47,107,98,.25)' : 'background:rgba(154,106,18,.25)',
+            title: named ? 'The book prints this name' : 'Nothing named it - grouped by level order, so check it',
+          }, named ? 'named' : 'guessed'));
           row.append(el('span', { class: 'muted', style: 'font-size:11px' },
             `${s.features} feat · p${(s.pages || []).join('-')}`));
           row.append(el('button', {
@@ -401,18 +419,26 @@ function dropPanel() {
         // got their subclasses and silently lost their monsters.
         const KIND_LABEL = {
           monster: 'Monsters', magic_item: 'Magic items', spell: 'Spells',
-          feat: 'Feats', species: 'Species',
+          feat: 'Feats', species: 'Species', class: 'Whole classes', class_options: 'Class options',
         };
+        const TO_READ = new Set(['feat', 'species', 'class', 'class_options']);      // nothing in the app can use them yet
         for (const [kind, rows] of Object.entries(doc.other || {})) {
           if (!rows.length) continue;
           box.append(el('h3', { style: 'margin:14px 0 4px;font-size:14px' },
             `${KIND_LABEL[kind] || kind} (${rows.length})`));
+          if (TO_READ.has(kind)) box.append(el('p', { class: 'muted', style: 'font-size:12px' }, 'Build cannot use these yet. You can read them here.'));
           for (const [i, r] of rows.entries()) {
             const row = el('div', { style: ROW });
             row.append(el('span', { class: 'chip' }, kind.replace(/_/g, ' ')));
             row.append(el('span', { style: 'flex:1;font-size:13px' }, r.title));
             row.append(el('span', { class: 'muted', style: 'font-size:11px' },
               `${r.chars} chars · p${r.page ?? '?'}`));
+            if (TO_READ.has(kind)) {
+              row.append(el('button', { class: 'act small', 'aria-label': `Read ${r.title}`, 'aria-expanded': 'false',
+                onClick: (e) => readBelow(e.target, row, `/library/extracted/${doc.document}/${kind}.json`, i) }, 'Read'));
+              box.append(row);
+              continue;
+            }
             row.append(el('button', {
               class: 'act small',
               onClick: () => ingestDropFile({
@@ -447,6 +473,20 @@ function dropPanel() {
 }
 
 /** Ingest one drop-folder file through the right adapter. */
+/** The words of one entry of a book, under its row; a second press puts them away. */
+async function readBelow(button, row, url, index) {
+  const open = button.getAttribute('aria-expanded') === 'true';
+  button.setAttribute('aria-expanded', String(!open));
+  if (open) { row.nextElementSibling?.remove(); return; }
+  const text = el('p', { style: 'white-space:pre-line;font-size:13px;margin:4px 0 12px 8px' }, 'Reading it.');
+  row.after(text);
+  try {
+    const res = await fetch(`${serverBase()}${url}`, { headers: authHeaders() });
+    if (!res.ok) throw new Error(String(res.status));
+    text.textContent = (await res.json())[index]?.text || 'There is no text in it.';
+  } catch { text.textContent = await noAnswer('It could not be read. Try it again.'); }
+}
+
 async function ingestDropFile(f) {
   if (f.kind !== 'content' && f.kind !== 'subclass' && f.kind !== 'subclass-merge' && f.kind !== 'pdf') {
     // The same readers as for a file that is dropped.
@@ -554,6 +594,103 @@ async function probeSamples() {
   } catch { /* no server, or nothing there - the button just stays hidden */ }
 }
 
+/* ------------------------------------------------------------------ */
+/* balance all                                                         */
+/* ------------------------------------------------------------------ */
+
+/** `brew` is a copy to the last rule: what is changed on the bench meanwhile must not reach into the list. */
+const asItem = ({ _from, ...brew }, where, from, more = {}) => ({ key: keyOf(brew), id: brew.id, name: brew.name, brew: structuredClone(brew), where, from, ...more });
+const itemsOfBench = () => onBench().filter((b) => b.features && !b._other).map((b) => asItem(b, b._saved ? 'saved' : 'bench', 'the pages you imported', { uid: b._uid }));
+const itemsOfSaved = () => getState().homebrew.filter((b) => !b._error && b.features && (b.kind || 'subclass') === 'subclass').map((b) => asItem(reopen(b), 'saved', 'your homebrew'));
+
+/** The subclasses of a book as it is read now: [{ rec, page, brew }], `brew` as it would lie on the bench. */
+async function readBook(doc) {
+  const list = await (await readFrom(`/library/extracted/${encodeURIComponent(doc)}/subclasses.json`)).json();
+  return list.map((rec) => { const page = fromBook(rec); return { rec, page, brew: stage(structuredClone(page), null) }; });
+}
+
+/** Those to measure. One that is in the homebrew already is measured as it is there. */
+async function itemsOfBook(doc) {
+  const met = new Set();
+  return (await readBook(doc)).map(({ rec, page, brew }, i) => {
+    const had = savedOf(brew);
+    const twice = met.has(brew.id);
+    met.add(brew.id);
+    // `title` is what a book read by an older version was called.
+    if (had?.features && [rec.source?.document, rec.source?.title || rec.source?.document].includes(had.source?.document)) return asItem(reopen(had), 'saved', doc);
+    const item = asItem(brew, `book:${doc}:${i}`, doc, { page, doc });
+    if (had) item.why = 'You have another subclass of this name in your homebrew, which is not from this book. Open it to choose between them.';
+    else if (twice) item.why = 'The book has two of this name. Open it and give it a name of its own.';
+    return item;
+  });
+}
+
+/** The others of the book it is from. None when that book is not here. */
+const itsBook = (brew) => (brew.source?.document ? itemsOfBook(brew.source.document).catch(() => []) : []);
+
+const notKept = (err) => Object.assign(new Error(notSaved(err)), { lost: err instanceof TypeError });
+/** What a person reads of it. The key knows the rules alone. */
+const wordsIn = (b) => [b.name, b.features.map((f) => [f.name, f.level, f.text])];
+
+/**
+ * One of the list is saved with its balanced numbers. Throws in words when it
+ * cannot be, with `lost` when no answer came. `books` keeps what was read for
+ * the others of one press.
+ */
+async function keepItem(item, books = new Map()) {
+  const now = item.where === 'saved' ? inLibrary(item.id) : null;
+  let brew = item.where === 'saved' ? now && reopen(now) : onBench().find((b) => b._uid === item.uid);
+  if (item.doc && item.where !== 'saved') {
+    // The book may have been read again since.
+    if (!books.has(item.doc)) books.set(item.doc, readBook(item.doc));
+    try { brew = (await books.get(item.doc)).find((x) => x.brew.id === item.id)?.brew; } catch (err) {
+      throw err instanceof TypeError ? Object.assign(new Error('Not saved: the server is not answering. Try again.'), { lost: true }) : new Error(`Not saved: the book could not be read. ${err.message}`);
+    }
+    if (!brew) throw new Error('It is no longer in the book. The book was read again since it was measured.');
+  }
+  if (!brew) throw new Error(item.where === 'saved' ? 'It is no longer in your homebrew.' : 'It is no longer open here. If you saved it, balance it in your homebrew.');
+  if (keyOf(brew) !== item.key || (item.doc && !same(wordsIn(brew), wordsIn(item.brew)))) throw new Error('It was changed after it was measured. Balance it again.');
+  const lack = missing(brew);
+  if (lack) throw new Error(lack.say);
+  if (item.where !== 'saved' && item.where !== 'bench' && inLibrary(brew.id)) throw new Error('You have one of this name in your homebrew by now. Balance it there.');
+  let record;
+  try { record = await stored(withBalance(brew, tunedOf(brew, item.result))); } catch (err) {
+    if (err.clashes || err.again) throw new Error('Another screen changed it too. Open it and choose.');
+    throw notKept(err);
+  }
+  put(record);
+  if (item.where === 'bench') dropStaged(brew);
+  // The same one open on the bench, with nothing done to it yet, shows the numbers it has now.
+  else if (staged?._saved && staged.id === record.id && !isTouched(staged)) staged = reopen(record);
+  Object.assign(item, { where: 'saved', id: record.id });
+}
+
+useBalance({
+  draw: () => { if (container?.isConnected) draw(); },
+  onScreen: () => Boolean(container?.isConnected),
+  booksOf: itemsOfBook,
+  bench: async () => itemsOfBench(),
+  withOwn: (items, siblings) => withOwn(items, getState().homebrew, siblings),
+  keep: keepItem,
+  async back(item) {
+    const b = inLibrary(item.id);
+    if (!b) { toast('It is no longer in your homebrew.', 'warn'); return false; }
+    await goBack(b);
+    return !balancedNumbers(inLibrary(item.id) || b).length;
+  },
+  open(item) {
+    const b = item.where === 'saved' && inLibrary(item.id);
+    if (b) openSaved(b);
+    else if (item.page) stageAll([item.page]);
+    else {
+      const panel = [...container.querySelectorAll('.hb-review')].find((n) => n.dataset.brew === item.uid);
+      panel?.scrollIntoView({ block: 'start' });
+      panel?.querySelector('h3')?.focus({ preventScroll: true });
+      if (!panel) toast('It is no longer open here.', 'warn');
+    }
+  },
+});
+
 async function readFrom(path) {
   const res = await fetch(serverBase() + path, { headers: authHeaders() });
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `the server answered ${res.status}`);
@@ -589,6 +726,7 @@ function reviewPanel(brew) {
         draw();
       }, 'save'),
     }, `Save all ${brew.batch.length}`));
+    row.append(balanceButton('the pages you imported', async () => itemsOfBench()));
     row.append(el('button', {
       class: 'act ghost', onClick: () => { staged = null; draw(); },
     }, 'Discard'));
@@ -727,25 +865,37 @@ const analysisOf = (brew) => { const a = analyses.get(brew.id); return a?.of ===
  * quietly burning that on every ingest would make the app feel broken.
  */
 export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
+  const { HOW, score, SIBLING, tune } = await import('../sim/tune.js');
+  const saved = rules().homebrew;
+  // One of a class of the user's own: measured by the level of that class, as "Balance all" does it.
+  let own = withOwn([{ brew: rawBrew }], saved, SIBLING)[0].own || null;
+  const why = whyNoClass(rawBrew, SIBLING, own);
+  if (why) {
+    const say = rawBrew.class ? why : `Choose the class first. ${rawBrew._otherClass ? why : 'Without it nobody can play it.'}`;
+    throw Object.assign(new Error(say), { said: true });
+  }
+  // Its level is that of all the subclasses there are: those beside it on the bench and in its book, and those saved.
+  if (own) own = withOwn([{ brew: rawBrew }, ...itemsOfBench(), ...await itsBook(rawBrew)], saved, SIBLING)[0].own;
   const brew = acceptSuggestions(rawBrew);
   const { compendia, dataFile } = await import('../core/db.js');
   const { runCampaign } = await import('../sim/campaign.js');
-  const { score, SIBLING, tune } = await import('../sim/tune.js');
   const { buildGuide } = await import('../sim/playguide.js');
 
   const c = await compendia('monsters', 'spells');
   const mechFile = await dataFile('spell-mechanics.json');
-  const sources = rules();
-  sources.homebrew = [...sources.homebrew.filter((h) => h.id !== brew.id), brew];
+  useSpells({ spells: c.spells, mechanics: mechFile.mechanics });
+  let sources = rules();
+  sources.homebrew = [...saved.filter((h) => h.id !== brew.id), brew];
+  if (own) sources = (await import('../sim/ownhero.js')).withClass(sources, own.cls);
   const base = {
     sources, monsters: c.monsters, spells: c.spells,
     mechanics: mechFile.mechanics, maxLevel: 20,
   };
 
   const mean = (runs, k) => runs.reduce((n, r) => n + r.metrics[k], 0) / runs.length;
-  const measure = (subclassId) => {
+  const measure = (subclassId, more = {}) => {
     const runs = Array.from({ length: seeds }, (_, s) => runCampaign({
-      classId: brew.class, subclassId, seed: s, ...base,
+      classId: brew.class, subclassId, seed: s, ...base, ...more,
     }));
     return {
       stDpr: mean(runs, 'stDpr'), dpr: mean(runs, 'dpr'),
@@ -759,7 +909,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   let sibling = null;
   let sc = null;
   if (sibId) {
-    const sibM = measure(sibId);
+    const sibM = measure(sibId, { sources: { ...sources, homebrew: [] } });
     const cls = sources.classes.find((x) => x.id === brew.class);
     sibling = {
       id: sibId,
@@ -767,6 +917,15 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
       metrics: sibM,
     };
     sc = score(mine, sibM);
+  }
+  let across = null;
+  if (own) {
+    const { measureOwn } = await import('../sim/across.js');
+    across = await measureOwn({ cls: own.cls, subs: own.subs, sub: brew, sources, monsters: c.monsters, spells: c.spells, mechanics: mechFile.mechanics, seeds });
+    if (across.judging.judged && across.itself.hold !== 'alone') {
+      sibling = { name: `the level of ${own.cls.name}`, metrics: across.level.a };
+      sc = { composite: across.itself.composite, axes: across.itself.axes };
+    }
   }
 
   // Paired ablations, one per live effect, sharing seeds with the baseline.
@@ -812,35 +971,43 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   const guide = buildGuide({
     brew, sources, monsters: c.monsters, spells: c.spells,
     mechanics: mechFile.mechanics, seeds, ablations, corpus,
-    runs: mine.runs, siblingRuns: sibling?.metrics.runs,
+    runs: mine.runs, siblingRuns: sibling?.metrics.runs, compared: Boolean(across?.judging.judged),
   });
 
   // --- auto-balance -----------------------------------------------------
   let changes = [];
   let balanced = null;
   let tuned = null;
-  if (autoBalance && sc && Math.abs(sc.composite) > 0.10) {
+  let again = '';
+  let searched = false;
+  if (autoBalance && sc && Math.abs(sc.composite) > HOW.band && (!own || across.tune)) {
     const result = await tune({
       brew, sources, monsters: c.monsters, spells: c.spells,
-      mechanics: mechFile.mechanics, band: 0.10, seeds, maxRounds: 4,
-      measured: { mine, sibling: sibling.metrics },
+      mechanics: mechFile.mechanics, ...HOW, seeds,
+      ...(own ? across.tune : { measured: { mine, sibling: sibling.metrics } }),
     });
+    searched = true;
     changes = result.applied.map((a) => ({
       knob: a.knob, from: a.from, to: a.to, compositeAfter: a.compositeAfter,
       evidence: `composite ${(sc.composite * 100).toFixed(0)}% -> `
         + `${(a.compositeAfter * 100).toFixed(0)}%`,
     }));
     if (changes.length) { balanced = result.variant; tuned = { applied: result.applied, variant: result.variant }; }
+    if (result.check) {
+      const found = { before: sc.composite, after: result.finalScore.composite, applied: result.applied, check: result.check };
+      again = `Played again with other dice: ${offWords(result.check.before)} before, ${offWords(result.check.after)} after. ${isConfirmed(found)
+        ? doubtsOf({ brew: rawBrew, result: found }).join(' ') : 'So the change did no good there, and it was the dice that made it look better. Your own numbers are the safer choice.'}`;
+    }
   }
 
   const analysis = sc ? {
     composite: sc.composite, axes: sc.axes, sibling,
-    inBand: Math.abs(sc.composite) <= 0.10,
-    changes, metricVersion: 'bars v2',
+    inBand: Math.abs(sc.composite) <= HOW.band,
+    changes, again, metricVersion: 'bars v2',
     metrics: { stDpr: mine.stDpr, wipeRate: mine.wipeRate, cpa: mine.cpa },
   } : null;
 
-  return { brew, balanced, tuned, triedBalance: autoBalance, of: fingerprint(rawBrew), analysis, guide, ablations, seeds };
+  return { brew, balanced, tuned, triedBalance: autoBalance, searched, of: fingerprint(rawBrew), analysis, across: across?.words || null, guide, ablations, seeds };
 }
 
 /* ------------------------------------------------------------------ */
@@ -881,9 +1048,10 @@ function outputsBlock(rawBrew) {
       toast(`Analysis complete in ${secs}s`, 'ok');
       draw();
     } catch (err) {
-      console.error('[homebrew] analysis failed', err);
-      status.textContent = `failed: ${err.message}`;
-      toast(`Analysis failed: ${err.message}`, 'bad');
+      const say = err.said ? err.message : `Analysis failed: ${err.message}`;
+      if (!err.said) console.error('[homebrew] analysis failed', err);
+      status.textContent = say;
+      toast(say, 'bad');
       analysisRow.querySelectorAll('button').forEach((b) => { b.disabled = false; });
     }
     return null;
@@ -922,7 +1090,7 @@ function outputsBlock(rawBrew) {
           a = await analyse(rawBrew, { seeds: 6, autoBalance: false });
           analyses.set(brew.id, a);
         } catch (err) {
-          console.error('[homebrew] analysis failed', err);
+          if (!err.said) console.error('[homebrew] analysis failed', err);
           toast(`Could not measure: ${err.message}. Emitting without it.`, 'warn');
         } finally {
           btn.disabled = false;
@@ -968,7 +1136,7 @@ function outputsBlock(rawBrew) {
         saveFile(`${brew.id}-level-${lvl}.pdf`, await res.blob());
         toast(`Level ${lvl} sheet PDF downloaded`, 'ok');
       } catch (err) {
-        toast(`PDF needs serve.py running: ${err.message}`, 'bad');
+        toast(await noAnswer(`The PDF was not made: ${err.message}`), 'bad');
       }
     },
   }, 'Character sheet (PDF)'));
@@ -1015,16 +1183,24 @@ function analysisSummary(res, rawBrew) {
         box.append(el('div', { class: 'mono', style: 'font-size:12px' },
           `${c.knob}: ${c.from} → ${c.to}  (${c.evidence})`));
       }
+      if (analysis.again) box.append(el('p', { class: 'fine hb-again', style: 'margin:8px 0 0' }, analysis.again));
       box.append(el('p', { class: 'muted', style: 'font-size:14px;margin:8px 0' },
         'These are not in use yet. Keeping them saves them for every hero who has it. Your own numbers stay beside them, so you can go back at any time.'),
       el('button', { class: 'act small', onClick: () => keepVersion(rawBrew, res) }, 'Keep this version'));
-    } else if (res.triedBalance) {
+    } else if (res.triedBalance && (analysis.inBand || res.searched)) {      // else what is said below tells why none was tried
       box.append(el('p', { class: 'muted', style: 'font-size:14px;margin-top:8px' }, analysis.inBand
         ? 'It is balanced already, so no number was changed.' : 'No change of a number brought it closer, so none was changed.'));
     }
-  } else {
+  } else if (!res.across) {
     box.append(el('p', { class: 'muted' },
       'No SRD sibling known for this class, so no balance comparison.'));
+  }
+
+  // What is said of one of a class of the user's own: beside which class, and what no fight shows.
+  if (res.across) {
+    const { line, parts, why, notJudged } = res.across;
+    [line, ...parts, notJudged].filter(Boolean).forEach((words) => box.append(el('p', { class: 'fine hb-across', style: 'margin:8px 0 0' }, words)));
+    box.append(el('details', { 'data-keep': `across:${rawBrew.id}` }, el('summary', {}, 'Why this class'), why.map((words) => el('p', { class: 'fine' }, words))));
   }
 
   const det = ablations.filter((a) => a.detectable);
@@ -1208,6 +1384,13 @@ const WAIT = 8000;
 const changeNewest = (b, fn) => changeRecord('homebrew', b, fn, { wait: WAIT,
   read: async () => (await db.get('homebrew', b.id, { wait: WAIT })) ?? b });
 
+/** The bench's work in the library: the record as it is there now. Throws when it is not. */
+async function stored(brew) {
+  const known = brew._saved && inLibrary(brew.id);
+  const first = known ? { made: false, record: known } : await db.add('homebrew', finished(brew), { wait: WAIT });
+  return first.made ? first.record : changeNewest(first.record, (now) => mergedInto(now, brew));
+}
+
 /** Save what is on the bench. False when it was not saved, and then the bench still has it all. */
 async function save(brew, word = null, from = brew) {
   if (brew._other) { toast(`${brew.name} is open as something else than a subclass. Save it there, or discard it.`, 'warn'); return false; }
@@ -1231,9 +1414,7 @@ async function save(brew, word = null, from = brew) {
   }
   let record;
   try {
-    const known = brew._saved && inLibrary(brew.id);
-    const first = known ? { made: false, record: known } : await db.add('homebrew', finished(brew), { wait: WAIT });
-    record = first.made ? first.record : await changeNewest(first.record, (now) => mergedInto(now, brew));
+    record = await stored(brew);
   } catch (err) {
     if (err.again) from._insist = true;     // a second press keeps what stands here
     if (err.clashes) {
@@ -1315,7 +1496,8 @@ function libraryPanel() {
   const { homebrew } = getState();
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Library'));
-  panel.append(el('h3', {}, `Your homebrew (${homebrew.length})`));
+  panel.append(el('div', { class: 'hb-title' }, el('h3', {}, `Your homebrew (${homebrew.length})`),
+    homebrew.length ? balanceButton('your homebrew', async () => itemsOfSaved()) : null));
 
   if (!homebrew.length) {
     panel.append(el('p', { class: 'muted' }, 'Nothing imported yet.'));

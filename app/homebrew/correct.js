@@ -4,7 +4,7 @@
  * record at once, so a redraw or a refused save loses none of it.
  */
 
-import { cap, el, md, toast } from '../core/store.js';
+import { cap, el, getState, md, toast } from '../core/store.js';
 import { db, notSaved } from '../core/db.js';
 import { slug } from '../core/rules2024.js';
 import { CLASS_NAMES, firstLevel, idFor, levelGaps } from './reader.js';
@@ -22,11 +22,15 @@ const KIND_NAMES = { subclass: 'Subclass', monster: 'Monster', 'magic-item': 'Ma
 // Leaving a field by pressing a button must not redraw the button away under the
 // finger: what follows a change waits until the press is over.
 let pressed = false;
-let waiting = null;
-const settled = () => { pressed = false; const fn = waiting; waiting = null; if (fn) setTimeout(fn, 30); };
-document.addEventListener('pointerdown', () => { pressed = true; }, true);
+let letGo = 0;
+const waiting = new Set();
+const work = () => { if (pressed) return; const all = [...waiting]; waiting.clear(); all.forEach((fn) => fn()); };
+const settled = () => { clearTimeout(letGo); letGo = setTimeout(() => { pressed = false; work(); }, 30); };
+document.addEventListener('pointerdown', (e) => { if (e.button) return; clearTimeout(letGo); pressed = true; }, true);
 for (const over of ['pointerup', 'pointercancel']) document.addEventListener(over, settled, true);
-function afterPress(fn) { if (pressed) waiting = fn; else setTimeout(fn); }
+window.addEventListener('blur', settled);
+/** Do this now, or when the finger is up. The same function asked for twice is done once. */
+export function afterPress(fn) { waiting.add(fn); if (!pressed) setTimeout(work); }
 
 /** The record has every letter already, so the redraw has nothing of its own to bring back. */
 const typed = (fn) => (e) => { e.target.defaultValue = e.target.value; fn(e); };
@@ -62,7 +66,8 @@ export function headFields(brew, { draw, readAs = null }) {
   const asked = brew._asked && !brew.class;
   const name = el('input', { type: 'text', value: brew.name, 'data-keep': `${at}:name`, maxlength: '120', class: 'hb-name',
     onInput: typed((e) => rename(brew, e.target.value)), onChange: () => afterPress(draw) });
-  const cls = select([...(brew.class ? [] : [['', 'Choose the class']]), ...CLASS_NAMES.map((c) => [c, cap(c)])], brew.class || '', (v) => {
+  const cls = select([...(brew.class ? [] : [['', 'Choose the class']]), ...CLASS_NAMES.map((c) => [c, cap(c)]),
+    ...getState().homebrew.filter((h) => h.kind === 'class' && !h._error).map((c) => [c.id, c.name])], brew.class || '', (v) => {
     brew.class = v || null;
     // Levels nobody wrote down begin where this class gets its subclass.
     const start = firstLevel(v, brew.ruleset);
