@@ -967,16 +967,18 @@ export async function startFight() {
   if (beginning || state.started) return;
   beginning = true;
   try {
-    await waitedFor();
+    // With no rules of a table the fight begins with the press, as it always has.
+    if (mayHaveWaited()) await waitedFor();
     rollInitiative();
     const { xp, unrated, difficulty } = fightReport();
     log('encounter_start', { combatants: state.combatants.length, xp, unrated, difficulty }, { characterId: null });
   } finally { beginning = false; }
 }
+const mayHaveWaited = () => Boolean(getState().tableRules) && (!isShared() || session.isDm());
 
 /** Rules the DM changed "when this fight ends". A fight never waits for them longer than this takes. */
 async function waitedFor() {
-  if (!getState().tableRules || (isShared() && !session.isDm())) return;
+  if (!mayHaveWaited()) return;
   try {
     const [{ rulesAfterFight }, { activeCampaign }] = await Promise.all([import('../../core/ruledesk.js'), import('../../core/campaign.js')]);
     await rulesAfterFight(await activeCampaign(), null);
@@ -1996,7 +1998,10 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   if (!state.started && !empty) {
     controls.append(el('button', {
       class: 'act',
-      onClick: () => { startFight().then(redraw); },
+      onClick: () => {
+        const begun = startFight();
+        if (state.started) redraw(); else begun.then(redraw);
+      },
     }, 'Roll initiative & start'));
   } else if (state.started) {
     // The step itself is done before the first redraw. What it ended on a
