@@ -455,7 +455,7 @@ export async function showRule(desk, id) {
 }
 
 /** The record alone, as it is kept, without how it stands. */
-function recordOf(desk, id) {
+export function recordOf(desk, id) {
   const from = isOwn(id) ? [...list(desk.dm?.hidden?.own), ...list(desk.campaign.tableRules?.own)] : list(desk.book.rules);
   return from.find((r) => r?.id === id) || null;
 }

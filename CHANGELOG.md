@@ -26,7 +26,16 @@ What a player does reaches the fight. Reload any page that is still open.
   down in twelve families, each with how far the app carries it. Most say "Not built
   yet". The campaign keeps what a table plays by, every phone has it before its first
   sheet, and a change can be seen before it is made, wait for a fight to end, and be
-  taken back. There is no page for it yet, so nothing on any screen has changed.
+  taken back.
+- **Mechanics, a page of its own for the DM.** Every rule stands in its family, with
+  how many are on and how many you changed. Search looks through all of them. Open a
+  rule and it says what a change would do to each hero before you press, what the book
+  says, who it touches, who knows, and what was changed when, with Undo. Sets change a
+  whole table at once. Rules go out to a file and come in from one, and nothing is
+  switched until you have seen what it would do. Today one rule can be switched:
+  opportunity attacks. The others say "Not built yet" or where their switch is.
+- **House rules at this table.** Players read the rules you changed, in the same
+  families, from the sheet and from Settings. A secret one is never named there.
 - **The chance of a check.** A skill or a tool on the sheet says its chance against
   a DC in words and as a figure, with what lies on the hero counted in. What it
   cannot count it names beside the number.

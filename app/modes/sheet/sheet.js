@@ -28,6 +28,7 @@ import { otherSpeeds, setChoice } from '../../core/derive.js';
 import { chanceWords, checkChance } from '../../core/fight.js';
 import { canAttune, countedWords, needsAttunement } from '../../core/items.js';
 import { isVeiled, UNSAID } from '../../core/veil.js';
+import { shownRules } from '../../core/tablerules.js';
 import { craftsOf, skillLines, title as titled, toolFacts } from '../../core/feats.js';
 import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
@@ -270,6 +271,7 @@ function paint() {
       el('div', {}, abilitiesPanel(derived), skillsPanel(derived))));
     main.append(...subclassPanels());
     if (undecided) main.append(undecided);
+    main.append(...houseRulesLine());
     if (!roomy) main.append(tonightFold(derived));
   } else if (tab === 'spells') {
     // A feat that brings spells brings none until they are picked.
@@ -317,6 +319,13 @@ function paint() {
 }
 
 /* ------------------------------------------------------------------ */
+
+/** The way to what the DM plays in another way than the book. Nothing while there is none. */
+function houseRulesLine() {
+  const n = shownRules(getState().tableRules).length;
+  return n ? [el('button', { class: 'act ghost small house-rules', type: 'button',
+    onClick: async () => (await import('./houserules.js')).openHouseRules() }, `House rules at this table (${n})`)] : [];
+}
 
 /** "Level 5 Fighter, Champion", or every class with its own level. */
 function classLine(d) {

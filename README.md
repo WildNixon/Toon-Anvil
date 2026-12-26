@@ -291,6 +291,7 @@ screen, and **See it as a player** shows what one player has on their phone.
 | **Prep** | The next session: a sheet of eight short steps that opens beside the fight on the Stage, a recap drafted from what players may know, and the date, with who is coming. |
 | **World book** | Everybody and everything written down: people, factions, places, lore, quests, handouts and events, linked to each other. Each text says who can read it, and **Reveal** shows it to everybody or to chosen heroes. New things start hidden. Also here: who knows whom, and the whole world out as Markdown notes and back in. |
 | **Story** | The whole party's event log as it happens — every roll, purchase and promise with the character's name on it — plus the open threads: promises unkept, secrets unused, NPCs met once. Headed by day and session, searchable, one campaign at a time, and exported whole as Markdown, a printable page or JSON. Read-only: the story is what the table did. |
+| **Mechanics** | The rules the table plays by, in twelve families: what is on, what was changed, and what the app cannot do yet. Open one and it says which numbers would move on which hero before anything is pressed. A change can wait for the fight to end, and the newest can be taken back. Whole sets, and rules in a file. Players read what they were shown as **House rules at this table**, from the sheet and from Settings. |
 | **Lobby** | Where a session starts, for both seats: the DM sets the campaign (resume one, begin from a book, drop a PDF, or start blank), opens the table — the code shows big, with a join link and QR, and only to the DM's seat — and everyone waits in one queue that shows who has arrived, what they picked, and what the room is playing. |
 | **Setup** | Before the campaign: forge a **quick party** of ready SRD heroes for the join gate, the forge toggle, and the homebrew workshop — homebrew is added and accepted by the DM here, before the start, and stays a DM-only tool after. Hosting itself lives in the Lobby; Setup keeps a status strip and Close for disaster recovery. |
 
@@ -533,8 +534,8 @@ only on a network you trust.
 A player's menu is about playing: Play, Party, Roleplay, Market, Chronicle —
 no DM screen, no homebrew analyser, no solo Combat tracker (the DM's runner
 IS the fight), and Build only when the forge or a grant opens it. The DM
-sees eight screens and the gear: Stage, Deck and Prep for the session, World,
-World book, Story and Setup for the campaign, and the Lobby. That is navigation,
+sees nine screens and the gear: Stage, Deck and Prep for the session, World,
+World book, Story, Mechanics and Setup for the campaign, and the Lobby. That is navigation,
 not security: what stops a player changing the fight is the server refusing
 the write.
 

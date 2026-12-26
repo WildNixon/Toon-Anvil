@@ -131,7 +131,7 @@ function paint() {
 
   box.append(sendNotice());
   if (campaign && onSaved) box.append(dueStrip(() => ({ campaign, keep: onSaved })));
-  box.append(el('div', { class: 'stage-bar' }, tableStrip(), prepButton(), lookButton(), chartsButton()));
+  box.append(el('div', { class: 'stage-bar' }, tableStrip(), prepButton(), lookButton(), rulesButton(), chartsButton()));
 
   // Every mutation in the runner ends in a redraw, so publishing here covers
   // all of them without each button having to remember. publish() skips a
@@ -612,6 +612,10 @@ const totalLevel = (ch) => Math.max(1, (ch?.classes || [])
  * The players' charts are set out on the Deck. From here it is one press, and
  * how many they can see is said without it.
  */
+function rulesButton() {
+  return el('button', { class: 'act ghost small stage-charts stage-rules', type: 'button', onClick: () => go('dm-mechanics') }, 'Mechanics');
+}
+
 function chartsButton() {
   if (!campaign) return null;
   const n = boardOf(campaign, { seat: 'player' }).length;

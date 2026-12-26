@@ -55,6 +55,8 @@
 
 :where([data-seat='dm']) .stage-bar { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 12px; }
 :where([data-seat='dm']) .stage-bar > :first-child { flex: 1; min-width: 0; margin-bottom: 0; }
+/* Where the bar of screens scrolls, Mechanics is off its edge, and a fight has one press to it. */
+@media (min-width: 981px) { .stage-rules { display: none !important; } }
 :where([data-seat='dm']) .stage-charts { flex: none; min-height: 42px; display: inline-flex; align-items: center; gap: 8px; }
 :where([data-seat='dm']) .strip.is-trouble { border-left-color: var(--bad); }
 :where([data-seat='dm']) .table-fold { background: var(--panel); border: 1px solid var(--etch); border-radius: 5px; padding: 0 14px; }
@@ -230,7 +232,9 @@
   :where([data-seat='dm']) .c-more { grid-column: 3 / -1; }
 }
 @media (max-width: 720px) {
-  :where([data-seat='dm']) .stage-bar { flex-direction: column; align-items: stretch; }
+  :where([data-seat='dm']) .stage-bar { flex-wrap: wrap; }
+  :where([data-seat='dm']) .stage-bar > :first-child { flex: 1 1 100%; }
+  :where([data-seat='dm']) .stage-bar > .act { flex: 1 1 auto; }
   :where([data-seat='dm']) .order:not(.is-read) { --cols: 26px 26px minmax(0, 1fr) auto; }
   :where([data-seat='dm'], .order.is-read) .order-head { display: none; }
   :where([data-seat='dm'], .order.is-read) .order-head, :where([data-seat='dm'], .order.is-read) .combatant { gap: 0 8px; padding-inline: 4px; }
