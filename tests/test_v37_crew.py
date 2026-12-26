@@ -264,7 +264,7 @@ class TheRollIsKept(Fight):
 
     def test_a_twenty_on_a_save_is_no_critical(self):
         self.fight(self.dm_page, ("Ogre", 1))
-        kim = self.open("sheet", token=self.kim)
+        kim = self.open("now", token=self.kim)
         self.ask(failed=())
         kim.wait_for_selector(".save-ask button:text-matches('^Roll it')")
         kim.evaluate("async () => { (await import('/core/rng.js')).defaultRng.die = () => 20; }")
