@@ -31,6 +31,8 @@ import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
 import { nowReading, readAgain, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
+import { balanceButton, balancePanel, bookRead, libraryRead, offerCard, pagesRead, useBalance } from './balance-ui.js';
+import { keyOf, tunedOf } from './balance.js';
 import { recompute, go } from '../app.js';
 
 export const title = 'Homebrew';
@@ -54,9 +56,13 @@ function paint() {
   container.innerHTML = '';
   container.append(importPanel());
   if (showDrop) container.append(dropPanel());
+  const measured = balancePanel();
+  if (measured) container.append(measured);
   if (staged) container.append(reviewPanel(staged));
   container.append(libraryPanel());
   if (own.length) container.append(ownPanel());
+  const card = offerCard(kindWords);
+  if (card) container.append(card);
 }
 
 /* ------------------------------------------------------------------ */
@@ -90,6 +96,8 @@ useDoor({
     container.querySelector('.hb-review .hb-name')?.focus();
   },
   saved: async () => { dropListing = null; await readOwn(); },
+  bookRead,
+  pagesRead,
   openBook(doc) {
     showDrop = true;
     dropListing = null;
@@ -166,6 +174,9 @@ async function loadDrop() {
     examples = (await (await fetch(`${serverBase()}/api/examples`)).json()).files || [];
   } catch { examples = []; }
   draw();
+  if (dropListing.documents && !dropListing.error) {
+    libraryRead(dropListing.documents.map((d) => ({ ...d, found: d.contents })), dropListing.justSplit);
+  }
   watchReading();
 }
 
@@ -299,6 +310,7 @@ function dropPanel() {
       head.append(el('span', { style: 'flex:1;font-size:13px' }, doc.document));
       head.append(el('span', { class: 'muted', style: 'font-size:11px' },
         kindWords(doc.contents) || 'Nothing found in it'));
+      if (doc.subclasses?.length) head.append(balanceButton(doc.document, () => itemsOfBook(doc.document)));
       panel.append(head);
 
       if (open) {
@@ -554,6 +566,78 @@ async function probeSamples() {
   } catch { /* no server, or nothing there - the button just stays hidden */ }
 }
 
+/* ------------------------------------------------------------------ */
+/* balance all                                                         */
+/* ------------------------------------------------------------------ */
+
+const asItem = (brew, where, from, more = {}) => ({ key: keyOf(brew), id: brew.id, name: brew.name, brew, where, from, ...more });
+const itemsOfBench = () => onBench().filter((b) => b.features && !b._other).map((b) => asItem({ ...b }, b._saved ? 'saved' : 'bench', 'the pages you imported', { uid: b._uid }));
+const itemsOfSaved = () => getState().homebrew.filter((b) => !b._error && b.features).map((b) => asItem(reopen(b), 'saved', 'your homebrew'));
+
+/** The subclasses of a book. One that is in the homebrew already is measured as it is there. */
+async function itemsOfBook(doc) {
+  const list = await (await readFrom(`/library/extracted/${encodeURIComponent(doc)}/subclasses.json`)).json();
+  const met = new Set();
+  return list.map((rec, i) => {
+    const page = fromBook(rec);
+    const brew = stage(structuredClone(page), null);
+    const had = savedOf(brew);
+    const twice = met.has(brew.id);
+    met.add(brew.id);
+    if (had?.features && had.source?.document === rec.source?.document) return asItem(reopen(had), 'saved', doc);
+    const item = asItem(brew, `book:${doc}:${i}`, doc, { page });
+    if (had) item.why = 'You have another subclass of this name in your homebrew, which is not from this book. Open it to choose between them.';
+    else if (twice) item.why = 'The book has two of this name. Open it and give it a name of its own.';
+    return item;
+  });
+}
+
+/** One of the list is saved with its balanced numbers. Throws in words when it cannot be. */
+async function keepItem(item) {
+  const now = item.where === 'saved' ? inLibrary(item.id) : null;
+  const brew = item.where === 'saved' ? now && reopen(now) : item.where === 'bench' ? onBench().find((b) => b._uid === item.uid) : item.brew;
+  if (!brew) throw new Error(item.where === 'saved' ? 'It is no longer in your homebrew.' : 'It is no longer open here. If you saved it, balance it in your homebrew.');
+  if (keyOf(brew) !== item.key) throw new Error('It was changed after it was measured. Balance it again.');
+  const lack = missing(brew);
+  if (lack) throw new Error(lack.say);
+  if (item.where !== 'saved' && item.where !== 'bench' && inLibrary(brew.id)) throw new Error('You have one of this name in your homebrew by now. Balance it there.');
+  let record;
+  try { record = await stored(withBalance(brew, tunedOf(brew, item.result))); } catch (err) {
+    if (err.clashes || err.again) throw new Error('Another screen changed it too. Open it and choose.');
+    throw Object.assign(new Error(notSaved(err)), { lost: true });
+  }
+  put(record);
+  if (item.where === 'bench') dropStaged(brew);
+  // The same one open on the bench, with nothing done to it yet, shows the numbers it has now.
+  else if (staged?._saved && staged.id === record.id && !isTouched(staged)) staged = reopen(record);
+  Object.assign(item, { where: 'saved', id: record.id });
+}
+
+useBalance({
+  draw: () => { if (container?.isConnected) draw(); },
+  onScreen: () => Boolean(container?.isConnected),
+  booksOf: itemsOfBook,
+  bench: async () => itemsOfBench(),
+  keep: keepItem,
+  async back(item) {
+    const b = inLibrary(item.id);
+    if (!b) { toast('It is no longer in your homebrew.', 'warn'); return false; }
+    await goBack(b);
+    return !balancedNumbers(inLibrary(item.id) || b).length;
+  },
+  open(item) {
+    const b = item.where === 'saved' && inLibrary(item.id);
+    if (b) openSaved(b);
+    else if (item.page) stageAll([item.page]);
+    else {
+      const panel = [...container.querySelectorAll('.hb-review')].find((n) => n.dataset.brew === item.uid);
+      panel?.scrollIntoView({ block: 'start' });
+      panel?.querySelector('h3')?.focus({ preventScroll: true });
+      if (!panel) toast('It is no longer open here.', 'warn');
+    }
+  },
+});
+
 async function readFrom(path) {
   const res = await fetch(serverBase() + path, { headers: authHeaders() });
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `the server answered ${res.status}`);
@@ -589,6 +673,7 @@ function reviewPanel(brew) {
         draw();
       }, 'save'),
     }, `Save all ${brew.batch.length}`));
+    row.append(balanceButton('the pages you imported', async () => itemsOfBench()));
     row.append(el('button', {
       class: 'act ghost', onClick: () => { staged = null; draw(); },
     }, 'Discard'));
@@ -730,7 +815,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   const brew = acceptSuggestions(rawBrew);
   const { compendia, dataFile } = await import('../core/db.js');
   const { runCampaign } = await import('../sim/campaign.js');
-  const { score, SIBLING, tune } = await import('../sim/tune.js');
+  const { HOW, score, SIBLING, tune } = await import('../sim/tune.js');
   const { buildGuide } = await import('../sim/playguide.js');
 
   const c = await compendia('monsters', 'spells');
@@ -819,10 +904,10 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   let changes = [];
   let balanced = null;
   let tuned = null;
-  if (autoBalance && sc && Math.abs(sc.composite) > 0.10) {
+  if (autoBalance && sc && Math.abs(sc.composite) > HOW.band) {
     const result = await tune({
       brew, sources, monsters: c.monsters, spells: c.spells,
-      mechanics: mechFile.mechanics, band: 0.10, seeds, maxRounds: 4,
+      mechanics: mechFile.mechanics, ...HOW, seeds,
       measured: { mine, sibling: sibling.metrics },
     });
     changes = result.applied.map((a) => ({
@@ -835,7 +920,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
 
   const analysis = sc ? {
     composite: sc.composite, axes: sc.axes, sibling,
-    inBand: Math.abs(sc.composite) <= 0.10,
+    inBand: Math.abs(sc.composite) <= HOW.band,
     changes, metricVersion: 'bars v2',
     metrics: { stDpr: mine.stDpr, wipeRate: mine.wipeRate, cpa: mine.cpa },
   } : null;
@@ -1208,6 +1293,13 @@ const WAIT = 8000;
 const changeNewest = (b, fn) => changeRecord('homebrew', b, fn, { wait: WAIT,
   read: async () => (await db.get('homebrew', b.id, { wait: WAIT })) ?? b });
 
+/** The bench's work in the library: the record as it is there now. Throws when it is not. */
+async function stored(brew) {
+  const known = brew._saved && inLibrary(brew.id);
+  const first = known ? { made: false, record: known } : await db.add('homebrew', finished(brew), { wait: WAIT });
+  return first.made ? first.record : changeNewest(first.record, (now) => mergedInto(now, brew));
+}
+
 /** Save what is on the bench. False when it was not saved, and then the bench still has it all. */
 async function save(brew, word = null, from = brew) {
   if (brew._other) { toast(`${brew.name} is open as something else than a subclass. Save it there, or discard it.`, 'warn'); return false; }
@@ -1231,9 +1323,7 @@ async function save(brew, word = null, from = brew) {
   }
   let record;
   try {
-    const known = brew._saved && inLibrary(brew.id);
-    const first = known ? { made: false, record: known } : await db.add('homebrew', finished(brew), { wait: WAIT });
-    record = first.made ? first.record : await changeNewest(first.record, (now) => mergedInto(now, brew));
+    record = await stored(brew);
   } catch (err) {
     if (err.again) from._insist = true;     // a second press keeps what stands here
     if (err.clashes) {
@@ -1315,7 +1405,8 @@ function libraryPanel() {
   const { homebrew } = getState();
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Library'));
-  panel.append(el('h3', {}, `Your homebrew (${homebrew.length})`));
+  panel.append(el('div', { class: 'hb-title' }, el('h3', {}, `Your homebrew (${homebrew.length})`),
+    homebrew.length ? balanceButton('your homebrew', async () => itemsOfSaved()) : null));
 
   if (!homebrew.length) {
     panel.append(el('p', { class: 'muted' }, 'Nothing imported yet.'));

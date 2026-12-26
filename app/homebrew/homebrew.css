@@ -85,3 +85,20 @@
   .hb-left summary { min-height: 44px; }
   :is(.hb-door, .hb-review) :is(button, select, input[type='text']) { min-height: 44px; }
 }
+
+/* Balance all: the list, and the card after a book was read. */
+.hb-title { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.hb-balance { scroll-margin-top: 76px; }
+.hb-balance > details > summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
+.hb-balance .hb-row .chip { margin-left: 8px; }
+.hb-balance .hb-row p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.hb-balance .hb-row ul { margin: 4px 0; padding-left: 20px; }
+.hb-balance .is-warn, .hb-offer .is-warn { color: var(--warn); }
+.hb-progress { display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+.hb-progress progress { flex: 1 1 160px; min-width: 0; height: 12px; accent-color: var(--accent); }
+.hb-progress [role='status'] { flex: 2 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.hb-always { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; font-family: var(--ui); cursor: pointer; }
+.hb-always input { width: 20px; height: 20px; margin: 0; flex: none; }
+.hb-offer { position: fixed; z-index: 180; right: 14px; bottom: max(72px, calc(var(--notice, 0px) + 22px + env(safe-area-inset-bottom)));
+  width: min(420px, calc(100vw - 28px)); max-height: 70vh; overflow-y: auto; box-sizing: border-box; margin: 0; box-shadow: 0 6px 24px rgba(0, 0, 0, .3); }
+@media (max-width: 980px) { .hb-balance button, .hb-balance summary, .hb-offer button, .hb-title button { min-height: 44px; } }

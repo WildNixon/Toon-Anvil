@@ -323,8 +323,9 @@ export function hasMore(record, brew) {
 /* balanced numbers                                                    */
 /* ------------------------------------------------------------------ */
 
-const read = (e, path) => path.split('.').reduce((o, k) => o?.[k], e);
-function write(e, path, value) {
+/** A number of a rule by its place, 'cost.amount'. */
+export const readAt = (e, path) => path.split('.').reduce((o, k) => o?.[k], e);
+export function writeAt(e, path, value) {
   const keys = path.split('.');
   const last = keys.pop();
   const at = keys.reduce((o, k) => o?.[k], e);
@@ -339,7 +340,7 @@ function withOwn(e, own) {
 export function ownBack(effect) {
   if (!effect?.ownNumbers) return effect;
   const back = structuredClone(effect);
-  for (const [path, value] of Object.entries(back.ownNumbers)) write(back, path, value);
+  for (const [path, value] of Object.entries(back.ownNumbers)) writeAt(back, path, value);
   return withOwn(back, {});
 }
 
@@ -347,8 +348,8 @@ export function ownBack(effect) {
 function moved(effect, path, to) {
   const next = structuredClone(effect);
   const own = { ...(next.ownNumbers || {}) };
-  if (!(path in own)) own[path] = read(next, path);
-  write(next, path, to);
+  if (!(path in own)) own[path] = readAt(next, path);
+  writeAt(next, path, to);
   if (same(own[path], to)) delete own[path];
   return withOwn(next, own);
 }
@@ -357,7 +358,7 @@ function moved(effect, path, to) {
 export function settleNumbers(before, after) {
   if (!after.ownNumbers) return after;
   return withOwn(after, Object.fromEntries(Object.entries(after.ownNumbers)
-    .filter(([path]) => same(read(before, path), read(after, path)))));
+    .filter(([path]) => same(readAt(before, path), readAt(after, path)))));
 }
 
 /**
@@ -370,7 +371,7 @@ export function withBalance(brew, { applied, variant }) {
   for (const { at } of applied) {
     const rule = features[at.featureIndex].suggestions.filter((s) => isOn(s))[at.effectIndex];
     rule.effect = moved(rule.effect, at.path,
-      read(variant.features[at.featureIndex].effects[at.effectIndex], at.path));
+      readAt(variant.features[at.featureIndex].effects[at.effectIndex], at.path));
   }
   return { ...brew, features };
 }
@@ -384,12 +385,14 @@ export const withOwnNumbers = (brew) => ({ ...brew, features: (brew.features || 
 
 const NUMBER_NAMES = { base: 'the armour class starts at', die: 'the unarmed strike is', dice: 'the extra damage is',
   'cost.amount': 'it costs', natRange: 'it happens on' };
+/** 'base' -> "the armour class starts at" */
+export const numberName = (path) => NUMBER_NAMES[path] || path;
 
 /** What differs from the author's numbers: [{ feature, what, now, own }]. */
 export function balancedNumbers(brew) {
   return (brew.features || []).flatMap((f) => (f.effects || []).flatMap((e) => Object.entries(e.ownNumbers || {})
     .map(([path, own]) => ({ feature: f.name, what: NUMBER_NAMES[path] || path,
-      now: String(read(e, path)), own: String(own) }))));
+      now: String(readAt(e, path)), own: String(own) }))));
 }
 
 /**
@@ -409,14 +412,14 @@ export function goneBack(now, shown, answers = new Map()) {
     const old = shown.features[i].effects || [];
     becameOf(old, there).forEach((e, n) => {
       for (const [path, own] of Object.entries((e && old[n].ownNumbers) || {})) {
-        const value = read(e, path);
+        const value = readAt(e, path);
         if (path in (e.ownNumbers || {}) || value === undefined || same(value, own)) continue;
         const ask = stable([key, n, path, value]);
         if (!answers.has(ask)) {
           asks.push({ key: ask, feature: now.features[at].name, what: NUMBER_NAMES[path] || path, now: String(value), own: String(own) });
         } else if (answers.get(ask)) {
           const back = structuredClone(next.features[at].effects[there.indexOf(e)]);
-          write(back, path, own);
+          writeAt(back, path, own);
           next.features[at].effects[there.indexOf(e)] = back;
         }
       }

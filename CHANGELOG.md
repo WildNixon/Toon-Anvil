@@ -13,6 +13,25 @@ bumped, the entry is dated, the mirrors move in one commit, and it is tagged
 the old one, which is what 2.0 was. Commits before `v2.0.0` carry no version
 and are left as they are.
 
+## [Unreleased]
+
+### Added
+- **Balance all.** On each book in "From your PDFs", on "Your homebrew" and on
+  several pages that were imported together. Every subclass is measured against one
+  from the rules, and a list shows which are balanced already, which would change and
+  from what number to what, and which cannot be measured and why. Nothing is changed
+  until you press Keep, on a row or for all. A number you set by hand, and a subclass
+  of which less than half was measured, are left out of Keep all. Going back to your
+  own numbers stays possible for each.
+- **A card after an import** says what was found and asks whether to balance it. It
+  asks once for each book. "Always do this after an import" starts the measuring by
+  itself, and never the keeping.
+- It runs beside the page: you can go on working, leave the screen, stop it and go on
+  later. What was measured is kept on the device and not measured again.
+
+### Changed
+- The measure is about three times as quick, with the same numbers.
+
 ## [3.12.0] - 2026-12-25
 
 Social scenes: a talk where something hangs on the answer. You start one when you

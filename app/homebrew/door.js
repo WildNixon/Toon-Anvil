@@ -19,7 +19,7 @@ let paste = null;        // { text, html }: the open field; html is what the cli
 let left = null;         // files that are not read here, in one sentence
 let nextId = 1;
 
-/** `app` is what the bench gives: { draw, stageAll(brews), stateOf(brew), openBook(doc), openDeck(slug), blank(), saved() }. */
+/** `app` is what the bench gives: { draw, stageAll(brews), stateOf(brew), openBook(doc), openDeck(slug), blank(), saved(), bookRead(book), pagesRead(n) }. */
 let app = null;
 export function useDoor(hooks) { app = hooks; }
 
@@ -52,7 +52,7 @@ export async function bring(files, { folder = false, open = true } = {}) {
     delete row.file;
     app.draw();
   }
-  if (brews.length && open) app.stageAll(brews);
+  if (brews.length && open) { app.stageAll(brews); app.pagesRead(brews.length); }
   return rows;
 }
 
@@ -97,6 +97,11 @@ async function bringPdf(row) {
   row.book = doc;
   row.say = res.say || verdictLine(res);
   app.saved();
+  // A book that was on the shelf already is no news, and nobody is asked about it again.
+  if (!res.alreadyKnown && res.subclasses.length) {
+    app.bookRead({ document: doc, subclasses: res.subclasses,
+      found: { subclasses: res.subclasses.length, ...Object.fromEntries((res.kinds || []).map((k) => [k.kind, k.count])) } });
+  }
 }
 
 /** One subclass of a book, on the bench. */
