@@ -208,3 +208,26 @@ export function castingFor(d, spell) {
   const listed = mine.length ? mine : casters.filter((x) => (spell.classes || []).includes(x.name));
   return listed.sort((a, b) => b.saveDc - a.saveDc)[0] || d.spellcasting;
 }
+
+/* ------------------------------------------------------------------ */
+/* rests by the rules of the table                                     */
+/* ------------------------------------------------------------------ */
+
+/** How many short rests this hero took since the day turned or they last took a long one, out of a log in its order. */
+export function shortRestsToday(events, heroId, campaignId = null) {
+  let n = 0;
+  for (const e of events || []) {
+    if (e.type === 'day_advanced' ? !campaignId || !e.campaignId || e.campaignId === campaignId : e.type === 'rest_long' && e.characterId === heroId) n = 0;
+    else if (e.type === 'rest_short' && e.characterId === heroId) n += 1;
+  }
+  return n;
+}
+
+const LASTS = { slow: { short: 'a night', long: 'a week' }, quick: { short: '10 minutes', long: '1 hour' } };
+
+/** What a player is told before such a rest, where the table differs from the book: a list of sentences. */
+export function restWords(rest, kind) {
+  const lasts = LASTS[rest?.length]?.[kind];
+  return [...(lasts ? [`A ${kind} rest takes ${lasts} at this table.`] : []),
+    ...(kind === 'long' && rest?.safe ? ['A long rest needs a safe place here. Ask the DM if this is one.'] : [])];
+}

@@ -87,6 +87,72 @@ class TheFight(unittest.TestCase):
         self.assertEqual(got, [14, 16, 19, 2, False, None, "+2", "Advantage", 5])
 
 
+CASS = """const E = await import(app + 'core/engine.js');
+  const cass = (left, more = {}) => ({ level: 5, hp: { current: 9, max: 38 }, mods: { con: 2 }, exhaustion: 3, resources: [],
+    hitDice: { pools: [{ class: 'fighter', name: 'Fighter', die: 10, max: 3, left: left[0] }, { class: 'wizard', name: 'Wizard', die: 6, max: 2, left: left[1] }] }, ...more });
+  const hero = { hp: { current: 9 }, exhaustion: 3, conditions: [], resourceState: { Rage: 0 }, slotState: { 1: 2 } };
+  const night = (d, rest, more = {}) => E.longRest(hero, d, { rest, rng: falls(4), ...more }).patch;
+"""
+
+
+@unittest.skipUnless(NODE, "needs node")
+class TheRests(unittest.TestCase):
+    def test_the_file_says_they_are_built(self):
+        for key in ("hitPoints", "hitDice", "exhaustion", "shortRests", "length", "safe"):
+            self.assertTrue(built("rests", key), key)
+
+    def test_a_night_by_the_book_is_as_it_was(self):
+        got = ask(DICE + CASS + """const d = cass([0, 1]); const law = T.settingsOf(lay({}), 'rests');
+          say([night(d), night(d, law), law])""")
+        self.assertEqual(got[0], got[1])
+        self.assertEqual((got[0]["hp"]["current"], got[0]["hitDice"]["spent"], got[0]["hitDice"]["remaining"], got[0]["exhaustion"]), (38, {}, 5, 2))
+        self.assertEqual(got[2], {**RULE["rests"]["book"]["settings"], "on": True})
+
+    def test_a_long_rest_that_heals_nothing_takes_hit_dice(self):
+        got = ask(DICE + CASS + """const r = { hitPoints: 'none', hitDice: 'none', exhaustion: 0 };
+          const slept = night(cass([2, 1]), r); const spent = night(cass([2, 1]), r, { dice: { fighter: 2, wizard: 9 } });
+          const line = E.longRest(hero, cass([2, 1]), { rest: r, rng: falls(4), dice: { fighter: 2 } }).events[0];
+          say([slept, spent, line])""")
+        slept, spent, line = got
+        self.assertEqual((slept["hp"]["current"], slept["hp"]["temp"], slept["exhaustion"], slept["slotState"], slept["resourceState"]), (9, 0, 3, {}, {}))
+        self.assertEqual((slept["hitDice"]["spent"], slept["hitDice"]["remaining"]), ({"fighter": 1, "wizard": 1}, 3))
+        # Two d10 and the one d6 that is left, a 4 on each, and Constitution 2.
+        self.assertEqual((spent["hp"]["current"], spent["hitDice"]["spent"], spent["hitDice"]["remaining"]), (9 + 18, {"fighter": 3, "wizard": 2}, 0))
+        self.assertEqual(line["payload"], {"healed": 12, "hitDiceSpent": 2})
+
+    def test_half_the_hit_dice_come_back_the_largest_first(self):
+        got = ask(DICE + CASS + """const half = { hitDice: 'half' };
+          const one = (left) => { const p = night(cass(left), half).hitDice; return [p.spent, p.remaining]; };
+          const small = cass([0, 0]); small.level = 1; small.hitDice.pools = [{ class: 'rogue', name: 'Rogue', die: 8, max: 1, left: 0 }];
+          say([one([0, 0]), one([2, 0]), one([3, 2]), night(small, half).hitDice.remaining, E.nightDice(cass([0, 0]), half).map((p) => p.left),
+            night(cass([0, 0]), { hitPoints: 'none', hitDice: 'half' }, { dice: { fighter: 2 } }).hitDice])""")
+        self.assertEqual(got[0], [{"fighter": 1, "wizard": 2}, 2], "half of 5 is 2")
+        self.assertEqual(got[1], [{"fighter": 0, "wizard": 1}, 4])
+        self.assertEqual(got[2], [{"fighter": 0, "wizard": 0}, 5])
+        self.assertEqual(got[3], 1, "at least one comes back")
+        self.assertEqual(got[4], [2, 0])
+        self.assertEqual((got[5]["spent"], got[5]["remaining"]), ({"fighter": 3, "wizard": 2}, 0), "what comes back can be spent at once")
+
+    def test_how_much_exhaustion_a_night_eases(self):
+        got = ask(DICE + CASS + "say([0, 1, 2].map((exhaustion) => night(cass([0, 0]), { exhaustion }).exhaustion))")
+        self.assertEqual(got, [3, 2, 1])
+
+    def test_short_rests_are_counted_by_the_day_and_the_night(self):
+        got = ask(DICE + """const A = await import(app + 'core/heroacts.js');
+          const e = (type, characterId = null, campaignId = 'camp') => ({ type, characterId, campaignId });
+          const n = (...log) => A.shortRestsToday(log, 'ann', 'camp');
+          say([n(), n(e('rest_short', 'ann'), e('rest_short', 'bo'), e('rest_short', 'ann')), n(e('rest_short', 'ann'), e('day_advanced'), e('rest_short', 'ann')),
+            n(e('rest_short', 'ann'), e('rest_long', 'ann')), n(e('rest_short', 'ann'), e('rest_long', 'bo')), n(e('rest_short', 'ann'), e('day_advanced', null, 'other'))])""")
+        self.assertEqual(got, [0, 2, 1, 0, 1, 1])
+
+    def test_what_a_rest_is_at_this_table(self):
+        got = ask(DICE + """const A = await import(app + 'core/heroacts.js');
+          const w = (s, kind) => A.restWords(T.settingsOf(lay({ rests: { settings: s } }), 'rests'), kind);
+          say([w({}, 'long'), w({}, 'short'), w({ length: 'slow' }, 'short'), w({ length: 'slow' }, 'long'), w({ length: 'quick', safe: true }, 'long'), w({ safe: true }, 'short'), A.restWords(undefined, 'long')])""")
+        self.assertEqual(got, [[], [], ["A short rest takes a night at this table."], ["A long rest takes a week at this table."],
+                               ["A long rest takes 1 hour at this table.", "A long rest needs a safe place here. Ask the DM if this is one."], [], []])
+
+
 class TheFightOnScreens(Browser):
     def lay(self, rules, **more):
         got = self.put("/api/campaigns/camp", {"id": "camp", "name": "Camp", "active": True, "day": 1,
@@ -97,6 +163,34 @@ class TheFightOnScreens(Browser):
         out = self.post("/api/table/open", {"name": "DM", "campaignId": "camp"}).body
         self.dm, self.code = out["token"], out["code"]
         self.post("/api/table/start", {}, token=self.dm)
+
+    def test_the_sheet_offers_the_short_rests_the_table_allows(self):
+        self.host()
+        self.lay({"rests": {"settings": {"shortRests": 1, "hitPoints": "none", "length": "slow"}}})
+        self.sandbox.write_record("characters", "kim", hero("kim", "Kim Ironhand", hp=5))
+        kim = self.seat("Kim", "kim")
+        page = self.page(token=kim, last="kim")
+        page.goto(self.base + "/#sheet")
+        short = page.locator("#view button:text-is('Short rest')").first
+        said = page.locator("#view .hero-rests-said").first
+        said.wait_for()
+        self.assertEqual(said.inner_text(), "The table allows 1 short rest a day.")
+        short.click()
+        sheet = page.locator(".sheet-act:text-is('Take the rest')")
+        sheet.wait_for()
+        self.assertIn("A short rest takes a night at this table.", page.locator("body").inner_text())
+        sheet.click()
+        page.wait_for_function("() => /You have taken it/.test(document.querySelector('#view .hero-rests-said')?.textContent || '')")
+        self.assertTrue(short.is_disabled())
+        # The day turns: it is there again, on the phone that heard of it.
+        self.post("/api/events", [{"id": "d2", "type": "day_advanced", "ts": "2026-01-01T00:00:00.000Z", "characterId": None, "campaignId": "camp", "payload": {"day": 2}}], token=self.dm)
+        self.lay({"rests": {"settings": {"shortRests": 1, "hitPoints": "none", "length": "slow"}}}, day=2)
+        page.wait_for_function("() => ![...document.querySelectorAll('#view button')].find((b) => b.textContent === 'Short rest').disabled")
+        page.locator("#view button:text-is('Long rest')").first.click()
+        sheet.wait_for()
+        text = page.locator("body").inner_text()
+        self.assertIn("A long rest takes a week at this table.", text)
+        self.assertIn("gives no hit points back here", text)
 
     def test_a_player_ticks_flanking_and_the_dm_sees_it(self):
         self.host()

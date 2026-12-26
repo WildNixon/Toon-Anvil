@@ -32,6 +32,11 @@ What a player does reaches the fight. Reload any page that is still open.
   the DM reads it on the hit. Each side can roll initiative once, a plain d20, and
   whoever walks in later takes their side's number. A tie goes to the better modifier,
   the heroes or the foes. Opportunity attacks can be off.
+- **Rests as the table has them.** A long rest can give no hit points back, and then
+  Hit Dice can be spent at it. It can give back all Hit Dice, half or none, and ease
+  0, 1 or 2 levels of exhaustion. A day can hold a number of short rests, which the
+  sheet counts and then offers no more. How long a rest is and "a safe place" are
+  words the player reads before they rest.
 - **A change that waits for the end of a fight** is made when the DM clears the fight,
   and before the next initiative is rolled.
 - **Whose phone is behind.** When a player's last roll was by the rules as they were,

@@ -549,6 +549,39 @@ export function suggestHitDice(derived) {
   return out;
 }
 
+/** Hit Dice off the pools: { spent: { class: how many are gone }, rolled: [{ class, die, face, gain }] }. */
+function rollHitDice(pools, derived, { dice = null, any = 0, rng }) {
+  const spent = {};
+  const rolled = [];
+  let some = any;
+  for (const p of [...pools].sort((a, b) => b.die - a.die)) {
+    const n = Math.max(0, Math.min(p.left, Math.floor(dice ? Number(dice[p.class]) || 0 : some)));
+    if (!dice) some -= n;
+    spent[p.class] = p.max - p.left + n;
+    for (let i = 0; i < n; i += 1) {
+      const face = rng.die(p.die);
+      rolled.push({ class: p.class, die: p.die, face, gain: Math.max(1, face + (derived.mods?.con || 0)) });
+    }
+  }
+  return { spent, rolled };
+}
+
+/**
+ * The Hit Dice after a long rest, before any is spent at it. `rest` is the rule
+ * of the table (settingsOf(rules, 'rests')). Half is half of all they have,
+ * rounded down and at least 1, and the largest come back first.
+ */
+export function nightDice(derived, rest) {
+  const pools = [...(derived.hitDice?.pools || [])].sort((a, b) => b.die - a.die);
+  let back = rest?.hitDice === 'none' ? 0 : rest?.hitDice === 'half'
+    ? Math.max(1, Math.floor(pools.reduce((n, p) => n + p.max, 0) / 2)) : Infinity;
+  return pools.map((p) => {
+    const n = Math.min(back, p.max - p.left);
+    back -= n;
+    return { ...p, left: p.left + n };
+  });
+}
+
 const NO_REST = 'Nobody can rest at 0 hit points. Get them back to 1 first.';
 const cannotRest = () => ({ error: NO_REST, patch: {}, healed: 0, rolled: [], events: [] });
 
@@ -573,18 +606,7 @@ export function shortRest(character, derived, { dice = null, spendHitDice = 0, r
   }
 
   const pools = derived.hitDice?.pools || [];
-  const spent = {};
-  const rolled = [];
-  let any = spendHitDice;
-  for (const p of [...pools].sort((a, b) => b.die - a.die)) {
-    const n = Math.max(0, Math.min(p.left, Math.floor(dice ? Number(dice[p.class]) || 0 : any)));
-    if (!dice) any -= n;
-    spent[p.class] = p.max - p.left + n;
-    for (let i = 0; i < n; i += 1) {
-      const face = rng.die(p.die);
-      rolled.push({ class: p.class, die: p.die, face, gain: Math.max(1, face + (derived.mods?.con || 0)) });
-    }
-  }
+  const { spent, rolled } = rollHitDice(pools, derived, { dice, any: spendHitDice, rng });
   const passed = whatPasses(character, derived, over);
   const ended = spellOver ? endConcentration(character, 'rest') : null;
   const hp = Math.min(derived.hp.max, derived.hp.current + rolled.reduce((n, x) => n + x.gain, 0));
@@ -627,8 +649,8 @@ function whatPasses(character, derived, over) {
 /** Conditions a night's sleep does not end unless the player says so. */
 export const OUTLASTS_A_NIGHT = ['Petrified'];
 
-function easeExhaustion(character, derived) {
-  const { exhaustion, conditions } = setExhaustion(character, derived.exhaustion - 1);
+function easeExhaustion(character, derived, by = 1) {
+  const { exhaustion, conditions } = setExhaustion(character, derived.exhaustion - by);
   return { exhaustion, conditions };
 }
 
@@ -637,28 +659,40 @@ function easeExhaustion(character, derived) {
  * The rules end no other condition, but nearly all have run out after eight
  * hours, so they go. The sheet asks first, and `over` names those that do.
  * `spellOver` is false for a spell that the DM lets last longer than that.
+ *
+ * `rest` is the rule of the table, or nothing for the book. Where a night gives
+ * no hit points back, Hit Dice can be spent at it: `dice` as in shortRest(). What
+ * comes back of them can be spent at once.
  */
-export function longRest(character, derived, { over = null, spellOver = true } = {}) {
+export function longRest(character, derived, { over = null, spellOver = true, rest = null, dice = null, rng = defaultRng } = {}) {
   if (!(derived.hp.current > 0)) return cannotRest();
   const passed = whatPasses(character, derived,
     over || (character.conditions || []).filter((c) => !OUTLASTS_A_NIGHT.includes(c)));
+  const heals = rest?.hitPoints !== 'none';
+  const pools = nightDice(derived, rest);
+  const { spent, rolled } = rollHitDice(pools, derived, { dice: heals ? {} : dice || {}, rng });
+  const hp = heals ? derived.hp.max : Math.min(derived.hp.max, derived.hp.current + rolled.reduce((n, x) => n + x.gain, 0));
+  const all = !rolled.length && !['half', 'none'].includes(rest?.hitDice);
   return {
+    rolled,
+    healed: hp - derived.hp.current,
     patch: {
-      hp: { ...character.hp, current: derived.hp.max, temp: 0 },
+      hp: { ...character.hp, current: hp, temp: 0 },
       slotState: {},
       // A slot made of Sorcery Points is gone in the morning, spent or not.
       ...(character.madeSlots ? { madeSlots: null } : {}),
       ...(character.pactUsed ? { pactUsed: 0 } : {}),
       resourceState: {},
-      ...easeExhaustion(character, derived),
+      ...easeExhaustion(character, derived, rest?.exhaustion ?? 1),
       deathSaves: { successes: 0, failures: 0 },
       ...(character.concentration && !spellOver ? {} : { concentration: null,
         ...(character.concentrationId ? { concentrationId: null } : {}),
         ...(character.concentrationSaves || character.concentrationLast
           ? { concentrationSaves: null, concentrationLast: null } : {}) }),
-      hitDice: { ...(character.hitDice || {}), spent: {}, remaining: derived.level },
+      hitDice: { ...(character.hitDice || {}), ...(all ? { spent: {}, remaining: derived.level }
+        : { spent, remaining: pools.reduce((n, p) => n + p.left, 0) - rolled.length }) },
       ...passed.patch,
     },
-    events: [{ type: 'rest_long', payload: {} }, ...passed.events],
+    events: [{ type: 'rest_long', payload: heals ? {} : { healed: hp - derived.hp.current, hitDiceSpent: rolled.length } }, ...passed.events],
   };
 }
