@@ -234,6 +234,11 @@ class ThePage(Desk):
         self.until(page, "() => document.querySelector('.mech-foot button')?.textContent === 'Turn it off'")
         page.wait_for_timeout(200)
         self.assertTrue(self.set_now()["flanking"]["on"])
+        # The same thumb, still bouncing when "Turn it off" has come where "Turn it on" was.
+        page.evaluate("async () => { (await import('/ui/taps.js')).tapped('dm-mechanics');"
+                      " document.querySelector('.mech-foot button').click(); }")
+        page.wait_for_timeout(300)
+        self.assertTrue(self.set_now()["flanking"]["on"])
         self.assertEqual(len([e for e in self.get("/api/events").body if e["type"] == "rule_changed"]), 1)
 
     def test_opening_a_rule_with_eight_heroes_is_quick(self):
