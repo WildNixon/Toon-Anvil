@@ -192,6 +192,9 @@ What a player does reaches the fight. Reload any page that is still open.
 - In a talk, Reliable Talent counts. A Help for the next check is not used up by a
   talk, which has its own.
 - A check card is drawn at a table with or without a fight.
+- **The licence is now Apache 2.0**, in place of MIT. A NOTICE file ships beside it.
+  Copies of 3.12.0 and earlier keep the MIT licence they came with. The rules text,
+  typefaces, QR encoder and sounds keep their own licences, as ATTRIBUTION.md says.
 - After a save, the DM is told **who failed**, by name, and no longer only how many.
 - The Story says who healed a hero, and with what.
 - The measure is about three times as quick, with the same numbers.

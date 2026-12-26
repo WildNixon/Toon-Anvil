@@ -698,7 +698,10 @@ verdict says 30%, and you should treat the balance number accordingly.
 
 ## Licences
 
-**Code: MIT.** See [LICENSE](LICENSE). Do what you like with it.
+**Code: Apache 2.0.** See [LICENSE](LICENSE). Use it, change it, share it or sell
+it. If you pass it on, keep the licence and the [NOTICE](NOTICE) with it, and say
+which files you changed. Versions up to 3.12.0 came out under the MIT licence, and
+those copies keep it.
 
 **Rules content: SRD 5.2.1**, used under
 [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Attribution is in
