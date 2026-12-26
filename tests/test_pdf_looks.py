@@ -317,6 +317,20 @@ class Tables(unittest.TestCase):
         self.assertEqual(got["rollTables"][0]["die"], "d4")
         self.assertEqual([e["n"] for e in got["rollTables"][0]["entries"]], [1, 2, 3, 4])
 
+    def test_a_narrow_space_sign_in_a_shaded_cell_still_parts_two_words(self):
+        """LIB-09: some fonts have a space a fifth of a letter's height wide. It is a space all the same, in a cell as in a line."""
+        rows = [("Worth", "What is sold"), ("3 cp", "Wren, vole, or moth"), ("4 cp", "Hen or duck"), ("7 cp", "Newt, toad, or snail"), ("2 sp", "Goose, kid, or lamb")]
+
+        def draw(p):
+            p.para("These are sold in the yard.")
+            plain = p.c.drawString
+            p.c.drawString = lambda x, y, t, **more: plain(x, y, t, wordSpace=-0.9)
+            shaded(p, rows, (40, 150), title="Small Beasts")
+            p.c.drawString = plain
+            p.para("Nobody else sells them.")
+        got, text = self.first(draw)
+        self.assertEqual(self.rows(text), [list(r) for r in rows])
+
     def test_two_shaded_tables_side_by_side_stay_two(self):
         def two(p):
             at = p.y

@@ -77,6 +77,22 @@ SIGNS = {"symbol": {"\uf0b7": "\u2022", "\uf02d": "-", "\uf0b1": "\u00b1", "\uf0
          "wingdings": {"\uf0a7": "\u25aa", "\uf09f": "\u2022", "\uf06c": "\u25cf", "\uf06e": "\u25a0", "\uf075": "\u25c6", "\uf0a8": "\u25e6", "\uf0d8": "\u2023", "\uf0e0": "\u2192"}}
 CID = re.compile(r"\(cid:(\d+)\)")
 LOST = "\ufffd"                  # stands in the text for a letter nobody can tell
+# A shape without a code is kept apart by its font and its width until the whole book is read (Document._joined): each has a sign of its own in a range no book uses.
+UNTOLD = re.compile("[\U000f0000-\U000ffffd]")
+# Two or three letters that many fonts draw as one shape, and words everybody knows that prove which ones a shape is.
+JOINED = ("ti", "tt", "ft", "fi", "fl", "ff", "ffi", "ffl", "th", "st", "ct", "tf", "fj")
+KNOWN = set("""action actions reaction reactions until time times additional condition conditions option options creation position section duration concentration
+    initiative abilities activities location direction attention function continue entire certain multiple notice native active positive
+    attack attacks attacking attacker better battle little matter attuned attunement bottom letter letters written getting setting hitting putting
+    after left often swift soft gift gifts craft crafted shift lift drift fifth fifteen fifty
+    first find finds five fire finish finishes finished proficiency proficient proficiencies benefit benefits fight fighter fighting final field figure fill specific fine finger
+    fly flying flat flame flames floor flow flesh reflex influence conflict flank
+    effect effects off different affected affect suffer suffers difference offer effort staff stuff cliff
+    difficult difficulty sufficient office officer shuffle muffled baffled
+    the that this with they then their there other others than these those through three both another either strength something anything death
+    must cast most still last just strength constitution start starts stand step stone instead against rest best first test long-standing
+    object objects direct directly effect effects affected select selected contact exact expect protect respect perfect
+    """.split())
 COMMON = set("the of and to a in is you your it that on for with or as at by an from can this level hit".split())
 
 
@@ -182,6 +198,10 @@ def plain_letters(chars: list[dict], proved: dict | None = None) -> None:
             seen.setdefault((key, int(at_x // 4), int(at_y // 4)), []).append(c)
     if drop:
         chars[:] = [c for i, c in enumerate(chars) if i not in drop]
+
+
+def _untold(t):
+    return t == LOST or bool(UNTOLD.fullmatch(t))
 
 
 def _sign(t, font):
@@ -377,6 +397,9 @@ def _letters(page):
             continue
         m = c.get("matrix")
         t = "\u2022" if t == "(cid:127)" else _sign(t, c.get("fontname") or "").translate(LIG)      # the dot as reportlab writes it
+        if t == LOST and c["size"] > 0 and c["x1"] > c["x0"]:
+            # Which shape it is, as far as anybody can say: the same font and the same width.
+            t = chr(0xF0000 + zlib.crc32(f"{c.get('fontname')}|{(c['x1'] - c['x0']) / c['size']:.3f}".encode()) % 0xFFFE)
         if len(t) > 1 and set(t) <= set(DASHES) and set(t) != {"-"}:           # one drawn hyphen that stands for several signs
             t = "-"
         if t:
@@ -555,6 +578,13 @@ def _cell(chars, body):
     apart = [b["x0"] - a["x1"] for a, b in zip(solid, solid[1:]) if b["x0"] > a["x0"]]
     # Titles are sometimes set with air between all their letters.
     air = max(0.0, median(apart)) if len(apart) > 3 else 0.0
+    # A narrow font may have no sign for the space, and set its words a hair apart: letters touch, and words stand at a tenth of their height or more.
+    wide = 0.2
+    if len(solid) > 7 and len(solid) == len(chars) and not air:
+        em = median(c["size"] for c in solid)
+        near, far = [g / em for g in apart if g <= 0.1 * em], [g / em for g in apart if 0.1 * em < g <= 0.2 * em]
+        if far and len(far) * 2 <= len(apart) and max(near, default=0.0) < 0.04:
+            wide = 0.1
     runs, prev, twice = [], None, 0
     for c in chars:
         style = (bool(BOLD.search(c["font"])), bool(ITALIC.search(c["font"])))
@@ -565,7 +595,7 @@ def _cell(chars, body):
                 continue
             if c.get("cap") and prev["t"] in "AI":
                 runs[-1][0] += "\u2060"
-            space = c["x0"] - prev["x1"] > air + 0.2 * min(c["size"], prev["size"])
+            space = c["x0"] - prev["x1"] > air + wide * min(c["size"], prev["size"])
             if space and prev["t"].strip() and c["t"].strip():
                 runs[-1][0] += " "
         if runs and (tuple(runs[-1][1:]) == style or not c["t"].strip()):
@@ -630,7 +660,15 @@ def _tight(row, edges):
 def _spread(row, edges):
     """{column: its letters}. Words of a heading that stand over several columns go to the first."""
     out, now = {}, []
-    solid = [c for c in sorted(row, key=lambda c: c["x0"]) if c["t"].strip()]
+    ordered = sorted(row, key=lambda c: c["x0"])
+    solid = [c for c in ordered if c["t"].strip()]
+    # The sign of a space goes with the letter before it: a narrow one is all that parts two words.
+    blank, last = {}, None
+    for c in ordered:
+        if c["t"].strip():
+            last = c
+        elif last is not None:
+            blank.setdefault(id(last), []).append(c)
     at = lambda c: sum(1 for e in edges[1:-1] if (c["x0"] + c["x1"]) / 2 > e)        # noqa: E731
     for c, after in zip(solid, [*solid[1:], None]):
         now.append(c)
@@ -638,8 +676,11 @@ def _spread(row, edges):
             # Also where the edge falls between two letters of a word in a heading.
             whole = _crosses(now, edges[1:-1]) or all(BOLD.search(x["font"]) for x in now) and any(
                 at(a) != at(b) and b["x0"] - a["x1"] < 0.12 * a["size"] for a, b in zip(now, now[1:]))
-            for x in now:
-                out.setdefault(at(now[0]) if whole else at(x), []).append(x)
+            for x, nxt in zip(now, [*now[1:], None]):
+                col = at(now[0]) if whole else at(x)
+                out.setdefault(col, []).append(x)
+                if nxt is not None and (whole or at(nxt) == col):
+                    out[col].extend(blank.get(id(x), ()))
             now = []
     return out
 
@@ -887,6 +928,79 @@ def covered(pictures, paper=()) -> float:
     return len(seen) / (n * n)
 
 
+def _drawn_titles(page, lines, number) -> int:
+    """Put a line of LOST signs where a title is drawn and not written, and say how many letters that is.
+
+    A program that turns a title's font into outlines leaves a row of filled shapes, each as large as a letter, and no letter in the file.
+    Such a row stands where no written line stands, and its shapes are of different widths, as letters are and ornaments are not."""
+    if not lines or not 3 < len(page.curves) < 3000:
+        return 0
+    body = median(ln.size for ln in lines)
+    shapes = []
+    for d in page.curves:
+        w, h = d["x1"] - d["x0"], d["y1"] - d["y0"]
+        if d.get("fill") and 0.35 * body < h < 45 and 0.3 < w < 2.6 * h and len(d.get("pts") or ()) > 4:
+            shapes.append((d["x0"], d["x1"], -d["y1"], -d["y0"], str(d.get("non_stroking_color")), len(d["pts"])))
+    if len(shapes) < 4:
+        return 0
+    shapes.sort()
+    # The hole of an "O" is a shape inside a shape.
+    outer = [a for i, a in enumerate(shapes) if not any(b is not a and b[0] - 0.3 <= a[0] and a[1] <= b[1] + 0.3 and b[2] - 0.3 <= a[2] and a[3] <= b[3] + 0.3 and (b[1] - b[0]) * (b[3] - b[2]) > (a[1] - a[0]) * (a[3] - a[2])
+                                                    for b in shapes[max(0, i - 6):i + 6])]
+    # Shapes that stand on one line, then those of them that stand side by side.
+    bands, rows = [], []
+    for a in sorted(outer, key=lambda a: a[3]):
+        if bands and a[3] - bands[-1][-1][3] < 0.12 * max(a[3] - a[2], bands[-1][-1][3] - bands[-1][-1][2]):
+            bands[-1].append(a)
+        else:
+            bands.append([a])
+    for band in bands:
+        band.sort()
+        tall = max(a[3] - a[2] for a in band)
+        mine = [a for a in band if a[3] - a[2] > 0.3 * tall]
+        rows.append(mine[:1])
+        for a in mine[1:]:
+            if a[0] - max(x[1] for x in rows[-1]) < 1.2 * tall:
+                rows[-1].append(a)
+            else:
+                rows.append([a])
+    found = []
+    for row in rows:
+        row.sort()
+        x0, x1, top, foot = row[0][0], max(a[1] for a in row), min(a[2] for a in row), median(a[3] for a in row)
+        tall = max(a[3] - a[2] for a in row)
+        if len(row) < 4 or tall < 0.6 * body or len({round((a[1] - a[0]) / tall, 1) for a in row}) < 3 or median(a[5] for a in row) < 7:
+            continue
+        if any(ln.x0 < x1 + 2 and ln.x1 > x0 - 2 and ln.y - 0.75 * ln.size < foot and ln.y > top for ln in lines):
+            continue                                   # a drawing behind or beside written words
+        text = ""
+        for a, b in zip(row, [*row[1:], None]):
+            text += LOST + (" " if b and b[0] - a[1] > 0.3 * tall else "")
+        found.append((x0, x1, foot, tall, text))
+    if not found or len(found) > 30:
+        return 0
+    for x0, x1, foot, tall, text in sorted(found, key=lambda f: f[2]):
+        size = round(tall / 0.7 * 2) / 2
+        new = Line([{"text": text, "runs": [(text, False, False)], "size": size, "bold": False, "italic": False, "caps": False, "x0": x0, "x1": x1, "y": foot}], number, 0)
+        new.parts = None
+        # Its place among the lines: over the first written line under it in its column, or after the last one over it.
+        under = [ln for ln in lines if ln.y > foot and ln.x0 < x1 and ln.x1 > x0 and not _untold(ln.text[:1])]
+        over = [ln for ln in lines if ln.y <= foot and ln.x0 < x1 and ln.x1 > x0]
+        if under:
+            nxt = min(under, key=lambda ln: ln.y)
+            at = next(i for i, ln in enumerate(lines) if ln is nxt)
+            new.col = nxt.col
+            before = lines[at - 1] if at and lines[at - 1].col == nxt.col and lines[at - 1].y < foot else None
+            new.gap = foot - before.y if before else 0.0
+            nxt.gap = nxt.y - foot
+            lines.insert(at, new)
+        elif over:
+            prev = max(over, key=lambda ln: ln.y)
+            new.col, new.gap = prev.col, foot - prev.y
+            lines.insert(next(i for i, ln in enumerate(lines) if ln is prev) + 1, new)
+    return sum(f[4].count(LOST) for f in found)
+
+
 def read_page(page, number: int) -> dict:
     """{lines, height, picture, ...}. `picture` is a page with nothing to read; whether a
     page with a few words is one too, only the whole document can tell (Document._pictures)."""
@@ -894,17 +1008,18 @@ def read_page(page, number: int) -> dict:
     chars = [*_letters(page), *typed]
     height = float(page.bbox[3] - page.bbox[1])
     pictures = _pictures(page)
-    lost = sum(1 for c in chars if c["t"] == LOST)
+    lost = sum(1 for c in chars if _untold(c["t"]))
     solid = sum(1 for c in chars if c["t"].strip())
     got = {"lines": [], "height": height, "picture": False, "number": number, "pictures": pictures, "lost": lost, "garbled": False,
            "typed": len({c["y"] for c in typed}), "drawn": bool(page.images) or len(page.curves) > 5, "letters": solid, "curves": len(page.curves),
            "leftOut": _left_out(page), "broken": None}
     if solid > lost:
         got.update(_read(page, chars, number))
+        got["lost"] += _drawn_titles(page, got["lines"], number)
     got["lines"] = [*got["lines"], *bent]
     for n, part in enumerate(_on_its_side(page), 1):
         chars = _letters(part)
-        if not any(c["t"].strip() and c["t"] != LOST for c in chars):
+        if not any(c["t"].strip() and not _untold(c["t"]) for c in chars):
             continue
         lines = _read(part, chars, number)["lines"]
         got["letters"] += len(chars)
@@ -916,7 +1031,7 @@ def read_page(page, number: int) -> dict:
     # A page of letters that say nothing is not read, though the few good lines of it are kept.
     if lost > 0.3 * solid:
         got["garbled"] = True
-        got["lines"] = [ln for ln in got["lines"] if ln.text.count(LOST) <= 0.3 * len(ln.text)]
+        got["lines"] = [ln for ln in got["lines"] if sum(map(_untold, ln.text)) <= 0.3 * len(ln.text)]
     if not got["lines"] and not got["garbled"]:
         got["picture"] = bool(page.images) or len(page.curves) > 100
         if not got["picture"] and _says_nothing(page):
@@ -1435,6 +1550,7 @@ class Document:
     def __init__(self, pages: list[dict], name: str = "", title: str = "", made_by: str = ""):
         self.name, self.meta = name, title
         # A scan whose letters a program has read has a picture under its words.
+        self._joined(pages)
         # Paper that a web page or a publisher lays under all pages is one picture.
         self._stamps(pages)
         full = [p for p in pages if p["own"] >= 250] or pages       # a web site's line on a scan is no reading of it
@@ -1480,6 +1596,7 @@ class Document:
                     count[ln.size] += 1
                     words[ln.size] += len(ln.cells) > 1 or ln.text[0].islower() or ln.text[-1] in ".,;"
         self.plain = {k for k, n in count.items() if n >= 20 and self.body < k < 1.35 * self.body and words[k] > 0.3 * n}
+        self.plain_at = self._other_bodies(pages)
         self.outline = next((p["outline"] for p in pages if p.get("outline")), [])
         self.use_contents = True         # pdf_chapters: one sign of several
         self.pages = pages
@@ -1495,6 +1612,15 @@ class Document:
         self.indents = begun["in"] >= 4 and begun["in"] > 2 * begun["flush"]
         steps = [ln.gap for ln in lines if 0 < ln.gap < 2.2 * self.body and abs(ln.size - self.body) < 1]
         self.step = median(steps) if steps else 1.2 * self.body
+        # A part in larger type has its lines further apart. Their distances are told in those of the book, so that a paragraph is one there too.
+        self.gap_scale = {}
+        for size in set(self.plain_at.values()):
+            there = {n for n, k in self.plain_at.items() if k == size}
+            wide = [ln.gap for ln in lines if ln.page in there and ln.size == size and 0 < ln.gap < 2.2 * size]
+            if len(wide) > 5 and median(wide) > 1.1 * self.step:
+                self.gap_scale.update(dict.fromkeys(there, self.step / median(wide)))
+        for ln in lines:
+            ln.gap *= self.gap_scale.get(ln.page, 1.0)
         self.words = Counter(w.lower() for ln in lines for w in re.findall(r"[A-Za-z][A-Za-z'-]+", ln.text))
         # Does the book break its words between syllables, or only at hyphens they have anyway?
         halves = Counter()
@@ -1515,6 +1641,74 @@ class Document:
                 ln.runs = [(t.replace("\u2060", put), *how) for t, *how in ln.runs]
                 ln.cells = [(t.replace("\u2060", put), *at) for t, *at in ln.cells]
         self.sections = self._sections(self._boxes_apart(lines))
+
+    @staticmethod
+    def _joined(pages):
+        """Say which letters a shape without a code is, where the words of the book prove it, and leave LOST where they do not.
+
+        "ac?on", "un?l" and "?mes" with the same shape in all three: it is "ti". A shape is told when it makes two or more words that everybody knows
+        as one pair of letters, and as any other pair not half as many. It is then those letters in every word it stands in."""
+        word = re.compile("[A-Za-z'\U000f0000-\U000ffffd]+")
+        seen = {}
+        for p in pages:
+            for ln in p.get("lines") or ():
+                if not UNTOLD.search(ln.text):
+                    continue
+                for w in word.findall(ln.text):
+                    marks = UNTOLD.findall(w)
+                    if len(marks) == 1 and len(w) > 2:
+                        seen.setdefault(marks[0], set()).add(w.lower())
+        told = {}
+        for mark, words in seen.items():
+            hits = sorted(((sum(w.replace(mark, pair) in KNOWN for w in words), pair) for pair in JOINED), reverse=True)
+            if hits[0][0] >= 2 and hits[0][0] >= 2 * hits[1][0] + 1:
+                told[mark] = hits[0][1]
+        inside = re.compile("(?<=[A-Za-z])[\U000f0000-\U000ffffd]|[\U000f0000-\U000ffffd](?=[A-Za-z])")
+
+        def put(text, count=None):
+            if not UNTOLD.search(text):
+                return text
+            def one(m):
+                pair = told.get(m.group())
+                if pair and count is not None:
+                    count[0] += 1
+                return pair or m.group()
+            return UNTOLD.sub(LOST, inside.sub(one, text))
+
+        for p in pages:
+            mended = [0]
+            for ln in p.get("lines") or ():
+                if not UNTOLD.search(ln.text):
+                    continue
+                ln.text = put(ln.text, mended)
+                ln.runs = [(put(t), *how) for t, *how in ln.runs]
+                ln.cells = [(put(t), *at) for t, *at in ln.cells]
+                for part in ln.parts or ():
+                    if isinstance(part, dict) and "text" in part:
+                        part["text"] = put(part["text"])
+                        if "runs" in part:
+                            part["runs"] = [(put(t), *how) for t, *how in part["runs"]]
+            if mended[0]:
+                p["lost"] = max(0, p.get("lost", 0) - mended[0])
+
+    def _other_bodies(self, pages) -> dict:
+        """{page: the size of its running words} where a part of the book is set larger than the rest: a foreword, or another book bound in at the end.
+
+        Most letters of such a page are of that size, and its lines read like running words: they begin small or end with a full stop."""
+        out = {}
+        for p in pages:
+            sizes, plain, count = Counter(), Counter(), Counter()
+            for ln in p["lines"]:
+                sizes[ln.size] += len(ln.text)
+                if not ln.bold and not ln.caps:
+                    count[ln.size] += 1
+                    plain[ln.size] += len(ln.cells) > 1 or ln.text[0].islower() or ln.text[-1] in ".,;:"
+            if not sizes:
+                continue
+            size, letters = sizes.most_common(1)[0]
+            if self.body + 0.9 <= size < 2 * self.body and size not in self.plain and letters > 0.5 * sum(sizes.values()) and count[size] >= 8 and plain[size] > 0.5 * count[size]:
+                out[p["number"]] = size
+        return out
 
     # -- pages that are pictures --------------------------------------------
 
@@ -1742,12 +1936,14 @@ class Document:
         t = ln.text
         if ln.grid or len(ln.cells) > 1 or len(t) > 80 or len(t.split()) > 11 or len(t) < 3 or BULLET.match(t):
             return 0.0
+        if LOST in t and not t.strip(LOST + " "):
+            t = t.replace(LOST, "X")                   # a title whose letters nobody can tell is a title
         if not re.match(r"^[\"'(]?[A-Z0-9\u00c0-\u00de]", t) or not any(c.isalpha() for c in t):
             return 0.0
         if t.endswith((".", ",", ";")) and not re.search(r"\bfeature\.$", t) and not (t[-1] == "," and ln.size > 1.3 * self.body):
             return 0.0
         larger = ln.size - self.body
-        if ln.size in self.plain:
+        if ln.size in self.plain or self.plain_at.get(ln.page) == ln.size:
             larger = 0.0
         if larger < 0.9 and not (ln.bold or ln.caps) or ln.size < 0.85 * self.body:
             return 0.0
@@ -2315,6 +2511,9 @@ def is_feature(s):
 def find_subclasses(doc: Document, document: str, secs: list[Section] | None = None) -> tuple[list[dict], list[dict]]:
     """(subclass records, whole classes as {title, text, page})."""
     secs = with_levels(doc) if secs is None else secs
+    # A title that is a line of a spell (its name, "Range: 60 feet") heads no feature and no subclass: the spell has it.
+    spell = getattr(doc, "spell_lines", None) or set()
+    secs = [s for s in secs if not (s.title and (s.page, _flat(s.printed)) in spell)]
     marked = [s for s in secs if is_feature(s)]
     if not marked:
         return [], []

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -609,6 +610,136 @@ def tale(p, s):
         p.y -= 4
 
 
+def set_under_chapter(p, s, mark=" - ", label=ITALIC, size=11, tint=False):
+    """A spell whose level stands nowhere but in the title of its chapter: one line with name, school and classes, then the four lines."""
+    who = [c + "s" for c in s["classes"]]
+    p.words([(f"{s['name']}{mark}{s['school']} ({', '.join(who)})", label)], size=size)
+    for name, value in (("Casting Time", s["castingTime"]), ("Range", s["range"]), ("Components", s["components"] + (f" ({s['material']})" if s["material"] else "")), ("Duration", s["duration"])):
+        p.words([(f"{name}: {value}", label)], indent=30, size=size)
+    p.band = tint                           # paper of another colour behind each paragraph of the text, as a word processor shades it
+    for t in s["text"]:
+        p.para(t, after=9 if tint else 4)
+    up = s["higherLevel"] or s["cantripUpgrade"]
+    if up:
+        p.para(("At Higher Levels. " if s["higherLevel"] else "") + up)
+    p.band = False
+    p.y -= 14
+
+
+@NEEDS
+class LevelOverTheChapter(unittest.TestCase):
+    """LIB-41: the level of a spell stands only in the title of the chapter it is in."""
+    maxDiff = None
+    FLAT = [s for s in ALL if not s["table"] and not any(t.startswith("- ") for t in s["text"])]
+
+    def book(self, chapters=(("Cantrips", 0), ("1st Level", 1), ("2nd Level", 2), ("3rd Level", 3)), **how):
+        p = Press(cols=1, size=9.5, font=ITALIC)
+        want = []
+        for title, level in chapters:
+            p.head(title, 30, font=BODY, before=30, after=16)
+            for s in self.FLAT:
+                mine = {**s, "name": f"{s['name']} {'of the ' + nth(level).capitalize() if level else 'Minor'}", "level": level}
+                mine["cantripUpgrade" if level else "higherLevel"] = None
+                set_under_chapter(p, mine, **how)
+                want.append(mine)
+        return p.done(), want
+
+    def test_each_spell_has_the_level_of_its_chapter(self):
+        data, want = self.book()
+        report, files = read(data)
+        got = files.get("spell", [])
+        self.assertEqual([(r["record"]["name"], r["record"]["level"], r["record"]["school"]) for r in got], [(s["name"], s["level"], s["school"]) for s in want])
+        for r, s in zip(got, want):
+            self.assertEqual(r["record"]["classes"], [c if c in ("Cleric", "Wizard", "Druid", "Bard") else c + "s" for c in s["classes"]])
+            self.assertEqual(r["record"]["castingTime"], s["castingTime"])
+            self.assertTrue(r["record"]["text"].startswith(s["text"][0][:40]), r["record"]["text"][:60])
+        # The title of a chapter is no spell and no subclass, and no spell holds the next chapter's title.
+        self.assertFalse(files.get("subclasses"))
+        self.assertNotIn("Level", " ".join(r["title"] for r in got if "of the" not in r["title"]))
+        self.assertFalse([r["title"] for r in got if re.search(r"\b\d(?:st|nd|rd|th) Level$", r["record"]["text"].strip())])
+        self.assertIn(f"{len(want)} spells", report["say"])
+
+    def test_the_text_on_tinted_paper_is_the_spells_own(self):
+        data, want = self.book(tint=True)
+        _, files = read(data)
+        got = files.get("spell", [])
+        self.assertEqual([r["record"]["name"] for r in got], [s["name"] for s in want])
+        for r, s in zip(got, want):
+            self.assertEqual(r["record"]["text"], "\n\n".join(s["text"]))
+            self.assertEqual(r["record"]["higherLevel"], s["higherLevel"])
+            self.assertEqual(r["missing"], [])
+
+    def test_a_name_that_begins_with_a_mark(self):
+        p = Press(cols=1, size=9.5, font=ITALIC)
+        p.head("2nd Level", 30, font=BODY)
+        set_under_chapter(p, {**SMOKE, "name": "'Ard Luck"})
+        set_under_chapter(p, WARD)
+        _, files = read(p.done())
+        self.assertEqual([(r["title"], r["record"]["level"]) for r in files.get("spell", [])], [("'Ard Luck", 2), ("Lantern Ward", 2)])
+
+    def test_a_label_printed_twice_by_a_slip(self):
+        """"Duration: V, S" over "Duration: 1 minute": the first is the components."""
+        p = Press(cols=1, size=9.5, font=ITALIC)
+        p.head("2nd Level", 30, font=BODY)
+        p.words([("Smoke Between - Illusion (Wizards)", ITALIC)], size=11)
+        for line in ("Casting Time: 1 action", "Range: Self", "Duration: V, S", "Duration: 1 minute"):
+            p.words([(line, ITALIC)], indent=30, size=11)
+        p.para(SMOKE["text"][0])
+        set_under_chapter(p, WARD)
+        _, files = read(p.done())
+        got = files["spell"][0]["record"]
+        self.assertEqual((got["components"], got["duration"], got["text"]), ("V, S", "1 minute", SMOKE["text"][0]))
+
+    def test_other_words_for_the_chapters(self):
+        for chapters in ((("Cantrips (0 Level)", 0), ("Level 1 Spells", 1), ("Level 2 Spells", 2)), (("First-Level Spells", 1), ("Second-Level Spells", 2)), (("Spells of 4th Level", 4), ("Spells of 5th Level", 5))):
+            data, want = self.book(chapters, mark=" \u2013 ")
+            _, files = read(data)
+            self.assertEqual([(r["record"]["name"], r["record"]["level"]) for r in files.get("spell", [])], [(s["name"], s["level"]) for s in want], chapters)
+
+    def test_no_chapter_says_a_level_and_there_is_no_spell(self):
+        """A school and four lines under a title that names no level: nothing says which level it is, so nothing is made up."""
+        data, _ = self.book((("Powers of the Lamp", 0), ("Greater Powers", 1)))
+        _, files = read(data)
+        self.assertFalse(files.get("spell"))
+
+    def test_a_level_in_a_sentence_is_no_chapter(self):
+        p = Press(cols=1, size=9.5, font=ITALIC)
+        p.head("Powers of the Lamp", 30, font=BODY)
+        p.para("A lamplighter of 3rd level learns the powers below, and those who know 2nd level spells may trade one of them.")
+        for s in self.FLAT:
+            set_under_chapter(p, s)
+        _, files = read(p.done())
+        self.assertFalse(files.get("spell"))
+
+
+@NEEDS
+class AboveNinth(unittest.TestCase):
+    """LIB-47: a book for play past 20th level has spells of 10th level and higher."""
+    def test_spells_of_tenth_and_eleventh_level(self):
+        p = Press(cols=2, size=9.5, indent=9)
+        p.head("Greater Magic", 24)
+        want = [{**s, "level": level, "name": f"{s['name']} {word}"} for level, word in ((10, "Unbound"), (11, "Eternal")) for s in (WARD, SMOKE, SHAPES)]
+        for s in want:
+            set_spell(p, s)
+        _, files = read(p.done())
+        got = [r["record"] for r in files.get("spell", [])]
+        self.assertEqual([(r["name"], r["level"], r["school"]) for r in got], [(s["name"], s["level"], s["school"]) for s in want])
+        self.assertTrue(files["spell"][0]["text"].startswith("10th-level abjuration"), files["spell"][0]["text"][:40])
+        self.assertTrue(got[0]["higherLevel"])
+        self.assertFalse(files.get("subclasses"))
+
+    def test_a_feature_of_a_high_level_is_no_spell(self):
+        p = Press(size=10)
+        for name, line in (("Reed Step", "14th-level Lamplighter feature"), ("Mud Hands", "18th-level technique")):
+            p.head(name, 13)
+            p.words([(line, ITALIC)])
+            for label, value in (("Casting Time", "1 action"), ("Range", "30 feet"), ("Components", "V"), ("Duration", "1 round")):
+                p.words([(f"{label}:", BOLD), (value, BODY)])
+            p.para(LONG)
+        _, files = read(p.done())
+        self.assertFalse([r for r in files.get("spell", []) if r.get("record")])
+
+
 @NEEDS
 class NoSpells(unittest.TestCase):
     def test_a_list_of_names_is_no_spell(self):
@@ -674,6 +805,7 @@ class OneLine(unittest.TestCase):
             "3rd-level evocation": (3, "evocation"), "3rd Level Evocation": (3, "evocation"), "Level 3 Evocation (Bard, Wizard)": (3, "evocation"), "Evocation, 3rd level": (3, "evocation"),
             "Third-level evocation spell": (3, "evocation"), "evocation cantrip": (0, "evocation"), "Cantrip (Evocation)": (0, "evocation"), "Cantrip, evocation": (0, "evocation"),
             "4th Level transmutaton": (4, "transmutation"), "2nd-level illusion (ritual)": (2, "illusion"), "*1st-level abjuration*": (1, "abjuration"), "5th-level lampmancy": (5, None),
+            "10th-level abjuration": (10, "abjuration"), "Level 11 Evocation (Wizard)": (11, "evocation"), "12th-level evocation": (12, "evocation"),
         }.items():
             head = pdf_spells.head_of(line)
             self.assertEqual((head["level"], head["school"]), want, line)
@@ -681,7 +813,7 @@ class OneLine(unittest.TestCase):
         self.assertEqual(pdf_spells.head_of("5th-level conjuration (lampcraft, ritual)"), {
             "level": 5, "school": "conjuration", "classes": [], "tags": ["lampcraft"], "ritual": True, "odd": None})
         for line in ("At 3rd level, you learn an evocation", "3rd-level spell slot", "Evocation", "3rd-level Lamplighter feature", "You cast an evocation cantrip at the lamp",
-                     "1st Level", "2nd-level invocation", "2nd-level convocation", "4th-level domain", "3rd-level maneuver", "Level 2 Dungeon", "School of Evocation", "Lamplighter Power", "12th-level evocation"):
+                     "1st Level", "2nd-level invocation", "2nd-level convocation", "4th-level domain", "3rd-level maneuver", "Level 2 Dungeon", "School of Evocation", "Lamplighter Power", "12th-level lampmancy", "21st-level evocation", "14th-level evokation"):
             self.assertIsNone(pdf_spells.head_of(line), line)
 
 
