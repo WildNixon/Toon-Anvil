@@ -551,7 +551,8 @@ class ADraftShelf(Screens):
         fold = f"details[data-shop='{shop['id']}']"
         page.click("summary:text-is('The Changed Shelf')")
         self.shows(page, "Cloak of Protection", fold)
-        self.assertEqual(page.locator(f"{fold} .shop-shelf input, {fold} .shop-shelf button").count(), 0)
+        # "Call it" under a thing's words fills the fold "A check" and changes no shelf.
+        self.assertEqual(page.locator(f"{fold} .shop-shelf input, {fold} .shop-shelf button:not([data-callit])").count(), 0)
         self.assertEqual(page.locator(".shelf-draft").count(), 0)
         self.assertEqual(page.crashed, [])
 
