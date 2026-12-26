@@ -25,6 +25,9 @@ Subclasses are found by the looks of the page first (pdf_layout), and in a book
 of whole classes by its chapters (pdf_chapters). That book's invocations,
 infusions and talents go to class_options.json, each with its class.
 
+Spells are found by the looks of the page too (pdf_spells), each whole: spell.json
+has its text, and its fields as a record of the app.
+
 
 Output goes to library/extracted/<pdf-stem>/ as one JSON file per type. The app
 lists them, subclasses too, under "From your PDFs".
@@ -48,6 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pdf_book                                             # noqa: E402
 import pdf_chapters                                         # noqa: E402
 import pdf_layout                                           # noqa: E402
+import pdf_spells                                           # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -57,7 +61,7 @@ INBOX = ROOT / "inbox"
 
 # One more with every change to what comes out. A book read by an older one is
 # read again when it is opened (shelf.refresh).
-VERSION = 3
+VERSION = 4
 
 
 DMG = ("Acid|Bludgeoning|Cold|Fire|Force|Lightning|Necrotic|Piercing|Poison|"
@@ -345,7 +349,7 @@ def extract_pages(path: Path, layout: list | None = None, tick=lambda at: None) 
                 pass                                   # the page says for itself below what is wrong with it
             if layout is not None:
                 try:
-                    layout.append({**pdf_layout.read_page(page, number), "meta": meta})
+                    layout.append({**pdf_layout.read_page(page, number), "dots": pdf_spells.dots_of(page), "meta": meta})
                 except MemoryError:
                     raise
                 except Exception:                      # noqa: BLE001
@@ -1617,7 +1621,7 @@ def sentence(report: dict) -> tuple[str, str | None]:
     book = report.get("adventure")
     look = (" The pages were scanned and their letters read by a program, so look over the words."
             if report["ocr"] else f" {_many(scanned, 'page is', 'pages are')} only pictures, and could not be read."
-            if scanned else "")
+            if scanned else " The cover is a picture." if report.get("cover") else "")
     subs = report["subclasses"]
     parts = []
     if book:
@@ -1679,6 +1683,10 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
         title = stamp.sub("", title)
     if doc.buyer:
         blocks = blocks_from(pages)
+    # A spell is taken out whole, and nothing of it is left among the other blocks.
+    spells = pdf_spells.read_spells(doc, {p["number"]: p.get("dots") or [] for p in layout}, path.stem)
+    if spells["spells"]:
+        blocks = pdf_spells.without(blocks, spells["lines"])
 
     buckets: dict[str, list] = {}
     # What the chapters hold already, as letters only: the same words are not a rule of their own too.
@@ -1707,6 +1715,14 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
         # The page's looks gave nothing. Words alone may, where they give the name.
         subclasses = [s for s in assemble_subclasses(buckets.get("subclass_feature", []), path.stem, _collect_anchors(blocks))
                       if s["nameSource"] != "inferred"]
+    if spells["spells"]:
+        # What the words alone took for a spell, and the page does not, stays in the list.
+        buckets["spell"] = spells["spells"] + buckets.get("spell", [])
+        mine = {(pdf_layout._flat(name), page) for name, page in spells["blocks"]}
+        beasts = [m for m in buckets.get("monster", []) if (pdf_layout._flat(m["title"]), m.get("page")) not in mine]
+        buckets.pop("monster", None)
+        if beasts:
+            buckets["monster"] = beasts
     if whole:
         buckets["class"] = whole
     if chapters:
@@ -1756,6 +1772,8 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
             "sections": len(book["sections"]), "front": sum(1 for s in book["sections"] if s["front"]),
             "readAloud": book["readAloud"], "sidebars": book["sidebars"], "maps": book["maps"]}
         report["scanned"] = 0 if len(book["maps"]) >= doc.scanned else doc.scanned
+    if spells["spells"] and doc.scanned == 1 and doc.count > 3 and doc.pages[0]["picture"]:
+        report["scanned"], report["cover"] = 0, True          # nothing to read is lost with it
     if subclasses and not book["adventure"]:
         # The book's own list of its parts, as a check on what was found.
         report["contents"] = pdf_chapters.compare(

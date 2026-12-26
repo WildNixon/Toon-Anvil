@@ -752,6 +752,14 @@ IN_TEXT = re.compile(
     r"(?!\s*(?:spell|slot|or (?:lower|higher)))", re.I)
 
 
+# Words that keep their hyphen where a line ends after it, and what may follow each: "one-quarter", "long-dead", "40-foot-high".
+_COUNTED = r"(?!teen|ty\b|tieth|th\b|fold|self|some|ness|ther|dril|tacle|der|sion|nis)[a-z]{3,}"
+LINKS = {**dict.fromkeys(("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "twelve", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"), _COUNTED),
+         "half": r"(?!ling|way|back)[a-z]{3,}", "long": r"dead|lasting|lived|range|term|forgotten|lost|standing|distance|ago|haired|legged|handled|suffering",
+         "well": r"(?!ing|spring|ness)[a-z]{3,}", "self": r"(?!ish|less|same)[a-z]{3,}"}
+UNITS = {"foot", "feet", "inch", "mile", "yard", "pound", "hour", "minute", "day", "year", "round", "gallon", "level", "sided"}
+
+
 def level_from(m) -> int | None:
     raw = (m.group(1) or m.group(2)).lower()
     n = int(re.match(r"\d+", raw).group()) if raw[0].isdigit() else ORDINALS.index(raw) + 1
@@ -1500,7 +1508,9 @@ class Document:
             before = re.search(r"([\w'-]*?)[\w']+[-\u2010]$", a).group(1)
             whole, linked = (head + tail).lower(), f"{head}-{tail}".lower()
             # Keep the hyphen of "3rd-level" and of a word the page writes so elsewhere.
-            if head[0].isdigit() or tail[0].isupper() or tail.lower() == "level" or self.words[before.lower() + linked] > self.words[before.lower() + whole] \
+            linked_by = LINKS.get(head.lower())
+            if head[0].isdigit() or tail[0].isupper() or tail[0].isdigit() or tail.lower() == "level" or linked_by and self.words[whole] == 0 and re.fullmatch(linked_by, tail.lower()) \
+                    or re.search(r"\d-$", before) and head.lower() in UNITS or before.endswith("-") and head.lower() == "by" or self.words[before.lower() + linked] > self.words[before.lower() + whole] \
                     or (not self.breaks_words and not self.words[before.lower() + whole]):
                 return a[:-1] + "-" + b
             return a[:-1] + b
