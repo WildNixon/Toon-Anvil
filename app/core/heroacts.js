@@ -18,16 +18,19 @@ import {
  * `extraDamage` is [{dice, type, source}]: dice that ride on a hit, and that a
  * critical hit doubles. `target` is {ac, name} when somebody knows it.
  *
+ * `flank` is what flanking gives this attack (flankGives() in fight.js).
+ *
  * Returns resolveAttack's answer and `told`, what homebrew set off.
  */
 export function rollAttack(atk, d, {
-  advantage = false, disadvantage = false, extraDamage = [], target = null, rng,
+  advantage = false, disadvantage = false, extraDamage = [], target = null, flank = null, rng,
 } = {}) {
-  const res = resolveAttack(atk, {
+  const res = resolveAttack(flank?.plus ? { ...atk, attackBonus: atk.attackBonus + flank.plus } : atk, {
     attackerName: d.name, critRange: d.critRange || 20,
-    advantage: advantage || Boolean(atk.advantage), disadvantage: disadvantage || Boolean(atk.disadvantage),
+    advantage: advantage || Boolean(atk.advantage) || Boolean(flank?.advantage), disadvantage: disadvantage || Boolean(atk.disadvantage),
     extraDamage, target, rng, dice: atk.dice || [],
   });
+  if (flank) res.events[0].payload.flank = flank.words;
   const set = natTriggers(d, res.roll.nat, rng);
   return { ...res, told: set.told, events: [...res.events, ...set.events] };
 }

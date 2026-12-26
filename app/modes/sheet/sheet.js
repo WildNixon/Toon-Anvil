@@ -22,6 +22,7 @@ import { bringing } from '../../core/given.js';
 import {
   ABILITIES, ABILITY_NAMES, fromCopper, CONDITIONS, isExhaustion,
 } from '../../core/rules2024.js';
+import { settingsOf } from '../../core/tablerules.js';
 import { compendiumWithCustom, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { otherSpeeds, setChoice } from '../../core/derive.js';
@@ -413,7 +414,7 @@ function heroPanel(d) {
   const tilt = Number(d.initiativeAdvantage) - Number(d.initiativeDisadvantage);
   vitals.append(ac,
     speed, hp,
-    figure('Initiative', sign(d.initiative), tilt ? (tilt > 0 ? 'advantage' : 'disadvantage') : 'tap to roll', {
+    figure('Initiative', sign(d.initiative), settingsOf(getState().tableRules, 'initiative')?.rolls === 'sides' ? 'one roll a side' : tilt ? (tilt > 0 ? 'advantage' : 'disadvantage') : 'tap to roll', {
       cls: 'is-init',
       onClick: () => {
         const r = rollNow({ mod: d.initiative, advantage: d.initiativeAdvantage, disadvantage: d.initiativeDisadvantage, dice: d.initiativeDice });
@@ -1489,6 +1490,7 @@ async function rollAttack(atk, d) {
   const parts = res.damageParts || [];
   const why = [
     attackWhy(atk, d),
+    res.flank ? `Flanking: ${res.flank.words}` : '',
     parts.length > 1
       ? parts.map((p) => `${p.amount} ${p.type} (${p.source})`).join(' + ')
       : '',

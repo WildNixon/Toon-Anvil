@@ -43,7 +43,8 @@ import { counted, laidOn } from '../../core/laid.js';
 import { againstWords } from '../../core/conditions.js';
 import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
 import { cryptoRng } from '../../core/rng.js';
-import { log, logAfter, query, setContext } from '../../core/events.js';
+import { log, logAfter, query, RULE_STAMPED, setContext } from '../../core/events.js';
+import { settingsOf } from '../../core/tablerules.js';
 import { CONDITIONS, CR_XP, SKILLS, encounterBudget, fightDifficulty } from '../../core/rules2024.js';
 import { title } from '../../core/feats.js';
 import * as rules3 from '../../core/fight.js';
@@ -630,6 +631,10 @@ function admit(combatant) {
   return combatant;
 }
 
+/** How this table rolls initiative and who wins a tie. */
+const order = () => settingsOf(getState().tableRules, 'initiative');
+const bySides = () => order()?.rolls === 'sides';
+
 /** Initiative for one of them, with the advantage or disadvantage they have. */
 const rollFor = (c, rng) => rollOwn(c.characterId ? { mod: c.initMod, advantage: c.initAdvantage,
   disadvantage: c.initDisadvantage, dice: c.initDice }
@@ -640,6 +645,7 @@ const rollFor = (c, rng) => rollOwn(c.characterId ? { mod: c.initMod, advantage:
  * them, as the rulebook advises and as every DM with six goblins does.
  */
 function initFor(c, rng) {
+  if (bySides()) return rules3.sideNumber(state.combatants, c) ?? rng.die(20);
   const first = c.group && state.combatants.find((x) => x !== c && x.group === c.group && x.init !== null);
   return first ? first.init : rollFor(c, rng);
 }
@@ -670,7 +676,7 @@ export function rollsFor(events, now = Date.now()) {
 /** Put them in the rows. A number the DM typed stays. True when one changed. */
 export function takeRolls(rolls = rolled) {
   rolled = rolls;
-  if (state.started) return false;
+  if (state.started || bySides()) return false;       // one roll for the side, and it is the DM's
   let changed = false;
   for (const c of state.combatants) {
     const total = c.kind === 'pc' ? rolled.get(c.characterId) : undefined;
@@ -914,6 +920,7 @@ export function remove(id) {
  */
 export function rollInitiative() {
   const rng = cryptoRng('init');
+  if (bySides()) rules3.rollSides(state.combatants, order().ties, rng);
   for (const c of state.combatants) {
     if (c.init === null) c.init = initFor(c, rng);
   }
@@ -930,6 +937,50 @@ export function rollInitiative() {
   state.asked = [];
   steps = [];
   syncFightMood();
+}
+
+/**
+ * The button: a change of the rules that waited for the last fight comes
+ * first, so that this one is rolled by it. The Story hears of the fight.
+ */
+let beginning = false;
+export async function startFight() {
+  if (beginning || state.started) return;
+  beginning = true;
+  try {
+    await waitedFor();
+    rollInitiative();
+    const { xp, unrated, difficulty } = fightReport();
+    log('encounter_start', { combatants: state.combatants.length, xp, unrated, difficulty }, { characterId: null });
+  } finally { beginning = false; }
+}
+
+/** Rules the DM changed "when this fight ends". A fight never waits for them longer than this takes. */
+async function waitedFor() {
+  if (!getState().tableRules || (isShared() && !session.isDm())) return;
+  try {
+    const [{ rulesAfterFight }, { activeCampaign }] = await Promise.all([import('../../core/ruledesk.js'), import('../../core/campaign.js')]);
+    await rulesAfterFight(await activeCampaign(), null);
+  } catch (err) {
+    toast(`A rule that waited for the end of the fight is not changed yet: ${err.message}`, 'bad');
+  }
+}
+
+/**
+ * Whose phone rolled by rules older than the table's, since the last change:
+ * their hero's ids. The order of the Story decides, every phone has its own clock.
+ */
+let behind = [];
+export const phonesBehind = () => behind;
+export async function hearPhones() {
+  if (!isShared() || !session.isDm() || !getState().tableRules) { behind = []; return false; }
+  const [events, desk] = await Promise.all([query({ type: [...RULE_STAMPED, 'rule_changed'], limit: 120 }), import('../../core/ruledesk.js')]).catch(() => []);
+  if (!events) return false;
+  const since = events.slice(events.findLastIndex((e) => e.type === 'rule_changed') + 1);
+  const now = desk.whoseIsBehind(since, session.current()?.rules);
+  const changed = now.join() !== behind.join();
+  behind = now;
+  return changed;
 }
 
 /**
@@ -972,10 +1023,10 @@ export function endFight() {
     if (over.length) toast(`Over with the fight: ${over.map(([t, c]) => `${t.name} on ${c.name}`).join(', ')}`, 'ok');
     tellSheets(over, false);
   }
-  return clearShared();
+  return Promise.resolve(clearShared()).then(async (out) => { await waitedFor(); return out; });
 }
 
-export function sort() { rules3.sortOrder(state.combatants); }
+export function sort() { rules3.sortOrder(state.combatants, order()?.ties); }
 
 /** One place earlier (-1) or later (+1) in the order. The marker stays on whoever is up. */
 export function moveInOrder(id, by) {
@@ -1653,8 +1704,8 @@ export async function hearWords() {
 
 /** Everything the DM's fight hears from the phones. True when a row changed. */
 export async function hearTable() {
-  const [rolls, words, casts] = await Promise.all([hearRolls(), hearWords(), hearCasts()]);
-  return rolls || words || casts;
+  const all = await Promise.all([hearRolls(), hearWords(), hearCasts(), hearPhones()]);
+  return all.some(Boolean);
 }
 
 /** The Story is about the heroes: what a foe lost is only on the screen. */
@@ -1899,13 +1950,7 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   if (!state.started && !empty) {
     controls.append(el('button', {
       class: 'act',
-      onClick: () => {
-        rollInitiative();
-        const { xp, unrated, difficulty } = fightReport();
-        log('encounter_start', { combatants: state.combatants.length, xp, unrated, difficulty },
-          { characterId: null });
-        redraw();
-      },
+      onClick: () => { startFight().then(redraw); },
     }, 'Roll initiative & start'));
   } else if (state.started) {
     // The step itself is done before the first redraw. What it ended on a

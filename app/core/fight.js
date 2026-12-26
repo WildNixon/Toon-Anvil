@@ -19,6 +19,7 @@ import { DAMAGE_TYPES, concentrationDc, endConcentration, mitigate, oweSave } fr
 import { bends, counted } from './laid.js';
 import { defaultRng } from './rng.js';
 import { SKILLS } from './rules2024.js';
+import { settingsOf } from './tablerules.js';
 import { readRolls } from './tilts.js';
 
 /* ------------------------------------------------------------------ */
@@ -356,14 +357,42 @@ export const QUICK_FOES = [
 /* ------------------------------------------------------------------ */
 
 /**
- * Initiative, highest first. Then a place the DM gave by hand, then the
- * better modifier, then the name: the same order however often it is sorted.
+ * Initiative, highest first. Then a place the DM gave by hand, then the side
+ * that wins a tie at this table (`ties`: 'heroes', 'foes', or 'better' for
+ * neither), then the better modifier, then the name: the same order however
+ * often it is sorted.
  */
-export function sortOrder(list) {
+export function sortOrder(list, ties = 'better') {
+  const first = ties === 'heroes' ? 'ally' : ties === 'foes' ? 'enemy' : null;
   return list.sort((a, b) => (b.init ?? -99) - (a.init ?? -99)
     || (a.ord || 0) - (b.ord || 0)
+    || (first && (sideHere(b) === first) - (sideHere(a) === first))
     || ((b.initMod || 0) - (a.initMod || 0))
     || String(a.name).localeCompare(String(b.name)));
+}
+
+const sideHere = (c) => (c.side === 'enemy' ? 'enemy' : 'ally');
+
+/**
+ * Each side rolls once: a plain d20 for the heroes and theirs, one for the
+ * foes, and nothing is added. A number the DM typed stays. When both fall the
+ * same and no side wins a tie, they fall again, or the sides would mix.
+ */
+export function rollSides(list, ties, rng) {
+  const n = {};
+  do { n.ally = rng.die(20); n.enemy = rng.die(20); } while (n.ally === n.enemy && !['heroes', 'foes'].includes(ties));
+  for (const c of list) if (c.initBy !== 'dm') c.init = n[sideHere(c)];
+}
+
+/** What the side of somebody who walks in later rolled, or null when nobody of it is there. */
+export const sideNumber = (list, c) => list.find((x) => x !== c && x.initBy !== 'dm' && x.init != null && sideHere(x) === sideHere(c))?.init ?? null;
+
+/** What a tick on Flanking does to a melee attack at this table: { advantage, plus, words }, or null where it is not played. */
+export function flankGives(rules) {
+  const rule = settingsOf(rules, 'flanking');
+  if (!rule?.on) return null;
+  const plus = { plus2: 2, plus1: 1 }[rule.gives] || 0;
+  return { advantage: !plus, plus, words: plus ? `+${plus}` : 'Advantage' };
 }
 
 /**
@@ -841,6 +870,7 @@ function byKind(parts) {
  * oldest first. `total` is null for one that never misses. A natural 1 is not
  * among them: it missed whoever it was for.
  */
+const FLANKS = ['Advantage', '+2', '+1'];
 export function openHits(events, fight, now = Date.now()) {
   if (!fight?.started || !fight.fightId) return [];
   const done = new Set(fight.struck || []);
@@ -855,7 +885,8 @@ export function openHits(events, fight, now = Date.now()) {
       const id = swing ? ev.id : `${ev.id}:${i}`;
       if (done.has(id) || !soundParts(h?.parts) || (h.total !== null && !isWhole(h.total, -20, 99))) return;
       out.push({ id, at: ev.ts, characterId: ev.characterId || null, what: String((swing ? p.weapon : p.spell) || 'An attack').slice(0, 60),
-        total: h.total, crit: h.crit === true, parts: byKind(h.parts) });
+        total: h.total, crit: h.crit === true, parts: byKind(h.parts),
+        ...(FLANKS.includes(p.flank) ? { flank: p.flank } : {}) });
     });
   }
   return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));

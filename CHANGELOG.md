@@ -26,7 +26,16 @@ What a player does reaches the fight. Reload any page that is still open.
   down in twelve families, each with how far the app carries it. Most say "Not built
   yet". The campaign keeps what a table plays by, every phone has it before its first
   sheet, and a change can be seen before it is made, wait for a fight to end, and be
-  taken back. There is no page for it yet, so nothing on any screen has changed.
+  taken back.
+- **The first four rules a table can bend, in the fight.** Flanking: a tick beside a
+  hero's extra dice, and on the line of a foe, gives Advantage, +2 or +1 in melee, and
+  the DM reads it on the hit. Each side can roll initiative once, a plain d20, and
+  whoever walks in later takes their side's number. A tie goes to the better modifier,
+  the heroes or the foes. Opportunity attacks can be off.
+- **A change that waits for the end of a fight** is made when the DM clears the fight,
+  and before the next initiative is rolled.
+- **Whose phone is behind.** When a player's last roll was by the rules as they were,
+  a line above the DM's order says whose, and to load the app again there.
 - **The chance of a check.** A skill or a tool on the sheet says its chance against
   a DC in words and as a figure, with what lies on the hero counted in. What it
   cannot count it names beside the number.
