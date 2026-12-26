@@ -29,7 +29,8 @@ class Line:
     """One printed line, or one row of a table when it has more than one cell."""
 
     __slots__ = ("cells", "runs", "text", "size", "bold", "italic", "caps", "x0", "x1", "y", "page", "col",
-                 "left", "right", "gap", "margin", "box")
+                 "left", "right", "gap", "margin", "box", "grid", "row", "head",
+                 "parts", "cut")
 
     def __init__(self, cells, page, col):
         self.cells = [c["text"] for c in cells]
@@ -45,6 +46,10 @@ class Line:
         self.page, self.col = page, col
         self.left, self.right, self.gap, self.margin = self.x0, self.x1, 0.0, None
         self.box = None            # (page, which, how it is drawn)
+        # A row of a table whose cells are drawn: which table, all its cells, and is it the heading.
+        self.grid, self.row, self.head = None, None, False
+        self.parts = cells
+        self.cut = False           # it runs off the paper
         # Where each cell begins, for a table's columns.
         self.cells = [(c["text"], c["x0"], c["x1"]) for c in cells]
 
@@ -164,6 +169,8 @@ def _drop_caps(chars, body):
                   and -3 < o["x0"] - cap["x1"] < 0.6 * cap["size"]]
         if beside:
             first = min(beside, key=lambda o: (round(o["y"]), o["x0"]))
+            if cap["t"] in "AI":
+                first["cap"] = True            # "A tall ..." and "Atall" look alike here
             cap.update(size=first["size"], y=first["y"], x1=first["x0"], x0=first["x0"] - 0.5 * first["size"],
                        font=first["font"])
 
@@ -239,6 +246,8 @@ def _cell(chars, body):
             if c["t"] == prev["t"] and c["t"].strip() and c["x0"] - prev["x0"] < 0.15 * c["size"]:
                 twice += 1                # printed twice, a hair apart: that is how some make bold
                 continue
+            if c.get("cap") and prev["t"] in "AI":
+                runs[-1][0] += "\u2060"
             space = c["x0"] - prev["x1"] > air + 0.2 * min(c["size"], prev["size"])
             if space and prev["t"].strip() and c["t"].strip():
                 runs[-1][0] += " "
@@ -266,6 +275,181 @@ def _cell(chars, body):
             "x0": solid[0]["x0"], "x1": max(c["x1"] for c in solid), "y": median(c["y"] for c in solid)}
 
 
+def _dots(page, chars):
+    """The dots of a list that are drawn and not written, as letters where they stand."""
+    marks = []
+    for d in [*page.curves, *page.rects]:
+        w, h = d["x1"] - d["x0"], d["y1"] - d["y0"]
+        if 1.5 < w < 8 and 0.7 < w / max(h, 0.1) < 1.4 and (d.get("fill") or d.get("stroke")):
+            marks.append((d["x0"], d["x1"], -d["y1"], -d["y0"]))
+    if len(marks) > 400:                       # a pattern, or a drawing
+        return
+    solid = [c for c in chars if c["t"].strip()]
+    for x0, x1, top, foot in marks:
+        middle = (top + foot) / 2
+        row = [c for c in solid if 0 <= c["y"] - middle < 0.8 * c["size"]]
+        after = min((c for c in row if c["x0"] >= x1 - 0.5), key=lambda c: c["x0"], default=None)
+        if after is None or after["x0"] - x1 > 1.6 * after["size"] or x1 - x0 > 0.7 * after["size"] \
+                or BULLET.match(after["t"]) or any(-0.5 * c["size"] < x0 - c["x1"] < 1.2 * c["size"] for c in row):
+            continue
+        chars.append({"t": "\u2022", "x0": x0, "x1": x1, "top": top, "size": after["size"], "y": after["y"], "font": "", "twice": False})
+
+
+def _crosses(row, edges):
+    """Does a letter of the row stand on the edge between two cells?"""
+    return any(c["x0"] < e - 1 and c["x1"] > e + 1 for c in row if c["t"].strip() for e in edges)
+
+
+def _tight(row, edges):
+    """Do its words go on over an edge as one text does?"""
+    solid = [c for c in sorted(row, key=lambda c: c["x0"]) if c["t"].strip()]
+    if edges and re.fullmatch(r"\d+[-\u2013]?\d*", "".join(c["t"] for c in solid if c["x1"] <= edges[0] + 1)):
+        return False                       # the number of a row may stand close to its text
+    return any(a["x1"] <= e + 1 and b["x0"] >= e - 1 and b["x0"] - a["x1"] < 0.5 * a["size"] for a, b in zip(solid, solid[1:]) for e in edges)
+
+
+def _spread(row, edges):
+    """{column: its letters}. Words of a heading that stand over several columns go to the first."""
+    out, now = {}, []
+    solid = [c for c in sorted(row, key=lambda c: c["x0"]) if c["t"].strip()]
+    at = lambda c: sum(1 for e in edges[1:-1] if (c["x0"] + c["x1"]) / 2 > e)        # noqa: E731
+    for c, after in zip(solid, [*solid[1:], None]):
+        now.append(c)
+        if after is None or after["x0"] - c["x1"] > 0.8 * c["size"]:
+            whole = _crosses(now, edges[1:-1])
+            for x in now:
+                out.setdefault(at(now[0]) if whole else at(x), []).append(x)
+            now = []
+    return out
+
+
+def _shaded_tables(page, chars, body):
+    """Tables whose rows are shaded, cell by cell: [(x0, x1, top, [Line-like rows])], and the letters left over.
+
+    Every second row of such a table is drawn as one tinted box for each cell. The
+    boxes say where the columns are and where a row ends, however many lines are in
+    a cell, how narrow the columns are, or whether a gutter of the page runs through."""
+    height = float(page.bbox[3] - page.bbox[1])
+    cells = []
+    for d in page.rects:
+        if d.get("fill") and d["x1"] - d["x0"] > 6 and 0.8 * body < d["y1"] - d["y0"] < 0.5 * height and 0.5 < _shade(d.get("non_stroking_color"))[0] < 0.985:
+            cells.append((round(-d["y1"]), -d["y1"], -d["y0"], d["x0"], d["x1"]))
+    bands = []                                 # [top, foot, edges]
+    for _, top, foot, x0, x1 in sorted(set(cells), key=lambda c: (c[0], c[3])):
+        same = next((b for b in bands if abs(b[0] - top) < 1.2 and abs(b[1] - foot) < 1.2 and abs(b[2][-1] - x0) < 1.5), None)
+        if same:
+            same[2].append(x1)
+        else:
+            bands.append([top, foot, [x0, x1]])
+    bands = sorted((b for b in bands if len(b[2]) > 2), key=lambda b: (b[2][0], b[0]))
+    if not bands:
+        return [], chars
+
+    def lines_in(x0, x1, top, foot):
+        mine = [c for c in chars if x0 - 1 <= (c["x0"] + c["x1"]) / 2 <= x1 + 1 and top < c["y"] - 0.25 * c["size"] < foot]
+        return [r for r in _rows(mine) if any(c["t"].strip() for c in r)]
+
+    def solid(row):
+        return [c for c in row if c["t"].strip()]
+
+    def bold(row):
+        return all(BOLD.search(c["font"]) or c["twice"] for c in solid(row))
+
+    def y_of(row):
+        return median(c["y"] for c in solid(row))
+
+    def size_of(row):
+        return median(c["size"] for c in solid(row))
+
+    groups = []
+    for b in bands:
+        last = groups[-1] if groups else None
+        if last and len(last[-1][2]) == len(b[2]) and all(abs(p - q) < 1.5 for p, q in zip(last[-1][2], b[2])) and b[0] > last[-1][1] - 1:
+            between = lines_in(b[2][0], b[2][-1], last[-1][1], b[0])
+            tail = next((n for n, r in enumerate(reversed(between)) if not bold(r)), len(between))      # its last lines in bold: the next one's heading
+            if b[0] - last[-1][1] < 2 or (between and not any(_crosses(r, b[2][1:-1]) for r in between)
+                                          and not any(len(_spread(r, b[2])) > 1 for r in between[len(between) - tail:])):
+                last.append(b)
+                continue
+        groups.append([b])
+
+    tables, used = [], set()                   # what is over a table is looked at after the table over it
+    for bands in groups:
+        edges = bands[0][2]
+        x0, x1 = edges[0], edges[-1]
+        rows, pads = [], []                    # (its lines of letters, is it a heading)
+        for n, b in enumerate(bands):
+            if n and b[0] - bands[n - 1][1] >= 2:
+                rows.append((lines_in(x0, x1, bands[n - 1][1], b[0]), False))
+            inside = lines_in(x0, x1, b[0], b[1])
+            if inside:
+                pads.append(y_of(inside[0]) - b[0])
+            rows.append((inside, False))
+        if not pads or any(_crosses(r, edges[1:-1]) for lines, _ in rows for r in lines):
+            continue                           # tinted boxes, and no table
+        kind = median(size_of(r) for lines, _ in rows for r in lines)
+        # Upward: a row with no tint, and the heading.
+        above, last_y = [], None
+        for r in reversed(lines_in(x0, x1, bands[0][0] - 12 * body, bands[0][0])):
+            near = bands[0][0] - y_of(r) < 1.6 * kind if last_y is None else last_y - y_of(r) < (2.4 if bold(r) and not bold(above[0]) else 1.4) * kind
+            if not near or abs(size_of(r) - kind) > 1.1 or _crosses(r, edges[1:-1]) and not (bold(r) and above and len(_spread(r, edges)) > 1 or
+                                                                                            bold(r) and above and bold(above[0]) and r[0]["x0"] > edges[1]):
+                break
+            above.insert(0, r)
+            last_y = y_of(r)
+        lead = next((n for n, r in enumerate(above) if not bold(r)), len(above))
+        heading, first = above[:lead], above[lead:]
+        if heading and max(len(_spread(r, edges)) for r in heading) < 2:
+            heading, first = [], (above if first else [])       # a title, or the name at the middle of a row
+        if first and not heading and not (len(first) == 1 and not _tight(first[0], edges[1:-1]) and len(_spread(first[0], edges)) == len(edges) - 1 and not first[0][0]["t"].isdigit()):
+            first = []
+        elif first and not heading:
+            first, heading = [], first
+        # Downward: the last row, when it is the turn of one with no tint.
+        last, last_y = [], None
+        for r in lines_in(x0, x1, bands[-1][1], bands[-1][1] + 14 * body):
+            near = y_of(r) - bands[-1][1] < max(pads) + 1.5 if last_y is None else y_of(r) - last_y < 1.35 * kind
+            if not near or _crosses(r, edges[1:-1]) or _tight(r, edges[1:-1]) or abs(size_of(r) - kind) > 1.1 \
+                    or bold(r) and not (last and set(_spread(r, edges)) == {0}):
+                break
+            last.append(r)
+            last_y = y_of(r)
+        if len({k for r in last for k in _spread(r, edges)}) < 2:
+            last = []
+        rows = [(x, h) for x, h in [(heading, True), (first, False), *rows, (last, False)] if x]
+        out = []
+        for lines, is_head in rows:
+            made = []
+            for k in range(len(edges) - 1):
+                parts = []
+                for r in lines:
+                    mine = _spread(r, edges).get(k)
+                    if mine:
+                        parts.append(_cell(mine, body))
+                text = ""
+                for p in parts:
+                    text = text + p["text"] if re.search(r"\w-$", text) else f"{text} {p['text']}".strip()
+                made.append({"text": text, "runs": [(text, is_head, False)], "size": kind, "bold": is_head, "italic": False, "caps": False,
+                             "x0": edges[k], "x1": edges[k + 1], "y": y_of(lines[0])})
+            out.append((made, is_head))
+            used.update(id(c) for r in lines for c in r)
+        tables.append([x0, x1, -out[0][0][0]["y"], out])
+    for t in tables:
+        t[2] = -t[2]
+    # The second half of a long table may stand beside the first: 7 to 12 beside 1 to 6.
+    for t in list(tables):
+        lead = [r[0][0]["text"] for r in t[3]]
+        if t[3][0][1] or not lead[0].isdigit() or lead[0] in ("0", "1"):
+            continue
+        half = next((o for o in tables if o is not t and len(o[3][0][0]) == len(t[3][0][0]) and o[1] <= t[0] + 1 and t[0] - o[1] < 40
+                     and o[3][-1][0][0]["text"].isdigit() and int(o[3][-1][0][0]["text"]) + 1 == int(lead[0])
+                     and abs(next(r for r, h in o[3] if not h)[0]["y"] - t[3][0][0][0]["y"]) < 3 * body), None)
+        if half:
+            half[3].extend(t[3])
+            tables = [o for o in tables if o is not t]
+    return tables, [c for c in chars if id(c) not in used]
+
+
 def _which(image):
     """The number a picture has in its file: the same picture has the same."""
     return getattr(image.get("stream"), "objid", None) or id(image)
@@ -288,10 +472,13 @@ def read_page(page, number: int) -> dict:
                   and i["x1"] - i["x0"] < 1.3 * (x1 - x0)), None)
     body = Counter(round(c["size"] * 2) / 2 for c in solid).most_common(1)[0][0]
     _drop_caps(chars, body)
+    left, right = min(c["x0"] for c in solid), max(c["x1"] for c in solid)
+    tables, chars = _shaded_tables(page, chars, body)
+    _dots(page, chars)
     rows = [sorted(r, key=lambda c: c["x0"]) for r in _rows(chars)]
     spans = [(r[0]["y"], _gaps(r)) for r in rows]
-    left, right = min(c["x0"] for c in solid), max(c["x1"] for c in solid)
-    cuts = _gutters(spans, left, right)
+    beside = [(c["y"], [[t[0], t[1]]]) for t in tables if t[1] - t[0] < 0.6 * (right - left) for r, _ in t[3] for c in r[:1]]
+    cuts = _gutters(sorted(spans + beside, key=lambda s: s[0]), left, right)
     lines, waiting = [], [[] for _ in range(len(cuts) + 1)]
 
     def flush():
@@ -299,14 +486,35 @@ def read_page(page, number: int) -> dict:
             lines.extend(col)
             col.clear()
 
+    def set_tables(until):
+        """The tables that stand above this height, each where the page has it."""
+        while tables and tables[0][2] < until:
+            x0, x1, _, made = tables.pop(0)
+            crossing = any(x0 + 3 < x < x1 - 3 for x in cuts)
+            if crossing:
+                over = [(k, col[-1]) for k, col in enumerate(waiting) if col and not col[-1].grid and 0 < made[0][0][0]["y"] - col[-1].y < 3 * col[-1].size
+                        and (col[-1].bold or col[-1].size > body + 0.9)]
+                name = waiting[over[0][0]].pop() if len(over) == 1 else None       # its title stands in one of the columns
+                flush()
+                if name:
+                    name.col = -1
+                    lines.append(name)
+            col = -1 if crossing else sum(1 for x in cuts if (x0 + x1) / 2 > x)
+            for cells, is_head in made:
+                line = Line([c for c in cells if c["text"]] or cells[:1], number, col)
+                line.grid, line.row, line.head = (number, x0, x1, made[0][0][0]["y"]), [c["text"] for c in cells], is_head
+                (lines if crossing else waiting[col]).append(line)
+
+    tables.sort(key=lambda t: (t[2], t[0]))
     # A box over all columns is read whole, before what stands under it.
-    bands, inside = _wide_boxes(page, cuts), None
+    bands, inside = _wide_boxes(page, cuts, spans), None
     wide = [any(a < x < b for x in cuts for a, b in covered) for _, covered in spans]
     for order in (range(1, len(spans)), range(len(spans) - 2, -1, -1)):
         for i in order:                       # a row of a wide table, though no cell of it stands on the cut
             j = i - 1 if order.step > 0 else i + 1
             wide[i] = wide[i] or bool(cuts and wide[j] and min(len(spans[i][1]), len(spans[j][1])) > 4 and abs(spans[i][0] - spans[j][0]) < 3 * body)
     for (at, covered), row, over in zip(spans, rows, wide):
+        set_tables(at)
         band = next((b for b in bands if b[0] < at < b[1]), None)
         if band != inside:
             flush()
@@ -340,13 +548,17 @@ def read_page(page, number: int) -> dict:
                                runs=[(dot["text"] + " ", False, False), *made[0]["runs"]])
             line = Line(made, number, -1 if crossing else col)
             (lines if crossing else waiting[col]).append(line)
+    set_tables(float("inf"))
     flush()
-    lines = _rows_of_tables(lines)
+    lines = _rows_of_tables(_side_by_side(lines))
+    for ln in lines:
+        ln.parts = None
     for a, b in zip(lines, lines[1:]):
         b.gap = b.y - a.y if b.col == a.col and b.y > a.y else 0.0
     y0 = -(float(page.bbox[3]))
     for ln in lines:
         at = (ln.y - y0) / height if ln.y < 0 else ln.y / height
+        ln.cut = ln.x1 > x1 + 1
         ln.margin = "top" if at < 0.09 else "foot" if at > 0.915 else None
     _boxes(page, lines, body)
     # Words that run off the paper: a browser prints a column too many that way, cut through.
@@ -355,15 +567,68 @@ def read_page(page, number: int) -> dict:
             "drawn": bool(page.images) or len(page.curves) > 5}
 
 
-def _wide_boxes(page, cuts):
+def _shadow(d, page):
+    """A box drawn a little larger under another one is its shadow, and nothing stands in it."""
+    return any(o is not d and all(2 < x < 24 for x in (o["x0"] - d["x0"], d["x1"] - o["x1"], o["y0"] - d["y0"], d["y1"] - o["y1"])) for o in page.rects
+               if o.get("fill"))
+
+
+def _wide_boxes(page, cuts, rows):
     """(top, foot) of every tinted box or frame that stands over a cut between columns."""
     out = []
     height = float(page.bbox[3] - page.bbox[1])
     for d in [*page.rects, *page.curves] if cuts else []:
         top, foot = -d["y1"], -d["y0"]
-        if 40 < foot - top < 0.8 * height and any(d["x0"] < x - 60 and d["x1"] > x + 60 for x in cuts) \
-                and (d.get("stroke") or (d.get("fill") and 0.5 < _shade(d.get("non_stroking_color"))[0] < 0.985)):
+        over = [x for x in cuts if d["x0"] < x - 60 and d["x1"] > x + 60]
+        if not 40 < foot - top < 0.8 * height or not over:
+            continue
+        tinted = d.get("fill") and 0.5 < _shade(d.get("non_stroking_color"))[0] < 0.985 and not _shadow(d, page)
+        # A frame drawn round two columns of the page changes nothing in their order.
+        if tinted or (d.get("stroke") and any(a < x < b for at, covered in rows if top < at < foot for a, b in covered for x in over)):
             out.append((top, foot))
+    return out
+
+
+def _side_by_side(lines):
+    """Two narrow lists beside each other in one column of the page: first the left one, then the right one.
+
+    A table's cells stand on one line. The lines of two lists do so by chance, or both begin with a dot."""
+    out, i = [], 0
+    while i < len(lines):
+        j = i
+        while j + 1 < len(lines) and lines[j + 1].col == lines[i].col and lines[j + 1].y > lines[j].y and not lines[j + 1].grid \
+                and lines[j + 1].y - lines[j].y < 2.6 * lines[j + 1].size:
+            j += 1
+        whole = lines[i:j + 1]
+        i = j + 1
+        left, right = min(ln.x0 for ln in whole), max(ln.x1 for ln in whole)
+        best = None
+        for step in range(15) if len(whole) > 9 and right - left > 150 else ():
+            x = left + (0.3 + 0.03 * step) * (right - left)
+            first = 0
+            for n, ln in enumerate([*whole, None]):
+                if ln is None or any(a - 5 < x < b + 5 for _, a, b in ln.cells):
+                    run = whole[first:n]
+                    on = [[c for ln in run for c in ln.cells if (c[1] > x) == side] for side in (False, True)]
+                    both = sum(1 for ln in run if ln.cells[0][1] < x < ln.cells[-1][1])
+                    dots = all(sum(1 for c in side if BULLET.match(c[0])) > 0.4 * len(side) for side in on)
+                    if min(map(len, on)) > 4 and (both < 0.4 * min(map(len, on)) or dots) and all(len(ln.cells) < 3 for ln in run) \
+                            and (best is None or n - first > best[1] - best[0]):
+                        best = (first, n, x)
+                    first = n + 1
+        if best is None:
+            out.extend(whole)
+            continue
+        first, n, x = best
+        out.extend(whole[:first])
+        for k, side in enumerate((False, True)):
+            for ln in whole[first:n]:
+                mine = [c for c in ln.parts if (c["x0"] > x) == side]
+                if mine:
+                    out.append(Line(mine, ln.page, ln.col + (k + 1) / 100))     # so that no line runs on into the next list
+        for ln in whole[n:]:
+            ln.col += 0.03
+            out.append(ln)
     return out
 
 
@@ -375,7 +640,8 @@ def _rows_of_tables(lines):
     out, i = [], 0
     while i < len(lines):
         j, near = i, 0
-        while j + 1 < len(lines) and lines[j + 1].col == lines[i].col and 0 < lines[j + 1].y - lines[j].y <= 1.32 * min(lines[j].size, lines[j + 1].size):
+        while j + 1 < len(lines) and not lines[j].grid and not lines[j + 1].grid and lines[j + 1].col == lines[i].col \
+                and abs(lines[j + 1].size - lines[j].size) < 2 and 0 < lines[j + 1].y - lines[j].y <= 1.32 * min(lines[j].size, lines[j + 1].size):
             near += lines[j + 1].y - lines[j].y < 0.8 * lines[j].size
             j += 1
         run = lines[i:j + 1]
@@ -441,7 +707,7 @@ def _boxes(page, lines, body):
         if foot - top < 2.5:
             if light < 0.4 and tint < 0.1:
                 rules.append((x0, x1, top, foot))
-        elif foot - top > 0.8 * height:
+        elif foot - top > 0.8 * height or (d.get("fill") and _shadow(d, page)):
             continue                       # the paper itself
         elif d.get("fill") and 0.5 < light < 0.985:
             last = found[-1] if found else None
@@ -500,6 +766,11 @@ def level_in_text(text: str) -> int | None:
             continue
         if re.search(r"\b(?:you|your)\b", head[max(0, m.start() - 60):m.end() + 140], re.I):
             return level_from(m)
+    # "At 15h level", "at 6 level": a slip of the pen.
+    m = re.search(r"\b(?:at|by|reach|from|starting|beginning)\s+(?:the\s+)?(\d{1,2})(?:[a-z]{1,2})?[-\s]+level\b(?!\s*(?:spell|slot|or (?:lower|higher)))", head, re.I)
+    if m and 1 <= int(m.group(1)) <= 20 and not re.search(r"\bcast\b[^.]{0,30}$", head[:m.start()], re.I) \
+            and re.search(r"\b(?:you|your)\b", head[max(0, m.start() - 60):m.end() + 140], re.I):
+        return int(m.group(1))
     return None
 
 
@@ -585,10 +856,12 @@ class Section:
 
     def __init__(self, title="", rank=0.0, page=1, style=None):
         self.title, self.rank, self.page, self.style = title, rank, page, style
+        self.printed = title       # with the level that with_levels takes off it
         self.last_page = page
         self.ends = page           # of its last line; last_page is also the page of the next title
         self.parts = []            # ("p", text) or ("table", rows)
         self.level = self.owner = None
+        self.cut = False           # its title runs off the paper
         self.wide = False          # its level holds for the titles under it too
         self.run_in = False
         self.box = None            # the box its title stands in
@@ -643,6 +916,11 @@ def _mend(lines):
             ln.cells = [(ln.text, ln.x0, ln.x1)]
 
 
+MAKER = re.compile(r"this document was (?:lovingly |proudly )?(?:made|created)\b", re.I)
+SCORES = re.compile(r"\d{1,2}\s*\([+\u2212\u2013-]?\d+\)")
+DIE_HEAD = re.compile(r"^1?d(4|6|8|10|12|20|100)(?=[A-Z\s])\s*(\D{2,})$")
+ROW_NO = re.compile(r"^(\d{1,3})(?:\s*[-\u2013]\s*(\d{1,3}))?[.)]?\s+(\S.*)$")
+NTH_FIRST = re.compile(r"^\d{1,2}(?:st|nd|rd|th)\s+(?!level\b)\S", re.I)
 CONTENTS = re.compile(r"^(.*?[^\s.].*?)\s*(?:\.\s?){4,}\s*(\d+)?$")
 
 
@@ -653,9 +931,10 @@ class Document:
         # Paper that a web page or a publisher lays under all pages is one picture.
         paper = Counter(p["under"] for p in pages if p.get("under"))
         shared = sum(n for n in paper.values() if n > 1)
+        web = FROM_WEB.search(made_by) and (shared or len(paper) < 3)      # a different picture under each page is a scan, whoever saved it
         self.ocr = bool(READ_BY.search(made_by)) or (
             sum(paper.values()) > 0.6 * len(pages) and any(p["lines"] for p in pages)
-            and shared < 0.5 * sum(paper.values()) and not FROM_WEB.search(made_by))
+            and shared < 0.5 * sum(paper.values()) and not web)
         if self.ocr:
             for p in pages:
                 _mend(p["lines"])
@@ -692,31 +971,89 @@ class Document:
         steps = [ln.gap for ln in lines if 0 < ln.gap < 2.2 * self.body and abs(ln.size - self.body) < 1]
         self.step = median(steps) if steps else 1.2 * self.body
         self.words = Counter(w.lower() for ln in lines for w in re.findall(r"[A-Za-z][A-Za-z'-]+", ln.text))
+        # Does the book break its words between syllables, or only at hyphens they have anyway?
+        halves = Counter()
+        for a, b in zip(lines, lines[1:]):
+            m, n = re.search(r"([A-Za-z']+)-$", a.text), re.match(r"[a-z']+", b.text)
+            if m and n:
+                whole, linked = self.words[(m.group(1) + n.group()).lower()], self.words[f"{m.group(1)}-{n.group()}".lower()]
+                own = self.words[m.group(1).lower()] and self.words[n.group()] - 1 > 0
+                halves["broken" if whole > linked or not (own or linked) else "own"] += 1
+        self.breaks_words = halves["broken"] > 0.5 * halves["own"]
         said = re.search(r"\bv(?:ersion )?\s?(\d+(?:\.\d+)+)\b", " ".join([title, name, *self.furniture]), re.I)
         self.version = said.group(1) if said else None
-        self.sections = self._sections(lines)
+        for ln in lines:                       # the large first letter of a chapter: a word of its own?
+            if "\u2060" in ln.text:
+                a, b = re.search(r"([AI])\u2060([\w']*)", ln.text).groups()
+                put = " " if self.words[b.lower()] > self.words[(a + b).lower()] else ""
+                ln.text = ln.text.replace("\u2060", put)
+                ln.runs = [(t.replace("\u2060", put), *how) for t, *how in ln.runs]
+                ln.cells = [(t.replace("\u2060", put), *at) for t, *at in ln.cells]
+        self.sections = self._sections(self._boxes_apart(lines))
 
     # -- headers, footers, page numbers, contents ---------------------------
 
     def _without_furniture(self, pages):
         def key(ln):
-            return (re.sub(r"\d+", "#", ln.text.lower()), round(ln.size))
-        seen = Counter()
-        for p in pages:
-            seen.update({key(ln) for ln in p["lines"] if ln.margin})
-        def heads(p, i):
-            """A title that many pages happen to begin with ("Bonus Proficiencies") stands right over its text."""
-            ln, below = p["lines"][i], p["lines"][i + 1:i + 2]
-            return ln.margin == "top" and ln.size > 1.25 * self.body and seen[key(ln)] < 0.2 * len(pages) and bool(below) \
-                and below[0].col == ln.col and 0 < below[0].y - ln.y < 1.6 * ln.size
-        out = []
+            # Numbers that stand by themselves are the page's; the 5 of "5th" is a word's.
+            return (re.sub(r"\b\d+\b", "#", ln.text.lower()), round(ln.size))
+        seen, on, elsewhere = Counter(), {}, set()
+        for n, p in enumerate(pages):
+            mine = {key(ln) for ln in p["lines"] if ln.margin}
+            seen.update(mine)
+            for k in mine:
+                on.setdefault(k, []).append(n)
+            elsewhere.update(key(ln) for ln in p["lines"] if not ln.margin)
+        many = 2 if len(pages) <= 6 else 3
+
+        def runs_on(p, i):
+            """Is this line, though many pages have it at their edge, a line of the text beside it?"""
+            ln, lines = p["lines"][i], p["lines"]
+            over, below = lines[i - 1] if i else None, lines[i + 1] if i + 1 < len(lines) else None
+            over = over if over and over.col == ln.col and 0 < ln.y - over.y else None
+            below = below if below and below.col == ln.col and 0 < below.y - ln.y else None
+            if ln.grid:
+                return True
+            if ln.size > 1.25 * self.body or ln.bold and ln.margin == "top":
+                # A title that many pages happen to begin with ("Oath Spells") stands right over its text.
+                if ln.margin != "top" or seen[key(ln)] >= 0.2 * len(pages) or not below or below.y - ln.y >= 1.6 * ln.size:
+                    return False
+                # The name of a chapter stands over page after page, higher than any column begins.
+                mine = on[key(ln)]
+                follow = sum(1 for a, b in zip(mine, mine[1:]) if b - a < 3)
+                level = any(abs(x.y - ln.y) < 1.2 * ln.size and abs(x.col - ln.col) >= 1 and seen[key(x)] < many for x in lines)
+                return key(ln) in elsewhere or level or follow < 0.5 * (len(mine) - 1)
+            if seen[key(ln)] >= 0.5 * len(pages) or abs(ln.size - self.body) > 0.6:
+                return False
+            if ln.margin == "top" and re.match(r"[a-z]", ln.text):
+                return True                        # the end of a sentence from the page before: no head begins so
+            near = 1.4 * ln.size
+            return bool(below and below.y - ln.y <= near and abs(below.size - ln.size) < 0.6
+                        or over and ln.y - over.y <= near and abs(over.size - ln.size) < 0.6
+                        or over and over.size > 1.25 * self.body and ln.y - over.y < 2 * over.size and ln.margin == "top" and seen[key(over)] < many)
+        def page_of_contents(p):
+            """Dots with no number after them are a line of the contents only among such lines."""
+            if "dots" not in p:
+                dotted = [CONTENTS.match(x.text) for x in p["lines"]]
+                numbers = sum(1 for x, m in zip(p["lines"], dotted) if m and m.group(2) or not m and re.fullmatch(r"\d{1,4}", x.text) and not x.margin)
+                p["dots"] = sum(map(bool, dotted)) > 3 and numbers >= 0.5 * sum(map(bool, dotted))
+            return p["dots"]
+        out, made = [], None
         for p in pages:
             for i, ln in enumerate(p["lines"]):
                 t = ln.text
+                # The word of thanks a book's maker sets under it.
+                if MAKER.match(t):
+                    made = ln
+                if made and made.page == ln.page and made.col == ln.col and 0 <= ln.y - made.y < 9 * ln.size and not (ln is not made and self._rank(ln)):
+                    continue
                 if (ln.margin or ln.size < 0.85 * self.body) and BUYER.search(t) and len(t) < 160:
                     self.buyer.add(t)
                     continue
-                if ln.margin and (seen[key(ln)] >= (2 if len(pages) <= 6 else 3) and not heads(p, i)
+                if ln.grid:
+                    out.append(ln)
+                    continue
+                if ln.margin and (seen[key(ln)] >= many and not runs_on(p, i)
                                   or re.fullmatch(r"[\W_]*(?:page\s*)?(?:\d{1,4}|[ivxl]{1,5})(?:\s*(?:/|of)\s*\d+)?[\W_]*", t, re.I)
                                   or (ln.size <= self.body and re.search(r"^\d+\s*\||\|\s*\d+$", t))
                                   or (ln.size < 0.95 * self.body and re.search(r"^\d+\s|\s\d+$", t))
@@ -725,7 +1062,7 @@ class Document:
                     self.furniture.append(t)
                     continue
                 listed = CONTENTS.match(t)
-                if listed:                                         # a line of the contents
+                if listed and (listed.group(2) or page_of_contents(p)):         # a line of the contents
                     no = listed.group(2) or next((x.text for x in p["lines"] if re.fullmatch(r"\d{1,4}", x.text) and x.x0 > ln.x0
                                                   and abs(x.y - ln.y) < 0.6 * ln.size and x.x0 - ln.x1 < 60), None)
                     self.contents.append({"title": listed.group(1).strip(" ."), "page": int(no) if no else None,
@@ -742,12 +1079,53 @@ class Document:
             ln.left, ln.right = edges[ln.page, ln.col]
         return out
 
+    def _boxes_apart(self, lines):
+        """A box between two lines of a feature stands after them, so that the text goes on over it."""
+        out, i = [], 0
+        while i < len(lines):
+            j = i + 1
+            if lines[i].box:
+                while j < len(lines) and lines[j].box == lines[i].box:
+                    j += 1
+                k = j
+                while k < len(lines) and not lines[k].box and not self._rank(lines[k]) and not lines[k].grid and not MARK.match(lines[k].text):
+                    k += 1
+                last = out[-1] if out else None
+                open_end = last and not re.search(r"[.!?:]$", last.text)
+                if last and last.box is None and k > j and j - i > 1 and (open_end or any(self._rank(x) for x in lines[i:j])):
+                    if open_end and (lines[j].page, lines[j].col) == (last.page, last.col):
+                        lines[j].gap = self.step
+                    out += lines[j:k] + lines[i:j]
+                    i = k
+                    continue
+            out += lines[i:j]
+            i = j
+        return out
+
     # -- titles -------------------------------------------------------------
+
+    def _with_condition(self, lines, i):
+        """A name in bold with "(Prerequisite: ...)" after it in plain letters -> (name, condition, lines it takes)."""
+        ln = lines[i]
+        if len(ln.cells) > 1 or ln.bold or ln.grid:
+            return None
+        text, n = ln.text, 1
+        while text.count("(") > text.count(")") and n < 3 and i + n < len(lines) and lines[i + n].col == ln.col and 0 < lines[i + n].gap < 1.45 * ln.size:
+            text += " " + lines[i + n].text
+            n += 1
+        m = re.fullmatch(r"([A-Z][^()]{2,60}?)\s*(\((?:pre-?re\w*|requires?|requirements?)\b[^()]*\))[.:]?(?:\s+([A-Z].*))?", text, re.I)
+        lead = "".join(t for t, bold, _ in ln.runs if bold).strip(" (")
+        return (m.group(1), m.group(2)[1:-1], n, m.group(3)) if m and lead and _flat(m.group(1)) == _flat(lead) else None
+
+    def _title_condition(self, title):
+        """("Ember Hand", "Prerequisite: ...") out of a title that says both."""
+        m = re.fullmatch(r"([A-Z][^()]{2,60}?)\s*\(((?:pre-?re\w*|requires?|requirements?)\b[^()]*)\)", title, re.I)
+        return m.groups() if m else (title, None)
 
     def _rank(self, ln) -> float:
         """How much a line stands out. 0 is a line of plain text."""
         t = ln.text
-        if len(ln.cells) > 1 or len(t) > 80 or len(t.split()) > 11 or len(t) < 3 or BULLET.match(t):
+        if ln.grid or len(ln.cells) > 1 or len(t) > 80 or len(t.split()) > 11 or len(t) < 3 or BULLET.match(t):
             return 0.0
         if not re.match(r"^[\"'(]?[A-Z0-9\u00c0-\u00de]", t) or not any(c.isalpha() for c in t):
             return 0.0
@@ -762,6 +1140,11 @@ class Document:
 
     def _sections(self, lines):
         ranks = [self._rank(ln) for ln in lines]
+        for i, ln in enumerate(lines):             # the title of a side box may end with a full stop
+            if ln.box and not ranks[i] and ln.bold and ln.size > self.body + 1.5 and re.search(r"[a-z]\.$", ln.text) and (not i or lines[i - 1].box != ln.box):
+                ln.text = ln.text[:-1]
+                ranks[i] = self._rank(ln)
+                ln.text += "."
         # Four lines alike, one under the other, are a paragraph in bold.
         i = 0
         while i < len(lines):
@@ -779,6 +1162,20 @@ class Document:
         while i < len(lines):
             ln, rank = lines[i], ranks[i]
             sec = out[-1]
+            named = self._with_condition(lines, i)
+            if named:
+                new = Section(named[0], ln.size + 0.4, ln.page, (round(ln.size * 2) / 2, True, ln.caps))
+                new.box, new.last_page = ln.box, lines[i + named[2] - 1].page
+                new.parts.append(("p", named[1]))
+                out.append(new)
+                i += named[2]
+                if named[3]:                       # the text goes on in the same line
+                    i -= 1
+                    lines[i].text, lines[i].cells, lines[i].runs = named[3], [(named[3], lines[i].x0, lines[i].x1)], [(named[3], False, False)]
+                    ranks[i] = 0
+                continue
+            if rank and self._heads_table(lines, i):
+                rank = 0
             sec.last_page = max(sec.last_page, ln.page)
             if not rank:
                 sec.ends = max(sec.ends, ln.page)
@@ -793,7 +1190,8 @@ class Document:
                 i += 1
                 continue
             mark = MARK.match(ln.text) or (MARK_ALONE.match(ln.text) if len(ln.cells) == 1 else None)
-            if mark and not self._in_table(lines, i):
+            # "1st-Level" over a list of names is a title, and no feature's level.
+            if mark and not self._in_table(lines, i) and not (rank and ln.col % 1 and mark.re is MARK_ALONE):
                 level = level_from(mark)
                 owner = (mark.group(3) if mark.re is MARK else None)
                 fresh = sec.title and not sec.parts and sec.level is None
@@ -813,14 +1211,21 @@ class Document:
                        and len(title) + len(lines[i + 1].text) < 90 and self._runs_on(lines[i], lines[i + 1])):
                     i += 1
                     title += " " + lines[i].text
+                title, condition = self._title_condition(title)
                 new = Section(title, rank, ln.page, self._style(ln))
-                new.box = ln.box
+                new.box, new.cut = ln.box, ln.cut
+                if condition:
+                    new.parts.append(("p", condition))
                 out.append(new)
                 i += 1
                 continue
             rows, after = self._table(lines, i)
             if rows:
-                sec.parts.append(("table", rows))
+                before = sec.parts[-1] if sec.parts else ("", None)
+                if before[0] == "table" and before[1][0] == rows[0] and any(rows[0]):
+                    sec.parts[-1] = ("table", before[1] + rows[1:])       # it goes on beside itself
+                else:
+                    sec.parts.append(("table", rows))
                 sec.last_page = max(sec.last_page, lines[after - 1].page)
                 i = after
                 continue
@@ -862,10 +1267,19 @@ class Document:
     # -- tables and paragraphs ------------------------------------------------
 
     def _in_table(self, lines, i):
-        return len(lines[i].cells) > 1 or (i and len(lines[i - 1].cells) > 1 and lines[i].x0 > lines[i - 1].x0 + 3)
+        return bool(lines[i].grid) or len(lines[i].cells) > 1 or (i and len(lines[i - 1].cells) > 1 and lines[i].x0 > lines[i - 1].x0 + 3)
 
     def _table(self, lines, i):
         """Rows from line i on, and the line after them; none when it is no table."""
+        if lines[i].grid:
+            return self._drawn_table(lines, i)
+        names = lines[i].text.split()
+        if len(names) > 2 and set(names) <= {"STR", "DEX", "CON", "INT", "WIS", "CHA"} and i + 1 < len(lines) and lines[i + 1].col == lines[i].col \
+                and len(SCORES.findall(lines[i + 1].text)) == len(names) and not SCORES.sub("", lines[i + 1].text).strip():
+            return [names, SCORES.findall(lines[i + 1].text)], i + 2
+        dice = self._die_table(lines, i)
+        if dice:
+            return dice
         page, col = lines[i].page, lines[i].col
         end = i
         rows = []
@@ -874,8 +1288,10 @@ class Document:
             ln = lines[end]
             cells = ln.cells
             if len(cells) == 1:
-                m = re.match(r"^(\d{1,2}(?:st|nd|rd|th)?(?:\s*[-\u2013]\s*\d+)?)\s+([A-Z].*)$", ln.text)
-                if m and re.search(r"\d(?:st|nd|rd|th)$", m.group(1)) and not re.match(r"level\b", m.group(2), re.I):
+                m = re.match(r"^(\d{1,2}(?:st|nd|rd|th)?(?:\s*[-\u2013]\s*\d+)?)\s+(\S.*)$", ln.text)
+                near = [x for x in lines[max(0, end - 1):end + 2] if x is not ln and x.col == ln.col and NTH_FIRST.match(x.text)]
+                if m and re.search(r"\d(?:st|nd|rd|th)$", m.group(1)) and not re.match(r"[-\s]*level\b", m.group(2), re.I) \
+                        and (near or m.group(2)[0].isupper()):
                     cells = [(m.group(1), ln.x0, ln.x0 + 1), (m.group(2), ln.x0 + 20, ln.x1)]
                 elif rows and len(rows) > 1 and starts and ln.x0 > starts[0] + 8 and min(abs(ln.x0 - s) for s in starts[1:]) < 8 \
                         and ln.gap < 1.6 * self.step:
@@ -905,17 +1321,100 @@ class Document:
             end += 1
         return (rows, end) if len(rows) >= 2 else (None, i)
 
+    @staticmethod
+    def _heads_table(lines, i):
+        """"Cleric Level Spells" or "d6 Gift" over the rows of a table is its heading, however bold."""
+        ln = lines[i]
+        after = lines[i + 1] if i + 1 < len(lines) else None
+        if ln.grid or not after or after.grid or (after.page, after.col) != (ln.page, ln.col):
+            return False
+        return bool(re.match(r"^[\w ]{0,20}\blevel\s+(?:spells?|features?)$", ln.text, re.I) and NTH_FIRST.match(after.text)
+                    or DIE_HEAD.match(ln.text) and re.match(r"^0?1\b", after.text))
+
+    def _die_table(self, lines, i):
+        """"d6 Gift", and under it rows that begin with 1, 2, 3 or 01-10: (rows, the line after them).
+
+        The number may stand beside the middle line of its row, so a row is what stands
+        together: the space between two rows is wider than that between two lines."""
+        head = DIE_HEAD.match(lines[i].text)
+        if not head or len(lines[i].text) > 60 or len(lines[i].cells) > 2:
+            return None
+        blocks, at, last = [], i + 1, lines[i]
+        while at < len(lines) and (lines[at].page, lines[at].col) == (last.page, last.col) and not lines[at].grid and lines[at].size < last.size + 1.5 \
+                and 0 < lines[at].gap < 2.6 * last.size and not (lines[at].bold and blocks):
+            if not blocks or lines[at].gap > 1.3 * lines[at].size or (ROW_NO.match(lines[at].text) and lines[at].cells[0][1] <= lines[i].x0 + 8 and any(
+                    ROW_NO.match(x.text) for x in blocks[-1])):
+                blocks.append([])
+            blocks[-1].append(lines[at])
+            last = lines[at]
+            at += 1
+        rows, n, used = [[f"d{head.group(1)}", head.group(2).strip()]], 1, i + 1
+        for block in blocks:
+            text, no = [], None
+            for ln in block:
+                m = ROW_NO.match(ln.text)
+                if m and no is None and int(m.group(1)) == n:
+                    no, rest = m, m.group(3)
+                    text.append(rest)
+                else:
+                    text.append(ln.text)
+            if no is None:
+                break
+            n = (int(no.group(2)) or 100 if no.group(2) else n) + 1
+            whole = ""
+            for t in text:
+                whole = self._join(whole, t)
+            rows.append([re.match(r"\d+(?:\s*[-\u2013]\s*\d+)?", no.group()).group(), whole])
+            used += len(block)
+        return (rows, used) if len(rows) > 3 else None
+
+    @staticmethod
+    def _drawn_table(lines, i):
+        """The rows of a table whose cells are drawn, with the part of it in the next column."""
+        rows, end, wide = [], i, None
+        heading = [x.row for x in lines[i:i + 1] if x.head]
+        while end < len(lines) and lines[end].grid:
+            ln = lines[end]
+            if wide is not None and ln.grid != lines[end - 1].grid:
+                other = ln.grid[2] - ln.grid[1]
+                if len(ln.row) != len(rows[0]) or abs(other - wide) > 3 or (ln.page, ln.col) == (lines[end - 1].page, lines[end - 1].col) \
+                        or (ln.head and [ln.row] != heading):
+                    break
+                if ln.head:
+                    end += 1
+                    continue
+            wide = ln.grid[2] - ln.grid[1]
+            rows.append(ln.row)
+            end += 1
+        half = len(rows[0]) // 2
+        if heading and len(rows[0]) % 2 == 0 and rows[0][:half] == rows[0][half:]:
+            rows = [r[:half] for r in rows] + [r[half:] for r in rows[1:] if any(r[half:])]       # it goes on beside itself
+        if heading:                                # "——Slots by Spell Level—— 1st": the name over several columns is not the first one's
+            rows[0] = [re.sub(r"^([\u2014\u2013-]{2,})[^\u2014\u2013]+\1\s*(?=\S)", "", c) for c in rows[0]]
+        return rows if heading else [[""] * len(rows[0]), *rows], end
+
     def _paragraph(self, lines, ranks, i, out, names=True):
         """Take one paragraph; a bold name at its head may begin a feature."""
         text, first, at = "", lines[i], i
         if len(first.text) < 45 and any(re.fullmatch(rf"(?:{ANY_CLASS})?\s*(?:{w})", first.text, re.I) for w in CATEGORY.values()):
             out[-1].kinds.append(first.text)       # "Sacred Oath" by itself is what the thing is
             return i + 1
+        if first.col % 1 and not BULLET.match(first.text) and not self._name_at_head(first):
+            # One of two narrow lists: every line of it is an entry.
+            end = i
+            while end < len(lines) and lines[end].col == first.col and lines[end].page == first.page and not ranks[end] and len(lines[end].cells) == 1 \
+                    and not re.search(r"[.!?:;,]$", lines[end].text) and not BULLET.match(lines[end].text):
+                end += 1
+            wide = [ln.x1 - ln.x0 for ln in lines[i:end]]
+            # Sentences fill their column, and names end where they end.
+            if end - i > 3 and sum(1 for w in wide if w < 0.85 * max(wide)) >= 0.3 * len(wide):
+                out[-1].parts.extend(("p", "- " + ln.text) for ln in lines[i:end])
+                return end
         while at < len(lines):
             ln = lines[at]
             if at > i:
                 prev = lines[at - 1]
-                if ranks[at] or MARK.match(ln.text) or self._table(lines, at)[0] or BULLET.match(ln.text):
+                if ranks[at] or MARK.match(ln.text) or self._with_condition(lines, at) or self._table(lines, at)[0] or BULLET.match(ln.text):
                     break
                 if re.match(r"^\d{1,2}[.)]\s", ln.text) and re.match(r"^\d{1,2}[.)]\s", text):
                     break
@@ -924,24 +1423,28 @@ class Document:
                 same = ln.col == prev.col and ln.page == prev.page
                 if same and ln.gap > (1.22 if ended else 1.35) * self.step:
                     break
-                if same and ln.x0 > ln.left + 5 and prev.x0 <= prev.left + 2 and (
+                hangs = same and BULLET.match(text) and ln.x0 > first.x0 + 5
+                if same and not hangs and ln.x0 > ln.left + 5 and prev.x0 <= prev.left + 2 and (
                         ended or (ln.text[0].isupper() and not BULLET.match(text))):
                     break
                 if not same and ended and ln.x0 > ln.left + 5 and not BULLET.match(text):
                     break
-                if ITEM_LINE.match(text) or SPELL_LIST.match(ln.text):
+                if ITEM_LINE.match(text) or (SPELL_LIST.match(ln.text) and (ended or ITEM_LINE.match(prev.text) or SPELL_LIST.match(text))):
                     break
                 if ended and ln.x0 < first.x0 - 5 and BULLET.match(text):
                     break
-                if ended and self._name_at_head(ln):
+                if (ended or not same) and self._name_at_head(ln):
                     break
-                hangs = same and BULLET.match(text) and ln.x0 > first.x0 + 5
+                if short and re.match(r"(?:prerequisites?|requirements?)\s*:", text, re.I) and re.match(r"[A-Z]", ln.text):
+                    break
                 if ended and short and not hangs and not self.indents and re.match(r"^[A-Z\"(]", ln.text):
                     break
             text = self._join(text, ln.text)
             at += 1
-        name = self._name_at_head(first)
+        name = self._name_at_head(first) or self._name_at_head(first, stop=False)
         dot = BULLET.match(text)
+        if dot and re.match(r"\*+\S", text) and any(k == "table" and re.search(r"\w\*", " ".join(c for r in v for c in r)) for k, v in out[-1].parts[-2:]):
+            dot = None                             # the note to a star in the table over it
         if dot:
             text = "- " + text[dot.end():]
         if name:
@@ -951,7 +1454,7 @@ class Document:
             m = MARK_START.match(rest)
             if names and (m or level):
                 new = Section(title, self.body + 0.05, first.page, "run-in")
-                new.run_in = True
+                new.run_in, new.box = True, first.box
                 if m:
                     new.level, new.owner, rest = level_from(m), m.group(3), rest[m.end():]
                 new.parts.append(("p", rest))
@@ -967,7 +1470,7 @@ class Document:
         sec.last_page = max(sec.last_page, lines[at - 1].page)
         return at
 
-    def _name_at_head(self, ln):
+    def _name_at_head(self, ln, stop=True):
         """"Ember Fist. At 3rd level..." with the name in bold -> "Ember Fist."."""
         lead = ""
         for text, bold, italic in ln.runs:
@@ -976,7 +1479,12 @@ class Document:
             else:
                 break
         lead = re.sub(r"\s+", " ", lead).strip()
-        if 3 <= len(lead) <= 70 and lead != ln.text and re.search(r"[.:]$", lead) and re.match(r"[A-Z0-9]", lead) \
+        after = ln.text[len(lead):].lstrip()
+        # With no stop after it, only a short name before a sentence that begins with a capital is one.
+        ends = re.search(r"[.:]$", lead) if stop else (
+            3 <= len(lead) < 40 and re.match(r"[A-Z][a-z']*\b", after) and lead[-1].isalpha() and sum(w[0].isupper() for w in lead.split()) >= 0.5 * len(lead.split())
+            and len(after) > 12 and lead.upper() != lead)
+        if 3 <= len(lead) <= 70 and lead != ln.text and ends and re.match(r"[A-Z0-9]", lead) \
                 and len(lead.split()) <= 9 and ln.text.startswith(lead):
             return lead
         return None
@@ -992,7 +1500,8 @@ class Document:
             before = re.search(r"([\w'-]*?)[\w']+[-\u2010]$", a).group(1)
             whole, linked = (head + tail).lower(), f"{head}-{tail}".lower()
             # Keep the hyphen of "3rd-level" and of a word the page writes so elsewhere.
-            if head[0].isdigit() or tail[0].isupper() or tail.lower() == "level" or self.words[before.lower() + linked] > self.words[before.lower() + whole]:
+            if head[0].isdigit() or tail[0].isupper() or tail.lower() == "level" or self.words[before.lower() + linked] > self.words[before.lower() + whole] \
+                    or (not self.breaks_words and not self.words[before.lower() + whole]):
                 return a[:-1] + "-" + b
             return a[:-1] + b
         return f"{a} {b}"
@@ -1027,6 +1536,31 @@ def _flat(name):
     return re.sub(r"[^a-z0-9]+", "", name.lower())
 
 
+def dice_of(titled):
+    """[(title, parts)] -> the tables to roll on, as the app keeps them: every number of the die has its line."""
+    out = []
+    for title, parts in titled:
+        mine = []
+        for rows in (rows for kind, rows in parts if kind == "table" and len(rows) > 3 and len(rows[0]) > 1):
+            entries = []
+            for row in rows[1:]:
+                m = re.fullmatch(r"(\d{1,3})(?:\s*[-\u2013]\s*(\d{1,3}))?", row[0].strip())
+                if not m or int(m.group(1)) != len(entries) + 1:
+                    break
+                last = (int(m.group(2)) or 100) if m.group(2) else len(entries) + 1
+                filled = [(h, c) for h, c in zip(rows[0][1:], row[1:]) if c]
+                text = filled[0][1] if len(filled) == 1 else "; ".join(f"{h}: {c}" if h else c for h, c in filled)
+                if not text or not len(entries) < last <= 100:
+                    break
+                entries += [{"n": n, "text": text, "tone": None} for n in range(len(entries) + 1, last + 1)]
+            else:
+                if len(entries) in (4, 6, 8, 10, 12, 20, 100):
+                    mine.append((next((h for h in rows[0][1:] if h), ""), entries))
+        for head, entries in mine:
+            out.append({"name": f"{title}: {head}" if len(mine) > 1 and head else title, "die": f"d{len(entries)}", "entries": entries})
+    return out
+
+
 def _level_cell(text):
     m = re.match(rf"^(?:level\s*)?({NTH}|\d{{1,2}})(?:[-\s]*level)?$", text.strip(), re.I)
     if not m:
@@ -1043,16 +1577,30 @@ def _tables(sec):
         if kind != "table" or len(rows[0]) < 2:
             continue
         head = [c.lower() for c in rows[0]]
-        at = next((i for i, c in enumerate(head) if "feature" in c or "spell" in c), 1)
+        if re.match(r"1?d\d+\b", head[0]):
+            continue                       # a die's numbers are no levels
+        # A count ("Spells Known", "Spell Slots") is no spell, and the level's own column neither.
+        fit = [i for i, c in enumerate(head) if i and ("feature" in c or "spell" in c) and not re.search(r"known|slot|cantrip|\blevel\b", c)]
+        if len([i for i in fit if "spell" in head[i]]) > 1:
+            continue                       # one list for each form or land: none of them is everybody's
+        if not fit and (len(rows[0]) != 2 or re.search(r"known|slot|cantrip|\d", head[1])):
+            continue
+        at = fit[0] if fit else 1
+        # "Spell Level": spells the hero may choose from, and not ones he is given at a level.
+        offered = re.search(r"\bspell[- ]level\b", head[0])
         for row in rows:
             level = _level_cell(row[0])
             if level is None or at >= len(row):
                 continue
-            names = [n.strip() for n in row[at].split(",") if n.strip()]
+            # "(fire)" is of the spell's name, and "(only at night, or in the rain)" is a remark.
+            cell = re.sub(r"\s*\((?:[^\s()]+\s+){2,}[^()]*(?:\)|$)", "", row[at])
+            names = [n.strip() for n in cell.split(",") if n.strip()]
             if "feature" in head[at]:
                 features.update({_flat(re.sub(r"\(.*?\)", "", n)): level for n in names})
-            elif "spell" in head[at] or ("spell" in sec.title.lower() and names):
-                spells.setdefault(str(level), []).extend(shown(n) for n in names)
+            elif not offered and ("spell" in head[at] or ("spell" in sec.title.lower() and names)):
+                names = [n for n in names if len(re.findall(r"[A-Za-z]", n)) > 2 and len(n) < 50 and not _level_cell(n)]
+                if names:
+                    spells.setdefault(str(level), []).extend(shown(n) for n in names)
     return features, spells
 
 
@@ -1162,7 +1710,12 @@ def find_subclasses(doc: Document, document: str, secs: list[Section] | None = N
         if now is not None:
             top = now["rank"]
             if s.title and NOT_A_FEATURE.search(s.text[:500]):
-                now = None           # a spell or a creature between them
+                # A creature under a smaller title, with more features after it, is of the feature that calls it.
+                after = next((x for x in secs[i + 1:] if is_feature(x) or x.title and x.rank > top + 0.1), None)
+                if re.match(r"hit points?$", s.title, re.I) or not (now["chain"] and s.rank < top - 0.1 and after is not None and is_feature(after) and abs(after.rank - top) <= 0.1):
+                    now = None       # a spell or a creature between them
+                else:
+                    now["pets"].append(s)
             elif not feature and s.title and not s.run_in and s.rank > top + 0.1:
                 now = None           # a larger title: something new begins
             elif not feature and s.title and abs(s.rank - top) <= 0.1 and not now["chain"]:
@@ -1202,7 +1755,7 @@ def find_subclasses(doc: Document, document: str, secs: list[Section] | None = N
                         j -= 1
                     head = None
                 now = {"head": head, "chain": chain, "key": [id(c) for c in chain[:1]], "rank": s.rank,
-                       "items": items, "start": start, "end": i}
+                       "items": items, "start": start, "end": i, "pets": []}
                 groups.append(now)
         if now is not None and (feature or s.title or s.parts):
             now["items"].append(s)
@@ -1254,9 +1807,10 @@ def _group(g, secs, doc, document, is_feature):
                           "guess": not (s.level or tables.get(_flat(s.title)))})
         elif built and built[-1]:
             if s.title:
-                built[-1]["parts"].append(("p", f"**{s.title}.**" if not s.parts or s.parts[0][0] != "p"
-                                           else f"**{s.title}.** {s.parts[0][1]}"))
-                built[-1]["parts"].extend(s.parts if not s.parts or s.parts[0][0] != "p" else s.parts[1:])
+                name = s.printed or s.title
+                inline = s.parts and s.parts[0][0] == "p" and not s.parts[0][1].startswith("- ")
+                built[-1]["parts"].append(("p", f"**{name}.** {s.parts[0][1]}" if inline else f"**{name}.**"))
+                built[-1]["parts"].extend(s.parts[1:] if inline else s.parts)
             else:
                 built[-1]["parts"].extend(s.parts)
             built[-1]["sec"].last_page = max(built[-1]["sec"].last_page, s.last_page)
@@ -1298,7 +1852,7 @@ def _group(g, secs, doc, document, is_feature):
         text = " ".join(b["sec"].prose for b in mine)
         intro = head if head else (g["chain"][0] if g["chain"] else None)
         around = [s for s in ([intro] if intro else []) + [c for c in chain if c is not intro]]
-        everything = " ".join(s.text for s in around) + " " + " ".join(s.text for s in items)
+        everything = " ".join(s.text for s in around) + " " + " ".join(s.text for s in items if s not in g["pets"])
         if re.search(r"\bHit (?:Dice|Die|Point Die)\b", everything) and re.search(r"\bProficienc|\bSaving Throws?\b", everything) \
                 and not owner:
             whole.append({"title": name, "text": "\n\n".join(f"{b['sec'].title}\n{b['sec'].text}" for b in mine),
@@ -1331,7 +1885,7 @@ def _group(g, secs, doc, document, is_feature):
             if s.title and GENERIC.match(s.title) and s not in items:
                 lede += [p for k, p in s.parts if k == "p"]
         out.append(record_of(doc, document, name, cls, how, feats, lede, pages, spells if len(split) == 1 else None, source,
-                             _edition([_with(b) for b in mine]), next((k for c in ([head] if head else []) + around for k in c.kinds), "")))
+                             _edition([_with(b) for b in mine]), next((k for c in ([head] if head else []) + around for k in c.kinds), ""), dice_of([(shown(b["sec"].title) or name, b["parts"]) for b in mine])))
     return out, whole
 
 
@@ -1358,13 +1912,13 @@ def _off_paper(doc, pages):
     return f"On page {cut[0]} some words run off the edge of the paper, so they are not in the PDF. " if cut else ""
 
 
-def record_of(doc, document, name, cls, how, feats, lede, pages, spells, source, edition, subtitle=""):
+def record_of(doc, document, name, cls, how, feats, lede, pages, spells, source, edition, subtitle="", rolls=(), notes=()):
     return {
         "id": _slug(name), "name": name, "class": cls, "classSource": how, "kind": "subclass",
         "ruleset": edition, "features": feats,
         "flavor": {"eyebrow": document, "subtitle": subtitle, "quote": "", "lede": lede},
-        "rollTables": [], "spellTable": {"byLevel": spells} if spells else None,
-        "designNotes": [], "pages": pages, "adapter": "pdf", "fidelity": "low", "nameSource": source,
+        "rollTables": list(rolls), "spellTable": {"byLevel": spells} if spells else None,
+        "designNotes": list(notes), "pages": pages, "adapter": "pdf", "fidelity": "low", "nameSource": source,
         "extractionWarning": f"Read from pages {pages[0]} to {pages[1]} of a PDF, which has no marks for titles and levels. "
                              + (SCANNED + " " if doc.ocr else "") + _off_paper(doc, pages)
                              + ("Nothing on the page names this subclass, so check its name. " if source == "inferred" else "")

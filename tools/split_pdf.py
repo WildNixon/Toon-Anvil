@@ -1679,13 +1679,18 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
         blocks = blocks_from(pages)
 
     buckets: dict[str, list] = {}
+    # What the chapters hold already, as letters only: the same words are not a rule of their own too.
+    held = pdf_layout._flat("|".join([x["text"] for s in subclasses for x in s["features"] + s["designNotes"]] + [
+        x["text"] for k in ("classes", "feats", "rules") for x in chapters[k]])) if chapters else ""
     for i, b in enumerate(blocks):
         b["order"] = i
         kind, conf, evidence = classify(b)
         b["kind"] = kind
         b["confidence"] = conf
         b["evidence"] = evidence
-        if chapters and kind in ("spell", "magic_item", "mechanic", "feat") and pdf_layout._flat(b["title"]) in chapters["titles"]:
+        start = pdf_layout._flat(b["text"])[:60] if kind == "mechanic" else ""
+        if chapters and kind in ("spell", "magic_item", "mechanic", "feat") and (
+                pdf_layout._flat(b["title"]) in chapters["titles"] or len(start) == 60 and start in held):
             kind = b["kind"] = "unclassified"
             b["confidence"], b["evidence"] = 0.0, "a part of its class"
         buckets.setdefault(kind, []).append(b)

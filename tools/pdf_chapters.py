@@ -20,11 +20,12 @@ has one. Nothing rests on it alone, and a book without one is read as well.
 """
 from __future__ import annotations
 
+import copy
 import re
 from collections import Counter
 from difflib import SequenceMatcher
 
-from pdf_layout import (GENERIC, JUNK, SHAPE, _edition, _flat, _tables, _with, features_of, markdown, record_of,
+from pdf_layout import (dice_of, find_subclasses, GENERIC, JUNK, SHAPE, _edition, _flat, _tables, _with, features_of, markdown, record_of,
                         shown, NTH, ORDINALS)
 
 HIT_DICE = re.compile(r"\bHit (?:Point )?(?:Dice|Die)\b\W{0,8}\d*\s?d\d+\s*(?:per|for each)\s+(?:(?!level)([\w' -]{2,24}?)\s+)?levels?\b"
@@ -38,6 +39,8 @@ STAT_LINE = re.compile(r"(?<=[^\n(]) (?=(?:Hit Points|Speed|Saving Throws|Skills
 ABOUT = re.compile(r"^(?:creating|playing|building|becoming) an?\b|^quick build$|^multi-?class|^equipment$|^starting\b|^hit points?$|^proficienc|"
                    r"^spell ?casting$|^ability score (?:improvement|increase)$|\bspell list$|\bspells$|^class features?$", re.I)
 FEATS = re.compile(r"^(?:new |general |origin |epic boon |epic |racial |species |weapon |fighting style |class |other |more )*feats$", re.I)
+# A title over things to choose from, each with a name of its own.
+LISTS = re.compile(r"\b(?:talents|invocations|infusions|maneuvers|metamagic|options|rites|mutagens|tricks|techniques|formulas|runes|gadgets|secrets|curses)$", re.I)
 CONDITION = re.compile(r"^(?:restrictions?|prerequisites?|requirements?)\b", re.I)
 # How a spell, or a magic item, begins under its name.
 OWN_KIND = re.compile(r"[^.]{0,60}\b(?:cantrip|\d(?:st|nd|rd|th)[- ]level (?:abj|conj|div|ench|evoc|illu|necr|trans)\w+)|.{0,120}\bCasting Time\b"
@@ -109,6 +112,8 @@ class Part:
     def __init__(self, sec, at):
         self.sec, self.at, self.title, self.rank = sec, at, sec.title, sec.rank
         self.inside = False              # of a stat block or a box: no title of the book
+        self.stat = None                 # the title of the stat block it is of
+        self.note = False                # a box beside the text
 
 
 def _parts(secs):
@@ -118,12 +123,14 @@ def _parts(secs):
     stat = None
     for p in parts:
         if p.title:
-            if STAT.search(p.sec.text[:400]) or (boxed and p.sec.box and p.sec.rank > 0):
+            if STAT.search(p.sec.text[:400]):
                 p.inside, stat = True, p
-            elif stat and (STAT_PART.match(p.title) or (p.sec.box and p.sec.box == stat.sec.box)):
+            elif stat and (STAT_PART.match(p.title) or p.sec.box and p.sec.box == stat.sec.box or p.sec.run_in and p.sec.box == stat.sec.box):
                 p.inside = True
             else:
                 stat = None
+                p.inside = p.note = bool(boxed and p.sec.box and p.sec.rank > 0)
+            p.stat = stat
         else:
             p.inside = True
         p.inside = p.inside or p.sec.run_in
@@ -161,6 +168,12 @@ def _chapters(parts):
         name = title if not word or _flat(word) in (_flat(title), _flat(re.sub(r"^the\s+", "", title, flags=re.I))) else word.title()
         out.append((best, _end(parts, best), re.sub(r"^the\s+", "", name, flags=re.I), i))
     return out
+
+
+def _is_class(parts):
+    """Hit dice and skills may be a companion's. A class has a table of levels, or says what its heroes begin with."""
+    return any(len(_named_in(p.sec)) > 4 for p in parts) or any(
+        re.search(r"\bHit Points at (?:1st|first|level 1|higher)\b|\bProficiencies\b|\bStarting Equipment\b", f"{p.title} {p.sec.text}", re.I) and not p.stat for p in parts)
 
 
 def _named_in(sec):
@@ -225,6 +238,10 @@ def _chapter(doc, parts, first, end, name, body, listed, document):
     def levels_under(i):
         return {p.sec.level for p in kids(i) if p.sec.level and not ABOUT.search(p.title)}
 
+    def entries(i):
+        """The titles right under this one, without what stands under them."""
+        return [p for p in kids(i) if p.rank >= max(q.rank for q in kids(i)) - 0.1]
+
     known = SHAPE.get(cls)
 
     def is_listed(title):
@@ -253,7 +270,7 @@ def _chapter(doc, parts, first, end, name, body, listed, document):
     if strong:
         rank = Counter(round(parts[i].rank, 1) for i in strong).most_common(1)[0][0]
         strong = [i for i in strong if abs(parts[i].rank - rank) <= 0.1]
-    heads, extra = {}, {}
+    heads, more_lists = {}, []
     if strong:
         over = {}                                # the larger title each stands under
         last = None
@@ -283,6 +300,10 @@ def _chapter(doc, parts, first, end, name, body, listed, document):
                     i > zone and may_be(i) and is_listed(p.title) and kids(i)):
                 now = i
                 heads[i] = set()
+            elif now is not None and LISTS.search(p.title) and (not p.sec.level or is_own(p.title)) and _to_choose(entries(i)) \
+                    and (_spoken_of(p.title, parts[first:min(heads)], name) or _conditions(entries(i))):
+                now = None                       # "Eldritch Invocations", as large as a patron's name
+                more_lists.append(i)
             elif now is not None:
                 heads[now].add(i)                # a feature, or a list, of the one before
     # The level a subclass of this class begins at.
@@ -292,24 +313,67 @@ def _chapter(doc, parts, first, end, name, body, listed, document):
     subs = []
     for i, more in heads.items():
         stop = min([end, *(j for j in range(i + 1, end) if not parts[j].inside and parts[j].rank >= rank - 0.1 and j not in more)])
-        subs.append(_subclass(doc, parts, i, stop, more, cls, document, begins, usual))
+        subs.append(_subclass(doc, parts, i, stop, more, cls, document, begins, usual, expected))
     starts = min(heads) if heads else end
     cut = starts
     while cut - 1 > body and not parts[cut - 1].inside and heads and parts[cut - 1].rank > rank + 0.1:
         cut -= 1                                 # "The Oaths", over the first of them
     ends = {i: min([end, *(j for j in range(i + 1, end) if not parts[j].inside and parts[j].rank >= rank - 0.1)]) for i in heads}
-    lists, i = [], cut
+    lists, feats, i, others, free, after = [], [], cut, [], set(), []
     while heads and i < end:
         inside_sub = next((k for k in heads if k <= i < max([ends[k], *(_end(parts, m) for m in heads[k])])), None)
-        if inside_sub is not None or parts[i].inside or parts[i].rank <= rank + 0.1:
+        if inside_sub is not None or parts[i].inside or parts[i].rank <= rank + 0.1 and i not in more_lists:
             i += 1
             continue
         stop = min(end, _end(parts, i))
-        if not any(i < h < stop for h in heads):
-            lists.extend(_list(parts, i, stop, name))
+        if i > starts and not any(i < h < stop for h in heads):
+            found = [] if LISTS.search(parts[i].title) else _by_looks(doc, document, [p.sec for p in parts[i:stop]])
+            if found:                            # subclasses for other classes, after the class
+                others.extend(found)
+            elif FEATS.match(parts[i].title):
+                feats.extend(_feats(parts, i)[0])
+            elif i in more_lists or _spoken_of(parts[i].title, parts[first:starts], name):
+                mine = _list(parts, i, stop, name)
+                lists.extend(mine)
+                if mine:                         # what is said of the whole list is the class's
+                    lead = next((p.at for p in parts[i + 1:stop] if not p.inside), stop)
+                    after.extend(x for x in (parts[i].title, *(p.sec.text for p in parts[i:lead])) if x)
+            else:
+                free.update(range(i, stop))      # rules of their own
+                stop = i + 1                     # and perhaps feats within them
+            i = stop
+            continue
         i += 1
-    text = "\n\n".join("\n".join(x for x in (p.title, p.sec.text) if x) for p in parts[first:cut])
-    return subs, {"title": name, "text": text, "page": parts[first].sec.page, "chars": len(text)}, lists
+    text = "\n\n".join(["\n".join(x for x in (p.sec.printed or p.title, p.sec.text) if x) for p in parts[first:starts]] + after)
+    return subs + others, {"title": name, "text": text, "page": parts[first].sec.page, "chars": len(text)}, lists, feats, free
+
+
+def _by_looks(doc, document, secs):
+    """What pdf_layout makes of these sections, on copies: it joins them as it goes."""
+    mine = [copy.copy(s) for s in secs]
+    for s in mine:
+        s.parts, s.kinds = list(s.parts), list(s.kinds)
+    return find_subclasses(doc, document, mine)[0]
+
+
+def _conditions(entries):
+    """Do most of these ask something of the one who takes them?"""
+    return sum(1 for p in entries if CONDITION.match(p.sec.text.strip("* "))) > 0.5 * len(entries)
+
+
+def _to_choose(entries):
+    """Three things or more, and no levels at which they come by themselves."""
+    return len(entries) > 2 and (_conditions(entries) or not any(p.sec.level for p in entries))
+
+
+def _spoken_of(title, own, name):
+    """Does the class itself speak of this list, or the list of the class?"""
+    word = re.sub(r"s$", "", re.sub(r"\(.*?\)", "", title).strip(), flags=re.I)
+    if any(re.search(rf"\b{re.escape(w)}", title, re.I) for w in name.split() if len(w) > 3):
+        return True
+    last = re.sub(r"(?:ies|s)$", "", word.split()[-1], flags=re.I) if word else ""
+    text = " ".join(f"{p.title} {p.sec.text}" for p in own)
+    return bool(word) and bool(re.search(rf"\b{re.escape(word)}", text, re.I) or len(last) > 4 and re.search(rf"\b{re.escape(last)}", text, re.I))
 
 
 def _own_end(parts, first, end, body, own):
@@ -343,13 +407,13 @@ def _add(built, p):
     s = p.sec
     if not s.title:
         built["parts"].extend(s.parts)
-    elif s.parts and s.parts[0][0] == "p":
-        built["parts"] += [("p", f"**{s.title}.** {s.parts[0][1]}"), *s.parts[1:]]
+    elif s.parts and s.parts[0][0] == "p" and not s.parts[0][1].startswith("- "):
+        built["parts"] += [("p", f"**{s.printed.strip(' .:')}.** {s.parts[0][1]}"), *s.parts[1:]]
     else:
-        built["parts"] += [("p", f"**{s.title}.**"), *s.parts]
+        built["parts"] += [("p", f"**{s.printed.strip(' .:')}.**"), *s.parts]
 
 
-def _subclass(doc, parts, i, stop, more, cls, document, begins=3, usual=()):
+def _subclass(doc, parts, i, stop, more, cls, document, begins=3, usual=(), expected=()):
     head = parts[i].sec
     mine = parts[i + 1:stop]
     ranks = [p.rank for p in mine if not p.inside and p.at not in more]
@@ -357,33 +421,93 @@ def _subclass(doc, parts, i, stop, more, cls, document, begins=3, usual=()):
     # One title for all of its levels, and the later ones only over the lists below it.
     levels = {p.sec.level for p in mine if p.sec.level and not p.inside and (p.at in more or p.rank >= top - 0.1)}
     lower = {p.at for p in mine if not p.inside and p.sec.level and p.sec.level > max(levels, default=20) and p.sec.prose} if len(levels) == 1 else set()
+    def words(b):
+        return " ".join(t for k, t in b["parts"] if k == "p")
+
+    def calls(title, among, loose=True):
+        """The features with this name, or else those that speak of it, the likeliest first."""
+        stem = re.sub(r"\s+(?:options?|list|effects?|table)$", "", title, flags=re.I)
+        name, how = re.escape(stem), re.I if " " in stem else 0
+        tests = (lambda b: _flat(b["title"]) in (_flat(title), _flat(stem)),
+                 lambda b: re.search(rf"\b{name}\b(?=[^.]{{0,20}}\b(?:stat|list|table|below)\b)", words(b), how),
+                 lambda b: re.search(rf"\b{name}\b", words(b), how), lambda b: _flat(title) in _flat(b["title"]) or _flat(b["title"]) in _flat(title))
+        for test in tests:
+            hits = [b for b in among if test(b)]
+            if hits:
+                return hits
+            if test is tests[2] and not loose:
+                break
+        return []
+
     built, before, spells = [], {"parts": []}, {}
+    blocks, notes, tables = [], [], []
     for p in mine:
         for k, v in _tables(p.sec)[1].items():
             spells.setdefault(k, []).extend(x for x in v if x not in spells.get(k, []))
-        if not p.inside and (p.at in more or p.at in lower or p.rank >= top - 0.1) and not JUNK.match(p.title):
+        if p.stat:                               # it goes to the feature that calls it, and not to the one it happens to follow
+            if not blocks or blocks[-1][0] is not p.stat:
+                blocks.append((p.stat, {"parts": []}))
+            _add(blocks[-1][1], p)
+            if p is p.stat:
+                blocks[-1][1]["parts"] = [(k, STAT_LINE.sub("\n\n", t) if k == "p" else t) for k, t in blocks[-1][1]["parts"]]
+        elif p.note:
+            notes.append({"name": shown(p.title), "text": p.sec.text})
+        elif not p.inside and (p.at in more or p.at in lower or p.rank >= top - 0.1) and not JUNK.match(p.title):
             if CONDITION.match(p.title) and not p.sec.level:
                 _add(before, p)
                 continue
-            built.append({"sec": p.sec, "title": shown(p.title), "parts": list(p.sec.parts), "level": p.sec.level, "guess": not p.sec.level})
+            title = shown(p.title)
+            built.append({"sec": p.sec, "title": f"{title}... (cut off on the page)" if p.sec.cut else title, "parts": list(p.sec.parts),
+                          "level": p.sec.level, "guess": not p.sec.level})
+        elif p.title and not p.inside and re.search(r"\bspells$", p.title, re.I) and _tables(p.sec)[1] \
+                and not (built and re.search(r"\bspell", f"{built[-1]['title']} {words(built[-1])}", re.I)):
+            # "Kiln Spells" over a table is a part of its own, however small its title.
+            built.append({"sec": p.sec, "title": shown(p.title), "parts": list(p.sec.parts), "level": min(map(int, _tables(p.sec)[1])), "guess": False})
+        elif p.title and not p.inside and p.sec.parts and all(k == "table" for k, _ in p.sec.parts) and built:
+            tables.append((p, built[-1]))
         else:
             _add(built[-1] if built else before, p)
-    # A list with no level of its own ("Arrow Tricks") has that of the feature that speaks of it.
-    for n, b in enumerate(built):
-        if not b["level"]:
-            word = re.sub(r"\s+(?:options?|list|effects?)$", "", b["title"], flags=re.I)
-            said = [x["level"] for x in built[:n] if x["level"] and not x["guess"] and (
-                _flat(word) == _flat(x["title"]) or re.search(rf"\b{re.escape(b['title'])}\b", " ".join(t for k, t in x["parts"] if k == "p")))]
-            if said:
-                b["level"] = min(said)
+    for p, last in tables:                       # a table with its own small title is of the feature that speaks of it
+        _add(next(iter(calls(shown(p.title), built, loose=False)), last), p)
+
+    # A title with nothing but a die's table under it is the table of the feature that names it, or of the introduction.
+    for b in [b for b in built if not b["level"] and len(words(b)) < 400 and dice_of([("", b["parts"])])]:
+        others = [x for x in built if x is not b]
+        home = next(iter(calls(b["title"], others)), None) or (before if not any(x["level"] for x in built[:built.index(b)]) and others else None)
+        if home:
+            _add(home, Part(b["sec"], 0))
+            built = others
+    home = None
+    for head_of, block in blocks:                # four beasts, and the text names the first: they stay together
+        home = next(iter(calls(shown(head_of.title), built)), None) or home
+        if home:
+            home["parts"] += block["parts"]
+        else:
+            notes.append({"name": shown(head_of.title), "text": "\n\n".join(t if k == "p" else markdown(t) for k, t in block["parts"])})
+
     # Not one level after the first is printed: the last features stand at the levels its sisters have them.
     later = [n for n in usual if n > begins]
     tail = built[-len(later):] if later else []
     if tail and len(built) > len(later) and not any(b["level"] and b["level"] > begins for b in built) and not any(b["level"] for b in tail):
         for b, n in zip(tail, later):
             b["level"] = n
-    now = begins
-    for b in built:
+    now, printed = begins, False
+    for n, b in enumerate(built):
+        if not b["level"]:
+            # "At 5th, you learn it": the number is there, and the word is not.
+            m = re.match(r"\W*(?:(?:starting|beginning) )?(?:at|from) (\d{1,2})(?:st|nd|rd|th)?\b(?! (?:feet|or))", words(b), re.I)
+            home = min(calls(b["title"], built[:n], loose=False), key=lambda x: x["level"], default=None)
+            spare = [x for x in usual if x > now and x not in {y["level"] for y in built}]
+            after = next((x["level"] for x in built[n + 1:] if x["level"]), 21)
+            if m and int(m.group(1)) in {*usual, *expected}:
+                b["level"] = int(m.group(1))
+            elif home and home["level"]:
+                b["level"] = home["level"]       # a list ("Arrow Tricks") has that of the feature that speaks of it
+                continue
+            elif printed and now > begins and spare and spare[0] < after and len(words(b)) > 80 and not re.match(r"(?:optional|variant|alternat)", b["title"], re.I) and re.search(r"\byou can\b", words(b)):
+                b["level"] = spare[0]            # its sisters have a feature there, and this one is named nowhere else
+        else:
+            printed = True
         now = b["level"] = b["level"] or now
     feats = features_of(built, begins)
     feats.sort(key=lambda f: f["level"])
@@ -391,7 +515,8 @@ def _subclass(doc, parts, i, stop, more, cls, document, begins=3, usual=()):
     lede = [t if k == "p" else markdown(t) for k, t in [*head.parts, *before["parts"]]]
     spells = {k: v for k, v in spells.items() if v}
     return record_of(doc, document, shown(head.title), cls, "chapter", feats, lede, pages, spells or None, "anchor",
-                     _edition([_with(b) for b in built]), next(iter(head.kinds), ""))
+                     _edition([_with(b) for b in built]), next(iter(head.kinds), ""),
+                     dice_of([(shown(head.title), before["parts"] + head.parts), *((b["title"], b["parts"]) for b in built)]), notes)
 
 
 def _list(parts, i, stop, name):
@@ -401,7 +526,18 @@ def _list(parts, i, stop, name):
     if len(kids) < 3 or sum(1 for p in kids if OWN_KIND.match(p.sec.text)) > 0.5 * len(kids):
         return []
     top = max(p.rank for p in kids)
-    return [{**x, "of": shown(parts[i].title), "class": name.lower()} for x in _leaves(parts[i + 1:stop], top)]
+    out = []
+    for p, x in zip([p for p in parts[i + 1:stop] if not p.inside and p.rank >= top - 0.1], _leaves(parts[i + 1:stop], top)):
+        within = [q for q in parts[p.at + 1:_end(parts, p.at)] if not q.inside]
+        if LISTS.search(p.title) and len(within) > 2:        # talents under "Ember Talents": each is one of its own
+            high = max(q.rank for q in within)
+            head = "\n\n".join(_leaves([p, *(q for q in parts[p.at + 1:within[0].at])], p.rank)[0]["text"].split("\n\n"))
+            if head:
+                out.append({"title": x["title"], "text": head, "page": x["page"], "chars": len(head), "of": shown(parts[i].title), "class": name.lower()})
+            out += [{**y, "of": x["title"], "class": name.lower()} for y in _leaves(parts[p.at + 1:_end(parts, p.at)], high)]
+        else:
+            out.append({**x, "of": shown(parts[i].title), "class": name.lower()})
+    return out
 
 
 def _leaves(parts, top):
@@ -419,15 +555,23 @@ def _leaves(parts, top):
 
 
 def _feats(parts, i):
-    """Every feat under a title "Feats", with those under "Racial Feats" within it."""
+    """(feats, lists, end) under a title "Feats", with those under "Racial Feats" within it.
+
+    A list with entries of its own among them ("Late Talents") is no part of the feat it follows."""
     stop = _end(parts, i)
     # A second list of the same size follows ("Racial Feats" after "Feats").
     kids = [p for p in parts[i + 1:stop] if not p.inside and not FEATS.match(p.title)]
     if len(kids) < 3:
-        return [], stop
+        return [], [], stop
     top = Counter(p.rank for p in kids).most_common(1)[0][0]
-    inner = [p for p in parts[i + 1:stop] if p.inside or not FEATS.match(p.title)]
-    return [f for f in _leaves(inner, top) if f["text"]], stop
+    lists, out = [], set()
+    for p in kids:
+        end = _end(parts, p.at)
+        if p.at not in out and LISTS.search(p.title) and len([q for q in parts[p.at + 1:end] if not q.inside]) > 2:
+            lists.append((p.at, end))
+            out.update(range(p.at, end))
+    inner = [p for p in parts[i + 1:stop] if p.at not in out and (p.inside or not FEATS.match(p.title))]
+    return [f for f in _leaves(inner, top) if f["text"]], lists, stop
 
 
 def _stat_blocks(parts):
@@ -439,7 +583,8 @@ def _stat_blocks(parts):
             for q in parts[i + 1:]:
                 if not q.inside or not q.title or STAT.search(q.sec.text[:400]):
                     break
-                text.append(f"{q.title}. {_said(q.sec)}" if q.sec.run_in else f"{q.title}\n{_said(q.sec)}")
+                named = q.sec.printed or q.title
+                text.append(f"{named}. {_said(q.sec)}" if q.sec.run_in else f"{named}\n{_said(q.sec)}")
             text = "\n".join(text)
             out.append({"title": shown(p.title), "text": text, "page": p.sec.page, "chars": len(text)})
     return out
@@ -460,19 +605,34 @@ def read_chapters(doc, secs, document) -> dict | None:
     out = {"subclasses": [], "classes": [], "feats": [], "rules": [], "monsters": _stat_blocks(parts)}
     taken = set()
     for first, end, name, body in chapters:
-        subs, whole, lists = _chapter(doc, parts, first, end, name, body, listed_under(contents, name), document)
-        if not subs and len(chapters) == 1:
-            return None                          # a class by itself, or something else that has hit dice
+        subs, whole, lists, feats, free = _chapter(doc, parts, first, end, name, body, listed_under(contents, name), document)
+        if not subs:
+            # No subclass by the class's own order: what the looks of each title alone make of it.
+            subs = _by_looks(doc, document, secs[first:end])
+            title = shown(parts[first].title)
+            if len(chapters) == 1 or any(alike(s["name"], title) >= 0.84 for s in subs) or not _is_class(parts[first:end]):
+                continue                         # a class by itself, or a subclass whose companion has hit dice
+            for s in subs:
+                s["class"], s["classSource"] = (s["class"], s["classSource"]) if s["classSource"] == "said" else (name.lower(), "chapter")
         out["subclasses"] += subs
         out["classes"].append(whole)
         out["rules"] += lists
-        taken.update(range(first, end))
+        out["feats"] += feats
+        taken.update(set(range(first, end)) - free)
+    if not out["classes"]:
+        return None
     i = 0
     while i < len(parts):
         if i not in taken and not parts[i].inside and FEATS.match(parts[i].title):
-            feats, stop = _feats(parts, i)
+            feats, lists, stop = _feats(parts, i)
             if feats:
                 out["feats"] += feats
+                for at, to in lists:             # whose they are, their conditions say
+                    said = " ".join(p.sec.text for p in parts[at:to])
+                    kind = shown(parts[at].title).split()[-1].lower()
+                    whose = max((c["title"] for c in out["classes"]), key=lambda c: len(re.findall(rf"\b{re.escape(c)}\b", said, re.I))
+                                + 5 * any(x["class"] == c.lower() and x["of"].lower().endswith(kind) for x in out["rules"]))
+                    out["rules"] += _list(parts, at, to, whose)
                 taken.update(range(i, stop))
                 i = stop
                 continue
