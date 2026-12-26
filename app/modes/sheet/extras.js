@@ -116,7 +116,7 @@ export function offerDice(card, roll, redraw, { character, derived } = getState(
  * `change(edit)` saves the hero, and answers nothing when that was refused.
  */
 export const deathAfterAll = (res, change, whose = {}) => (res.outcome !== 'failure' ? null : async (total) => {
-  if (total < 10) { toast('It stays a failure', 'bad'); return true; }
+  if (total < (res.dc ?? 10)) { toast('It stays a failure', 'bad'); return true; }
   let counted = false;
   if (!await change((hero) => { const out = acts.turnDeathSave(hero); counted = out.counted; return out.hero; })) return false;
   if (counted) await logAfter('journal', { text: `The death save is a success after all, with ${total}` }, whose);

@@ -9,7 +9,7 @@
 
 import { namesFor, readRolls } from './tilts.js';
 import {
-  resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave,
+  resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave, upAgain,
 } from './engine.js';
 
 /**
@@ -151,13 +151,17 @@ export function deathEdge(d) {
  * Roll a death save. Exhaustion counts against it like any d20 test, and what
  * is added to every save is added. `mode` is what somebody chose for this roll,
  * on top of the hero's own rules.
+ * `rule` is the rule of the table, settingsOf(rules, 'dying'), or nothing for the book.
  */
-export function rollDeathSave(d, rng, mode = {}) {
+export function rollDeathSave(d, rng, mode = {}, rule = undefined) {
   const edge = deathEdge(d);
-  return deathSave(rng, { mod: (d.d20Penalty || 0) + (d.saves?.con?.bonus || 0), twenty: edge.twenty, dice: d.deathDice || [],
+  return { ...(keeps(rule) ? { keep: rule.keep } : {}), ...deathSave(rng, { dc: rule?.dc ?? 10, mod: (d.d20Penalty || 0) + (d.saves?.con?.bonus || 0), twenty: edge.twenty, dice: d.deathDice || [],
     advantage: Boolean(mode.advantage) || edge.advantage,
-    disadvantage: Boolean(mode.disadvantage) || edge.disadvantage });
+    disadvantage: Boolean(mode.disadvantage) || edge.disadvantage }) };
 }
+
+/** Does this table keep failures past the first hit point? `rule` is settingsOf(rules, 'dying'). */
+export const keeps = (rule) => ['short', 'long'].includes(rule?.keep);
 
 /**
  * Put a rolled death save on the hero as they are now. `counted` is false
@@ -166,12 +170,13 @@ export function rollDeathSave(d, rng, mode = {}) {
  */
 export function takeDeathSave(hero, res) {
   if (Number(hero.hp?.current ?? 1) > 0) return { hero, counted: false };
+  const ds = hero.deathSaves || {};
+  const keep = res.keep ? { keep: res.keep } : {};
   if (res.outcome === 'revive') {
     return { counted: true, hero: { ...hero, hp: { ...hero.hp, current: 1 },
-      deathSaves: { successes: 0, failures: 0 } } };
+      deathSaves: upAgain({ failures: ds.failures, ...keep }) } };
   }
-  const ds = hero.deathSaves || {};
-  return { counted: true, hero: { ...hero, deathSaves: {
+  return { counted: true, hero: { ...hero, deathSaves: { ...keep,
     successes: Math.min(3, (ds.successes || 0) + res.successes),
     failures: Math.min(3, (ds.failures || 0) + res.failures) } } };
 }

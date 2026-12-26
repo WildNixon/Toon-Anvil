@@ -308,17 +308,17 @@ export function setExhaustion(hero, level) {
  * Returns the deltas to apply to {successes, failures} plus the outcome.
  * `mod` is what exhaustion takes off: a death save is a d20 test like any other.
  */
-export function deathSave(rng = defaultRng, { mod = 0, advantage = false, disadvantage = false, twenty = 20, dice = [] } = {}) {
+export function deathSave(rng = defaultRng, { mod = 0, advantage = false, disadvantage = false, twenty = 20, dice = [], dc = 10 } = {}) {
   const r = d20({ mod, advantage, disadvantage, rng, dice });
   let successes = 0;
   let failures = 0;
   let outcome;
   if (r.nat >= twenty) { outcome = 'revive'; }
   else if (r.nat === 1) { failures = 2; outcome = 'critical failure'; }
-  else if (r.total >= 10) { successes = 1; outcome = 'success'; }
+  else if (r.total >= dc) { successes = 1; outcome = 'success'; }
   else { failures = 1; outcome = 'failure'; }
   return {
-    roll: r, successes, failures, outcome,
+    roll: r, successes, failures, outcome, dc,
     events: [{ type: 'death_save', payload: { roll: r.nat, result: outcome } }],
   };
 }
@@ -527,7 +527,18 @@ export function settleDeathSaves(character) {
   const ds = character?.deathSaves;
   if (!(Number(character?.hp?.current) > 0)) return character;
   if (!ds || (!ds.successes && !ds.failures)) return character;
-  return { ...character, deathSaves: { successes: 0, failures: 0 } };
+  const deathSaves = upAgain(ds);
+  return !ds.successes && ds.failures === deathSaves.failures ? character : { ...character, deathSaves };
+}
+
+/**
+ * The death saves of somebody who has hit points again. A table can keep the
+ * failures until a rest: whoever put them down wrote `keep` beside them ('short'
+ * or 'long'). Who had failed three was dead, and is raised with a clean slate.
+ * Twin: up_again() in tools/giving.py.
+ */
+export function upAgain(ds) {
+  return ds?.keep && ds.failures > 0 && ds.failures < 3 ? { successes: 0, failures: ds.failures, keep: ds.keep } : { successes: 0, failures: 0 };
 }
 
 const perDie = (die, con) => Math.max(1, (die + 1) / 2 + con);
@@ -621,6 +632,7 @@ export function shortRest(character, derived, { dice = null, spendHitDice = 0, r
       ...(derived.spellcasting?.pact ? { pactUsed: 0 } : {}),
       ...(derived.shortRestEasesExhaustion && derived.exhaustion
         ? easeExhaustion(character, derived) : {}),
+      ...(character.deathSaves?.keep === 'short' ? { deathSaves: { successes: 0, failures: 0 } } : {}),
       ...passed.patch,
       ...(ended?.events.length ? { concentration: null, concentrationId: null, concentrationSaves: null, concentrationLast: null } : {}),
     },

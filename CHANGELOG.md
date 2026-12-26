@@ -41,6 +41,14 @@ What a player does reaches the fight. Reload any page that is still open.
   their most with a roll on top, or the dice and the number both doubled: for a hero's
   attacks, for spells that roll to hit and for foes. A foe's critical hit can be a
   plain one against heroes below a level, and the DM's line says so.
+- **Dying as the table has it.** The number a death save needs, from 5 to 15. Failures
+  can stay until a short or a long rest, whoever heals the hero. Dropping to 0 can
+  cost a level of exhaustion or two.
+- **Instant death.** A hero struck to 0 dies at once when what is left over is as much
+  as their most hit points, as the rulebook has it. A new campaign has it. One from
+  before plays on without it, and the DM is offered it once.
+- **System shock.** After one blow of half a hero's hit points the fight offers the DM
+  a Constitution save. What a failure does is the DM's to say.
 - **A change that waits for the end of a fight** is made when the DM clears the fight,
   and before the next initiative is rolled.
 - **Whose phone is behind.** When a player's last roll was by the rules as they were,

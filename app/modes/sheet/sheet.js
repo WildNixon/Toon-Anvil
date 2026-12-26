@@ -469,6 +469,11 @@ function heroPanel(d) {
     hands.append(el('p', { class: 'hero-note' }, `${d.hp.temp} temporary, lost first. `,
       el('button', { type: 'button', class: 'act ghost small', onClick: dropTemp }, 'Clear')));
   }
+  const kept = d.hp.current > 0 && d.deathSaves?.keep ? d.deathSaves.failures : 0;
+  if (kept) {
+    hands.append(el('p', { class: 'hero-note is-bad' },
+      `${kept} failed death save${kept === 1 ? '' : 's'} still count${kept === 1 ? 's' : ''}, until a ${d.deathSaves.keep} rest.`));
+  }
   if (d.exhaustion >= 6) {
     hands.append(el('p', { class: 'hero-note is-bad' }, 'Exhaustion 6: dead.'));
   } else if (d.exhaustion > 0) {
@@ -941,6 +946,8 @@ function deathPanel(d) {
       'Stable - unconscious, but the dice are done with you.'));
   } else {
     const edge = acts.deathEdge(d);
+    const { dc = 10 } = settingsOf(getState().tableRules, 'dying') || {};
+    if (dc !== 10) wrap.append(el('p', { class: 'death-word' }, `At this table a death save needs ${dc}.`));
     wrap.append(el('button', {
       class: 'act', onClick: () => { if (!secondTap('death')) oneAtATime('death', rollDeathSave); },
     }, `Death save${edge.advantage === edge.disadvantage ? '' : edge.advantage ? ', with advantage' : ', with disadvantage'}`));
@@ -949,13 +956,13 @@ function deathPanel(d) {
 }
 
 async function rollDeathSave() {
-  const res = acts.rollDeathSave(getState().derived, undefined, takeRollMode());
+  const res = acts.rollDeathSave(getState().derived, undefined, takeRollMode(), settingsOf(getState().tableRules, 'dying'));
   const change = (edit) => saveWorked((c) => Object.assign(c, edit(c)));
   const { twenty } = acts.deathEdge(getState().derived);
   let added = 0;           // the circles that this save filled in, which may be fewer than it says
-  tellTable('save', 'Death save', res.roll, null, null, tiltWords(acts.deathTilt(getState().derived)), deathAfterAll(res, change), { dc: 10,
-    death: { passes: (r) => r.nat !== 1 && (r.nat >= twenty || r.total >= 10),
-      again: res.failures ? (r) => deathAgain(r, twenty, added, change) : null } });
+  tellTable('save', 'Death save', res.roll, null, null, tiltWords(acts.deathTilt(getState().derived)), deathAfterAll(res, change), { dc: res.dc,
+    death: { passes: (r) => r.nat !== 1 && (r.nat >= twenty || r.total >= res.dc),
+      again: res.failures ? (r) => deathAgain(r, twenty, added, change, res) : null } });
   let counted = false;
   await saveCharacter((c) => {
     const out = acts.takeDeathSave(c, res);
@@ -974,10 +981,10 @@ async function rollDeathSave() {
  * in its place. Gives what a die added now would do, as deathAfterAll() does,
  * or false when it was not saved.
  */
-async function deathAgain(r, twenty, added, change) {
+async function deathAgain(r, twenty, added, change, { dc, keep }) {
   const [outcome, successes, failures] = r.nat >= twenty ? ['revive', 0, 0] : r.nat === 1 ? ['critical failure', 0, 2]
-    : r.total >= 10 ? ['success', 1, 0] : ['failure', 0, 1];
-  const res = { outcome, successes, failures, roll: r };
+    : r.total >= dc ? ['success', 1, 0] : ['failure', 0, 1];
+  const res = { outcome, successes, failures, roll: r, dc, keep };
   let counted = false;
   if (!await change((hero) => {
     // Healed in the meantime, there is nothing to save from any more.

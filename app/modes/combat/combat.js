@@ -28,6 +28,7 @@ import { saveCharacter, saveWorked } from '../../app.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
+import { settingsOf } from '../../core/tablerules.js';
 import { byHand, rowNote, saveAfterAll } from './focus.js';
 import { armed, takeRollMode, rollModeBar } from '../sheet/rollmode.js';
 import { addedDice, deathAfterAll, extrasBar, offerDice, stand, swing } from '../sheet/extras.js';
@@ -433,7 +434,8 @@ function sayMitigated(c, res, damageType) {
 }
 
 function sayHurt(c, res) {
-  if (res.downed) toast(`${c.name} is down`, c.side === 'pc' ? 'bad' : 'ok');
+  if (res.killed) toast(res.killed, 'bad');
+  else if (res.downed) toast(`${c.name} is down`, c.side === 'pc' ? 'bad' : 'ok');
   else if (res.failedSave) toast(`${c.name} was hit while down: one failed death save`, 'bad');
   else if (res.concentrationDc) {
     toast(`${c.name} must make a DC ${res.concentrationDc} Constitution save `
@@ -526,8 +528,9 @@ async function editCombatant(index) {
   } else if (choice.startsWith('death')) {
     const mode = { [choice.split(':')[1]]: true };
     const own = seen.hero ? null : laidOn(0, laidHere(c), 'save', 'death');
-    const res = seen.hero ? acts.rollDeathSave(seen.derived, undefined, mode)
-      : deathSave(undefined, { ...own, advantage: own.advantage || mode.advantage, disadvantage: own.disadvantage || mode.disadvantage });
+    const rule = settingsOf(getState().tableRules, 'dying');
+    const res = seen.hero ? acts.rollDeathSave(seen.derived, undefined, mode, rule)
+      : deathSave(undefined, { ...own, dc: rule?.dc ?? 10, advantage: own.advantage || mode.advantage, disadvantage: own.disadvantage || mode.disadvantage });
     if (seen.hero) {
       let counted = false;
       const saved = await changeHero(c, (hero) => {

@@ -149,12 +149,16 @@ class HowTheyStand(unittest.TestCase):
 
     def test_nothing_set_is_the_book_or_what_the_app_did(self):
         got = ask(NODE_DB + """const of = (laid) => T.joinRules(book, laid);
-          console.log(JSON.stringify(['{}', '{"seen":1}', '{"set":7,"own":"x"}', 'null'].map((t) => of(JSON.parse(t)).list.map((r) =>
+          console.log(JSON.stringify(['{}', '{"seen":1}', '{"set":7,"own":"x"}', 'null', '{"seen":' + book.version + '}'].map((t) => of(JSON.parse(t)).list.map((r) =>
             [r.id, r.differs, r.state.on, r.offer, r.mayPress && Boolean(r.waits)]))))""")
-        for rules in got:
+        for n, rules in enumerate(got):
             self.assertEqual(len(rules), len(RULE))
             for rid, differs, on, offer, odd in rules:
-                self.assertEqual((differs, on, offer, odd), (False, RULE[rid]["book"]["on"] and not RULE[rid].get("waits"), False, False), rid)
+                r = RULE[rid]
+                # A campaign from before the rule plays as it did, and is offered it.
+                old = bool(r.get("before")) and not r.get("waits") and n < 4
+                want = r["before"].get("on", r["book"]["on"]) if old else r["book"]["on"] and not r.get("waits")
+                self.assertEqual((differs, on, offer, odd), (False, want, old and want != r["book"]["on"], False), rid)
 
     def test_what_is_not_built_cannot_be_on(self):
         waiting = [i for i, r in RULE.items() if r.get("waits")]
@@ -181,7 +185,7 @@ class HowTheyStand(unittest.TestCase):
         self.assertEqual(got, [{"on": True, "gives": "adv", "n": 5}, *[{"on": True, "gives": "plus2", "n": 3}] * 3, "none", "words", 5, True])
 
     def test_families_count_what_is_on_and_changed_and_search_looks_in_all(self):
-        got = ask(NODE_DB + """const j = T.joinRules(book, { seen: 1, set: { 'opportunity-attacks': { on: false } }, own: [{ id: 'own-abcd', name: 'Tide', kind: 'words', family: 'nowhere' }] });
+        got = ask(NODE_DB + """const j = T.joinRules(book, { seen: book.version, set: { 'opportunity-attacks': { on: false } }, own: [{ id: 'own-abcd', name: 'Tide', kind: 'words', family: 'nowhere' }] });
           const f = T.byFamily(j);
           console.log(JSON.stringify([f.map((x) => [x.id, x.on, x.changed, x.rules.length, x.later]), f.at(-1).rules.some((r) => r.id === 'own-abcd'),
             [...new Set(T.searchRules(j, 'horse').map((r) => r.family))].length, T.searchRules(j, 'rest HIT dice').map((r) => r.id), T.shownRules(j).map((r) => r.id), T.inUse(j).map((r) => r.id)]))""")

@@ -442,6 +442,16 @@ function callPanel({ characters, sources, monsters, redraw }) {
   return box;
 }
 
+/** A blow of half a hero's hit points: the save is offered, and what a failure does is the DM's to say. */
+const shockLines = (redraw) => runner.shocksWaiting().map((x) => el('div', { class: 'react-call', role: 'group', 'aria-label': `System shock, ${x.name}` },
+  el('span', {}, el('strong', {}, x.name), ` took ${x.amount} in one blow, half their hit points or more: system shock, Constitution DC ${x.dc}.`),
+  el('span', { class: 'btnrow' },
+    el('button', { class: 'act small', type: 'button', onClick: () => {
+      runner.dropShock(x.id);
+      ask({ ability: 'con', dc: String(x.dc), label: 'System shock', targets: new Set([x.on]) }, redraw);
+    } }, 'Ask for the save'),
+    el('button', { class: 'act ghost small', type: 'button', onClick: () => { runner.dropShock(x.id); redraw(); } }, 'Not this time'))));
+
 /** Who still plays by the rules as they were. The app tells it and stops nobody. */
 function phoneLines({ characters }) {
   const who = runner.phonesBehind().filter((id) => (characters || []).some((x) => x.id === id)).map((id) => heroCalled(id, characters));
@@ -462,7 +472,7 @@ export function top(ctx) {
     draft.inAura = new Set([...draft.inAura].filter(find));
     if (draft.fight && draft.fight !== fight.fightId) draft = null;
   }
-  const out = [...phoneLines(ctx), ...reactionLines(ctx.redraw), ...hitLines(ctx), ...castLines(ctx)];
+  const out = [...phoneLines(ctx), ...shockLines(ctx.redraw), ...reactionLines(ctx.redraw), ...hitLines(ctx), ...castLines(ctx)];
   if (runner.callShown()) out.push(callPanel(ctx));
   else if (draft) out.push(callForm(ctx));
   else {

@@ -193,6 +193,85 @@ class CriticalHits(unittest.TestCase):
         self.assertEqual(got, ["none", "most", "most", "most", "most", "double", "double"])
 
 
+DOWN = """const E = await import(app + 'core/engine.js'); const A = await import(app + 'core/heroacts.js');
+  const down = (more = {}) => ({ hp: { current: 0, max: 20 }, deathSaves: { successes: 0, failures: 0 }, conditions: [], ...more });
+  const d = { d20Penalty: 0, saves: { con: { bonus: 0 } }, features: [] };
+  const dying = (settings) => T.settingsOf(lay({ dying: { settings } }), 'dying');
+"""
+STRIKE = """const { strikeHero } = await import(app + 'modes/dm/runner.js');
+  const { compendia } = await import(app + 'core/db.js'); const { forgeParty } = await import(app + 'core/pregen.js'); const { derive } = await import(app + 'core/derive.js');
+  const src = { ...(await compendia('classes', 'species', 'backgrounds', 'feats', 'equipment')), srdEffects: {}, homebrew: [] };
+  const one = forgeParty(1, src, 5)[0]; const ann = { ...(one.character || one), id: 'ann', name: 'Ann', effects: [] }; const max = derive(ann, src).hp.max;
+  const at = (current, more = {}) => ({ ...ann, hp: { max, current, temp: 0 }, deathSaves: { successes: 0, failures: 0 }, exhaustion: 0, ...more });
+"""
+
+
+@unittest.skipUnless(NODE, "needs node")
+class Dying(unittest.TestCase):
+    def test_the_file_says_they_are_built(self):
+        for key in ("dc", "keep", "exhaustion"):
+            self.assertTrue(built("dying", key), key)
+        self.assertTrue(built("instant-death"))
+        self.assertTrue(built("system-shock"))
+
+    def test_an_older_campaign_is_offered_instant_death_and_a_new_one_has_it(self):
+        got = ask(DICE + """const at = (seen, set = {}) => { const r = lay(set, seen).get('instant-death'); return [r.state.on, r.offer]; };
+          say([T.RULES_VERSION, book.version, at(0), at(1), at(2), at(1, { 'instant-death': { on: false } }), at(1, { 'instant-death': { on: true } }), T.isOn(null, 'instant-death')])""")
+        self.assertEqual(got[:2], [2, 2])
+        self.assertEqual(got[2:7], [[False, True], [False, True], [True, False], [False, False], [True, False]])
+        self.assertIs(got[7], False)
+
+    def test_the_number_to_beat(self):
+        got = ask(DICE + DOWN + """const go = (rule, n) => { const r = A.rollDeathSave(d, falls(n), {}, rule); return [r.outcome, r.dc]; };
+          say([go(undefined, 10), go(undefined, 9), go(dying({ dc: 12 }), 11), go(dying({ dc: 12 }), 12), go(dying({ dc: 5 }), 5), go(dying({ dc: 15 }), 20)])""")
+        self.assertEqual(got, [["success", 10], ["failure", 10], ["failure", 12], ["success", 12], ["success", 5], ["revive", 15]])
+
+    def test_failures_are_kept_until_the_rest_the_table_says(self):
+        got = ask(DICE + DOWN + """const fail = (keep, hero = down()) => A.takeDeathSave(hero, A.rollDeathSave(d, falls(3), {}, dying({ keep }))).hero;
+          const up = (h) => E.settleDeathSaves({ ...h, hp: { ...h.hp, current: 5 } });
+          const n = (h) => h.deathSaves.failures; const rested = (h, kind) => { const u = up(h); const x = { hp: { current: 5, max: 20 }, resources: [], level: 1 };
+            return (E[kind](u, x).patch.deathSaves || u.deathSaves).failures; };
+          const twenty = A.takeDeathSave(fail('short'), A.rollDeathSave(d, falls(20), {}, dying({ keep: 'short' }))).hero;
+          const dead = fail('long', fail('long', fail('long'))); const same = up(fail('long'));
+          say([n(up(fail('healed'))), n(up(fail('short'))), n(up(fail('long'))), n(twenty), twenty.hp.current,
+            ['healed', 'short', 'long'].map((k) => [rested(fail(k), 'shortRest'), rested(fail(k), 'longRest')]),
+            n(dead), n(up(dead)), E.settleDeathSaves(same) === same, fail('healed').deathSaves, up(fail('short', down({ deathSaves: { successes: 2, failures: 0 } }))).deathSaves.successes])""")
+        self.assertEqual(got[:5], [0, 1, 1, 1, 1])
+        self.assertEqual(got[5], [[0, 0], [0, 0], [1, 0]])
+        self.assertEqual(got[6:8], [3, 0], "who is raised from the dead starts clean")
+        self.assertIs(got[8], True)
+        self.assertEqual(got[9:], [{"successes": 0, "failures": 1}, 0])
+
+    def test_the_server_keeps_them_when_somebody_else_heals(self):
+        from tests._harness import table  # noqa: F401  (puts tools/ on the path)
+        import giving
+        one = lambda **ds: giving.healed({"hp": {"current": 0}, "deathSaves": ds}, 5, 20)[0]["deathSaves"]
+        self.assertEqual(one(successes=1, failures=2), {"successes": 0, "failures": 0})
+        self.assertEqual(one(successes=1, failures=2, keep="long"), {"successes": 0, "failures": 2, "keep": "long"})
+        self.assertEqual(one(successes=0, failures=3, keep="long"), {"successes": 0, "failures": 0})
+
+    def test_a_blow_that_leaves_too_much_over_kills_at_once(self):
+        got = ask(DICE + STRIKE + """const go = (set, from, n) => { const r = strikeHero(at(from), { ...src, tableRules: set && lay(set) }, -n); return [r.hero.deathSaves.failures, Boolean(r.res.killed)]; };
+          const on = { 'instant-death': { on: true } }; const off = { 'instant-death': { on: false } };
+          const temp = strikeHero(at(10, { hp: { max, current: 10, temp: 5 } }), { ...src, tableRules: lay(on) }, -(max + 14));
+          say([go(on, 10, 10 + max - 1), go(on, 10, 10 + max), go(off, 10, 10 + max), go(null, 10, 10 + max), go({}, 10, 10 + max), go(on, 0, max), go(on, 0, max - 1), Boolean(temp.res.killed),
+            strikeHero(at(10), { ...src, tableRules: lay(on) }, -(10 + max)).res.events.map((e) => e.type)])""")
+        self.assertEqual(got[:5], [[0, False], [3, True], [0, False], [0, False], [3, True]])
+        self.assertEqual(got[5:8], [[3, True], [1, False], False])
+        self.assertIn("journal", got[8])
+
+    def test_dropping_to_nothing_can_tire(self):
+        got = ask(DICE + STRIKE + """const go = (exhaustion, h, n) => { const r = strikeHero(h, { ...src, tableRules: lay({ dying: { settings: { exhaustion } } }) }, -n); return [r.hero.exhaustion, r.res.events.filter((e) => e.type === 'condition_gained').map((e) => e.payload)]; };
+          say([go(0, at(5), 5), go(1, at(5), 5), go(2, at(5, { exhaustion: 5 }), 5), go(1, at(5), 4), go(1, at(0), 4)])""")
+        self.assertEqual(got, [[0, []], [1, [{"condition": "Exhaustion", "level": 1}]], [6, [{"condition": "Exhaustion", "level": 6}]], [0, []], [0, []]])
+
+    def test_hurt_while_down_keeps_what_the_table_keeps(self):
+        got = ask(DICE + STRIKE + """const go = (keep, ds) => strikeHero(at(0, { deathSaves: ds }), { ...src, tableRules: lay({ dying: { settings: { keep } }, 'instant-death': { on: false } }) }, -3).hero.deathSaves;
+          const healed = strikeHero(at(0, { deathSaves: go('long', { successes: 0, failures: 1 }) }), { ...src, tableRules: lay({ dying: { settings: { keep: 'long' } } }) }, 5).hero.deathSaves;
+          say([go('healed', { successes: 3, failures: 1 }), go('long', { successes: 3, failures: 1, keep: 'long' }), healed])""")
+        self.assertEqual(got, [{"successes": 0, "failures": 1}, {"successes": 0, "failures": 2, "keep": "long"}, {"successes": 0, "failures": 2, "keep": "long"}])
+
+
 GRITTY = """{ rests: { settings: { hitPoints: 'none', hitDice: 'none', exhaustion: 0, shortRests: 1 } }, 'critical-hits': { settings: { damage: 'all', plainBelow: 10 } },
   dying: { settings: { dc: 15, keep: 'long', exhaustion: 2 } }, 'instant-death': { on: true }, 'system-shock': { on: true }, flanking: { on: true },
   'natural-rolls': { on: true, settings: { checks: true, saves: true } }, initiative: { settings: { rolls: 'sides', ties: 'foes' } } }"""
@@ -227,6 +306,25 @@ class TheFightOnScreens(Browser):
         out = self.post("/api/table/open", {"name": "DM", "campaignId": "camp"}).body
         self.dm, self.code = out["token"], out["code"]
         self.post("/api/table/start", {}, token=self.dm)
+
+    def test_a_great_blow_offers_the_dm_a_save(self):
+        self.host()
+        self.lay({"system-shock": {"on": True, "settings": {"dc": 14}}})
+        self.seat("Kim", "kim")
+        page = self.page(token=self.dm, role="dm")
+        page.goto(self.base + "/#dm")
+        got = page.evaluate("""async () => {
+          const wait = async (is) => { for (let i = 0; i < 100 && !is(); i += 1) await new Promise((ok) => { setTimeout(ok, 100); }); return is(); };
+          const { getState, sources } = await import('/core/store.js'); await wait(() => getState().tableRules);
+          const r = await import('/modes/dm/runner.js'); const desk = await import('/modes/dm/fightdesk.js');
+          r.addCharacter(getState().characters.find((c) => c.id === 'kim'), sources()); await r.startFight(); const kim = r.state.combatants.find((c) => c.characterId === 'kim');
+          const ctx = { characters: getState().characters, sources: sources(), monsters: [], redraw() {} };
+          const top = () => desk.top(ctx); const shock = () => top().map((n) => n.textContent).filter((t) => t.includes('system shock'));
+          const out = []; await r.blow(kim.id, -13); out.push(shock()); await r.blow(kim.id, 13); await r.blow(kim.id, -14); out.push(shock());
+          top().find((n) => n.textContent.includes('system shock')).querySelector('button').click(); out.push(shock());
+          const form = top().find((n) => n.querySelector?.('input')); out.push([...form.querySelectorAll('input')].map((i) => i.value).includes('14'), form.textContent.includes('System shock') || [...form.querySelectorAll('input')].some((i) => i.value === 'System shock'));
+          return out; }""")
+        self.assertEqual((got[0], len(got[1]), got[2:]), ([], 1, [[], True, True]), got)
 
     def test_the_sheet_offers_the_short_rests_the_table_allows(self):
         self.host()

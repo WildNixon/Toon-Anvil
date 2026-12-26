@@ -183,6 +183,7 @@ export async function adjustHp(delta, damageType, from = `${getState().character
     toast(took.mitigation === 'immune' ? `Immune to ${damageType} - nothing lands`
       : `${damageType} resisted - ${took.amount} of ${took.raw} lands`, 'ok');
   }
+  if (res.killed) toast(res.killed, 'bad');
   if (res.concentrationDc) {
     toast(`Concentration save: DC ${res.concentrationDc}`, 'warn');
   }
