@@ -321,7 +321,8 @@ def outline_of(pdf) -> list[dict]:
 
 def extract_pages(path: Path, layout: list | None = None, tick=lambda at: None) -> list[str]:
     """Layout-aware page text, column by column. `layout` is also given each
-    page as pdf_layout reads it. `tick` is told the number of each page done.
+    page as pdf_layout reads it. `tick` is told how many pages there are, and
+    then the number of each one done.
 
     pypdf reads glyphs in layout order, which interleaves columns and, on some
     documents, returns the encoded space glyph verbatim (UA_ModernMagic extracts
@@ -333,6 +334,7 @@ def extract_pages(path: Path, layout: list | None = None, tick=lambda at: None) 
     pages: list[str] = []
     with pdfplumber.open(str(path)) as pdf:
         meta = pdf.metadata or {}
+        tick(f"pages {len(pdf.pages)}")
         for number, page in enumerate(pdf.pages, start=1):
             tick(number - 1)
             try:

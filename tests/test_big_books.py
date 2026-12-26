@@ -415,6 +415,37 @@ class Together(Line):
         self.assertEqual((job, page), ("book", pages))
         self.assertGreaterEqual(pages, 8)
 
+    def test_a_book_that_is_read_again_says_how_many_pages_there_are(self):
+        """After a restart nobody looks what kind of book it is, and only the reader itself can say it."""
+        digest = self.cut_off(pdfs.big_book(8)[0])
+        self.enterContext(mock.patch.object(pdf_guard, "_lengths", {}))
+        seen = []
+        really = pdf_guard._watched
+
+        def watched(job, ask, mine):
+            try:
+                return really(job, ask, mine)
+            finally:
+                seen.extend((r["job"], r["page"], r["pages"]) for r in pdf_guard.reading())
+        self.enterContext(mock.patch.object(pdf_guard, "_watched", watched))
+        self.assertEqual(self.post("/api/shelf/retry", {"hash": digest}).body["error"], None)
+        ((job, page, pages),) = seen
+        self.assertEqual((job, page), ("book", pages))
+        self.assertGreaterEqual(pages, 8)
+
+    def test_what_a_book_gave_is_the_dms_at_a_table(self):
+        src = self.sandbox.dir / "book.pdf"
+        src.write_bytes(pdfs.CASES["word_like"]()[0])
+        digest = shelf.shelve_file(src, origin="upload", paths=serve._shelf_paths())["hash"]
+        table.open_table("The table")
+        kim = self.post("/api/table/join", {"code": table.read()["code"], "name": "Kim"}).body["token"]
+        for path in (f"/api/shelf/book/{digest}", "/api/shelf/reading"):
+            for token, status in ((kim, 403), (None, 401)):
+                with self.subTest(path=path, status=status):
+                    got = self.get(path, token=token) if token else self.get(path)
+                    self.assertEqual(got.status, status)
+                    self.assertNotIn("Avalanche", json.dumps(got.body))
+
 
 @no_pdf
 class OnThePage(Bench):
@@ -586,6 +617,40 @@ class OnThePage(Bench):
             self.drop_file(page, b"%PDF-1.4\n" + bytes(3 << 20), "Full.pdf")
             self.shows(page, "The disk is full. This book has 4 MB, and there is room for 1 MB. Make room, and drop it again.")
             self.assertFalse(sent.called)
+
+    def test_pages_that_are_pictures_are_told_once(self):
+        """The rest of the book is not said to be doubtful for them."""
+        p = pdfs.Press(footer="#")
+        pdfs.set_out(p, pdfs.subclass("Path of the Avalanche", "barbarian", [("Loose Stone", 3), ("Snow Sense", 6), ("Slide", 10)]))
+        for _ in range(2):
+            p.c.showPage()
+            p.c.drawImage(pdfs._picture(), 0, 0, 612, 792)
+        page = self.bench()
+        self.drop_file(page, p.done())
+        self.shows(page, "2 pages are only pictures, and could not be read.")
+        self.assertNotIn("some words may be missing", page.locator(".hb-report").first.inner_text())
+
+    def test_what_a_book_of_whole_classes_shows(self):
+        """The class is the chapter's, so nobody is asked whether it was guessed; and what Build cannot use can be read."""
+        data, want = pdfs.whole_classes(plain=True)
+        page = self.bench()
+        self.drop_file(page, data, "Trades.pdf")
+        self.shows(page, "Found 8 subclasses")
+        page.locator("[aria-label='Open the review of Way of Tin']").click()
+        self.shows(page, "Way of Tin", ".hb-review")
+        self.assertNotIn("The class is a guess", page.inner_text(".hb-review"))
+        page.locator("[aria-label='Open the review of Glass Eater']").click()
+        self.shows(page, "The page names Tinker, which is not one of the twelve classes here. Choose one, or no hero can pick it in Build.")
+
+        page.get_by_role("button", name="Show them in the library").click()
+        self.shows(page, "Class options (7)")
+        said = page.inner_text("body")
+        self.assertIn("Whole classes (3)", said)
+        self.assertIn("Build cannot use these yet. You can read them here.", said)
+        self.assertNotIn("guessed", said)
+        title, _, text = want["options"][0]
+        page.locator(f"[aria-label='Read {title}']").click()
+        self.shows(page, text.split(". ")[0])
 
     def test_the_deck_says_why_its_shelf_is_not_there(self):
         page = self.open("dm-deck", role="dm")

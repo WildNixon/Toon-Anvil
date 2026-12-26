@@ -3943,7 +3943,7 @@ class Handler(SimpleHTTPRequestHandler):
                     # when something is actually opened, so a 258-page archive
                     # does not arrive with every page listing.
                     other = {}
-                    for kind in ("monster", "magic_item", "spell", "feat", "species"):
+                    for kind in ("monster", "magic_item", "spell", "feat", "species", "class", "class_options"):
                         f = d / f"{kind}.json"
                         if not f.exists():
                             continue

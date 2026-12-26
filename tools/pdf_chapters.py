@@ -37,7 +37,7 @@ STAT_LINE = re.compile(r"(?<=[^\n(]) (?=(?:Hit Points|Speed|Saving Throws|Skills
                        r"Languages|Challenge|Proficiency Bonus) [^a-z]*(?:[+\d]|[a-z]))(?<![a-z]\. )")
 # Titles about the class, wherever they stand.
 ABOUT = re.compile(r"^(?:creating|playing|building|becoming) an?\b|^quick build$|^multi-?class|^equipment$|^starting\b|^hit points?$|^proficienc|"
-                   r"^spell ?casting$|^ability score (?:improvement|increase)$|\bspell list$|\bspells$|^class features?$", re.I)
+                   r"^spell ?casting$|^ability score (?:improvement|increase)$|\bspell list$|\bspells$|\bclass features?$|\bsubclass(?:es)?$", re.I)
 FEATS = re.compile(r"^(?:new |general |origin |epic boon |epic |racial |species |weapon |fighting style |class |other |more )*feats$", re.I)
 # A title over things to choose from, each with a name of its own.
 LISTS = re.compile(r"\b(?:talents|invocations|infusions|maneuvers|metamagic|options|rites|mutagens|tricks|techniques|formulas|runes|gadgets|secrets|curses)$", re.I)
@@ -595,12 +595,33 @@ def _said(sec):
     return STAT_LINE.sub("\n", "\n".join(t if k == "p" else "\n".join(" ".join(c for c in row if c) for row in t) for k, t in sec.parts)).replace("**", "")
 
 
+def _brought_home(secs, parts, chapters):
+    """The sections, with "Weaver Subclasses" at the end of its class though the book has them in a part of their own."""
+    home, moved = {}, set()
+    for i, p in enumerate(parts):
+        if p.inside or i in moved or any(first <= i < end for first, end, _, _ in chapters):
+            continue
+        for first, end, name, _ in chapters:
+            if parts[first].rank > p.rank + 0.1 and re.fullmatch(rf"(?:the\s+)?(?:new\s+)?{re.escape(name)}s?(?:'s?)?\s+sub-?class(?:es)?(?:\s+options?)?", p.title, re.I):
+                mine = range(i, _end(parts, i))
+                home.setdefault(end, []).extend(mine)
+                moved.update(mine)
+                break
+    if not moved:
+        return secs
+    return [secs[j] for i in range(len(secs) + 1) for j in [*home.get(i, []), *([i] if i < len(secs) and i not in moved else [])]]
+
+
 def read_chapters(doc, secs, document) -> dict | None:
     """What a book of whole classes holds, or None when it is none."""
     parts = _parts(secs)
     chapters = _chapters(parts)
     if not chapters:
         return None
+    ordered = _brought_home(secs, parts, chapters)
+    if ordered is not secs:
+        secs, parts = ordered, _parts(ordered)
+        chapters = _chapters(parts)
     contents = contents_of(doc) if doc.use_contents else []
     out = {"subclasses": [], "classes": [], "feats": [], "rules": [], "monsters": _stat_blocks(parts)}
     taken = set()
@@ -610,6 +631,8 @@ def read_chapters(doc, secs, document) -> dict | None:
             # No subclass by the class's own order: what the looks of each title alone make of it.
             subs = _by_looks(doc, document, secs[first:end])
             title = shown(parts[first].title)
+            if len(chapters) > 1:                # "Weaver Class", over the class's own features, is the class
+                subs = [s for s in subs if _flat(s["name"]) != _flat(f"{title} class")]
             if len(chapters) == 1 or any(alike(s["name"], title) >= 0.84 for s in subs) or not _is_class(parts[first:end]):
                 continue                         # a class by itself, or a subclass whose companion has hit dice
             for s in subs:

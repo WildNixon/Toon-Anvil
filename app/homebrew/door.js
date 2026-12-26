@@ -11,6 +11,7 @@ import { authHeaders, serverBase } from '../core/db.js';
 import { CATEGORY_LABELS, followBook, nowReading, stopReading, uploadId, uploadPdf, verdictLine } from '../core/shelf.js';
 import { ACCEPT, READS, insteadOf, readBrought } from './read-file.js';
 import { contentRow, DEAD_WORDS } from './correct.js';
+import { CLASS_NAMES } from './reader.js';
 import { cap } from '../core/store.js';
 
 const MOST = 200;        // files of one drop
@@ -168,7 +169,10 @@ async function openFromBook(row, s) {
 /** A record the splitter wrote, with its text as the sheet shows it. */
 export function fromBook(rec, { file = null, scanned = 0 } = {}) {
   const words = (t) => String(t || '').replace(/^\s*\|[\s|:-]+\|\s*$\n?/gm, '').replace(/^\s*\|(.*)\|\s*$/gm, (_, r) => r.split('|').map((c) => c.trim()).join(' | ')).replace(/^- /gm, '\u2022 ');
-  return { ...rec, sourceFile: rec.sourceFile || file, kind: 'subclass', _classSure: rec.classSource ? rec.classSource === 'said' : Boolean(rec.class),
+  // A class of the book's own, such as an artificer, is none that Build knows. The person hears its name and chooses.
+  const other = rec.class && !CLASS_NAMES.includes(rec.class);
+  return { ...rec, sourceFile: rec.sourceFile || file, kind: 'subclass', _classSure: rec.classSource ? ['said', 'chapter'].includes(rec.classSource) : Boolean(rec.class),
+    ...(other ? { class: null, _otherClass: rec.class.replace(/\b[a-z]/g, (c) => c.toUpperCase()) } : {}),
     ...(scanned ? { _scanned: true } : {}),
     features: (rec.features || []).map(({ levelGuessed, ...f }) => ({ ...f, text: words(f.text), ...(levelGuessed ? { _guess: true } : {}) })) };
 }
@@ -354,7 +358,8 @@ export const kindWords = (counts) => inWords(Object.entries(counts || {}).filter
 function bookRows(r) {
   const { pdf } = r;
   const out = [el('p', {}, r.say)];
-  if (pdf.scanned) out.push(el('p', { class: 'is-warn' }, `${howMany(pdf.scanned, 'page is', 'pages are')} only a picture of the text, so some words may be missing or wrong.`));
+  // The sentence above says it already, but for a scan whose letters a program read, and an adventure with maps.
+  if (pdf.scanned && !/only pictures|is a picture/.test(r.say || '')) out.push(el('p', { class: 'is-warn' }, `${howMany(pdf.scanned, 'page is', 'pages are')} only pictures, and could not be read.`));
   const subs = pdf.subclasses || [];
   for (const s of subs.slice(0, r.all ? 500 : 12)) {
     const n = Array.isArray(s.features) ? s.features.length : s.features;

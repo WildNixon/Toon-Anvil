@@ -112,6 +112,19 @@ class WholeClasses(unittest.TestCase):
         self.assertEqual([f["name"] for f in got[at]["features"]], ["Wound Spring", "Second Tick", "Escapement", "Noon"])
         self.assertEqual("\n".join(wrong_with(got[:at] + got[at + 1:], want["subclasses"][:at] + want["subclasses"][at + 1:])), "")
 
+    def test_classes_in_the_words_of_the_new_rules(self):
+        """"Core Weaver Traits" and "Weaver Class Features" are the class, and "Weaver Subclasses" is no subclass, wherever it stands."""
+        for how in ({}, {"same": True}, {"one": True}, {"at_end": True}, {"same": True, "at_end": True}):
+            with self.subTest(**how):
+                data, want = pdfs.new_classes(**how)
+                _, files = read(data)
+                self.assertEqual([(s["name"], s["class"], [f["name"] for f in s["features"]]) for s in files["subclasses"]], want)
+                self.assertEqual([[f["level"] for f in s["features"]] for s in files["subclasses"]], [[3, 6, 11, 17]] * len(want))
+                self.assertEqual([c["title"] for c in files["class"]], ["Weaver", "Miller", "Smith", *(["Cooper"] if how.get("one") else [])])
+                for c in files["class"]:
+                    self.assertIn("Extra Attack", c["text"])
+                    self.assertNotIn("Threaded Step", c["text"])
+
     def test_compare_says_what_is_missing_what_is_extra_and_what_is_elsewhere(self):
         data, _ = pdfs.whole_classes(contents=True, plain=True, leave_out=("Glass Eater",), wrong=[("Way of the Lost Page", "Way of Tin")])
         with tempfile.TemporaryDirectory() as td:

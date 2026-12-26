@@ -339,14 +339,12 @@ function dropPanel() {
           row.append(el('span', { style: 'flex:1;font-size:13px' }, s.name));
           // Say whether the document named this or we guessed, because the
           // two deserve very different amounts of trust.
+          const named = s.nameSource && s.nameSource !== 'inferred';
           row.append(el('span', {
             class: 'chip',
-            style: s.nameSource === 'text'
-              ? 'background:rgba(47,107,98,.25)' : 'background:rgba(154,106,18,.25)',
-            title: s.nameSource === 'text'
-              ? 'The document names this subclass explicitly'
-              : 'Nothing named it - grouped by level order, so check it',
-          }, s.nameSource === 'text' ? 'named' : 'guessed'));
+            style: named ? 'background:rgba(47,107,98,.25)' : 'background:rgba(154,106,18,.25)',
+            title: named ? 'The book prints this name' : 'Nothing named it - grouped by level order, so check it',
+          }, named ? 'named' : 'guessed'));
           row.append(el('span', { class: 'muted', style: 'font-size:11px' },
             `${s.features} feat · p${(s.pages || []).join('-')}`));
           row.append(el('button', {
@@ -400,18 +398,26 @@ function dropPanel() {
         // got their subclasses and silently lost their monsters.
         const KIND_LABEL = {
           monster: 'Monsters', magic_item: 'Magic items', spell: 'Spells',
-          feat: 'Feats', species: 'Species',
+          feat: 'Feats', species: 'Species', class: 'Whole classes', class_options: 'Class options',
         };
+        const TO_READ = new Set(['feat', 'species', 'class', 'class_options']);      // nothing in the app can use them yet
         for (const [kind, rows] of Object.entries(doc.other || {})) {
           if (!rows.length) continue;
           box.append(el('h3', { style: 'margin:14px 0 4px;font-size:14px' },
             `${KIND_LABEL[kind] || kind} (${rows.length})`));
+          if (TO_READ.has(kind)) box.append(el('p', { class: 'muted', style: 'font-size:12px' }, 'Build cannot use these yet. You can read them here.'));
           for (const [i, r] of rows.entries()) {
             const row = el('div', { style: ROW });
             row.append(el('span', { class: 'chip' }, kind.replace(/_/g, ' ')));
             row.append(el('span', { style: 'flex:1;font-size:13px' }, r.title));
             row.append(el('span', { class: 'muted', style: 'font-size:11px' },
               `${r.chars} chars · p${r.page ?? '?'}`));
+            if (TO_READ.has(kind)) {
+              row.append(el('button', { class: 'act small', 'aria-label': `Read ${r.title}`, 'aria-expanded': 'false',
+                onClick: (e) => readBelow(e.target, row, `/library/extracted/${doc.document}/${kind}.json`, i) }, 'Read'));
+              box.append(row);
+              continue;
+            }
             row.append(el('button', {
               class: 'act small',
               onClick: () => ingestDropFile({
@@ -446,6 +452,20 @@ function dropPanel() {
 }
 
 /** Ingest one drop-folder file through the right adapter. */
+/** The words of one entry of a book, under its row; a second press puts them away. */
+async function readBelow(button, row, url, index) {
+  const open = button.getAttribute('aria-expanded') === 'true';
+  button.setAttribute('aria-expanded', String(!open));
+  if (open) { row.nextElementSibling?.remove(); return; }
+  const text = el('p', { style: 'white-space:pre-line;font-size:13px;margin:4px 0 12px 8px' }, 'Reading it.');
+  row.after(text);
+  try {
+    const res = await fetch(`${serverBase()}${url}`, { headers: authHeaders() });
+    if (!res.ok) throw new Error(String(res.status));
+    text.textContent = (await res.json())[index]?.text || 'There is no text in it.';
+  } catch { text.textContent = await noAnswer('It could not be read. Try it again.'); }
+}
+
 async function ingestDropFile(f) {
   if (f.kind !== 'content' && f.kind !== 'subclass' && f.kind !== 'subclass-merge' && f.kind !== 'pdf') {
     // The same readers as for a file that is dropped.

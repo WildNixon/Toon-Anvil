@@ -879,6 +879,54 @@ def whole_classes(contents=False, outline=False, plain=False, paper=False, hen=F
     return p.done(), {"subclasses": want, "options": options, "feats": feats, "pages": pages}
 
 
+def new_classes(same=False, one=False, at_end=False):
+    """(pdf, [(subclass, class, features)]) of whole classes in the words of the 2024 rules: "Core Weaver Traits", "Level 3: ...".
+    `same` prints a subclass's name as large as its features, `one` gives the last class one subclass and a fourth class
+    none, and `at_end` puts all of them into a part of their own, far from their classes."""
+    p, rand, want, late = ClassPress(plain=True, footer="Small Trades   #", seed=4), random.Random(7), [], []
+    trades = [("Weaver", [("Loom Walker", ["Threaded Step", "Warp", "Knot", "Cloth"]), ("Silk Circle", ["Fine Hand", "Cocoon", "Moth Wing", "Great Web"])]),
+              ("Miller", [("Low Mill", ["Grist", "Stone", "Flour", "Wheel"]), ("High Mill", ["Sail", "Gust", "Creak", "Storm"])]),
+              ("Smith", [("Bellows Order", ["Breath", "Coal", "Draught", "White Heat"]), ("Anvil Order", ["Ring", "Dent", "Edge", "Quench"])][:1 if one else 2])]
+    at = {1: "Steady Hands", 2: "Quick Fingers", 3: "{} Subclass", 5: "Extra Attack", 6: "Subclass feature", 11: "Subclass feature", 17: "Subclass feature", 20: "Master"}
+
+    def the_subclasses(name, subs):
+        p.head(f"{name} Subclasses", 19)
+        p.para(f"A {name} subclass is a specialization that grants you features at certain {name} levels.")
+        for title, feats in subs:
+            p.head(title, 14 if same else 17)
+            p.para(f"Live by the work of the hands. {prose(rand, 1)}")
+            for feat, lv in zip(feats, (3, 6, 11, 17)):
+                p.head(f"Level {lv}: {feat}", 14 if same else 13)
+                p.para(f"You learn a thing. {prose(rand, 2)}")
+            want.append((title, name.lower(), feats))
+        p.next_page()
+
+    for name, subs in [*trades, *([("Cooper", [])] if one else [])]:
+        p.head(name, 26, wide=True)
+        p.para(prose(rand, 1))
+        p.head(f"Core {name} Traits", 13)
+        p.table([("Primary Ability", "Dexterity"), ("Hit Point Die", f"D8 per {name} level"), ("Saving Throws", "Dexterity and Wisdom"),
+                 ("Skill Proficiencies", "Choose 2: Insight or Survival")], at=(0, 100))
+        p.wide_table([("Level", "Proficiency Bonus", "Class Features", "Dice"),
+                      *((str(n), f"+{2 + (n - 1) // 4}", at.get(n, "\u2014").format(name), str(n // 2)) for n in range(1, 21))], (0, 50, 150, 400))
+        p.head(f"{name} Class Features", 19)
+        p.para(f"As a {name}, you gain the following class features when you reach the specified levels.")
+        for lv, title in at.items():
+            if title != "Subclass feature":
+                p.head(f"Level {lv}: {title.format(name)}", 14)
+                p.para(f"You learn something of the trade. {prose(rand, 1)}")
+        if at_end or not subs:
+            late += [(name, subs)] if subs else []
+            p.next_page()
+        else:
+            the_subclasses(name, subs)
+    if late:
+        p.head("Subclasses", 26, wide=True)
+        for name, subs in late:
+            the_subclasses(name, subs)
+    return p.done(), want
+
+
 def titles_at_the_head(vows=4):
     """The same title at the head of a column on many pages, and it is no running head."""
     p, want = Press(cols=2, size=9, footer="#"), []
