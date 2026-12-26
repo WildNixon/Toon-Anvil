@@ -202,14 +202,18 @@ export async function tune(cfg) {
   } = cfg;
 
   const classId = String(brew.class || '').toLowerCase();
-  const siblingId = SIBLING[classId];
+  // `against` names what a subclass of your own class is measured against, the
+  // level of that class. Its numbers come in `measured`, and `levelAt(seeds)`
+  // measures it at others (across.js).
+  const siblingId = cfg.against || SIBLING[classId];
   if (!siblingId) throw new Error(`no SRD sibling known for class "${classId}"`);
 
   const seedSetA = Array.from({ length: seeds }, (_, i) => i);
   const seedSetB = Array.from({ length: seeds }, (_, i) => 1000 + i);
 
   const base = { sources, monsters, spells, mechanics, maxLevel };
-  const measureSibling = (set) => measure({ ...base, classId, subclassId: siblingId }, set, pause);
+  // Without the user's homebrew: a subclass of theirs may have the sibling's id.
+  const measureSibling = cfg.levelAt || ((set) => measure({ ...base, sources: { ...sources, homebrew: [] }, classId, subclassId: siblingId }, set, pause));
   const sibling = measured?.sibling || await measureSibling(seedSetA);
   let siblingB = measured?.siblingB || null;      // the sibling never changes, so once is enough
   let siblingC = measured?.siblingC || null;

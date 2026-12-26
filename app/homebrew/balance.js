@@ -6,16 +6,17 @@
  * A thing to measure is { key, id, name, brew, where, ... }, `brew` as it lies
  * on the bench, and its `status` goes from 'waits' over 'runs' to 'done',
  * 'cannot' (with `why`) or 'failed' (with `why`). Its `result` is judge()'s:
- * { against, before, after, axes, applied, check, sibling }. Nothing here changes a brew.
+ * { against, before, after, axes, applied, check, sibling, own? }. Nothing here changes a brew.
  *
  * Pure but for the lanes it is given.
  */
 
 import { acceptSuggestions, isOn } from './mapping.js';
 import { cap, inWords } from '../core/store.js';
-import { fingerprint, numberName, readAt, same, writeAt } from './rules.js';
+import { fingerprint, numberName, readAt, same, withOwnNumbers, writeAt } from './rules.js';
 import { NOT_EXECUTED, reactionVerdict } from '../sim/executable.js';
 import { hashString } from '../core/rng.js';
+import { mainAbilities } from '../sim/closest.js';
 
 /** As in tune.js: this far from its sibling is as good as level with it. */
 export const BAND = 0.10;
@@ -47,12 +48,13 @@ export const isThin = ({ all, counted }) => counted * 2 < all;
  */
 export const isUnseen = ({ after, axes }) => after === 0 && Object.values(axes || { none: 1 }).every((n) => n === 0);
 
-/** Why there is nothing to measure, in words, or null. `siblings` is SIBLING of sim/tune.js. */
-export function whyNot(brew, siblings) {
+/** Why there is nothing to measure, in words, or null. `siblings` is SIBLING of sim/tune.js, `own` what withOwn() gives. */
+export function whyNot(brew, siblings, own = null) {
   if (!brew.features?.length) return 'There is no feature in it.';
   const other = brew.class ? null : brew._otherClass;      // one the page names, and Build does not have
   if (!brew.class && !other) return 'Its class is not known. Open it and choose the class.';
-  if (!siblings[String(other || brew.class).toLowerCase()]) {
+  if (own && !mainAbilities(own.cls).length) return `Its class ${own.cls.name} does not say its main ability, so nobody can play it.`;
+  if (!own && !siblings[String(other || brew.class).toLowerCase()]) {
     return `Its class is ${cap(String(other || brew.class))}, and the rules of the app have no subclass of that class to measure it against.`;
   }
   const n = countsOf(brew);
@@ -66,6 +68,36 @@ export function keyOf(brew) {
   const text = `${brew.id}|${fingerprint(brew)}`;
   return `${hashString(text).toString(36)}-${hashString(`${text}|again`).toString(36)}-${text.length}`;
 }
+
+/** The user's own class with this name or id, or null. */
+export const ownClassOf = (name, homebrew) => (name && (homebrew || []).find((h) => h?.kind === 'class' && !h._error && h.id && h.features
+  && [h.id, String(h.name).toLowerCase()].includes(String(name).toLowerCase()))) || null;
+
+/**
+ * A subclass of a class of the user's own is measured by the level of that
+ * class, so it takes the class with it and all its subclasses, those of the
+ * list and those saved, with the numbers their author wrote. `mark` says which
+ * class and which subclasses an answer was for.
+ */
+export function withOwn(items, homebrew, siblings) {
+  const known = new Map();
+  const ownOf = (id) => {
+    const cls = siblings[id] ? null : ownClassOf(id, homebrew);
+    if (!cls) return null;
+    const mine = [...items.map((x) => x.brew), ...homebrew].filter((b) => b && (b.kind || 'subclass') === 'subclass' && !b._error && b.features && String(b.class).toLowerCase() === id);
+    const subs = [...new Map(mine.reverse().map((b) => [b.id, b])).values()].sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map((b) => withOwnNumbers(b.features.some((f) => f.suggestions) ? acceptSuggestions(b) : b));
+    const text = JSON.stringify([cls, subs.map((s) => [s.id, s.features.map((f) => [f.name, f.level, f.text, f.effects])])]);
+    return { cls, subs, mark: `${hashString(text).toString(36)}-${hashString(`${text}|again`).toString(36)}` };
+  };
+  return items.map((item) => {
+    const id = String(item.brew?.class || '').toLowerCase();
+    if (!known.has(id)) known.set(id, id ? ownOf(id) : null);
+    return known.get(id) ? { ...item, own: known.get(id) } : item;
+  });
+}
+/** What its answer is kept under. */
+export const answerKey = (item) => (item.own ? `${item.key}-${item.own.mark}` : item.key);
 
 /* ------------------------------------------------------------------ */
 /* after it                                                            */
@@ -132,13 +164,17 @@ export const isStillOff = ({ after, check }) => Math.max(Math.abs(after), Math.a
  *   level     balanced already, and enough of it was in the measure to say so
  *   thin      nothing to move, and too little of it was measured, or none, to call it balanced
  *   off       not level, and no number that would help
+ *   unjudged  of a class of the user's own, and no fight can play it as itself, or it
+ *             is the only subclass, with nothing to be balanced against
  *   cannot, failed, waits
  */
 export function groupOf(item) {
   if (item.status === 'cannot' || item.status === 'failed') return item.status;
   if (item.status !== 'done') return 'waits';
+  const { own } = item.result;
+  if (own && (!own.judged || own.hold === 'alone')) return 'unjudged';
   if (changesOf(item.brew, item.result).length) return isConfirmed(item.result) ? 'change' : 'unsure';
-  if (isThin(countsOf(item.brew)) || isUnseen(item.result)) return 'thin';
+  if (isThin(countsOf(item.brew)) || (!own && isUnseen(item.result))) return 'thin';
   return Math.abs(item.result.after) <= BAND ? 'level' : 'off';
 }
 
@@ -186,8 +222,8 @@ export const STOPPED = 'stopped';
 export const CLOSED = 'closed';
 
 /**
- * A list that is worked off. `openLanes()` gives [{ measure(brew, sibling),
- * close() }]; `cache` has get and set, by keyOf(); `changed(what)` is told of
+ * A list that is worked off. `openLanes()` gives [{ measure(brew, sibling, own),
+ * close() }]; `cache` has get and set, by answerKey(); `changed(what)` is told of
  * every step. Stopped and started again it goes on where it was.
  */
 export function makeRun({ openLanes, siblings, cache, changed = () => {} }) {
@@ -197,14 +233,14 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {} }) {
   let lanes = null;
   let waiting = [];
   let took = [];                // milliseconds of each, for the time that is left
-  const classOf = (item) => String(item.brew.class).toLowerCase();
+  const classOf = (item) => item.own?.mark || String(item.brew.class).toLowerCase();
   const wake = () => { const all = waiting; waiting = []; all.forEach((go) => go()); };
 
   function add(more) {
     for (const item of more) {
       if (items.some((x) => x.key === item.key && x.where === item.where)) continue;
-      const why = item.why || whyNot(item.brew, siblings);
-      const had = why ? null : cache.get(item.key);
+      const why = item.why || whyNot(item.brew, siblings, item.own);
+      const had = why ? null : cache.get(answerKey(item));
       items.push({ ...item, ...(why ? { status: 'cannot', why } : had ? { status: 'done', result: had } : { status: 'waits' }) });
     }
     wake();
@@ -233,12 +269,12 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {} }) {
       const t0 = Date.now();
       try {
         // eslint-disable-next-line no-await-in-loop
-        const { sibling, ...result } = await lane.measure(acceptSuggestions(item.brew), known.get(cls) || null);
+        const { sibling, ...result } = await lane.measure(acceptSuggestions(item.brew), known.get(cls) || null, item.own ? { cls: item.own.cls, subs: item.own.subs } : null);
         const had = known.get(cls);
-        known.set(cls, { ...sibling, b: sibling.b || had?.b || null, c: sibling.c || had?.c || null });
+        if (sibling) known.set(cls, { ...sibling, b: sibling.b || had?.b || null, c: sibling.c || had?.c || null });
         took.push(Date.now() - t0);
         if (!moved()) {
-          cache.set(item.key, result);
+          cache.set(answerKey(item), result);
           Object.assign(item, { status: 'done', result });
         }
       } catch (err) {

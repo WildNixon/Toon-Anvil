@@ -32,7 +32,7 @@ import { downloadHtml } from './emit-html.js';
 import { noAnswer, nowReading, readAgain, readingWords, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
 import { balanceButton, balancePanel, bookRead, libraryRead, offerCard, pagesRead, useBalance } from './balance-ui.js';
-import { doubtsOf, isConfirmed, keyOf, offWords, tunedOf } from './balance.js';
+import { doubtsOf, isConfirmed, keyOf, offWords, tunedOf, withOwn } from './balance.js';
 import { recompute, go } from '../app.js';
 
 export const title = 'Homebrew';
@@ -592,7 +592,7 @@ async function probeSamples() {
 /** `brew` is a copy to the last rule: what is changed on the bench meanwhile must not reach into the list. */
 const asItem = ({ _from, ...brew }, where, from, more = {}) => ({ key: keyOf(brew), id: brew.id, name: brew.name, brew: structuredClone(brew), where, from, ...more });
 const itemsOfBench = () => onBench().filter((b) => b.features && !b._other).map((b) => asItem(b, b._saved ? 'saved' : 'bench', 'the pages you imported', { uid: b._uid }));
-const itemsOfSaved = () => getState().homebrew.filter((b) => !b._error && b.features).map((b) => asItem(reopen(b), 'saved', 'your homebrew'));
+const itemsOfSaved = () => getState().homebrew.filter((b) => !b._error && b.features && (b.kind || 'subclass') === 'subclass').map((b) => asItem(reopen(b), 'saved', 'your homebrew'));
 
 /** The subclasses of a book as it is read now: [{ rec, page, brew }], `brew` as it would lie on the bench. */
 async function readBook(doc) {
@@ -658,6 +658,7 @@ useBalance({
   onScreen: () => Boolean(container?.isConnected),
   booksOf: itemsOfBook,
   bench: async () => itemsOfBench(),
+  withOwn: (items, siblings) => withOwn(items, getState().homebrew, siblings),
   keep: keepItem,
   async back(item) {
     const b = inLibrary(item.id);
@@ -860,17 +861,21 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
 
   const c = await compendia('monsters', 'spells');
   const mechFile = await dataFile('spell-mechanics.json');
-  const sources = rules();
-  sources.homebrew = [...sources.homebrew.filter((h) => h.id !== brew.id), brew];
+  let sources = rules();
+  const saved = sources.homebrew;
+  sources.homebrew = [...saved.filter((h) => h.id !== brew.id), brew];
+  // One of a class of the user's own: measured by the level of that class, as "Balance all" does it.
+  const own = withOwn([{ brew: rawBrew }], saved, SIBLING)[0].own || null;
+  if (own) sources = (await import('../sim/ownhero.js')).withClass(sources, own.cls);
   const base = {
     sources, monsters: c.monsters, spells: c.spells,
     mechanics: mechFile.mechanics, maxLevel: 20,
   };
 
   const mean = (runs, k) => runs.reduce((n, r) => n + r.metrics[k], 0) / runs.length;
-  const measure = (subclassId) => {
+  const measure = (subclassId, more = {}) => {
     const runs = Array.from({ length: seeds }, (_, s) => runCampaign({
-      classId: brew.class, subclassId, seed: s, ...base,
+      classId: brew.class, subclassId, seed: s, ...base, ...more,
     }));
     return {
       stDpr: mean(runs, 'stDpr'), dpr: mean(runs, 'dpr'),
@@ -884,7 +889,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   let sibling = null;
   let sc = null;
   if (sibId) {
-    const sibM = measure(sibId);
+    const sibM = measure(sibId, { sources: { ...sources, homebrew: [] } });
     const cls = sources.classes.find((x) => x.id === brew.class);
     sibling = {
       id: sibId,
@@ -892,6 +897,15 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
       metrics: sibM,
     };
     sc = score(mine, sibM);
+  }
+  let across = null;
+  if (own) {
+    const { measureOwn } = await import('../sim/across.js');
+    across = await measureOwn({ cls: own.cls, subs: own.subs, sub: brew, sources, monsters: c.monsters, spells: c.spells, mechanics: mechFile.mechanics, seeds });
+    if (across.judging.judged && across.itself.hold !== 'alone') {
+      sibling = { name: `the level of ${own.cls.name}`, metrics: across.level.a };
+      sc = { composite: across.itself.composite, axes: across.itself.axes };
+    }
   }
 
   // Paired ablations, one per live effect, sharing seeds with the baseline.
@@ -945,11 +959,11 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   let balanced = null;
   let tuned = null;
   let again = '';
-  if (autoBalance && sc && Math.abs(sc.composite) > HOW.band) {
+  if (autoBalance && sc && Math.abs(sc.composite) > HOW.band && (!own || across.tune)) {
     const result = await tune({
       brew, sources, monsters: c.monsters, spells: c.spells,
       mechanics: mechFile.mechanics, ...HOW, seeds,
-      measured: { mine, sibling: sibling.metrics },
+      ...(own ? across.tune : { measured: { mine, sibling: sibling.metrics } }),
     });
     changes = result.applied.map((a) => ({
       knob: a.knob, from: a.from, to: a.to, compositeAfter: a.compositeAfter,
@@ -971,7 +985,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
     metrics: { stDpr: mine.stDpr, wipeRate: mine.wipeRate, cpa: mine.cpa },
   } : null;
 
-  return { brew, balanced, tuned, triedBalance: autoBalance, of: fingerprint(rawBrew), analysis, guide, ablations, seeds };
+  return { brew, balanced, tuned, triedBalance: autoBalance, of: fingerprint(rawBrew), analysis, across: across?.words || null, guide, ablations, seeds };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1154,9 +1168,16 @@ function analysisSummary(res, rawBrew) {
       box.append(el('p', { class: 'muted', style: 'font-size:14px;margin-top:8px' }, analysis.inBand
         ? 'It is balanced already, so no number was changed.' : 'No change of a number brought it closer, so none was changed.'));
     }
-  } else {
+  } else if (!res.across) {
     box.append(el('p', { class: 'muted' },
       'No SRD sibling known for this class, so no balance comparison.'));
+  }
+
+  // What is said of one of a class of the user's own: beside which class, and what no fight shows.
+  if (res.across) {
+    const { line, parts, why, notJudged } = res.across;
+    [line, ...parts, notJudged].filter(Boolean).forEach((words) => box.append(el('p', { class: 'fine hb-across', style: 'margin:8px 0 0' }, words)));
+    box.append(el('details', { 'data-keep': `across:${rawBrew.id}` }, el('summary', {}, 'Why this class'), why.map((words) => el('p', { class: 'fine' }, words))));
   }
 
   const det = ablations.filter((a) => a.detectable);

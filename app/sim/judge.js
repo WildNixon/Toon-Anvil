@@ -8,6 +8,8 @@
 
 import { compendia, dataFile } from '../core/db.js';
 import { HOW, tune } from './tune.js';
+import { measureOwn } from './across.js';
+import { withClass } from './ownhero.js';
 
 let rules = null;
 async function load() {
@@ -21,11 +23,14 @@ async function load() {
 
 /**
  * `brew` has its effects (acceptSuggestions). `sibling` is what an earlier
- * answer gave back for this class, so that it is measured once.
+ * answer gave back for this class, so that it is measured once. `own` is
+ * { cls, subs } for one of a class of the user's own: that class, and all of
+ * its subclasses as they are written.
  */
-export async function judge(brew, { sibling = null, pause = null } = {}) {
+export async function judge(brew, { sibling = null, pause = null, own = null } = {}) {
   rules ||= load().catch((err) => { rules = null; throw err; });
   const { sources, ...rest } = await rules;
+  if (own) return judgeOwn(brew, own, { sources, ...rest }, sibling, pause);
   const got = await tune({ ...HOW, ...rest, brew, sources: { ...sources, homebrew: [brew] }, pause,
     measured: sibling ? { sibling: sibling.a, siblingB: sibling.b, siblingC: sibling.c } : null });
   const cls = sources.classes.find((c) => c.id === got.classId);
@@ -35,4 +40,23 @@ export async function judge(brew, { sibling = null, pause = null } = {}) {
     applied: got.applied.map(({ knob, from, to, at }) => ({ knob, from, to, at })),
     sibling: { a: got.sibling, b: got.siblingB, c: got.siblingC },
   };
+}
+
+/**
+ * The rules have no sibling for it: it is measured by the level of its own
+ * class, beside the closest standard one (across.js). `own` in the answer is
+ * what is said of it: { judged, hold, line, why, parts, notJudged }. What no
+ * fight can play as itself has no number at all.
+ */
+async function judgeOwn(brew, own, { sources, ...rest }, level, pause) {
+  const got = await measureOwn({ ...own, ...rest, sources, sub: brew, seeds: HOW.seeds, pause, level });
+  const { judged } = got.judging;
+  const said = { judged, hold: got.itself?.hold || null, ...got.words };
+  const answer = { against: `the level of ${own.cls.name}`, before: got.itself?.composite ?? null, after: got.itself?.composite ?? null,
+    axes: got.itself?.axes || null, check: null, applied: [], own: said, sibling: got.level };
+  if (!got.tune) return answer;
+  const t = await tune({ ...HOW, ...rest, ...got.tune, brew, pause, sources: { ...withClass(sources, own.cls), homebrew: [brew] } });
+  return { ...answer, after: t.finalScore.composite, axes: t.finalScore.axes, check: t.check,
+    applied: t.applied.map(({ knob, from, to, at }) => ({ knob, from, to, at })),
+    sibling: { ...got.level, c: t.siblingC || got.level.c || null } };
 }

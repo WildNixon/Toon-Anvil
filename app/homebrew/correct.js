@@ -4,7 +4,7 @@
  * record at once, so a redraw or a refused save loses none of it.
  */
 
-import { cap, el, md, toast } from '../core/store.js';
+import { cap, el, getState, md, toast } from '../core/store.js';
 import { db, notSaved } from '../core/db.js';
 import { slug } from '../core/rules2024.js';
 import { CLASS_NAMES, firstLevel, idFor, levelGaps } from './reader.js';
@@ -66,7 +66,8 @@ export function headFields(brew, { draw, readAs = null }) {
   const asked = brew._asked && !brew.class;
   const name = el('input', { type: 'text', value: brew.name, 'data-keep': `${at}:name`, maxlength: '120', class: 'hb-name',
     onInput: typed((e) => rename(brew, e.target.value)), onChange: () => afterPress(draw) });
-  const cls = select([...(brew.class ? [] : [['', 'Choose the class']]), ...CLASS_NAMES.map((c) => [c, cap(c)])], brew.class || '', (v) => {
+  const cls = select([...(brew.class ? [] : [['', 'Choose the class']]), ...CLASS_NAMES.map((c) => [c, cap(c)]),
+    ...getState().homebrew.filter((h) => h.kind === 'class' && !h._error).map((c) => [c.id, c.name])], brew.class || '', (v) => {
     brew.class = v || null;
     // Levels nobody wrote down begin where this class gets its subclass.
     const start = firstLevel(v, brew.ruleset);

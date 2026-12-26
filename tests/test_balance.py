@@ -387,6 +387,36 @@ class OnTheScreen(Bench):
         self.assertNotRegex(page.inner_text(LIST), r"undefined|\[object|\bnull\b|\u2014|NaN")
         self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), 390)
 
+    def test_a_book_for_a_class_of_your_own_says_what_it_was_measured_by(self):
+        def rider(name, dice):
+            return {"id": name.lower().replace(" ", "-"), "level": 3, "name": name, "mappingStatus": "unmapped", "effects": [],
+                    "text": f"When you hit a creature with a weapon attack, the target takes an extra {dice} fire damage."}
+        self.keep("homebrew", {"id": "tinker", "kind": "class", "name": "Tinker", "custom": True, "primaryAbility": "Dexterity", "hitDie": 8,
+                               "savingThrows": ["dex", "int"], "armorTraining": "Light armor", "weaponProficiencies": "Simple and Martial weapons",
+                               "casting": None, "spellList": [], "subclasses": [], "features": [
+                                   {"id": "edge", "level": 1, "name": "Edge", "text": "More.", "effects": [{"type": "damage_rider", "dice": "1d6", "trigger": "on_hit"}]},
+                                   {"id": "extra-attack", "level": 5, "name": "Extra Attack", "text": "You attack twice.", "effects": []}]})
+        page = self.bench({"Cog Almanac": book_of(sub("Cog One", "tinker", rider("Hot Cog", "1d8")), sub("Cog Two", "tinker", rider("Warm Cog", "1d8")),
+                                                  sub("Cog Three", "tinker", rider("Mute Cog", "1d4"), plain(1), plain(2)))}, real=True)
+        self.library(page)
+        self.all_in(page, "Cog Almanac")
+        level = self.section(page, "Balanced already (2)")
+        self.assertIn("Cog One", level)
+        self.assertRegex(level, r"Measured against \w+ \(.*standard class")
+        self.assertIn("beside the middle of the 2 subclasses of Tinker that can be measured", level)
+        said = self.section(page, "Not judged (1)")
+        self.assertIn("Cog Three", said)
+        self.assertRegex(said, r"Not judged against \w+ \(")
+        self.assertNotRegex(said, "weaker|stronger|under|over ")
+        self.assertNotRegex(page.inner_text(LIST), r"undefined|\[object|\bnull\b|NaN")
+        # And the button of a single one says the same: alone on the bench, with nothing to stand beside.
+        page.click("button[aria-label='Open: Cog One']")
+        self.press(page, "Measure + auto-balance", ".hb-review")
+        self.until(page, "() => /Measured against/.test(document.querySelector('.hb-review')?.innerText || '')", timeout=90)
+        self.assertIn("nothing to be balanced against", page.inner_text(".hb-review"))
+        self.assertNotIn("Outside the band", page.inner_text(".hb-review"))
+        self.assertEqual(page.crashed, [])
+
     def test_the_saved_ones_and_a_number_set_by_hand(self):
         hand = json.loads(json.dumps(GUARD).replace('"base": 13', '"base": 14'))
         hand["features"][0]["mappingStatus"] = "hand"

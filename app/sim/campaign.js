@@ -25,6 +25,7 @@ import {
   chooseAction, chooseReaction, shouldShortRest, hitDiceToSpend,
 } from './policy.js';
 import { checkAll } from './invariants.js';
+import { chosen, kitOf, pointsOf, priorityOf, withOwnRules } from './ownhero.js';
 
 /** Ability priority per class, used to assign the standard array. */
 const PRIORITY = {
@@ -89,8 +90,7 @@ const KIT = {
   wizard:    { weapon: 'Dagger', armor: null },
 };
 
-function startingInventory(classId, equipment) {
-  const kit = KIT[classId] || KIT.fighter;
+function startingInventory(kit, equipment) {
   const items = [];
   const find = (list, name) => (list || []).find((x) => x.name === name);
 
@@ -116,8 +116,19 @@ function startingInventory(classId, equipment) {
   return items;
 }
 
+/** The record of a class that is not one of the twelve, or null for one that is. */
+function ownClass(classId, sources) {
+  if (PRIORITY[classId]) return null;
+  const cls = (sources.classes || []).find((c) => c.id === classId);
+  if (!cls) throw new Error(`The class "${classId}" is not among the rules here, so nobody can play it.`);
+  if (!priorityOf(cls)) throw new Error(`${cls.name || classId} does not say its main ability, so nobody can play it.`);
+  return cls;
+}
+
 export function makeCharacter(classId, subclassId, level, sources, opts = {}) {
-  const priority = PRIORITY[classId] || PRIORITY.fighter;
+  const own = ownClass(classId, sources);
+  const sub = own && (sources.homebrew || []).find((h) => h.id === subclassId);
+  const priority = own ? priorityOf(own, sub) : PRIORITY[classId];
   const abilities = {};
   priority.forEach((ab, i) => { abilities[ab] = STANDARD_ARRAY[i]; });
 
@@ -134,7 +145,7 @@ export function makeCharacter(classId, subclassId, level, sources, opts = {}) {
     feats: [],
     hp: {},
     hitDice: { die: hitDie, remaining: level },
-    inventory: opts.inventory || startingInventory(classId, sources.equipment),
+    inventory: opts.inventory || startingInventory(own ? kitOf(own, sub) : KIT[classId], sources.equipment),
     currency: { gp: 10 + level * 50 },
     spells: { prepared: [], known: [] },
     slotState: {},
@@ -297,7 +308,7 @@ function runCombat(state, encounter, rng, cov, violations, where, allies,
           const action = chooseAction({
             character, derived: state.derived, enemies, party,
             spells: state.spells, mechanics: state.mechanics,
-            classDef: state.classDef, rng,
+            classDef: state.classDef, own: state.own, rng,
           });
           // Extra Attack multiplies weapon attacks only - a spell is still one
           // spell, which is exactly the martial/caster tradeoff the game makes.
@@ -572,7 +583,10 @@ function executePcAction(action, state, enemies, rng, cov, opts = {}) {
     bump(cov.spells, action.spell.name);
     for (const ev of res.events) bump(cov.eventTypes, ev.type);
 
-    if (action.slotLevel) {
+    if (action.pay) {
+      const paid = spendResource(character, derived, action.pay.resource, action.pay.amount);
+      if (!paid.error) character.resourceState = paid.resourceState;
+    } else if (action.slotLevel) {
       const slot = useSlot(character, derived, action.slotLevel);
       // Ordinary slots or pact slots: whichever paid is the one written back.
       if (!slot.error) {
@@ -644,9 +658,11 @@ export function featureControlScore(a) {
  */
 export function runCampaign(cfg) {
   const {
-    classId, subclassId, seed, sources, monsters, spells, mechanics,
+    classId, subclassId, seed, sources: rules, monsters, spells, mechanics,
     maxLevel = 20, ablate = null,
   } = cfg;
+  const own = ownClass(classId, rules);
+  const sources = own ? withOwnRules(rules, own) : rules;
 
   const rng = seededRng(seed, `${classId}:${subclassId}`);
   const combatRng = rng.stream('combat');
@@ -680,6 +696,12 @@ export function runCampaign(cfg) {
     character, derived: sheetOf(character), sheetOf, sources: activeSources, spells, mechanics, classDef,
   };
 
+  // What a class of your own brings: its lists answered, its magic paid for.
+  const grow = (hero) => {
+    hero.choices = chosen(hero, activeSources, own, { spells, mechanics });
+    state.own = { points: pointsOf(own, hero.classes[0].level, derive(hero, activeSources)) };
+  };
+
   let died = false;
   let deathLevel = null;
   let totalRounds = 0;
@@ -687,6 +709,7 @@ export function runCampaign(cfg) {
   const wipeLevels = [];
 
   for (let level = 1; level <= maxLevel; level += 1) {
+    if (own) grow(Object.assign(character, { classes: [{ ...character.classes[0], level }] }));
     character.classes[0].level = level;
     fillHp(character, activeSources, sheetOf);
     character.hitDice = { die: classDef?.hitDie || 8, remaining: level };

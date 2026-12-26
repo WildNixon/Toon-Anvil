@@ -14,7 +14,7 @@ import { el, inWords, selfPainting, repaint, toast } from '../core/store.js';
 import { isDm } from '../core/session.js';
 import { VERSION } from '../version.js';
 import { afterPress } from './correct.js';
-import { changesOf, countsOf, doubtsOf, groupOf, inKeepAll, isThin, isUnseen, makeRun, mostly, newBooks, offWords, seenWords } from './balance.js';
+import { answerKey, changesOf, countsOf, doubtsOf, groupOf, inKeepAll, isThin, isUnseen, makeRun, mostly, newBooks, offWords, seenWords } from './balance.js';
 import { openLanes } from './balance-lanes.js';
 
 const HOST = 'data-balance';
@@ -24,7 +24,8 @@ const ASKED = 'toonanvil.balanceAsked';   // until the shelf was listed once: { 
 const ALWAYS = 'toonanvil.balanceAlways';
 const MOST = 1500;                        // answers that are kept; one is about 300 letters
 
-/** What the bench gives: { draw, onScreen(), booksOf(doc), bench(), keep(item, books), back(item), open(item) }. */
+/** What the bench gives: { draw, onScreen(), booksOf(doc), bench(), keep(item, books), back(item), open(item),
+ *  withOwn(items, siblings) }: that one gives those of a class of the user's own their class. */
 let app = null;
 export function useBalance(hooks) { app = hooks; }
 
@@ -104,7 +105,7 @@ async function begin(title, get) {
     }
     if (!titles.includes(title)) titles.push(title);
     titles.sort((a, b) => asked.indexOf(a) - asked.indexOf(b));
-    run.add(items);
+    run.add(app.withOwn(items, SIBLING));
     run.start();
   } catch (err) {
     toast(`${title} could not be measured: ${err.message}`, 'bad');
@@ -205,13 +206,13 @@ function paint() {
   if (!run) return [el('span', { class: 'lvl' }, 'Balance'), el('p', { class: 'muted' }, 'Getting it ready...')];
   const { n, of, now, left } = run.progress();
   const by = (g) => run.items.filter((x) => groupOf(x) === g);
-  const [change, unsure, level, thin, off, cannot, failed] = ['change', 'unsure', 'level', 'thin', 'off', 'cannot', 'failed'].map(by);
+  const [change, unsure, level, thin, off, unjudged, cannot, failed] = ['change', 'unsure', 'level', 'thin', 'off', 'unjudged', 'cannot', 'failed'].map(by);
   const all = change.filter(inKeepAll);
   const alone = change.filter((x) => !x.kept && !inKeepAll(x)).length;
   return [
     el('span', { class: 'lvl' }, 'Balance'),
     el('h3', { tabindex: '-1' }, `Balance: ${what()}`),
-    el('p', { class: 'muted fine' }, 'Each subclass plays the same simulated campaigns to level 20 as one from the rules of its class. '
+    el('p', { class: 'muted fine' }, 'Each subclass plays the same simulated campaigns to level 20 as one from the rules of its class. One of a class of your own is measured by the other subclasses of that class, beside the closest standard class. '
       + 'Only what the app could map to a rule is in it, and only what counts in a fight. 10% over or under is level. It is a hint, and your table knows better.'),
     of ? el('div', { class: 'hb-progress' },
       el('progress', { max: String(of), value: String(n), 'aria-label': 'Measured' }),
@@ -228,6 +229,7 @@ function paint() {
     section('off', 'Not level, and no number that would help', off, true),
     section('level', 'Balanced already', level),
     section('thin', 'Too little was measured to say', thin),
+    section('unjudged', 'Not judged', unjudged),
     section('cannot', 'Cannot be measured', cannot),
     section('failed', 'The measure broke off', failed, true),
     el('div', { class: 'btnrow' }, alwaysBox(),
@@ -257,11 +259,13 @@ function row(item) {
       lines.push(el('ul', {}, moves.map((c) => el('li', {}, `${c.feature}: ${c.what} `, el('span', { class: 'hb-move' }, `${numbers(c.from)}, would be `, el('strong', {}, numbers(c.to))),
         c.hand ? el('span', { class: 'chip warn' }, 'you set this one yourself') : null))));
       say(`Against ${result.against}: ${offWords(result.before)} before, ${offWords(result.after)} after. Played again with other dice: ${offWords(result.check.before)} before, ${offWords(result.check.after)} after.`);
-    } else say(`Against ${result.against}: ${offWords(result.after)}.`);
-    if (group !== 'unsure' && mostly(result)) say(mostly(result));
+    } else if (!result.own) say(`Against ${result.against}: ${offWords(result.after)}.`);
+    if (result.own) [result.own.line, ...result.own.parts, result.own.notJudged].filter(Boolean).forEach((words) => say(words));
+    if (result.own?.why.length) lines.push(el('details', { 'data-keep': `balance-why:${item.key}` }, el('summary', {}, 'Why this class'), result.own.why.map((words) => el('p', { class: 'fine' }, words))));
+    if (!['unsure', 'unjudged'].includes(group) && mostly(result)) say(mostly(result));
     say(seenWords(item.brew), 'muted fine');
-    if (!moves.length && isUnseen(result)) say('It played every fight just as the other did, so no rule of it was ever used. This does not say that it is balanced.', 'is-warn fine');
-    else if (!moves.length && isThin(countsOf(item.brew))) say('Less than half of it was measured, so this does not say that it is balanced.', 'is-warn fine');
+    if (!moves.length && !result.own && isUnseen(result)) say('It played every fight just as the other did, so no rule of it was ever used. This does not say that it is balanced.', 'is-warn fine');
+    else if (!moves.length && group !== 'unjudged' && isThin(countsOf(item.brew))) say('Less than half of it was measured, so this does not say that it is balanced.', 'is-warn fine');
     const doubts = group === 'change' && !item.kept ? doubtsOf(item) : [];
     if (doubts.length) say(`Not in Keep all. ${doubts.join(' ')}`, 'is-warn fine');
   }
@@ -292,7 +296,7 @@ function setBack(item, back) {
   item.kept = !back;
   if (Boolean(item.result.back) === back) return;
   item.result = { ...item.result, back };
-  cache.set(item.key, item.result);
+  cache.set(answerKey(item), item.result);
 }
 
 /** False, with the reason on the row, when it was not kept. */
