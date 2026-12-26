@@ -304,7 +304,7 @@ for n in range(25):
             s.sendall(b"x" * 1000000)
             self.assertEqual(self.said(s)[0], 200)
         self.gone()
-        self.assertEqual(serve._coming, set())
+        self.until(lambda: not serve._coming)                   # it lets go just after its answer
 
     def test_the_server_stays_while_a_book_is_read_for_somebody_who_left(self):
         srv = mock.Mock()
