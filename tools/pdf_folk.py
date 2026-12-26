@@ -26,7 +26,9 @@ TRAITS = re.compile(r"\s+(?:racial |species |heritage |lineage )?(?:traits?|feat
 # Over a whole chapter of them, and the name of none.
 CHAPTER = re.compile(r"^(?:chapter .*|part .*|(?:new |playable |character |player |homebrew |more |other )*(?:races?|species|ancestr(?:y|ies)|heritages?|lineages?|folk|peoples?|"
                      r"backgrounds?|origins?|(?:race|species|racial|background|player|character) (?:options?|descriptions?|traits?)|traits?))$", re.I)
-CLASS_ONLY = re.compile(r"\b(?:Armou?r|Weapons?|Armor Training|Weapon Training)\W{1,4}(?:None|All|Light|Simple|Martial)\b|\bHit (?:Dice|Die|Point Die)\b|\bHit Points at\b|\bSaving Throws?:|\bArmor Class\b|\bChallenge\b", re.I)
+# The signs of a class or of a creature, as labels: "the challenge of the climb" and "her armor class" in a sentence are none.
+CLASS_ONLY = re.compile(r"(?i:\b(?:Armou?r|Weapons?|Armor Training|Weapon Training)\W{1,4}(?:None|All|Light|Simple|Martial)\b|\bHit (?:Dice|Die|Point Die)\s*:|\bHit Points at\b|\bSaving Throws?:)"
+                        r"|\bHit (?:Dice|Die|Point Die)\b|\b(?:Armor Class|ARMOR CLASS|Challenge|CHALLENGE)\s*:?\s*\d")
 
 BACKGROUND = {
     "abilityScores": r"ability scores?(?: increases?)?", "feat": r"(?:origin )?feat|talent",
@@ -62,11 +64,11 @@ def read_species(secs, document=""):
     for i, s in enumerate(secs):
         if i in taken or not is_title(s):
             continue
-        own = labels_in(_until_title(secs, i), SPECIES)
+        own = labels_in(_apart(_until_title(secs, i)), SPECIES)
         if not _is_species(own) or CREATING.search(s.title):
             continue
         at = i
-        name = TRAITS.sub("", shown(s.title))
+        name = OF_ITS_KIND.sub("", TRAITS.sub("", shown(s.title)))
         home = next((o for o in over(secs, i) if not CHAPTER.match(o.title)), None)
         # "Kilnborn Traits", or only "Traits", under "Kilnborn".
         if TRAITS.search(s.title) or re.fullmatch(r"(?:racial |species )?traits?", s.title, re.I):
@@ -84,7 +86,7 @@ def read_species(secs, document=""):
             stop = min([stop, *(j for j in range(i + 1, stop) if secs[j] in back)])
         mine = [secs[k] for k in range(at, stop) if not (secs[k].box and secs[k].box != secs[at].box)]
         parts = paragraphs(mine)
-        said = labels_in(parts, SPECIES)
+        said = labels_in(_apart(parts), SPECIES)
         # The traits are the names in bold from the first label on.
         entries = bold_entries(parts)
         first = next((n for n, e in enumerate(entries) if any(re.fullmatch(p, e["name"], re.I) for p in SPECIES.values())), 0)
@@ -94,9 +96,51 @@ def read_species(secs, document=""):
                   "speed": _speed_of(said.get("speed")), "traits": traits, "text": text_of(parts),
                   "ruleset": "2024" if said.get("creatureType") and not said.get("increase") else "2014"}
         missing = [w for w, v in (("size", record["size"]), ("speed", record["speed"]), ("creature type", record["creatureType"])) if not v]
-        rows.append({**row(name, record["text"], secs[at].page, record, missing, document), "last": max(x.ends for x in mine)})
+        rows.append({**row(OF_ITS_KIND.sub("", name), record["text"], secs[at].page, record, missing, document), "last": max(x.ends for x in mine), "at": at})
         taken.update(k for k in range(at, stop) if secs[k] in mine)
+    rows = sorted(rows + _templates(secs, taken, document), key=lambda r: r["at"])
+    for r in rows:
+        del r["at"]
     return rows, taken
+
+
+# "Ash Wight [Template: Acquired]": what is laid over a creature that somebody plays already.
+TEMPLATE = re.compile(r"^(?P<name>.{2,50}?)\s*(?:[\[(]\s*template\b\s*:?\s*(?P<how>[^\])]*)[\])]|\btemplate)$", re.I)
+
+
+def read_templates(secs, document=""):
+    """([row], {numbers of their sections}), before anything else is read: a template's table of levels is no class's."""
+    taken = set()
+    rows = _templates(secs, taken, document)
+    for r in rows:
+        del r["at"]
+    return rows, taken
+
+
+def _templates(secs, taken, document):
+    """A template is told by its tag, and by the traits it adds under a title of their own."""
+    rows = []
+    for i, s in enumerate(secs):
+        m = TEMPLATE.match(s.title.strip()) if is_title(s) and i not in taken else None
+        stop = end_of(secs, i) if m else i
+        if not m or any(k in taken for k in range(i, stop)) or stop - i > 80 or not any(is_title(k) and TRAITS.search(k.title) for k in secs[i + 1:stop]):
+            continue
+        mine = [secs[k] for k in range(i, stop) if not (secs[k].box and secs[k].box != s.box)]
+        parts = paragraphs(mine)
+        entries = bold_entries(parts)
+        first = next((n for n, e in enumerate(entries) if TRAITS.search(e["name"])), -1)
+        record = {"template": shown(m.group("how") or "") or True, "creatureType": None, "size": None, "speed": None, "traits": entries[first + 1:], "text": text_of(parts), "ruleset": "2014"}
+        rows.append({**row(m.group("name").strip(" :-\u2013\u2014"), record["text"], s.page, record, [], document), "last": max(x.ends for x in mine), "at": i})
+        taken.update(k for k in range(i, stop) if secs[k] in mine)
+    return rows
+
+
+OF_ITS_KIND = re.compile(r"^(?:race|species|lineage|ancestry|heritage)\s*[-\u2013\u2014:]\s*(?=\S)", re.I)       # "Race - Kilnborn"
+
+
+def _apart(parts):
+    """"Creature Type. Fey Size. Your size is Medium.": two labels that the page set on one line, each on its own."""
+    return [(kind, re.sub(r"(?<=[\w.)]) (?=(?:Size|Speed)\. Your\b)", "\n", p) if kind == "p" else p) for kind, p in parts]
 
 
 def _is_species(said):
@@ -108,7 +152,8 @@ def _is_species(said):
 
 
 def _alike(a, b):
-    a, b = _flat(a), _flat(re.sub(r"s$", "", b))
+    """"Reed Wardens" over "Reed Warden Traits", "Kilnbodies" over "Kilnbody Traits"."""
+    a, b = (re.sub(r"(?:ies|es|s|y)$", "", _flat(x)) for x in (a, b))
     return bool(a and b) and (a in b or b in a)
 
 

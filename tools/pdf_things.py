@@ -29,11 +29,12 @@ from pdf_parts import copies, row
 KINDS = ("species", "background", "feat", "magic_item", "equipment", "monster", "rule")
 
 
-def find(secs, document, skip=()):
+def find(secs, document, skip=(), doc=None):
     """`skip`: (the letters of a title, its page) of what another reader has whole already (spells).
 
     "taken" is what is a thing for certain. A rule or a list of goods may stand in the
-    middle of a class, and is left there too."""
+    middle of a class, and is left there too. `doc` is the whole book, for what only its lines show
+    (creatures set in two lines each)."""
     secs = copies(secs)
     kinds, taken = {}, {i for i, s in enumerate(secs) if s.title and (_flat(s.title), s.page) in skip}
     for i in taken:
@@ -44,7 +45,7 @@ def find(secs, document, skip=()):
         for i in mine:
             secs[i].parts = []                      # the title stays, as the border of what stands before it
     refused = set()
-    kinds["monster"] = pdf_rows.read_rows(secs, document, refused)
+    kinds["monster"] = pdf_rows.read_rows(secs, document, refused, doc)
     if kinds["monster"]:
         for s in secs:
             s.parts = [(k, p) for k, p in s.parts if k != "table" or id(p) in refused or not pdf_rows.is_theirs(p)]

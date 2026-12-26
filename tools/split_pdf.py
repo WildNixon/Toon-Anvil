@@ -56,6 +56,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pdf_book                                             # noqa: E402
 import pdf_chapters                                         # noqa: E402
 import pdf_class                                            # noqa: E402
+import pdf_folk                                             # noqa: E402
 import pdf_games                                            # noqa: E402
 import pdf_layout                                           # noqa: E402
 import pdf_parts                                            # noqa: E402
@@ -1739,8 +1740,12 @@ def sentence(report: dict) -> tuple[str, str | None]:
                 "Scan it again with text recognition, or type the text in."), "scan"
     if pages and len((report.get("broken") or {}).get("all", [])) >= pages:
         return "Nothing found: no page of this PDF could be read. The file may be damaged, so try to open it in your PDF reader and save it once more.", "nothing"
-    return (f"Nothing found in {_many(pages, 'page', 'pages')}. There is text, but no titles with levels such as "
-            f'"At 3rd level" to make a subclass of.{look}'), "nothing"
+    # Why nothing came of it is not known: a list of prices, a table of creatures and a story all end here.
+    by_words = report["written"].get("mechanic", 0)
+    kept = (f" {_many(by_words, 'piece reads', 'pieces read')} like rules by {'its' if by_words == 1 else 'their'} words alone, and {'is' if by_words == 1 else 'are'} kept apart."
+            if by_words else "")
+    return (f"Nothing found in {_many(pages, 'page', 'pages')}. There is text, but nothing in it is set as this reader knows a class, a subclass, a spell, "
+            f"a creature, a feat, an item or a list of goods. All of its words are kept with the parts that are not recognised.{kept}{look}"), "nothing"
 
 
 def _creatures(book: list[dict], chapters: list[dict]) -> list[dict]:
@@ -1756,6 +1761,19 @@ def _creatures(book: list[dict], chapters: list[dict]) -> list[dict]:
     out = [*known.values(), *(m for at, m in among.items() if at not in known and (m.get("record") or not any(
         page == at[1] and name.search(m["text"]) for name, page in whole)))]
     return sorted(out, key=lambda m: m.get("page") or 0)
+
+
+def _is_one_of(block: dict, found: list[dict]) -> bool:
+    """Is this creature, known by its words alone, one of those found whole? Its name may be the last
+    line of theirs, or its line of size and kind."""
+    name, start = pdf_layout._flat(block["title"]), pdf_layout._flat(block["text"])[:60]
+    for m in found:
+        if not (m.get("page") or 0) - 1 <= (block.get("page") or 0) <= (m.get("last") or m.get("page") or 0) + 1:
+            continue
+        title, text = pdf_layout._flat(m["title"]), pdf_layout._flat(m["text"])
+        if name and (name == title or len(name) > 3 and title.endswith(name)) or name and name in text[:len(title) + len(name) + 80] or len(start) > 30 and start in text:
+            return True
+    return False
 
 
 def split(path: Path, out_dir: Path | None = None, digest: str | None = None, tick=lambda at: None, fifth: bool = False) -> dict:
@@ -1784,10 +1802,15 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
     subclasses, whole, chapters, things = [], [], None, {}
     if not book["adventure"] and not game:
         secs = pdf_layout.with_levels(doc)
+        # What is laid over a creature has a small table of levels, and is no class: it goes to the species first.
+        laid, theirs = pdf_folk.read_templates(secs, path.stem)
+        secs = [s for i, s in enumerate(secs) if i not in theirs]
         chapters = pdf_chapters.read_chapters(doc, secs, path.stem)
         rest = chapters["rest"] if chapters else secs
-        found = pdf_things.find(rest, path.stem, {(pdf_layout._flat(name), page) for name, page in spells["blocks"]})
+        found = pdf_things.find(rest, path.stem, {(pdf_layout._flat(name), page) for name, page in spells["blocks"]}, doc)
         things = found["kinds"]
+        if laid:
+            things["species"] = sorted(things.get("species", []) + laid, key=lambda r: r["page"])
         subclasses, whole = pdf_layout.find_subclasses(doc, path.stem, [s for i, s in enumerate(rest) if i not in found["taken"]])
     if chapters:
         subclasses, whole = chapters["subclasses"] + subclasses, chapters["classes"] + whole
@@ -1836,8 +1859,12 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
     if book["adventure"] or game:
         buckets = {}
     for kind, items in () if game else (("monster", _creatures(book["monsters"], chapters["monsters"]) if chapters else book["monsters"]), ("magic_item", book["items"] if book["adventure"] else [])):
-        if items and len(items) >= len(buckets.get(kind, [])):
+        by_words = buckets.get(kind, [])
+        if items and len(items) >= len(by_words):
             buckets[kind] = items
+        elif items and kind == "monster" and len(items) >= 0.6 * len(by_words):
+            # Most were found by their looks, with their numbers. Of the others only those that are none of these.
+            buckets[kind] = sorted(items + [b for b in by_words if not _is_one_of(b, items)], key=lambda m: m.get("page") or 0)
     for kind, rows in things.items():
         # Creatures in a tight table are beside those with a stat block. The items are all here, with what the words alone found.
         same = {pdf_layout._flat(r["title"]) for r in buckets.get(kind, [])}

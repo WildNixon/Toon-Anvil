@@ -25,9 +25,10 @@ DAMAGE = re.compile(r"^(\d*d\d+(?:\s*\+\s*\d+)?|\d+)\s+(acid|bludgeoning|cold|fi
 JOINED = re.compile(r"^(\D{3,50}?)\s+((?:\d*d\d+|\d+)\s+(?:bludgeoning|piercing|slashing)\b.*)$", re.I)      # name and damage in one cell
 JOINED_AC = re.compile(r"^(\D{3,50}?)\s+(\d{1,2}(?:\s*\+\s*Dex\b.*)?|\+\d)$", re.I)
 COLUMN = {
-    "cost": r"(?:base |market |average )?(?:cost|price|value)s?(?: \(?[gsc]p\)?)?(?:(?: per |\s*/\s*).*)?|pay|wages?|fees?|gp|sp|cp|gp value", "weight": r"weight|wt\.?|lbs?\.?", "damage": r"damage|dmg",
+    "cost": r"(?:base |market |average )?(?:cost|price|value)s?(?: \(?[gsc]p\)?)?(?:(?: per |\s*/\s*).*)?|pay|wages?|fees?|gp|sp|cp|gp value|buy(?:ing)?(?: price)?|purchase(?: price)?",
+    "sell": r"sell(?:ing)?(?: price)?|resale(?: price| value)?", "weight": r"weight|wt\.?|lbs?\.?", "damage": r"damage|dmg",
     "properties": r"propert(?:y|ies)|qualit(?:y|ies)", "mastery": r"mastery", "ac": r"armou?r class(?: \(ac\))?|ac", "strength": r"strength|str\.?", "stealth": r"stealth",
-    "category": r"type|kind|category", "rarity": r"rarity", "text": r"effects?|description|benefits?|details|notes?|uses?|special",
+    "category": r"type|kind|category", "rarity": r"rarity", "text": r"effects?|description|benefits?|details|notes?|uses?|special|stats?|propert(?:y|ies) and effects?",
 }
 NAME = re.compile(r"^(?:(?:simple|martial|exotic|new|firearms?|modern|adventuring|trade|magic|crafting|common|special|raw|light|medium|heavy|melee|ranged|mundane)\s+)*(?P<what>names?|items?|things?|objects?|weapons?|armou?rs?|shields?|gears?|goods|wares?|tools?|"
                   r"materials?|metals?|ores?|woods?|ingredients?|components?|reagents?|herbs?|plants?|poisons?|toxins?|venoms?|drugs?|potions?|elixirs?|ammunition|explosives?|mounts?(?: or other animal)?|"
@@ -49,10 +50,28 @@ def in_copper(text):
     return round(sum(float(n.replace(",", "")) * COIN[coin.split()[0].lower()] for n, coin in found))
 
 
+OVER_FIRST = re.compile(r"^((?i:(?:item |thing |product )?names?|items?))\s+([A-Z][^\d]{2,40})$")        # the first heading among the rows stood in the cell of the column's name
+
+
+def first_group(cell):
+    """"Item Name Short Blades": the name of the first group, which the table's head took in."""
+    m = OVER_FIRST.match(cell.strip(" *:."))
+    return shown(m.group(2)) if m and not any(re.fullmatch(p, m.group(2), re.I) for p in (r"names?", *COLUMN.values())) else None
+
+
+def glued(cells):
+    """Two rows that came as one: the same coin twice in a cell, or two marks where one stands."""
+    marks = sum(1 for c in cells[1:] if re.fullmatch(r"([xX\u2713\u2714\u2022])(?:\s+\1)+", c.strip()))
+    twice = sum(1 for c in cells[1:] if len(found := PRICE.findall(c)) > 1 and len({coin.lower() for _, coin in found}) < len(found))
+    return marks > 0 or twice > 1
+
+
 def _columns(cells):
     out = []
-    for c in cells:
+    for n, c in enumerate(cells):
         t = c.strip(" *:.")
+        if n == 0 and first_group(t):
+            t = OVER_FIRST.match(t).group(1)
         m = re.match(r"^(names?|weapons?|items?|armou?r)\s+(damage|cost|price|weight|ac|armou?r class(?: \(ac\))?)$", t, re.I)
         for word in (m.groups() if m else (t,)):         # "Name Damage" stood too near one another
             out.append(next((k for k, p in COLUMN.items() if re.fullmatch(p, word, re.I)), None) or ("name" if NAME.match(word) else word.lower()))
@@ -86,6 +105,8 @@ def _header(rows):
             continue
         what = NAME.match(re.split(r"\s+(?=damage|cost|price|weight|ac$|armou?r class)", cells[0].strip(" *:."), flags=re.I)[0])
         general = not what or GENERAL.match(what.group("what"))
+        if "cost" not in cols and "sell" in cols:           # the one price that is printed
+            cols[cols.index("sell")] = "cost"
         if "cost" in cols or not general and set(cols[1:]) & {"damage", "ac", "properties", "text", "rarity", "category", "weight"} or {"weight", "damage"} <= set(cols):
             return cols, n
     return None
@@ -122,7 +143,8 @@ def _thing(cells, cols, group, kind):
 
 def _from_table(rows, cols, start, title, group=None):
     """(the things of one table, the last heading among its rows); no things when most rows are none."""
-    kind = _kind(f"{title} {rows[start - 1][0] if start else ''}")
+    over_all = rows[start - 1][0] if start else ""
+    kind = _kind(f"{title} {OVER_FIRST.match(over_all.strip(' *:.')).group(1) if first_group(over_all) else over_all}")
     goods, seen, bad = [], set(), 0
     for cells in rows[start:]:
         filled = [c for c in cells if c.strip()]
@@ -139,6 +161,8 @@ def _from_table(rows, cols, start, title, group=None):
         if NO_GOODS.match(cells[0].strip()) or len(cells[0]) > 80:
             bad += 1
             continue
+        if glued(cells):
+            continue                                     # which name has which price is not to be told
         if _columns(cells)[:2] == cols[:2]:
             continue                                     # the heading once more, in the next column
         thing = _thing(cells, cols, group, kind if kind != "gear" else _kind(group or ""))
@@ -170,8 +194,16 @@ def _tables(parts):
                 out.append((_price_last(x), lead))
                 lead = None
         else:
-            lead = shown(p) if len(p) < 50 and NAME.match(p.strip(" *:.")) else None
+            lead = shown(p) if len(p) < 50 and (NAME.match(p.strip(" *:.")) or re.fullmatch(r"[A-Z][\w'\u2019-]*(?: [\w'\u2019&-]+){0,4}", p.strip(" *"))) else None
     return out
+
+
+A_LIST = re.compile(r"^(?:(?:item|magic item|product)s? )?(?:descriptions?|inventory|stock|wares|goods|items?(?: for sale)?|price ?lists?|for sale)$", re.I)
+
+
+def home_of(secs, i):
+    """The title that a list stands under: the shop, and not "Inventory"."""
+    return next((shown(o.title) for o in over(secs, i) if not A_LIST.match(o.title.strip(" :."))), None)
 
 
 def read_goods(secs, document=""):
@@ -201,7 +233,7 @@ def read_goods(secs, document=""):
                 continue
             if head:
                 cols, n = head
-                goods, group = _from_table(table, cols, n + 1, f"{named} {s.title}")
+                goods, group = _from_table(table, cols, n + 1, f"{named} {s.title}", first_group(table[n][0]))
             elif before and before["row"] is None and s.page - before["page"] <= 1 and _goes_on(table, before["cols"]):
                 # The heading stood alone at the end of a page or a column.
                 cols, n = before["cols"], -1
@@ -226,7 +258,8 @@ def read_goods(secs, document=""):
             if re.match(r"^(?:chapter|part)\b", title, re.I):
                 title = shown(table[max(n, 0)][0])
             priced = any(g["cost"] for g in goods)
-            made = {**row(title, markdown(table), s.page, {"kind": goods[0]["kind"], "goods": goods}, [] if priced else ["prices"], document), "last": s.ends, "goods": len(goods)}
+            made = {**row(title, markdown(table), s.page, {"kind": goods[0]["kind"], "goods": goods}, [] if priced else ["prices"], document), "last": s.ends, "goods": len(goods),
+                    "home": home_of(secs, i)}
             rows.append(made)
             before = {"cols": cols, "row": made, "page": s.ends, "group": group}
     return _joined(rows), done
@@ -236,7 +269,7 @@ def _joined(rows):
     """One list that the text cuts in pieces ("Adventuring Gear", and what each piece of it does) is one."""
     out = []
     for r in rows:
-        old = next((x for x in out if x["title"] == r["title"] and r["page"] - x["last"] <= 2), None)
+        old = next((x for x in out if x["title"] == r["title"] and r["page"] - x["last"] <= 2 and x.get("home") == r.get("home")), None)
         if not old:
             out.append(r)
             continue
@@ -249,7 +282,16 @@ def _joined(rows):
         old["text"] += "\n\n" + r["text"]
         old["last"] = max(old["last"], r["last"])
         old["missing"] = [m for m in old["missing"] if m in r["missing"]]
+    # "Blades" in one shop and "Blades" in the next: each is named with the shop it stands in.
+    homes = {}
     for r in out:
+        homes.setdefault(r["title"], set()).add(r.get("home"))
+    for r in out:
+        home = r.pop("home", None)
+        if home and len(homes[r["title"]]) > 1 and home != r["title"]:
+            r["record"]["of"] = home
+            r["title"] = r["record"]["name"] = f"{r['title']} ({home})"
+            r["id"] = r["record"]["id"] = _slug(r["title"])
         r["goods"], r["chars"] = len(r["record"]["goods"]), len(r["text"])
     return out
 
