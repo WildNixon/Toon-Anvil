@@ -12,7 +12,6 @@ import { TABS } from '../../core/screen.js';
 
 let picked = null;           // the fighter the keys are about, by id. None: whose turn it is
 const PLACES = { main: '1', combat: '2', out: '3', talk: '4', campaign: '5' };
-export const placeKey = (id) => PLACES[id] || null;
 
 const at = (box, what, id) => box.querySelector(`[data-keep="${what}:${CSS.escape(id)}"]`);
 const rowsOf = (box) => [...box.querySelectorAll('[data-keep^="more:"]')].map((b) => ({ id: b.dataset.keep.slice(5), row: b.closest('.combatant') || b.closest('li') || b.parentElement.parentElement }));

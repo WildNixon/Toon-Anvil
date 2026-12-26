@@ -79,12 +79,22 @@ function drawAll() {
   container.append(storagePanel());
   container.append(backupPanel());
   container.append(appearancePanel());
+  container.append(movedPanel());
   container.append(seatPanel());
   container.append(connectorPanel());
   container.append(ambiencePanel());
 }
 
 /* ------------------------------------------------------------------ */
+
+/** The menu changed in 3.14, and people know the old one by heart. */
+function movedPanel() {
+  const moves = session.isDm()
+    ? [['The Stage', 'Combat'], ['The Deck', 'Campaign, second part'], ['Prep, World, World book, Story, Setup, Lobby', 'Workshop, at the foot of the rail']]
+    : [['Play', 'Now for your turn, Hero for your numbers'], ['Inventory and Market', 'Pack'], ['Chronicle and Roleplay', 'Story'], ['Build, Lobby and Settings', "behind your hero's name, at the top"]];
+  return el('details', { class: 'panel rivets', id: 'moved' }, el('summary', {}, 'Where did the old screens go?'),
+    el('ul', {}, moves.map(([was, now]) => el('li', {}, el('strong', {}, `${was}: `), `${now}.`))));
+}
 
 function appearancePanel() {
   const panel = el('div', { class: 'panel rivets' });

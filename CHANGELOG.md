@@ -15,20 +15,45 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.14.0] - 2026-12-26
+
+A phone for the player and a desk for the DM.
+
+### Added
+- **Five places on the phone**, always in sight at the foot: Now, Hero, Pack, Story and
+  Party. **Now** changes by itself: your turn, the fight, a talk, or a quiet moment.
+- **Cards.** What the DM or another player wants of you comes as one card, on whatever
+  screen you are: a save, a trade, a letter, a note, a level, a talk that opens, a word,
+  a new thing in your pack. A save comes up at once. The rest waits until your turn is
+  over, and a number says how many wait. **Later** puts a card at the back.
+- **A word to one person.** Players write to each other or to the DM, and the DM to one
+  or to all. Nobody else at the table is told. The DM sees that one player wrote to
+  another, and not what, and can turn that off in Setup. The words are kept in the log
+  file on the DM's computer, like everything that is said.
+- **The quick button** of a phone: attack, cast, check, save, hit points and a word, from
+  any screen.
+- **The desk.** The DM has a rail with five places and a Workshop for what is done between
+  sessions. On the right of every tab stand what waits for you, the party, the dice and
+  the words. A monster or a rule you look up opens there, beside the fight.
+- **Keys at the desk:** 1 to 5 for the places, N next turn, D damage, H heal, C conditions,
+  E give an effect, S call for a save, and the arrows to choose a fighter. Each stands on
+  its button, and none works while you type.
+- **A right click on a fighter** has damage, conditions, the stat block and a word to
+  their player.
+
 ### Changed
 - **Only the DM has things made.** A player's Market shows the shops the DM has opened
   and makes none of its own. One who plays alone gets a button to the DM's desk. The
   portrait button left Roleplay, and no screen outside the DM's seat can ask for words,
   pictures or sounds. The server refused players at a table already.
+- Play is Now and Hero. The Market is in Pack, Roleplay in Story. Old links still open.
+- The Stage has no button any more. Its fight is on Combat, and the Deck is in Campaign.
+- Hit points are changed at the top of the phone, and stand there only.
 
 ### Fixed
 - Play no longer stops when a fight was saved without a number of its own.
 - Settings names the Screen among the DM's screens.
-
-### Planned
-- A layout for the DM's laptop and another for the player's phone, in
-  `docs/ACTION-PLAN-UI.md`: five places each, and one stack of cards for all
-  that comes to a player.
+- After a sheet that a button fixed to the screen had opened, the keyboard goes back to it.
 
 ## [3.13.0] - 2026-12-26
 

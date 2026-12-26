@@ -1,6 +1,6 @@
 # Action plan: a desk for the DM, a phone for the player
 
-Written 2026-12-26, against 3.13.0 (`c06ab26`). It starts from your notes on cards, edge menus,
+Written 2026-12-26, against 3.13.0 (`c06ab26`). Built as 3.14.0; what differs is at the end. It starts from your notes on cards, edge menus,
 hub and spoke, links in the text, and step by step. **Designed, not built.** The working drawings,
 the flows and the wiring are on the [design canvas](https://claude.ai/artifact/QBHmGr7AsbUHyguTNorDbX),
 which is private to you.
@@ -131,3 +131,19 @@ the wiring map, and pictures at 360, 390, 768, 1366 and 1920 px.
 
 1. **Words between players.** I would let the DM see that one was sent, and to whom, but not what it says, with a switch in Setup to turn them off. The other way is that the DM reads them all, and players are told so.
 2. **Stage and Deck.** I would fold them into the five tabs, as drawn. The other way is to keep them as they are in the Workshop for a while.
+
+## 9. What was built, and what differs
+
+Built as 3.14.0. The two questions of section 8 were settled the way the first option says.
+
+- **Your turn on a phone** ends at 634 px at level 20 and 582 px at level 1, on a phone of 360 by 740 whose menu
+  starts at 676 px. So a turn needs no scrolling.
+- **A fight of 4 heroes and 6 foes** ends at 746 px on 1366 by 768.
+- **A word** says on the stream only what every save of a hidden page says. `tests/test_words_between.py` reads every
+  road to the log as a third player and as the DM.
+- **Healing, and an effect that is laid on you,** are said in a line that goes by itself and not as a card: nothing is
+  asked of you. An effect stands on Now.
+- **A check** has its place among the cards, and nothing sends one yet. "Call for a check" is made on another branch.
+- **Level up in steps** is not here. It is built on another branch. Resting and giving were sheets with their questions
+  in order already, and stay as they are.
+- **The day, the weather and how many are at the table** are not in the head of the desk. They stand on the Deck, the second part of Campaign.

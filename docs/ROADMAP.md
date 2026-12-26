@@ -1,10 +1,14 @@
 # Roadmap
 
-## Next: a desk for the DM, a phone for the player
+## 3.14: a desk for the DM, a phone for the player
 
-**Designed, not built.** Five places on each, one stack of cards for everything that
-comes to a player, and what waits for the DM in one list on every tab. Planned in
-`docs/ACTION-PLAN-UI.md`, in five steps.
+**Built and released as 3.14.0.** Five places on each, one stack of cards for everything
+that comes to a player, words to one person, a quick button, and a right side of the desk
+with what waits for the DM on every tab. Planned in `docs/ACTION-PLAN-UI.md`.
+
+**Not in it:** a level-up in steps. Another branch builds that, so it is not built twice.
+A card for an ability check waits for "Call for a check", which is on its way too.
+**Next:** one evening with real phones, before anything is moved again.
 
 ## 3.13: one screen for the evening
 

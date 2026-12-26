@@ -65,7 +65,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.13.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.14.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 3.0 is the one that is ready for a table. Heroes follow the 2024 rules from
 level 1 to 20, every class has its own look, and the DM has a chart board. Bad
@@ -87,7 +87,7 @@ the connectors — is in the changelog, one dated entry per epic.
 | **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance, play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
 | **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour. |
 | **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. |
-| **Play** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. A thing the DM has not said the truth of is only its look. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. A card for the talk that is on. |
+| **Now and Hero** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. A thing the DM has not said the truth of is only its look. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. A card for the talk that is on. |
 | **Combat** | Encounters, initiative order, adding your character, SRD monsters, or custom combatants. |
 | **Market** | The shops the DM has opened, at SRD prices with per-shop variance. Only the DM makes a shop. Every thing says what it is and does. Goods that were sold come in again as the days pass, more often in a city than in a hamlet, and what the party buys up gets dearer for a while. A hero haggles by Persuasion, Intimidation or Deception, as far as the DM allows. A shop that likes the party charges less and shows what it keeps under the counter, and good custom can raise its regard by one step. |
 | **Roleplay** | Structured beats — promises, secrets, quests, choices, people met — recorded through an in-app form. |
@@ -186,9 +186,9 @@ bundled as woff2, no CDN. `docs/DESIGN.md` is the guide the screens are built to
 **Two apps, one world.** The seat picks the whole app, and the **seat
 plaque** in the top bar says which at all times. Solo,
 clicking the plaque flips the app; at a table it is a lock, because the
-table decides. The Hero app is Play, Party, Roleplay, Market, Chronicle —
-plus Build when the forge is open or a level-up waits — with the **hero
-ribbon** following you everywhere: name, HP bar with quick damage/heal, AC,
+table decides. The Hero app has five places at the foot of a phone: **Now**, **Hero**,
+**Pack**, **Story** and **Party**. Build stands behind the hero's name when the
+forge is open or a level-up waits. The **hero ribbon** follows you everywhere: name, HP bar with quick damage/heal, AC,
 conditions, character switcher, its damage the same engine rule as the
 sheet's. The DM app is the captain's screens and nothing else.
 
@@ -531,11 +531,12 @@ no heroes, and cannot write or delete until the DM opens a table. Playing
 alone from a second device as well? Start with `python run.py --solo-lan`,
 only on a network you trust.
 
-A player's menu is about playing: Play, Party, Roleplay, Market, Chronicle —
-no DM screen, no homebrew analyser, no solo Combat tracker (the DM's runner
-IS the fight), and Build only when the forge or a grant opens it. The DM
-sees nine screens and the gear: Stage, Screen, Deck and Prep for the session, World,
-World book, Story and Setup for the campaign, and the Lobby. That is navigation,
+A player's menu is about playing: Now, Hero, Pack, Story, Party — no DM screen,
+no homebrew analyser, no solo Combat tracker (the DM's runner IS the fight), and
+Build only when the forge or a grant opens it. The DM has five places too: Main,
+Combat, Out of combat, Talk and Campaign, and a **Workshop** for what is done between
+sessions: Prep, World, World book, Story, Setup and the Lobby. The Stage has no
+button any more; its fight is on Combat, and its old address still opens. That is navigation,
 not security: what stops a player changing the fight is the server refusing
 the write.
 
