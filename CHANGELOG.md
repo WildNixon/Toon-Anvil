@@ -103,6 +103,18 @@ What a player does reaches the fight. Reload any page that is still open.
   class, beside the standard class most like it, with the reasons for that choice.
   What a simulated fight cannot play as itself is "not judged", and one subclass
   alone has nothing to be balanced against. No number is changed for either.
+- **More of a PDF is found.** Feats, species and backgrounds of both editions, a
+  class alone in its PDF, things that grow by level or by state as one thing with
+  its steps, lists of goods with their prices, creatures in a tight table, and the
+  book's own rules, which are listed and never switched on. What the page did not
+  give is named. Build cannot use feats, species, backgrounds, goods, rules or whole
+  classes from a PDF yet: you can read them in the library.
+- **No word of a PDF is lost in silence.** What no list has stands under "other
+  parts", and the answer names the pages that could not be read, a scan with a web
+  site's line on every page among them.
+- **A book for another game is said to be one**, and nothing of it is filed. "Read it
+  as fifth edition" files it after all. The same book under a second name is not
+  filed twice, unless you press "File it all the same".
 
 ### Changed
 - Heavy armour's disadvantage on Stealth is counted in a check, which it was not.
@@ -119,6 +131,23 @@ What a player does reaches the fight. Reload any page that is still open.
   the hero, spells by name, uses and what brings them back. Rules you saved stay.
 
 ### Fixed
+- **A damaged page of a PDF is named.** One broken link could cost a whole page
+  without a word. It costs nothing now, and a page that cannot be read, or only in
+  part, is said by its number. Letters far too small to see, or printed as in a
+  mirror, are counted and said.
+- **More scans are known as scans**: with a margin, cropped, one picture for each
+  line, or with a different stamp on each page.
+- **Four and five columns, small cards, and titles such as "Room 1" to "Room 8"**
+  keep their order and their place. The end of a word on a last line is kept.
+- **Fewer things are taken for others.** Doors and ships are no creatures, people of
+  a story are no backgrounds or species, a found treasure is no shop list, and the
+  levels of a companion are no subclass.
+- **More is found in a PDF.** Feats after the last background, "Talents", armour in
+  groups, trade goods and services, "Mask, rare", speeds in metres, spells counted
+  in rings, and creatures with their challenge beside the name.
+- **What you keep from a PDF is what was read.** A spell keeps its classes and
+  material, a creature its traits and experience. A creature without ability scores
+  can be kept, and what is missing is named.
 What three reviews of the joined checks found, each with a test, and False Life.
 - Eleven spells of the rules (Charm Monster, Clone, Dancing Lights, Demiplane, Heat
   Metal, Knock, Message, Moonbeam, Planar Binding, Resurrection, Simulacrum) carried
@@ -159,6 +188,10 @@ What three reviews of the joined checks found, each with a test, and False Life.
 - The focus stays with the keyboard when a hero hides or is found, when the dice
   of a check are rolled, and when a job is put aside.
 - A thing made for no materials names no price in the Story.
+- **The text of a PDF keeps its order.** Columns are no longer mixed, words broken
+  at a line's end are whole, and titles, turned pages and the words typed into a
+  form are kept. A book that writes a hyphen as several signs, as the open 2014
+  rules do, gives all its spells. Books read before are read again when opened.
 
 ### Not yet
 - A whole class of your own cannot be made or picked in Build yet. The measure knows one

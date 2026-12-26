@@ -5,7 +5,9 @@ a box, a title in an odd place. Every sentence that is looked for is made up."""
 from __future__ import annotations
 
 import re
+import tempfile
 import unittest
+from pathlib import Path
 
 from tests.test_pdf_classes import read
 from tests.test_pdf_import import wrong_with
@@ -223,6 +225,41 @@ class Lines(unittest.TestCase):
         report, _ = read(p.done())
         self.assertTrue(report["ocr"])
         self.assertIn("scanned", report["say"])
+
+    def test_paper_that_a_browser_writes_once_more_for_each_page_is_no_scan(self):
+        """The same picture under each page, each time under a number of its own in the file."""
+        with tempfile.TemporaryDirectory() as td:
+            p = Press(cols=2, size=10, producer="Skia/PDF m124")
+            turn, data = p.next_page, _picture((40, 60)).fp.getvalue()
+
+            def paper():
+                file = Path(td) / f"{p.number}.png"
+                file.write_bytes(data)
+                p.c.drawImage(str(file), 0, 0, 612, 792)
+            p.next_page = lambda: (turn(), paper())
+            paper()
+            for i, title in enumerate(("Kiln", "Reed", "Salt")):
+                if i:
+                    p.next_page()                       # none after the last: a page with nothing on its paper is a picture
+                set_out(p, subclass(f"Path of {title}", "barbarian", [(f"{title} {w}", n) for w, n in zip(("Start", "Turn", "Hold", "Crown"), (3, 6, 10, 14))], seed=i), 20, 13)
+            report, _ = read(p.done())
+        self.assertGreater(report["pages"], 2)
+        self.assertEqual((report["ocr"], report["scanned"]), (False, 0))
+        self.assertNotIn("scanned", report["say"])
+
+    def test_a_piece_of_a_letter_that_is_drawn_as_well_is_no_dot_of_a_list(self):
+        """Some print the first letter of a title once as a letter, and its shape in pieces over it."""
+        p = Press(cols=2, size=10)
+        put = p.c.drawString
+
+        def drawn(x, y, text):
+            put(x, y, text)
+            if p.c._fontsize > 12:
+                p.c.circle(x + 3.2, y + 4, 1.6, stroke=0, fill=1)
+        p.c.drawString = drawn
+        s = road(p)
+        got = self.one(p)
+        self.assertEqual((got["name"], names(got)), (s["name"], list(ROAD[1])))
 
     def test_a_frame_round_half_a_page_does_not_join_its_columns(self):
         p = Press(cols=2, size=9, footer="#")

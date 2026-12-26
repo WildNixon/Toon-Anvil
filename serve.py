@@ -2902,7 +2902,7 @@ class Handler(SimpleHTTPRequestHandler):
                                     "category": category})
 
         if parsed.path in ("/api/shelf/stop", "/api/shelf/retry"):
-            # {hash}: end the reading of a book, or read a refused one again.
+            # {hash, as}: end the reading of a book, or read a refused one again.
             payload = self._read_json()          # drain before judging
             allowed, err = self._shelf_guard()
             if not allowed:
@@ -2918,7 +2918,8 @@ class Handler(SimpleHTTPRequestHandler):
             if any(r["hash"] == digest for r in pdf_guard.reading()):
                 return self._send_json({"busy": True, "error": "that book is being read already"}, 409)
             _no_text.pop(digest, None)
-            entry = shelf_mod.refresh(digest, _shelf_paths(), INBOX, asked=True)
+            told = payload.get("as")                       # "fifth" or "apart": what the person knows better
+            entry = shelf_mod.refresh(digest, _shelf_paths(), INBOX, asked=True, told=told if told in shelf_mod.TOLD else None)
             if not entry:
                 return self._send_json({"error": "no such book in the library"}, 404)
             return self._send_json(book_answer(entry, digest))
@@ -4016,7 +4017,7 @@ class Handler(SimpleHTTPRequestHandler):
                     # when something is actually opened, so a 258-page archive
                     # does not arrive with every page listing.
                     other = {}
-                    for kind in ("monster", "magic_item", "spell", "feat", "species", "class", "class_options"):
+                    for kind in ("monster", "magic_item", "spell", "feat", "species", "background", "equipment", "rule", "class", "class_options"):
                         f = d / f"{kind}.json"
                         if not f.exists():
                             continue
@@ -4035,7 +4036,8 @@ class Handler(SimpleHTTPRequestHandler):
 
                     seen = shelf_mod.found_in({"outputDir": str(d)})
                     documents.append({
-                        **{k: seen[k] for k in ("say", "why", "scanned", "ocr", "kinds", "adventure")},
+                        **{k: seen[k] for k in ("say", "why", "scanned", "ocr", "kinds", "adventure", "sameAs")},
+                        "hash": report.get("hash"),
                         "stale": report.get("splitter", 0) < shelf_mod.VERSION and d.name in kept,
                         "document": d.name,
                         "source": report.get("file", d.name),

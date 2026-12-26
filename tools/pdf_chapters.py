@@ -38,7 +38,7 @@ STAT_LINE = re.compile(r"(?<=[^\n(]) (?=(?:Hit Points|Speed|Saving Throws|Skills
 # Titles about the class, wherever they stand.
 ABOUT = re.compile(r"^(?:creating|playing|building|becoming) an?\b|^quick build$|^multi-?class|^equipment$|^starting\b|^hit points?$|^proficienc|"
                    r"^spell ?casting$|^ability score (?:improvement|increase)$|\bspell list$|\bspells$|\bclass features?$|\bsubclass(?:es)?$", re.I)
-FEATS = re.compile(r"^(?:new |general |origin |epic boon |epic |racial |species |weapon |fighting style |class |other |more )*feats$", re.I)
+FEATS = re.compile(r"^(?:new |general |origin |epic boon |epic |racial |species |weapon |fighting style |class |other |more |magic |martial |technical |combat |character |player )*(?:feats|talents)$", re.I)
 # A title over things to choose from, each with a name of its own.
 LISTS = re.compile(r"\b(?:talents|invocations|infusions|maneuvers|metamagic|options|rites|mutagens|tricks|techniques|formulas|runes|gadgets|secrets|curses)$", re.I)
 CONDITION = re.compile(r"^(?:restrictions?|prerequisites?|requirements?)\b", re.I)
@@ -143,6 +143,10 @@ def _end(parts, i, rank=None):
     return next((j for j in range(i + 1, len(parts)) if not parts[j].inside and parts[j].rank >= rank - 0.1), len(parts))
 
 
+# "Classes" over the one class of a book is the chapter's title, and no class.
+OVER_ALL = re.compile(r"^(?:(?:chapter|part)\s+\w+\s*[:.\u2013\u2014-]?\s*)?(?:the\s+)?(?:(?:new|base|core|character|player|homebrew)\s+)*class(?:es)?(?:\s+options?)?$", re.I)
+
+
 def _chapters(parts):
     """[(first, end, name, body)] of every whole class."""
     bodies = []
@@ -160,6 +164,8 @@ def _chapters(parts):
                 continue
             if sum(1 for b, _ in bodies if j <= b < _end(parts, j)) > 1:
                 break                            # it holds another class too
+            if best is not None and OVER_ALL.match(p.title.strip(" :")):
+                break
             best, rank = j, p.rank
         if best is None:
             continue
