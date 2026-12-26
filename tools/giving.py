@@ -893,6 +893,11 @@ def own_effect(ask) -> dict:
             raise Refused("One of its numbers cannot be that.", 400)
         kept.append({"type": r["type"], **{k: r[k] for k in shape if k in r}})
     out = {"key": f"own:{name.strip().lower()}", "name": name.strip(), "says": says.strip(), "rules": kept}
+    if ask.get("amount") is not None:
+        # One number of its own: the total a hidden hero is found against.
+        if not _number(1, 99)(ask["amount"]):
+            raise Refused("One of its numbers cannot be that.", 400)
+        out["amount"] = ask["amount"]
     if ask.get("harm") is True:
         out["harm"] = True
     if ask.get("one") is True:
@@ -1049,13 +1054,63 @@ def may_know(giver, skill, brew=None) -> bool:
     return said(skill) in said(json.dumps(told))
 
 
+def _slug(name) -> str:
+    """slug() in app/core/rules2024.js: "Thieves' Tools" is thieves-tools."""
+    return re.sub(r"[^a-z0-9]+", "-", str(name or "").lower()).strip("-")
+
+
+_classes_book: list = []
+
+
+def may_use(giver, tool, brew=None) -> bool:
+    """Is this hero proficient with that tool? `tool` is its name as slug() makes it.
+
+    What was picked or ticked; the tool of the background, and of the class the
+    hero began in ("you gain ... the tool proficiencies" of the first class
+    only: toolGrants() in feats.js), where the book names one tool and does not
+    say "choose"; what a thing they wear gives; and a feature written by hand
+    or homebrew that names the tool. The page counts it exactly; this is the
+    bound, as may_know() is for a skill."""
+    if not _backgrounds:
+        _backgrounds.extend(json.loads((LIST.parent / "compendium" / "backgrounds.json").read_text(encoding="utf-8")))
+    if not _classes_book:
+        _classes_book.extend(json.loads((LIST.parent / "compendium" / "classes.json").read_text(encoding="utf-8")))
+    want = _slug(tool)
+    if not want:
+        return False
+    picks = [x for k in ("choices", "toggles") for x in _dict(giver.get(k)).values()]
+    if want in [_slug(x) for x in picks if _line(x)]:
+        return True
+    first = str(next((c.get("class") for c in _classes(giver)), "")).lower()
+    books = [b.get("toolProficiency") for b in _backgrounds if b.get("id") == giver.get("background")] \
+        + [c.get("toolProficiencies") for c in _classes_book if c.get("id") == first]
+    for said in books:
+        # "_Choose one kind of_ Gaming Set (see "Equipment")" names no tool yet.
+        if _line(said) and "choose" not in said.lower() and _slug(re.sub(r"\([^)]*\)", "", said.replace("_", ""))) == want:
+            return True
+    worn = [v for r in worn_rules(giver) if r.get("type") == "proficiency" and r.get("kind") == "tool"
+            for v in (r.get("values") if isinstance(r.get("values"), list) else [])]
+    if want in [_slug(v) for v in worn if _line(v)]:
+        return True
+    feats = giver.get("feats") if isinstance(giver.get("feats"), list) else []
+    own = [giver.get("background"), giver.get("species"), *feats, *(c.get("subclass") for c in _classes(giver))]
+    told = [giver.get("customFeatures")] + [brew(i) for i in own if brew and _line(i) and i]
+    return f"-{want}-" in f"-{_slug(json.dumps(told, ensure_ascii=False).replace(chr(0x2019), chr(39)))}-"
+
+
 def within(ask, spec, giver, brew=None) -> dict:
     """What a player asked for, no stronger than the giver's sheet allows."""
     name = str(giver.get("name") or "Your hero")[:60]
     if spec.get("feature") and not has_feature(giver, spec, brew):
         raise Refused(f"{name} does not have {spec['feature']}.", 400)
-    if spec.get("bySkill") and _line(ask.get("choice")) and not may_know(giver, ask["choice"], brew):
-        raise Refused(f"{name} is not proficient in that skill.", 400)
+    if spec.get("bySkill") and _line(ask.get("choice")):
+        # Help: "Choose one of your skill or tool proficiencies." A choice with a tool is asked as one.
+        pick = next((c for c in spec.get("choices") or [] if c.get("key") == ask["choice"]), None)
+        if pick and pick.get("tool"):
+            if not may_use(giver, pick["tool"], brew):
+                raise Refused(f"{name} is not proficient with that tool.", 400)
+        elif not may_know(giver, ask["choice"], brew):
+            raise Refused(f"{name} is not proficient in that skill.", 400)
     level = ask.get("level", spec.get("level") or 0)
     if spec.get("level") and _count(level):
         slot, most = cast_as_high_as(giver)

@@ -16,6 +16,7 @@
 
 import { db, HAS_READERS, READERS_CHANGED, SUGGESTED } from './db.js';
 import { standingWords } from './regard.js';
+import { fromCopper } from './rules2024.js';
 import { inWords, toast } from './store.js';
 
 /* ------------------------------------------------------------------ */
@@ -86,6 +87,10 @@ export const EVENT_TYPES = {
   item_lost:          { cat: 'shop', label: 'Lost an item' },
   attuned:            { cat: 'shop', label: 'Attuned to an item' },
   item_used:          { cat: 'shop', label: 'Used an item' },
+  // Making a thing with a tool (core/crafting.js): paid for at the start, and
+  // in the pack when its days are done.
+  making_begun:       { cat: 'shop', label: 'Began making something' },
+  making_done:        { cat: 'shop', label: 'Finished making something', notable: true },
 
   // --- roleplay  (the thread-bearing types)
   npc_met:            { cat: 'rp', label: 'Met someone', thread: 'npc', notable: true },
@@ -135,6 +140,12 @@ export const EVENT_TYPES = {
   rumour_heard:       { cat: 'world', label: 'Word is going round', thread: 'open', notable: true },
   // What a phone sends the DM in a talk, in no feed: it is asked for by its type.
   social_move:        { cat: 'social', label: 'Made a move in a talk' },
+  // A check the DM asks the phones for (core/checks.js), in no feed: one line
+  // for each hero asked, read by the DM and that hero's own player. They are
+  // told by their labels alone: no DC and no total is in what is said of them.
+  check_called:       { cat: 'social', label: 'The DM asked for a check' },
+  check_answered:     { cat: 'social', label: 'Answered a check' },
+  check_closed:       { cat: 'social', label: 'A check is over' },
 };
 
 export const CATEGORIES = {
@@ -225,6 +236,26 @@ export async function log(type, payload = {}, opts = {}) {
     try { fn(ev); } catch (err) { console.error('[events] subscriber threw', err); }
   }
   return ev;
+}
+
+/**
+ * Append several events at once: all of them are kept, or none. `lines` are
+ * [[type, payload, opts]], each as log() takes them. A call for a check is
+ * written so (callLines() in core/checks.js): one line for each hero asked.
+ */
+export async function logAll(lines) {
+  const made = lines.map(([type, payload = {}, opts = {}]) => {
+    if (!EVENT_TYPES[type]) console.warn(`[events] unknown type "${type}" - add it to EVENT_TYPES`);
+    return makeEvent(type, payload, opts);
+  });
+  if (!made.length) return made;
+  await db.appendEvents(made);
+  for (const ev of made) {
+    for (const fn of subscribers) {
+      try { fn(ev); } catch (err) { console.error('[events] subscriber threw', err); }
+    }
+  }
+  return made;
 }
 
 /**
@@ -374,6 +405,9 @@ export function describe(type, p = {}) {
     case 'effect_back':   return `${p.name} is still there`;
     case 'rest_long':   return 'Took a long rest';
     case 'journal':     return p.text ? String(p.text).slice(0, 120) : 'Journal entry';
+    case 'making_begun': return `Began making a ${p.name || 'thing'}${Number.isFinite(p.priceCp) ? `: ${fromCopper(p.priceCp)}` : ''}${
+      Number.isFinite(p.days) ? `, ${plural(p.days, 'day')}` : ''}`;
+    case 'making_done':  return `Finished a ${p.name || 'thing'}`;
     default:            return EVENT_TYPES[type]?.label || type;
   }
 }
@@ -641,7 +675,7 @@ function damage(events, type, whose) {
 /** Did somebody play here? What the DM writes about the world is no evening, nor is a move of a talk. */
 export const isPlay = (e) => e.cat !== 'world' && e.cat !== 'social' && e.type !== 'session_end';
 /** Steps of a talk. They are read there, and are no moment of a campaign. */
-const UNCOUNTED = ['social_turn', 'social_move'];
+const UNCOUNTED = ['social_turn', 'social_move', 'check_called', 'check_answered', 'check_closed'];
 
 /**
  * Nights played: every session with more in it than the DM preparing, plus

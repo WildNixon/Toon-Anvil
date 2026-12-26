@@ -128,7 +128,9 @@ export function status() {
  * leaves the rest of itself alone.
  */
 export function onlyEvents({ changes, gap } = {}) {
-  return !gap && Boolean(changes?.length) && changes.every((c) => c.kind === 'events');
+  // A check the DM asks for (`events`/`check`) is no line of a feed: a screen
+  // reads again, so that the phone it is for shows it.
+  return !gap && Boolean(changes?.length) && changes.every((c) => c.kind === 'events' && c.id !== 'check');
 }
 
 function deliver(changes, gap) {

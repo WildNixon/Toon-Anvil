@@ -38,6 +38,9 @@ HERO = {
     "hp": PLAINS, "currency": PLAINS, "abilities": PLAINS, "abilityBonuses": PLAINS, "deathSaves": PLAINS,
     "spells": {"prepared": [ANY], "known": [ANY]},
     "slotState": {}, "resourceState": {}, "toggles": {}, "choices": {},
+    # What the hero is making with a tool (app/core/crafting.js), or nothing.
+    "making": {"id": WORD, "tool": WORD, "name": WORD, "campaignId": WORD, "days": PLAIN, "workers": PLAIN, "done": PLAIN,
+               "since": PLAIN, "paidCp": PLAIN, "item": {"name": WORD, "qty": PLAIN}},
 }
 
 # What moves a person in a talk, or puts them off, and what gives when a feeling is strong.

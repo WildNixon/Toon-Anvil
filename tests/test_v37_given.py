@@ -346,6 +346,131 @@ class OneAct(Table):
         self.assertLess(said.index("finish_acts()"), said.index("srv = Server("))
 
 
+class HelpWithATool(Table):
+    """SRD 5.2.1, Help: "Choose one of your skill or tool proficiencies." The helper
+    must be proficient with the tool; the server holds a player to that."""
+
+    LOCKS = "tool-thieves-tools"
+
+    def help(self, by, to, choice, **more):
+        return self.give(by, "help", to, choice=choice, **more)
+
+    def no(self, by, choice):
+        said = self.help(by, "bob", choice, want=400)["error"]
+        self.assertEqual(said, f"{by.title()} is not proficient with that tool.")
+
+    def become(self, hid, **fields):
+        self.change(hid, token=self.dm, **{"background": "", "choices": {}, "inventory": [], "customFeatures": [],
+                                           "classes": [{"class": "fighter", "subclass": None, "level": 3}], **fields})
+
+    def test_the_tool_of_a_first_class_and_of_no_second(self):
+        self.no("ann", self.LOCKS)
+        self.become("ann", classes=[{"class": "rogue", "subclass": None, "level": 3}])
+        self.help("ann", "bob", self.LOCKS)
+        (one,) = self.disk("characters", "bob")["effects"]
+        self.assertEqual((one["name"], one["group"], one["from"]["hero"], one["says"], one["rules"]), (
+            "Help: Thieves' Tools", "help:tool-thieves-tools", "ann", "Advantage on your next check with Thieves' Tools. That uses it up.",
+            [{"type": "advantage_rule", "mode": "advantage", "on": "Thieves' Tools checks", "tool": "thieves-tools", "next": True}]))
+        # "you gain ... the tool proficiencies" only of the class a hero began in.
+        self.become("cid", classes=[{"class": "fighter", "subclass": None, "level": 2}, {"class": "rogue", "subclass": None, "level": 1}])
+        self.no("cid", self.LOCKS)
+        self.become("cid", classes=[{"class": "rogue", "subclass": None, "level": 1}, {"class": "fighter", "subclass": None, "level": 2}])
+        self.help("cid", "bob", self.LOCKS)
+        # A skill is still asked as a skill, and what is no choice at all is refused as before.
+        self.assertIn("not proficient in that skill", self.help("ann", "bob", "athletics", want=400)["error"])
+        self.assertIn("not proficient in that skill", self.help("ann", "bob", "thieves-tools", want=400)["error"])
+        # What the DM allows is the DM's to say.
+        self.help("ann", "bob", "tool-lute", token=self.dm)
+
+    def test_a_tool_to_choose_is_none_until_it_is_chosen(self):
+        self.become("ann", classes=[{"class": "bard", "subclass": None, "level": 2}])      # "Choose 3 Musical Instruments"
+        self.no("ann", "tool-lute")
+        self.become("ann", classes=[{"class": "bard", "subclass": None, "level": 2}], choices={"tool-bard-1": "lute"})
+        self.help("ann", "bob", "tool-lute")
+        self.no("ann", "tool-drum")
+        self.become("cid", background="soldier")                                           # "Choose one kind of Gaming Set"
+        self.no("cid", "tool-dice")
+        self.become("cid", background="soldier", choices={"tool-background-soldier": "dice"})
+        self.help("cid", "bob", "tool-dice")
+
+    def test_a_tool_from_a_background_a_thing_worn_or_a_feature(self):
+        self.become("ann", background="criminal")
+        self.help("ann", "bob", self.LOCKS)
+        self.no("ann", "tool-forgery-kit")
+        gloves = {"id": "g", "name": "Gloves of the Locksmith", "equipped": True, "effects": [
+            {"type": "proficiency", "kind": "tool", "values": ["Thieves' Tools"]}, {"type": "proficiency", "kind": "skill", "values": ["Forgery Kit"]}]}
+        self.become("cid", inventory=[{**gloves, "equipped": False}])
+        self.no("cid", self.LOCKS)
+        self.become("cid", inventory=[gloves])
+        self.help("cid", "bob", self.LOCKS)
+        self.no("cid", "tool-forgery-kit")                       # filed under skills: that is no tool proficiency here
+        self.become("cid", customFeatures=[{"name": "Brewer", "text": "You are proficient with Brewer\u2019s Supplies."}])
+        self.help("cid", "bob", "tool-brewer-s-supplies")
+        self.no("cid", "tool-cook-s-utensils")
+        self.sandbox.write_record("homebrew", "hb-smith", {"id": "hb-smith", "kind": "background", "name": "Smith of Ys",
+                                                           "toolProficiency": "Smith's Tools"})
+        self.no("cid", "tool-smith-s-tools")
+        self.become("cid", background="hb-smith")
+        self.help("cid", "bob", "tool-smith-s-tools")
+
+    def test_every_tool_of_the_book_is_a_choice_and_no_other(self):
+        if not shutil.which("node"):
+            self.skipTest("node is not installed")
+        script = """
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+globalThis.fetch = async (u) => { const t = await readFile(fileURLToPath(String(u)), 'utf8'); return { ok: true, status: 200, json: async () => JSON.parse(t) }; };
+const app = pathToFileURL(process.argv[1] + '/app/').href;
+const { toolNames } = await import(app + 'core/feats.js');
+const { slug } = await import(app + 'core/rules2024.js');
+const equipment = JSON.parse(await readFile(process.argv[1] + '/app/data/compendium/equipment.json', 'utf8'));
+console.log(JSON.stringify(toolNames(equipment).map((n) => [n, slug(n)])));"""
+        out = subprocess.run(["node", "--input-type=module", "-e", script, str(ROOT)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr[-600:])
+        names = json.loads(out.stdout)
+        self.assertEqual(len(names), 37)
+        choices = giving.catalogue()["help"]["choices"]
+        self.assertEqual([c for c in choices if c.get("tool")], [
+            {"key": f"tool-{key}", "tool": key, "label": name, "group": f"help:tool-{key}",
+             "says": f"Advantage on your next check with {name}. That uses it up.",
+             "rules": [{"type": "advantage_rule", "mode": "advantage", "on": f"{name} checks", "tool": key, "next": True}]}
+            for name, key in names])
+        self.assertEqual(len([c for c in choices if not c.get("tool")]), 18)
+        self.assertEqual(len({c["key"] for c in choices}), 55)
+        self.assertEqual([giving._slug(name) for name, _ in names], [key for _, key in names], "the server finds a tool by the same name")
+
+
+class AnAmountOfTheDms(Table):
+    """What the DM makes up may hold one number: the total a hidden hero is found against."""
+
+    HIDDEN = {"name": "Hidden", "says": "It takes a DC 18 Wisdom (Perception) check to find you.", "rules": [{"type": "condition", "condition": "Invisible"}]}
+
+    def hide(self, amount, want=200, **more):
+        return self.give(None, None, "bob", token=self.dm, own={**self.HIDDEN, "amount": amount, **more}, want=want)
+
+    def test_a_whole_number_from_1_to_99(self):
+        for amount in (0, 100, "18", 18.0, 18.5, True, [18], {"n": 18}, -3):
+            with self.subTest(amount=amount):
+                self.assertEqual(self.hide(amount, want=400)["error"], "One of its numbers cannot be that.")
+        self.assertIsNone(self.disk("characters", "bob").get("effects"))
+        for amount in (1, 99, 18):
+            self.hide(amount)
+        (one,) = [e for e in self.disk("characters", "bob")["effects"] if not e.get("over")]
+        self.assertEqual((one["key"], one["name"], one["amount"], one["rules"]), ("own:hidden", "Hidden", 18, self.HIDDEN["rules"]))
+        self.assertNotIn("one", one)
+
+    def test_a_new_one_takes_the_place_of_the_old_also_when_it_is_lower(self):
+        self.hide(22)
+        self.hide(16)
+        self.assertEqual([e["amount"] for e in self.disk("characters", "bob")["effects"] if not e.get("over")], [16])
+        # One without a number has none, as before.
+        self.give(None, None, "bob", token=self.dm, own=self.HIDDEN)
+        self.assertEqual(["amount" in e for e in self.disk("characters", "bob")["effects"] if not e.get("over")], [False])
+
+    def test_no_player_lays_one(self):
+        self.give("ann", None, "bob", own={**self.HIDDEN, "amount": 18}, want=403)
+
+
 class TwoLanguages(unittest.TestCase):
     """Without a server app/core/giving.js decides. It must decide the same."""
 

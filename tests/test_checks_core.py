@@ -12,6 +12,7 @@ import re
 import unittest
 from fractions import Fraction
 
+from tests._harness import ROOT
 from tests.test_items import NODE, ask, data
 
 START = """
@@ -325,6 +326,190 @@ say([see(who('barbarian', 18)), see(who('barbarian', 17)), see(who('bard', 1, 'h
         swap = next(e for e in data("srd-effects.json")["barbarian"]["Primal Knowledge"] if e["type"] == "skill_ability")
         said = re.search(r"different ability: ([^.]+)\.", text["Primal Knowledge"]).group(1)
         self.assertEqual(swap["skills"], [s.lower() for s in re.split(r", (?:or )?", said)])
+
+
+
+CALLS = """
+const checks = await import(app + 'core/checks.js');
+const { callLines, closeLine, readCalls, tally, newCall, heroCheck, chanceOf, asksIn, askWords, usualAbility } = checks;
+const AT = '2026-12-26T10:00:00.000Z';
+let tick = 0;
+const line = ([type, payload, { id, characterId }], ts) => ({ id, type, characterId, payload,
+  ts: ts || new Date(Date.parse(AT) + 1000 * ++tick).toISOString() });
+const called = (call, heroes, how = {}, ask = { skill: 'stealth' }, ts) => callLines(call, ask, heroes, how).map((l) => line(l, ts));
+const answer = (call, hero, total, more = {}) => line(['check_answered', { call, throw: 't1', n: 0, total, nat: null, by: 'player', with: null, ...more },
+  { id: `ans-${++tick}`, characterId: hero }]);
+const typed = (call, hero, total) => answer(call, hero, total, { throw: null, by: 'dm' });
+"""
+
+
+@unittest.skipUnless(NODE, "node is needed to ask the shipped modules")
+class TheCall(unittest.TestCase):
+    """What is asked of the phones, as the lines of the log (core/checks.js)."""
+
+    def test_a_kept_dc_is_in_no_line(self):
+        got = ask(START + CALLS + """
+const ask_ = { skill: 'stealth', tool: null, ability: '' };
+const ways = [{ dc: 87 }, { dc: 87, said: false }, { dc: 87, said: 'yes' }, { dc: 87, said: 1 }, { dc: 87, said: null },
+  { dc: 87, said: true }, { dc: 100, said: true }, { dc: 15.5, said: true }, { dc: '15', said: true }, { said: true }];
+say({ lines: ways.map((how) => callLines('chk-000000000001', ask_, ['kim', 'bo'], { ...how, group: true })),
+  save: callLines('chk-000000000002', { save: 'con', skill: 'stealth', tool: 'Lute', ability: 'dex' }, ['kim'], { said: true, dc: 12 }),
+  close: closeLine('chk-000000000001', 'kim'), id: newCall(), types: checks.CHECK_TYPES });""")
+        for i, lines in enumerate(got["lines"]):
+            self.assertEqual([(kind, opts) for kind, _, opts in lines], [
+                ("check_called", {"id": "chk-000000000001.kim", "characterId": "kim"}),
+                ("check_called", {"id": "chk-000000000001.bo", "characterId": "bo"})])
+            for _, said, _ in lines:
+                self.assertEqual(set(said), {"call", "skill", "tool", "ability", "save", "said", "dc", "group"})
+                self.assertEqual((said["said"], said["dc"]), (True, 87) if i == 5 else (i > 5, None), i)
+            if i != 5:
+                self.assertNotIn("87", json.dumps(lines))
+        self.assertEqual(got["save"][0][1], {"call": "chk-000000000002", "skill": None, "tool": None, "ability": "", "save": "con",
+                                             "said": True, "dc": 12, "group": False})
+        self.assertEqual(got["close"], ["check_closed", {"call": "chk-000000000001"}, {"id": "chk-000000000001.kim.end", "characterId": "kim"}])
+        self.assertRegex(got["id"], r"\Achk-[a-z0-9]{12}\Z")
+        self.assertEqual(got["types"], ["check_called", "check_answered", "check_closed"])
+
+    def test_the_newest_call_of_each_hero(self):
+        got = ask(START + CALLS + """
+const one = called('chk-a', ['kim', 'bo'], { said: true, dc: 15, group: true });
+const two = called('chk-b', ['kim'], {}, { tool: "Thieves' Tools", skill: 'sleight of hand', ability: 'int' });
+const log = [...one, answer('chk-a', 'kim', 9), answer('chk-a', 'bo', 17, { nat: 12 }), ...two, answer('chk-a', 'kim', 20, { throw: 't9' })];
+const ended = [...log, line(closeLine('chk-b', 'kim')), answer('chk-b', 'kim', 12), line(closeLine('chk-a', 'bo'))];
+const old = called('chk-old', ['kim', 'bo'], {}, { skill: 'stealth' }, '2026-12-26T09:59:59.000Z');
+say({ now: readCalls(log), mine: readCalls(log, { heroes: ['bo'] }), order: readCalls(log, { heroes: ['bo', 'kim'] }).map((c) => c.hero),
+  ended: readCalls(ended), none: readCalls([]), odd: readCalls([null, {}, { type: 'check_called' }, { type: 'check_answered', characterId: 'kim', payload: { call: 'chk-a', total: 3 } }]),
+  since: readCalls([...old, ...one], { since: '2026-12-26T10:00:00+00:00' }).map((c) => [c.hero, c.call]),
+  before: readCalls([...one, ...old], { since: '2026-12-26T10:00:00+00:00' }), all: readCalls(old).length,
+  later: readCalls(old, { since: '2026-12-26T11:00:00+00:00' }) });""")
+        kim, bo = got["now"]
+        self.assertEqual(kim, {"call": "chk-b", "hero": "kim", "ask": {"skill": "sleight of hand", "tool": "Thieves' Tools", "ability": "int", "save": None},
+                               "said": False, "dc": None, "group": False, "closed": False, "answer": None})
+        self.assertEqual(bo, {"call": "chk-a", "hero": "bo", "ask": {"skill": "stealth", "tool": None, "ability": "", "save": None},
+                              "said": True, "dc": 15, "group": True, "closed": False,
+                              "answer": {"total": 17, "nat": 12, "by": "player", "with": None, "first": 17, "throw": "t1", "n": 0}})
+        self.assertEqual((got["mine"], got["order"]), ([bo], ["bo", "kim"]))
+        self.assertEqual([(c["hero"], c["closed"], c["answer"] and c["answer"]["total"]) for c in got["ended"]], [("kim", True, None), ("bo", True, 17)])
+        self.assertEqual((got["none"], got["odd"], got["later"], got["all"]), ([], [], [], 2))
+        self.assertEqual(got["since"], [["kim", "chk-a"], ["bo", "chk-a"]])
+        self.assertEqual(got["before"], [], "the newest is from before this table: nothing is asked")
+
+    def test_which_total_counts(self):
+        got = ask(START + CALLS + """
+const c = called('chk-a', ['kim']);
+const of = (...lines) => readCalls([...c, ...lines])[0].answer;
+const again = (total, n, w = 'Tactical Mind') => answer('chk-a', 'kim', total, { n, with: w });
+say([of(typed('chk-a', 'kim', 14)),
+  of(typed('chk-a', 'kim', 14), again(19, 1)),
+  of(answer('chk-a', 'kim', 12), again(19, 1), typed('chk-a', 'kim', 11)),
+  of(answer('chk-a', 'kim', 12), again(19, 1), again(8, 2, 'Heroic Inspiration')),
+  of(again(19, 1), answer('chk-a', 'kim', 12)),
+  of(again(19, 2), again(16, 1), answer('chk-a', 'kim', 12)),
+  of(answer('chk-a', 'kim', 12), answer('chk-a', 'kim', 20))]);""")
+        self.assertEqual([(a["total"], a["first"], a["by"], a["n"], a["with"]) for a in got], [
+            (14, 14, "dm", 0, None),
+            (19, 14, "player", 1, "Tactical Mind"),          # an honest second try stands over what the DM typed before it
+            (11, 12, "dm", 0, None),                         # and what the DM types after it stands over that
+            (8, 12, "player", 2, "Heroic Inspiration"),      # a later total that is lower is still the total
+            (19, 19, "player", 1, "Tactical Mind"),          # the throw that came late changes nothing
+            (19, 19, "player", 2, "Tactical Mind"),
+            (12, 12, "player", 0, None)])                    # the same step again is not taken
+
+    def test_the_count_of_a_group(self):
+        got = ask(START + CALLS + """
+const rows = [[], [null], [true], [false], [true, null], [false, null], [true, false, null], [false, false, null], [true, null, null],
+  [true, true, false, false], [true, false, false, null], [false, false, false, null], [true, true, null, null, null], [true, true, true, null, null],
+  [false, false, false, null, null], [true, false, false, null, null]];
+say(rows.map((m) => tally(m)));""")
+        want = [(0, 0, 0, 0, None), (0, 1, 1, 1, None), (1, 1, 0, 1, "passes"), (0, 1, 0, 1, "fails"), (1, 2, 1, 1, "passes"),
+                (0, 2, 1, 1, None), (1, 3, 1, 2, None), (0, 3, 1, 2, "fails"), (1, 3, 2, 2, None), (2, 4, 0, 2, "passes"),
+                (1, 4, 1, 2, None), (0, 4, 1, 2, "fails"), (2, 5, 3, 3, None), (3, 5, 2, 3, "passes"), (0, 5, 2, 3, "fails"), (1, 5, 2, 3, None)]
+        self.assertEqual([(t["made"], t["asked"], t["left"], t["need"], t["group"]) for t in got], want)
+
+    def test_a_save(self):
+        got = ask(START + CALLS + """
+const fine = rogue(3, { savingThrows: ['dex', 'int'] });
+const held = rogue(3, { savingThrows: ['dex', 'int'], conditions: ['Paralyzed'] });
+const see = (d, save) => { const c = heroCheck(d, { save }, equipment); return c && { mod: c.own.mod, same: c.own.mod === d.saves[save].mod,
+  fails: c.own.fails, lacks: c.lacks, names: c.names, chance: chanceOf(c, 12), plain: fight.checkChance(d.saves[save], 12) }; };
+say({ dex: see(fine, 'dex'), con: see(fine, 'con'), stuck: see(held, 'dex'), wis: see(held, 'wis'), none: heroCheck(fine, { save: 'luck' }, equipment),
+  words: [askWords({ save: 'con' }, equipment), askWords({ skill: 'stealth' }, equipment), askWords({ tool: "Thieves' Tools", skill: 'sleight of hand', ability: 'int' }, equipment)],
+  usual: [usualAbility({ save: 'con' }, equipment), usualAbility({ skill: 'stealth' }, equipment), usualAbility({ tool: "Thieves' Tools" }, equipment)],
+  skill: chanceOf(heroCheck(fine, { skill: 'stealth' }, equipment), 15) === fight.checkChance(fine.checkFor({ skill: 'stealth' }), 15) });""")
+        self.assertEqual(got["dex"]["names"], [{"kind": "save", "label": "Dexterity save"}, {"kind": "save", "label": "DEX save"}])
+        self.assertEqual((got["dex"]["mod"], got["dex"]["same"], got["dex"]["fails"], got["dex"]["lacks"]), (4, True, False, False))
+        self.assertEqual(got["dex"]["chance"], got["dex"]["plain"])
+        self.assertEqual((got["con"]["mod"], got["con"]["names"][1]["label"]), (0, "CON save"))
+        # Paralyzed: "You automatically fail Strength and Dexterity saving throws."
+        self.assertEqual((got["stuck"]["fails"], got["stuck"]["chance"], got["wis"]["fails"]), (True, 0, False))
+        self.assertGreater(got["stuck"]["plain"], 0, "the sum alone would not have said so")
+        self.assertIsNone(got["none"])
+        self.assertEqual(got["words"], ["Constitution save", "Stealth", "Thieves' Tools with Sleight of Hand and Intelligence"])
+        self.assertEqual((got["usual"], got["skill"]), (["con", "dex", "dex"], True))
+
+    def test_the_checks_a_book_asks_for(self):
+        got = ask(START + CALLS + """
+const texts = (x, out = []) => { if (typeof x === 'string') out.push(x); else if (x && typeof x === 'object') for (const v of Object.values(x)) texts(v, out); return out; };
+const tools = feats.toolNames(equipment);
+const counts = {};
+for (const book of ['equipment', 'magic-items', 'monsters', 'glossary', 'spells', 'classes'])
+  counts[book] = texts(await read(`compendium/${book}.json`)).reduce((n, t) => n + asksIn(t, tools).length, 0);
+const known = tools.map((name) => ({ name, ability: feats.toolFacts(name, equipment)?.ability }));
+say({ counts, cases: [
+  asksIn("Pick a lock with a DC 15 Dexterity (Sleight of Hand) check using _Thieves\u2019 Tools_.", tools),
+  asksIn("Pick a lock with a DC 15 Dexterity (Sleight of Hand) check using Thieves' Tools.", known),
+  asksIn("Bring Thieves' Tools. Then make a DC 15 Dexterity (Sleight of Hand) check.", tools),
+  asksIn('A DC 20 Strength (Athletics) or Dexterity (Acrobatics) check frees you. Later a DC 20 Strength (Athletics) check does too.', tools),
+  asksIn('A DC 12 Intelligence (Athletics) check with a Lute.', tools),
+  asksIn('The save DC equals 8 plus your modifier. A DC 15 Constitution saving throw. DC 8 plus Wisdom (Insight) check. The total is the DC for a creature to find you with a Wisdom (Perception) check.', tools),
+  asksIn('', tools), asksIn(null), asksIn('a DC 150 Wisdom (Insight) check', tools)] });""")
+        self.assertEqual(got["counts"], {"equipment": 14, "magic-items": 13, "monsters": 11, "glossary": 8, "spells": 2, "classes": 1})
+        lock = {"skill": "sleight of hand", "tool": "Thieves' Tools", "ability": "dex", "save": None}
+        self.assertEqual(got["cases"], [
+            [{"ask": lock, "dc": 15}],                        # the tool's ability is not known: written out
+            [{"ask": {**lock, "ability": ""}, "dc": 15}],     # known, and the usual one
+            [{"ask": {**lock, "tool": None, "ability": ""}, "dc": 15}],      # the tool is in another sentence
+            [{"ask": {"skill": "athletics", "tool": None, "ability": "", "save": None}, "dc": 20},
+             {"ask": {"skill": "acrobatics", "tool": None, "ability": "", "save": None}, "dc": 20}],
+            [{"ask": {"skill": "athletics", "tool": None, "ability": "int", "save": None}, "dc": 12}],   # a lute is no tool for a check in a book
+            [], [], [], []])
+
+    def test_a_call_is_written_at_once_and_is_in_no_feed(self):
+        got = ask(START + CALLS + """
+const { MemoryAdapter, initDb } = await import(app + 'core/db.js');
+await initDb({ inject: new MemoryAdapter() });
+const ev = await import(app + 'core/events.js');
+const live = await import(app + 'core/live.js');
+const heard = [];
+ev.subscribe((e) => heard.push(`${e.type}:${e.characterId}`));
+const call = 'chk-000000000007';
+const made = await ev.logAll(callLines(call, { skill: 'stealth' }, ['kim', 'bo'], { dc: 87, said: false, group: true }));
+await ev.log('journal', { text: 'we sneak' }, { characterId: 'kim' });
+await ev.logAll([closeLine(call, 'bo')]);
+const lines = await ev.query({ type: checks.CHECK_TYPES });
+const story = await ev.query({});
+say({ made: made.map((e) => [e.id, e.type, e.cat, e.characterId, e.summary]), heard, none: (await ev.logAll([])).length,
+  now: readCalls(lines).map((x) => [x.hero, x.closed, x.dc, x.group]), story: story.map((e) => e.type),
+  kept: JSON.stringify([lines, story]).includes('87'), counted: ev.summarise([...lines, ...story]).events ?? null,
+  says: [ev.describe('making_begun', { name: 'Longsword', priceCp: 750, days: 2 }), ev.describe('making_begun', { name: 'Potion of Healing', priceCp: 2500, days: 1 }),
+    ev.describe('making_done', { name: 'Longsword' }), ev.describe('check_called', { dc: 87, said: true }), ev.describe('check_answered', { total: 17 }), ev.describe('check_closed', {})],
+  types: ['making_begun', 'making_done', ...checks.CHECK_TYPES].map((t) => [ev.EVENT_TYPES[t].cat, Boolean(ev.EVENT_TYPES[t].notable)]),
+  only: [[{ kind: 'events', id: null }], [{ kind: 'events', id: 'check' }], [{ kind: 'events', id: null }, { kind: 'events', id: 'check' }], [{ kind: 'characters', id: 'kim' }], []]
+    .map((changes) => live.onlyEvents({ changes })), gap: live.onlyEvents({ changes: [{ kind: 'events', id: null }], gap: true }) });""")
+        self.assertEqual(got["made"], [["chk-000000000007.kim", "check_called", "social", "kim", "The DM asked for a check"],
+                                       ["chk-000000000007.bo", "check_called", "social", "bo", "The DM asked for a check"]])
+        self.assertEqual(got["heard"], ["check_called:kim", "check_called:bo", "journal:kim", "check_closed:bo"])
+        self.assertEqual((got["none"], got["now"], got["story"], got["kept"]), (0, [["kim", False, None, True], ["bo", True, None, True]], ["journal"], False))
+        self.assertEqual(got["says"], ["Began making a Longsword: 7 GP, 5 SP, 2 days", "Began making a Potion of Healing: 25 GP, 1 day", "Finished a Longsword",
+                                       "The DM asked for a check", "Answered a check", "A check is over"])
+        self.assertEqual(got["types"], [["shop", False], ["shop", True], ["social", False], ["social", False], ["social", False]])
+        # A check is no line of a feed: the screen it is for reads again.
+        self.assertEqual((got["only"], got["gap"]), ([True, False, False, False, False], False))
+
+    def test_the_module_draws_nothing(self):
+        text = (ROOT / "app/core/checks.js").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"from '([^']+)'", text), ["./rules2024.js", "./feats.js", "./fight.js"])
+        self.assertNotRegex(text, r"document\.|window\.|modes/|store\.js")
 
 
 if __name__ == "__main__":

@@ -432,6 +432,9 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
     return {
         "open": bool(data.get("open")),
         "createdAt": data.get("createdAt"),
+        # This server takes the lines of a check (CHECKS). A screen asks the
+        # phones only when it reads this, so an older server is never sent one.
+        "checks": True,
         # The whole gate is visible state: a player's Build appears and
         # disappears off these two fields.
         "forgeOpen": bool(data.get("forgeOpen")),
@@ -2311,14 +2314,28 @@ ANSWER_LONG = 200
 SUGGESTED = ("suggestion", "suggestion_answered")
 SUGGESTION_LONG = 600
 SUGGESTIONS_WAITING = 10          # of one seat's, before the DM has seen any
+# A check the DM asks the phones for: the call, a hero's total, and its end. One
+# line for each hero asked, read by the DM and that hero's own player. A DC that
+# the DM keeps is in none of them, because _refuse_check does not take it.
+CHECK_CALLED, CHECK_ANSWERED, CHECK_CLOSED = "check_called", "check_answered", "check_closed"
+CHECKS = (CHECK_CALLED, CHECK_ANSWERED, CHECK_CLOSED)
+# The keys of SKILLS in app/core/rules2024.js; tests/test_check_call.py compares them.
+CHECK_SKILLS = (
+    "acrobatics", "animal handling", "arcana", "athletics", "deception", "history", "insight", "intimidation",
+    "investigation", "medicine", "nature", "perception", "performance", "persuasion", "religion", "sleight of hand",
+    "stealth", "survival")
+CHECK_TRIES = 12                  # second tries of one throw: Tactical Mind, Heroic Inspiration, a lent die
 # All that is said to the DM like that, beside the Story.
-ASIDES = (*SUGGESTED, SESSION_ANSWER, SOCIAL_MOVE)
+ASIDES = (*SUGGESTED, SESSION_ANSWER, SOCIAL_MOVE, *CHECKS)
 # What a hero says and does in the Story. A player writes these for their own
 # hero only. Dice, blows and coin are left alone: they are arithmetic, and the
 # fight writes some of them about somebody else.
 OWN_WORDS = HAS_READERS + (
     "npc_met", "npc_relationship", "dialogue_beat", "choice_made", "promise_made", "promise_kept",
-    "promise_broken", "quest_step", "quest_complete", "location_visited")
+    "promise_broken", "quest_step", "quest_complete", "location_visited",
+    # That a hero began to make a thing. That it is finished is not here: the DM
+    # writes that for a player's hero when the day turns.
+    "making_begun")
 
 
 def line_key(ev: dict, line: dict) -> tuple:
@@ -2515,8 +2532,8 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
                 return "that does not say who was told"
             continue
         if ev.get("type") in ASIDES:
-            why = {SESSION_ANSWER: _refuse_answer, SOCIAL_MOVE: _refuse_social_move}.get(
-                ev["type"], _refuse_suggestion)(ev, profile)
+            why = {SESSION_ANSWER: _refuse_answer, SOCIAL_MOVE: _refuse_social_move,
+                   **dict.fromkeys(CHECKS, _refuse_check)}.get(ev["type"], _refuse_suggestion)(ev, profile)
             if why:
                 return why
             continue
@@ -2775,6 +2792,123 @@ def plain_suggestion(ev: dict) -> dict:
     return {**out, "cat": "journal", "v": 2, "payload": said}
 
 
+# --------------------------------------------------------------------------
+# a check the DM asks for
+# --------------------------------------------------------------------------
+#
+# check_called    id "<call>.<hero>"       {call, skill, tool, ability, save, said, dc, group}
+# check_answered  id "ans-<random>"        {call, throw, n, total, nat, by, with}
+# check_closed    id "<call>.<hero>.end"   {call}
+#
+# `characterId` is the hero, always. A DC is in a call only when the DM says it
+# aloud (`said` is true). One that is kept stays in the DM's own tab: a kept
+# call that holds one is refused, so no answer of this server can give it away.
+# Whether a total passed is worked out on the DM's screen and is in no line.
+# What the log itself says to an answer (the first throw stands) is asked later,
+# under the lock: Handler._checks in serve.py.
+
+_CALL_ID = re.compile(r"chk-[a-z0-9]{12}\Z")
+_THROW = re.compile(r"[A-Za-z0-9-]{1,40}\Z")
+NO_CHECK = "That is no check anybody can roll."
+NO_TOTAL = "A check is a whole number, for the check that was asked."
+
+
+def _an_ask(said: dict) -> bool:
+    """Is this what is rolled, as one of the two it can be? A save alone, or a
+    skill, a tool or both, with an ability only where it is not the usual one."""
+    skill, tool, ability, save = (said.get(k) for k in ("skill", "tool", "ability", "save"))
+    if save is not None:
+        return isinstance(save, str) and save in ABILITIES and skill is None and tool is None and ability == ""
+    if skill is None and tool is None:
+        return False
+    if skill is not None and not (isinstance(skill, str) and skill in CHECK_SKILLS):
+        return False
+    if tool is not None and not (isinstance(tool, str) and tool.strip() and len(tool) <= 60 and tool.isprintable()):
+        return False
+    return isinstance(ability, str) and (ability == "" or ability in ABILITIES)
+
+
+def _refuse_check(ev: dict, profile: dict | None) -> str | None:
+    """Why this line of a check is not taken, or None. Who sends it and what it
+    looks like; the log is not read. FAILS CLOSED: what is not exactly a line of
+    a check is refused, so nothing that was not asked for is ever kept."""
+    if profile is None:
+        return "Open the table first."
+    kind, said, hero, line = ev.get("type"), ev.get("payload"), ev.get("characterId"), ev.get("id")
+    dm = profile.get("role") == "dm"
+    named = isinstance(said, dict) and all(isinstance(x, str) and _LINK_ID.match(x) for x in (hero, line)) \
+        and isinstance(said.get("call"), str) and bool(_CALL_ID.match(said["call"]))
+    if kind != CHECK_ANSWERED:
+        if not dm:
+            return "Only the DM asks for a check."
+        if kind == CHECK_CALLED and isinstance(said, dict) and said.get("said") is not True and said.get("dc") is not None:
+            return "A DC that is kept is not sent."
+        if not named or line != f"{said['call']}.{hero}" + ("" if kind == CHECK_CALLED else ".end"):
+            return NO_CHECK
+        if kind == CHECK_CLOSED:
+            return None
+        if not isinstance(said.get("said"), bool) or not isinstance(said.get("group"), bool) or not _an_ask(said) \
+                or (said["said"] and not _whole(said.get("dc"), 1, 99)):
+            return NO_CHECK
+        return None
+    if not dm and (profile.get("role") != "player" or not isinstance(hero, str)
+                   or hero not in (profile.get("characterIds") or [])):
+        return "Only the player of that hero answers for them."
+    if not named or not line.startswith("ans-"):
+        return NO_TOTAL
+    by, throw, n, word = (said.get(k) for k in ("by", "throw", "n", "with"))
+    if not isinstance(by, str) or (by != "dm") == dm or by not in ("dm", "player", "hand"):
+        return NO_TOTAL
+    if not _whole(n, 0, 0 if dm else CHECK_TRIES) or not _whole(said.get("total"), -20, 99) \
+            or (said.get("nat") is not None and not _whole(said["nat"], 1, 20)):
+        return NO_TOTAL
+    if (throw is not None) if dm else not (isinstance(throw, str) and _THROW.match(throw)):
+        return NO_TOTAL
+    if word is not None and not (isinstance(word, str) and len(word) <= 60 and word.isprintable()):
+        return NO_TOTAL
+    if n > 0 and not (word and word.strip()):
+        return NO_TOTAL                 # a second try says what it was: Tactical Mind, Heroic Inspiration
+    return None
+
+
+def plain_check(ev: dict) -> dict:
+    """A NEW line from the fields of a check and nothing else a browser put in
+    it: no summary, no word about how it went. The time is this server's, since
+    every phone has its own clock and a call belongs to the table open then."""
+    if ev.get("type") not in CHECKS:
+        return ev
+    said = ev["payload"]
+    if ev["type"] == CHECK_CALLED:
+        out = {"call": said["call"], "skill": said.get("skill"), "tool": said.get("tool"), "ability": said["ability"],
+               "save": said.get("save"), "said": said["said"], "dc": said["dc"] if said["said"] else None,
+               "group": said["group"]}
+    elif ev["type"] == CHECK_ANSWERED:
+        out = {"call": said["call"], "throw": said.get("throw"), "n": said["n"], "total": said["total"],
+               "nat": said.get("nat"), "by": said["by"], "with": (said.get("with") or "").strip() or None}
+    else:
+        out = {"call": said["call"]}
+    line = {"id": ev["id"], "ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "type": ev["type"], "characterId": ev["characterId"]}
+    if isinstance(ev.get("campaignId"), str):
+        line["campaignId"] = ev["campaignId"][:128]
+    return {**line, "cat": "social", "v": 2, "payload": out}
+
+
+_CHECK_SAYS = {CHECK_CALLED: ("call", "skill", "tool", "ability", "save", "said", "dc", "group"),
+               CHECK_ANSWERED: ("call", "throw", "n", "total", "nat", "by", "with"), CHECK_CLOSED: ("call",)}
+
+
+def _check_heard(ev: dict) -> dict:
+    """A line of a check as a player is given it: the fields of its kind, and a
+    DC only where the call says that it was said. A second lock: no such line
+    is taken with more in it, but a backup is put back with nobody asking."""
+    said = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
+    out = {k: said[k] for k in _CHECK_SAYS[ev["type"]] if k in said}
+    if "dc" in out and said.get("said") is not True:
+        out["dc"] = None
+    return {**{k: v for k, v in ev.items() if k != "summary"}, "payload": out}
+
+
 def for_some(ev: dict) -> bool:
     """Is this a line that some readers have and others do not hear of?"""
     return ev.get("type") in _WORLD_ONLY or ev.get("type") in _WORLD_GATED or ev.get("type") in ("quest_state", "traded")
@@ -2796,6 +2930,8 @@ def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
     if kind in _WORLD_GATED:
         return _campaign_subject_is_public(ev.get("campaignId"), _WORLD_GATED[kind], ev.get("payload"),
                                            seen.setdefault("campaigns", {}))
+    if kind in CHECKS:                # a check is the asked hero's player's, and nobody else hears of it
+        return ev.get("characterId") in (profile.get("characterIds") or [])
     return True
 
 
@@ -2884,6 +3020,8 @@ def redact_events(events: list, profile: dict | None) -> list:
             continue
         if kind in ("spell_cast", "roll") and ev.get("characterId") not in (profile.get("characterIds") or []):
             ev = _cast_heard(ev)
+        if kind in CHECKS:
+            ev = _check_heard(ev)
 
         out.append(ev)
     names: dict = {}

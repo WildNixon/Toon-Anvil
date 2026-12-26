@@ -786,6 +786,19 @@ def moves_sent(mod, heroes: set) -> dict:
     return sent
 
 
+def checks_sent(mod, heroes: set) -> list:
+    """The lines of the checks these heroes were asked for, in the order of the log."""
+    sent = []
+    for path in event_files():
+        with path.open("rb") as fh:
+            for line in fh:
+                ev = parse_event(line) if b'"check_' in line else None
+                if ev and ev.get("type") in mod.CHECKS and ev.get("characterId") in heroes \
+                        and isinstance(ev.get("payload"), dict):
+                    sent.append(ev)
+    return sent
+
+
 def seal_place(viewer: str, file: int, offset: int) -> str:
     once = secrets.token_bytes(16)
     plain = file.to_bytes(4, "big") + offset.to_bytes(8, "big")
@@ -3218,6 +3231,12 @@ class Handler(SimpleHTTPRequestHandler):
                         return self._send_json(*refused)
                     if not events:
                         return self._send_json({"ok": True, "written": 0, "rev": _rev})
+                if any(ev.get("type") in mod.CHECKS for ev in events):
+                    events, refused = self._checks(mod, events, who)
+                    if refused:
+                        return self._send_json(*refused)
+                    if not events:
+                        return self._send_json({"ok": True, "written": 0, "rev": _rev})
                 events = mod.stamp_events([mod.plain_ask(mod.plain_suggestion(mod.plain_answer(ev))) for ev in events], who, idle)
             for ev in events:
                 ev.setdefault("ts", now_iso())
@@ -3236,8 +3255,14 @@ class Handler(SimpleHTTPRequestHandler):
         asides = mod.ASIDES if mod else ()
         unsaid = (*asides, mod.NOTE_SHOWN) if mod else ()
         rev = _rev
-        if any(ev.get("type") in asides and ev.get("type") != mod.SOCIAL_MOVE for ev in events):
+        checks = [ev for ev in events if mod and ev.get("type") in mod.CHECKS]
+        if any(ev.get("type") in asides and ev.get("type") != mod.SOCIAL_MOVE and ev not in checks for ev in events):
             rev = bump("pages", "suggested", self._client())
+        if checks:
+            # The DM and the player of a hero in it hear "a check". To everybody
+            # else it is what every save of a hidden page is: _changes asks
+            # event_is_there() about these lines, and they are never sent.
+            rev = bump("events", "check", self._client(), about=checks)
         for scene in sorted({ev["payload"]["sceneId"] for ev in events if mod and ev.get("type") == mod.SOCIAL_MOVE}):
             # The DM's poll hears which talk it is for. Nobody else hears that anybody moved.
             rev = bump("scenes", scene, self._client(), unseen=True)
@@ -3272,6 +3297,59 @@ class Handler(SimpleHTTPRequestHandler):
             sent[key] = ev["payload"]
             if mod.moves_waiting(ev, sent) > mod.MOVES_WAITING:
                 return [], ({"error": mod.MOVES_ENOUGH}, 429)
+            new.append(ev)
+        return new, None
+
+    def _checks(self, mod, events: list, who: dict | None) -> tuple[list, tuple | None]:
+        """(what of these lines is still to be written, a refusal or None), for
+        the lines of a check. Called under _write_lock, after refuse_readers()
+        has said that each is one and who may send it.
+
+        A line that is there word for word is the same press, whose answer was
+        lost: it is left out and the reply is ok, also when the check is over by
+        then. After that the first throw of a phone stands. Its later lines, by
+        their number, correct it: a second try holds the whole total. A second
+        throw is refused. A refusal refuses the whole request, and none of them
+        names a DC or says how a total did.
+        """
+        if not who:
+            return [], ({"error": "Open the table first."}, 403)      # it was closed a moment ago
+        dm = who.get("role") == "dm"
+        opened = moment(mod.read().get("createdAt")) or ""
+        log, new = checks_sent(mod, {ev.get("characterId") for ev in events if ev.get("type") in mod.CHECKS}), []
+        again = ({"error": "That one was sent already."}, 409)
+        for ev in events:
+            if ev.get("type") not in mod.CHECKS:
+                new.append(ev)
+                continue
+            ev = mod.plain_check(ev)
+            hero, said = ev["characterId"], ev["payload"]
+            mine = [e for e in log if e.get("characterId") == hero]
+            same = next((e for e in mine if e.get("id") == ev["id"]), None)
+            if same:
+                if same.get("type") != ev["type"] or same["payload"] != said:
+                    return [], again
+                continue
+            if ev["type"] == mod.CHECK_ANSWERED:
+                call = next((e for e in reversed(mine) if e.get("type") == mod.CHECK_CALLED), None)
+                on = call is not None and call["payload"].get("call") == said["call"] \
+                    and (moment(call.get("ts")) or "") >= opened \
+                    and not any(e.get("type") == mod.CHECK_CLOSED and e["payload"].get("call") == said["call"] for e in mine)
+                if not on:
+                    # Replaced by a newer call, closed, or of a table before this one.
+                    return [], ({"error": "This check is over."}, 409)
+                if not dm:
+                    told = [e["payload"] for e in mine if e.get("type") == mod.CHECK_ANSWERED and e["payload"].get("call") == said["call"]]
+                    if any(t.get("by") != "dm" and t.get("throw") != said["throw"] for t in told):
+                        return [], ({"error": "You have sent a total for this already."}, 409)
+                    if said["n"] == 0 and any(t.get("by") == "dm" for t in told):
+                        return [], ({"error": "The DM has a total for this already."}, 409)
+                    step = next((t for t in told if t.get("by") != "dm" and t.get("n") == said["n"]), None)
+                    if step:
+                        if step != said:
+                            return [], again
+                        continue
+            log.append(ev)
             new.append(ev)
         return new, None
 

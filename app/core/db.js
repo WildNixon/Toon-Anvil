@@ -132,9 +132,11 @@ export function pickEvents(all, { characterId, campaignId, type, since, limit = 
  */
 export const HAS_READERS = ['secret_learned', 'secret_used', 'journal'];
 export const READERS_CHANGED = 'readers_changed';
-// What a player suggests to the DM, and what became of it, and a move in a talk.
+// What a player suggests to the DM, and what became of it, a move in a talk, and
+// the lines of a check the DM asks for (core/checks.js).
 // In no list that did not ask for them by type: they are in nobody's story and no total.
-export const SUGGESTED = ['suggestion', 'suggestion_answered', 'social_move'];
+export const SUGGESTED = ['suggestion', 'suggestion_answered', 'social_move',
+  'check_called', 'check_answered', 'check_closed'];
 const lineKey = (ev, line) => JSON.stringify([ev.characterId, line.id, line.ts]);
 
 /**
@@ -384,6 +386,9 @@ const SOUND = {
   hp: PLAINS, currency: PLAINS, abilities: PLAINS, abilityBonuses: PLAINS, deathSaves: PLAINS,
   spells: { prepared: ['any'], known: ['any'] },
   slotState: {}, resourceState: {}, toggles: {}, choices: {},
+  // What the hero is making with a tool (core/crafting.js), or nothing.
+  making: { id: 'word', tool: 'word', name: 'word', campaignId: 'word', days: 'plain', workers: 'plain', done: 'plain',
+    since: 'plain', paidCp: 'plain', item: { name: 'word', qty: 'plain' } },
 };
 const NOT_NAMES = ['toString', 'valueOf', 'toJSON', '__proto__', 'constructor', 'hasOwnProperty'];
 const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
