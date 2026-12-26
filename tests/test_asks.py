@@ -447,15 +447,6 @@ class TheDesk(Table):
         self.assertNotIn("zombie", json.dumps(self.story("spell_cast")).lower())
         self.assertEqual(dm.crashed + ann.crashed, [])
 
-    def test_a_cast_before_the_fight_asks_nobody(self):
-        dm = self.desk()
-        self.cast("Hold Person", HOLD)
-        self.fight(dm, ("Ogre", 1))
-        dm.wait_for_timeout(600)
-        self.assertEqual(dm.locator(".cast-call").count(), 0)
-        self.cast("Hold Person", {**HOLD, "dc": 12, "targets": 1})
-        self.shows(dm, "WIS save DC 12, 1 target", ".cast-call")
-
     def test_what_the_traits_do_and_what_is_the_dms(self):
         dm = self.desk()
         dm.evaluate(FALLS, HIGH)

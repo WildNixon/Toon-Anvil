@@ -796,21 +796,86 @@ function takenBack(events) {
   return (ev) => Boolean(ev.payload?.act) && back.has(`${ev.characterId} ${ev.payload.act}`);
 }
 
+/** A cast made at most this long before the fight waits in it. */
+export const EARLY_MS = 10 * 60 * 1000;
+const EARLY_MOST = 20;
+
 /**
- * The casts of this fight that ask for a save and that the DM has not seen
- * to: [{ id, characterId, spell, ask }], oldest first. One that is being asked
- * now is not among them, nor one whose caster took it back since: nobody got
- * that spell, and it cost nothing.
+ * The ids of the casts a fight that begins `now` takes with it. `heardAt` says
+ * when the DM's own page heard each, by its own clock: a phone's may be wrong.
  */
-export function openAsks(events, fight) {
+export const earlyOf = (heardAt, now) => [...heardAt].filter(([, at]) => at >= now - EARLY_MS && at <= now)
+  .map(([id]) => id).slice(-EARLY_MOST);
+
+/**
+ * One that is heard for the first time after Start still waits in the fight, when
+ * the server had it before: it gave that one no fight, and it gives every later
+ * one this. `saved` is when the table had the fight, or 0 while it does not.
+ * A minute after that it is old news: the page had slept, or lost its connection.
+ */
+const LATE_MS = 60 * 1000;
+export const hearsLate = (saved, now) => !saved || now - saved <= LATE_MS;
+/** The ids a running fight has from before it, with those. */
+export const withLate = (early, late) => [...new Set([...early, ...late])].slice(-EARLY_MOST);
+
+/** The casts of this fight that ask for a save and are not being asked now. `early` in it has the ids of those from just before. */
+function castsOf(events, fight) {
   if (!fight?.started || !fight.fightId) return [];
-  const done = new Set(fight.asked || []);
+  const early = new Set(Array.isArray(fight.early) ? fight.early : []);
   const now = fight.call?.from?.event;
   const back = takenBack(events);
-  return (events || []).filter((ev) => ev?.type === 'spell_cast' && !back(ev) && ev.fightId === fight.fightId
-    && typeof ev.id === 'string' && ev.id && !done.has(ev.id) && ev.id !== now && isSound(ev.payload?.ask))
-    .map((ev) => ({ id: ev.id, characterId: ev.characterId || null,
-      spell: String(ev.payload.spell || 'a spell').slice(0, 60), ask: ev.payload.ask }));
+  return (events || []).filter((ev) => ev?.type === 'spell_cast' && !back(ev)
+    && (ev.fightId ? ev.fightId === fight.fightId : early.has(ev.id))
+    && typeof ev.id === 'string' && ev.id && ev.id !== now && isSound(ev.payload?.ask));
+}
+const spellOf = (ev) => ({ id: ev.id, characterId: ev.characterId || null, spell: String(ev.payload.spell || 'a spell').slice(0, 60) });
+
+/**
+ * The casts of this fight that ask for a save and that the DM has not seen
+ * to: [{ id, characterId, spell, ask }], oldest first, with `early` on one made
+ * just before it. One that is being asked now is not among them, nor one whose
+ * caster took it back since: nobody got that spell, and it cost nothing.
+ */
+export function openAsks(events, fight) {
+  const done = new Set(fight?.asked || []);
+  return castsOf(events, fight).filter((ev) => !done.has(ev.id))
+    .map((ev) => ({ ...spellOf(ev), ask: ev.payload.ask, ...(ev.fightId ? {} : { early: true }) }));
+}
+
+/**
+ * How the saves of those the DM has seen to ended: { [id]: { failed: [name],
+ * names: [condition], has: [name], never: [name], away } }. `has` got the
+ * conditions by the save, `never` cannot have them, and with `away` the DM
+ * wants to read no more of it. Only of those in `asked`: it does not grow on.
+ */
+function endedNow(fight, event, done, asked) {
+  const was = fight.casts?.[event];
+  const names = new Set(was?.failed || []);
+  // A hero who came back into the save may have been turned over since.
+  for (const d of done) if (d.pass) names.delete(d.name); else names.add(d.name);
+  return Object.fromEntries(Object.entries({ ...fight.casts, [event]: { ...was, failed: [...names] } }).filter(([id]) => asked.includes(id)));
+}
+
+/** The same once the conditions `names` of that save were put on: `done` is what putting them on said of each. */
+export function putBy(casts, event, names, done) {
+  const was = casts?.[event];
+  if (!was) return casts;
+  const add = (key, what) => [...new Set([...(was[key] || []), ...done.filter((d) => d.puts?.[what].length).map((d) => d.name)])];
+  return { ...casts, [event]: { ...was, names, has: add('has', 'got'), never: add('never', 'never') } };
+}
+
+/**
+ * Those the DM has seen to and that stand open on the caster's sheet, in
+ * `toGive`: [{ id, characterId, spell, ended }]. `ended` is how their save did,
+ * and is not there when none was asked. Not one the DM put away.
+ */
+export function owedCasts(events, fight, heroes) {
+  const done = new Set(fight?.asked || []);
+  const owes = (ev) => (heroes || []).find((h) => h.id === ev.characterId)?.toGive;
+  const how = fight?.casts || {};
+  return castsOf(events, fight).filter((ev) => done.has(ev.id) && ev.payload.act && !how[ev.id]?.away
+    && [owes(ev) || []].flat().some((x) => x?.act === ev.payload.act))
+    .map((ev) => ({ ...spellOf(ev), ...(how[ev.id] ? { ended: how[ev.id] } : {}) }));
 }
 
 /** One of those as what newCall() is asked with. */
@@ -1055,8 +1120,9 @@ export function landCall(fight, done, { linked = () => false, by = null } = {}) 
   if (!call || !took.size) return { fight: { ...fight, combatants }, events };
   const targets = call.targets.filter((id) => !took.has(id));
   const event = call.from?.event;
+  const asked = event && [...(fight.asked || []).filter((id) => id !== event), event].slice(-ASKED_KEPT);
   return { events, fight: { ...fight, combatants, call: targets.length ? { ...call, targets } : null,
-    ...(event ? { asked: [...(fight.asked || []).filter((id) => id !== event), event].slice(-ASKED_KEPT) } : {}) } };
+    ...(event ? { asked, casts: endedNow(fight, event, done, asked) } : {}) } };
 }
 
 /**

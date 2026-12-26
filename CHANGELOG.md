@@ -127,6 +127,19 @@ What a player does reaches the fight. Reload any page that is still open.
   If the pack changes before your yes, so that other amounts would go, it asks
   again. A casting taken back gives every heap back, in an old pack too.
   Where a spell asks for one diamond, two small ones are still not one.
+- **A cast made just before the fight waits in it.** A spell that asks for a save,
+  cast in the ten minutes before you press Start, stands on your screen when the
+  fight begins: "Mira cast Hold Person before the fight". Nothing to ask puts it
+  away. One cast a moment before Start, that your page hears only after it, waits too.
+- **Who stands near a Hobgoblin Captain is said once.** It holds for the rest of the
+  fight, for every save and now for every attack too. A button beside the attack
+  changes it when somebody moves. With two captains, say it again when one of them
+  falls. No phone hears of it.
+- **Who cannot have the condition is said on the save**, before anybody rolls, and an
+  immunity that a spell laid on a foe counts.
+- **What became of a spell whose save is over** is named on your screen while the
+  caster's phone still asks who has it: the save put its condition on the Ogre,
+  nobody failed, or somebody failed and has nothing yet. You can put the line away.
 
 ### Changed
 - Heavy armour's disadvantage on Stealth is counted in a check, which it was not.
@@ -227,6 +240,17 @@ What three reviews of the joined checks found, each with a test, and False Life.
 - Whether a helper may help, and whether those who work on a thing may, is yours
   to say. The app does not check it.
 - A Spell Scroll, and anything the book gives no price, cannot be made.
+- When a player's own spell asks for the save, as Hold Person does, whoever fails
+  does not have it by themselves: the caster still says on their phone who does.
+- An attack with a save inside it, such as a Ghoul's claw, asks for no save. You
+  call for it.
+- The save that somebody repeats at the end of their turns is yours to call.
+- A cast is kept for the fight only while your page has been open since the Stage
+  was first shown. A reload just before Start forgets it.
+- The app does not measure 10 feet, and a reload forgets who stands near the captain.
+  With two captains it does not know which of them somebody stands near.
+- When a spell's save is over, the caster still closes the spell on their phone. The
+  save does not do it for them.
 - Halfling Luck and Indomitable Might are named beside a chance and not counted
   in it.
 - What a veiled thing looks to be worth is said when you give it. To change it,

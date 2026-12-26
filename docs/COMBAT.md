@@ -148,8 +148,17 @@ the damage by kind. It names no foe and changes nothing in the fight.
   opens the usual form, filled in, and everything can be typed over.
   **Nothing to ask** puts it away. One save is asked at a time. A save that
   is dropped before anything landed waits again.
-- **With no fight running** nobody is asked, and a fight begun later does not
-  pick the cast up. The DM can call for a save by hand.
+- **With no fight running** nobody is asked. A fight begun within ten minutes
+  takes the cast with it, marked "before the fight". The DM's page counts the ten
+  minutes from when it heard the cast, because a phone's clock may be wrong. What
+  was there when the page was opened is not taken: nobody can say how old it is.
+  The fight keeps the ids in `early`. A cast that the server had before the fight and
+  that the DM's page hears only after Start is added to them, until a minute after
+  the table has the fight (`hearsLate()` in `core/fight.js`).
+- **Seen to, and still open on the caster's sheet.** A line on the desk says what
+  became of it: the save put a condition on somebody, nobody failed, or somebody
+  failed and has nothing yet (`owedCasts()` in `core/fight.js`). The fight keeps that
+  in `casts`, which no phone is sent. The DM can put the line away.
 - **A Ritual** is said above the fight, "10 minutes pass", until the DM puts it
   away. No clock moves by it.
 
@@ -157,7 +166,10 @@ the damage by kind. It names no foe and changes nothing in the fight.
 foe's or a hero's; each kind of damage by itself, halved and then resisted;
 Petrified; a golem that regains hit points from its own kind; Undead Fortitude;
 Bloodied Frenzy; and Aura of Authority, where the DM says who stands within
-10 feet. **For a spell only:** Magic Resistance, and the few spells whose own words favour or doom some
+10 feet. That is said once and holds for the fight, for saves and attacks alike. With
+several captains it holds while all of those named stand and are able.
+It stays in the DM's page: it is not in the fight's record, so no phone can be
+sent it. **For a spell only:** Magic Resistance, and the few spells whose own words favour or doom some
 kind of creature.
 
 **What it leaves to the DM and names on the foe's line**, "Yours to settle":
@@ -174,7 +186,7 @@ have. That last is a range: the sheet's own number is worked out in the browser,
 so the DM's line also says when the caster's sheet has another DC. A Ritual is
 refused too for a hero another player holds. The other players hear of the cast
 without its save DC, and no phone is sent who among the foes was asked, how they rolled or why, which casts
-are settled, or the damage waiting.
+are settled and how their saves ended, or the damage waiting.
 
 ## What a player does reaches the fight (unreleased)
 
@@ -198,7 +210,7 @@ after that, the player is told what to tell the DM.
 **A condition on a failed save.** `failureDoes()` reads it out of a monster's own
 text, with its end. What hangs on something ("If the target is Large or smaller")
 is left empty for the DM. It lands with Apply, on whoever failed, and ends by itself
-like any other timer. For a spell whose caster says on the phone who has it, the
+like any other timer. Who cannot have it is said on their line before they roll. For a spell whose caster says on the phone who has it, the
 form says so and fills nothing in, so nobody gets it twice.
 
 **Not in it:** Goodberry, Mass Heal and Power Word Heal have no dice to roll and are
