@@ -1923,8 +1923,9 @@ def redact_chest(record: dict, profile: dict | None) -> dict | None:
 
 @reads_links
 def redact_custom(record: dict, profile: dict | None) -> dict | None:
-    """The DM's own monsters and items are everybody's to look up, but for those
-    an adventure brought in (`dmOnly`): their names alone tell the story."""
+    """The DM's own monsters, items and spells are everybody's to look up, but for
+    those kept back (`dmOnly`), as what an adventure brought in is: their names
+    alone tell the story."""
     if profile is None or profile.get("role") == "dm":
         return record
     return record if isinstance(record, dict) and not record.get("dmOnly") else None
@@ -2139,13 +2140,13 @@ PLAYER_SEES = {
     "homebrew": OPEN,            # the rules everybody plays by
     "custom-monsters": redact_custom,     # a shared bestiary, like the bundled one
     "custom-items": redact_custom,
-    "custom-spells": OPEN,
+    "custom-spells": redact_custom,
     "profiles": OPEN,            # who is at the table: a name and a colour
 }
 # Kinds whose rule can answer None. Even the id of such a record is a secret,
 # because ids are made out of names ("npc-baron-vex").
 HIDES_WHOLE = {"npcs", "pages", "preps", "maps", "trades", "chests", "drawer", "scenes", "custom-monsters",
-               "custom-items"}
+               "custom-items", "custom-spells"}
 # Kinds no player hears of at all, not even that one was saved.
 DMS_OWN = {"preps", "drawer"}
 

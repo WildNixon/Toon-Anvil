@@ -19,7 +19,7 @@ import { average, d20, roll, rollOwn } from '../../core/dice.js';
 import { cryptoRng } from '../../core/rng.js';
 import { CONDITIONS } from '../../core/rules2024.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
-import { compendium } from '../../core/db.js';
+import { compendiumWithCustom } from '../../core/db.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
@@ -79,7 +79,7 @@ let book = null;
 function sheetDc(open, characters, sources, redraw) {
   if (!book) {
     book = {};
-    Promise.all([compendium('spells'), import('../../core/heroacts.js')])
+    Promise.all([compendiumWithCustom('spells'), import('../../core/heroacts.js')])
       .then(([spells, { castingFor }]) => { book = { spells, castingFor }; redraw(); }, () => { book = null; });
   }
   const hero = (characters || []).find((x) => x.id === open.characterId);

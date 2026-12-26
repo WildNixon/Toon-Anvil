@@ -1483,6 +1483,8 @@ function ownPanel() {
           'aria-expanded': String(itemRules?.id === r.id),
           onClick: () => { itemRules = itemRules?.id === r.id ? null : { id: r.id }; draw(); } },
         (r.effects || []).length ? `Rules (${r.effects.length})` : 'Rules') : null,
+        store === 'custom-spells' && !r._error ? el('button', { class: 'act ghost small', 'aria-label': `Change ${name}`,
+          onClick: () => import('../modes/dm/shared.js').then((s) => s.openInWorld('spells', { id: r.shadowed || r.id, name, from: 'change' }), () => toast('That screen did not open. Try again.', 'bad')) }, 'Change') : null,
         el('button', { class: 'act ghost small', 'aria-label': `Remove ${name}`, onClick: () => removeOwn(store, r) }, 'Remove')));
       if (store === 'custom-items' && itemRules?.id === r.id) list.append(itemRulesBox(r));
     }

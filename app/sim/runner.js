@@ -12,14 +12,22 @@
  * first.
  */
 
-import { compendia, dataFile, serverBase } from '../core/db.js';
+import { compendia, compendiumWithCustom, dataFile, serverBase } from '../core/db.js';
+import { howItWorks, isWorkedOut } from '../core/spellwork.js';
 import { runCampaign } from './campaign.js';
 import { INVARIANT_IDS } from './invariants.js';
+
+/** The books' spells and the DM's own, with how each works: {spells, mechanics}. */
+export async function everySpell(numbers) {
+  const spells = await compendiumWithCustom('spells');
+  const own = spells.filter((s) => s.custom && isWorkedOut(s));
+  return { spells, mechanics: own.length ? { ...numbers, ...Object.fromEntries(own.map((s) => [s.id, howItWorks(s)])) } : numbers };
+}
 
 /** Load everything the emulator needs, once. */
 export async function loadSources() {
   const c = await compendia(
-    'classes', 'species', 'backgrounds', 'feats', 'spells', 'monsters',
+    'classes', 'species', 'backgrounds', 'feats', 'monsters',
     'equipment', 'conditions',
   );
   const [srdEffects, mechFile, homebrew] = await Promise.all([
@@ -34,8 +42,7 @@ export async function loadSources() {
       feats: c.feats, srdEffects, homebrew, equipment: c.equipment,
     },
     monsters: c.monsters,
-    spells: c.spells,
-    mechanics: mechFile.mechanics,
+    ...await everySpell(mechFile.mechanics),
     spellCoverage: mechFile.coverageByClass,
     homebrew,
   };

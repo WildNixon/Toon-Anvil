@@ -7,11 +7,13 @@
  * change here is a change there. Fetched when the first effect is given.
  */
 
-import { dataFile } from './db.js';
+import { compendiumWithCustom, dataFile, db } from './db.js';
 import { asHolder, fromHolder } from './combatant.js';
 import { conditionEnds, endConcentration, NEEDS_YOU_AWAKE } from './engine.js';
 import { bringing, conditionsNow, counting, rulesNow, sound } from './given.js';
+import * as live from './live.js';
 import { before, behind, head, nowOver } from './owed.js';
+import { effectsOf } from './spellwork.js';
 
 export { conditionsNow, counting, rulesNow };
 
@@ -46,9 +48,25 @@ export function roundsLeft(f, ends) {
 }
 
 let list = null;
-/** The list of effects by key. Kept: it does not change while the app is open. */
+let own = null;
+live.subscribe(['custom-spells'], () => { own = null; });
+
+/** What the spells the DM made lay on somebody, by key. None when they cannot be read: the book's effects do not wait for them. */
+async function madeEffects() {
+  try {
+    const some = (await db.list('custom-spells')).length;
+    // With no server nobody tells this page that a spell was changed.
+    if (db.mode !== 'server') own = null;
+    return some ? effectsOf(await compendiumWithCustom('spells')) : {};
+  } catch { own = null; return {}; }
+}
+
+/** The list of effects by key: the book's, which does not change while the app is open, and those of made spells, which may. */
 export async function catalogue() {
-  list ||= (await dataFile('effects.json')).effects;
+  const book = (await dataFile('effects.json')).effects;
+  own ||= madeEffects();
+  const mine = await own;
+  list = Object.keys(mine).length ? { ...book, ...mine } : book;
   return list;
 }
 

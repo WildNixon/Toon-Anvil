@@ -58,6 +58,13 @@ const PUT_RIGHT = {
   'wall-of-thorns': { upcast: perSlot('1d8') },
 };
 
+/** A spell of the book with what is wrong put right, for whoever starts one of their own from it. Null when it is played from its text. */
+export const putRight = (mech) => {
+  if (!mech || LATER.has(mech.id)) return null;
+  const { note, then, ...more } = PUT_RIGHT[mech.id] || {};
+  return { ...mech, ...more, ...(SAVE_ONLY.has(mech.id) ? { damage: null, kind: 'condition' } : {}) };
+};
+
 /** Dice and a plain number as one: "2d4+4" and 5 are "2d4+9", "70" and 10 are "80". */
 function sumOf(dice, more) {
   const { dice: groups, flat } = parse(dice);
@@ -78,13 +85,16 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
     return { name: spell.name, kind: 'auto', times: 1, dice: `${1 + slotLevel}d8`, type: 'radiant',
       note: 'after a critical hit roll these dice once more; 1d8 more against a Fiend or an Undead' };
   }
-  if (!mech?.executable || LATER.has(mech.id)) return null;
-  const m = { ...mech, ...PUT_RIGHT[mech.id] };
+  // What a made spell does was filled in by hand (spellwork.js): it is taken at its word.
+  const made = mech?.source === 'made';
+  if (!mech?.executable || (!made && LATER.has(mech.id))) return null;
+  const right = (!made && PUT_RIGHT[mech.id]) || {};
+  const m = { ...mech, ...right };
   const by = castingFor(d, spell);
   if (!by) return null;
   const { dice, healDice, projectiles, steps } = spellDice(spell, m, { slotLevel, casterLevel: d.level });
   const text = spell.text || '';
-  const base = { name: spell.name, note: PUT_RIGHT[m.id]?.note?.(steps) || '' };
+  const base = { name: spell.name, note: made ? m.leaves : right.note?.(steps) || '' };
 
   if (m.kind === 'healing') {
     const heals = healDice || m.tempHp;
@@ -94,7 +104,7 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
         : sumOf(heals, (m.healingAddsMod ? by.mod : 0) + (m.upFlat || 0) * steps) };
   }
 
-  const damage = SAVE_ONLY.has(m.id) || m.kind !== 'damage' ? null : dice;
+  const damage = (!made && SAVE_ONLY.has(m.id)) || m.kind !== 'damage' ? null : dice;
   const save = m.save ? { save: m.save.ability, dc: by.saveDc } : {};
   if (!damage) return m.save ? { ...base, kind: 'save', times: 1, dice: null, ...save } : null;
   const attack = Boolean(m.attackRoll);
@@ -102,7 +112,7 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
 
   // "... plus your spellcasting ability modifier" is lost in the file, and
   // Agonizing Blast and Potent Spellcasting are the hero's, not the spell's.
-  const own = /\bdamage equal to [^.]*plus your spellcasting ability modifier/i.test(text) ? by.mod : 0;
+  const own = (made ? m.addsMod : /\bdamage equal to [^.]*plus your spellcasting ability modifier/i.test(text)) ? by.mod : 0;
   const bonus = (d.spellcasting?.damageBonuses || []).filter((b) => b.spell === spell.name
     || (spell.level === 0 && (spell.classes || []).includes(b.cantripsOf)))
     .reduce((n, b) => n + b.bonus, 0);
@@ -113,7 +123,7 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
     ...(attack ? { kind: 'attack', toHit: by.attackBonus,
       ...leanOf(by, m) }
       : m.save ? { kind: 'save', ...save,
-        half: PUT_RIGHT[m.id]?.halfOnSave
+        half: made ? m.halfOnSave : right.halfOnSave
           ?? (Boolean(m.halfOnSave) || /\bhalf (as much damage|the initial damage)/i.test(text)) }
         : { kind: 'auto' }),
     ...(m.then ? { then: { name: spell.name, kind: 'save', times: 1, dice: grown(m.then),
@@ -212,7 +222,7 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
 }
 
 /** Does a bigger slot do anything? Then which one is the player's to say. */
-const grows = (spell) => Boolean(spell.higherLevel);
+const grows = (spell) => Boolean(spell.higherLevel || spell.how?.up);
 
 /**
  * The slots a spell could be cast with: [{level, pact}], lowest first. `pact`

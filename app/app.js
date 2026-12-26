@@ -149,7 +149,24 @@ export function recompute() {
 // The DM's fight and a homebrew rule both change the hero in hand without
 // passing through saveCharacter.
 watch('character', () => { recompute(); });
-watch('homebrew', () => { recompute(); });
+watch('homebrew', () => { recompute(); nameSpells(); });
+
+/**
+ * A subclass may name a spell otherwise than it is called here, and the DM has
+ * said which one is meant (core/spellshelf.js). Everything goes by a spell's own
+ * name, so it is put into the homebrew this page holds. Nothing is saved.
+ */
+async function nameSpells() {
+  const { homebrew } = getState();
+  if (!homebrew?.some((h) => h.features?.some((f) => f?.effects?.some((e) => e?.type === 'always_prepared_spells')))) return;
+  try {
+    const [names, { withNames }] = await Promise.all([db.list('custom-spells'), import('./core/spellshelf.js')]);
+    const said = names.some((r) => r.sameAs) ? withNames(getState().homebrew, names) : getState().homebrew;
+    if (said === getState().homebrew) return;
+    setState({ homebrew: said });
+    if (getState().ready && HERO_SCREENS.includes(getState().mode)) await renderMode();
+  } catch { /* read again with the next change of the homebrew or the spells */ }
+}
 // Picked up, levelled, or changed by the DM: the page follows the hero.
 for (const key of ['character', 'homebrew', 'ready']) watch(key, () => wearLook());
 
@@ -925,6 +942,12 @@ async function watchTheTable() {
       }
     }
     renderWho();
+  });
+
+  // A spell the DM made or changed: whoever has it reads and casts the new one.
+  live.subscribe(['custom-spells'], async () => {
+    await nameSpells();
+    if (['sheet', 'build'].includes(getState().mode)) await renderMode();
   });
 
   // Homebrew the DM accepts changes heroes that are already open.

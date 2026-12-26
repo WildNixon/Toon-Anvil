@@ -27,7 +27,8 @@ loadMaterials();
 
 /** The parts with a price: [{ names, gem, gp, used, stuff, n, what }]. `what` is the book's words for it, its dashes as commas. */
 export function materialsFor(spell) {
-  const parts = Object.hasOwn(book || {}, spell?.id) ? book[spell.id] : [];
+  // A spell somebody made says it in its own record.
+  const parts = spell?.custom ? spell.materials || [] : Object.hasOwn(book || {}, spell?.id) ? book[spell.id] : [];
   return parts.map((part) => ({ gem: false, n: 1, what: String(spell.material || '').replace(/, which the spell consumes$/, '').replace(/--/g, ', '), ...part }));
 }
 

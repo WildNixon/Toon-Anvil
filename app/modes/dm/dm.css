@@ -730,6 +730,12 @@
 .drawer-wrong:empty { display: none; }
 :where([data-seat='dm']) .drawer-comes { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--etch); border-radius: 6px; }
 :where([data-seat='dm']) .drawer-comes p { margin: 0 0 4px; overflow-wrap: anywhere; }
+.spells input[hidden] { display: none; }
+:where([data-seat='dm']) .spell-part { min-width: 0; margin: 0 0 14px; padding: 10px 12px 12px; border: 1px solid var(--etch); border-radius: 6px; }
+:where([data-seat='dm']) .spell-part legend { display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 0 4px; font: 600 16px/1.3 var(--ui); }
+:where([data-seat='dm']) .spell-ticks { display: flex; flex-wrap: wrap; gap: 0 18px; }
+:where([data-seat='dm']) .spell-tick { display: flex; align-items: center; gap: 8px; min-height: 44px; font: 16px/1.3 var(--ui); }
+:where([data-seat='dm']) .drawer .spell-tick input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; }
 :where([data-seat='dm']) .drawer-list { list-style: none; margin: 0; padding: 0; }
 :where([data-seat='dm']) .drawer-thing { padding: 12px 0; border-top: 1px solid var(--etch); }
 :where([data-seat='dm']) .drawer-thing h4 { margin: 0; font: 600 17px/1.3 var(--ui); overflow-wrap: anywhere; }

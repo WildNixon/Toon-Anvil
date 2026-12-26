@@ -20,6 +20,16 @@ chances" to the DM asking every phone at once. The 2024 rules. Not released: the
 version is still 3.12.0.
 
 ### Added
+- **Make a spell.** World has a tab "Spells", and the search offers it when it finds
+  nothing. The DM fills in a form, starts from a spell that is there, or pastes the
+  words and looks over what the app read. The card says in plain sentences what a
+  casting will do. A made spell is cast like one of the book: slot, attack, save,
+  damage, Concentration, higher slots, what it leaves on somebody, the simulator.
+  It can be kept from the players until it is shown to them.
+- **Missing spells.** The same tab lists every spell the DM's homebrew names and no
+  book here has. One press makes it, or says which spell is meant by the name.
+- **A pack of spells.** All of the DM's spells in one file and back again, with a look
+  at each before it is kept. Nothing is written over unasked.
 - **The chance of a check.** A skill or a tool on the sheet says its chance against
   a DC in words and as a figure, with what lies on the hero counted in. What it
   cannot count it names beside the number.

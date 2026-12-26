@@ -1,0 +1,234 @@
+"""World, "Spells", in a browser: a spell is made, cast, changed, hidden, named
+otherwise, packed and removed. The rules behind it are in test_spell_craft.py.
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests import test_asks as asks
+from tests import test_words as words
+from tests.test_link import hero
+from tests.test_words import Screens
+
+setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
+
+STORM = {"id": "brass-storm", "name": "Brass Storm", "level": 1, "school": "Evocation", "classes": ["Wizard"], "castingTime": "Action", "range": "60 feet",
+         "components": "V, S", "material": None, "duration": "Instantaneous", "concentration": False, "ritual": False, "text": "Hot brass falls.",
+         "higherLevel": None, "cantripUpgrade": None, "source": None, "custom": True,
+         "how": {"save": "dex", "half": True, "damage": [{"dice": "3d1", "type": "fire"}]}}
+STORM["how"]["damage"][0]["dice"] = "3d6"
+COAT = {**STORM, "id": "oak-coat", "name": "Oak Coat", "duration": "1 hour", "text": "Bark covers a friend.",
+        "how": {"lays": {"who": "friend", "ends": "spell", "time": {"minutes": 60}, "says": "+2 AC.", "rules": [{"type": "ac_bonus", "value": 2}]}}}
+MOSS = {"id": "circle-of-moss", "name": "Circle of Moss", "kind": "subclass", "parentClass": "wizard", "features": [
+    {"name": "Moss Spells", "level": 3, "effects": [{"type": "always_prepared_spells", "byLevel": {"3": ["Moss Bed", "Old Fire"]}}]}]}
+
+
+class Maker(Screens):
+    def spells(self):
+        page = self.open("dm-world", role="dm")
+        page.click("button:text-is('Spells')")
+        page.wait_for_selector(".spell-make")
+        return page
+
+    def wizard(self, **more):
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "classes": [{"class": "wizard", "subclass": None, "level": 3}],
+                                 "spells": {"known": [], "prepared": ["brass-storm"]}, **more})
+
+    def files(self):
+        return sorted(p.stem for p in (self.sandbox.data / "custom-spells").glob("*.json"))
+
+
+class Making(Maker):
+    def test_a_spell_is_made_by_hand_and_cast(self):
+        page = self.spells()
+        box = page.locator(".spell-make")
+        put = box.locator("[data-put]")
+        self.assertTrue(put.is_disabled())
+        box.locator("[aria-label='Its name']").fill("Brass Storm")
+        self.shows(page, "stop it from being kept", ".spell-make")
+        box.locator("[aria-label='School']").select_option("Evocation")
+        box.locator("label:has-text('Wizard') input").check()
+        box.locator("[aria-label='What the players read']").fill("Hot brass falls.")
+        box.locator("[aria-label='How it lands']").select_option("save")
+        box.locator("[aria-label='Damage dice']").press_sequentially("3d6")
+        self.assertEqual(box.locator("[aria-label='Damage dice']").input_value(), "3d6")
+        box.locator("[aria-label='Damage type']").select_option("fire")
+        self.shows(page, "makes a Dexterity save", "[data-does]")
+        self.assertIsNone(put.get_attribute("disabled"))
+        put.click()
+        self.told(page, "Brass Storm is kept")
+        self.shows(page, "Your spells (1)")
+        rec = self.disk("custom-spells", "brass-storm")
+        self.assertEqual(rec["how"], STORM["how"])
+        self.assertEqual({k: rec[k] for k in STORM}, STORM)
+        self.wizard()
+        sheet = self.open("sheet")
+        sheet.click("button:text-is('Spells')")
+        row = sheet.locator(".spell", has_text="Brass Storm")
+        row.locator("button:text-is('Cast')").click()
+        self.until(sheet, "() => window.said.some((t) => t.includes('Brass Storm'))")
+        self.came(lambda: (self.disk("characters", "kim").get("slotState") or {}).get("1"), 1)
+        self.assertEqual(sheet.crashed, [])
+
+    def test_pasted_words_fill_the_form_and_ask_to_be_looked_over(self):
+        page = self.spells()
+        page.click("summary:has-text('Paste its words')")
+        page.fill("[aria-label='The words of the spell']", "Copper Rain\nLevel 3 Evocation (Wizard)\nCasting Time: Action\nRange: 120 feet\nComponents: V, S\n"
+                  "Duration: Instantaneous\n\nEach creature in a 20-foot-radius Sphere makes a Dexterity saving throw, taking 7d6 Fire damage on a failed save or half as much damage on a successful one.")
+        self.press(page, "Read the words")
+        self.assertEqual(page.input_value("[aria-label='Its name']"), "Copper Rain")
+        self.assertEqual(page.input_value("[aria-label='Damage dice']"), "7d6")
+        self.assertGreater(page.locator(".spell-make .chip:has-text('Look this over')").count(), 3)
+        self.press(page, "I have looked them all over")
+        self.until(page, "() => !document.querySelector('.spell-make .chip')")
+        page.click("[data-put]")
+        self.told(page, "Copper Rain is kept")
+        self.assertNotIn("look", self.disk("custom-spells", "copper-rain"))
+
+    def test_one_is_copied_from_the_book_and_needs_a_name_of_its_own(self):
+        page = self.spells()
+        page.fill("[aria-label='Start from a spell']", "fireball")
+        self.press(page, "Copy it")
+        self.assertEqual(page.input_value("[aria-label='Damage dice']"), "8d6")
+        page.fill("[aria-label='Its name']", "Fireball")
+        self.shows(page, "The books have a spell of this name", ".spell-make")
+        self.assertTrue(page.locator("[data-put]").is_disabled())
+        page.fill("[aria-label='Its name']", "Blue Fireball")
+        page.click("[data-put]")
+        self.told(page, "Blue Fireball is kept")
+        self.assertEqual(self.disk("custom-spells", "blue-fireball")["how"]["up"], {"damage": "1d6"})
+
+    def test_a_change_that_is_lost_stays_in_the_form(self):
+        self.keep("custom-spells", STORM)
+        self.wizard()
+        page = self.spells()
+        page.click("[aria-label='Change: Brass Storm']")
+        page.fill("[aria-label='Damage dice']", "4d6")
+        self.cut(page)
+        page.click("[data-put]")
+        self.told(page, words.SILENT)
+        self.assertEqual(page.input_value("[aria-label='Damage dice']"), "4d6")
+        self.mend(page)
+        page.click("[data-put]")
+        self.told(page, "Brass Storm is changed")
+        self.assertEqual(self.disk("custom-spells", "brass-storm")["how"]["damage"][0]["dice"], "4d6")
+
+
+class Shelf(Maker):
+    def test_find_offers_to_make_it(self):
+        page = self.open("dm-world", role="dm")
+        page.keyboard.press("Control+k")
+        page.fill("input[aria-label='Find anything']", "Zzyx Lantern")
+        page.click("button:has-text('Make a spell called \"Zzyx Lantern\"')")
+        page.wait_for_selector(".spell-make")
+        self.until(page, "() => document.querySelector(\"[aria-label='Its name']\")?.value === 'Zzyx Lantern'")
+        self.assertEqual(page.crashed, [])
+
+    def test_what_is_missing_is_named_otherwise_and_the_sheet_has_it(self):
+        self.keep("homebrew", MOSS)
+        self.wizard(classes=[{"class": "wizard", "subclass": "circle-of-moss", "level": 3}])
+        page = self.spells()
+        self.shows(page, "Missing spells (2)")
+        self.shows(page, "Named by Circle of Moss.")
+        page.click("[aria-label='It is called ...: Old Fire']")
+        page.fill("[aria-label='The spell it is']", "burning hands")
+        self.press(page, "That is the one")
+        self.told(page, "Old Fire is Burning Hands from now on")
+        self.shows(page, "Missing spells (1)")
+        self.assertEqual(self.disk("custom-spells", "called-old-fire")["sameAs"], "Burning Hands")
+        page.click("[aria-label='Make it: Moss Bed']")
+        self.assertEqual(page.input_value("[aria-label='Its name']"), "Moss Bed")
+        sheet = self.open("sheet")
+        sheet.click("button:text-is('Spells')")
+        self.until(sheet, "() => [...document.querySelectorAll('.spell')].some((s) => s.innerText.includes('Burning Hands'))")
+        self.assertNotIn("Old Fire", sheet.inner_text("main .spell >> nth=0"))
+        self.assertEqual(self.disk("homebrew", "circle-of-moss"), MOSS)
+
+    def test_one_is_kept_from_the_players_until_it_is_shown(self):
+        """That the server keeps it is in test_spell_craft.AtTheTable."""
+        self.keep("custom-spells", {**STORM, "dmOnly": True})
+        page = self.spells()
+        self.shows(page, "The players do not see it.")
+        page.click("[aria-label='Show it to the players: Brass Storm']")
+        self.told(page, "can read and choose Brass Storm now")
+        self.assertNotIn("dmOnly", self.disk("custom-spells", "brass-storm"))
+
+    def test_one_a_hero_has_is_not_hidden_and_not_removed_unasked(self):
+        self.keep("custom-spells", STORM)
+        self.wizard()
+        page = self.spells()
+        page.click("[aria-label='Change: Brass Storm']")
+        page.locator("label:has-text('Keep it from the players') input").check()
+        page.click("[data-put]")
+        self.told(page, "Kim Ironhand has this spell")
+        self.assertNotIn("dmOnly", self.disk("custom-spells", "brass-storm"))
+        page.click("[aria-label='Remove: Brass Storm']")
+        self.shows(page, "Kim Ironhand has it.", "body")
+        self.press(page, "Leave it")
+        self.assertEqual(self.files(), ["brass-storm"])
+        page.click("[aria-label='Remove: Brass Storm']")
+        self.press(page, "Remove it")
+        self.told(page, "Brass Storm is removed")
+        self.assertEqual(self.files(), [])
+
+    def test_a_pack_is_looked_at_and_writes_nothing_over(self):
+        self.keep("custom-spells", {**STORM, "text": "Mine says this."})
+        page = self.spells()
+        self.assertFalse(page.is_visible("[aria-label='A file of spells']"), "one button opens a file, not two")
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / "pack.json"
+            file.write_text(json.dumps([STORM, COAT, {**COAT, "id": "x", "name": "Fireball"}]), encoding="utf-8")
+            page.set_input_files("[aria-label='A file of spells']", str(file))
+            self.shows(page, "New here (1)", ".spell-pack")
+        self.shows(page, "Write over yours: Brass Storm", ".spell-pack")
+        self.shows(page, "The books have a spell of this name.", ".spell-pack")
+        self.assertEqual(self.files(), ["brass-storm"])
+        page.click("[data-take]")
+        self.told(page, "1 spell kept")
+        self.assertEqual(self.files(), ["brass-storm", "oak-coat"])
+        self.assertEqual(self.disk("custom-spells", "brass-storm")["text"], "Mine says this.")
+        with page.expect_download() as got:
+            self.press(page, "Save mine to a file")
+        out = json.loads(Path(got.value.path()).read_text(encoding="utf-8"))
+        self.assertEqual(sorted(r["id"] for r in out["records"]["custom-spells"]), ["brass-storm", "oak-coat"])
+
+    def test_it_fits_a_phone(self):
+        self.keep("custom-spells", COAT)
+        page = self.spells()
+        page.set_viewport_size({"width": 375, "height": 800})
+        page.click("[aria-label='Change: Oak Coat']")
+        self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), 375)
+        small = page.evaluate("""() => [...document.querySelectorAll('.spells :is(button, select, input[type=text], textarea, summary)')].filter((n) => n.offsetParent && n.getBoundingClientRect().height < 43.5).map((n) => n.textContent || n.ariaLabel)""")
+        self.assertEqual(small, [])
+
+
+class InAFight(asks.Table):
+    """A phone and the DM's desk with the server between them."""
+
+    def test_the_dm_is_asked_for_its_save_and_a_friend_gets_what_it_lays(self):
+        for s in (STORM, COAT):
+            self.keep("custom-spells", s)
+        self.keep("characters", {**self.disk("characters", "kim"), "classes": [{"class": "wizard", "subclass": None, "level": 3}],
+                                 "spells": {"known": [], "prepared": ["brass-storm", "oak-coat"]}})
+        dm = self.desk()
+        self.fight(dm, ("Ogre", 1))
+        kim = self.open("sheet", token=self.kim)
+        kim.click("button:text-is('Spells')")
+        kim.locator(".spell", has_text="Brass Storm").locator("button:text-is('Cast')").click()
+        self.shows(dm, "Kim Ironhand cast Brass Storm: DEX save", ".cast-call")
+        ask = self.story("spell_cast")[-1]["payload"]["ask"]
+        self.assertEqual((ask["save"], ask["half"], ask["damage"][0]["type"]), ("dex", True, "fire"))
+        kim.locator(".spell", has_text="Oak Coat").locator("button:text-is('Cast')").click()
+        # A second slot in one turn is asked about first, as with the book's spells.
+        kim.locator(".action-sheet:has(.cast-asks) button").first.click()
+        kim.click(".action-sheet .give-one:has-text('Ann')")
+        kim.click(".action-sheet button:text-is('Give it')")
+        self.came(lambda: [e["name"] for e in self.disk("characters", "ann").get("effects") or []], ["Oak Coat"])
+        self.assertEqual(kim.crashed + dm.crashed, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

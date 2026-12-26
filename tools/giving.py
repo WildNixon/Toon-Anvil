@@ -41,10 +41,12 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
+import table
 from together import Refused
 
 MOST = 60                       # on one creature: more is a mistake or a prank
@@ -777,9 +779,58 @@ _list: dict = {}
 
 
 def catalogue() -> dict:
+    """The book's effects, and those of the spells the DM made."""
     if not _list:
         _list.update(json.loads(LIST.read_text(encoding="utf-8"))["effects"])
-    return _list
+    made = made_effects()
+    return {**_list, **made} if made else _list
+
+
+_made: dict = {"seen": None, "effects": {}}
+
+
+def made_effects() -> dict:
+    """What the spells in data/custom-spells lay on somebody, by "spell:" and
+    their id. Only the DM can write those records. Read again when one of the
+    files is another than it was."""
+    try:
+        with os.scandir(table.TABLE.with_name("custom-spells")) as there:
+            files = sorted((e.path, (s := e.stat()).st_mtime_ns, s.st_size, s.st_ino) for e in there if e.name.endswith(".json"))
+    except OSError:
+        return {}
+    if files != _made["seen"]:
+        out = {}
+        for path, *_ in files:
+            try:
+                spec = spell_effect(table.read_record(Path(path)))
+            except (OSError, table.Damaged):
+                continue
+            if spec:
+                out[f"spell:{Path(path).stem}"] = spec
+        _made.update(seen=files, effects=out)
+    return _made["effects"]
+
+
+def spell_effect(record) -> dict | None:
+    """The effect of a made spell as an entry of the list, or None: it lays none,
+    or one out of bounds. effectOf() in app/core/spellwork.js is the same, and
+    tests/test_spell_craft.py gives both the same cases."""
+    how = _dict(record.get("how"))
+    lays = how.get("lays")
+    if how.get("words") or not isinstance(lays, dict) or lays.get("who") not in ("self", "friend", "foe"):
+        return None
+    level, name = record.get("level"), re.sub(r"\s+", " ", record["name"]).strip() if _line(record.get("name")) else ""
+    more, says = _dict(how.get("up")).get("targets", 0), lays.get("says") or ""
+    if not lays.get("rules") or not _number(0, 9)(level) or not _number(1, 60)(how.get("targets", 1)) or not _number(0, 10)(more):
+        return None
+    try:
+        made, time = own_effect({"name": name, "says": says, "rules": lays["rules"]}), plain_time(lays.get("time"))
+    except Refused:
+        return None
+    return {"name": name, "spell": record.get("id"), **({"level": level} if level else {}), "targets": how.get("targets", 1),
+            **({"perSlot": more} if more else {}), **({"concentration": True} if record.get("concentration") is True else {}), "time": time,
+            **({"harm": True} if lays["who"] == "foe" else {"self": True} if lays["who"] == "self" else {}),
+            "says": says, "rules": made["rules"], **({"dmOnly": True} if record.get("dmOnly") else {})}
 
 
 def _value(v, level, amount):
@@ -1144,7 +1195,8 @@ def build(ask, dm, giver=None, brew=None) -> tuple:
     else:
         key = ask.get("key")
         spec = catalogue().get(key) if isinstance(key, str) else None
-        if not spec or spec.get("hidden"):
+        # One the DM keeps back is not there, for a player who tries its name.
+        if not spec or spec.get("hidden") or (spec.get("dmOnly") and not dm):
             raise Refused("No effect has that name.", 404)
         if not dm and giver:
             ask = within(ask, spec, giver, brew)
