@@ -25,26 +25,42 @@ evening at the table.
 
 ## 0. Where it stands
 
-Most of it is built, on the branch `claude/confident-hypatia-aaj15h`, joined
-with 3.12.0. It is not released: the version is still 3.12.0. Sections 1 to 7
-are the plan as it was written before that.
+All fourteen are built, on the branch `claude/confident-hypatia-aaj15h`, joined
+with 3.12.0. It is not released: the version is still 3.12.0, and the changelog
+has it under "Unreleased" with what is not yet. Sections 1 to 7 are the plan as
+it was written before that.
 
-| ID | Built | Still to do |
-|---|---|---|
-| CHK-01 | All, in `core/fight.js` and not in a new file | |
-| CHK-02 | All | |
-| CHK-03 | All | |
-| CHK-04 | For a DC the player types. Halfling Luck and Indomitable Might are named beside the chance and not counted in it | A DC the DM says, with CHK-05 |
-| CHK-05 | On the DM's own screen: pick the check and the DC, ask out loud, press "Watch for it", and each roll is marked as it comes | The call on the players' phones. It needs the server |
-| CHK-06 | All | |
-| CHK-07 | All. Heavy armour's disadvantage on Stealth counts too, which it did not before | |
-| CHK-08 | The chance, and the count of who passed, on the DM's screen | One call to every phone, with CHK-05 |
-| CHK-09 | A foe's passive Perception and skills, to roll in a fight | A hero's Stealth total kept as the DC to find them |
-| CHK-10 | Help with a skill | Help with a tool |
-| CHK-11 | | All |
-| CHK-12 | All | |
-| CHK-13 | What a tool makes, with materials and days | Starting one |
-| CHK-14 | All | |
+| ID | Built | Where | Still to do |
+|---|---|---|---|
+| CHK-01 | All | `core/fight.js`, not a new file | |
+| CHK-02 | All | the sheet | |
+| CHK-03 | All | `modes/sheet/extras.js` | |
+| CHK-04 | All. A DC the DM tells shows on the phone's card with the chance | `ui/components/checkside.js` | Halfling Luck and Indomitable Might are named and not counted |
+| CHK-05 | All: "Ask their phones", a DC told or kept, totals back on the desk, a typed total, second tries, a reload | `serve.py` and `tools/table.py` (the lines `check_called`, `check_answered`, `check_closed`), `core/checks.js`, `modes/dm/party.js`, `ui/components/checkside.js` | A stream has no seat, so a phone hears a call as a `pages` notice with no name and reads the log again |
+| CHK-06 | All | `modes/dm/party.js` | |
+| CHK-07 | All. Heavy armour's disadvantage on Stealth counts too | | |
+| CHK-08 | All: "As a group", with the count on the DM's screen | `modes/dm/party.js`, `tally` in `core/checks.js` | |
+| CHK-09 | All: a Stealth total kept as the DC to find a hero, the panel on the Stage, the phone ending it on an attack or a spoken spell | `modes/dm/hidden.js`, `comeOut` in `modes/sheet/extras.js` | Nothing ends it by itself on the DM's side |
+| CHK-10 | All, with a tool too | `ui/components/effects.js`, `keysOf` in `core/tilts.js`, three lines of `core/derive.js` | |
+| CHK-11 | All: "Call it" under an item, a rule, a stat block's entry, a generated trap, a page's part, a prepared line, and in Find | `modes/dm/callit.js` | Only the pack item, a rule, a stat block, the trap and Find for a rule are pressed in a test |
+| CHK-12 | All | | |
+| CHK-13 | All: begun on the sheet, counted by the DM's days or by long rests, landed by the Deck or the sheet | `core/crafting.js`, `modes/sheet/craft.js`, `turnDay` in `modes/dm/deck.js` | The DM judges helpers. A day turned back takes its work with it |
+| CHK-14 | All | | |
+
+The settled design had six defaults, and they are what is built: the DC is kept
+unless the DM ticks "Tell them the DC"; a hidden hero's sheet shows Invisible
+and the Stealth total; making counts every day the DM turns until it is put
+aside, and long rests with no campaign; materials are lost on giving up; a roll
+in the app shows on the table's dice and a typed total goes to the DM alone; the
+DM judges helpers.
+
+The two sides together are tested in `tests/test_checks_together.py`. The desk
+alone is `tests/test_checks_phones.py` and `tests/test_checks_desk.py`, the
+phone alone `tests/test_checks_phone_side.py`, the server `tests/test_checks_core.py`.
+
+Not done before a release: the whole suite, the gym and `tools/session.py` on
+this tree, a review of `core/derive.js`, `serve.py` and `tools/table.py` by
+somebody who did not write them, and a night at a real table.
 
 Where it meets 3.12's talk: Reliable Talent counts there, and a Help for the
 next check neither counts there nor is used up, because a talk has its own.

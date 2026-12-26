@@ -13,6 +13,79 @@ bumped, the entry is dated, the mirrors move in one commit, and it is tagged
 the old one, which is what 2.0 was. Commits before `v2.0.0` carry no version
 and are left as they are.
 
+## [Unreleased]
+
+Checks: a skill, a tool or a saving throw outside a fight, from "what are my
+chances" to the DM asking every phone at once. The 2024 rules. Not released: the
+version is still 3.12.0.
+
+### Added
+- **The chance of a check.** A skill or a tool on the sheet says its chance against
+  a DC in words and as a figure, with what lies on the hero counted in. What it
+  cannot count it names beside the number.
+- **A tool opens.** Its ability, what the book does with it and at which DC, and a
+  roll that adds the proficiency bonus. "With a skill" gives advantage when the
+  hero is proficient in that skill.
+- **Floors and second tries.** Reliable Talent lifts a low die to 10. Tactical Mind,
+  Heroic Inspiration and a lent die are offered on the roll's own card.
+- **A skill with another ability**, when the DM says so. Primal Knowledge offers
+  Strength by itself while raging.
+- **Passive scores for every skill**, with advantage as 5 more and disadvantage as
+  5 less.
+- **The party's chances.** On the Stage, under "A check": every hero's chance at the
+  DC you chose, the book's ladder from 5 to 30, and a chart with one line a hero.
+- **Ask their phones.** Pick a skill, a tool or a saving throw and who tries, and
+  press it. Each player is asked on their own phone, rolls there or types the
+  total of real dice, and your list fills in. A roll in the app shows on the
+  table's dice; a typed total goes to you alone.
+- **A DC you keep.** Leave "Tell them the DC" off and the number stays on your
+  screen. The phones are sent no DC and no word of who passed. You may change it
+  while the check is out.
+- **As a group.** One call to the party passes when at least half pass, and your
+  screen says where it stands as the totals come in.
+- **A second try corrects the total you have**, and the row says what stood before
+  and what was used.
+- **Call it.** Under an item's words, a rule, an entry of a stat block, a generated
+  trap, a part of a page, a prepared line, and in Find: a button that fills the
+  check with what the text asks for. It asks nobody until you press.
+- **Hiding.** A Stealth total of 15 or more can be kept as the DC to find that
+  hero. Their sheet shows Invisible and the number. A panel on the Stage sets each
+  foe's passive Perception beside it and rolls a foe's search, which only you see.
+  You end it with a button; an attack or a spell with words ends it on the phone.
+- **Help**, from one hero to another's next check, with a skill or a tool the
+  helper is proficient in.
+- **Making a thing with a tool.** "Make it" under what a tool can make says the
+  materials and the days, for one, two or three at work. The materials are paid
+  at once. Each day you turn on the Deck counts, and the finished thing lands in
+  the pack. With no campaign, long rests count. It can be put aside, gone on with
+  or given up; the materials are then lost. The Story tells you when one is begun
+  and when it is done.
+
+### Changed
+- Heavy armour's disadvantage on Stealth is counted in a check, which it was not.
+- In a talk, Reliable Talent counts. A Help for the next check is not used up by a
+  talk, which has its own.
+- A check card is drawn at a table with or without a fight.
+
+### Not yet
+- No table of people has played a night with any of this.
+- A phone hears a call through the notice every phone is sent for a page it may
+  not read, so each phone reads the log once more whenever the DM saves a hidden
+  page. Nothing is shown by it.
+- Nothing ends hiding by itself on the DM's side: a foe that would notice is
+  named, and you press.
+- A second try on a check card is offered only for the hero the phone has open.
+- A day the DM turns back takes the day's work with it, down to what was put
+  aside. A thing begun in one campaign and gone on with in another keeps only
+  what was put aside.
+- A thing that is done is put in the pack when the DM turns the day, or by the
+  button on the sheet. Opening the Deck does not do it.
+- Whether a helper may help, and whether those who work on a thing may, is yours
+  to say. The app does not check it.
+- A Spell Scroll, and anything the book gives no price, cannot be made.
+- Halfling Luck and Indomitable Might are named beside a chance and not counted
+  in it.
+
 ## [3.12.0] - 2026-12-25
 
 Social scenes: a talk where something hangs on the answer. You start one when you

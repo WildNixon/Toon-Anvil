@@ -156,6 +156,16 @@ say([subtractCoins({ gp: 31 }, 750), subtractCoins({ pp: 1, gp: 2, ep: 1, sp: 3,
         self.assertEqual(got, [{"pp": 2, "gp": 3, "ep": 0, "sp": 5, "cp": 0}, {"pp": 1, "gp": 2, "ep": 0, "sp": 8, "cp": 3},
                                {"pp": 0, "gp": 3, "ep": 0, "sp": 5, "cp": 0}])
 
+    def test_the_story_says_it_in_good_words(self):
+        """"Began making a Arrows" was what the Story said of anything named in the plural."""
+        got = ask(START + """
+const events = await import(app + 'core/events.js');
+say([['Longsword', 1500, 2], ['Arrows', 100, 1], ['Antitoxin', 5000, 5]].flatMap(([name, priceCp, days]) =>
+  [events.describe('making_begun', { name, priceCp, days }), events.describe('making_done', { name })]));""")
+        self.assertEqual(got, ["Began making a Longsword: 15 GP, 2 days", "Finished a Longsword",
+                               "Began making Arrows: 1 GP, 1 day", "Finished Arrows",
+                               "Began making an Antitoxin: 50 GP, 5 days", "Finished an Antitoxin"])
+
 
 SMITH = {"classes": [{"class": "monk", "subclass": None, "level": 1}], "choices": {"tool-monk": "smith-s-tools"}}
 CARVER = {"classes": [{"class": "monk", "subclass": None, "level": 1}], "choices": {"tool-monk": "woodcarver-s-tools"}}

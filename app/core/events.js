@@ -14,6 +14,7 @@
  * Events are immutable. Corrections are new events, never edits.
  */
 
+import { aThing } from './crafting.js';
 import { db, HAS_READERS, READERS_CHANGED, SUGGESTED } from './db.js';
 import { standingWords } from './regard.js';
 import { fromCopper } from './rules2024.js';
@@ -405,9 +406,9 @@ export function describe(type, p = {}) {
     case 'effect_back':   return `${p.name} is still there`;
     case 'rest_long':   return 'Took a long rest';
     case 'journal':     return p.text ? String(p.text).slice(0, 120) : 'Journal entry';
-    case 'making_begun': return `Began making a ${p.name || 'thing'}${Number.isFinite(p.priceCp) ? `: ${fromCopper(p.priceCp)}` : ''}${
+    case 'making_begun': return `Began making ${aThing(p.name || 'thing')}${Number.isFinite(p.priceCp) ? `: ${fromCopper(p.priceCp)}` : ''}${
       Number.isFinite(p.days) ? `, ${plural(p.days, 'day')}` : ''}`;
-    case 'making_done':  return `Finished a ${p.name || 'thing'}`;
+    case 'making_done':  return `Finished ${aThing(p.name || 'thing')}`;
     default:            return EVENT_TYPES[type]?.label || type;
   }
 }

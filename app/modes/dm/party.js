@@ -539,8 +539,13 @@ function weighPart(paint) {
   return { parts, fresh: () => {} };
 }
 
-/** What stands behind a total: "was 12, with Tactical Mind", "typed by you". */
-const answerNote = (a) => [a.first !== a.total && `was ${a.first}`, a.with && `with ${a.with}`, a.by === 'dm' && 'typed by you'].filter(Boolean).join(', ');
+/**
+ * What stands behind a total: "was 12, with Tactical Mind", "typed by you". A
+ * phone whose second try came off again says "nothing added after all"
+ * (modes/sheet/extras.js), which reads without a "with".
+ */
+const answerNote = (a) => [a.first !== a.total && `was ${a.first}`, a.with && (/^nothing /.test(a.with) ? a.with : `with ${a.with}`),
+  a.by === 'dm' && 'typed by you'].filter(Boolean).join(', ');
 
 /** After it is asked: who rolled what, and whether that is enough. */
 function watchPart(paint) {
