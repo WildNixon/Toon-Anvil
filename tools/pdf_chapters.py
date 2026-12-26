@@ -190,6 +190,10 @@ def _chapters(parts):
             continue
         # The title of a book of one class may say more than the class's name.
         title = shown(parts[best].title)
+        # "Lords of the Marsh: The Reed Knight": the class is what its own words call it.
+        last = re.sub(r"^the\s+", "", title.split(": ")[-1], flags=re.I)
+        if ": " in title and re.search(rf"\b{re.escape(last)} levels?\b|\b[Aa]n? {re.escape(last)}\b", " ".join(x.sec.text for x in parts[best:i + 12]), re.I):
+            title = last
         own = _own_title(parts, best, i)
         name = shown(own.title) if own else title if not word or _flat(word) in (_flat(title), _flat(re.sub(r"^the\s+", "", title, flags=re.I))) else word.title()
         out.append((best, _end(parts, best), re.sub(r"^the\s+", "", name, flags=re.I), i))
@@ -215,7 +219,7 @@ def _own_title(parts, first, body):
     """The title that is the class's name for certain: the class says "As a lamplighter, you gain the following class features".
 
     A book of one class may stand under a longer title, and a hit die copied from another class names that one."""
-    said = re.search(r"\bAs an? ([\w' -]{3,30}?), you (?:gain|get|have) the following\b", " ".join(p.sec.text for p in parts[first:body + 6]), re.I)
+    said = re.search(r"\bAs an? ([\w' -]{3,30}?), you (?:gain|get|have) the following\b(?! (?:racial|species|ancestry|lineage|\w+ traits|traits))", " ".join(p.sec.text for p in parts[first:body + 6]), re.I)
     return said and next((p for p in parts[first:body + 1] if not p.inside and _flat(re.sub(r"^the\s+", "", p.title, flags=re.I)) == _flat(said.group(1))), None)
 
 
@@ -408,7 +412,7 @@ def _chapter(doc, parts, first, end, name, body, listed, document):
             continue
         i += 1
     text = "\n\n".join(["\n".join(x for x in (p.sec.printed or p.title, p.sec.text) if x) for p in parts[first:starts]] + after)
-    return subs + others, {"title": name, "text": text, "page": parts[first].sec.page, "chars": len(text)}, lists, feats, free
+    return subs + others, {"title": name, "text": text, "page": parts[first].sec.page, "chars": len(text), "secs": [p.sec for p in parts[first:starts]]}, lists, feats, free
 
 
 def _by_looks(doc, document, secs):

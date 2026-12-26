@@ -21,13 +21,25 @@ from pdf_layout import NTH, ORDINALS, _flat, dice_of, shown
 from pdf_parts import end_of, is_title, nth, over, paragraphs, row, text_of
 
 RARE = r"(?:very rare|uncommon|common|rare|legendary|artifact|unique|mythic|epic)"
-WHAT = r"(?:wondrous items?|weapons?|armou?rs?|shields?|rings?|rods?|staffs?|staves|wands?|potions?|elixirs?|scrolls?|ammunition|instruments?|tattoos?|adventuring gear|firearms?|implants?)"
+WHAT = r"(?:wonde?rous items?|weapons?|armou?rs?|shields?|rings?|rods?|staffs?|staves|wands?|potions?|elixirs?|scrolls?|ammunition|instruments?|tattoos?|adventuring gear|firearms?|implants?)"
 LINE = re.compile(rf"^[*_]*(?P<kind>{WHAT}(?:\s*\([^)]*\))?)[*_]*\s*[,:\u2013\u2014-]?\s*[*_]*"
                   rf"(?P<rarity>rarity (?:varies|by [^(.\n]{{3,30}})|varies|(?:unknown|varying) rarity|{RARE}(?:\s*\((?![^)]*attun)[^)]{{1,40}}\))?(?:\s*(?:,\s*or|,|/|or|to|and)\s*{RARE}(?:\s*\((?![^)]*attun)[^)]{{1,40}}\))?)*)"
                   r"[*_]*(?:\s*,?\s*\(?\s*(?P<bond>(?:requires |cursed, requires )?attunement\b[^).\n]*)\)?)?[*_.]*(?=\s|$)\s*", re.I)
 BACKWARD = re.compile(rf"^[*_]*(?P<rarity>{RARE})\s+(?P<kind>{WHAT}(?:\s*\([^)]*\))?)[*_]*(?:\s*,?\s*\(?\s*(?P<bond>(?:requires )?attunement\b[^).\n]*)\)?)?[*_.]*(?:\s*$|\s+(?=[A-Z]))", re.I)
 # Any thing at all, where the line says no more than this: "Longsword, legendary (requires attunement)", "Mask, rare".
 BRIEF = re.compile(rf"^[*_]*(?P<kind>(?!(?:the|an?|its?|very|this|some)\b)[A-Z][\w'\u2019-]+(?: [\w'\u2019-]+){{0,2}}(?:\s*\([^)]*\))?),\s*(?P<rarity>{RARE})[*_]*(?:\s*,?\s*\(?\s*(?P<bond>requires attunement\b[^).\n]*)\)?)?[*_.]*\s*$", re.I)
+# "Armor, Leather, Rare 1,350 gp 11 lb Requires Attunement", "Wondrous item (rare)", "Wondrous item. Uncommon.", "Potion, major tier, common",
+# "Rod, weapon, Legendary": what it is, then which of that kind, then how rare, with any mark between them. What says which is a word for armour or a
+# weapon, a tier, or a second kind; any other word there makes a sentence of it.
+WHICH_ONE = (r"(?:any|all|light|medium|heavy|simple|martial|melee|ranged|one-handed|two-handed|minor|major|tier|leather|hide|scale(?: mail)?|chain(?: mail| shirt)?|half[- ]plate|plate(?: mail)?|ring mail|padded|"
+             r"studded(?: leather)?|breastplate|splint(?: mail)?|clubs?|daggers?|greatclubs?|handaxes?|javelins?|(?:light |war)?hammers?|mace|quarterstaff|sickles?|(?:war )?spears?|(?:light |heavy |hand )?crossbows?|darts?|"
+             r"(?:short|long)?bows?|slings?|(?:battle|great)?axes?|flails?|glaives?|halberds?|lances?|mauls?|morningstars?|pikes?|rapiers?|scimitars?|(?:short|long|great)?swords?|tridents?|war pick|warhammers?|whips?|"
+             rf"blowguns?|nets?|arrows?|bolts?|bullets?|{WHAT})")
+WHICH = rf"{WHICH_ONE}(?:(?:,? or |,? and | |/){WHICH_ONE})*"
+GOODS = r"(?:[\d,]+(?:\.\d+)?\s*(?:gp|sp|cp|pp)|(?:n/a|[\d.,/]+)\s*(?:lbs?\.?|pounds?)|weightless)"
+LOOSE = re.compile(rf"^[*_]*(?P<what>{WHAT})(?:\s*\((?P<in>[^()]*)\))?(?P<which>(?:\s*,\s*(?!{RARE}){WHICH})*)(?P<plus>\s*\+\d)?[*_]*\s*(?P<mark>[,.;:(/\u2013\u2014-])\s*[*_]*"
+                   rf"(?P<rarity>any rarity|{RARE}(?:\s*\(\+\d\))?(?:\s*(?:,\s*or|,|/|or|to|and)\s*{RARE}(?:\s*\(\+\d\))?)*)\)?[*_.]*"
+                   rf"(?P<goods>(?:[\s,]*{GOODS})*)(?:[\s,.;]*\(?\s*(?P<more>[^()]{{1,20}}, )?(?P<bond>requires attunement\b(?:\s+by\b[^).\n]*(?=[).\n]))?|(?<=\()attunement[^).\n]*)\)?)?[*_.]*(?=\s|$)\s*", re.I)
 STATE = r"(?:dormant|awakened|awakening|exalted|stirring|wakened|ascended|unawakened|attuned|slumbering|empowered|perfected|base|final)"
 STEP = re.compile(rf"^(?:(?P<state>{STATE}(?:\s+(?:state|form|stage))?)|(?P<rare>{RARE})(?:\s*\((?P<bonus>\+\d)\))?|(?P<plus>\+\d)|(?:tier|stage|rank|step|grade|form)\s+(?P<tier>\d+|[ivx]+)"
                   rf"|(?:at\s+)?(?P<nth>{NTH})[- ]level|(?:at\s+)?level\s+(?P<level>\d{{1,2}}))(?:\s*[(:\u2013\u2014-]\s*(?P<more>.{{0,60}}?)\)?)?$", re.I)
@@ -112,12 +124,47 @@ def _base(title):
     return t if t != title else re.sub(r"\s+(?:\+\d|I{1,3}|IV|V)$", "", title)
 
 
+class Head:
+    """The line of a thing whose words stand in another order than the game's own, with the same names for its parts."""
+
+    def __init__(self, m):
+        which = [w for w in re.split(r"\s*,\s*", (m.group("which") or "").strip(" ,")) if w]
+        of_kind = [w for w in which if not re.search(r"\btier\b", w, re.I)]
+        inside = m.group("in") or (", ".join(of_kind).lower() if of_kind else "")
+        said = m.group("rarity")
+        self.parts = {"kind": m.group("what") + (f" ({inside})" if inside else ""), "rarity": "rarity varies" if said.lower() == "any rarity" else said, "bond": m.group("bond")}
+        self.line, self.at = re.sub(r"[*_]+", "", m.group()).strip(), m.end()
+
+    def group(self, name):
+        return self.parts[name]
+
+    def end(self):
+        return self.at
+
+
+def loose_line(text):
+    """What an item's line in another order says, as Head, or None when the words are a sentence."""
+    m = LOOSE.match(text)
+    if not m:
+        return None
+    rest = text[m.end():]
+    # After a full stop, and where no mark ends the line, the next words must begin a sentence.
+    if m.group("mark") == "." and not re.match(rf"[^\n]*{RARE}[*_]*(?:\.|\s*$|\s*\()", m.group(), re.I):
+        return None
+    if m.group("mark") == "(" and ")" not in m.group()[m.start("rarity"):]:
+        return None
+    return None if re.match(r"[a-z]", rest) else Head(m)
+
+
 def head_of(s):
     """(what it is and how rare, the text after it) of a title with an item's line under it."""
     if not s.parts or s.parts[0][0] != "p":
         return None
     text = s.parts[0][1]
-    m = LINE.match(text) or BACKWARD.match(text) or BRIEF.match(text)
+    m = LINE.match(text)
+    if not m or not m.group("rarity") or re.match(r"\s*\([^()]{1,20},\s*requires attunement|\s*(?:[\d,]+\s*gp\b|requires attunement\b)", text[m.end():], re.I):
+        m = loose_line(text) or m
+    m = m or BACKWARD.match(text) or BRIEF.match(text)
     if not m and (first := re.match(r"[*_]*[^.*_]{5,90}?(?:\)[*_]*|[*_]+)(?=\s+[A-Z])", text)):        # the text may run on after it
         m = BRIEF.match(first.group())
     if not m and (first := re.match(rf"[A-Z][^.,]{{3,40}}, {RARE}(?=\s+(?:You|While|This|The|When|As|If|Any|An?|It)\b)", text)):
@@ -128,8 +175,50 @@ def head_of(s):
     return m, text[m.end():].strip()
 
 
+# Under the line, in a row of its own or in small cells: what it costs, what it weighs, and that it must be attuned to.
+BOND_UNDER = re.compile(r"(?:[\d,.]+ ?[a-z]{2,3}\b(?: per \w+)?[ ,;]*|N/A (?:lb\b)?[ ,;]*|- *)*requires attunement\b", re.I)
+
+
+def _after_story(s):
+    """The number of the part that is an item's line by itself, where a tale of the thing stands between its name and the line.
+    One line only: under two of them the title is of a chapter. Where the tale goes on in the middle of a sentence the title is its beginning, and no name."""
+    alone = [k for k, (kind, p) in enumerate(s.parts) if kind == "p" and len(p) < 120 and (m := LINE.match(p)) and m.group("rarity") and m.end() == len(p)]
+    return alone[0] if len(alone) == 1 and not s.parts[0][1][:1].islower() and 0 < alone[0] < 5 and alone[0] + 1 < len(s.parts) and all(kind == "p" for kind, _ in s.parts[:alone[0]]) else None
+
+
+def _named_above(secs, heads):
+    """{number of a title: (what it is called, the thing's own name)} for the titles over an item's line that name a part of it and not the thing.
+
+    "Statistics" stands over the line of every thing in the book, and "Dormant Form" is a step of one. The name is the
+    larger title they stand under: another one for each thing, or it is a chapter's."""
+    said = {}
+    for i in heads:
+        said.setdefault(_flat(secs[i].title), []).append(i)
+    out = {}
+    # "Lofty Form" beside "Dormant Form", under one name: a step too, though only its maker calls one so.
+    stepped = {id(over(secs, i)[0]) for i in heads if STEP.match(secs[i].title.strip(" .:")) and over(secs, i)}
+    for nums in said.values():
+        step = STEP.match(secs[nums[0]].title.strip(" .:")) or re.search(r"\w (?:form|state|stage)$", secs[nums[0]].title.strip(" .:"), re.I) and all(
+            over(secs, i) and id(over(secs, i)[0]) in stepped for i in nums)
+        above = {i: over(secs, i)[0] for i in nums if over(secs, i)}
+        names = [_flat(a.title) for a in above.values()]
+        own = {i: a for i, a in above.items() if names.count(_flat(a.title)) == 1}
+        if len(nums) > 2 and len(own) >= 0.8 * len(nums):              # one or two may stand under a title that a page lost
+            for i, a in own.items():
+                name = a.title.strip(" .:") if step else a.title
+                out[i] = (f"{name} ({secs[i].title.strip(' .:')})" if step else name, name)
+    return out
+
+
 def read_items(secs, document=""):
+    late = {i: k for i, s in enumerate(secs) if is_title(s) and len(s.title) < 80 and not head_of(s) and (k := _after_story(s))}
+    for i, k in late.items():                      # from here on the line stands where it stands in all others
+        s = secs[i]
+        secs = [*secs[:i], (moved := type(s)(s.title, s.rank, s.page)), *secs[i + 1:]]
+        moved.__dict__.update(s.__dict__)
+        moved.parts = [s.parts[k], *s.parts[:k], *s.parts[k + 1:]]
     heads = {i: h for i, s in enumerate(secs) if is_title(s) and len(s.title) < 80 and (h := head_of(s))}
+    above = _named_above(secs, heads)
     rows, taken = [], set()
     for i, (m, rest) in heads.items():
         if i in taken:
@@ -150,11 +239,11 @@ def read_items(secs, document=""):
         line = _line(m)
         if not text:                              # the line alone is a row of a list
             continue
-        name, steps, last = shown(secs[i].title), steps_of(parts) or _by_level([secs[k] for k in mine[1:]]), max(secs[k].ends for k in mine)
-        record = {"kind": m.group("kind").strip().capitalize(), "rarity": _rarity(m), "attunement": bool(m.group("bond")),
+        name, steps, last = shown(above[i][0] if i in above else secs[i].title), steps_of(parts) or _by_level([secs[k] for k in mine[1:]]), max(secs[k].ends for k in mine)
+        record = {"kind": m.group("kind").strip().capitalize(), "rarity": _rarity(m), "attunement": bool(m.group("bond") or BOND_UNDER.match(re.sub(r"[|*_\s]+|-{3,}", " ", text[:160]).strip())),
                   "attunementNote": (m.group("bond") or "").strip() or None, "text": text, "steps": steps, "rollTables": dice_of([(name, parts)])}
         was = rows[-1] if rows else None
-        base = _base(name)
+        base = shown(above[i][1]) if i in above else _base(name)
         if was and base != name and _flat(_base(was["title"])) == _flat(base) and was["at"] == i:
             _add_step(was, name, base, record, line)
             was.update(last=last, at=stop)
@@ -319,6 +408,8 @@ def _stock(secs, taken, document):
 
 
 def _line(m):
+    if isinstance(m, Head):
+        return m.line
     bond = f" ({m.group('bond').strip()})" if m.group("bond") else ""
     return f"{m.group('kind').strip().capitalize()}, {m.group('rarity').strip()}{bond}"
 

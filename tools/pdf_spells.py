@@ -63,6 +63,8 @@ LEVEL_TITLE = re.compile(rf"^(?:cantrips?(?:\s*[(\[]\s*(?:0(?:th)?[-\s]*level|le
                          rf"|(?:spells\s+of\s+(?:the\s+)?)?(?:(?P<nth>{NTH}|0)[-\s]*(?:level|lvl)|(?:level|lvl)\.?\s*(?P<n>\d{{1,2}}))(?:\s+spells)?)$", re.I)
 # "Name - School (Classes)": a title with nothing but its school beside it. The level stands over the chapter.
 TITLE_SCHOOL = re.compile(rf"^(?P<name>[\"'\u2018\u201c]?[A-Z].{{1,60}}?)\s*(?:\s[\u2013\u2014|:-]\s+|\s[(\[]\s*)(?P<school>{'|'.join(SCHOOLS)})\s*[)\]]?\s*(?:[(\[](?P<who>[^)\]]*)[)\]]?)?$", re.I)
+NOTED = re.compile(rf"^(?P<head>(?:(?:{NTH}|0)[-\s]*(?:level|lvl)\s+(?:{'|'.join(SCHOOLS)})|(?:{'|'.join(SCHOOLS)})\s+cantrip|cantrip\s+(?:{'|'.join(SCHOOLS)}))(?:\s*\(ritual\))?)"
+                   r"(?P<note>/[A-Z][\w'-]+|\s+for\s+[A-Z(].*|,\s+(?:inspired|adapted|taken|based|from|after|by)\b[^.]*)$", re.I)
 NAME_LEVEL = re.compile(rf"\s*[(\[]\s*(?:{NTH}|cantrip|level\s*\d)(?:[- ]level)?\s*[)\]]$", re.I)
 
 
@@ -149,6 +151,13 @@ def head_of(text) -> dict | None:
     text = _plain(text).strip("*_ ")
     if not 5 < len(text) < 200 or text.endswith((",", ";")):
         return None
+    # "4th level evocation for Wizard, Reedcaller", "2nd-level conjuration, inspired by an old song": once level and school are said, the rest is a note.
+    noted = NOTED.match(text)
+    if noted:
+        after = re.sub(r"^(?:/|for\s+(?:the\s+)?)", "", noted.group("note").strip(" ,"))
+        used = noted.group("note").lstrip()[0] == "/" or any(map(_is_class, _named(after)))
+        head = head_of(noted.group("head") + (f" ({after})" if used else ""))
+        return head and {**head, "said": None if used else after}
     beside = " , ".join(re.findall(r"[(\[]([^)\]]*)[)\]]?", text))
     rest = re.sub(r"[(\[][^)\]]*[)\]]?", " ", text)
     level, school, odd, strange = None, None, None, []
@@ -910,6 +919,8 @@ def _record(doc, s, lines, blocks, document):
         row["statBlocks"] = stats
     if s["flavour"]:
         row["flavour"] = s["flavour"]
+    if head.get("said"):
+        row["note"] = f'The page says "{head["said"]}".'
     if odd and school:
         row["note"] = f'The page says "{odd}".'
     elif odd:
