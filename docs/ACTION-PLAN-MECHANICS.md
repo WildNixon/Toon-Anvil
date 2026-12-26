@@ -2,7 +2,7 @@
 
 Written 2026-12-26. It answers this ask: add mechanics from a wide pile of D&D PDFs, find what the app lacks, plan how to catch as many as possible, and give the DM a page where each mechanic can be switched and adjusted, with what on and off do and who it is affecting right now.
 
-Read against the code at `f405e67` (3.12.0). **P0, P1 and P2 of section 7 are built since** (the server's guard, both pages, and nine rules that can be changed); the rest is not. For the plan itself nothing was built and nothing was run: no test, no browser. The first draft of the design was read by two reviewers who had not written it, one trying to break it against the code and one trying to learn a secret as a player. What they found is worked in; section 10 says what nobody measured.
+Read against the code at `f405e67` (3.12.0). **P0, P1 and P2 of section 7 are built since** (the server's guard, both pages, and nine rules that can be changed); each of the three says below what stays open. The rest is not. For the plan itself nothing was built and nothing was run: no test, no browser. The first draft of the design was read by two reviewers who had not written it, one trying to break it against the code and one trying to learn a secret as a player. What they found is worked in; section 10 says what nobody measured.
 
 Your PDFs were not seen. They are on your own computer. What is known of them is a survey of counts and kinds (138 files). The checked research is `docs/research/MECHANICS-RESEARCH.md`. The drawings are `docs/MECHANICS-WIRING.html`.
 
@@ -841,6 +841,7 @@ Before the app writes a single rule, the server learns what a player may be sent
 - **Does:** what a player is sent of a campaign's rules is built from a list of allowed fields. Two new kinds of record: the DM's own (no player is sent it or told of it) and the counts (a player is sent the counts of shown rules only). The new Story lines can be written by the DM alone and are checked at reading against what is shown now. A table rule that reaches a score, a DC or the most hit points is refused when a campaign is saved.
 - **Files:** `tools/table.py` **(H)**, `serve.py` **(H)**; new `tests/test_tablerules_secret.py`.
 - **Tests:** everything a seat can fetch is searched for a secret rule's id, name and words; a field planted in a campaign with an unknown key is not sent; a broken one sends nothing; a player's "the DM turned X on" is refused; a rule hidden later takes its old lines with it; no notice reaches a seat when the DM's own record is saved.
+- **Built.** Nothing of it is open. The words in `tests/test_tablerules_secret.py` are searched for in every kind a seat can fetch.
 
 ### P1. The registry and both pages · large (three hands: core, screens, fight) · rows: 5 · waits for P0
 
@@ -848,12 +849,19 @@ The page exists and four rules can be switched, none of which enters the sheet's
 - **Does:** the bundled records (the base with locks, and every rule of section 6 that has a packet, as rows that say how far they go); the Mechanics page with the dry run for heroes; the players' page; sets, export, import; history and Undo; a change that waits for the fight's end; the stamp that tells you whose phone is behind. Four switches: **Flanking** (a tick on the attack card), **Opportunity attacks** (said on the players' page), **Each side rolls initiative once**, **Who wins a tie**.
 - **Files:** new `app/data/table-rules.json`, `app/core/tablerules.js`, `app/modes/dm/mechanics.js` with its styles, `app/modes/sheet/houserules.js`. Changed: `app/core/campaign.js`, `store.js`, `events.js`, `app/app.js` (the rules load with homebrew before the app is ready; the hit-point check waits for them), `app/modes/dm/runner.js`, `app/core/fight.js`, the roll card (`app/modes/sheet/rollmode.js`, `extras.js`), `app/sw.js`, `app/index.html`, `CHANGELOG.md`.
 - **Tests:** with no rules, every test hero's sheet is the same as before, number for number; the screen's "what a player has" equals the server's; "may be secret" gives the same answer on both sides for the same rules; import refuses a bundled id, names what it does not know, switches nothing; a waiting change comes in when the fight ends, when the next begins, and when the page opens; in a browser: the dry run stands before the press, a closed row has no switch, the page at 360 px wide, and opening a row with eight heroes takes under 150 ms (the bar is set now, from an estimate; see section 10).
+- **Built**, on the DM's screen and the players'. Changed from the plan after two reviews:
+  - Some rules that change nothing on a sheet say so in words of their own ("The chances beside checks and saves do").
+  - With a table open the page counts the heroes of the seats and of the fight, and names the heroes it does not count.
+  - A secret rule in a file comes in secret, or it is refused and the plan says why.
+- **Open:** tried in a browser only, not on a real phone at a real table. "Moves a number now" finds nothing yet, because no rule that is built moves a number on a sheet before P3. Whose phone is behind is known only after that phone has rolled or rested. The page's part "From your books" has nothing in it before P5.
 
 ### P2. The hard-wired rules, one at a time · middle (four hand-ins) · rows: 12 · waits for P1
 
 - **Does:** **Rests** (hit points back, Hit Dice back, exhaustion eased, short rests a day, the length as words, "a safe place" as words); **Critical hits** (three ways; a foe's critical hit is a plain hit against low-level heroes); **Dying** (instant death, the number to beat, exhaustion on dropping to 0, failures that stay, System shock as a call you are offered); **Natural 20 and 1** on checks and saves.
 - **Files:** `app/core/engine.js`, `dice.js`, `checks.js`, `fight.js`, `heroacts.js`, `app/modes/dm/runner.js`, the sheet's rest panel.
 - **Tests:** each rule, on and off, changes what its dry run said and nothing else; every measure of the simulator is the same whatever the table's rules; a campaign from before has instant death off and is offered it once; a third short rest is not offered.
+- **Built**, all of them. Two things are other than planned: Instant death cannot be secret, because the players' Damage button plays it, and the sixth level of exhaustion for dropping to 0 is said and counted as death.
+- **Open:** the screen for playing Combat alone rolls initiative as before. Initiative, concentration by hand and haggling do not know the natural 20 and 1. A total typed from real dice has no face. What a failed System shock does is said by the DM. The limit of attunement waits for P3, and the switches that say so wait for the packet they name. The server holds nobody to a rest, a critical hit or a death save (section 9).
 
 ### P3. The layer in the sheet's sums · middle · rows: 2 · waits for P1, then own species, then step 1 of "every feature live"
 

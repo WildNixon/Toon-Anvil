@@ -7,6 +7,7 @@
  *
  *   id, family, name, kind, source, says, onSays, offSays, note, also (words to find it by)
  *   tells        what a player has to do for it, on the players' page
+ *   acts         for a rule that moves no number on a sheet: what it does change, for the DM's page
  *   carried      how far the app carries it: a key of CARRIED
  *   waits        the packet that builds it. Until then it is "Not built yet",
  *                it is off, and there is nothing to press. `today` says in a
@@ -242,7 +243,8 @@ export function searchRules(rules, text) {
   return rules.list.filter((r) => {
     const all = [r.name, r.says, family.get(r.family), ...(Array.isArray(r.also) ? r.also : []),
       ...r.settings.flatMap((s) => [s.says, ...dicts(s.options).map((o) => o.says)])].join(' ').toLowerCase();
-    return words.every((w) => all.includes(w));
+    // "crits" finds "crit".
+    return words.every((w) => all.includes(w) || (w.length > 3 && w.endsWith('s') && all.includes(w.slice(0, -1))));
   });
 }
 

@@ -37,6 +37,7 @@ import {
   applyDamage, DAMAGE_TYPES, settleDeathSaves, gainTemp, setExhaustion,
   conditionEnds, dropStances, endConcentration, keeps, oweSave, savesDue, startConcentration,
 } from '../../core/engine.js';
+import { activeCampaign, rulesWait } from '../../core/campaign.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { addedWords, rollOwn } from '../../core/dice.js';
 import { counted, laidOn } from '../../core/laid.js';
@@ -806,6 +807,11 @@ export function strikeHero(hero, sources, delta, damageType = null, parts = null
     next.deathSaves = ds.successes >= 3 ? { successes: 0, failures: keep.keep && ds.keep ? Math.min(3, (ds.failures || 0) + 1) : 1, ...keep }
       : { ...keep, successes: ds.successes || 0, failures: Math.min(3, (ds.failures || 0) + 1) };
   }
+  // Failures kept from the last time count only while the table still keeps them.
+  if (!keeps(rule) && next.deathSaves?.keep) {
+    const { keep, ...ds } = next.deathSaves;
+    next.deathSaves = d.hp.current > 0 ? { successes: 0, failures: 0 } : ds;
+  }
   if (took && res.hp === 0) {
     const real = took.amount - took.absorbed;
     const { max } = d.hp;
@@ -817,6 +823,11 @@ export function strikeHero(hero, sources, delta, damageType = null, parts = null
     } else if (res.downed && rule?.exhaustion) {
       next = setExhaustion(next, (d.exhaustion || 0) + rule.exhaustion);
       res.toll = [{ type: 'condition_gained', payload: { condition: 'Exhaustion', level: next.exhaustion } }];
+      if (next.exhaustion >= 6) {
+        next.deathSaves = { successes: 0, failures: 3 };
+        res.killed = `${d.name || 'A hero'} dies: dropping to 0 brought the sixth level of exhaustion`;
+        res.toll.push({ type: 'journal', payload: { text: res.killed } });
+      }
     }
     res.events.push(...(res.toll || []));
   }
@@ -967,20 +978,19 @@ export async function startFight() {
   if (beginning || state.started) return;
   beginning = true;
   try {
-    // With no rules of a table the fight begins with the press, as it always has.
-    if (mayHaveWaited()) await waitedFor();
+    // Where nothing waits the fight begins with the press, as it always has.
+    if (rulesWait()) await waitedFor();
     rollInitiative();
     const { xp, unrated, difficulty } = fightReport();
     log('encounter_start', { combatants: state.combatants.length, xp, unrated, difficulty }, { characterId: null });
   } finally { beginning = false; }
 }
-const mayHaveWaited = () => Boolean(getState().tableRules) && (!isShared() || session.isDm());
 
-/** Rules the DM changed "when this fight ends". A fight never waits for them longer than this takes. */
+/** Rules the DM changed "when this fight ends", read fresh: another window may have said so, and this one not heard it. */
 async function waitedFor() {
-  if (!mayHaveWaited()) return;
+  if (!session.isDm()) return;
   try {
-    const [{ rulesAfterFight }, { activeCampaign }] = await Promise.all([import('../../core/ruledesk.js'), import('../../core/campaign.js')]);
+    const { rulesAfterFight } = await import('../../core/ruledesk.js');
     await rulesAfterFight(await activeCampaign(), null);
   } catch (err) {
     toast(`A rule that waited for the end of the fight is not changed yet: ${err.message}`, 'bad');

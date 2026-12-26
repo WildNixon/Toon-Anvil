@@ -16,10 +16,13 @@ const LATELY = 5;
 /** One rule, in the words of the player who has to play by it. */
 export function ruleSays(r, names = new Map()) {
   if (!r.state.on) return { name: r.offName || `No ${r.name.replace(/^./, (c) => c.toLowerCase())}`, says: `This rule of the book is not used here: ${r.says}` };
-  const set = r.settings.filter((s) => s.press && !s.dm).map((s) => `${s.says}: ${valueSays(s, s.now)}.`);
+  // Of a rule of the book only what is different here, and the book's own words as the book's.
+  const book = r.source?.from === 'srd';
+  const set = r.settings.filter((s) => s.press && !s.dm && (!book || s.differs)).map((s) => `${s.says}: ${valueSays(s, s.now)}.`);
+  const here = book && set.length ? [`By the book: ${r.says}`, 'At this table:', ...set] : [r.says, ...set];
   const who = (ids) => inWords((ids || []).map((id) => names.get(id)).filter(Boolean));
   const [only, not] = [who(r.state.only), who(r.state.not)];
-  return { name: r.name, says: [r.says, ...set, r.tells, only ? `Only for ${only}.` : '', not ? `Not for ${not}.` : ''].filter(Boolean).join(' ') };
+  return { name: r.name, says: [...here, r.tells, only ? `Only for ${only}.` : '', not ? `Not for ${not}.` : ''].filter(Boolean).join(' ') };
 }
 
 function body(rules, lines) {
@@ -53,5 +56,10 @@ export async function openHouseRules() {
   const stop = watch('tableRules', () => { paint(); read(); });
   paint();
   read();
-  try { return await showSheet('House rules at this table', () => host); } finally { stop?.(); }
+  const shut = showSheet('House rules at this table', () => host);
+  // It is read from its top: the focus stands on the heading, not on Close at the end.
+  const sheet = host.closest('.action-sheet');
+  const head = sheet?.querySelector('h3');
+  if (head) { head.tabIndex = -1; head.focus({ preventScroll: true }); sheet.scrollTop = 0; }
+  try { return await shut; } finally { stop?.(); }
 }

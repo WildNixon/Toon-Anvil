@@ -12,7 +12,7 @@ import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onLis
   cap, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
 import { setContext, subscribe as onEvent } from './core/events.js';
-import { activeCampaign, pickActive, placeRules, rulesMoved } from './core/campaign.js';
+import { activeCampaign, heardOwnRules, pickActive, placeRules, rulesMoved } from './core/campaign.js';
 import { derive } from './core/derive.js';
 import { settleDeathSaves } from './core/engine.js';
 import * as session from './core/session.js';
@@ -965,11 +965,16 @@ async function watchTheTable() {
 
   // A rule of the table moves numbers on every sheet. Most of what changes in a
   // campaign does not, and then nothing is drawn again.
-  live.subscribe(['campaigns'], async () => {
+  // The stream never says that the DM's own record of the rules was saved: it cannot know who listens. So that
+  // record is read again with every campaign, and when the DM comes back to this window from another of theirs.
+  const rulesAgain = async () => {
+    await heardOwnRules();
     if (!await readRules()) return;
     if (HERO_SCREENS.includes(getState().mode)) await renderMode();
     renderWho();
-  });
+  };
+  live.subscribe(['campaigns', 'rules-dm'], rulesAgain);
+  window.addEventListener('focus', () => { if (db.mode === 'server' && session.isDm()) rulesAgain(); });
 }
 
 /**

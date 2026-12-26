@@ -448,7 +448,8 @@ const shockLines = (redraw) => runner.shocksWaiting().map((x) => el('div', { cla
   el('span', { class: 'btnrow' },
     el('button', { class: 'act small', type: 'button', onClick: () => {
       runner.dropShock(x.id);
-      ask({ ability: 'con', dc: String(x.dc), label: 'System shock', targets: new Set([x.on]) }, redraw);
+      // The label goes to the phones, and a secret rule has no name there.
+      ask({ ability: 'con', dc: String(x.dc), label: getState().tableRules?.get('system-shock')?.secret ? '' : 'System shock', targets: new Set([x.on]) }, redraw);
     } }, 'Ask for the save'),
     el('button', { class: 'act ghost small', type: 'button', onClick: () => { runner.dropShock(x.id); redraw(); } }, 'Not this time'))));
 

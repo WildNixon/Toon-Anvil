@@ -70,7 +70,8 @@ export const openRule = (id) => openAt(HERE, id);
 async function readFight() {
   const { state } = await import('./runner.js');
   const f = state.started ? state : await session.sharedFight();
-  return f?.started ? { started: true, fightId: f.fightId, round: f.round, who: f.combatants?.[f.turn]?.name || '' } : null;
+  return f?.started ? { started: true, fightId: f.fightId, round: f.round, who: f.combatants?.[f.turn]?.name || '',
+    heroes: (f.combatants || []).map((c) => c.characterId).filter(Boolean) } : null;
 }
 
 async function readBehind() {
@@ -124,6 +125,7 @@ export async function render(container) {
 async function act(work, said) {
   if (busy || secondTap(HERE)) return;
   busy = true;
+  const back = place();
   for (const b of root.querySelectorAll('.mech-foot button')) b.disabled = true;
   try {
     desk = await work(desk);
@@ -135,7 +137,22 @@ async function act(work, said) {
     toast(err.message || String(err), 'bad');
     await read().catch(() => {});
   } finally { busy = false; }
-  if (onScreen()) draw();
+  if (onScreen()) { draw(); back(); }
+}
+
+/**
+ * Where the keyboard is in the open rule. The press takes its own button away:
+ * what this gives puts the focus on the one that came for it, or on the
+ * heading, so that Tab goes on from there and Escape still shuts the rule.
+ */
+function place() {
+  const at = document.activeElement;
+  const [inside, foot] = [at?.closest?.('.mech-side'), at?.closest?.('.mech-foot')];
+  return () => {
+    const side = root.querySelector('.mech-side');
+    if (!inside || !side || side.contains(document.activeElement)) return;
+    ((foot && side.querySelector('.mech-foot button:enabled')) || side.querySelector('h3'))?.focus({ preventScroll: true });
+  };
 }
 
 const draftOf = (id) => drafts.get(id) || {};
@@ -186,8 +203,16 @@ function draw() {
   const [was, top] = [side?.dataset.at, side?.scrollTop];
   keeping(root, () => root.replaceChildren(...paint()));
   const now = root.querySelector('.mech-side');
+  fit();
   if (top && now?.dataset.at === was) now.scrollTop = top;
 }
+
+/** The open rule ends above the lower edge of the window, wherever the page is scrolled to: its button stands there. */
+function fit() {
+  const side = onScreen() && root.querySelector('.mech-side');
+  if (side) side.style.setProperty('--top', `${Math.max(0, Math.round(side.getBoundingClientRect().top))}px`);
+}
+for (const what of ['scroll', 'resize']) window.addEventListener(what, fit, { passive: true });
 
 function paint() {
   if (!desk) {
@@ -365,7 +390,14 @@ function sourceSays(r) {
   }
 }
 
-const heroes = () => heroesHere(getState().characters || []);
+const heroes = () => heroesHere(getState().characters || [], fight?.heroes);
+/** Who is counted, and who is not. */
+function countedSays({ heroes: all, table, left }) {
+  const names = left.slice(0, 6).map((h) => h.name || 'Unnamed');
+  if (left.length > names.length) names.push(`${left.length - names.length} more`);
+  return [NOT_COUNTED, table || !all.length ? '' : 'No table is open. These are all the heroes on this computer.',
+    left.length ? `Counted: heroes with a seat or in the fight. Not counted, and the rule is for them too: ${inWords(names)}.` : ''].filter(Boolean).join(' ');
+}
 const withRules = (rules) => ({ ...sources(), tableRules: rules });
 /** What this rule moves on the sheets as it stands now, against how it would be without it. */
 function touches(r) {
@@ -494,9 +526,9 @@ function forWhomPart(r) {
 const worth = (v, feet) => (v === null ? 'nothing' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : `${v}${feet ? ' ft' : ''}`);
 const moveLine = (m) => `${m.name} from ${worth(m.was, m.feet)} to ${worth(m.now, m.feet)}`;
 
-/** Each hero for whom something moves, and in one line those for whom nothing does. */
-function movesPart(moved, all) {
-  if (!moved.length) return [says(all.length ? 'Nothing in what the sheets work out changes for any hero.' : 'There is no hero to work this out for.')];
+/** Each hero for whom something moves, and in one line those for whom nothing does. `acts` is what changes where no number does. */
+function movesPart(moved, all, acts) {
+  if (!moved.length) return [says(all.length ? acts || 'Nothing in what the sheets work out changes for any hero.' : 'There is no hero to work this out for.')];
   const rest = all.filter((h) => !moved.some((m) => m.hero.id === h.id)).map((h) => h.name);
   return [el('ul', { class: 'mech-moves' }, moved.map(({ hero, moves }) => el('li', {}, el('strong', {}, hero.name), ': ',
     moves.slice(0, MOVES_SHOWN).map(moveLine).join('; '),
@@ -528,7 +560,7 @@ function pressOf(r) {
 function dryPart(r) {
   const press = pressOf(r);
   if (!press) return [];
-  const { heroes: all, table } = heroes();
+  const { heroes: all } = heroes();
   const then = stateAfter(r, press.to);
   const turned = then.on !== r.state.on;
   const { clash, needs } = then.on ? standsInTheWay(desk.rules, r.id) : { clash: [], needs: [] };
@@ -538,10 +570,13 @@ function dryPart(r) {
     said.length ? el('ul', { class: 'mech-moves' }, said.map((x) => el('li', {}, cap(x)))) : null,
     clash.length ? says(`It cannot be on together with ${inWords(clash.map((c) => c.name))}. Turn that off first.`, 'mech-no') : null,
     needs.length ? says(`It needs ${inWords(needs.map((n) => n.name))}, which is off.`, 'mech-no') : null,
-    ...movesPart(whatMoves(all, withRules(desk.rules), withRules(trial(desk, [{ id: r.id, to: press.to }]))), all),
+    ...movesPart(whatMoves(all, withRules(desk.rules), withRules(trial(desk, [{ id: r.id, to: press.to }]))), all, r.acts),
+    r.id === 'dying' && r.state.settings.keep !== 'healed' && then.settings.keep === 'healed'
+      ? says('Failures a hero still carries from the last time are forgotten when they next drop to 0.') : null,
+    r.waiting ? says('What waits for this fight to end goes on waiting, except what you change here.') : null,
     aboutPart(r, all, turned && !then.on),
     r.own && r.kind === 'tracker' && turned && !then.on ? says('What was counted is kept, and comes back if you turn it on again.') : null,
-    says(`${NOT_COUNTED}${table || !all.length ? '' : ' No table is open. These are all the heroes on this computer.'}`, 'fine muted')];
+    says(countedSays(heroes()), 'fine muted')];
 }
 
 function footPart(r) {
@@ -562,7 +597,9 @@ function footPart(r) {
     // It is chosen here and pressed after: what it changes is read first, like any other change.
     const { to } = toBook(r);
     if (r.settings.length) drafts.set(r.id, { settings: to.settings });
+    const back = place();
     paintDry();
+    back();
   };
   return [
     waits ? says('A fight is on. When should this begin?') : null,
@@ -570,7 +607,7 @@ function footPart(r) {
     press && waits ? button(`${press.word} now`, () => go_(press.to), 'ghost', shut) : null,
     press && !waits ? button(press.word, () => go_(press.to), '', shut) : null,
     r.offer ? button(`Leave it ${r.state.on ? 'on' : 'off'}, and do not offer it again`, () => act((d) => changeRule(d, r.id, { on: r.state.on }, { fight }), 'It is left as it is.')) : null,
-    press?.word === 'Change' ? button('Leave it as it was', () => { drafts.delete(r.id); draw(); }) : null,
+    press?.word === 'Change' ? button('Leave it as it was', () => { const back = place(); drafts.delete(r.id); draw(); back(); }) : null,
     book && r.settings.some((s) => s.differs) ? button('All settings back to the book', toTheBook) : null,
     !press ? says('Choose something above, and what it changes stands here before you press.', 'fine muted') : null,
   ];
@@ -582,7 +619,7 @@ function nowPart(r) {
   const all = heroes().heroes;
   const moved = touches(r);
   const not = all.filter((h) => !reaches(r, h.id)).map((h) => h.name);
-  return part('Who it touches right now', ...(moved.length ? movesPart(moved, all.filter((h) => reaches(r, h.id))) : [says('It moves no number on any sheet now.')]).filter(Boolean),
+  return part('Who it touches right now', ...(moved.length ? movesPart(moved, all.filter((h) => reaches(r, h.id))) : [says(r.acts || 'It moves no number on any sheet now.')]).filter(Boolean),
     aboutPart(r, all.filter((h) => reaches(r, h.id)), false), not.length ? says(`Not for: ${inWords(not)}.`) : null);
 }
 
@@ -643,7 +680,7 @@ function setsPart() {
     s.mine ? small('Remove', () => act((d) => dropSet(d, s.id), `${s.name} is removed. Your rules stay as they are.`), { 'aria-label': `Remove ${s.name}` }) : null));
   const name = el('input', { type: 'text', maxlength: 60, value: setName, placeholder: 'A name for it', 'aria-label': 'A name for the set', 'data-keep': 'mech:set', onInput: () => { setName = name.value; } });
   const secret = desk.rules.list.some((r) => r.secret);
-  const goes = desk.rules.list.some((r) => (canPress(r) && (r.differs || r.own)) || r.secret);
+  const goes = desk.rules.list.some((r) => (canPress(r) && (r.differs || r.own || r.offer)) || r.secret);
   const file = el('input', { type: 'file', accept: '.json,application/json', 'aria-label': 'A file of rules', onChange: () => readRulesFile(file) });
   return [...headPart('Sets'),
     says('A set is a whole table. You see everything it would change before you take it, and one Undo takes it back.'),
@@ -679,11 +716,11 @@ async function readRulesFile(input) {
 
 /** The desk with a file's own rules in it, switched off, so that what they would do can be worked out. */
 function deskWith(p) {
-  if (!p.own?.length) return desk;
+  if (!p.rules) return desk;
   const add = (place, secret) => {
     const x = structuredClone(place || {});
     x.set ||= {};
-    x.own = [...(x.own || []), ...p.own.filter((r) => Boolean(r.secret) === secret)];
+    x.own = [...(x.own || []), ...(p.own || []).filter((r) => Boolean(r.secret) === secret)];
     return x;
   };
   return { ...desk, rules: p.rules, campaign: { ...desk.campaign, tableRules: add(desk.campaign.tableRules, false) },
@@ -693,16 +730,17 @@ function deskWith(p) {
 function planPart() {
   const p = plan;
   const at = deskWith(p);
-  const { heroes: all, table } = heroes();
+  const { heroes: all } = heroes();
   const moved = whatMoves(all, withRules(desk.rules), withRules(trial(at, p.moves)));
   const numbers = moved.reduce((n, m) => n + m.moves.length, 0);
   const fresh = new Set((p.own || []).map((r) => r.id));
-  const nothing = !p.moves.length && !fresh.size;
+  const nothing = !p.moves.length && !fresh.size && !p.drops?.length;
+  const acts = p.moves.some((m) => at.rules.get(m.id)?.acts) ? 'No number on a sheet changes. What the rules above say of rolls, blows and rests does.' : null;
   const leave = () => { plan = null; draw(); atTop(); };
   const line = (m) => {
     const what = moveSays(at.rules.get(m.id), m);
     if (fresh.has(m.id)) return `comes in, switched ${m.to.on ? 'on' : 'off'}${m.secret ? ', secret' : ''}`;
-    return what.join('; ');
+    return `${what.join('; ')}${m.secret && !desk.rules.get(m.id)?.secret ? '; it comes in secret' : ''}`;
   };
   const list = (name, items) => (items?.length ? part(name, el('ul', { class: 'mech-moves' }, items.map((x) => el('li', {}, x)))) : null);
   return [
@@ -712,8 +750,9 @@ function planPart() {
     ...(nothing ? [] : [
       ...byFamily(at.rules, p.moves.map((m) => at.rules.get(m.id)).filter(Boolean)).map((g) => part(g.name, el('ul', { class: 'mech-moves' },
         g.rules.map((r) => el('li', {}, el('strong', {}, r.name), ': ', line(p.moves.find((m) => m.id === r.id))))))),
-      part('On the sheets', ...movesPart(moved, all).filter(Boolean), says(`${NOT_COUNTED}${table || !all.length ? '' : ' No table is open. These are all the heroes on this computer.'}`, 'fine muted')),
+      part('On the sheets', ...movesPart(moved, all, acts).filter(Boolean), says(countedSays(heroes()), 'fine muted')),
     ]),
+    p.drops?.length ? part('Does not wait any more', says(`A change of ${inWords(p.drops.map((d) => d.name))} waited for the fight to end. This says how it stands, so that change is dropped.`)) : null,
     list('Not built yet, so left out', p.notYet),
     p.unknown?.length ? part('Not in this version of the app', says(`${many(p.unknown.length, 'rule in this file is', 'rules in this file are')} not in this version of the app: ${inWords(p.unknown)}.`)) : null,
     list('Refused', (p.refused || []).map((r) => `${r.name}: ${r.why}.`)),

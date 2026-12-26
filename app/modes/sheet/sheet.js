@@ -14,7 +14,7 @@ import { fmt, makesIt, rollOwn } from '../../core/dice.js';
 import {
   shortRest as engineShortRest, longRest as engineLongRest, nightDice, OUTLASTS_A_NIGHT,
   useSlot as engineUseSlot, slotForSpell, pickSlot, pactLeft, useRecovery,
-  suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue,
+  keeps, suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue,
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
 import { readRolls, tiltWords } from '../../core/tilts.js';
@@ -479,7 +479,7 @@ function heroPanel(d) {
     hands.append(el('p', { class: 'hero-note' }, `${d.hp.temp} temporary, lost first. `,
       el('button', { type: 'button', class: 'act ghost small', onClick: dropTemp }, 'Clear')));
   }
-  const kept = d.hp.current > 0 && d.deathSaves?.keep ? d.deathSaves.failures : 0;
+  const kept = d.hp.current > 0 && d.deathSaves?.keep && keeps(settingsOf(getState().tableRules, 'dying')) ? d.deathSaves.failures : 0;
   if (kept) {
     hands.append(el('p', { class: 'hero-note is-bad' },
       `${kept} failed death save${kept === 1 ? '' : 's'} still count${kept === 1 ? 's' : ''}, until a ${d.deathSaves.keep} rest.`));

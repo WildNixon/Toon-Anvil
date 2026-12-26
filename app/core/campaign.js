@@ -48,11 +48,34 @@ export async function activeCampaign(list = null) {
 
 /* The rules of the campaign being played, in the store as `tableRules`: see
    tablerules.js. Joined again only when they are other rules than before. */
-let placed = { id: undefined, laid: '', at: '' };
+let placed = { id: undefined, laid: '', hidden: '', at: '', of: null };
 let placing = 0;
 
+/* What the DM keeps to themselves plays on the DM's own screens too, so there the `rules-dm` record is laid
+   over the campaign's. It is read once for a campaign and a seat, and again when somebody says that it changed. */
+let own = { key: '', dm: null };
+const ownKey = (c) => (c && session.isDm() ? `${c.id}|${session.me()?.id ?? ''}` : '');
+const hiddenNow = (c) => { const key = ownKey(c); return !key ? '' : own.key === key ? JSON.stringify(own.dm?.hidden ?? null) : 'not read'; };
+
+async function readOwn(c) {
+  const [key, before] = [ownKey(c), own];
+  const dm = (await db.list('rules-dm')).find((r) => r.id === c.id) || null;
+  if (own === before) own = { key, dm };       // else somebody has told of a newer one meanwhile
+}
+
+/** The DM's own record of the rules was saved here (`dm`), or on another screen (nothing: it is read again). */
+export async function heardOwnRules(dm = null) {
+  own = { key: dm ? ownKey(dm) : '', dm };
+  if (dm && placed.id === dm.id) await placeRules(placed.of).catch(() => {});
+}
+
+/** Does a change of the rules wait for a fight to end? True as well while nobody has read whether one does. */
+export const rulesWait = () => Boolean(placed.of) && session.isDm()
+  && (own.key !== ownKey(placed.of) || Object.keys(own.dm?.wait || {}).length > 0);
+
 /** Is the store without the rules of this campaign as it is here? */
-export const rulesMoved = (c) => getState().tableRules === undefined || placed.id !== (c?.id ?? null) || placed.laid !== JSON.stringify(c?.tableRules ?? null);
+export const rulesMoved = (c) => getState().tableRules === undefined || placed.id !== (c?.id ?? null) || placed.laid !== JSON.stringify(c?.tableRules ?? null)
+  || placed.hidden !== hiddenNow(c);
 
 /**
  * Put the rules of a campaign in the store, null for one that has none or for
@@ -67,9 +90,16 @@ export async function placeRules(c) {
   const mine = placing += 1;
   const stamp = session.current()?.rules || null;
   if (!rulesMoved(c)) { setContext({ rules: stamp }); return getState().tableRules; }
-  const rules = c?.tableRules ? joinRules(await dataFile(RULE_FILE), c.tableRules) : null;
+  // Asked after every wait: word of a newer one can come at any moment, and then it is read again.
+  while (hiddenNow(c) === 'not read') await readOwn(c);
   if (mine !== placing) return getState().tableRules;
-  placed = { id: c?.id ?? null, laid: JSON.stringify(c?.tableRules ?? null), at: c?.updatedAt || '' };
+  if (!rulesMoved(c)) { setContext({ rules: stamp }); return getState().tableRules; }
+  const hidden = hiddenNow(c);
+  const kept = hidden ? own.dm?.hidden : null;
+  const secret = Object.keys(kept?.set || {}).length || kept?.own?.length ? { hidden: kept } : null;
+  const rules = c?.tableRules || secret ? joinRules(await dataFile(RULE_FILE), c.tableRules, { dm: secret }) : null;
+  if (mine !== placing) return getState().tableRules;
+  placed = { id: c?.id ?? null, laid: JSON.stringify(c?.tableRules ?? null), hidden, at: c?.updatedAt || '', of: c || null };
   setContext({ rules: stamp });
   setState({ tableRules: rules });
   return rules;

@@ -1,6 +1,7 @@
 /* House rules at this table (modes/sheet/houserules.js), fetched the first time it is opened. */
 
 .action-sheet:has(.house) { width: min(620px, 100vw); max-height: 88vh; }
+.action-sheet:has(.house) h3:focus { outline: none; }
 .house { font-family: var(--ui); overflow-wrap: anywhere; }
 .house-sum { font-size: 17px; margin: 0 0 10px; }
 .house-family { border-top: 1px solid var(--etch); }

@@ -153,7 +153,7 @@ let roleMemory = null;
 
 /** The sandbox's seat rule, or null when this is not a sandbox. */
 function ephemeralSeat() {
-  const p = new URLSearchParams(location.search);
+  const p = new URLSearchParams(globalThis.location?.search || '');
   if (p.get('storage') !== 'memory') return null;
   // Default HERO seat: the sandbox opens as the player app, and the seat
   // plaque is one click from the DM shell. (It used to default to DM, but

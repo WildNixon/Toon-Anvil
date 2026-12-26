@@ -12,17 +12,19 @@
  *
  *   hidden   { set, own }     secret rules, whole. They win over the campaign
  *   counts   { id: { table, heroes } }   of secret trackers
- *   wait     { id: { fightId, to } }     changes that wait for a fight to end
+ *   wait     { id: { fightId, to } }     changes that wait for a fight to end, only the parts that change
  *   sets     [{ id, name, set }]         the DM's own
  *   log      [{ id, at, day, who, round, fightId, name, outside,
- *              undone, undoes: id, moves: [{ id, name, secret, from, to }] }], the newest first
+ *              undone, undoes: id, waits: what it threw out of `wait`,
+ *              moves: [{ id, name, secret, from, to, bare }] }], the newest first.
+ *              `bare`: nothing was laid down of this rule before, and Undo leaves nothing
  *   left     what the campaign's `set` was after the last change made here. When
  *            it is something else, a copy was put back: noticeOutside()
  *
  * A MOVE is { id, to } with `to` a part of { on, settings, only, not }.
  */
 
-import { activeCampaign, changeCampaign } from './campaign.js';
+import { activeCampaign, changeCampaign, heardOwnRules } from './campaign.js';
 import { changeRecord, dataFile, db } from './db.js';
 import { derive } from './derive.js';
 import { logAll, RULE_STAMPED } from './events.js';
@@ -80,7 +82,9 @@ const again = (desk, more) => deskOf(...['campaign', 'book', 'dm', 'counts', 'ke
 async function changeDm(desk, change) {
   const { id } = desk.campaign;
   const base = desk.dm || (await db.add('rules-dm', { id })).record;
-  return again(desk, { dm: await changeRecord('rules-dm', base, change) });
+  const dm = await changeRecord('rules-dm', base, change);
+  await heardOwnRules(dm);
+  return again(desk, { dm });
 }
 
 /** The campaign's part of the rules, there to be written in. */
@@ -121,7 +125,7 @@ function realMoves(rules, moves) {
     if (!rule?.mayPress) return [];
     const [from, then] = [asIs(rule), stateAfter(rule, to)];
     // Offered, and answered with "leave it as it is": that is an answer, and it is kept.
-    return same(from, then) && !rule.offer ? [] : [{ id, name: rule.name, secret: Boolean(rule.secret), from, to: then }];
+    return same(from, then) && !rule.offer ? [] : [{ id, name: rule.name, secret: Boolean(rule.secret), from, to: then, ...(rule.offer ? { bare: true } : {}) }];
   });
 }
 
@@ -132,6 +136,7 @@ export function trial(desk, moves) {
   return joinRules(desk.book, campaign.tableRules, { dm, kept: desk.kept });
 }
 const put = (place, id, state) => { place.set[id] = state; };
+const layDown = (place, m) => { if (m.gone) delete place.set[m.id]; else put(place, m.id, m.to); };
 function hiddenIn(dm) {
   dm.hidden = dict(dm.hidden);
   dm.hidden.set = dict(dm.hidden.set);
@@ -148,11 +153,15 @@ export function standsInTheWay(rules, id) {
     needs: named('needs').filter((r) => !r.state.on) };
 }
 
-/** The heroes the page counts: those of the seats while a table is open, else all on this computer. */
-export function heroesHere(heroes) {
-  if (!session.isOpen()) return { heroes, table: false };
-  const seated = new Set((session.current()?.profiles || []).flatMap((p) => p.characterIds || []));
-  return { heroes: heroes.filter((h) => seated.has(h.id)), table: true };
+/**
+ * The heroes the page counts: while a table is open those of the seats and those
+ * in the fight (`inFight`, their ids), else all on this computer. `left` are the
+ * others, who could still be brought into a fight: the page names them.
+ */
+export function heroesHere(heroes, inFight = []) {
+  if (!session.isOpen()) return { heroes, table: false, left: [] };
+  const here = new Set([...(session.current()?.profiles || []).flatMap((p) => p.characterIds || []), ...inFight]);
+  return { heroes: heroes.filter((h) => here.has(h.id)), table: true, left: heroes.filter((h) => !here.has(h.id)) };
 }
 
 // Not a number of its own: the features and the pack are where the numbers come from, and are not compared.
@@ -274,17 +283,18 @@ const whoIAm = () => session.me()?.name || 'The DM';
 /**
  * Write moves that are whole ({ id, name, secret, from, to }). The rules are
  * saved first. The history and the Story come after, and when one of those is
- * lost the DM is told: the change itself stands.
+ * lost the DM is told: the change itself stands. `tidy(d)` puts what waits in
+ * order, in the DM's record, and `waits` is what it throws out.
  */
-async function write(desk, moves, { fight = null, name = null, undoes = null, own = [] } = {}) {
-  if (!moves.length && !own.length) return desk;
+async function write(desk, moves, { fight = null, name = null, undoes = null, own = [], tidy = null, waits = null } = {}) {
+  if (!moves.length && !own.length) return tidy ? changeDm(desk, (d) => { tidy(d); return d; }) : desk;
   const [shown, secret] = [moves.filter((m) => !m.secret), moves.filter((m) => m.secret)];
   let next = desk;
   if (secret.length || own.some((r) => r.secret)) {
     next = await changeDm(next, (d) => {
       const h = hiddenIn(d);
       addOwn(h, own.filter((r) => r.secret));
-      for (const m of secret) put(h, m.id, m.to);
+      for (const m of secret) layDown(h, m);
       return d;
     });
   }
@@ -292,16 +302,17 @@ async function write(desk, moves, { fight = null, name = null, undoes = null, ow
     next = again(next, { campaign: await changeCampaign(next.campaign, (c) => {
       const laid = laidIn(c);
       addOwn(laid, own.filter((r) => !r.secret));
-      for (const m of shown) put(laid, m.id, m.to);
+      for (const m of shown) layDown(laid, m);
     }) });
   }
   const entry = { id: letters(10), at: new Date().toISOString(), day: desk.campaign.day, who: whoIAm(),
-    ...(fight?.started ? { round: fight.round, fightId: fight.fightId } : {}), ...(name ? { name } : {}), ...(undoes ? { undoes } : {}), moves };
+    ...(fight?.started ? { round: fight.round, fightId: fight.fightId } : {}), ...(name ? { name } : {}), ...(undoes ? { undoes } : {}), ...(waits ? { waits } : {}),
+    moves: moves.map(({ gone, ...m }) => m) };
   try {
     next = await changeDm(next, (d) => {
       if (moves.length) d.log = [entry, ...list(d.log).map((e) => (undoes && e.id === undoes ? { ...e, undone: true } : e))].slice(0, LOG_MOST);
       d.left = dict(next.campaign.tableRules?.set);
-      for (const m of moves) if (d.wait) delete d.wait[m.id];
+      tidy?.(d);
       return d;
     });
     await logAll(moves.map((m) => storyLine(next.rules, m, next.campaign, fight)).filter(Boolean));
@@ -316,14 +327,40 @@ function addOwn(place, records) {
 /**
  * Change one rule. `to` is what is to be different of { on, settings, only, not };
  * numbers are brought into their bounds. `fight` is the fight as it is, or null.
- * With `after` the change waits until that fight is over.
+ * With `after` the change waits until that fight is over. What waits already goes
+ * on waiting beside either, all but what `to` names itself.
  */
 export async function changeRule(desk, id, to, { fight = null, after = false } = {}) {
   const moves = realMoves(desk.rules, [{ id, to }]);
-  if (after && moves.length && fight?.started) {
-    return changeDm(desk, (d) => { d.wait = { ...dict(d.wait), [id]: { fightId: fight.fightId, to: moves[0].to } }; return d; });
-  }
-  return write(desk, moves, { fight });
+  const waited = dict(desk.dm?.wait)[id];
+  const tidy = (d, more = {}) => {
+    const wait = dict(d.wait);
+    const next = joinParts(without(dict(wait[id]?.to), to), more);
+    if (Object.keys(next).length) wait[id] = { fightId: after ? fight.fightId : wait[id].fightId, to: next };
+    else delete wait[id];
+    d.wait = wait;
+    return d;
+  };
+  if (after && fight?.started) return moves.length || waited ? changeDm(desk, (d) => tidy(d, moves.length ? partsOf(moves[0]) : {})) : desk;
+  return write(desk, moves, { fight, tidy: waited ? tidy : null });
+}
+
+/** Only what is different of a move: { on, settings, only, not }, each when it is. */
+function partsOf({ from, to }) {
+  const settings = Object.fromEntries(Object.entries(dict(to.settings)).filter(([k, v]) => v !== from.settings?.[k]));
+  const who = !same([from.only ?? null, from.not ?? []], [to.only ?? null, to.not ?? []]);
+  return { ...(from.on !== to.on ? { on: to.on } : {}), ...(Object.keys(settings).length ? { settings } : {}),
+    ...(who ? { only: to.only ?? null, not: to.not ?? [] } : {}) };
+}
+/** Those parts of `parts` that `to` says nothing of. */
+function without(parts, to) {
+  const settings = Object.fromEntries(Object.entries(dict(parts.settings)).filter(([k]) => !(k in dict(to.settings))));
+  return { ...Object.fromEntries(['on', 'only', 'not'].filter((k) => k in parts && !(k in to)).map((k) => [k, parts[k]])),
+    ...(Object.keys(settings).length ? { settings } : {}) };
+}
+function joinParts(a, b) {
+  const settings = { ...a.settings, ...b.settings };
+  return { ...a, ...b, ...(Object.keys(settings).length ? { settings } : {}) };
 }
 
 /** Asked "When this fight ends" first: these change who is up, or who is dying. */
@@ -341,8 +378,7 @@ export async function applyWaiting(desk, fight = null) {
   const due = Object.entries(dict(desk?.dm?.wait)).filter(([, w]) => isObject(w) && w.fightId !== running);
   if (!due.length) return desk;
   const moves = realMoves(desk.rules, due.map(([id, w]) => ({ id, to: dict(w.to) })));
-  if (moves.length) return write(desk, moves, { fight });
-  return changeDm(desk, (d) => { for (const [id] of due) if (d.wait) delete d.wait[id]; return d; });
+  return write(desk, moves, { fight, tidy: (d) => { for (const [id] of due) if (d.wait) delete d.wait[id]; } });
 }
 
 /** The same for a screen that has no desk, such as the fight's. Costs one read when nothing waits. */
@@ -366,13 +402,17 @@ export const lastChange = (desk) => list(desk.dm?.log).find((e) => !e.undone && 
 /**
  * Take the newest change back. What was done meanwhile stays done. A rule that
  * was removed since, or that somebody changed on another screen, is left alone.
+ * A change that waited, and that a set threw out, waits again.
  */
 export async function undo(desk, { fight = null } = {}) {
   const last = lastChange(desk);
   if (!last) return desk;
   const moves = list(last.moves).filter((m) => desk.rules.get(m.id) && same(asIs(desk.rules.get(m.id)), m.to))
-    .map((m) => ({ ...m, secret: Boolean(desk.rules.get(m.id).secret), from: m.to, to: m.from }));
-  if (moves.length) return write(desk, moves, { fight, undoes: last.id, name: last.name ? `Taken back: ${last.name}` : null });
+    .map(({ bare, ...m }) => ({ ...m, secret: Boolean(desk.rules.get(m.id).secret), from: m.to, to: m.from, ...(bare ? { gone: true } : {}) }));
+  if (moves.length) {
+    return write(desk, moves, { fight, undoes: last.id, name: last.name ? `Taken back: ${last.name}` : null,
+      tidy: last.waits ? (d) => { d.wait = { ...last.waits, ...dict(d.wait) }; } : null });
+  }
   return changeDm(desk, (d) => { d.log = list(d.log).map((e) => (e.id === last.id ? { ...e, undone: true } : e)); return d; });
 }
 
@@ -468,17 +508,19 @@ export function recordOf(desk, id) {
 export const setsOf = (desk) => [...desk.rules.sets, ...list(desk.dm?.sets).filter(isObject).map((s) => ({ ...s, mine: true }))];
 
 /**
- * What taking a set would do: { name, moves, notYet, unknown }. A set is a whole
+ * What taking a set would do: { name, moves, notYet, unknown, drops }. A set is a whole
  * table: a rule of the app that it does not name goes back to the book. Rules of
  * the DM's own that it does not name stay as they are, and so does every secret
  * one, and who a rule is for. `notYet` are rules and settings of the set that
- * the app does not have yet, by name.
+ * the app does not have yet, by name. `drops` are rules a change waits for: the
+ * set has said how they stand, so it does not wait any more.
  */
 export function setPlan(desk, set) {
   const named = dict(set.set);
   const { rules } = desk;
   const moves = [];
   const notYet = [];
+  const drops = [];
   for (const rule of rules.list) {
     const to = Object.prototype.hasOwnProperty.call(named, rule.id) ? dict(named[rule.id]) : null;
     if (to && !rule.kept) {
@@ -489,20 +531,29 @@ export function setPlan(desk, set) {
     }
     if (!rule.mayPress || rule.secret || rule.kept || (rule.own && !to)) continue;
     const back = toBook(rule).to;
+    if (rule.waiting) drops.push({ id: rule.id, name: rule.name });
     moves.push({ id: rule.id, to: to ? { on: typeof to.on === 'boolean' ? to.on : back.on, settings: { ...back.settings, ...dict(to.settings) } } : back });
   }
-  return { name: set.name, moves: realMoves(rules, moves).filter((m) => !same(m.from, m.to)), notYet,
+  return { name: set.name, moves: realMoves(rules, moves).filter((m) => !same(m.from, m.to)), notYet, drops,
     unknown: Object.keys(named).filter((id) => !rules.get(id)) };
 }
 
 /** Take it: one line of history, and one Undo. `plan` is a setPlan() or a filePlan() that was shown. */
-export const takePlan = (desk, plan, { fight = null } = {}) => write(desk, plan.moves, { fight, name: plan.name, own: plan.own || [] });
+export function takePlan(desk, plan, { fight = null } = {}) {
+  const waits = Object.fromEntries(list(plan.drops).map(({ id }) => [id, dict(desk.dm?.wait)[id]]).filter(([, w]) => w));
+  const any = Object.keys(waits).length > 0;
+  return write(desk, plan.moves, { fight, name: plan.name, own: plan.own || [], waits: any ? waits : null,
+    tidy: any ? (d) => { for (const id of Object.keys(waits)) if (d.wait) delete d.wait[id]; } : null });
+}
+
+/** Does this rule belong in a set or a file of the table? What stands as the book has it does not, what was never answered does. */
+const isTheTables = (r) => r.mayPress && !r.kept && (r.differs || r.own || r.offer);
 
 /** The table as it is, by a name. Secret rules are not in it. The same name writes over the older one. */
 export function saveSet(desk, name) {
   const called = String(name || '').trim().slice(0, 60);
   if (!called) throw new Error('A set needs a name.');
-  const set = Object.fromEntries(desk.rules.list.filter((r) => r.mayPress && !r.kept && !r.secret && (r.differs || r.own))
+  const set = Object.fromEntries(desk.rules.list.filter((r) => isTheTables(r) && !r.secret)
     .map((r) => [r.id, forAnybody(asIs(r))]));
   return changeDm(desk, (d) => {
     const others = list(d.sets).filter((s) => s?.name !== called);
@@ -529,7 +580,7 @@ const OWN_MOST = 200;
  * rule goes along only with `secret`, and is marked as one.
  */
 export function rulesFile(desk, { name = '', secret = false } = {}) {
-  const goes = desk.rules.list.filter((r) => r.mayPress && !r.kept && (r.differs || r.own || r.secret) && (secret || !r.secret));
+  const goes = desk.rules.list.filter((r) => (isTheTables(r) || (r.mayPress && r.secret)) && (secret || !r.secret));
   return { format: FILE, version: 1, rulesVersion: desk.rules.version, name: String(name).trim().slice(0, 60), exportedAt: new Date().toISOString(),
     set: Object.fromEntries(goes.map((r) => [r.id, { ...forAnybody(asIs(r)), ...(r.secret ? { secret: true } : {}) }])),
     own: goes.filter((r) => r.own).map((r) => cleanOwn(recordOf(desk, r.id))) };
@@ -567,11 +618,13 @@ export function whyNot(value) {
   return null;
 }
 
+const NOT_SECRET = 'it was secret, and it cannot be: it moves numbers on a sheet, or a player presses it';
 const KINDS = ['variant', 'subsystem', 'gate', 'effect', 'tracker', 'words'];
 
 /**
  * What a file would do, before anything is done: { name, moves, own, unknown,
- * refused: [{ name, why }], bounded: [says], notYet }. `takePlan` does it. A rule
+ * refused: [{ name, why }], bounded: [says], notYet, drops }. `takePlan` does it. A rule
+ * of the app that was secret there comes in secret, or not at all. A rule
  * of its own that is there already is not written over: the same one is left as
  * it is, and another by that id gets a new id. A new rule comes in switched off,
  * and is on only when the file says so and the DM has seen the plan. Throws when
@@ -585,6 +638,7 @@ export function filePlan(desk, file) {
     own: [], unknown: [], refused: [], bounded: [] };
   const bundled = new Set(list(desk.book.rules).map((r) => r.id));
   const calls = new Map();       // id in the file -> id here
+  if (file.own.length > OWN_MOST) plan.refused.push({ name: `${file.own.length - OWN_MOST} more rules`, why: `a file can bring ${OWN_MOST} at most` });
   for (const r of file.own.slice(0, OWN_MOST)) {
     const name = typeof r?.name === 'string' ? r.name.slice(0, 80) : 'A rule with no name';
     const why = !isObject(r) || typeof r.name !== 'string' || !KINDS.includes(r.kind) ? 'it cannot be read'
@@ -597,19 +651,29 @@ export function filePlan(desk, file) {
     calls.set(r.id, id);
     // Whether it may be secret is worked out here. What the file says of it is only a wish.
     const wish = dict(file.set[r.id]).secret === true;
-    if (wish && !mayBeSecret(clean)) { plan.refused.push({ name, why: 'it was secret, and it cannot be: it moves numbers on a sheet, or a player presses it' }); calls.delete(r.id); continue; }
+    if (wish && !mayBeSecret(clean)) { plan.refused.push({ name, why: NOT_SECRET }); calls.delete(r.id); continue; }
     plan.own.push({ ...clean, id, secret: wish });
   }
   const refused = new Set(file.own.filter((r) => isObject(r) && !calls.has(r.id)).map((r) => r.id));
+  const left = new Set();        // rules of the app that stay as they are, whatever the file says
+  const hides = new Set();
+  for (const [id, to] of Object.entries(file.set)) {
+    const rule = bundled.has(id) && desk.rules.get(id);
+    if (!rule?.mayPress || rule.secret || dict(to).secret !== true) continue;
+    const why = !mayBeSecret(recordOf(desk, id)) ? NOT_SECRET
+      : dict(desk.campaign.tableRules?.set)[id] ? 'it was secret, and your players are shown it here. Keep it to yourself first, and take the file again' : null;
+    if (why) { plan.refused.push({ name: rule.name, why }); left.add(id); } else hides.add(id);
+  }
   // The rules as they would be with the new ones in: off, until the plan is taken.
   const [campaign, dm] = [structuredClone(desk.campaign), structuredClone(desk.dm || {})];
   addOwn(laidIn(campaign), plan.own.filter((r) => !r.secret));
   addOwn(hiddenIn(dm), plan.own.filter((r) => r.secret));
+  for (const id of hides) put(hiddenIn(dm), id, asIs(desk.rules.get(id)));
   const then = deskOf(campaign, desk.book, dm, desk.counts, desk.kept);
   const set = {};
   for (const [was, to] of Object.entries(file.set)) {
     const rule = then.rules.get(calls.get(was) || was);
-    if (refused.has(was) && !bundled.has(was)) continue;
+    if (left.has(was) || (refused.has(was) && !bundled.has(was))) continue;
     if (!rule) { plan.unknown.push(was); continue; }
     if (!isObject(to)) continue;
     set[rule.id] = to;
@@ -620,11 +684,13 @@ export function filePlan(desk, file) {
   }
   const asSet = setPlan(then, { set });
   // Secret rules are no part of a set, and one that is new here has to be told how it stands.
-  const mine = realMoves(then.rules, Object.entries(set).filter(([id]) => then.rules.get(id).secret).map(([id, to]) => ({ id, to })));
+  const mine = realMoves(then.rules, Object.entries(set).filter(([id]) => then.rules.get(id).secret).map(([id, to]) => ({ id, to })))
+    .map((m) => (hides.has(m.id) ? { ...m, bare: true } : m));
   const told = new Set([...asSet.moves, ...mine].map((m) => m.id));
   const off = plan.own.filter((r) => !told.has(r.id)).map((r) => then.rules.get(r.id))
     .map((r) => ({ id: r.id, name: r.name, secret: Boolean(r.secret), from: asIs(r), to: asIs(r) }));
-  return { ...plan, moves: [...asSet.moves, ...mine, ...off], notYet: asSet.notYet, rules: then.rules };
+  const stays = (x) => !left.has(x.id);
+  return { ...plan, moves: [...asSet.moves.filter(stays), ...mine, ...off], notYet: asSet.notYet, drops: asSet.drops.filter(stays), rules: then.rules };
 }
 
 /* ------------------------------------------------------------------ */

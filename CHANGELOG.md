@@ -35,7 +35,11 @@ What a player does reaches the fight. Reload any page that is still open.
   switched until you have seen what it would do. Nine rules can be changed today, the
   ones below. The others say "Not built yet" or where their switch is.
 - **House rules at this table.** Players read the rules you changed, in the same
-  families, from the sheet and from Settings. A secret one is never named there.
+  families, from the sheet and from Settings: what the book says, and after it only
+  what is different at this table. A secret one is never named there.
+- **System shock can be kept to yourself**, and it still works on your screen. The save
+  you ask for names no rule. Instant death cannot be secret: the players' own Damage
+  button plays it.
 - **What a sandbox takes along.** Kept in your library, its rules go with its campaign
   and never onto another one. Where that campaign has other rules already, the
   sandbox's goes in beside it as a copy.
@@ -55,7 +59,8 @@ What a player does reaches the fight. Reload any page that is still open.
   plain one against heroes below a level, and the DM's line says so.
 - **Dying as the table has it.** The number a death save needs, from 5 to 15. Failures
   can stay until a short or a long rest, whoever heals the hero. Dropping to 0 can
-  cost a level of exhaustion or two.
+  cost a level of exhaustion or two, and the sixth kills. When the table goes back to
+  the book, failures kept from before are forgotten the next time that hero drops.
 - **Instant death.** A hero struck to 0 dies at once when what is left over is as much
   as their most hit points, as the rulebook has it. A new campaign has it. One from
   before plays on without it, and the DM is offered it once.
@@ -65,9 +70,11 @@ What a player does reaches the fight. Reload any page that is still open.
   the die always makes it and a 1 never does. The chances, the roll's card, the DM's
   list and the save for a concentration count it the same.
 - **A change that waits for the end of a fight** is made when the DM clears the fight,
-  and before the next initiative is rolled.
+  and before the next initiative is rolled. Several changes of one rule wait together,
+  and taking a set drops what waits and says so first.
 - **Whose phone is behind.** When a player's last roll was by the rules as they were,
-  a line above the DM's order says whose, and to load the app again there.
+  a line above the DM's order says whose, and to load the app again there. Also at a
+  table that was opened without a campaign.
 - **The chance of a check.** A skill or a tool on the sheet says its chance against
   a DC in words and as a figure, with what lies on the hero counted in. What it
   cannot count it names beside the number.

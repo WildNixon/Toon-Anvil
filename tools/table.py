@@ -452,7 +452,7 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
         "campaignId": data.get("campaignId"),
         "campaignName": data.get("campaignName"),
         # Which rules this table plays by, for a phone to say which it has. None: as the app plays.
-        "rules": _shown(data.get("campaignId"))[1],
+        "rules": _shown(data.get("campaignId") or (campaign_marked() if data.get("open") else None))[1],
         "grants": visible_grants,
         # For the DM, who is told when a recap opens (app/core/recap.js).
         **({"sessionId": session_now(data)} if me and me.get("role") == "dm" else {}),
@@ -1415,6 +1415,18 @@ def _secret_rules(campaign_id) -> frozenset | None:
     except (OSError, Damaged):
         return None
     return frozenset() if kept is None else kept[0]
+
+
+def campaign_marked() -> str | None:
+    """The id of the campaign marked as the one being played. A pickup game names
+    none when it opens, and its phones play by the rules of that one."""
+    for path in sorted((ROOT / "data" / "campaigns").glob("*.json")):
+        try:
+            if _file_kept(path, lambda c: isinstance(c, dict) and bool(c.get("active"))):
+                return path.stem
+        except (OSError, Damaged):
+            continue
+    return None
 
 
 def _heroes_among(ids) -> list:
