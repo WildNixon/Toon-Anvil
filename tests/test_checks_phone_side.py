@@ -203,7 +203,7 @@ class Sending(Phone):
 
     def test_a_second_phone_is_told_and_shows_the_first_total(self):
         page = self.table()
-        other = self.open("sheet", token=self.kim)
+        other = self.open("now", token=self.kim)
         self.call(said=True, dc=15)
         self.shows(page, "The DM asks", ASK)
         self.shows(other, "The DM asks", ASK)
