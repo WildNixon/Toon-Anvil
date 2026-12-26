@@ -9,8 +9,8 @@
     "",
     "Set 2026-08-08, version 1, before the first sweep was graded."
   ],
-  "version": 2,
-  "setOn": "2026-08-08",
+  "version": 3,
+  "setOn": "2026-12-26",
   "_changelog": [
     "v2 (2026-08-08): added wipeRateScale and controlScale, and switched the",
     "survivability and control axes from RELATIVE to SCALED-ABSOLUTE.",
@@ -23,7 +23,22 @@
     "never be tuned. Both axes are now expressed in units of 'how much",
     "difference actually matters', which is defined at zero and stable near it.",
     "",
-    "The v1 tuning results were recomputed under v2 and are superseded."
+    "The v1 tuning results were recomputed under v2 and are superseded.",
+    "",
+    "v3 (2026-12-26): wipeRateScale (0.02) and controlScale (0.25) are out, and",
+    "fallRateScale is in. The composite is (damage + falls) / 2.",
+    "",
+    "Why: the simulated fight ends when the hero falls, so an early fall saves",
+    "the party. Counted in party wipes, resistance to weapon damage made a",
+    "standard subclass come out weaker in 12 of 12. Control counted how often a",
+    "button was pressed, and no fight plays what a condition or a push does: one",
+    "bonus action without any effect made a standard subclass 121 % over.",
+    "What no fight weighs is now named beside the number, and with something",
+    "like that in it a subclass is never called under.",
+    "",
+    "The campaign itself plays as before, to the digit. Answers of v2 are not",
+    "used any more, and subclasses balanced by v2 keep their numbers until",
+    "somebody balances them again."
   ],
 
   "spellCoverageGate": 0.70,
@@ -36,13 +51,14 @@
   "_invariantTolerance": "Any invariant violation is a defect. There is no acceptable non-zero count.",
 
   "balanceBand": 0.10,
-  "_balanceBand": "A homebrew subclass should sit within +/-10% of its SRD sibling on the composite of damage, survivability and control.",
+  "_balanceBand": "A homebrew subclass should sit within +/-10% of its SRD sibling on the composite of damage and falls. Inside it means that no large difference was seen, not that there is none.",
 
-  "wipeRateScale": 0.02,
-  "_wipeRateScale": "One unit of survivability difference = 2 percentage points of party-wipe rate per encounter. Used as an absolute divisor so the axis is defined at zero and not dominated by noise in a tiny rate.",
+  "fallRateScale": 0.25,
+  "_fallRateScale": "One unit of toughness difference = the hero goes down in 25 more or fewer of 100 fights. An absolute divisor, so the axis is defined at zero. The value is a first guess: with 0.15, 0.25 or 0.35 the same number of words changed on 60 homebrew subclasses.",
 
-  "controlScale": 0.25,
-  "_controlScale": "One unit of control difference = 0.25 control events per action. Absolute for the same reason: an SRD sibling can legitimately have zero control, and dividing by it is undefined.",
+  "campaign": 1,
+  "measure": 4,
+  "_campaign": "Which test campaign and which measure these bars are for, as in app/sim/measured.js. Another campaign gets bars of its own.",
 
   "minAblationN": 10,
   "_minAblationN": "Minimum paired seeds before an ablation delta may be quoted at all.",

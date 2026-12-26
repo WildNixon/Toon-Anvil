@@ -36,8 +36,10 @@ import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
 import { noAnswer, nowReading, readAgain, readingWords, SAY_ELSE, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
-import { balanceButton, balancePanel, bookRead, libraryRead, offerCard, pagesRead, useBalance } from './balance-ui.js';
+import { balanceButton, balancePanel, bookRead, libraryRead, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
 import { doubtsOf, isConfirmed, keyOf, offWords, tunedOf, useSpells, whyNoClass, withOwn } from './balance.js';
+import { notWeighedWords } from '../sim/executable.js';
+import { MEASURED_BY } from '../sim/measured.js';
 import { recompute, go } from '../app.js';
 
 export const title = 'Homebrew';
@@ -967,7 +969,7 @@ const analysisOf = (brew) => { const a = analyses.get(brew.id); return a?.of ===
  * quietly burning that on every ingest would make the app feel broken.
  */
 export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
-  const { HOW, score, SIBLING, tune } = await import('../sim/tune.js');
+  const { HOW, leftOut, score, SIBLING, tune, wordOf } = await import('../sim/tune.js');
   const saved = rules().homebrew;
   // One of a class of the user's own: measured by the level of that class, as "Balance all" does it.
   let own = withOwn([{ brew: rawBrew }], saved, SIBLING)[0].own || null;
@@ -1001,7 +1003,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
     }));
     return {
       stDpr: mean(runs, 'stDpr'), dpr: mean(runs, 'dpr'),
-      wipeRate: mean(runs, 'wipeRate'), cpa: mean(runs, 'cpa'),
+      fallRate: mean(runs, 'fallRate'), wipeRate: mean(runs, 'wipeRate'), cpa: mean(runs, 'cpa'),
       downRate: mean(runs, 'downRate'), runs,
     };
   };
@@ -1010,6 +1012,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   const sibId = SIBLING[brew.class];
   let sibling = null;
   let sc = null;
+  let left = leftOut(brew, sources);
   if (sibId) {
     const sibM = measure(sibId, { sources: { ...sources, homebrew: [] } });
     const cls = sources.classes.find((x) => x.id === brew.class);
@@ -1027,6 +1030,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
     if (across.judging.judged && across.itself.hold !== 'alone') {
       sibling = { name: `the level of ${own.cls.name}`, metrics: across.level.a };
       sc = { composite: across.itself.composite, axes: across.itself.axes };
+      left = across.itself.left;
     }
   }
 
@@ -1082,10 +1086,11 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   let tuned = null;
   let again = '';
   let searched = false;
-  if (autoBalance && sc && Math.abs(sc.composite) > HOW.band && (!own || across.tune)) {
+  const word = sc && wordOf(sc.composite, left);
+  if (autoBalance && sc && !['level', 'atleast'].includes(word) && (!own || across.tune)) {
     const result = await tune({
       brew, sources, monsters: c.monsters, spells: c.spells,
-      mechanics: mechFile.mechanics, ...HOW, seeds,
+      mechanics: mechFile.mechanics, ...HOW, seeds, left,
       ...(own ? across.tune : { measured: { mine, sibling: sibling.metrics } }),
     });
     searched = true;
@@ -1097,16 +1102,16 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
     if (changes.length) { balanced = result.variant; tuned = { applied: result.applied, variant: result.variant }; }
     if (result.check) {
       const found = { before: sc.composite, after: result.finalScore.composite, applied: result.applied, check: result.check };
-      again = `Played again with other dice: ${offWords(result.check.before)} before, ${offWords(result.check.after)} after. ${isConfirmed(found)
+      again = `Played again with other dice: ${offWords(result.check.before, left)} before, ${offWords(result.check.after, left)} after. ${isConfirmed(found)
         ? doubtsOf({ brew: rawBrew, result: found }).join(' ') : 'So the change did no good there, and it was the dice that made it look better. Your own numbers are the safer choice.'}`;
     }
   }
 
   const analysis = sc ? {
     composite: sc.composite, axes: sc.axes, sibling,
-    inBand: Math.abs(sc.composite) <= HOW.band,
-    changes, again, metricVersion: 'bars v2',
-    metrics: { stDpr: mine.stDpr, wipeRate: mine.wipeRate, cpa: mine.cpa },
+    inBand: word === 'level', word, left, by: MEASURED_BY,
+    changes, again, metricVersion: `measure ${MEASURED_BY.measure}, test campaign ${MEASURED_BY.campaign}`,
+    metrics: { stDpr: mine.stDpr, fallRate: mine.fallRate },
   } : null;
 
   return { brew, balanced, tuned, triedBalance: autoBalance, searched, of: fingerprint(rawBrew), analysis, across: across?.words || null, guide, ablations, seeds };
@@ -1260,6 +1265,8 @@ function outputsBlock(rawBrew) {
   return wrap;
 }
 
+const VERDICT = { level: 'No large difference seen', atleast: 'At least level', over: 'Outside the band', under: 'Outside the band' };
+
 /** Compact in-app view of what the measurement found. */
 function analysisSummary(res, rawBrew) {
   const { analysis, guide, ablations, seeds } = res;
@@ -1271,14 +1278,17 @@ function analysisSummary(res, rawBrew) {
 
   if (analysis) {
     box.append(el('div', { style: 'display:flex;gap:9px;align-items:baseline;flex-wrap:wrap' },
-      el('strong', {}, analysis.inBand ? 'Balanced' : 'Outside the band'),
+      el('strong', {}, VERDICT[analysis.word]),
       el('span', { class: `chip ${analysis.inBand ? 'ok' : 'warn'}` },
         pct(analysis.composite)),
       el('span', { class: 'muted', style: 'font-size:13px' },
         `vs ${analysis.sibling?.name || 'SRD sibling'} · ${seeds} paired seeds`)));
     box.append(el('div', { class: 'mono muted', style: 'font-size:12px;margin-top:5px' },
-      `damage ${pct(analysis.axes.dDmg)} · survivability ${pct(analysis.axes.dSurv)}`
-      + ` · control ${pct(analysis.axes.dCtl)}`));
+      `damage ${pct(analysis.axes.dDmg)} · toughness ${pct(analysis.axes.dSurv)}`));
+    if (analysis.left.length) {
+      box.append(el('p', { class: 'fine hb-left', style: 'margin:8px 0 0' }, `${analysis.word === 'atleast'
+        ? `At least level with ${analysis.sibling?.name || 'its sibling'}, and ${offWords(analysis.composite)} without what is not weighed. ` : ''}${notWeighedWords(analysis.left)}`));
+    }
     if (analysis.changes.length) {
       box.append(el('div', { class: 'eyebrow', style: 'margin-top:9px' }, 'Auto-balanced'));
       for (const c of analysis.changes) {
@@ -1289,9 +1299,11 @@ function analysisSummary(res, rawBrew) {
       box.append(el('p', { class: 'muted', style: 'font-size:14px;margin:8px 0' },
         'These are not in use yet. Keeping them saves them for every hero who has it. Your own numbers stay beside them, so you can go back at any time.'),
       el('button', { class: 'act small', onClick: () => keepVersion(rawBrew, res) }, 'Keep this version'));
+    } else if (res.triedBalance && analysis.word === 'atleast') {
+      box.append(el('p', { class: 'muted', style: 'font-size:14px;margin-top:8px' }, 'So no number was made stronger: it could be making up for just that.'));
     } else if (res.triedBalance && (analysis.inBand || res.searched)) {      // else what is said below tells why none was tried
       box.append(el('p', { class: 'muted', style: 'font-size:14px;margin-top:8px' }, analysis.inBand
-        ? 'It is balanced already, so no number was changed.' : 'No change of a number brought it closer, so none was changed.'));
+        ? 'No large difference was seen, so no number was changed.' : 'No change of a number brought it closer, so none was changed.'));
     }
   } else if (!res.across) {
     box.append(el('p', { class: 'muted' },
@@ -1614,6 +1626,8 @@ function libraryPanel() {
   panel.append(el('span', { class: 'lvl' }, 'Library'));
   panel.append(el('div', { class: 'hb-title' }, el('h3', {}, `Your homebrew (${homebrew.length})`),
     homebrew.length ? balanceButton('your homebrew', async () => itemsOfSaved()) : null));
+  const old = oldNotice(homebrew, (ids) => itemsOfSaved().filter((x) => ids.includes(x.id)));
+  if (old) panel.append(old);
 
   if (!homebrew.length) {
     panel.append(el('p', { class: 'muted' }, 'Nothing imported yet.'));

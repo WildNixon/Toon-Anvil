@@ -233,6 +233,7 @@ const SHELL = [
   './sim/policy.js',
   './sim/invariants.js',
   './sim/executable.js',
+  './sim/measured.js',
   './sim/engine.js',
   './sim/corpus.js',
   './modes/dm/runner.js',

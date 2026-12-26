@@ -28,7 +28,7 @@ QUICK = """
 export function runCampaign({ classId, subclassId, sources }) {
   const brew = sources.homebrew.find((h) => h.id === subclassId);
   const ac = brew ? brew.features.flatMap((f) => f.effects).find((e) => e.type === 'ac_formula')?.base ?? 12 : 12;
-  const metrics = { stDpr: 10 * (1 + (ac - 12) * 0.35), dpr: 10, wipeRate: 0.02, cpa: 0, downRate: 0, encounters: 1 };
+  const metrics = { stDpr: 10 * (1 + (ac - 12) * 0.35), dpr: 10, fallRate: 0.4, wipeRate: 0.02, cpa: 0, downRate: 0, encounters: 1 };
   return { metrics, violations: [] };
 }
 """

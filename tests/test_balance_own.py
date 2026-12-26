@@ -20,7 +20,7 @@ SAYS = "\nconsole.log(JSON.stringify(out));"
 
 
 def rules(script):
-    return ask(LOAD + script + SAYS)
+    return ask(LOAD + script + SAYS, timeout=180)     # real campaigns
 
 
 @unittest.skipUnless(NODE, "node is not installed")

@@ -9,6 +9,7 @@
 import { compendia, dataFile } from '../core/db.js';
 import { HOW, tune } from './tune.js';
 import { measureOwn } from './across.js';
+import { MEASURED_BY } from './measured.js';
 import { withClass } from './ownhero.js';
 
 let rules = null;
@@ -23,7 +24,9 @@ async function load() {
 
 /**
  * `brew` has its effects (acceptSuggestions). `sibling` is what an earlier
- * answer gave back for this class, so that it is measured once. `own` is
+ * answer gave back for this class, so that it is measured once. In the answer
+ * `left` is what no fight weighs in it, and `by` which campaign and which measure
+ * it came from. `own` is
  * { cls, subs } for one of a class of the user's own: that class, and all of
  * its subclasses as they are written.
  */
@@ -37,6 +40,7 @@ export async function judge(brew, { sibling = null, pause = null, own = null } =
   return {
     against: cls?.subclasses?.find((s) => s.id === got.siblingId)?.name || got.siblingId,
     before: got.baselineScore.composite, after: got.finalScore.composite, axes: got.finalScore.axes, check: got.check,
+    left: got.left, by: got.by,
     applied: got.applied.map(({ knob, from, to, at }) => ({ knob, from, to, at })),
     sibling: { a: got.sibling, b: got.siblingB, c: got.siblingC },
   };
@@ -53,7 +57,7 @@ async function judgeOwn(brew, own, { sources, ...rest }, level, pause) {
   const { judged } = got.judging;
   const said = { judged, hold: got.itself?.hold || null, ...got.words };
   const answer = { against: `the level of ${own.cls.name}`, before: got.itself?.composite ?? null, after: got.itself?.composite ?? null,
-    axes: got.itself?.axes || null, check: null, applied: [], own: said, sibling: got.level };
+    axes: got.itself?.axes || null, check: null, applied: [], own: said, left: got.itself?.left || [], by: MEASURED_BY, sibling: got.level };
   if (!got.tune) return answer;
   const t = await tune({ ...HOW, ...rest, ...got.tune, brew, pause, sources: { ...withClass(sources, own.cls), homebrew: [brew] } });
   return { ...answer, after: t.finalScore.composite, axes: t.finalScore.axes, check: t.check,

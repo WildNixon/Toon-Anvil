@@ -25,6 +25,7 @@ import {
   chooseAction, chooseReaction, shouldShortRest, hitDiceToSpend,
 } from './policy.js';
 import { checkAll } from './invariants.js';
+import { CAMPAIGN } from './measured.js';
 import { chosen, kitOf, pointsOf, priorityOf, withOwnRules } from './ownhero.js';
 
 /** Ability priority per class, used to assign the standard array. */
@@ -273,6 +274,9 @@ function runCombat(state, encounter, rng, cov, violations, where, allies,
   let damageDealt = 0;
   let damageTaken = 0;
   let hitRoundCap = false;
+  // Did the hero go down in this fight, once or more? Set where the blow lands:
+  // what is left of the hit points afterwards is after an ally picked them up.
+  let fell = false;
   // Rounds in which the character actually had a living target and acted.
   // Dividing damage by total rounds instead would credit the character with
   // zero output for rounds where the fight was already over - which measures
@@ -431,6 +435,7 @@ function runCombat(state, encounter, rng, cov, violations, where, allies,
             // and it counts the amount that ACTUALLY landed - crediting the raw
             // roll would make resistance invisible in dtpr.
             if (victim === pc) {
+              if (pc.hp <= 0) fell = true;
               const landed = res.events.find((e) => e.type === 'damage_taken');
               damageTaken += landed ? landed.payload.amount : amount;
               for (const ev of res.events) bump(cov.eventTypes, ev.type);
@@ -501,7 +506,7 @@ function runCombat(state, encounter, rng, cov, violations, where, allies,
   }
 
   return {
-    round, damageDealt, damageTaken, died, pcActions,
+    round, damageDealt, damageTaken, died, fell, pcActions,
     singleTargetDealt, control, reactionsUsed,
     survivedAtHp: pc.hp, hitRoundCap,
     enemiesDefeated: enemies.filter((e) => e.hp <= 0).length,
@@ -718,7 +723,7 @@ export function runCampaign(cfg) {
     const levelStats = {
       level, encounters: 0, damageDealt: 0, damageTaken: 0,
       rounds: 0, pcActions: 0, singleTargetDealt: 0, control: 0,
-      reactionsUsed: 0, downed: 0, wipes: 0, shortRests: 0, longRests: 0,
+      reactionsUsed: 0, falls: 0, downed: 0, wipes: 0, shortRests: 0, longRests: 0,
       roundCaps: 0,
     };
 
@@ -753,6 +758,7 @@ export function runCampaign(cfg) {
         levelStats.reactionsUsed += result.reactionsUsed;
         totalRounds += result.round;
         if (result.hitRoundCap) levelStats.roundCaps += 1;
+        if (result.fell) levelStats.falls += 1;
         if (result.survivedAtHp <= 0) levelStats.downed += 1;
 
         // A party wipe is RECORDED, not fatal to the run.
@@ -823,6 +829,8 @@ export function runCampaign(cfg) {
 
   return {
     classId, subclassId, seed, ablate,
+    // Which test campaign this was. Numbers of two of them are never compared.
+    campaign: CAMPAIGN,
     // "Completed" now means the run produced data at every level, which is
     // what the sweep needs. Survivability lives in wipeRate, not here.
     completed: perLevel.length === maxLevel,
@@ -849,6 +857,8 @@ function summarise(perLevel) {
     rounds,
     damageDealt: sum('damageDealt'),
     damageTaken: sum('damageTaken'),
+    // Fights in which the hero went down, whoever picked them up again.
+    falls: sum('falls'),
     downed: sum('downed'),
     shortRests: sum('shortRests'),
     longRests: sum('longRests'),
@@ -871,6 +881,9 @@ function summarise(perLevel) {
     cpa: actions ? +(sum('control') / actions).toFixed(4) : 0,
     dtpr: rounds ? +(sum('damageTaken') / rounds).toFixed(3) : 0,
     downRate: encounters ? +(sum('downed') / encounters).toFixed(4) : 0,
+    // How tough the hero is. Not the wipes: the fight ends when the hero falls,
+    // so an early fall saves the party, and a tough hero has more of them.
+    fallRate: encounters ? +(sum('falls') / encounters).toFixed(5) : 0,
     wipes: sum('wipes'),
     wipeRate: encounters ? +(sum('wipes') / encounters).toFixed(5) : 0,
   };

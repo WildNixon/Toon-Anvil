@@ -105,8 +105,8 @@ What a player does reaches the fight. Reload any page that is still open.
   book.pdf` sets a book's own contents against what was found.
 - **Balance all.** On each book in "From your PDFs", on "Your homebrew" and on
   several pages that were imported together. Every subclass is measured against one
-  from the rules, and a list shows which are balanced already, which would change and
-  from what number to what, and which cannot be measured and why. Nothing is changed
+  from the rules, and a list shows where no large difference was seen, which would change
+  and from what number to what, and which cannot be measured and why. Nothing is changed
   until you press Keep, on a row or for all. Left out of Keep all, with the reason on
   the row: a number you set or a text you put right by hand, one you went back from, a
   subclass of which less than half was measured, a change that goes the wrong way, and
@@ -194,7 +194,13 @@ What a player does reaches the fight. Reload any page that is still open.
 - A check card is drawn at a table with or without a fight.
 - After a save, the DM is told **who failed**, by name, and no longer only how many.
 - The Story says who healed a hero, and with what.
-- The measure is about three times as quick, with the same numbers.
+- The measure is about three times as quick.
+- **The balance number is the average of two things**: the damage a hero does, and how
+  often the hero goes down in a fight. Why it changed stands under Fixed. Inside the
+  10% it now says "No large difference seen" and no longer "Balanced".
+- **Beside a standard class** a class of your own has one band, 75%. Four in five pairs
+  of the twelve standard classes lie within that by the new number, and those that are
+  alike lie no nearer to each other than others. It was 40%, or 135% for some.
 - **The words of a homebrew feature are read more strictly.** A rule is taken only
   where the words give it whole, in the wording of 2014 and of 2024. Something that
   lasts for a time, is one of several, or has a limit the app does not know is left for
@@ -202,6 +208,24 @@ What a player does reaches the fight. Reload any page that is still open.
   the hero, spells by name, uses and what brings them back. Rules you saved stay.
 
 ### Fixed
+- **The balance of a subclass was wrong in two ways**, in "Balance all", in "Measure +
+  auto-balance" and in the play guide.
+  - *Toughness counted the wrong way round.* It was how often the whole party fell. But
+    a simulated fight ends when the hero falls, so a hero who fell early saved the
+    party, and one who takes half damage from weapons came out weaker than one who does
+    not. It now counts how often the hero goes down.
+  - *Any button counted as strength.* A bonus action that does nothing at all made a
+    standard subclass "121% over", and changes to its dice were offered for that. No
+    simulated fight plays what a condition, a push or a help does. Such actions are no
+    longer in the number: they are named beside it, as "Not weighed". While there is
+    one that its neighbour has not, a subclass is called "at least level" and never
+    under, and no number is made stronger to make up for it.
+  - Many verdicts change. By a count made from stored runs before this was built, 75 of
+    120 homebrew subclasses get another. That count was not made again in the app.
+    What was measured before is not used any more and is measured anew.
+  - **Subclasses that were balanced by the old number keep their numbers.** The library
+    names them once and offers to balance them again. "Go back to your own numbers"
+    works as before.
 - **A damaged page of a PDF is named.** One broken link could cost a whole page
   without a word. It costs nothing now, and a page that cannot be read, or only in
   part, is said by its number. Letters far too small to see, or printed as in a
@@ -269,6 +293,13 @@ What a player does reaches the fight. Reload any page that is still open.
 ### Not yet
 - How much of a homebrew subclass the app carries out, rule by rule, is worked out
   and tested, and no screen shows it yet.
+- The balance hardly sees one point of armour class, and of holding foes, healing and
+  help for others it sees nothing. The simulated days and fights are the same as before,
+  with one hero and three plain allies; healing spells heal nobody there. An action
+  that takes the hero's whole turn and does no damage can still lower the number.
+- "Plays most like" in the play guide is silent until the reference library is measured
+  again on the simulator page. The numbers that came with the app are of an older
+  measure, and are no longer laid beside new ones.
 - Balance all and "Measure" count the spells of the rules only. A spell you made
   is cast in the simulator's own runs, and is not in those two measures.
 - How strong a made spell is, is said for damage and healing. A spell that does

@@ -18,6 +18,7 @@
  */
 
 import { classNamed, esc, saveFile } from '../core/store.js';
+import { notWeighedWords } from '../sim/executable.js';
 
 /** Trusted-ish inline markdown from ingested prose. Escaped first. */
 function md(text) {
@@ -143,19 +144,20 @@ function rollTableSection(tables) {
 
 function verdictBlock(analysis) {
   if (!analysis) return '';
-  const { composite, axes, sibling, inBand, changes = [], metricVersion } = analysis;
+  const { composite, axes, sibling, inBand, word, left = [], changes = [], metricVersion } = analysis;
+  const atleast = word === 'atleast';
   const pct = (v) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(0)}%`;
   return `<div class="verdict">
     <div class="eyebrow" style="color:var(--accent)">Balance</div>
-    <h2>${inBand ? 'Balanced' : 'Outside the band'}</h2>
+    <h2>${inBand ? 'No large difference seen' : atleast ? 'At least level' : 'Outside the band'}</h2>
     <p>Measured against <strong>${esc(sibling?.name || 'its SRD sibling')}</strong>
       over simulated campaigns to level 20.
       Composite <strong>${pct(composite)}</strong>
-      ${inBand ? '&mdash; inside the &plusmn;10% band.' : '&mdash; outside the &plusmn;10% band.'}</p>
+      ${inBand ? '&mdash; inside the &plusmn;10% band.' : atleast ? '&mdash; without what is not weighed, so it is not called weaker.' : '&mdash; outside the &plusmn;10% band.'}</p>
+    ${left.length ? `<p>${esc(notWeighedWords(left))}</p>` : ''}
     <div class="stats">
       <div class="stat"><div class="k">Damage</div><div class="v">${pct(axes.dDmg)}</div></div>
-      <div class="stat"><div class="k">Survivability</div><div class="v">${pct(axes.dSurv)}</div></div>
-      <div class="stat"><div class="k">Control</div><div class="v">${pct(axes.dCtl)}</div></div>
+      <div class="stat"><div class="k">Toughness</div><div class="v">${pct(axes.dSurv)}</div></div>
     </div>
     ${changes.length ? `
       <div class="eyebrow" style="color:var(--accent);margin-top:14px">What was changed</div>
@@ -168,12 +170,12 @@ function verdictBlock(analysis) {
       </div>
       <p style="font-size:14px;color:rgba(238,241,239,.6)">
         These adjustments are this tool's opinion, computed under metric
-        ${esc(metricVersion || 'v2')}. A subclass can be deliberately strong for a
+        ${esc(metricVersion || 'not named')}. A subclass can be deliberately strong for a
         particular table &mdash; the original is one click away and the source file
         was never modified.</p>`
       : `<p style="font-size:14px;color:rgba(238,241,239,.6)">${
-        inBand
-          ? 'No changes were needed &mdash; this is already inside the band.'
+        inBand || atleast
+          ? (inBand ? 'No changes were needed &mdash; this is already inside the band.' : 'No number was made stronger: it could be making up for what is not weighed.')
           : 'Auto-balance was not run, so nothing here has been changed. The '
             + 'measurement above says it sits outside the band; whether that is '
             + 'a problem is a decision for your table. Re-run with auto-balance '

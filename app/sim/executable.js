@@ -120,6 +120,47 @@ export function executableSplit(brew) {
   };
 }
 
+/** Of one rule: 'all' when no fight weighs what it does, 'more' when only its damage is weighed, else null. */
+export function inert(e) {
+  if (e.type === 'reaction_option') return reactionVerdict(e).executable ? null : 'all';
+  if (e.type !== 'action_option') return null;
+  if (!e.expectedDamage) return 'all';
+  return e.conditions?.length || e.forcedMove ? 'more' : null;
+}
+
+/**
+ * What a thing brings that no fight weighs, by the name of the feature: an
+ * action or a reaction that does no damage in the simulator, or that does more
+ * than its damage. A foe that is Frightened, held or pushed fights on here just
+ * as before, so such an action is not worth nothing: it is not known what it is
+ * worth. It is named, and it is no part of the number.
+ *
+ * `beside` is what the thing is compared with: what that has too is left out.
+ * Returns [{ name, more }], `more` when the damage is weighed and the rest is not.
+ */
+export function notWeighed(thing, beside = null) {
+  const found = (x) => (x?.features || []).flatMap((f) => (f.effects || []).map((e) => ({ name: f.name || e.name, e, is: inert(e) }))
+    .filter((r) => r.is));
+  const theirs = new Set(found(beside).map((r) => JSON.stringify(r.e)));
+  const out = new Map();
+  for (const { name, e, is } of found(thing)) {
+    if (theirs.has(JSON.stringify(e))) continue;
+    out.set(name, { name, more: is === 'more' && (out.get(name)?.more ?? true) });
+  }
+  return [...out.values()];
+}
+
+/** "Not weighed: Lamp Dance, Quiet Step. No fight shows what they do.", or '' when there is nothing. */
+export function notWeighedWords(list) {
+  if (!list?.length) return '';
+  const names = list.map((x) => (x.more ? `${x.name} beyond its damage` : x.name));
+  return `Not weighed: ${names.join(', ')}. No fight shows what ${list.length > 1 ? 'they do' : list[0].more ? 'else it does' : 'it does'}.`;
+}
+
+/** A bundled class or subclass with its rules on it, as a homebrew one has them. */
+export const ruled = (thing, id, srdEffects) => ({ ...thing, custom: false,
+  features: (thing.features || []).map((f) => ({ ...f, effects: f.effects?.length ? f.effects : srdEffects?.[id]?.[f.name] || [] })) });
+
 /**
  * Actions that cost a resource nothing grants.
  *

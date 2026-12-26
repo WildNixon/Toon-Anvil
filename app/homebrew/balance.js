@@ -6,7 +6,8 @@
  * A thing to measure is { key, id, name, brew, where, ... }, `brew` as it lies
  * on the bench, and its `status` goes from 'waits' over 'runs' to 'done',
  * 'cannot' (with `why`) or 'failed' (with `why`). Its `result` is judge()'s:
- * { against, before, after, axes, applied, check, sibling, own? }. Nothing here changes a brew.
+ * { against, before, after, axes, applied, check, left, by, sibling, own? }, `left` being what no fight weighs in it
+ * and `by` the campaign and the measure it came from. Nothing here changes a brew.
  *
  * Pure but for the lanes and the spells it is given.
  */
@@ -14,7 +15,8 @@
 import { acceptSuggestions, isOn } from './mapping.js';
 import { cap, inWords, ownOf } from '../core/store.js';
 import { fingerprint, numberName, readAt, same, withOwnNumbers, writeAt } from './rules.js';
-import { NOT_EXECUTED, reactionVerdict } from '../sim/executable.js';
+import { inert, NOT_EXECUTED } from '../sim/executable.js';
+import { MARK } from '../sim/measured.js';
 import { hashString } from '../core/rng.js';
 import { mainAbilities } from '../sim/closest.js';
 import { playable } from '../sim/ownhero.js';
@@ -31,8 +33,8 @@ const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 /* ------------------------------------------------------------------ */
 
 const mapped = (f) => (f.effects || []).filter((e) => e.type !== 'narrative_only');
-/** Does a simulated fight notice this rule? A skill is a rule, and no fight asks for it. */
-const inFights = (e) => (e.type === 'reaction_option' ? reactionVerdict(e).executable
+/** Does a simulated fight weigh this rule? A skill is a rule, and no fight asks for it. An action that only frightens is pressed there, and nothing comes of it. */
+const inFights = (e) => (['reaction_option', 'action_option'].includes(e.type) ? inert(e) !== 'all'
   : e.type === 'always_prepared_spells' ? Object.values(e.byLevel || {}).flat().some((name) => playable(name, book))
     : !(e.type in NOT_EXECUTED));
 /** What the simulator knows of spells, { spells, mechanics }. Until it is told, no spell counts: Light and Knock are in no fight. */
@@ -76,7 +78,12 @@ export function whyNot(brew, siblings, own = null) {
   return null;
 }
 
-/** What an answer belongs to. The dice go by the id, so two of the same rules may differ a little. */
+/**
+ * What an answer belongs to. The dice go by the seed alone: a subclass and its
+ * sibling meet the same foes with the same dice, and two of the same rules under
+ * two ids come out the same. The id is in it because it is the same thing that
+ * is looked for again, and kept or gone back from.
+ */
 export function keyOf(brew) {
   const text = `${brew.id}|${fingerprint(brew)}`;
   return `${hashString(text).toString(36)}-${hashString(`${text}|again`).toString(36)}-${text.length}`;
@@ -113,8 +120,8 @@ export function withOwn(items, homebrew, siblings) {
     return known.get(id) ? { ...item, own: known.get(id) } : item;
   });
 }
-/** What its answer is kept under. */
-export const answerKey = (item) => (item.own ? `${item.key}-${item.own.mark}` : item.key);
+/** What its answer is kept under: with the campaign and the measure, so that another of either is another answer. */
+export const answerKey = (item) => `${MARK}-${item.own ? `${item.key}-${item.own.mark}` : item.key}`;
 
 /* ------------------------------------------------------------------ */
 /* after it                                                            */
@@ -179,6 +186,8 @@ export const isStillOff = ({ after, check }) => Math.max(Math.abs(after), Math.a
  *   change    numbers would move
  *   unsure    numbers moved in the search, and played again it did no good
  *   level     balanced already, and enough of it was in the measure to say so
+ *   atleast   under, but something in it is not weighed that its sibling has not, so
+ *             nobody can say that it is weak, and no number is made stronger for it
  *   thin      nothing to move, and too little of it was measured, or none, to call it balanced
  *   off       not level, and no number that would help
  *   held      not level, and no number was tried: across.js says why
@@ -194,8 +203,12 @@ export function groupOf(item) {
   if (changesOf(item.brew, item.result).length) return isConfirmed(item.result) ? 'change' : 'unsure';
   if (isThin(countsOf(item.brew)) || (!own && isUnseen(item.result))) return 'thin';
   if (Math.abs(item.result.after) <= BAND) return 'level';
+  if (isFloor(item.result)) return 'atleast';
   return own?.hold ? 'held' : 'off';
 }
+
+/** Under, and something in it is not weighed that its sibling has not: at least level, then. */
+export const isFloor = ({ after, left }) => after < -BAND && Boolean(left?.length);
 
 /** Why a change is for a person to look at, and not for "Keep all": sentences, or none. */
 export function doubtsOf({ brew, result }) {
@@ -210,14 +223,18 @@ export function doubtsOf({ brew, result }) {
 /** May "Keep all" take it? */
 export const inKeepAll = (item) => !item.kept && groupOf(item) === 'change' && !doubtsOf(item).length;
 
-/** 0.39 -> "39% over". The average of damage, survival and control, so it is no 39% more damage. */
-export function offWords(n) {
+/**
+ * 0.39 -> "39% over". The average of damage and toughness, so it is no 39% more damage.
+ * With something `left` that is not weighed it is never called under.
+ */
+export function offWords(n, left = []) {
   const by = Math.round(Math.abs(n) * 100);
+  if (by && n < 0 && left?.length) return `at least level (${by}% under without what is not weighed)`;
   return by ? `${by}% ${n > 0 ? 'over' : 'under'}` : 'level';
 }
 
-const AXES = { dDmg: 'the damage it does', dSurv: 'how often the party falls', dCtl: 'how much it holds foes back' };
-/** What most of a difference comes from, or null when it is level. Holding foes back is no number that can be moved. */
+const AXES = { dDmg: 'the damage it does', dSurv: 'how often the hero goes down in a fight' };
+/** What most of a difference comes from, or null when it is level. */
 export function mostly(result) {
   if (Math.abs(result.after) <= BAND || !result.axes) return null;
   const [axis] = Object.entries(result.axes).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0];
