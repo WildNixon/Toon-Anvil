@@ -6,6 +6,8 @@
  *   node tools/scales.mjs subclass --write      the same, and writes app/sim/scales/subclass-numbers.js
  *        --campaign written-1    only this campaign; the other one stays as it is in the file
  *        --jobs 2                so many at once
+ *        --same-measure          write though the engine plays otherwise and the measure number is the old one: only
+ *                                while nobody has kept an answer of that campaign, and the file says that it was used
  *        --raw FILE              every campaign played goes into FILE, and one that is there is not played again
  *
  * What it writes, and by which rule. The rules were set before the first run of this script:
@@ -23,6 +25,9 @@
  *
  * It does not write when a bar is missed, and says which. The first campaign is the exception: it keeps the
  * bands it has, whatever it misses, for it is on its way out and kept answers were made with them.
+ *
+ * Nor does it write when the engine plays otherwise than the file says and the measure number was not
+ * raised: the check would be green again, and old answers would stand beside new ones under one mark.
  */
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
@@ -79,6 +84,23 @@ const NOTHING = [bonus({ forcedMove: 5 }), [{ type: 'initiative_bonus', value: 1
   [{ type: 'save_bonus', value: 1, abilities: ['int'] }], bonus({ ...save('int'), expectedDamage: 1 }), [{ type: 'resistance', types: ['thunder'] }],
   [{ type: 'condition_immunity', conditions: ['Deafened', 'Charmed'] }], [{ type: 'crit_range', range: 20 }],
   [{ type: 'reaction_option', name: 'P', action: 'reaction', trigger: 'takes_damage', damageTypes: ['thunder'], response: { kind: 'reduce_damage', dice: '1d4' } }]];
+/** A price in a pool that comes with it. */
+const pool = { type: 'resource', name: 'P', max: 'classLevel', recharge: 'long' };
+const reaction = (response) => [{ type: 'reaction_option', name: 'R', action: 'reaction', trigger: 'hit_by_attack', response }];
+const fire = { type: 'always_prepared_spells', byLevel: { 5: ['Fireball'] } };
+/**
+ * What the engine plays for a homebrew subclass alone, and nothing above plants: class -> name -> rules. Only for the
+ * probe. No standard hero has any of it, so without these a change to it was seen by nobody.
+ */
+const ONLY = {
+  fighter: { sure: bonus({ expectedDamage: 25 }), area: bonus({ ...save('dex'), expectedDamage: 15, aoe: true }), whole: bonus({ ...save('dex'), action: 'action', expectedDamage: 60 }),
+    paid: [pool, ...bonus({ ...save('dex'), expectedDamage: 25, cost: { resource: 'P', amount: 1 } })],
+    halve: reaction({ kind: 'reduce_damage', halve: true }), shrug: reaction({ kind: 'reduce_damage', resist: true }), back: reaction({ kind: 'counterattack' }),
+    steady: [{ type: 'advantage_rule', mode: 'advantage', on: 'Dexterity saving throws' }], calm: [{ type: 'condition_immunity', conditions: ['Frightened', 'Prone', 'Poisoned'] }] },
+  monk: { fists: [{ type: 'damage_rider', dice: '3d8', damageType: 'force', trigger: 'unarmed_hit' }] },
+  cleric: { free: [{ ...fire, atWill: true }], pool: [pool, { ...fire, pool: 'P' }] },
+  sorcerer: { cantrip: [{ type: 'spell_damage', cantripsOf: 'Sorcerer', value: 'cha' }] },
+};
 const PROBES = { '': null, ...Object.fromEntries(Object.entries(PLANTED).flatMap(([kind, sizes]) => sizes.map((e, i) => [`${kind}${i + 1}`, e]))),
   ...Object.fromEntries(NOTHING.map((e, i) => [`nothing${i}`, e])) };
 
@@ -97,8 +119,10 @@ function withRule(classId, effects) {
     ...its.features.map((f, i) => ({ id: `s${i}`, ...f, effects: srdEffects[id]?.[f.name] || srdEffects[classId]?.[f.name] || [] })),
     { id: 'p', name: 'P', level: 3, text: 'Probe.', effects }] };
 }
-const cfgOf = (classId, probe) => (PROBES[probe] ? { classId, subclassId: 'probe', sources: { ...sources, homebrew: [withRule(classId, PROBES[probe])] } }
-  : { classId, subclassId: SIBLING[classId], sources });
+function cfgOf(classId, probe) {
+  const effects = PROBES[probe] || ONLY[classId]?.[probe];
+  return effects ? { classId, subclassId: 'probe', sources: { ...sources, homebrew: [withRule(classId, effects)] } } : { classId, subclassId: SIBLING[classId], sources };
+}
 function play(campaignId, classId, probe, seed) {
   const campaign = CAMPAIGNS[campaignId];
   const m = playFitted({ ...cfgOf(classId, probe), monsters, spells, mechanics, seed, ...(campaign ? { campaign } : {}) }).metrics;
@@ -194,11 +218,13 @@ function proofOf(got, campaignId, blocks, size, band) {
   const closestOf = (id) => closestClass({ ...classes.find((c) => c.id === id), custom: false }, classes).id;
   const pairs = between(CLASSES, (a, b) => score(heroes[a], heroes[b]).composite, closestOf, blocks * size);
   const biggest = found(rows, 2);
+  // Of armour nothing is planted where it changes nothing: isPlanted().
+  const notPlanted = Object.fromEntries(['ac', 'lessac'].map((kind) => [kind, CLASSES.filter((c) => !has(c, `${kind}1`))]));
   const some = (list) => round(share(found(rows.filter(list), 2)));
   return { any: pairs.any, alike: pairs.alike, proof: {
     dice: { sets: blocks, inEach: size, outside: round(share(own.map((x) => x > band))), nineteenInTwenty: round(holding(own, 0.95)),
       oneAnswer: round(holding(again.map(([x, y]) => Math.abs(x - y)), 0.95)) },
-    found: { of: biggest.length, biggest: round(share(biggest)), middle: round(share(found(rows, 1))), smallest: round(share(found(rows, 0))),
+    found: { of: biggest.length, notPlanted, biggest: round(share(biggest)), middle: round(share(found(rows, 1))), smallest: round(share(found(rows, 0))),
       casterWeapons: some(weapons), casterWeaponsOf: found(rows.filter(weapons), 2).length, withoutCasterWeapons: some((r) => !weapons(r)),
       byKind: Object.fromEntries(Object.keys(PLANTED).map((k) => [k, some((r) => r.kind === k)])) },
     wrong: round(share(rows.flatMap((r) => r.sizes.flat().map((x) => word(x) === -r.way)))),
@@ -208,18 +234,32 @@ function proofOf(got, campaignId, blocks, size, band) {
     between: pairs.proof } };
 }
 
+/** Each kind, in the words of the screen. */
+const KIND = { rider: 'a die on every hit', hit: 'a bonus to hit', dmg: 'a bonus to damage', hp: 'more hit points', ac: 'a bonus to armour class', react: 'a reaction that lowers damage',
+  blow: 'a blow with the bonus action', resist: 'resistances', save: 'a bonus to saves', cond: 'conditions', lesshit: 'a penalty to hit', lessac: 'a penalty to armour class',
+  lessdmg: 'a penalty to damage', lesshp: 'fewer hit points' };
 /** What the fold "How good this measure is" can show, out of the proof and of nothing else. */
-const sayOf = (p, band) => { const n = (x) => Math.round(x * 100); return [
-  `Of 100 clear faults planted in standard subclasses it finds ${n(p.found.biggest)}, and of 100 small ones ${n(p.found.smallest)}.`,
-  `A gift to the weapons of a caster it hardly sees: ${n(p.found.casterWeapons)} of 100. Without those it finds ${n(p.found.withoutCasterWeapons)}.`,
-  `Within ${n(band)} points no large difference was seen, which is not the same as none.`].join(' '); };
+const sayOf = (p, band) => {
+  const n = (x) => Math.round(x * 100);
+  const kinds = (from, to) => Object.entries(p.found.byKind).filter(([, x]) => x >= from && x < to).map(([k, x]) => (x ? `${KIND[k]} (${n(x)} of 100)` : KIND[k]));
+  const [never, seldom] = [kinds(0, 1e-9), kinds(1e-9, 0.5)];
+  return [`Of 100 clear faults planted in standard subclasses it finds ${n(p.found.biggest)}, and of 100 small ones ${n(p.found.smallest)}.`,
+    never.length && `However large, it never finds: ${never.join(', ')}.`,
+    seldom.length && `It misses more than half, even of the largest: ${seldom.join(', ')}.`,
+    `A gift to the weapons of a caster it hardly sees: ${n(p.found.casterWeapons)} of 100. Without those it finds ${n(p.found.withoutCasterWeapons)}.`,
+    `Within ${n(band)} points no large difference was seen, which is not the same as none.`].filter(Boolean).join(' ');
+};
 
 /* ---- the file ---- */
 
 /** A hash of everything the script wrote: a number changed by hand is seen. */
 export const markOfNumbers = ({ mark, ...rest }) => hashString(JSON.stringify(rest)).toString(36);
 const PROBE_SEED = 3;
-const probeOf = (id) => Object.fromEntries(CLASSES.map((c) => [c, play(id, c, '', PROBE_SEED)]));
+/** The biggest fault of each kind stands on the Fighter, where every one of them is felt. */
+const PLAYED = [...CLASSES.map((c) => [c, '']), ...Object.keys(PLANTED).map((kind) => ['fighter', `${kind}3`]), ...Object.entries(ONLY).flatMap(([c, its]) => Object.keys(its).map((name) => [c, name]))];
+const probeOf = (id) => Object.fromEntries(PLAYED.map(([c, probe]) => [probe ? `${c} ${probe}` : c, play(id, c, probe, PROBE_SEED)]));
+/** What was played for the file and comes out otherwise now, or is not in it. */
+const movedOf = (now, then) => Object.keys({ ...now, ...then }).filter((k) => JSON.stringify(now[k]) !== JSON.stringify(then[k]));
 const STALE = 'The engine plays otherwise than when this scale was made. Run "node tools/scales.mjs subclass --write", read the proof it prints, and say in the changelog what moved.\n'
   + 'Kept answers go by the measure number of their campaign (app/sim/measured.js): an answer that moves is a measure more.';
 
@@ -229,11 +269,22 @@ function stale() {
   if (markOfNumbers(NUMBERS) !== NUMBERS.mark) out.push('A number in app/sim/scales/subclass-numbers.js was changed by hand. Only this script writes it.');
   for (const [id, its] of Object.entries(NUMBERS.campaigns)) {
     if (its.measure !== rulesFor(CAMPAIGNS[id]).measure) out.push(`The bands of campaign ${id} were made for measure ${its.measure}, and it is ${rulesFor(CAMPAIGNS[id]).measure} now. ${STALE}`);
-    const now = probeOf(id);
-    const moved = CLASSES.filter((c) => JSON.stringify(now[c]) !== JSON.stringify(its.probe[c]));
+    const moved = movedOf(probeOf(id), its.probe);
     if (moved.length) out.push(`Campaign ${id}, ${moved.join(', ')}: other numbers. ${STALE}`);
   }
   return out;
+}
+
+/** Why this campaign may not be written as it is played now: a sentence, or null. What the file has no number for yet has not moved. */
+function unraised(id, probe, args) {
+  const its = NUMBERS.campaigns[id];
+  const { measure } = rulesFor(CAMPAIGNS[id]);
+  const moved = movedOf(probe, its.probe).filter((k) => its.probe[k] && probe[k]);
+  if (!moved.length || its.measure !== measure) return null;
+  const may = !KEEPS.includes(id);
+  if (may && args.includes('--same-measure')) return null;
+  return `Campaign ${id} plays otherwise than the file says (${moved.join(', ')}), and it is still measure ${measure}. Raise it in app/sim/measured.js, or answers that were kept stand beside new ones as if they were the same.`
+    + (may ? ' If nobody has kept an answer of it yet, --same-measure writes all the same, and the file says so.' : '');
 }
 
 async function main(args) {
@@ -253,6 +304,8 @@ async function main(args) {
   const list = ids.flatMap((campaign) => CLASSES.flatMap((classId) => Object.keys(PROBES).filter((p) => isPlanted(classId, p))
     .map((probe) => ({ campaign, classId, probe, seeds: range(BLOCKS * seedsOf(campaign)) }))));
   const probes = Object.fromEntries(ids.map((id) => [id, probeOf(id)]));
+  const old = args.includes('--write') ? ids.map((id) => unraised(id, probes[id], args)).filter(Boolean) : [];
+  if (old.length) { console.log(`${old.join('\n')}\nNothing was played and nothing was written.`); return 1; }
   const got = await playAll({ list, at: Number(after('--jobs')) || 1 }, after('--raw'), markOfNumbers(Object.fromEntries(Object.keys(CAMPAIGNS).map((id) => [id, probes[id] || probeOf(id)]))));
   const campaigns = { ...NUMBERS.campaigns };
   let refused = false;
@@ -265,9 +318,15 @@ async function main(args) {
     const p = made.proof;
     // Said in the file, beside the number it is about.
     p.found.counted = 'Weapon gifts for the six casters are a row of their own and the bar is asked of the rest. That way of counting was chosen after the numbers had been seen: over everything the bar of 80% is '
-      + (p.found.biggest < BARS.found ? 'missed.' : 'met.');
+      + (p.found.biggest < BARS.found ? 'missed.' : 'met.')
+      + ` Armour is planted only where it changes the sheet, a rule from before the first run: ${p.found.notPlanted.ac.join(', ')} wear none, so ${CLASSES.length * Object.keys(PLANTED).length * BLOCKS - p.found.of} of ${CLASSES.length * Object.keys(PLANTED).length * BLOCKS} are left out.`;
     p.misses = misses;
-    campaigns[id] = { measure: rulesFor(CAMPAIGNS[id]).measure, band, deadband, alike: keeps ? hadAlike : made.alike, any: keeps ? had : made.any,
+    // Said for as long as the measure is the same, and not only by the run that did it.
+    const { measure } = rulesFor(CAMPAIGNS[id]);
+    const its = NUMBERS.campaigns[id];
+    const same = its.measure === measure && (its.sameMeasure || (args.includes('--same-measure') && movedOf(probes[id], its.probe).some((k) => its.probe[k])
+      ? 'Written with --same-measure: the engine plays otherwise than before under the same number, because nobody had kept an answer.' : null));
+    campaigns[id] = { measure, ...(same ? { sameMeasure: same } : {}), band, deadband, alike: keeps ? hadAlike : made.alike, any: keeps ? had : made.any,
       ...(keeps ? { kept: `Bands from before this script. By its rule they would be ${made.any} between any two classes and ${made.alike} between the closest.` } : {}),
       proof: p, say: sayOf(p, band), probe: probes[id] };
     console.log(`\ncampaign ${id}, band ${band}\n${JSON.stringify({ any: made.any, alike: made.alike, ...p }, null, 1)}`);
@@ -284,7 +343,7 @@ async function main(args) {
 export const wordsOf = (numbers) => `// Written by "node tools/scales.mjs subclass --write". Do not change it by hand: tests/test_scales.py sees it.
 // The one place for the bands of the balance. band: how far off a subclass is still level, a choice and not made by the script.
 // deadband: nearer by no more than this is the dice. any, alike: the band between two classes, and between the closest two.
-// probe: one campaign of each standard hero. When the engine plays them otherwise, this file is stale.
+// probe: one campaign of each standard hero, and of rules that only homebrew has, on one of them. When the engine plays them otherwise, this file is stale.
 export default ${JSON.stringify(numbers, null, 2)};
 `;
 

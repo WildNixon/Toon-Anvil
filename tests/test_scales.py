@@ -12,6 +12,12 @@ from pathlib import Path
 
 from tests.test_items import NODE, ROOT, ask
 
+# Each kind of fault that is planted, as the file names it, and what else the probe plays.
+KINDS = {"rider": "a die on every hit", "hit": "a bonus to hit", "dmg": "a bonus to damage", "hp": "more hit points", "ac": "a bonus to armour class", "react": "a reaction that lowers damage",
+         "blow": "a blow with the bonus action", "resist": "resistances", "save": "a bonus to saves", "cond": "conditions", "lesshit": "a penalty to hit", "lessac": "a penalty to armour class",
+         "lessdmg": "a penalty to damage", "lesshp": "fewer hit points"}
+MORE = ["sure", "area", "whole", "paid", "halve", "back", "shrug", "fists", "steady", "calm", "free", "pool", "cantrip"]
+
 NUMBERS = ROOT / "app" / "sim" / "scales" / "subclass-numbers.js"
 TOOL = "tools/scales.mjs"
 LOAD = """
@@ -110,6 +116,9 @@ out.first = [m.rulesFor(null), t.HOW.band, a.SUBCLASS_BAND, a.CLASS_BAND]; out.w
         self.assertLess(0, its["any"] - told["fourInFive"] + 0.0006)
         self.assertLess(its["any"] - told["fourInFive"], 0.0106, "the next whole point")
         self.assertLessEqual(its["alike"], its["any"])
+        # across.js takes `any` for every pair. Is this red, then let it use `alike` where the closest class is a clear one, before the narrower band stands in the file.
+        for one in numbers()["campaigns"].values():
+            self.assertEqual(one["alike"], one["any"], "a narrower band is in the file and no answer goes by it")
         self.assertEqual(its["alike"] < its["any"], told["closest"]["byChance"] < 0.05 and told["closest"]["fourInFive"] < told["fourInFive"])
 
     def test_what_is_missed_is_in_the_file(self):
@@ -120,8 +129,28 @@ out.first = [m.rulesFor(null), t.HOW.band, a.SUBCLASS_BAND, a.CLASS_BAND]; out.w
                 self.assertEqual("missed" in found["counted"], found["biggest"] < 0.80)
                 self.assertIn("chosen after the numbers had been seen", found["counted"])
                 self.assertIn(f"finds {round(found['biggest'] * 100 + 1e-9)}", one["say"], "the whole share is told, not only the kinder one")
+                # What it does not see, by name: whoever shows `say` cannot forget it.
+                for kind, share in found["byKind"].items():
+                    self.assertEqual(KINDS[kind] in one["say"], share < 0.5, f"{kind}: {share}")
+                self.assertEqual(sorted(found["notPlanted"]["ac"]), ["barbarian", "monk", "sorcerer", "wizard"])
+                self.assertEqual(found["of"], (14 * 12 - 8) * 3)
+                self.assertIn("24 of 504 are left out", found["counted"])
         self.assertEqual(its["written-1"]["proof"]["misses"], [])
         self.assertTrue(its["1"]["kept"])
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TheProbe(unittest.TestCase):
+    """What only a homebrew subclass brings is played by no standard hero."""
+
+    def test_it_plays_every_kind_of_rule_and_sees_each(self):
+        for name, one in numbers()["campaigns"].items():
+            probe = one["probe"]
+            self.assertEqual(sum(" " not in k for k in probe), 12)
+            kinds = {re.sub(r"\d$", "", k.split()[1]) for k in probe if " " in k}
+            self.assertLessEqual({*KINDS, *MORE}, kinds)
+            if name != "1":      # in the first one a condition does nothing, and no reaction resists
+                self.assertEqual([k for k in probe if " " in k and probe[k] == probe[k.split()[0]]], [], "it was planted and no fight shows it, so it guards nothing")
 
 
 @unittest.skipUnless(NODE, "node is not installed")
@@ -150,7 +179,7 @@ console.log(JSON.stringify(out));""", 120)
         done = subprocess.run([NODE, str(ROOT / TOOL)], capture_output=True, text=True, encoding="utf-8", timeout=240)
         self.assertEqual((done.returncode, done.stderr), (0, ""), done.stdout[-2000:])
 
-    def in_a_copy(self, change):
+    def in_a_copy(self, change, *args):
         """What the check says of a copy of the app in which one file is changed."""
         with tempfile.TemporaryDirectory() as tmp:
             copy = Path(tmp)
@@ -158,8 +187,10 @@ console.log(JSON.stringify(out));""", 120)
             (copy / "tools").mkdir()
             shutil.copy(ROOT / TOOL, copy / TOOL)
             change(copy / "app")
-            done = subprocess.run([NODE, str(copy / TOOL)], capture_output=True, text=True, encoding="utf-8", timeout=240)
+            done = subprocess.run([NODE, str(copy / TOOL), *args], capture_output=True, text=True, encoding="utf-8", timeout=240)
             self.assertEqual(done.stderr, "")
+            if args:
+                self.assertEqual((copy / "app/sim/scales/subclass-numbers.js").read_bytes(), NUMBERS.read_bytes(), "nothing was written")
             return done.returncode, done.stdout
 
     def swapped(self, name, old, new):
@@ -186,6 +217,29 @@ console.log(JSON.stringify(out));""", 120)
         self.assertIn("Campaign written-1", said)
         self.assertIn("node tools/scales.mjs subclass --write", said)
         self.assertEqual(self.in_a_copy(self.swapped("sim/written.js", "/** What was read once is kept", "/** Another comment. What was read once is kept"))[0], 0)
+
+    def test_a_rule_that_only_homebrew_has_is_seen_when_it_is_played_otherwise(self):
+        """None of these moves a standard hero, and no other test was red for the first three."""
+        for what, old, new in (("fighter react3", "less = throwDice(diceOf(does.dice), rng)", "less = 2 * throwDice(diceOf(does.dice), rng)"),
+                               ("fighter blow3", "hurt(f, a.expectedDamage,", "hurt(f, 2 * a.expectedDamage,"),
+                               ("fighter sure", "rng.float() < 0.65;", "rng.float() < 0.9;"),
+                               ("fighter halve", "half ? Math.floor(a / 2) : a", "half ? Math.floor(a / 3) : a")):
+            with self.subTest(what):
+                code, said = self.in_a_copy(self.swapped("sim/written.js", old, new))
+                self.assertEqual(code, 1)
+                self.assertIn(what, said)
+
+    def test_it_does_not_write_a_moved_campaign_under_the_same_measure(self):
+        """The check would be green again, and old answers would stand beside new ones under one mark."""
+        change = self.swapped("sim/written.js", "hurt(f, a.expectedDamage,", "hurt(f, 2 * a.expectedDamage,")
+        code, said = self.in_a_copy(change, "subclass", "--write", "--campaign", "written-1")
+        self.assertEqual(code, 1)
+        self.assertIn("is still measure 1", said)
+        self.assertIn("--same-measure", said, "as long as nobody has kept an answer of it")
+        code, said = self.in_a_copy(self.swapped("sim/campaign.js", "encounters: 8 }", "encounters: 7 }"), "subclass", "--write", "--campaign", "1", "--same-measure")
+        self.assertEqual(code, 1)
+        self.assertIn("is still measure 4", said)
+        self.assertNotIn("--same-measure", said, "answers of the first one are kept")
 
     def test_the_files_are_kept_for_offline(self):
         shell = (ROOT / "app" / "sw.js").read_text(encoding="utf-8")

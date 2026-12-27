@@ -34,7 +34,8 @@ export const WRITTEN = 'written-1';
  * Each campaign with a measure number of its own. Its bands stand in one place
  * alone, scales/subclass-numbers.js, which tools/scales.mjs writes: `band`, how
  * far off is still level; `deadband`, how much nearer is more than the dice;
- * `any` and `alike`, the band between two classes and between the closest two.
+ * `any` and `alike`, the band between two classes and between the closest two (no answer
+ * goes by `alike` yet, and tests/test_scales.py holds it to `any`).
  * A band that moves changes words and which change is offered, so it is a
  * measure more once answers are kept. MEASURE_VERSION is that of the first
  * campaign only: the store of answers, the notice and the "plays like" vectors go by it.

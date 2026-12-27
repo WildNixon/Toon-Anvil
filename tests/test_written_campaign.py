@@ -45,7 +45,7 @@ class TheWrittenCampaign(unittest.TestCase):
         got = rules("""
 const hash = (x) => createHash('md5').update(JSON.stringify(x)).digest('hex');
 const cfg = (c, maxLevel) => ({ classId: c, subclassId: SIBLING[c], seed: 3, ...rest, sources, maxLevel });
-out.first = Object.fromEntries(['fighter', 'wizard', 'warlock', 'monk'].map((c) => [c, [hash(runCampaign(cfg(c, 8)).metrics), hash(playFitted(cfg(c, 8)).metrics)]]));
+out.first = Object.fromEntries(Object.keys(SIBLING).map((c) => [c, [hash(runCampaign(cfg(c, 8)).metrics), hash(playFitted(cfg(c, 8)).metrics)]]));
 out.written = Object.fromEntries(Object.keys(SIBLING).map((c) => [c, hash(playFitted({ ...cfg(c, 20), campaign }).metrics)]));
 """)
         self.assertEqual(got["first"], PINNED, "answers kept from the first campaign would say something else now")
@@ -502,13 +502,21 @@ out.played = fightsPlayed([{ type: 'encounter_start', payload: { name: 'Ford', c
         self.assertEqual(got["played"], [{"name": "Ford", "level": 2, "foes": [{"name": "Wolf", "count": 2}]}])
 
 
-# Metrics of seed 3. The first campaign at levels 1 to 8, as it plays and as a balance plays it, taken
+# Metrics of seed 3. The first campaign, all twelve standard heroes at levels 1 to 8, as it plays and as a balance plays it, taken
 # from commit cccdf31, the last one without a second campaign.
 PINNED = {
     "fighter": ["320bdb203819a2cacf040f14bd5080d7", "320bdb203819a2cacf040f14bd5080d7"],
     "wizard": ["31e40e731af456418f645f47ca0efb08", "31e40e731af456418f645f47ca0efb08"],
     "warlock": ["fcd264234395281f714fe13811d89341", "fcd264234395281f714fe13811d89341"],
     "monk": ["3ba91a68a69996b632179abbc24d1999", "2f84fd625fbd1396abee1e78a48b5344"],
+    "sorcerer": ["ddff3a197a07db07c9aabc4653c6825d", "ddff3a197a07db07c9aabc4653c6825d"],
+    "barbarian": ["1e98128969779e764a127092d365f97b", "1e98128969779e764a127092d365f97b"],
+    "rogue": ["cea521431c5f897e9a22ef5ea9811d53", "cea521431c5f897e9a22ef5ea9811d53"],
+    "cleric": ["7df778f151ed5d701de186fe5ee61815", "177d1c13238805353d773f7f588cc51b"],
+    "druid": ["bb948f28d7628ae39627ad664efb11f7", "361e564546b1052b49f590718925ced4"],
+    "paladin": ["32d1c5306abe6021d7ee175b4e1c8ad4", "7d1b9859fbfb08447e33d2f5481bbba4"],
+    "ranger": ["1fcc7f236788fbc40b6567d5adea51a4", "2cf98981a87e23ce60578f698b61247b"],
+    "bard": ["44d27cff97e1c5009baf9c5a8f5285b7", "960906419d169957ebd8bba89d67d90b"],
 }
 # The written one: all twelve standard heroes, all levels. Nobody has kept an answer of it yet, so its mark
 # stays what it was when an answer is mended. From the first kept answer on, that is no longer so.
