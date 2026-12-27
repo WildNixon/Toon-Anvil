@@ -648,6 +648,19 @@ class OnlyWhatWasAgreed(Kept, LiveServer):
             self.assertIn(name, self.get("/api/providers", token=dm["token"]).body)
             self.assertNotIn(name, self.get("/api/providers", token=kim["token"]).body)
 
+    def test_players_are_not_told_who_draws_the_pictures(self):
+        self.give("openai")
+        self.give("openrouter")
+        self.choose("npc_portrait", "openrouter", "paint/brush")
+        dm = self.open_table()
+        kim = self.join(dm["code"], "Kim")
+        ready = {c["id"]: c["readyProviders"] for c in self.get("/api/providers", token=dm["token"]).body["capabilities"]}
+        self.assertEqual([p for p in ready["npc_portrait"] if p in ("openai", "openrouter")], ["openrouter"])
+        for token in (kim["token"], None):
+            said = self.get("/api/providers", token=token)
+            self.assertTrue(said.body["capabilities"])
+            self.assertNotIn(b"readyProviders", said.raw)
+
 
 class TheCapHolds(Kept, LiveServer):
     VOICE = {"prompt": "A ferryman.", "capability": "npc_voice"}

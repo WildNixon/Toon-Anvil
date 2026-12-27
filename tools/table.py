@@ -3015,14 +3015,29 @@ def redact_events(events: list, profile: dict | None) -> list:
     `summary` is scrubbed alongside the payload, always. It is rendered from
     payload fields by describe(), so a fix that only cleans the payload
     leaves "The Veiled Hand: standing -3" sitting in the next field along.
+
+    A line that cannot be read out, nested too deep or put back from an odd
+    backup, is left out by itself. The DM has every line as it is.
     """
     if not isinstance(events, list):
         return events
     if profile is None or profile.get("role") == "dm":
         return events
 
-    out = []
+    out: list = []
     seen: dict = {}
+    names: dict = {}
+    for ev in events:
+        try:
+            out += [without_links(x, profile, names) for x in _heard([ev], profile, seen)]
+        except Exception:                                  # noqa: BLE001
+            continue
+    return out
+
+
+def _heard(events: list, profile: dict, seen: dict) -> list:
+    """These lines as a player has them, before the links in them are read."""
+    out = []
     for ev in events:
         if not isinstance(ev, dict):
             out.append(ev)
@@ -3072,5 +3087,4 @@ def redact_events(events: list, profile: dict | None) -> list:
             ev = _check_heard(ev)
 
         out.append(ev)
-    names: dict = {}
-    return [without_links(ev, profile, names) for ev in out]
+    return out

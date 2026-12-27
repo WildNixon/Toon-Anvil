@@ -71,6 +71,30 @@ class BodyShapes(LiveServer):
             res = self.put("/api/characters/probe", raw=raw)
             self.assert_refused(res, repr(raw))
 
+    def test_a_body_nested_too_deep_is_a_400(self):
+        # 200000 is more than json.loads itself will follow.
+        for deep in (serve.MOST_DEEP + 1, 1500, 200000):
+            nest = "[" * deep + "]" * deep
+            for method, path in (("POST", "/api/events"), ("POST", "/api/table/join"), ("POST", "/api/give"),
+                                 *(("PUT", f"/api/{kind}/x") for kind in sorted(serve.KINDS))):
+                with self.subTest(path, deep=deep):
+                    res = self.request(method, path, raw=b'{"type": "roll", "name": "x", "x": %s}' % nest.encode())
+                    self.assertEqual(res.status, 400, res.raw[:200])
+                    self.assertIn("nested too deep", res.body["error"])
+        self.assertEqual(self.get("/api/events").body, [])
+        self.assertEqual(self.get("/api/npcs").body, [])
+
+    def test_a_body_as_deep_as_it_may_be_is_read_by_everybody(self):
+        dm = self.open_table()
+        kim = self.join(dm["code"], "Kim")["token"]
+        x = 0
+        for i in range(serve.MOST_DEEP - 1):       # the body itself is one
+            x = {"a": x} if i % 2 else [x]
+        self.assertEqual(self.post("/api/events", {"type": "roll", "x": x}, token=kim).status, 200)
+        self.assertEqual(self.put("/api/homebrew/x", {"name": "x", "x": x}, token=dm["token"]).status, 200)
+        self.assertEqual(self.get("/api/events", token=kim).body[0]["x"], x)
+        self.assertEqual(self.get("/api/homebrew", token=kim).body[0]["x"], x)
+
     def test_a_bad_content_length_is_a_400(self):
         res = self.put("/api/characters/probe", raw=b"{}",
                        headers={"Content-Length": "lots"})
