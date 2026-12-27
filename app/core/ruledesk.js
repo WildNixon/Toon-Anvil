@@ -156,16 +156,7 @@ export function standsInTheWay(rules, id) {
     needs: named('needs').filter((r) => !r.state.on) };
 }
 
-/**
- * The heroes the page counts: while a table is open those of the seats and those
- * in the fight (`inFight`, their ids), else all on this computer. `left` are the
- * others, who could still be brought into a fight: the page names them.
- */
-export function heroesHere(heroes, inFight = []) {
-  if (!session.isOpen()) return { heroes, table: false, left: [] };
-  const here = new Set([...(session.current()?.profiles || []).flatMap((p) => p.characterIds || []), ...inFight]);
-  return { heroes: heroes.filter((h) => here.has(h.id)), table: true, left: heroes.filter((h) => !here.has(h.id)) };
-}
+export { heroesHere } from './session.js';
 
 // Not a number of its own: the features and the pack are where the numbers come from, and are not compared.
 const NOT_LEAVES = new Set(['id', 'key', 'back', 'says', 'use', 'wear', 'name', 'features', 'inventory', 'itemEffects', 'unmappedFeatures', 'text', 'effects', '_from', 'options',

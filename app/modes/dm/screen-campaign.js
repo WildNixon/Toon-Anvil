@@ -21,7 +21,7 @@ import { hasQuests, stageQuests } from './quests.js';
 import { eventsOf } from './days.js';
 import { lineOf } from '../../core/timeline.js';
 import { goTo, bookLink, named, openAt } from './shared.js';
-import { heroesHere } from '../../core/ruledesk.js';
+import { heroesHere } from '../../core/session.js';
 import { allCounts, press } from './counting.js';
 import { state as fight } from './runner.js';
 import { go } from '../../app.js';

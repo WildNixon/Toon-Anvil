@@ -6,11 +6,11 @@
 
 import { el, toast } from '../../core/store.js';
 import { calledAt, countsHere, fallsSays, heightAt, topOf } from '../../core/trackers.js';
-import { stepCount } from '../../core/ruledesk.js';
 
 /** Move one, and say so when that brings another height. */
 export async function press(campaign, rule, hero, by, { fight = null } = {}) {
   try {
+    const { stepCount } = await import('../../core/ruledesk.js');     // not before somebody presses: the Screen draws without it
     const { from, to } = await stepCount(campaign, rule, hero?.id ?? null, by, { fight });
     const [was, is] = [heightAt(rule, from), heightAt(rule, to)];
     const who = hero ? `${hero.name}, ` : '';
