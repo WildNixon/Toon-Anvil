@@ -644,7 +644,7 @@ function forWhomPart(r) {
 
 /* ---------- before the press ---------- */
 
-const worth = (v, feet) => (v === null ? 'nothing' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : `${v}${feet ? ' ft' : ''}`);
+const worth = (v, feet) => (v === null || v === '' ? 'nothing' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : `${v}${feet ? ' ft' : ''}`);
 const moveLine = (m) => `${m.name} from ${worth(m.was, m.feet)} to ${worth(m.now, m.feet)}`;
 
 /** Each hero for whom something moves, and in one line those for whom nothing does. `acts` is what changes where no number does. */

@@ -70,7 +70,8 @@ export function recordFrom(d) {
     return { ...out, shape: 'points', range: [0, d.top], starts: d.top, back: d.back, carried: 'press' };
   }
   const sorted = [...d.steps].sort((a, b) => a.from - b.from);
-  out.range = [0, d.on === 'item' ? Math.max(1, ...sorted.map((s) => s.from)) : d.top];
+  // How many heights a thing has is not told by its record: a player is sent the top.
+  out.range = [0, d.on === 'item' ? COUNT_MOST : d.top];
   out.starts = d.on === 'item' ? 0 : d.starts;
   const point = [...effectOf(d.on === 'item' ? null : d.each, true), ...d.rest];
   if (point.length) out.rules = point;

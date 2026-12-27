@@ -79,6 +79,13 @@ export function conditionsNow(effects) {
     .map((r) => r.condition))];
 }
 
+/** What makes the most hit points lower now, in words: "Most hit points 12 lower: Grave bite. Until a long rest." */
+export const lowerWords = (effects) => counting(effects).flatMap((e) => {
+  const n = (e.rules || []).reduce((sum, r) => sum + (r.type === 'hp_less' ? whole(r.value) : 0), 0);
+  const till = e.time?.rest ? ` Until a ${e.time.rest} rest.` : Object.keys(e.time || {}).length || e.left || e.ends ? '' : ' Until it is taken off.';
+  return n ? [`Most hit points ${n} lower: ${e.name}.${till}`] : [];
+});
+
 /** The entries of it by one name, as what `derive` collects from. */
 export const asFeatures = (effects) => together(effects).map(([e, rules]) => ({ id: `given:${e.id}`, name: e.name, given: e,
   effects: rules.map((r) => (e.one ? { ...r, one: true } : r)) }));

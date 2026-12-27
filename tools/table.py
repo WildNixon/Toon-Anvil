@@ -988,7 +988,7 @@ def without_effects(hero: dict) -> None:
     import giving      # it needs this file first                # noqa: PLC0415
     effects, hero["effects"] = hero.get("effects"), []
     try:
-        giving.keep_hp(hero, giving.hp_given(effects), [], [])
+        giving.keep_hp(hero, effects, [], [])
     except (AttributeError, TypeError, ValueError, OverflowError):
         pass                       # they were no effects at all
 

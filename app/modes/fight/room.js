@@ -18,6 +18,7 @@ import { againstWords } from '../../core/conditions.js';
 import { db } from '../../core/db.js';
 import { nextUp } from '../../core/fight.js';
 import { isVeiled } from '../../core/veil.js';
+import { lowerWords } from '../../core/given.js';
 import { slowedSays } from '../../core/tilts.js';
 import * as session from '../../core/session.js';
 import { go, selectCharacter } from '../../app.js';
@@ -127,6 +128,7 @@ function you({ d, character, hpFlask, focusLine, effectsPanel, keptFailures, con
     el('button', { type: 'button', class: 'room-hp', 'aria-label': `Hit points: ${d.hp.current} of ${d.hp.max}. Change them`, onClick: openHp }, hpFlask(d)),
     el('div', { class: 'room-numbers' }, number('AC', d.ac), number('Speed', d.speeds?.walk), number('Spell DC', d.spellcasting?.saveDc),
       character.inspiration ? el('button', { type: 'button', class: 'act small room-inspired', 'data-keep': 'inspire', onClick: () => inspire(false) }, art('rolls', 'inspiration', 32), 'Use Inspiration') : null)));
+  for (const w of lowerWords(character.effects)) box.append(el('p', { class: 'hero-note is-bad' }, w));
   if (d.concentration || character.concentrationLast) box.append(focusLine(d));
   for (const { name, text } of d.condition.lines) box.append(el('p', { class: 'hero-note is-bad condition-note' }, el('strong', {}, `${name}: `), text));
   for (const x of d.slowed.filter((s) => s.rule)) box.append(el('p', { class: 'hero-note is-bad' }, slowedSays(x)));

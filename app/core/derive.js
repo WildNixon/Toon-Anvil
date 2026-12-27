@@ -169,6 +169,8 @@ export function derive(character, sources = {}) {
     if (own.length) effects = effects.filter(totalOf(own) >= amount(e) ? (x) => x !== e : (x) => !own.includes(x));
   }
   const laid = (t) => byType(t).filter((e) => e._from.given);
+  // What an effect or the table gives is no aura and no order of a class: beside a sum it says "bonus".
+  const handed = (t) => byType(t).some((e) => e._from.given || e._from.origin === 'Table rule');
 
   /* ---- 3. armour class --------------------------------------------- */
   const training = trainingOf(ch, sources, features, byType('proficiency'));
@@ -293,7 +295,7 @@ export function derive(character, sources = {}) {
     return [ab, {
       proficient: prof,
       bonus: saveBonus,
-      bonusFrom: laid('save_bonus').length ? 'bonus' : 'aura',
+      bonusFrom: handed('save_bonus') ? 'bonus' : 'aura',
       ...lean(['save', `save:${ab}`], [], [...badArmour(ab), ...(ab === 'dex' ? condition.dexSave : [])]),
       fails: (ab === 'str' || ab === 'dex') && condition.fails.length > 0,
       mod: modFor(ab, 'save') + (prof ? pb : 0) + saveBonus + d20Penalty,
@@ -327,7 +329,7 @@ export function derive(character, sources = {}) {
   // "A bonus to your Intelligence (Arcana or Religion) checks": with Wisdom it is not there.
   const tied = (skill, ab) => totalOf(skillRules.filter((e) => e.ability === ab && (e.skills || []).includes(skill)));
   const jack = byType('half_proficiency').length ? Math.floor(pb / 2) : 0;
-  const ordered = laid('skill_bonus').concat(laid('check_bonus')).length ? 'bonus' : 'order';
+  const ordered = handed('skill_bonus') || handed('check_bonus') ? 'bonus' : 'order';
   const loud = noisy(armorWorn) ? [armorWorn.name] : [];
   // What can still turn a check round and is in no chance: Luck, Indomitable Might.
   const asides = byType('chance_aside');
@@ -719,7 +721,7 @@ export function derive(character, sources = {}) {
     slowed,
     untrained,
     hampered: ABILITIES.filter(hampers),
-    hp: hitPoints(ch, sources, modFor('con'), totalOf(byType('hp_bonus')), totalOf(byType('hp_max'))),
+    hp: hitPoints(ch, sources, modFor('con'), totalOf(byType('hp_bonus')), totalOf(byType('hp_max')) - totalOf(laid('hp_less'))),
     hitDice: hitDicePools(ch, sources),
     deathSaves: ch.deathSaves || { successes: 0, failures: 0 },
 

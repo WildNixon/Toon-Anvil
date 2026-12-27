@@ -8,7 +8,7 @@ import { el, getState, toast } from '../../core/store.js';
 import { canWear, wearOf } from '../../core/items.js';
 import { isVeiled } from '../../core/veil.js';
 import { settingsOf } from '../../core/tablerules.js';
-import { doesAt, gone, heightAt, calledAt, isGrowth, markOne, standOf, hasMark } from '../../core/trackers.js';
+import { doesAt, gone, heightAt, isGrowth, markOne, standOf, hasMark } from '../../core/trackers.js';
 import { saveWorked } from '../../app.js';
 import { secondTap } from '../../ui/taps.js';
 
@@ -54,7 +54,7 @@ export function grownLines(it) {
     const n = standOf(it, r.id);
     const at = heightAt(r, n);
     return [
-      el('small', { class: 'item-grown' }, el('strong', {}, `${r.name}: `), at ? calledAt(at).toLowerCase().replace(/^./, (x) => x.toUpperCase()) : 'nothing has woken yet'),
+      el('small', { class: 'item-grown' }, el('strong', {}, `${r.name}: `), at ? `height ${n}` : 'nothing has woken yet'),
       ...(at ? gone(r, n).split('\n\n').map((x) => el('small', {}, x)) : []),
       doesAt(r, n).length ? el('small', { class: 'item-grown-does' }, `While it is in use: ${doesAt(r, n).join(', ')}.`) : null,
       r.says ? el('small', {}, r.says) : null].filter(Boolean);

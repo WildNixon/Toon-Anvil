@@ -51,6 +51,7 @@ export function counted(c, effects) {
     resistances: [...new Set([...(c.resistances || []), ...of('resistance').flatMap((r) => r.types)])],
     immunities: [...new Set([...(c.immunities || []), ...of('immunity').flatMap((r) => r.types)])],
     more: of('hp_max').reduce((n, r) => n + r.value, 0),
+    less: of('hp_less').reduce((n, r) => n + r.value, 0),
     temp: counting(effects).filter((e) => e.rules?.some((r) => r.type === 'temp_hp'))
       .map((e) => [e.id, e.rules.find((r) => r.type === 'temp_hp').value]),
   };

@@ -228,6 +228,12 @@ def hp_given(effects) -> int:
                if r.get("type") == "hp_max")
 
 
+def hp_less(effects) -> int:
+    """How much lower the maximum is. A bite takes nothing away but this, so it heals nobody when it ends."""
+    return sum(max(0, _whole(r.get("value"))) for e in counting(effects) for r in e.get("rules") or []
+               if r.get("type") == "hp_less")
+
+
 def up_again(saves) -> dict:
     """The death saves of who has hit points again: upAgain() in app/core/engine.js.
     A table can keep the failures until a rest, and then `keep` stands beside them."""
@@ -238,20 +244,23 @@ def up_again(saves) -> dict:
 
 
 def keep_hp(hero, before, ended, back) -> None:
-    """The maximum moved with the effects, and hit points with it. Nobody is
-    healed by one that ends and comes back, and nobody dies of it."""
-    more = hp_given(hero.get("effects")) - before
-    if not more or not isinstance(hero.get("hp"), dict):
+    """The maximum moved with the effects, `before` being those of a moment ago, and hit
+    points with it. Nobody is healed by one that ends and comes back, and nobody dies of it."""
+    more = hp_given(hero.get("effects")) - hp_given(before)
+    less = hp_less(hero.get("effects")) - hp_less(before)
+    if not (more or less) or not isinstance(hero.get("hp"), dict):
         return
     hp = hero["hp"] = dict(hero["hp"])
     now = _whole(hp.get("current"))
     if _count(hp.get("max")):
-        hp["max"] = max(1, hp["max"] + more)
+        hp["max"] = max(1, hp["max"] + more - less)
     if more > 0:
         hp["current"] = now + (sum(_whole(_dict(e.get("over")).get("lost")) for e in back) if back else more)
         if now <= 0 < hp["current"]:
             hero["deathSaves"] = up_again(hero.get("deathSaves"))
-    else:
+    if less > 0 and _count(hp.get("max")):
+        hp["current"] = min(_whole(hp.get("current")), hp["max"])
+    if more < 0:
         top = hp["max"] if _count(hp.get("max")) else now
         hp["current"] = min(now, top)
         for e in ended:
@@ -479,7 +488,7 @@ def settle_hero(hero, fight, heroes, was=None, day=None, timed=True, playing=Non
     if isinstance(hero.get("effects"), list) and hero["effects"]:
         effects, ended, back = settle(hero["effects"], bearer, fight, lambda i: now if i == ident else heroes(i), was, day, timed)
         now["effects"] = _aftermath(effects, ended, back, playing if playing and not timed else fight, bearer)
-        keep_hp(now, hp_given(hero["effects"]), ended, back)
+        keep_hp(now, hero["effects"], ended, back)
         told = [line("effect_ended", hero, e, why=e["over"]["why"]) for e in ended] \
             + [line("effect_back", hero, e) for e in back] + told
     now, lost = stopped(now) if stop else (now, [])
@@ -929,7 +938,7 @@ OWN = {
     "damage_bonus": {"value": _number(-20, 20)}, "save_bonus": {"value": _number(-10, 10)},
     "check_bonus": {"value": _number(-10, 10)},
     "speed_bonus": {"value": _number(-120, 120)}, "speed_times": {"value": lambda v: v in (0, 0.5, 2)},
-    "hp_max": {"value": _number(1, 200)}, "temp_hp": {"value": _number(1, 500)},
+    "hp_max": {"value": _number(1, 200)}, "hp_less": {"value": _number(1, 999)}, "temp_hp": {"value": _number(1, 500)},
     "roll_die": {"dice": lambda v: isinstance(v, str) and bool(re.fullmatch(r"[1-4]d(4|6|8|10|12)", v)),
                  "on": _words, "less": lambda v: isinstance(v, bool)},
     "advantage_rule": {"mode": lambda v: v in ("advantage", "disadvantage"), "on": _words},
@@ -1434,19 +1443,33 @@ def healed(hero, amount, top=None) -> tuple:
 
 def lay(effects, entry) -> list:
     """Put it on. One from the same giver by the same name takes its place, and
-    so does any other of which they can have only one (a bard's die)."""
+    so does any other of which they can have only one (a bard's die). What lowers
+    the maximum adds up, whoever bit."""
+    bites = _lowers(entry)
     def twin(e):
-        return e.get("key") == entry["key"] and (bool(entry.get("one")) or giver_of(e) == giver_of(entry)
+        return e.get("key") == entry["key"] and (bool(entry.get("one")) or bool(bites and _lowers(e)) or giver_of(e) == giver_of(entry)
                                                  and _dict(e.get("from")).get("name") == entry["from"].get("name"))
     out = []
     for e in sound(effects):
         if twin(e):
-            entry = _the_better(e, entry)
+            entry = _added(e, entry) if bites and _lowers(e) and not e.get("over") else _the_better(e, entry)
         else:
             out.append(e)
     if len(out) >= MOST:
         raise Refused("There is too much on them already. Take something off first.")
     return [*out, entry]
+
+
+def _lowers(e) -> int:
+    return sum(max(0, _whole(r.get("value"))) for r in e.get("rules") or [] if r.get("type") == "hp_less")
+
+
+def _added(old, new) -> dict:
+    """The new bite with the old one in it, and with the later end of the two."""
+    n = min(999, _lowers(old) + _lowers(new))
+    rules = [r for r in new["rules"] if r.get("type") != "hp_less"] + [{"type": "hp_less", "value": n}]
+    late = _LENGTH if _later(old, new) else ()
+    return {**{k: v for k, v in new.items() if k not in late}, **{k: old[k] for k in late if k in old}, "rules": rules}
 
 
 _STRENGTH = ("name", "says", "rules", "level", "amount", "from")
@@ -1498,7 +1521,7 @@ def _timed(entry, fight, bearer) -> dict:
 def hp_from_old_page(hero, was) -> None:
     """A page from before 3.7 does not know what lies on a hero, and saves hit
     points without Aid's. What it took off or healed counts; the maximum stays."""
-    more, hp, had = hp_given(was.get("effects")), _dict(hero.get("hp")), _dict(was.get("hp"))
+    more, hp, had = hp_given(was.get("effects")) - hp_less(was.get("effects")), _dict(hero.get("hp")), _dict(was.get("hp"))
     if not more or hero.get("effects") != was.get("effects") or not all(
             _count(x.get(k)) for x in (hp, had) for k in ("max", "current")) or hp["max"] != had["max"] - more:
         return
@@ -1508,10 +1531,9 @@ def hp_from_old_page(hero, was) -> None:
 
 def lay_on_hero(hero, entry, fight) -> dict:
     now = dict(hero)
-    before = hp_given(hero.get("effects"))
     entry = _timed(entry, fight, f"hero:{hero.get('id')}")
     now["effects"] = lay(hero.get("effects"), entry)
-    keep_hp(now, before, [], [])
+    keep_hp(now, hero.get("effects"), [], [])
     for r in entry["rules"]:
         if r["type"] == "temp_hp":
             hp = now["hp"] = dict(_dict(now.get("hp")))
@@ -1548,7 +1570,7 @@ def without(hero, gone, fight=None) -> tuple:
     all_ = sound(hero.get("effects"))
     off = [{**e, "over": {"why": "hand"}} for e in all_ if gone(e) and not e.get("over")]
     now = {**hero, "effects": _aftermath([e for e in all_ if not gone(e)], off, [], fight, f"hero:{hero.get('id')}")}
-    keep_hp(now, hp_given(all_), off, [])
+    keep_hp(now, all_, off, [])
     return now, off
 
 

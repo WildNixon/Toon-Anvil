@@ -136,6 +136,7 @@
 .mech-form .is-short { width: 84px; text-align: center; min-height: 40px; }
 .form-row { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 18px; }
 .form-row .form-field { margin-bottom: 6px; }
+.form-row > strong { align-self: start; }
 .form-row > .act { margin: 0 0 6px auto; }
 .form-height { margin: 0 0 12px; padding: 0 0 10px 12px; border-left: 3px solid var(--line); }
 .form-height > input { width: 100%; font-size: 16px; margin-bottom: 8px; min-height: 40px; }

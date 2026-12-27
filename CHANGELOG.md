@@ -44,6 +44,10 @@ and are left as they are.
   raise it by a deed or when its bearer has the level. It counts while it is in use.
 - **Points that a player spends.** "Action, luck and fate points" can be turned on, and you can make
   points of your own that come back at a rest, with a new level, or never.
+- **An effect can lower the most hit points.** "Give an effect", "Most hit points lowered by": hit
+  points above the new maximum go with it, a second bite of the same name adds up, and it stays at
+  1 or more. A long rest gives the maximum back, unless you say that it lasts. The sheet and the
+  encounter room say what does it and for how long.
 - **"Leave it out" for a missing spell.** World, Spells: a spell that your homebrew names and that
   your table does without is no longer listed as missing, and holds no feature back. It can be
   asked for again.

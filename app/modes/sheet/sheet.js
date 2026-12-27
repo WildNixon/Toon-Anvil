@@ -6,7 +6,7 @@
  * Chronicle is only rich because the sheet is honest about what happened.
  */
 
-import { cap, getState, el, inWords, listsHere, NEW_KINDS, notHere, notHereLine, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
+import { cap, getState, el, inWords, listsHere, NEW_KINDS, notHere, notHereLine, sign, sources, md, toast, keeping, whenTyped } from '../../core/store.js';
 import { log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { askMade, byName, entriesNamed, smithy, unmade } from '../shop/magic.js';
@@ -19,13 +19,13 @@ import {
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
 import { readRolls, slowedSays, tiltWords } from '../../core/tilts.js';
-import { bringing } from '../../core/given.js';
+import { bringing, lowerWords } from '../../core/given.js';
 import {
   ABILITIES, ABILITY_NAMES, columnsOf, fromCopper, CONDITIONS, isExhaustion, subclassAt,
 } from '../../core/rules2024.js';
 import { compendiumWithCustom, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
-import { otherSpeeds, setChoice } from '../../core/derive.js';
+import { derive, otherSpeeds, setChoice } from '../../core/derive.js';
 import { chanceWords, checkChance } from '../../core/fight.js';
 import { canAttune, countedWords, needsAttunement } from '../../core/items.js';
 import { isVeiled, UNSAID } from '../../core/veil.js';
@@ -312,7 +312,7 @@ function paintNow(main, character, d) {
   const fighting = session.isOpen() && !session.isDm() && Boolean(liveRecord()?.combatants?.length);
   if (fighting && liveRecord().started) main.append(el('button', { type: 'button', class: 'act to-room', onClick: () => go('fight') }, 'To the encounter room'));
   main.append(grantPanel(character));
-  if (d.hp.max > 0) main.append(el('div', { class: 'panel rivets hero-hp is-now' }, hpFlask(d)));
+  if (d.hp.max > 0) main.append(el('div', { class: 'panel rivets hero-hp is-now' }, hpFlask(d), ...lowered()));
   if (d.hp.current === 0 && d.hp.max > 0) main.append(el('div', { class: 'panel rivets' }, deathPanel(d)));
   main.append(effectsPanel(), keptFailures(d), ...countNotes(character.id));
   if (d.concentration || character.concentrationLast) main.append(focusLine(d));
@@ -423,6 +423,8 @@ function figure(k, v, sub, { cls = '', onClick = null } = {}) {
  * Who they are and how they are: the crest and the name, the flask with the
  * numbers a table asks for around it, and beside it everything that moves it.
  */
+/** Why the most hit points are lower than they were. */
+const lowered = () => lowerWords(getState().character?.effects).map((w) => el('p', { class: 'hero-note is-bad' }, w));
 const hpFlask = (d) => flask({ id: `play-hp:${getState().characterId}`, title: '', value: d.hp.current, max: d.hp.max, temp: d.hp.temp });
 function heroPanel(d) {
   const ch = getState().character || {};
@@ -498,6 +500,7 @@ function heroPanel(d) {
         d.shieldWorn && d.untrained.some((n) => /shield/i.test(n)) ? 'the shield adds nothing' : '',
       ].filter(Boolean).join('. ')));
   }
+  for (const w of lowered()) panel.append(w);
   for (const { name, text } of d.condition.lines) {
     hands.append(el('p', { class: 'hero-note is-bad condition-note' }, el('strong', {}, `${name}: `), text));
   }
@@ -834,14 +837,17 @@ async function rest(kind) {
     const n = await restsToday(derived.id);
     if (n >= most) { restsRead = { id: derived.id, n }; toast(`The table allows ${most} short rest${most === 1 ? '' : 's'} a day`, 'warn'); draw(); return; }
   }
-  // Said before anybody counts dice. The save below looks again.
-  const said = derived.hp.current > 0 ? await askRest(kind, derived) : { dice: {}, over: [] };
-  if (!said) return;
-  let res;
   // What was laid on them runs out in that time as well.
   const { effects, toGive, concentrationClock } = getState().character;
   const over = effects?.length || toGive?.length || concentrationClock ? (await needEffects()).restOver(kind) : null;
-  const saved = await saveWorked((c, d) => {
+  /** The hero without what a night takes off their maximum, before the healing is worked out. */
+  const whole = (c, d) => { const bare = over?.lowered(c); return bare ? [Object.assign(c, bare), derive(c, sources())] : [c, d]; };
+  // Said before anybody counts dice. The save below looks again.
+  const said = derived.hp.current > 0 ? await askRest(kind, whole({ ...getState().character }, derived)[1]) : { dice: {}, over: [] };
+  if (!said) return;
+  let res;
+  const saved = await saveWorked((had, before) => {
+    const [c, d] = whole(had, before);
     const how = { ...said, spellOver: over?.spell(c) ?? (kind === 'long' || goneInAnHour(d)), rest: restRule() };
     res = kind === 'long' ? engineLongRest(c, d, how) : engineShortRest(c, d, how);
     if (res.error) throw new Error(res.error);
