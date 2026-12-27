@@ -853,7 +853,7 @@ The page exists and four rules can be switched, none of which enters the sheet's
   - Some rules that change nothing on a sheet say so in words of their own ("The chances beside checks and saves do").
   - With a table open the page counts the heroes of the seats and of the fight, and names the heroes it does not count.
   - A secret rule in a file comes in secret, or it is refused and the plan says why.
-- **Open:** tried in a browser only, not on a real phone at a real table. "Moves a number now" finds nothing yet, because no rule that is built moves a number on a sheet before P3. Whose phone is behind is known only after that phone has rolled or rested. The page's part "From your books" has nothing in it before P5.
+- **Open:** tried in a browser only, not on a real phone at a real table. Whose phone is behind is known only after that phone has rolled or rested. The page's part "From your books" has nothing in it before P5.
 
 ### P2. The hard-wired rules, one at a time · middle (four hand-ins) · rows: 12 · waits for P1
 
@@ -861,13 +861,15 @@ The page exists and four rules can be switched, none of which enters the sheet's
 - **Files:** `app/core/engine.js`, `dice.js`, `checks.js`, `fight.js`, `heroacts.js`, `app/modes/dm/runner.js`, the sheet's rest panel.
 - **Tests:** each rule, on and off, changes what its dry run said and nothing else; every measure of the simulator is the same whatever the table's rules; a campaign from before has instant death off and is offered it once; a third short rest is not offered.
 - **Built**, all of them. Two things are other than planned: Instant death cannot be secret, because the players' Damage button plays it, and the sixth level of exhaustion for dropping to 0 is said and counted as death.
-- **Open:** the screen for playing Combat alone rolls initiative as before. Initiative, concentration by hand and haggling do not know the natural 20 and 1. A total typed from real dice has no face. What a failed System shock does is said by the DM. The limit of attunement waits for P3, and the switches that say so wait for the packet they name. The server holds nobody to a rest, a critical hit or a death save (section 9).
+- **Open:** the screen for playing Combat alone rolls initiative as before. Initiative, concentration by hand and haggling do not know the natural 20 and 1. A total typed from real dice has no face. What a failed System shock does is said by the DM. The switches that say so wait for the packet they name. The server holds nobody to a rest, a critical hit or a death save (section 9).
 
 ### P3. The layer in the sheet's sums · middle · rows: 2 · waits for P1, then own species, then step 1 of "every feature live"
 
 - **Does:** a table rule's effects count on a sheet and are named there; **Carrying by steps**; **Attunement**; the line "Opportunity Attack" under Reactions follows its switch.
 - **Files:** `app/core/derive.js` **(H)**, `rules2024.js`, `items.js`, `tablerules.js`, the sheet's "why".
 - **Tests:** off after on gives the first sheet back, number for number; a hasted, loaded hero is slowed before the doubling; a hero held at Speed 0 stays there; a feature that raises attunement outlives a lower table number; a rule that names the most hit points never reaches the sums.
+- **Built.** Other than planned: the line "Opportunity Attack" fell away, for the app draws no such line. "Heavily slowed" can also mean Disadvantage on Strength, Dexterity and Constitution, with a switch of its own. The family "Magic items" came with it, with the 52 rows found in the library (M-01 to M-52); of those M-31 is built, "The party chest has a limit".
+- **Open:** a limit of attunement by proficiency bonus (the other half of B4.13). A rule that counts something stands at the number it starts with until P4 brings the counts. The limit of the chest is held on a player's screen, and the server does not check it.
 
 ### P4. Trackers · large · rows: 35 · waits for P3
 

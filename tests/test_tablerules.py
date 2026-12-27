@@ -60,9 +60,11 @@ class TheFile(unittest.TestCase):
                 r = mine[0]
                 self.assertEqual(r["family"], "magic-items" if row in MAGIC else family[where])
                 self.assertEqual((r["source"], r["book"]["on"]), ({"from": "house"}, False))
-                self.assertEqual(r["carried"], how[goes])
                 if row in built and not r.get("waits"):
+                    # The server does not check it, so it does not say "Works by itself".
+                    self.assertEqual(r["carried"], "table")
                     continue
+                self.assertEqual(r["carried"], how[goes])
                 self.assertTrue(r["waits"] and r["today"], "it says what it waits for, and what the table does meanwhile")
                 if re.match(r"P\d", packet):
                     self.assertEqual(r["waits"], re.match(r"P\d+", packet).group())
