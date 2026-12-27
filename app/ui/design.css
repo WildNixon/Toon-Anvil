@@ -727,7 +727,8 @@ button.rb-ac:hover { background: var(--chrome-hover); }
 .rb-adjust input { width: 84px; font-size: 22px; font-weight: 700; text-align: center; }
 .rb-adjust select { flex: 1 1 150px; min-width: 0; }
 .rb-adjust button { flex: 1 1 88px; min-height: 48px; }
-.rb-adjust .ghost { color: var(--chrome-ink); border-color: var(--chrome-dim); }
+.rb-adjust button.act.ghost { color: var(--chrome-ink); border-color: var(--chrome-dim); }
+.rb-adjust button.act.ghost:hover { background: var(--chrome-hover); }
 :is(.rb-switch select, .rb-adjust select, .rb-adjust input) {
   min-height: 48px; padding: 4px 8px; font-family: var(--ui);
   background: var(--chrome-well); color: var(--chrome-ink); border: 1px solid var(--chrome-dim);

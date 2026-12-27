@@ -131,7 +131,9 @@ const RULES = [
 function atThisTable() {
   const changed = (getState().tableRules?.list || []).filter((r) => r.differs);
   if (!changed.length) return null;
-  const how = (r) => [stateSays(r), ...r.settings.filter((s) => s.press && s.differs).map((s) => `${s.says}: ${valueSays(s, s.now)}`)].join('. ');
+  // The book has only its own rules: of any other, where a setting starts is news too.
+  const news = (r) => (s) => s.press && (s.differs || (r.state.on && r.source?.from !== 'srd'));
+  const how = (r) => [r.secret ? 'Secret' : null, stateSays(r), ...r.settings.filter(news(r)).map((s) => `${s.says}: ${valueSays(s, s.now)}`)].filter(Boolean).join('. ');
   return fold('rule:here', `At this table (${changed.length})`, el('div', {}, fine('Below this stands what the book says. Here it is played another way:'),
     table(changed.map((r) => [btn(r.name, () => openAt('dm-mechanics', r.id), { name: `Open the rule: ${r.name}` }), how(r)]))), true);
 }

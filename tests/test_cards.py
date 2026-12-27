@@ -13,6 +13,16 @@ setUpModule, tearDownModule = handouts.setUpModule, handouts.tearDownModule
 CARD = ".card-up"
 CALL = {"id": "call-1", "ability": "dex", "dc": 13, "targets": ["p0"], "answers": {}, "label": "Dexterity save"}
 
+# How far the letters stand off from what is behind them: 4.5 is what can be read.
+CONTRAST = """(b) => {
+  const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const behind = []; for (let n = b; n; n = n.parentElement) behind.unshift(getComputedStyle(n).backgroundColor);
+  const lit = (colours) => { c.fillStyle = '#fff'; for (const x of colours) { c.fillRect(0, 0, 1, 1); c.fillStyle = x; } c.fillRect(0, 0, 1, 1);
+    const [r, g, bl] = [...c.getImageData(0, 0, 1, 1).data].map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl; };
+  const [a, z] = [lit(behind), lit([...behind, getComputedStyle(b).color])].sort((x, y) => y - x);
+  return (a + 0.05) / (z + 0.05); }"""
+
 
 class AtTheTable(handouts.Screens):
     def setUp(self):
@@ -100,6 +110,20 @@ class OnThePhone(AtTheTable):
         kim.mouse.down()
         kim.evaluate("async () => (await import('/ui/ribbon.js')).refresh()")
         kim.wait_for_selector(".rb-hp:not([data-old])", timeout=3000)
+
+    def test_heal_and_temp_can_be_read_on_the_bar(self):
+        kim = self.open("pack", token=self.kim)
+        for width in (360, 1280):
+            kim.set_viewport_size({"width": width, "height": 740})
+            if not kim.locator("#rb-hp").is_visible():
+                kim.click(".rb-hp")
+            for name in ("Heal", "Temp"):
+                with self.subTest(name, width=width):
+                    button = kim.locator(f"#rb-hp button:text-is('{name}')")
+                    for over in (False, True):
+                        button.hover() if over else kim.mouse.move(2, 700)
+                        kim.wait_for_timeout(250)                 # the colour fades in
+                        self.assertGreaterEqual(button.evaluate(CONTRAST), 4.5, over)
 
     def test_a_trade_waits_until_the_turn_is_over(self):
         self.fight(turn=0)

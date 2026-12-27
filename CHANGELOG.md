@@ -322,6 +322,12 @@ released yet. Reload any page that is still open.
   - The bench, the page you download and "Balance all" say the same when nothing or too
     little of a subclass is measured. What most of a difference comes from says which
     way: the hero goes down less often, or more often.
+- **"Heal" and "Temp" can be read** on the hero's bar. They stood in dark letters on the
+  dark bar and looked switched off.
+- **"At this table" on the DM's Main tab** marks a secret rule "Secret", and says what a
+  rule the book has not does at its usual setting, such as flanking at +2.
+- **A rule hidden while Find is open** takes its old lines out of the search at once, on
+  the owner's own computer too.
 - **A tap on the hero's bar is not lost** when a hit from the DM draws the bar again
   under the finger.
 - **A total typed for a save is not wiped** when another player answers first. The

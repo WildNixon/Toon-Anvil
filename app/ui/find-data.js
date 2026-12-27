@@ -65,7 +65,7 @@ export function openFinds(changed) {
     if (mine.seat !== seatNow()) { forgetFinds(); changed({ gone: true }); } else mine.read(news);
   });
   const stopOwn = session.onOwnChange(() => { if (mine.seat !== seatNow()) { forgetFinds(); changed({ gone: true }); } });
-  const stopRules = watch('tableRules', () => { if (mine.seat === seatNow()) mine.house(); });
+  const stopRules = watch('tableRules', () => { if (mine.seat === seatNow()) mine.rules(); });
   const stopHeroes = watch('characters', () => { if (mine.seat === seatNow()) mine.heroes(); });
   return {
     finder: mine.finder,
@@ -219,7 +219,6 @@ function makeHeld(seat) {
       id: r.id, name: r.state.on || dm ? r.name : r.offName || r.name, about: `${family.get(r.family) || 'Rule'}, ${stateSays(r).toLowerCase()}`, hidden: dm && r.secret,
       text: () => words(r.says, r.also || [], r.settings.filter((s) => dm || !s.dm).map((s) => `${s.says}: ${valueSays(s, s.now)}`)), record: r }))]);
   }
-  me.house = drawHouse;
 
   const spellLine = (s) => `${s.level ? `Level ${s.level}` : 'Cantrip'}, ${s.school || 'spell'}`;
   const spellEntry = (s) => ({ id: s.id, name: s.name, about: spellLine(s), text: s.text, record: s });
@@ -293,10 +292,12 @@ function makeHeld(seat) {
     return { ...ev, payload, summary: describe(ev.type, payload) };
   }
 
+  const rulesInSight = () => some(getState().tableRules?.list).filter((r) => !r.secret).map((r) => r.id);
+
   async function takeLog(all) {
     const who = heroNames();
     const says = JSON.stringify([me.campaign?.id, [...who], some(me.campaign?.clocks).map((c) => [c.id, c.label, c.public]),
-      some(me.campaign?.factions).map((f) => [f.id, f.name, f.public])]);
+      some(me.campaign?.factions).map((f) => [f.id, f.name, f.public]), trim && rulesInSight()]);
     // The same log with more at its end: only that is new.
     const goesOn = log && log.says === says && log.n <= all.length && (!log.n || all[log.n - 1] === log.last);
     const next = goesOn ? { ...log } : { says, n: 0, last: null, list: [], kept: new Map() };
@@ -332,6 +333,9 @@ function makeHeld(seat) {
   /** One at a time, or two answers would both be put on the end. */
   const readLog = () => { logTurn = logTurn.then(() => reading('events',
     () => wholeLog({ own: dm ? null : getState().characterId || null }), takeLog)); return logTurn; };
+
+  // Where this screen holds the lines back itself, a rule made secret takes its old ones out.
+  me.rules = () => { drawHouse(); if (trim) readLog(); };
 
   function hideLog() {
     finder.set('events', [], { sentences: true });

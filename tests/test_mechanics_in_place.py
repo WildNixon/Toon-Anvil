@@ -145,6 +145,24 @@ class OnThePhone(Table):
         self.assertIn("The DM turned Flanking on", self.find(page, "flanking on"))
         self.assertNotIn("Every rule of this table", page.inner_text(".find"))
 
+    def test_a_rule_hidden_while_the_owner_searches_takes_its_old_line_with_it(self):
+        self.post("/api/table/close", {}, token=self.dm)
+        open_ = {"v": 1, "seen": 2, "set": {**RULES, "own-marsh1": {"on": True}}, "own": [OWN]}
+        self.keep("campaigns", {**self.disk("campaigns", "c"), "tableRules": open_})
+        self.assertEqual(self.post("/api/events", [{"id": "r-1", "type": "rule_changed", "characterId": None, "campaignId": "c",
+            "summary": "The DM turned The Marsh Hunts on", "payload": {"rule": "own-marsh1", "on": True}}]).status, 200)
+        page = self.open("sheet")
+        page.wait_for_function("async () => (await import('/core/store.js')).getState().tableRules")
+        self.assertIn("The DM turned The Marsh Hunts on", self.find(page, "marsh hunts"))
+        # Another window of the DM's makes it secret; Find stays open here.
+        for path, body in (("rules-dm", {"id": "c", "hidden": {"set": {}, "own": [{**OWN, "on": True}]}}),
+                           ("campaigns", {**self.disk("campaigns", "c"), "tableRules": {**open_, "set": RULES, "own": []}})):
+            self.assertEqual(self.put(f"/api/{path}/c", body).status // 100, 2)
+        page.wait_for_function("async () => { const r = (await import('/core/store.js')).getState().tableRules.get('own-marsh1'); return !r || r.secret; }")
+        self.came(lambda: self.find(page, "marsh hunts"), [])
+        self.assertIn("Flanking", self.find(page, "flanking"))
+        self.assertEqual(page.crashed, [])
+
 
 class OnTheOneScreen(Bell):
     def lay(self, rules):
@@ -188,6 +206,21 @@ class OnTheOneScreen(Bell):
         self.tab(page, "Main")
         page.click("button[aria-label='Open the rule: Flanking']")
         self.shows(page, "Flanking", ".mech-side h3")
+        self.assertEqual(page.crashed, [])
+
+
+    def test_the_list_says_what_is_secret_and_what_each_rule_gives(self):
+        self.keep("rules-dm", {"id": "c", "hidden": {"set": {"system-shock": {"on": True, "settings": {"dc": 14}}, "own-marsh1": {"on": True}}, "own": [OWN]}})
+        self.lay({**RULES, "critical-hits": {"settings": {"damage": "most"}}})
+        page = self.desk()
+        self.tab(page, "Main")
+        self.shows(page, "At this table (4)", "main")
+        rows = page.evaluate("""() => { const f = [...document.querySelectorAll('main details')].find((d) => /^At this table/.test(d.innerText));
+          return Object.fromEntries([...f.querySelectorAll('tr')].map((r) => [r.querySelector('button').innerText, r.innerText])); }""")
+        self.assertEqual({k: "Secret" in v for k, v in rows.items()}, {"Flanking": False, "Critical hits": False, "System shock": True, "The Marsh Hunts": True})
+        self.assertIn("What flanking gives: +2 to hit", rows["Flanking"], "the book has no flanking, so where it starts is news too")
+        # Of a rule of the book only what is different.
+        self.assertEqual(rows["Critical hits"].count(":"), 1, rows)
         self.assertEqual(page.crashed, [])
 
 
