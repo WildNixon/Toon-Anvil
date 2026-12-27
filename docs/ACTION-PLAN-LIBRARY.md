@@ -229,9 +229,40 @@ Two outside reviewers then looked for wrong finds and for lists fitted to single
 **668 is no score on unseen books.** The 24 were open to those who wrote this round's rules, so they are
 seen now. Whether the rules carry over must be counted on a set that was kept from them:
 
-| | Before this round | Now |
+| 18 books that nobody who wrote these rules had seen, read once | The reader as it was pushed | The round before | This round (version 9) |
+|---|---|---|---|
+| Entries found, of 1786 | 489 | 623 | **713** |
+| Entries that no key holds | 41 | 137 | 617 |
+| Features of classes and subclasses, of 685 | 411 | 420 | 413 |
+
+**That is the result on unseen books, and it stays.** The rules carry over in part (class options from 0 to 141 of 423,
+feats from 2 to 22 of 43), and the reader was worse in another part: one book of rules was judged an adventure and
+fell from 128 entries to 39 with 481 false parts, and four books of places gave none of their 191 parts.
+
+The causes were mended (LIB-100 to LIB-104, version 10), on the 93 open books and on made pages.
+The 18 were then read once more. **They are no longer unseen**: their first result showed what to mend,
+so the numbers below say that the causes are mended and nothing about new books.
+
+| The same 18 books, seen by now | Version 9 | Version 10 |
 |---|---|---|
-| A set that nobody who wrote these rules has seen | to be filled in | to be filled in |
+| Entries found, of 1786 | 713 | 863 |
+| Entries that no key holds | 617 | 563 |
+| Features of classes and subclasses, of 685 | 413 | 450 |
+| Parts of an adventure, of 280 | 51 | 197 |
+| Things in lists of goods, of 160 | 15 | 97 |
+| Subclasses, of 100 | 77 | 82 |
+| Spells, of 169 | 161 | 94 |
+| Magic items, of 260 | 136 | 113 |
+
+- The book of rules has 134 of its entries again, and 13 parts where it had 481.
+- Two books fall, from 92 to 0 and from 51 to 10. Their titles are drawings, and what counted as found had a name of nothing but
+  \ufffd. All of these entries are still there with the same text, but under a stand-in name, which the key does not know. Hence the fall of spells and items.
+- Of the 563 that no key holds, 427 are parts. A key names the chapters of a book, and the reader also gives the small titles under them.
+
+On the other sets, version 9 and version 10: the 19 books 2300 and 2401 of 2806 (106 more parts, 5 spells less whose names are drawings;
+entries that no key holds 42 and 516, 469 of them parts, 43 of these false in one book of advice), the 24 books 668 and 668 of 1018. On the 93 open books no entry
+is lost, 16 creatures and one list of goods are new, 4670 parts are new in 20 books, and 7 entries have a stand-in name. Of 40 new finds
+drawn by lot all 40 stand on their page with their words; 37 belong to a place or a story, 3 are front matter or a line of a list of pages.
 
 Where the 76 came from, by kind:
 
