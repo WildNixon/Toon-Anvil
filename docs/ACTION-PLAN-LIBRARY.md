@@ -205,8 +205,7 @@ The test pages hold no line of a real book: where a first version had kept a hea
 sentence of a real page with a word changed, the pages were written anew in other words, which also
 tries the rules on words they were not written for.
 
-LIB-59 was not given out. LIB-28 to LIB-36 are about the app and stand
-with their states in the plan of the branch that holds them, not here.
+LIB-59 was not given out. LIB-25 to LIB-36 are about the app and stand in a table of their own at the end.
 
 ## On books it had not seen
 
@@ -331,7 +330,8 @@ so the columns do not add up by themselves.
 - Two features of one name in one subclass are made one only when their text is the same as well. Before, a second one under
   the same name was dropped, though it said something else.
 
-The reader's version is 9, so the library offers to read again what an older version read. What did not get worse: the 51 kinds of `test_pdf_kinds`; 181 of 181 subclasses of the class book with class
+The reader's version was 9 for this count and is 11 now (LIB-100 to LIB-104). A book that an older version read is read again when it is opened, a thin one by itself,
+and the library says "Read by an older reader. Read it again." (LIB-105). What did not get worse: the 51 kinds of `test_pdf_kinds`; 181 of 181 subclasses of the class book with class
 and page right; 53 of 53 spells of the two spell books; 29 of 29 of `split_pdf.py --selftest`. The PDF tests are 451.
 
 ## In the app
@@ -351,6 +351,7 @@ and page right; 53 of 53 spells of the two spell books; 29 of 29 of `split_pdf.p
 | LIB-34 | A book moved to a part that has another of its name overwrites that PDF | It gets a "(2)", as an upload does | **fixed**: `test_big_books` "moved_to_another_part". A PDF lost that way before does not come back |
 | LIB-35 | Who asks first uses up the news of a book, so another screen of the DM never hears | Each tab hears of it once | **fixed**: `test_pdf_import` "any_screen", `test_balance` "each_tab" |
 | LIB-36 | Two servers on one folder fail each other's uploads and lose books from the list | One at a time changes the list | **fixed** on Linux: `test_big_books` "two_servers". The Windows half is not run. The same book sent to both at once is still read twice |
+| LIB-105 | A longer book that an older reader read shows its old list, and nothing says so; opened by its place in that list, another entry may come | The library says it and offers to read the book again; an entry that moved is never opened or saved for another | **fixed**: `test_own_origins` "older_reader", red before. A book whose PDF is gone keeps what it had, and is not named |
 
 ## What the library asks of the rules themselves
 

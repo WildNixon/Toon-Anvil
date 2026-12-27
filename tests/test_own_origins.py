@@ -209,6 +209,40 @@ class FromAPage(Origins):
         self.told(page, "Rainfolk is saved.")
         self.assertEqual(self.disk("homebrew", "rainfolk")["sourceFile"], "rain.pdf")
 
+    def test_a_book_of_an_older_reader_says_so_and_is_read_again(self):
+        page = self.open("dm-setup", role="dm")
+        now = {"rows": [{"title": "Rainfolk", "chars": 9, "page": 1}, {"title": "Mudfolk", "chars": 9, "page": 2}], "stale": True}
+        asked = []
+        full = lambda: [{"title": r["title"], "text": f"The {r['title']} dry out at sixty.", "page": r["page"]} for r in now["rows"]]        # noqa: E731
+        page.route("**/api/library", lambda r: r.fulfill(json={"inbox": [], "inboxDir": "inbox", "accepts": [], "corpus": [], "documents": [
+            {"document": "rain", "hash": "ab12", "stale": now["stale"], "contents": {"feat": len(now["rows"])}, "subclasses": [], "other": {"feat": now["rows"]}},
+            {"document": "snow", "hash": "cd34", "stale": False, "contents": {"feat": 1}, "subclasses": [], "other": {"feat": [{"title": "Cold Hand", "chars": 9, "page": 1}]}}]}))
+
+        def again(route):
+            asked.append(route.request.post_data_json)
+            now.update(rows=[{"title": "Fogfolk", "chars": 9, "page": 1}, *now["rows"]], stale=False)
+            route.fulfill(json={"ok": True, "say": "Found 3 feats."})
+        page.route("**/api/shelf/retry", again)
+        page.route("**/library/extracted/rain/feat.json", lambda r: r.fulfill(json=full()))
+        self.press(page, "Open library")
+        self.shows(page, "read by an older reader", ".hb-library")
+        page.click(".hb-library span:text-is('snow')")
+        page.click(".hb-library span:text-is('rain')")
+        self.assertEqual(page.locator(".hb-library p:text-is('Read by an older reader. Read it again.')").count(), 1)
+        # Opened from an old list, a book is read anew by the server, and another entry stands at the same place.
+        now["rows"] = [{"title": "Fogfolk", "chars": 9, "page": 1}, *now["rows"]]
+        page.click(".hb-library button[aria-label='Read Mudfolk']")
+        self.shows(page, "The book was read again, and its list is new.")
+        self.assertEqual(page.get_by_text("The Rainfolk dry out").count(), 0)
+        now["rows"] = now["rows"][1:]
+        page.click(".hb-library button:text-is('Read it again')")
+        page.wait_for_selector(".hb-library p:text-is('Read by an older reader. Read it again.')", state="detached")
+        self.assertEqual(page.locator(".hb-library button[aria-label='Read Fogfolk']").count(), 1)
+        self.assertEqual(asked, [{"hash": "ab12"}])
+        self.assertEqual(page.get_by_text("older reader").count(), 0)
+        page.click(".hb-library button[aria-label='Read Mudfolk']")
+        self.shows(page, "The Mudfolk dry out at sixty.")
+
     def test_an_export_comes_back_as_it_was(self):
         page = self.bench()
         self.drop(page, ("quick.json", json.dumps({**QUICK, "benefits": [{"name": "Off", "text": "You are quick.", "rules": 1}],

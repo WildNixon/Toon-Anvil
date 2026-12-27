@@ -292,7 +292,7 @@ class WhatItIsCalled(Case):
     def test_with_no_title_at_all_it_has_the_name_of_its_file(self):
         import pdf_book                                                         # noqa: PLC0415
         self.assertEqual(pdf_book.name_of("Cover", "A5", [], "the_reed_lands"), "The reed lands")
-        self.assertEqual(pdf_book.name_of("Backer Credits", "", [{"title": "Small Words", "size": 12, "page": 2}, {"title": "The Great Hall", "size": 30, "page": 40}], "123456789-1234567-5e-Reed-Lands"), "5e Reed Lands")
+        self.assertEqual(pdf_book.name_of("Credits", "", [{"title": "Small Words", "size": 12, "page": 2}, {"title": "The Great Hall", "size": 30, "page": 40}], "123456789-1234567-5e-Reed-Lands"), "5e Reed Lands")
         self.assertEqual(pdf_book.name_of("", "", [{"title": "Introduction", "size": 30, "page": 1}, {"title": "Chapter 1: Doors", "size": 30, "page": 2}, {"title": "Doors of the Weir", "size": 30, "page": 3},
                                                    {"title": "Too Late", "size": 30, "page": 9}], "x"), "Doors of the Weir")
 

@@ -226,6 +226,28 @@ function watchReading() {
 const ROW = 'display:flex;gap:9px;align-items:center;padding:6px 0;'
           + 'border-bottom:1px solid var(--etch)';
 
+/** `as`: what a person tells the reader, or nothing. */
+function againButton(words, hash, as) {
+  return el('button', { type: 'button', class: as ? 'act small' : 'act ghost small', onClick: async (e) => {
+    e.target.disabled = true;
+    e.target.textContent = 'Reading it...';
+    const got = await readAgain(hash, as);
+    if (got.error) toast(got.error, 'warn');
+    await loadDrop();
+  } }, words);
+}
+
+/**
+ * The entry a row of the list stands for. The server reads a book of an older
+ * reader anew when something of it is opened, and then another may stand there.
+ */
+function theOne(rows, at, name) {
+  const row = rows[at];
+  if (row && (row.title || row.name || '(untitled)') === name) return row;
+  loadDrop();
+  throw new Error('The book was read again, and its list is new. Choose it there.');
+}
+
 function fileRow(f, label = null) {
   const row = el('div', { style: ROW });
   row.append(el('span', { class: 'chip' }, f.kind || 'file'));
@@ -239,14 +261,7 @@ function fileRow(f, label = null) {
     return row;
   }
   if (f.why && f.say) {
-    row.append(el('span', { class: 'muted', style: 'flex:2;font-size:12px' }, f.say));
-    row.append(el('button', { type: 'button', class: 'act ghost small', onClick: async (e) => {
-      e.target.disabled = true;
-      e.target.textContent = 'Reading it...';
-      const got = await readAgain(f.hash);
-      if (got.error) toast(got.error, 'warn');
-      await loadDrop();
-    } }, 'Read again'));
+    row.append(el('span', { class: 'muted', style: 'flex:2;font-size:12px' }, f.say), againButton('Read again', f.hash));
     return row;
   }
   row.append(el('button', {
@@ -330,7 +345,7 @@ function dropPanel() {
       head.append(el('span', { class: 'chip' }, open ? '−' : '+'));
       head.append(el('span', { style: 'flex:1;font-size:13px' }, doc.document));
       head.append(el('span', { class: 'muted', style: 'font-size:11px' },
-        doc.why === 'twin' ? 'Here already, under another name' : doc.why === 'game' ? 'For another game' : kindWords(doc.contents) || 'Nothing found in it'));
+        doc.why === 'twin' ? 'Here already, under another name' : doc.why === 'game' ? 'For another game' : (kindWords(doc.contents) || 'Nothing found in it') + (doc.stale ? ', read by an older reader' : '')));
       if (doc.subclasses?.length) head.append(balanceButton(doc.document, () => itemsOfBook(doc.document)));
       panel.append(head);
 
@@ -342,17 +357,13 @@ function dropPanel() {
         const subs = (doc.subclasses || [])
           .filter((s) => !q || String(s.name || s).toLowerCase().includes(q));
         const [answer, as] = SAY_ELSE[doc.why] || [];
+        if (doc.stale) {
+          box.append(el('p', { style: 'font-size:13px' }, 'Read by an older reader. Read it again.'));
+          if (doc.hash) box.append(againButton('Read it again', doc.hash));
+        }
         if (answer) {
           box.append(el('p', { style: 'font-size:13px' }, doc.say));
-          if (doc.hash) {
-            box.append(el('button', { type: 'button', class: 'act small', onClick: async (e) => {
-              e.target.disabled = true;
-              e.target.textContent = 'Reading it...';
-              const got = await readAgain(doc.hash, as);
-              if (got.error) toast(got.error, 'warn');
-              await loadDrop();
-            } }, answer));
-          }
+          if (doc.hash) box.append(againButton(answer, doc.hash, as));
         } else if (!subs.length) {
           box.append(el('p', { class: 'muted', style: 'font-size:12px' },
             'No subclasses listed for this document.'));
@@ -423,7 +434,7 @@ function dropPanel() {
             class: 'act',
             onClick: () => ingestDropFile({
               name: nameInput.value.trim() || doc.subclasses[chosen[0]]?.name,
-              kind: 'subclass-merge', indices: chosen,
+              kind: 'subclass-merge', indices: chosen, names: chosen.map((i) => doc.subclasses[i]?.name),
               url: `/library/extracted/${doc.document}/subclasses.json`,
             }),
           }, chosen.length === 1 ? 'Analyse as named' : `Combine ${chosen.length} into one`));
@@ -465,11 +476,11 @@ function dropPanel() {
               `${r.chars} chars · p${r.page ?? '?'}`));
             if (isOrigin({ kind })) {
               row.append(el('button', { class: 'act small', 'aria-label': `Open the review of ${r.title}`,
-                onClick: () => openRow(kind, `/library/extracted/${doc.document}/${kind}.json`, i, doc.document) }, 'Open the review'));
+                onClick: () => openRow(kind, `/library/extracted/${doc.document}/${kind}.json`, i, doc.document, r.title) }, 'Open the review'));
             }
             if (TO_READ.has(kind)) {
               row.append(el('button', { class: 'act small', 'aria-label': `Read ${r.title}`, 'aria-expanded': 'false',
-                onClick: (e) => readBelow(e.target, row, `/library/extracted/${doc.document}/${kind}.json`, i) }, 'Read'));
+                onClick: (e) => readBelow(e.target, row, `/library/extracted/${doc.document}/${kind}.json`, i, r.title) }, 'Read'));
               box.append(row);
               continue;
             }
@@ -577,7 +588,7 @@ function allSpellsRow(doc, n) {
 
 /** Ingest one drop-folder file through the right adapter. */
 /** The words of one entry of a book, under its row; a second press puts them away. */
-async function readBelow(button, row, url, index) {
+async function readBelow(button, row, url, index, name) {
   const open = button.getAttribute('aria-expanded') === 'true';
   button.setAttribute('aria-expanded', String(!open));
   if (open) { row.nextElementSibling?.remove(); return; }
@@ -586,7 +597,9 @@ async function readBelow(button, row, url, index) {
   try {
     const res = await fetch(`${serverBase()}${url}`, { headers: authHeaders() });
     if (!res.ok) throw new Error(String(res.status));
-    const it = (await res.json())[index];
+    const rows = await res.json();
+    let it;
+    try { it = theOne(rows, index, name); } catch (err) { toast(err.message, 'warn'); return; }
     text.textContent = (bookWords(it?.text).replace(/\*\*/g, '') || 'There is no text in it.') + (it?.missing?.length ? `\n\nThe book does not give: ${it.missing.join(', ')}.` : '');
   } catch { text.textContent = await noAnswer('It could not be read. Try it again.'); }
 }
@@ -608,8 +621,7 @@ async function ingestDropFile(f) {
       // on, and saved straight to their own store.
       const { parseBlock } = await import('./parse-content.js');
       const rows = await res.json();
-      const block = rows[f.index];
-      if (!block) throw new Error(`entry ${f.index} is not in that file`);
+      const block = theOne(rows, f.index, f.name);
 
       const parsed = parseBlock(f.contentKind, block, {
         source: { document: f.url.split('/')[3], page: block.page },
@@ -641,16 +653,13 @@ async function ingestDropFile(f) {
     if (f.kind === 'subclass') {
       // One entry out of a document's subclasses.json. Already in our own
       // schema - it was written by the splitter - so it needs no adapter.
-      const all = await res.json();
-      brew = all[f.index];
-      if (!brew) throw new Error(`entry ${f.index} is not in that document`);
+      brew = theOne(await res.json(), f.index, f.name);
     } else if (f.kind === 'subclass-merge') {
       // Several extracted groups, joined into the subclass the reader can see
       // they really are. Features are merged and re-sorted by level; the page
       // range spans everything so the original is still checkable.
       const all = await res.json();
-      const parts = f.indices.map((i) => all[i]).filter(Boolean);
-      if (!parts.length) throw new Error('none of those entries exist');
+      const parts = f.indices.map((i, n) => theOne(all, i, f.names[n]));
       const features = parts.flatMap((p) => p.features || [])
         .sort((a, b) => (a.level || 0) - (b.level || 0));
       const pages = parts.flatMap((p) => p.pages || []).filter(Number.isFinite);
@@ -1706,12 +1715,12 @@ function stageOrigin(from, make, focus = 'h3') {
 const panelOf = (o) => [...container.querySelectorAll('.hb-origin')].find((n) => n.dataset.brew === o._uid);
 
 /** One of a PDF book, by its words there. */
-async function openRow(kind, url, at, book) {
+async function openRow(kind, url, at, book, name) {
   const from = `${url} ${at}`;
   if (origins.some((o) => o._from === from)) { stageOrigin(from); return; }
   try {
     const res = await fetch(`${serverBase()}${url}`, { headers: authHeaders() });
-    const row = res.ok ? (await res.json())[at] : null;
+    const row = res.ok ? theOne(await res.json(), at, name) : null;
     if (!row) throw new Error('it is no longer in that book. Drop the PDF again');
     stageOrigin(from, () => readOrigin({ kind, name: row.title, _row: row, _meta: { filename: `${book}.pdf` } }));
   } catch (err) { toast(`It could not be opened: ${err.message}`, 'bad'); }
