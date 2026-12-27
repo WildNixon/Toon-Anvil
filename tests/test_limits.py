@@ -105,6 +105,13 @@ class Limits(Screens):
         page.reload()
         self.shows(page, f"You rolled {', '.join(map(str, kim['abilityRolls']))}.")
 
+    def test_two_rolled_scores_change_places(self):
+        rolled = [8, 15, 13, 12, 10, 9]
+        names = ("str", "dex", "con", "int", "wis", "cha")
+        page = self.build(skills=[], abilityMethod="roll", abilityRolls=rolled, abilities=dict(zip(names, rolled)))
+        page.select_option("select[aria-label='Strength assigned value']", "15")
+        self.came(lambda: [self.kim()["abilities"][n] for n in names], [15, 8, 13, 12, 10, 9])
+
     def test_levels_stop_at_twenty_and_a_class_is_had_once(self):
         page = self.build(classes=[{"class": "fighter", "level": 18, "subclass": None}])
         page.click("button:text-is('+ Multiclass')")

@@ -31,6 +31,8 @@ import * as live from '../core/live.js';
 import * as sfx from '../core/sfx.js';
 import { itemKind } from '../core/itemkind.js';
 
+const capital = (word) => word.charAt(0).toUpperCase() + word.slice(1);
+
 /**
  * Event -> moment. Pure, and total over the events it knows: anything else
  * is null. `sting` is the sound; `title` means a card is shown for `ms`.
@@ -204,11 +206,11 @@ export function showDeeds(deeds, count = deeds.length) {
   const tier = TIERS[Math.max(0, ...deeds.map((d) => TIERS.indexOf(d.tier)))];
   const sparks = Array.from({ length: 12 + 9 * TIERS.indexOf(tier) }, (_, i) => el('i', { style: `--i:${i}` }));
   const card = el('div', { class: `deed-card${one ? '' : ' is-many'}` },
-    el('div', { class: 'deed-eyebrow' }, one ? 'Deed earned' : `${countInWords(deeds.length)} deeds earned`),
+    el('div', { class: 'deed-eyebrow' }, one ? 'Deed earned' : `${capital(countInWords(deeds.length))} deeds earned`),
     ...(one ? [medal(deeds[0], 160), el('div', { class: 'deed-title' }, deeds[0].title), deedBadge(deeds[0].tier), el('div', { class: 'deed-line' }, deeds[0].line)]
       : [el('ul', {}, deeds.slice(0, 5).map((d, i) => el('li', { style: `--i:${i}` }, medal(d, 64),
         el('div', {}, el('strong', {}, d.title, ' ', deedBadge(d.tier)), el('span', {}, d.line)))))]),
-    el('div', { class: 'deed-count' }, `${count === 1 ? 'Your first deed' : `${countInWords(count)} deeds to your name`}. They are kept in your Story.`));
+    el('div', { class: 'deed-count' }, `${count === 1 ? 'Your first deed' : `${capital(countInWords(count))} deeds to your name`}. They are kept in your Story.`));
   const wrap = el('div', { class: `moment moment-deed is-${tier}`, role: 'status' },
     el('div', { class: 'deed-rays', 'aria-hidden': 'true' }), el('div', { class: 'deed-sparks', 'aria-hidden': 'true' }, sparks), card);
   layer().append(wrap);

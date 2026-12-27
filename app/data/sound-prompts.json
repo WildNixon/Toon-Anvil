@@ -329,6 +329,14 @@
    "influence": 0.6,
    "prompt": "Old map unrolled on a table, thick paper, brief. Single sound effect, dry close recording, starts immediately, no music, no speech."
   },
+  "deed": {
+   "set": "B",
+   "when": "The DM sends a deed",
+   "seconds": 3.0,
+   "ask": 3.5,
+   "influence": 0.6,
+   "prompt": "A medal struck on an anvil, then a bright brass flourish rising and ringing out. Single sound effect, dry close recording, starts immediately, no speech."
+  },
   "rain": {
    "set": "C",
    "when": "A loop for the Ambience",

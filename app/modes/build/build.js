@@ -949,11 +949,12 @@ function abilitiesPanel(ch) {
       // The array is a multiset: each value assignable once. The select
       // offers only what remains (plus the current value), so duplicates
       // cannot be CREATED here - pre-existing ones show red, never
-      // auto-rewritten.
+      // auto-rewritten. With all six placed nothing remains, so any of them may
+      // be asked for, and the two abilities change places.
       const sel = el('select', {
         'aria-label': `${ABILITY_NAMES[ab]} assigned value`,
       });
-      const offered = [...new Set([score, ...assign.remaining])]
+      const offered = [...new Set([score, ...(assign.complete ? pool : assign.remaining)])]
         .sort((a, b) => b - a);
       for (const v of offered) {
         sel.append(el('option', { value: String(v), selected: v === score },
@@ -964,7 +965,17 @@ function abilitiesPanel(ch) {
         sel.title = rolled ? 'Not one of the numbers you rolled' : 'Not available from the standard array';
       }
       sel.addEventListener('change', () => {
-        update((c) => { c.abilities[ab] = Number(sel.value); return c; });
+        update((c) => {
+          const want = Number(sel.value);
+          const next = { ...c.abilities };
+          if (arrayAssignment(next, pool).complete) {
+            const holder = ABILITIES.find((a) => a !== ab && next[a] === want);
+            if (holder) next[holder] = next[ab];
+          }
+          next[ab] = want;
+          c.abilities = next;
+          return c;
+        });
       });
       cell.append(sel);
     } else {

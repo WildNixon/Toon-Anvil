@@ -439,8 +439,9 @@ export const FLOWS = [
       const rollNow = await waitFor(() => button(doc, 'Roll 4d6 drop lowest'));
       c.ok(!!rollNow, 'choosing to roll reveals the roll control');
 
-      const scores = () => [...doc.querySelectorAll('main input[type=number]')]
-        .slice(1, 7).map((i) => i.value).join(',');
+      // Typed boxes before the roll, the six rolled numbers to choose from after it.
+      const scores = () => [...doc.querySelectorAll('main [aria-label$=" score"], main [aria-label$=" assigned value"]')]
+        .map((i) => i.value).join(',');
       const before = scores();
       rollNow?.click();
       const after = await waitForChange(scores, before, { timeout: 6000 });

@@ -42,7 +42,8 @@ and more of a PDF read. Reload any page that is still open.
 - **Build and the Market stop at the limit.** At the number of class skills, Expertise,
   cantrips or prepared spells the rest is locked until one is taken back. A spell above
   the hero's slots, a subclass before its level, a level past 20 or past the DM's grant,
-  and a class twice are locked too. Scores are rolled once, and the starting package is
+  and a class twice are locked too. Scores are rolled once and
+  the six then change places as you like, and the starting package is
   taken once.
 - **"Lift the limits"** in the DM's Setup opens Build again for a house rule.
 - **The hit point flask is on Now** as well as on the Hero's Numbers.
