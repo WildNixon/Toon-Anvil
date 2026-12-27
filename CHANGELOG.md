@@ -20,6 +20,10 @@ and are left as they are.
   short rest, new temporary hit points, a death save, and Heal, Death save and Clear conditions
   in Combat are worked out on the hero as they are now, also where the screen still shows them
   at full. A potion used to be gone and to heal nothing.
+- **The library goes on working in another folder.** After the installer brought the books of an
+  older copy along, or after the folder of the app was moved, the list of books still named the
+  old place: books were read again there, filing one failed, and once the old folder was deleted
+  each book was called gone. A library that is in that state mends itself.
 
 ## [3.15.0] - 2026-12-27
 

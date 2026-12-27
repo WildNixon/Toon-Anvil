@@ -136,13 +136,31 @@ def read_manifest(paths: dict | None = None) -> dict:
         try:
             man = read_record(path)
             if isinstance(man.get("processed", {}), dict):
-                return man
+                return _at_home(man, p.parent)
         except FileNotFoundError:
             if path == p:
                 break                    # no list yet, or somebody removed it
         except (Damaged, OSError):
             pass
     return {"processed": {}}
+
+
+def _at_home(man: dict, library: Path) -> dict:
+    """The list with every book in this library. People move the folder of the
+    app, and the installer brings the books of an older copy along: the list
+    then names the place where they lay, maybe on another computer. Followed,
+    it had this copy read and file books in the older one."""
+    for entry in man.get("processed", {}).values():
+        for key in ("shelfPath", "outputDir", "sameAs") if isinstance(entry, dict) else ():
+            said = entry.get(key)
+            if not isinstance(said, str) or not said or Path(said).is_relative_to(library):
+                continue
+            parts = re.split(r"[\\/]+", said)                 # also of the other kind of computer
+            if key != "shelfPath" and parts[-2:-1] == [EXTRACTED.name]:
+                entry[key] = str(library.joinpath(*parts[-2:]))
+            elif key == "shelfPath" and parts[-3:-2] == [SHELF.name] and parts[-2] in CATEGORIES:
+                entry[key] = str(library.joinpath(*parts[-3:]))
+    return man
 
 
 def _previous(p: Path) -> Path:
