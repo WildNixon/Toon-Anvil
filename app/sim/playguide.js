@@ -18,7 +18,7 @@ import { derive } from '../core/derive.js';
 import { expectedDamage } from './engine.js';
 import { makeCharacter } from './campaign.js';
 import { playFitted } from './fitted.js';
-import { leftOut, score, SIBLING, wordOf } from './tune.js';
+import { HOW, leftOut, score, SIBLING, wordOf } from './tune.js';
 import { project, nearest, axisGaps, FAR } from './vectors.js';
 import { executableSplit, danglingCosts, notWeighedWords } from './executable.js';
 import { MEASURED_BY } from './measured.js';
@@ -319,9 +319,9 @@ function comparative(metrics, sibling, corpus, brew, left, { cannot = null, thin
       `Damage ${axis(s.axes.dDmg, 'higher', 'lower')}, `
       + `toughness ${axis(s.axes.dSurv, 'better', 'worse')}. `
       + `Composite ${s.composite >= 0 ? '+' : ''}${(s.composite * 100).toFixed(0)}%, `
-      + ({ level: 'which is inside the ±10% band: no large difference was seen.',
-        atleast: 'without what is not weighed, so call it at least level and not weaker.' }[wordOf(s.composite, left, 0.10)]
-        || `which is outside the ±10% band - ${s.composite > 0 ? 'stronger' : 'weaker'} `
+      + ({ level: `which is inside the ±${Math.round(HOW.band * 100)}% band: no large difference was seen.`,
+        atleast: 'without what is not weighed, so call it at least level and not weaker.' }[wordOf(s.composite, left, HOW.band)]
+        || `which is outside the ±${Math.round(HOW.band * 100)}% band - ${s.composite > 0 ? 'stronger' : 'weaker'} `
           + 'than the baseline by more than the band allows.')
       + [thin, notWeighedWords(left)].filter(Boolean).map((words) => ` ${words}`).join(''),
       { composite: s.composite, axes: s.axes, left }));

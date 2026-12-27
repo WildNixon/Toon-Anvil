@@ -578,6 +578,21 @@ class OnTheScreen(Bench):
         self.shows(page, "It is no longer in the book", LIST)
         self.assertEqual(self.homebrew(), [])
 
+    def hold(self, page, button):
+        """The mouse goes down on this button and stays down. The list may be drawn anew, and longer, between
+        looking where the button is and pressing: then something else is under the mouse, which slips off it,
+        and looks again. Once it is down on the right one, nothing is tried a second time."""
+        page.evaluate("""() => { window.held ??= (document.addEventListener('pointerdown', (e) => { window.held = e.target.closest('button') || document.body; }, true), document.body); }""")
+        for _ in range(20):
+            page.mouse.move(*page.evaluate("""(q) => { const b = document.querySelector(q); b.scrollIntoView({ block: 'center' });
+              const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }""", button))
+            page.mouse.down()
+            if page.evaluate("(q) => window.held.matches(q)", button):
+                return
+            page.mouse.move(0, 0)
+            page.mouse.up()
+        self.fail(f"the mouse never got hold of {button}")
+
     def test_a_press_is_not_lost_while_the_list_grows(self):
         many = book_of(*[sub(f"Number {i:02}", ("fighter", "monk", "rogue")[i % 3], plate(14)) for i in range(40)])
         page = self.bench(books={"Rime Almanac": many}, slow=10)
@@ -585,15 +600,13 @@ class OnTheScreen(Bench):
         page.click("button[aria-label='Balance all in Rime Almanac']")
         self.until(page, "() => document.querySelectorAll('.hb-balance [data-balanced]').length > 5", timeout=60)
         for i in range(5):
-            # In one go: the list is drawn anew while a slower hand looks for the button.
-            page.mouse.move(*page.evaluate("""(n) => { const b = document.querySelector(`button[aria-label='Keep: ${n}']`); b.scrollIntoView({ block: 'center' });
-              const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }""", f"Number {i:02}"))
-            page.mouse.down()
+            self.hold(page, f"button[aria-label='Keep: Number {i:02}']")
             page.wait_for_timeout(400)       # a few are measured meanwhile
             page.mouse.up()
             self.came(lambda n=i + 1: len(self.homebrew()), i + 1)
         self.assertRegex(page.inner_text(".hb-progress"), r"^\s*\d+ of 40", "it was still at work")
-        self.press(page, "Stop", LIST)
+        self.hold(page, ".hb-progress button")
+        page.mouse.up()
 
     def test_a_change_the_dice_made_is_not_offered(self):
         page = self.bench()
@@ -722,7 +735,8 @@ class OnTheScreen(Bench):
         self.library(page)
         page.click("button[aria-label='Balance all in Rime Almanac']")
         self.until(page, "() => /[3-9] of 12/.test(document.querySelector('.hb-progress')?.innerText || '')", timeout=30)
-        self.press(page, "Stop", LIST)
+        self.hold(page, ".hb-progress button")
+        page.mouse.up()
         self.shows(page, "Stopped at", LIST)
         n = page.locator(f"{LIST} [data-balanced]").count()
         self.assertGreaterEqual(n, 3)
@@ -739,6 +753,19 @@ class OnTheScreen(Bench):
         jobs.clear()
         self.all_in(page)
         self.assertEqual(jobs, [])
+
+    def test_what_was_measured_is_kept_when_the_page_goes_at_once(self):
+        """It was written a fifth of a second after the last answer, and every answer began that anew: a page that
+        was left in time had nothing. So test_it_goes_on_elsewhere... was red now and then, on a busy machine."""
+        many = book_of(*[sub(f"Number {i}", ("fighter", "monk", "rogue")[i % 3], plate(12)) for i in range(6)])
+        page = self.bench(books={"Rime Almanac": many}, slow=2)
+        self.library(page)
+        # Left the moment the last one is there: asked in the page itself, for a word from here takes too long.
+        page.evaluate("""() => { window.first = true; new MutationObserver((_, me) => { if (!/Measured: 6 of 6/.test(document.querySelector('.hb-balance')?.innerText || '')) return;
+          me.disconnect(); location.reload(); }).observe(document.body, { childList: true, subtree: true, characterData: true }); }""")
+        page.click("button[aria-label='Balance all in Rime Almanac']")
+        page.wait_for_function("() => !window.first && document.querySelector('.hb-drop')", timeout=60000)
+        self.assertEqual(page.evaluate("() => (JSON.parse(localStorage.getItem('toonanvil.balanced'))?.rows || []).length"), 6)
 
     def test_with_no_workers_it_runs_on_the_page(self):
         page = self.bench()
