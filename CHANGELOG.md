@@ -15,6 +15,12 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Fixed
+- **Nothing is lost on a phone that has not heard of the hit.** A healing potion, a long or a
+  short rest, new temporary hit points, a death save, and Heal, Death save and Clear conditions
+  in Combat are worked out on the hero as they are now, also where the screen still shows them
+  at full. A potion used to be gone and to heal nothing.
+
 ## [3.15.0] - 2026-12-27
 
 Checks: a skill, a tool or a saving throw outside a fight, from "what are my

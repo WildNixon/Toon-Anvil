@@ -532,11 +532,11 @@ class ServerAdapter {
    *
    * With `check` too, the server says 409 instead of writing over a field
    * somebody else changed since `base`. changeRecord() below is the caller.
-   * `sure`: fields it asks about even when they are not changed here.
+   * `sure`: fields it asks about even when they are not changed here, or not there.
    * `restore`: it comes out of a backup, so what lay on a fight comes along.
    */
   async put(kind, record, base = null, { check = false, wait = 0, restore = false, sure = [] } = {}) {
-    const keys = base ? [...new Set([...changedKeys(base, record), ...sure.filter((k) => base[k] !== undefined && record[k] !== undefined)])] : [];
+    const keys = base ? [...new Set([...changedKeys(base, record), ...sure])] : [];
     if (check && !keys.length) return base;
     // Out of a backup it is put back as it was: nothing ends or begins by it.
     const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : restore ? '?restore=1' : '';

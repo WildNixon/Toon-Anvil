@@ -112,15 +112,18 @@ function now(c) {
 /**
  * Change a hero's record from their row. `edit` gets the hero as they are when
  * the save's turn comes. False when it was refused, and the reason is on
- * screen by then.
+ * screen by then. This page may be behind: another window hit them, and a heal
+ * changes nothing on a hero who still stands here at full. So it always asks.
  */
+const SURE = { sure: ['hp', 'conditions', 'deathSaves'] };
+
 async function changeHero(c, edit) {
   const { character } = getState();
   if (character?.id === c.characterId) {
-    return saveCharacter(edit).then(Boolean, (err) => { if (err.told) return false; throw err; });
+    return saveCharacter(edit, SURE).then(Boolean, (err) => { if (err.told) return false; throw err; });
   }
   try {
-    const next = await changeRecord('characters', heroOf(c), edit);
+    const next = await changeRecord('characters', heroOf(c), edit, SURE);
     setState({ characters: (getState().characters || []).map((x) => (x.id === next.id ? next : x)) });
     return true;
   } catch (err) {
