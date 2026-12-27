@@ -227,6 +227,40 @@ class InTheRoom(Room):
         self.shows(page, "Tin Lance", ".room .act-bar")
         self.assertEqual(page.crashed, [])
 
+    def test_house_rules_and_the_rests_that_are_left(self):
+        self.keep("campaigns", {"id": "c", "name": "The Salt Road", "active": True, "day": 1, "tableRules": {"v": 1, "seen": 2, "set": {"rests": {"settings": {"shortRests": 1}}}, "own": []}})
+        self.keep("characters", {**self.disk("characters", "kim"), "campaignId": "c"})
+        self.post("/api/events", [{"id": "r1", "ts": "2026-03-01T12:00:00Z", "type": "rest_short", "cat": "rest", "v": 2, "characterId": "kim", "campaignId": "c", "payload": {}}], token=self.kim)
+        page = self.phone("now")
+        self.fight()
+        self.in_room(page)
+        self.until(page, "() => !document.querySelector('.moment-fight')")
+        page.click(".room .house-rules:has-text('House rules at this table (1)')")
+        self.shows(page, "House rules at this table", ".action-sheet")
+        page.keyboard.press("Escape")
+        self.assertEqual(page.evaluate("() => document.documentElement.scrollWidth - innerWidth"), 0)
+        self.over()
+        self.shows(page, "The table allows 1 short rest a day. You have taken it.", ".room")
+        self.assertTrue(page.locator(".room button:text-is('Short rest')").is_disabled())
+        self.assertEqual(page.locator(".room button:text-is('Long rest')").count(), 0)
+
+    def test_who_has_no_hero_watches_and_plays_nobody_else_s(self):
+        cy = self.seat("Cy")
+        self.keep("characters", {**self.disk("characters", "kim"), "inspiration": True})
+        page = self.phone("table", token=cy, size=(1366, 768))
+        page.evaluate("async () => { const { getState, setState } = await import('/core/store.js'); setState({ character: getState().characters.find((c) => c.id === 'kim'), characterId: 'kim' }); }")
+        self.fight()
+        self.press(page, "Watch the fight", MOMENT)
+        self.in_room(page)
+        self.shows(page, "You are watching this one.", "main")
+        self.shows(page, "Everyone in the fight", "main")
+        for what in (".room-do", ".room-you", ".room-dying"):
+            self.assertEqual(page.locator(what).count(), 0, what)
+        self.over()
+        self.shows(page, "The fight is won!", "main")
+        self.assertNotIn("You have", page.inner_text("main"))
+        self.assertEqual(page.locator(".room button:text-is('Short rest')").count(), 0)
+
     def test_a_laptop_has_it_side_by_side(self):
         page = self.phone("now", size=(1366, 768))
         self.fight()

@@ -31,6 +31,9 @@ and are left as they are.
 - **No deed is earned after the DM has left.** A DM's page that closes while the game runs now ends
   the running, and one that opens in Set up does so too. A second screen of the DM's keeps the
   game going.
+- **The encounter room and the Hero page say the same.** After the fight the room's short rest is shut
+  when the table's limit is used up, and says so. The house rules are in the room too. Who has no
+  hero of their own is no longer offered another player's attacks.
 
 ## [3.15.0] - 2026-12-27
 
