@@ -502,6 +502,16 @@ class WhatTheSecondReviewFound(Case):
         monster(p, "Weir Warden")
         self.assertIn("an adventure: License to Kiln", read(p.key())["say"])
 
+    def test_the_first_chapter_stays_under_such_a_title(self):
+        for n, title in enumerate(("License to Kiln", "Legal Tender", "Credits of the Dead")):
+            with self.subTest(title):
+                p = sheet(545 + n)
+                p.title(title, 34)
+                p.text(p.w.prose(2))
+                for x in SIX:
+                    room(p, x, 20)
+                self.assertEqual(names(read(p.key()), "sections"), [title, *SIX])
+
     def tricks(self, seed, head, line, oath):
         p = sheet(seed)
         p.title("Ways of the Weir", 30)

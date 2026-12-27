@@ -40,8 +40,9 @@ HOUSE = re.compile(r"\bwizards of the coast\b|\bdungeons?\s*(?:&|and)\s*dragons\
 WORD = re.compile(r"[^\W\d_]{2,}")
 
 
-# What is about the book itself, and tells of nothing.
-ABOUT_IT = re.compile(r"^(?:table of )?contents$|^(?:backer )?credits?\b|^(?:open game )?licen[sc]e\b|^(?:about|the) (?:the |this )?(?:authors?|artists?|publishers?|book)$|^index$|^legal\b", re.I)
+# What is about the book itself, and tells of nothing. The whole of a title: "Legal Notices" is that, and "Legal Tender" may be an adventure.
+ABOUT_IT = re.compile(r"^(?:(?:table of )?contents|index|(?:backer |special )?(?:credits?|thanks)(?:(?: and| &|,|:) .*)?|(?:the )?(?:open game |ogl )?licen[sc]es?(?: (?:version|v)?\.? ?[\d.]+\w?| information| text| agreement)?|"
+                      r"legal(?: (?:notices?|information|info|text|stuff|disclaimers?|matters)(?: .*)?)?|(?:about|the) (?:the |this )?(?:authors?|artists?|publishers?|book))$", re.I)
 # The same deep in a book, where "The Book" or "Contents" may be of a room.
 ABOUT_DEEP = re.compile(r"^(?:backer )?credits?$|^(?:open game )?licen[sc]es?$|^about (?:the |this )?(?:authors?|artists?|publishers?|book)$|^legal (?:notices?|information|text)$", re.I)
 # Whom the words belong to. A thief may leave her trademark, and a guild hold the copyright of its maps: that is a story.

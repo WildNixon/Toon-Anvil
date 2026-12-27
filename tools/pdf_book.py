@@ -507,9 +507,7 @@ def _a_catalogue(titles, boxes, text, things):
 NO_NAME = re.compile(r"^(?:(?:on |about )?the cover|(?:front |back )?cover(?: page| art| image)?|title page|chapter|part|beginning|page \d+|map)$", re.I)
 OF_A_PROGRAM = re.compile(r"\b(?:a[3-6]|(?:us )?letter|legal|tabloid|half letter|layout|page|pages|spreads?|print|screen|web|final|draft|version|copy|template|portrait|landscape|bleed|untitled|document|"
                           r"adobe|indesign|illustrator|photoshop|affinity|publisher|scribus|canva|powerpoint|word|google docs|homebrewery|gm ?binder|indd|pdf|x|in|inch(?:es)?|mm|cm)\b", re.I)
-# The whole of it: "Legal Notices" is a chapter, and "Legal Tender" may be a book.
-A_CHAPTER = re.compile(r"^(?:(?:table of )?contents|index|(?:backer |special )?(?:credits?|thanks)(?:(?: and| &|,) .*)?|(?:the )?(?:open game |ogl )?licen[sc]es?(?: (?:version|v)?\.? ?[\d.]+\w?| information| text| agreement)?|"
-                       r"legal(?: (?:notices?|information|info|text|stuff|disclaimers?|matters))?|(?:about|the) (?:the |this )?(?:authors?|artists?|publishers?|book|adventure|module)|"
+A_CHAPTER = re.compile(pdf_places.ABOUT_IT.pattern + r"|^(?:the (?:adventure|module)|about (?:the|this) (?:adventure|module)|"
                        r"introduction(?: to (?:the|this) (?:book|game|adventure|module|setting))?|foreword|preface|inspirations?|acknowledge?ments?|(?:design|designer'?s) notes|(?:creator |author )?bios?|bibliography)$", re.I)
 
 
