@@ -551,9 +551,12 @@ class LongLog(Screens):
                                   "characterId": "kim", "campaignId": "c", "sessionId": "tonight",
                                   "summary": "Dealt 17", "payload": {"amount": 17}})
         page = self.open("sheet")
+        # The opening asks by itself which deeds were given (ui/moments.js). On a busy machine that came after the click.
+        self.until(page, "() => Array.isArray(JSON.parse(localStorage.getItem('toonanvil.deeds') || '{}').kim)")
         self.watch(page)
         page.click("main summary:has-text('Tonight')")
         self.shows(page, "17", ".tonight-body")
+        page.wait_for_timeout(400)              # a second read would be here by now
         read = [n for url, n in page.asked if "limit=20" not in url]
         self.assertEqual(len(read), 1)
         self.assertLess(read[0], 2000)
