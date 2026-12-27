@@ -17,8 +17,15 @@ export const TARGET = 0.80;
 /** The standard subclass of these does nothing in a fight here, so one of the user's own stands beside a hero without any. */
 export const BARE = Object.freeze(['monk', 'rogue', 'cleric', 'bard', 'wizard']);
 
-/** What a row of such a class says when it came out strong. */
-export const bareWords = (against) => `No fight here shows what ${against} gives. So yours stood beside a hero with no subclass, and it may look stronger than it is.`;
+/** What a row of such a class says: when it came out strong, and when it did not. */
+export const bareWords = (against, strong = true) => `No fight here shows what ${against} gives. So yours stood beside a hero with no subclass, and ${strong ? 'it may look stronger than it is' : 'this does not say that it is balanced'}.`;
+
+/** The standard classes that cast spells in these fights and seldom strike. tools/scales.mjs plants weapon gifts on them, and finds next to none. */
+export const CASTERS = Object.freeze(['bard', 'cleric', 'druid', 'sorcerer', 'warlock', 'wizard']);
+
+/** What is said of rules for attacks with a weapon, on one of these: `names` in words, of so `many` features. */
+export const weaponWords = (names, many, strong = false) => `${names} ${many > 1 ? 'change' : 'changes'} attacks with a weapon, and that is hardly seen here: a spellcaster casts spells in these fights.${
+  strong ? '' : ' This does not say that it is balanced.'}`;
 
 const share = (x) => `${Number((x * 100).toFixed(1))}%`;
 

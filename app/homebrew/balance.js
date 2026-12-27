@@ -25,8 +25,10 @@ import { fingerprint, numberName, readAt, same, withOwnNumbers, writeAt } from '
 import { notWeighed, notWeighedWords } from '../sim/executable.js';
 import { bandOf, idOf, isCurrentKey, isWritten, markOf, rulesFor, WRITTEN } from '../sim/measured.js';
 import { hashString } from '../core/rng.js';
-import { mainAbilities } from '../sim/closest.js';
+import { mainAbilities, traitsOf } from '../sim/closest.js';
 import { inFight, spentBy } from '../sim/ownhero.js';
+import { BARE, bareWords, CASTERS, weaponWords } from '../sim/scales/how-good.js';
+import { readRolls } from '../core/tilts.js';
 
 /** The band of the first campaign, and of an answer kept without one. Every other answer brings its own: bandOf(). */
 export const BAND = bandOf(null);
@@ -61,10 +63,49 @@ export const isThin = ({ all, counted }) => counted * 2 < all;
  */
 export const isUnseen = ({ after, axes }) => after === 0 && Object.values(axes || { none: 1 }).every((n) => n === 0);
 
+const ON_WEAPONS = new Set(['damage_rider', 'attack_bonus', 'damage_bonus', 'extra_attack', 'extra_attacks', 'crit_range', 'unarmed_strike']);
+const onWeapons = (e) => ON_WEAPONS.has(e.type) || (e.type === 'ability_substitution' && Boolean(e.scope?.length) && e.scope.every((s) => s === 'attack')) ||
+  (e.type === 'advantage_rule' && (readRolls(e.on) || []).every((k) => k.startsWith('attack')));
+/** Does its hero cast spells in a fight and seldom strike? `own` holds a class of the user's own. */
+const isCaster = (brew, own) => (own?.cls ? ['full', 'short'].includes(traitsOf(own.cls).magic) && Boolean(own.cls.spellList?.length)
+  : CASTERS.includes(String(brew.class).toLowerCase()));
+/**
+ * What it does to attacks with a weapon, where the written campaign hardly sees
+ * it: on a spellcaster. { names: the features, most: is so little left without
+ * them that the answer says little }.
+ */
+function weaponsOf({ brew, campaign, own }) {
+  if (!isWritten(campaign) || !isCaster(brew, own)) return { names: [], most: false };
+  const { features } = acceptSuggestions(brew);
+  const spent = spentBy(features, book, campaign);
+  const felt = features.map((f) => ({ name: f.name, rules: mapped(f).filter((e) => inFight(e, spent, book, campaign)) }));
+  const some = felt.filter((f) => f.rules.some(onWeapons));
+  const other = felt.filter((f) => f.rules.some((e) => e.type !== 'resource' && !onWeapons(e))).length;
+  return { names: some.map((f) => f.name), most: some.length > 0 && other * 2 < features.length };
+}
+const isOver = (result) => result.after > bandOf(result) || result.before > bandOf(result);
+/** Is most of it attacks with a weapon that were hardly seen? One that came out strong was seen well enough. */
+const isHardlySeen = (item) => !isOver(item.result) && weaponsOf(item).most;
+
+/**
+ * What else is to be known of its answer: that its rules for weapons are hardly
+ * seen, and that it stood beside a hero with no subclass. Sentences, or none. The
+ * list, the bench, the printed page and the guide all say them, beside thinWords().
+ */
+export function cautionsOf(item) {
+  const { brew, result, campaign } = item;
+  const { names } = weaponsOf(item);
+  const strong = isOver(result);
+  return [names.length && weaponWords(inWords(names), names.length, strong),
+    !result.own && isWritten(campaign) && BARE.includes(String(brew.class).toLowerCase()) && bareWords(result.against, strong)].filter(Boolean);
+}
+
 /** Why its answer says little about it, in words, or ''. The list and the bench say the same. */
-export function thinWords({ brew, result, campaign }) {
+export function thinWords(item) {
+  const { brew, result, campaign } = item;
   if (!result.own && isUnseen(result)) return 'It played every fight just as the other did, so no rule of it was ever used. This does not say that it is balanced.';
-  return isThin(countsOf(brew, campaign)) ? 'Less than half of it was measured, so this does not say that it is balanced.' : '';
+  return isThin(countsOf(brew, campaign)) ? 'Less than half of it was measured, so this does not say that it is balanced.'
+    : isHardlySeen(item) ? 'Most of it is hardly seen in these fights.' : '';
 }
 
 /** Why nobody can play it, whatever its features are, in words, or null. */
@@ -226,7 +267,7 @@ export function groupOf(item) {
   const { own } = item.result;
   if (own && (!own.judged || own.hold === 'alone')) return 'unjudged';
   if (changesOf(item.brew, item.result).length) return isConfirmed(item.result) ? 'change' : 'unsure';
-  if (isThin(countsOf(item.brew, item.campaign)) || (!own && isUnseen(item.result))) return 'thin';
+  if (isThin(countsOf(item.brew, item.campaign)) || (!own && isUnseen(item.result)) || isHardlySeen(item)) return 'thin';
   if (Math.abs(item.result.after) <= bandOf(item.result)) return 'level';
   if (isFloor(item.result)) return 'atleast';
   return own?.hold ? 'held' : 'off';
@@ -236,11 +277,13 @@ export function groupOf(item) {
 export const isFloor = (result) => result.after < -bandOf(result) && Boolean(result.left?.length);
 
 /** Why a change is for a person to look at, and not for "Keep all": sentences, or none. */
-export function doubtsOf({ brew, result, campaign }) {
+export function doubtsOf(item) {
+  const { brew, result, campaign } = item;
   return [
     result.back && 'You went back to your own numbers.',
     changesOf(brew, result).some((c) => c.hand) && 'A number in it is your own.',
     isThin(countsOf(brew, campaign)) && 'Less than half of it was measured, so the change may only make up for what is missing.',
+    result.before < 0 && weaponsOf(item).names.length && 'What it does to attacks with a weapon is hardly seen here, so the change may only make up for that.',
     isWrongWay(result) && (result.before > 0 ? 'It came out too strong, and this should make it stronger still.' : 'It came out too weak, and this should make it weaker still.'),
     isStillOff(result) && 'It is still not level after the change.',
   ].filter(Boolean);
@@ -313,7 +356,8 @@ export function keepRow(rows, key, result, most, campaign = null) {
  * Its answer says so in `by`.
  *
  * One that has only an answer of the first campaign is not measured by that: it
- * is 'old' until again() is called, or it is added with `anew`. `each` is how
+ * is 'old' until again() is called, or it is added with `anew`. What still
+ * waited after a stop is `put off` meanwhile, until start() or add() asks for it. `each` is how
  * long one takes, in milliseconds, till this run knows better.
  */
 export function makeRun({ openLanes, siblings, cache, changed = () => {}, each: guess = null }) {
@@ -333,7 +377,7 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {}, each: 
       const { campaign: _, ...rest } = one;
       const item = chosen ? { ...rest, campaign: one.own && isWritten(chosen) ? WRITTEN : chosen } : rest;
       const twice = items.find((x) => x.key === item.key && x.where === item.where && idOf(x.campaign) === idOf(item.campaign));
-      if (twice) { if (anew && twice.status === 'old') Object.assign(twice, item, { status: 'waits' }); continue; }
+      if (twice) { twice.putOff = false; if (anew && twice.status === 'old') Object.assign(twice, item, { status: 'waits' }); continue; }
       const why = item.why || whyNot(item.brew, siblings, item.own, item.campaign);
       const had = why ? null : cache.get(answerKey(item));
       const was = why || had ? null : before(item);
@@ -342,14 +386,15 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {}, each: 
     wake();
   }
 
+  const isNext = (x) => x.status === 'waits' && !x.putOff;
   /** The next one whose class is known or that nobody asks for: the second lane need not do it too. */
-  const next = () => items.find((x) => x.status === 'waits' && (known.has(classOf(x)) || !asking.has(classOf(x))));
+  const next = () => items.find((x) => isNext(x) && (known.has(classOf(x)) || !asking.has(classOf(x))));
 
   async function work(lane, mine) {
     while (lanes === mine) {
       const item = next();
       if (!item) {
-        if (!items.some((x) => x.status === 'waits')) return;
+        if (!items.some(isNext)) return;
         // eslint-disable-next-line no-await-in-loop
         await new Promise((go) => { waiting.push(go); });
         continue;
@@ -386,15 +431,29 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {}, each: 
     }
   }
 
+  async function go() {
+    if (lanes || !items.some(isNext)) return;
+    const mine = openLanes();
+    lanes = mine;
+    took = [];
+    changed('start');
+    await Promise.all([...mine].map((lane) => work(lane, mine)));
+    if (lanes !== mine) return;           // stopped, and perhaps begun again
+    mine.forEach((lane) => lane.close());
+    lanes = null;
+    changed('end');
+  }
+
   const run = {
     items,
     add,
     get running() { return Boolean(lanes); },
-    /** Those of the first campaign are measured in this one, for somebody asked for just that. */
+    /** Those of the first campaign are measured in this one, for somebody asked for just that: what was stopped before stays so. */
     again() {
+      if (!lanes) for (const x of items) if (x.status === 'waits') x.putOff = true;
       for (const x of items) if (x.status === 'old') x.status = 'waits';
       wake();
-      return run.start();
+      return go();
     },
     /** Milliseconds for each so far, when there were enough to say. */
     get each() { return took.length > 2 ? took.reduce((a, b) => a + b, 0) / took.length : null; },
@@ -404,19 +463,12 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {}, each: 
       const n = of.filter((x) => x.status === 'done' || x.status === 'failed').length;
       const each = run.each || guess;
       return { n, of: of.length, now: of.filter((x) => x.status === 'runs').map((x) => x.name),
-        left: each && lanes ? ((of.length - n) * each) / Math.max(1, lanes.length) : null };
+        left: each && lanes ? (of.filter((x) => x.status === 'runs' || isNext(x)).length * each) / Math.max(1, lanes.length) : null };
     },
     async start() {
-      if (lanes || !items.some((x) => x.status === 'waits')) return;
-      const mine = openLanes();
-      lanes = mine;
-      took = [];
-      changed('start');
-      await Promise.all([...mine].map((lane) => work(lane, mine)));
-      if (lanes !== mine) return;           // stopped, and perhaps begun again
-      mine.forEach((lane) => lane.close());
-      lanes = null;
-      changed('end');
+      if (lanes) return undefined;
+      for (const x of items) x.putOff = false;
+      return go();
     },
     /** What is done stays. What was running is not done, and waits. */
     stop() {

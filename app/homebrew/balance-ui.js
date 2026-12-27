@@ -13,10 +13,10 @@
 import { compendia, dataFile } from '../core/db.js';
 import { cap, el, inWords, selfPainting, repaint, toast } from '../core/store.js';
 import { isDm } from '../core/session.js';
-import { bandOf, idOf, isWritten, markOf, MEASURE_VERSION, nameOf, rulesFor, STANDARD } from '../sim/measured.js';
-import { BARE, bareWords, howGood } from '../sim/scales/how-good.js';
+import { idOf, isWritten, markOf, MEASURE_VERSION, nameOf, rulesFor, STANDARD } from '../sim/measured.js';
+import { howGood } from '../sim/scales/how-good.js';
 import { afterPress } from './correct.js';
-import { answerKey, changesOf, currentRows, doubtsOf, groupOf, inKeepAll, keepRow, makeRun, mostly, newBooks, notJudgedWords, offWords, oldWords, seenWords, thinWords, useSpells } from './balance.js';
+import { answerKey, cautionsOf, changesOf, currentRows, doubtsOf, groupOf, inKeepAll, keepRow, makeRun, mostly, newBooks, notJudgedWords, offWords, oldWords, seenWords, thinWords, useSpells } from './balance.js';
 import { lanesHere, openLanes } from './balance-lanes.js';
 import { notWeighedWords } from '../sim/executable.js';
 import { isOldBalance } from './rules.js';
@@ -131,7 +131,9 @@ function changed(step) {
     const n = count('change');
     toast(`Measured: ${what()}. ${n ? `${n} would change. Nothing is changed until you say so in the workshop.` : 'No number would change.'}`, 'ok');
   }
-  afterPress(paintAgain);
+  // The notice goes when nothing old is left to be measured, and it is no part of the list.
+  if (step === 'end' && app.onScreen() && document.querySelector('.hb-old')) afterPress(drawAgain);
+  else afterPress(paintAgain);
 }
 
 /**
@@ -178,8 +180,8 @@ export const balanceButton = (title, get) => el('button', { type: 'button', clas
 const MARK = markOf(STANDARD);
 /** What was answered of the notice. What was said about the measure before it counts for nothing here: this is another change. */
 const toldOf = () => { const seen = recall(OLD); return seen?.mark === MARK ? seen : null; };
-/** An answer of the first campaign is kept here, so somebody has seen its numbers. */
-const hasOldAnswers = () => [...cache.all().keys()].some((key) => key.startsWith(`${markOf(null)}-`));
+/** An answer of the first campaign is kept here, so somebody has seen its numbers, and the same rules have none of the standard one yet. */
+const hasOldAnswers = () => { const all = cache.all(); const old = `${markOf(null)}-`; return [...all.keys()].some((key) => key.startsWith(old) && !all.has(`${MARK}-${key.slice(old.length)}`)); };
 
 /**
  * One notice for all of it, in the library, until it is answered: the measure is
@@ -414,7 +416,6 @@ function row(item) {
       say(`Against ${result.against}: ${offWords(result.before, result.left)} before, ${offWords(result.after, result.left)} after. Played again with other dice: ${offWords(result.check.before, result.left)} before, ${offWords(result.check.after, result.left)} after.`);
     } else if (!result.own) say(`Against ${result.against}: ${offWords(result.after, result.left)}.`);
     if (result.own) [result.own.line, ...result.own.parts, ...notJudgedWords(result.own)].forEach((words) => say(words));
-    if (!result.own && result.before > bandOf(result) && BARE.includes(String(item.brew.class).toLowerCase())) say(bareWords(result.against), 'is-warn fine');
     if (result.own?.why.length) lines.push(el('details', { 'data-keep': `balance-why:${item.key}` }, el('summary', {}, 'Why this class'), result.own.why.map((words) => el('p', { class: 'fine' }, words))));
     if (!['unsure', 'unjudged'].includes(group) && mostly(result)) say(mostly(result));
     if (!result.own && result.left?.length) say(notWeighedWords(result.left));
@@ -422,6 +423,7 @@ function row(item) {
     say(seenWords(item.brew, item.campaign), 'muted fine');
     const thin = !moves.length && group !== 'unjudged' && thinWords(item);
     if (thin) say(thin, 'is-warn fine');
+    if (group !== 'unjudged') cautionsOf(item).forEach((words) => say(words, 'is-warn fine'));
     const doubts = group === 'change' && !item.kept ? doubtsOf(item) : [];
     if (doubts.length) say(`Not in Keep all. ${doubts.join(' ')}`, 'is-warn fine');
   }

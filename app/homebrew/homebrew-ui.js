@@ -37,10 +37,9 @@ import { downloadHtml } from './emit-html.js';
 import { noAnswer, nowReading, readAgain, readingWords, SAY_ELSE, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
 import { balanceButton, balancePanel, bookRead, howGoodFold, libraryRead, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
-import { doubtsOf, isConfirmed, keyOf, notJudgedWords, offWords, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
+import { cautionsOf, doubtsOf, isConfirmed, keyOf, notJudgedWords, offWords, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
 import { notWeighedWords } from '../sim/executable.js';
 import { byOf, nameOf, namedBy, STANDARD } from '../sim/measured.js';
-import { BARE, bareWords } from '../sim/scales/how-good.js';
 import { recompute, go } from '../app.js';
 
 export const title = 'Homebrew';
@@ -1132,11 +1131,13 @@ export async function analyse(rawBrew, { seeds: dice = null, autoBalance = false
     corpus = await loadVectors();
   } catch { /* corpus optional */ }
 
-  const thin = sc ? thinWords({ brew: rawBrew, campaign, result: { after: sc.composite, axes: sc.axes, own: across } }) : '';
+  const seen = sc && { brew: rawBrew, campaign, own, result: { against: sibling.name, before: sc.composite, after: sc.composite, axes: sc.axes, own: across, band: HOW_WRITTEN.band } };
+  const thin = sc ? thinWords(seen) : '';
+  const cautions = sc ? cautionsOf(seen) : [];
   const guide = buildGuide({
     brew, sources, monsters: c.monsters, spells: c.spells,
     mechanics: mechFile.mechanics, seeds, ablations, corpus, campaign,
-    runs: mine.runs, siblingRuns: sibling?.metrics.runs, compared: Boolean(across?.judging.judged), cannot, thin,
+    runs: mine.runs, siblingRuns: sibling?.metrics.runs, compared: Boolean(across?.judging.judged), cannot, thin: [thin, ...cautions].filter(Boolean).join(' '),
   });
 
   // --- auto-balance -----------------------------------------------------
@@ -1163,14 +1164,14 @@ export async function analyse(rawBrew, { seeds: dice = null, autoBalance = false
     if (result.check) {
       const found = { before: sc.composite, after: result.finalScore.composite, applied: result.applied, check: result.check, by, band: HOW_WRITTEN.band };
       again = `Played again with other dice: ${offWords(result.check.before, left)} before, ${offWords(result.check.after, left)} after. ${isConfirmed(found)
-        ? doubtsOf({ brew: rawBrew, result: found, campaign }).join(' ') : 'So the change did no good there, and it was the dice that made it look better. Your own numbers are the safer choice.'}`;
+        ? doubtsOf({ brew: rawBrew, result: found, campaign, own }).join(' ') : 'So the change did no good there, and it was the dice that made it look better. Your own numbers are the safer choice.'}`;
     }
   }
 
   const analysis = sc ? {
     composite: sc.composite, axes: sc.axes, sibling,
     inBand: word === 'level', word, left, by, band: HOW_WRITTEN.band,
-    bare: !own && BARE.includes(brew.class) && sc.composite > HOW_WRITTEN.band ? bareWords(sibling.name) : '',
+    cautions,
     changes, again, metricVersion: namedBy(by),
     metrics: { stDpr: mine.stDpr, fallRate: mine.fallRate },
     thin,
@@ -1342,14 +1343,13 @@ function analysisSummary(res, rawBrew) {
   if (analysis) {
     box.append(el('div', { style: 'display:flex;gap:9px;align-items:baseline;flex-wrap:wrap' },
       el('strong', {}, analysis.thin ? 'Too little was measured to say' : VERDICT[analysis.word]),
-      el('span', { class: `chip ${analysis.inBand ? 'ok' : 'warn'}` },
+      el('span', { class: `chip ${analysis.inBand && !analysis.thin && !analysis.cautions.length ? 'ok' : 'warn'}` },
         pct(analysis.composite)),
       el('span', { class: 'muted', style: 'font-size:13px' },
         `against ${analysis.sibling?.name || 'the one of the rules'} · ${nameOf(analysis.by)}, with ${seeds} sets of dice`)));
     box.append(el('div', { class: 'mono muted', style: 'font-size:12px;margin-top:5px' },
       `damage ${pct(analysis.axes.dDmg)} · toughness ${pct(analysis.axes.dSurv)} · help for its friends ${pct(analysis.axes.dCtl)}`));
-    if (analysis.bare) box.append(el('p', { class: 'fine is-warn', style: 'margin:8px 0 0' }, analysis.bare));
-    if (analysis.thin) box.append(el('p', { class: 'fine is-warn', style: 'margin:8px 0 0' }, analysis.thin));
+    for (const words of [analysis.thin, ...analysis.cautions]) if (words) box.append(el('p', { class: 'fine is-warn', style: 'margin:8px 0 0' }, words));
     if (analysis.left.length) {
       box.append(el('p', { class: 'fine hb-left', style: 'margin:8px 0 0' }, `${analysis.word === 'atleast'
         ? `At least level with ${analysis.sibling?.name || 'its sibling'}, and ${offWords(analysis.composite)} without what is not weighed. ` : ''}${notWeighedWords(analysis.left)}`));
@@ -1368,7 +1368,7 @@ function analysisSummary(res, rawBrew) {
       box.append(el('p', { class: 'muted', style: 'font-size:14px;margin-top:8px' }, 'So no number was made stronger: it could be making up for just that.'));
     } else if (res.triedBalance && (analysis.inBand || res.searched)) {      // else what is said below tells why none was tried
       box.append(el('p', { class: 'muted', style: 'font-size:14px;margin-top:8px' }, analysis.inBand
-        ? (analysis.thin ? 'No number was changed.' : 'No large difference was seen, so no number was changed.') : 'No change of a number brought it closer, so none was changed.'));
+        ? (analysis.thin || analysis.cautions.length ? 'No number was changed.' : 'No large difference was seen, so no number was changed.') : 'No change of a number brought it closer, so none was changed.'));
     }
   } else if (res.cannot) {
     box.append(el('strong', {}, 'Cannot be measured'), el('p', { class: 'fine', style: 'margin:8px 0 0' }, res.cannot));

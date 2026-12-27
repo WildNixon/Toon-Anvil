@@ -43,12 +43,11 @@ const { heroOf } = await app('sim/hero.js');
 const { isWritten, rulesFor, WRITTEN } = await app('sim/measured.js');
 const { HOW, HOW_WRITTEN, score, SIBLING } = await app('sim/tune.js');
 const { default: NUMBERS } = await app('sim/scales/subclass-numbers.js');
-const { TARGET } = await app('sim/scales/how-good.js');
+const { CASTERS, TARGET } = await app('sim/scales/how-good.js');
 
 const FILE = new URL('../app/sim/scales/subclass-numbers.js', import.meta.url);
 const read = async (f) => JSON.parse(await readFile(new URL(`../app/data/${f}`, import.meta.url), 'utf8'));
 const CLASSES = Object.keys(SIBLING);
-const CASTERS = ['bard', 'cleric', 'druid', 'sorcerer', 'warlock', 'wizard'];
 
 /** What is asked of a campaign before its numbers are written. */
 export const BARS = { found: TARGET, order: 0.85, wrong: 0.02, nothing: 0.05, dice: 0.05, word: 0.10 };

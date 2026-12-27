@@ -156,7 +156,7 @@ function verdictBlock(analysis, across) {
     ${acrossWords(across)}
   </div>` : '';
   }
-  const { composite, axes, sibling, inBand, word, left = [], changes = [], metricVersion, thin, bare } = analysis;
+  const { composite, axes, sibling, inBand, word, left = [], changes = [], metricVersion, thin, cautions = [] } = analysis;
   const atleast = word === 'atleast';
   const band = `&plusmn;${Math.round(bandOf(analysis) * 100)}%`;
   const pct = (v) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(0)}%`;
@@ -167,8 +167,7 @@ function verdictBlock(analysis, across) {
       in ${esc(nameOf(analysis.by))}, from level 1 to 20.
       Composite <strong>${pct(composite)}</strong>
       ${inBand ? `&mdash; inside the ${band} band.` : atleast ? '&mdash; without what is not weighed, so it is not called weaker.' : `&mdash; outside the ${band} band.`}</p>
-    ${bare ? `<p>${esc(bare)}</p>` : ''}
-    ${thin ? `<p>${esc(thin)}</p>` : ''}
+    ${[thin, ...cautions].filter(Boolean).map((words) => `<p>${esc(words)}</p>`).join('')}
     ${left.length ? `<p>${esc(notWeighedWords(left))}</p>` : ''}
     ${acrossWords(across)}
     <div class="stats">
@@ -192,7 +191,7 @@ function verdictBlock(analysis, across) {
         was never modified.</p>`
       : `<p style="font-size:14px;color:rgba(238,241,239,.6)">${
         inBand || atleast
-          ? (inBand ? (thin ? 'Nothing was changed.' : 'No changes were needed &mdash; this is already inside the band.') : 'No number was made stronger: it could be making up for what is not weighed.')
+          ? (inBand ? (thin || cautions.length ? 'Nothing was changed.' : 'No changes were needed &mdash; this is already inside the band.') : 'No number was made stronger: it could be making up for what is not weighed.')
           : 'Auto-balance was not run, so nothing here has been changed. The '
             + 'measurement above says it sits outside the band; whether that is '
             + 'a problem is a decision for your table. Re-run with auto-balance '

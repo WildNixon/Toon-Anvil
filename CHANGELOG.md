@@ -31,6 +31,11 @@ and are left as they are.
   when faults were planted on purpose: 71.7% of the biggest ones, where the target was 80%,
   so the target was missed. It also lists what no fight shows, such as a push, or an extra
   attack for a friend.
+- **A weapon gift on a spellcaster is not called balanced.** A spellcaster casts spells in
+  these fights, so extra weapon damage is hardly seen. The list, the bench, the printed page
+  and the play guide say so, and when that is most of a subclass it stands under "Too little
+  was measured to say". A Monk, Rogue, Cleric, Bard or Wizard that comes out level also
+  hears that it stood beside a hero with no subclass.
 - **"Not judged" says why,** in the list, on the bench and on the printed page, and that it
   does not mean weak.
 - **"How long it takes"** goes by what this device took the last time.

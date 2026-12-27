@@ -37,6 +37,25 @@ const start = () => b.makeRun({ openLanes: lane, siblings: SIBLING, cache, each:
 const how = (run) => run.items.map((x) => [x.id, x.status]);
 """
 
+    def test_the_press_for_the_old_ones_leaves_what_was_stopped(self):
+        got = rules(self.RUN + """
+const four = ['n1', 'n2', 'n3', 'old'].map((id) => item(brew(id, 'fighter', f(id, { type: 'ac_formula', base: 14, ability: 'dex' }))));
+cache.set(b.answerKey(four[3]), answer(0.3));
+let run; const stops = () => [{ measure: async (br) => { seen.push(br.id); return { ...written(0.2), sibling: { a: 1 } }; }, close() {} }];
+run = b.makeRun({ openLanes: stops, siblings: SIBLING, cache, each: 1000, changed: (step) => { if (step === 'step' && seen.length === 1 && run.running && run.items[0].status === 'done') run.stop(); } });
+run.add(four, W); await run.start(); out.stopped = how(run);
+await run.again(); out.again = how(run); out.of = [run.progress().n, run.progress().of];
+await run.start(); out.on = how(run); out.seen = seen;
+// Asked for anew while only the old ones are worked off, one of the stopped is no longer left.
+const more = start(); more.add([four[1]], 'own-ab1'); more.items[0].putOff = true; more.add([four[1]], 'own-ab1'); out.asked = more.items[0].putOff;
+""")
+        self.assertEqual(got["stopped"], [["n1", "done"], ["n2", "waits"], ["n3", "waits"], ["old", "old"]])
+        self.assertEqual(got["again"], [["n1", "done"], ["n2", "waits"], ["n3", "waits"], ["old", "done"]], "the button speaks of the old ones alone")
+        self.assertEqual(got["of"], [2, 4])
+        self.assertEqual(got["on"], [[x, "done"] for x in ("n1", "n2", "n3", "old")])
+        self.assertEqual(got["seen"], ["n1", "old", "n2", "n3"])
+        self.assertFalse(got["asked"])
+
     def test_an_answer_of_the_first_campaign_waits_for_a_press_of_its_own(self):
         got = rules(self.RUN + """
 cache.set(b.answerKey(a), answer(0.3, { back: true })); cache.set(b.answerKey(own), answer(0.3, { own: { judged: true, line: 'Then beside a Rogue.' } }));
@@ -106,6 +125,44 @@ out.armour = probe({ type: 'ac_bonus', value: 2 }, 'wizard') === go('wizard', nu
         for words in (*got["good"]["lines"], *got["good"]["missing"]):
             self.assertNotRegex(words, r"\b(sim|metric|composite|deadband|proof|SRD|sibling|seed)\b|undefined|NaN")
 
+    def test_a_gift_to_the_weapons_of_a_caster_is_not_called_balanced(self):
+        got = rules("""
+const { judge } = await import(app + 'sim/judge.js');
+const edge = f('Cold Edge', { type: 'damage_rider', dice: '3d8', damageType: 'cold', trigger: 'on_hit' }); const tough = (name) => f(name, { type: 'hp_bonus', value: 'level' });
+const says = async (br, given = null, more = {}) => { const result = given || await judge(br, { campaign: W }); const it = { ...item(br), ...more, status: 'done', campaign: W, result }; return { after: result.after, group: b.groupOf(it), says: [b.thinWords(it), ...b.cautionsOf(it)].join(' '), keep: b.inKeepAll(it), doubts: b.doubtsOf(it).join(' ') }; };
+for (const c of ['cleric', 'wizard', 'druid', 'sorcerer', 'warlock']) out[c] = await says(brew('q', c, edge));
+const level = written(0.02);
+out.fighter = await says(brew('q', 'fighter', edge), level); out.half = await says(brew('q', 'druid', edge, tough('Bark')), level); out.few = await says(brew('q', 'druid', edge, tough('Bark'), f('Sap')), level);
+out.over = await says(brew('q', 'druid', edge), written(0.2)); out.none = await says(brew('q', 'druid', tough('Bark')), level);
+out.others = Object.fromEntries([{ type: 'attack_bonus', value: 2 }, { type: 'damage_bonus', value: 2 }, { type: 'extra_attacks', value: 2 }, { type: 'crit_range', range: 18 }, { type: 'unarmed_strike', die: '1d8' }, { type: 'ability_substitution', replace: 'str', with: 'wis', scope: ['attack'] }].map((e) => [e.type, b.cautionsOf({ ...item(brew('q', 'druid', f('It', e))), campaign: W, result: level }).length]));
+out.lean = [['weapon attack rolls'], ['Dexterity saves']].map(([on]) => b.cautionsOf({ ...item(brew('q', 'druid', f('It', { type: 'advantage_rule', mode: 'advantage', on }))), campaign: W, result: level }).length);
+out.bare = await says(brew('q', 'rogue', tough('Hide')), level); out.first = b.cautionsOf({ ...item(brew('q', 'wizard', edge)), result: answer(0.02) });
+const up = { ...written(-0.09), after: 0, applied: [{ at: { featureIndex: 0, effectIndex: 0, path: 'dice' }, from: '3d8', to: '4d8' }], check: { before: -0.09, after: 0 } };
+out.up = await says(brew('q', 'druid', edge, tough('Bark')), up);
+const cls = (more) => ({ cls: { id: 'blade', name: 'Blade', custom: true, primaryAbility: 'Wisdom', spellList: [{ name: 'Fire Bolt' }], ...more }, subs: [] }); const mine = { ...level, own: { judged: true, hold: null } };
+out.own = [{ castsAs: 'cleric' }, {}].map((more) => b.cautionsOf({ ...item(brew('q', 'blade', edge), { own: cls(more) }), campaign: W, result: mine }).length);
+""", 500)
+        for cls in ("cleric", "wizard", "druid", "sorcerer", "warlock"):
+            self.assertEqual(got[cls]["group"], "thin", (cls, got[cls]))
+            self.assertIn("Cold Edge changes attacks with a weapon, and that is hardly seen here: a spellcaster casts spells in these fights. This does not say that it is balanced.", got[cls]["says"])
+        for cls in ("cleric", "wizard"):
+            self.assertIn("stood beside a hero with no subclass, and this does not say that it is balanced.", got[cls]["says"])
+        self.assertNotIn("no subclass", got["druid"]["says"])
+        self.assertEqual((got["fighter"]["group"], got["fighter"]["says"]), ("level", ""))
+        self.assertEqual((got["half"]["group"], got["few"]["group"]), ("level", "thin"), "when that is most of what it has")
+        self.assertIn("Cold Edge changes attacks", got["half"]["says"])
+        self.assertEqual(got["over"]["group"], "off", "one that came out strong was seen")
+        self.assertNotIn("balanced", got["over"]["says"])
+        self.assertEqual(got["none"]["says"], "")
+        self.assertEqual(set(got["others"].values()), {1})
+        self.assertEqual(got["lean"], [1, 0])
+        self.assertEqual(got["bare"]["group"], "level")
+        self.assertIn("no subclass, and this does not say", got["bare"]["says"])
+        self.assertEqual(got["first"], [], "the first campaign says what it always said")
+        self.assertEqual((got["up"]["group"], got["up"]["keep"]), ("change", False))
+        self.assertIn("the change may only make up for that", got["up"]["doubts"])
+        self.assertEqual(got["own"], [1, 0])
+
     def test_whoever_asks_what_is_old_says_which_measure_is_the_standard(self):
         got = rules("out.is = m.STANDARD; out.names = [first, second, undefined, { campaign: 'own-a1', measure: 1 }].map(m.nameOf); out.by = m.namedBy(second);")
         self.assertEqual(got, {"is": "written-1", "names": ["the first test campaign", "the standard test campaign", "the first test campaign", "your own test campaign"],
@@ -143,11 +200,13 @@ out.like = buildGuide({ ...cfg, campaign, seeds: 1, maxLevel: 3, corpus }).compa
         got = rules("""
 const { emitHtml } = await import(app + 'homebrew/emit-html.js'); const g = await import(app + 'sim/scales/how-good.js');
 const its = r.finished(brew('glow', 'monk', plate));
-const analysis = { composite: 0.07, axes: { dDmg: 0.1, dSurv: 0.08, dCtl: 0.03 }, sibling: { name: 'Open Hand' }, inBand: false, word: 'over', left: [], changes: [], by: second, band: 0.05, metricVersion: m.namedBy(second), thin: '', bare: g.bareWords('Open Hand') };
+const analysis = { composite: 0.07, axes: { dDmg: 0.1, dSurv: 0.08, dCtl: 0.03 }, sibling: { name: 'Open Hand' }, inBand: false, word: 'over', left: [], changes: [], by: second, band: 0.05, metricVersion: m.namedBy(second), thin: '', cautions: [g.bareWords('Open Hand')] };
 const text = (html) => html.slice(html.indexOf('<body>')).replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ');
 out.over = text(emitHtml({ brew: its, analysis }));
 out.unjudged = text(emitHtml({ brew: its, across: { judged: false, by: second, line: 'Not judged against Cleric (Life Domain).', why: [], parts: [], notJudged: 'Reed Call helps others.' } }));
 out.good = g.howGood(W); out.plain = text(emitHtml({ brew: its }));
+const near = { ...analysis, composite: 0.02, inBand: true, word: 'level' };
+out.level = text(emitHtml({ brew: its, analysis: { ...near, cautions: [g.bareWords('Open Hand', false)] } })); out.sure = text(emitHtml({ brew: its, analysis: { ...near, cautions: [] } }));
 """)
         over = got["over"]
         for words in ("in the standard test campaign, from level 1 to 20", "outside the &plusmn;5% band", "Help for friends +3%", "it may look stronger than it is", "the standard test campaign (written-1, measure 1)",
@@ -155,6 +214,10 @@ out.good = g.howGood(W); out.plain = text(emitHtml({ brew: its }));
             self.assertIn(words, over)
         for words in ("Not judged", "Reed Call helps others.", "this does not mean that it is weak, or strong", got["good"]["found"]):
             self.assertIn(words, got["unjudged"])
+        self.assertIn("stood beside a hero with no subclass, and this does not say that it is balanced.", got["level"])
+        self.assertNotIn("No changes were needed", got["level"])
+        self.assertIn("Nothing was changed.", got["level"])
+        self.assertIn("No changes were needed", got["sure"])
         self.assertNotIn("How good this measure is", got["plain"], "nothing was measured, so nothing is said of the measure")
 
 
@@ -221,6 +284,47 @@ class OnTheScreen(balance.Bench):
         rows = dict(json.loads(page.evaluate("() => localStorage.getItem('toonanvil.balanced')"))["rows"])
         self.assertEqual({k: rows[k] for k in kept}, kept, "the old answers are kept as they were")
         self.assertEqual(self.homebrew(), [], "and nothing was saved")
+        self.assertEqual(page.crashed, [])
+
+    def test_the_notice_goes_when_nothing_old_is_left(self):
+        page = self.opened(old=("Hot One", "Level One"))
+        self.library(page)
+        page.click("button[aria-label='Balance all in Rime Almanac']")
+        self.shows(page, "Measured: 1 of 1", LIST)
+        self.assertEqual(page.locator(".hb-old").count(), 1, "two are left")
+        self.press(page, "Measure these 2 again", LIST)
+        self.shows(page, "Measured: 3 of 3", LIST)
+        page.wait_for_selector(".hb-old", state="detached", timeout=5000)
+        page.reload()
+        page.wait_for_selector(".hb-drop")
+        self.shows(page, "Your homebrew", "main")
+        self.assertEqual(page.locator(".hb-old").count(), 0)
+
+    def test_a_weapon_gift_on_a_cleric_is_called_balanced_nowhere(self):
+        edge = {"id": "edge", "level": 3, "name": "Cold Edge", "mappingStatus": "unmapped", "effects": [], "text": "When you hit a creature with a weapon attack, the target takes an extra 3d8 cold damage."}
+        page = self.opened({"Rime Almanac": book_of(sub("Rime Priest", "cleric", edge))}, real=True, width=360)
+        self.library(page)
+        self.all_in(page)
+        hardly = "Cold Edge changes attacks with a weapon, and that is hardly seen here"
+        beside = "stood beside a hero with no subclass, and this does not say that it is balanced."
+        listed = self.section(page, "Too little was measured to say (1)")
+        self.assertIn(hardly, listed)
+        self.assertIn(beside, listed)
+        self.fits(page)
+        page.click("button[aria-label='Open: Rime Priest']")
+        self.press(page, "Measure balance & playstyle", ".hb-review")
+        self.until(page, "() => /sets of dice/.test(document.querySelector('.hb-review')?.innerText || '')", timeout=90)
+        bench = page.inner_text(".hb-review")
+        for words in ("Too little was measured to say", hardly, beside):
+            self.assertIn(words, bench)
+        self.assertEqual(page.locator(".hb-review .chip.ok", has_text="%").count(), 0, "no green badge")
+        self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), 360)
+        with page.expect_download() as got:
+            self.press(page, "Subclass page (HTML)", ".hb-review")
+        html = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", Path(got.value.path()).read_text(encoding="utf-8")))
+        self.assertNotIn("No changes were needed", html)
+        self.assertGreaterEqual(html.count(hardly), 2, "in the verdict and in the guide")
+        self.assertGreaterEqual(html.count(beside), 2)
         self.assertEqual(page.crashed, [])
 
     def test_when_all_is_old_nothing_runs_by_itself(self):
