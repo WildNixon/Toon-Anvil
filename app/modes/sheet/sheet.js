@@ -56,8 +56,9 @@ import {
 
 export const title = 'Hero';
 
-const SCREENS = ['now', 'sheet', 'pack'];
+const SCREENS = ['now', 'sheet', 'pack', 'fight'];
 let screen = 'sheet';
+let room = null;            // who lays the parts out, in the encounter room (modes/fight/room.js)
 
 let container = null;
 let unsubscribe = null;
@@ -118,8 +119,9 @@ export const render = (root) => renderAs(root, 'sheet');
 /** Is one of the three still on the page? */
 const shown = () => SCREENS.includes(container?.dataset.rendered);
 
-export async function renderAs(root, which) {
+export async function renderAs(root, which, own = null) {
   screen = which;
+  room = own;
   container = root;
   // The sheet is up already, and the hero in hand may be newer than it. The
   // side panels are read below, and a mark or a wound does not wait for them.
@@ -201,6 +203,12 @@ function paint() {
   container.innerHTML = '';
   redrawRail = null;
   effectsAt = null;
+  // Who only watches has the fight all the same.
+  if (room) {
+    container.append(room({ d: character && derived, character, redraw: draw, actBar, spendPanel, hpFlask, deathPanel, focusLine, effectsPanel, conditionsFold, checkParts, inspire, rest }));
+    redrawRail = draw;
+    return;
+  }
   if (!character || !derived) {
     container.append(el('div', { class: 'empty' }, scene('empty', 'no-hero'),
       'No character selected. Build one first.'));
@@ -283,6 +291,7 @@ function grantPanel(character) {
 /** Your turn and the fight are in the rail. This is the rest: what a hero can do now, and what is on them. */
 function paintNow(main, character, d) {
   const fighting = session.isOpen() && !session.isDm() && Boolean(liveRecord()?.combatants?.length);
+  if (fighting && liveRecord().started) main.append(el('button', { type: 'button', class: 'act to-room', onClick: () => go('fight') }, 'To the encounter room'));
   main.append(grantPanel(character));
   if (d.hp.max > 0) main.append(el('div', { class: 'panel rivets hero-hp is-now' }, hpFlask(d)));
   if (d.hp.current === 0 && d.hp.max > 0) main.append(el('div', { class: 'panel rivets' }, deathPanel(d)));

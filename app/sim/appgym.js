@@ -9379,6 +9379,10 @@ export const SUITES = [
           c.eq(names(dm), 'Main,Combat,Out of combat,Talk,Campaign', 'the DM has five');
           const atTable = menuOf('player', ['now', 'sheet', 'pack', 'shop', 'table', 'chronicle', 'rp', 'settings', 'lobby']);
           c.eq(names(atTable), 'Now,Hero,Pack,Story,Party', 'a player at a table has five');
+          const inFight = menuOf('player', ['now', 'fight', 'sheet', 'pack', 'shop', 'table', 'chronicle', 'rp', 'settings', 'lobby']);
+          c.eq(names(inFight), 'Fight,Hero,Pack,Story,Party', 'in a fight the first of them is the encounter room');
+          c.eq(inFight.places[0].parts[0].address, 'fight', 'and it goes there');
+          for (const id of ['now', 'fight']) for (const m of [atTable, inFight]) c.eq(placeOf(m.places, id)?.id, 'now', `${id} is in the first place, fight or none`);
           c.ok(!atTable.more.includes('build'), 'Build stays hidden while the forge is closed');
           const alone = menuOf('player', ['now', 'sheet', 'pack', 'build', 'combat', 'shop', 'chronicle', 'rp', 'settings', 'lobby']);
           c.eq(names(alone), 'Now,Hero,Pack,Story,Combat', 'and one who plays alone has five');

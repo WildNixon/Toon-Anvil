@@ -64,7 +64,7 @@ export function paint() {
   // What it opens first: a sheet gives the focus back to where it came from.
   const run = (what) => () => { const { ids } = card; what?.run?.(); done(ids); };
   const node = el('div', { class: `handout-notice card-up${card ? '' : ' is-number'} ${card?.look || ''}`, role: 'status', 'data-kind': card?.kind || '' },
-    !card ? null : (card.ids.length < 2 && card.art?.()) || art('cards', card.kind),
+    !card ? null : (card.ids.length < 2 && card.art?.()) || art('cards', card.kind === 'fight' ? 'turn' : card.kind),
     !card ? null : card.body ? card.body(() => paint()) : el('span', {}, card.title, card.lines ? el('ul', {}, card.lines.slice(-4).map((l) => el('li', {}, l))) : card.text ? el('small', {}, card.text) : null),
     !card ? null : card.yes ? button(card.yes.label, run(card.yes)) : null,
     !card ? null : card.no ? button(card.no.label, run(card.no), 'ghost') : null,

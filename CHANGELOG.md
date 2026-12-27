@@ -21,6 +21,15 @@ makes, a species, a background, a feat and a whole class of your own in Build,
 and more of a PDF read. Reload any page that is still open.
 
 ### Added
+- **The encounter room.** When the DM rolls initiative, "A fight begins!" fills each
+  phone in the fight, names both sides, says when you go, and opens one room with
+  everything in it: the turn order with whoever is up first, your hit points, what you
+  have used this turn, attacks and spells, what you can spend, potions and wands, checks
+  and saves, a reaction, and the save the DM asks for. On a laptop it stands side by side.
+- **The room comes and goes with the fight.** "Now" in the menu is "Fight" while it lasts.
+  At the end it says how it went and leads back to where you were. Who is writing, building
+  a hero or trying things in a sandbox stays there and gets a button. Who joins later gets
+  a card, and who is not in the fight may watch.
 - **Deeds are given by the DM.** While the DM runs the game, the app notices when a hero
   earns one and tells the DM, on whatever page they are. Send gives it, "Not this one"
   turns it down, and until then the player hears nothing. What happens in Set up, or with

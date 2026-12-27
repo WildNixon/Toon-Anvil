@@ -16,6 +16,7 @@ import { forMe, namesOf } from '../core/words.js';
 import { askTurn, drop, dropKind, lookAgain, offer } from './cards.js';
 import { knock, onChecks, readChecks, wantsCheck } from './components/checkside.js';
 import * as fightside from './components/fightside.js';
+import { fightNews } from './fight-begins.js';
 import { write } from './words.js';
 
 let fight = null;
@@ -31,19 +32,21 @@ askTurn(() => {
 // An answer asked for earlier and back later is the older fight.
 let reads = 0;
 async function readFight() {
-  if (!player()) { fight = null; dropKind('save'); return; }
+  if (!player()) { fight = null; dropKind('save'); fightNews(undefined); return; }
   reads += 1;
   const mine = reads;
   let now;
   try { now = await session.sharedFight(); } catch { return; }
   if (mine !== reads) return;
   fight = now;
+  fightNews(now);
   saves();
 }
 function saves() {
   if (!fight || !fightside.isAsked(fight)) { dropKind('save'); lookAgain(); return; }
   offer({ id: 'save', kind: 'save', title: 'The DM asks for a save', sign: fight.call.id, seen: () => onScreen('.save-ask'),
     body: () => el('div', { class: 'card-body' }, fightside.savePanels(fight, saves).filter((n) => n.matches('.save-ask'))) });
+  lookAgain();                  // the screen draws its own a moment later
 }
 
 /** A check is rolled on Now, where its own card stands. Anywhere else this says that one waits. */
@@ -129,6 +132,7 @@ export function listen() {
   const all = () => { readFight(); readChecks(); levels(); talks(); words(); };
   all();
   watch('characters', levels);
+  session.onOwnChange(readFight);
   live.subscribe(['encounters', 'table', 'scenes', 'events', 'pages'], async (news) => {
     const { changes, gap } = news;
     const of = (...kinds) => gap || changes.some((c) => kinds.includes(c.kind));
