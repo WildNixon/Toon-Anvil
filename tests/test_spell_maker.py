@@ -450,6 +450,22 @@ class Shelf(Maker):
         self.told(page, "Brass Storm is removed")
         self.assertEqual(self.files(), [])
 
+    def test_what_comes_out_with_a_removal_is_said_first(self):
+        """Gone, it is no secret any more: the class that names it is sent to the players with its name."""
+        self.keep("custom-spells", {**STORM, "dmOnly": True})
+        self.keep("custom-spells", {"id": "called-old-fire", "name": "Old Fire", "sameAs": "Brass Storm", "dmOnly": True, "custom": True})
+        self.keep("homebrew", {**MOSS, "spellTable": {"byLevel": {"5": ["Brass Storm"]}}})
+        page = self.spells()
+        for press, stay in (("Forget this name: Old Fire", "called-old-fire"), ("Remove: Brass Storm", "brass-storm")):
+            page.click(f"[aria-label='{press}']")
+            self.shows(page, "Once it is gone, they can read it in Circle of Moss.", "body")
+            self.press(page, "Leave it")
+            self.assertIn(stay, self.files())
+        page.click("[aria-label='Forget this name: Old Fire']")
+        self.press(page, "Forget it")
+        self.came(lambda: self.files(), ["brass-storm"])
+        self.assertEqual(page.crashed, [])
+
     def test_a_pack_is_looked_at_and_writes_nothing_over(self):
         self.keep("custom-spells", {**STORM, "text": "Mine says this."})
         page = self.spells()

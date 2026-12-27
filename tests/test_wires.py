@@ -115,7 +115,15 @@ class OwnLists(Caster):
             asked[:] = page.evaluate("() => window.asked")
             return asked[-1]
         self.assertIn("Kim Ironhand (hero)", remove("3 custom spells", "Zap Bolt", False))
+        self.assertNotIn("they can read it there", asked[-1])
         self.assertTrue(self.disk("custom-spells", "zap-bolt"))
+        # One that is kept from the players is a secret only as long as it is here.
+        self.keep("custom-spells", {**self.disk("custom-spells", "zap-bolt"), "dmOnly": True})
+        self.shows(page, "3 custom spells")
+        page.reload()
+        page.evaluate("() => { window.asked = []; window.confirm = (t) => { window.asked.push(t); return window.yes; }; }")
+        asked.clear()
+        self.assertIn("they can read it there", remove("3 custom spells", "Zap Bolt", False))
         remove("3 custom spells", "Zap Bolt", True)
         self.shows(page, "2 custom spells")
         self.assertNotIn("Still in use", remove("2 custom spells", "Zap Cantrip", True))

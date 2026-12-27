@@ -11,7 +11,7 @@
 
 import { el, inTurn, inWords, md, saveJson, toast } from '../../core/store.js';
 import { changeRecord, compendiumWithCustom, dataFile, db, notSaved } from '../../core/db.js';
-import { ABILITIES, ABILITY_NAMES, CONDITIONS, slug } from '../../core/rules2024.js';
+import { ABILITIES, ABILITY_NAMES, CONDITIONS } from '../../core/rules2024.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
 import { loadMaterials, materialsFor } from '../../core/materials.js';
 import {
@@ -20,7 +20,7 @@ import {
 import { copyForm, readSpell, recordForm } from '../../core/spellread.js';
 import { HOW_GOOD, spellPower, spellPowers } from '../../homebrew/spell-power.js';
 import {
-  KIND, isName, lookAtPack, missingSpells, otherName, packFile, readPack, spellCalled, spellsNamedBy,
+  KIND, isName, keyOf, lookAtPack, missingSpells, namesSpell, otherName, packFile, readPack, spellCalled, spellsNamedBy,
 } from '../../core/spellshelf.js';
 import { askSheet, field } from '../../ui/kit.js';
 
@@ -79,7 +79,7 @@ function begin({ id, name, from, record, missing }) {
   if (from === 'record') {
     if (!record) return;
     // One of this name is kept already ("Keep all" of a book): it is that one that is changed, with what the reader took.
-    const kept = read.records.find((r) => !isName(r) && slug(r.name) === slug(record.name));
+    const kept = read.records.find((r) => !isName(r) && keyOf(r.name) === keyOf(record.name));
     const next = recordForm(record, missing);
     start(kept ? { ...next, dmOnly: kept.dmOnly === true } : next, kept ? { id: kept.id, updatedAt: kept.updatedAt, name: kept.name } : null);
     return;
@@ -104,11 +104,17 @@ const booksOf = () => read.spells.filter((s) => !s.custom);
 /** The id heroes know a record by: one a book took is told by `shadowed`. */
 const heldAs = (id) => read.spells.find((s) => s.shadowed === id)?.id || id;
 
+/** What names it anywhere: the homebrew, and the DM's own items. */
+async function namedIn(name) {
+  const lists = await Promise.all([db.list('homebrew'), db.list('custom-items')]);
+  return lists.flat().filter((b) => namesSpell(b, name)).map((b) => b.name || b.id);
+}
+
 /** Who has it: heroes who chose it, and what names it. */
 async function whoHas(rec) {
   const [heroes, homebrew] = await Promise.all([db.list('characters'), db.list('homebrew')]);
   const id = heldAs(rec.id);
-  const names = homebrew.filter((b) => spellsNamedBy(b).some((s) => slug(s.name) === slug(rec.name)));
+  const names = homebrew.filter((b) => spellsNamedBy(b).some((s) => keyOf(s.name) === keyOf(rec.name)));
   const chose = (h) => [...(h.spells?.known || []), ...(h.spells?.prepared || [])].includes(id)
     || (h.classes || []).some((c) => names.some((b) => b.id === c.subclass || b.id === c.class));
   return { heroes: heroes.filter(chose).map((h) => h.name || 'Unnamed'), names: names.map((b) => b.name || b.id) };
@@ -138,14 +144,21 @@ export async function keepSpell(rec, was = null) {
       return made ? good(`${rec.name} is kept${await forgetName(rec.name)}`) : bad('Another spell was kept under that name just now. Look at the list, then try again.', 'warn');
     }
     let moved = false;
+    let undo = null;
     const there = await db.get(KIND, was.id);
     if (!there) return bad('It is gone: somebody removed it. Choose "Keep it as a new one".', 'warn');
-    await changeRecord(KIND, there, (now) => {
-      moved = Boolean(was.updatedAt && now.updatedAt && now.updatedAt !== was.updatedAt);
-      return moved ? now : { ...rec, id: was.id };
-    }, { read: () => db.get(KIND, was.id) });
+    // One that is kept back goes by the new name first and is saved after: a player's phone asks for the
+    // homebrew at each save, and the server would no longer know that the old name in it is a secret.
+    if (rec.dmOnly) undo = await callOld(was.name, rec.name, true);
+    try {
+      await changeRecord(KIND, there, (now) => {
+        moved = Boolean(was.updatedAt && now.updatedAt && now.updatedAt !== was.updatedAt);
+        return moved ? now : { ...rec, id: was.id };
+      }, { read: () => db.get(KIND, was.id) });
+    } catch (err) { await undo?.().catch(() => {}); throw err; }
+    if (moved) await undo?.();
     if (moved) return bad('It was changed on another screen since you opened it. Nothing was written over. Open it again from the list.', 'warn');
-    const more = slug(was.name) === slug(rec.name) ? '' : await forgetName(rec.name, was.name);
+    const more = keyOf(was.name) === keyOf(rec.name) ? '' : await forgetName(rec.name, was.name);
     await keepOldName(was.name, rec.name, rec.dmOnly);
     return good(`${rec.name} is changed${more}. Whoever has it casts the new one.`);
   } catch (err) { return bad(notSaved(err)); }
@@ -155,24 +168,31 @@ export async function keepSpell(rec, was = null) {
 async function forgetName(name, mine = name) {
   let more = '';
   for (const r of await db.list(KIND)) {
-    if (isName(r) && slug(r.name) === slug(name)) {
+    if (isName(r) && keyOf(r.name) === keyOf(name)) {
       await db.del(KIND, r.id); // eslint-disable-line no-await-in-loop
-      if (![slug(name), slug(mine)].includes(slug(r.sameAs))) more = `, and is no longer another name for ${r.sameAs}`;
+      if (![keyOf(name), keyOf(mine)].includes(keyOf(r.sameAs))) more = `, and is no longer another name for ${r.sameAs}`;
     }
   }
   return more;
 }
 
-/** What names it by the old name still finds it, and its other names go with it: to the new name, and out of the players' sight. */
+/** What names it by the old name still finds it, by a record of that name. Gives what takes it back, or null when nothing names it so. */
+async function callOld(old, name, hidden) {
+  if (keyOf(old) === keyOf(name) || !(await namedIn(old)).length) return null;
+  const id = `called-${spellId(old)}`;
+  const had = await db.get(KIND, id);
+  await db.put(KIND, { id, name: old, sameAs: name, ...(hidden ? { dmOnly: true } : {}), custom: true });
+  return () => (had ? db.put(KIND, had) : db.del(KIND, id));
+}
+
+/** Its other names go with it: to the new name, and out of the players' sight. */
 async function keepOldName(old, name, hidden) {
-  const homebrew = await db.list('homebrew');
   const { dmOnly } = hidden ? { dmOnly: true } : {};
   for (const r of await db.list(KIND)) {
     // eslint-disable-next-line no-await-in-loop
-    if (isName(r) && slug(r.sameAs) === slug(old) && (r.sameAs !== name || r.dmOnly !== dmOnly)) await changeRecord(KIND, r, ({ dmOnly: was, ...now }) => ({ ...now, sameAs: name, ...(hidden ? { dmOnly: true } : {}) }));
+    if (isName(r) && keyOf(r.sameAs) === keyOf(old) && (r.sameAs !== name || r.dmOnly !== dmOnly)) await changeRecord(KIND, r, ({ dmOnly: was, ...now }) => ({ ...now, sameAs: name, ...(hidden ? { dmOnly: true } : {}) }));
   }
-  const wants = slug(old) !== slug(name) && homebrew.some((b) => spellsNamedBy(b).some((s) => slug(s.name) === slug(old)));
-  if (wants) await db.put(KIND, { id: `called-${spellId(old)}`, name: old, sameAs: name, ...(hidden ? { dmOnly: true } : {}), custom: true });
+  if (!hidden) await callOld(old, name, false);
 }
 
 export async function removeSpell(rec) {
@@ -184,7 +204,7 @@ export async function showSpell(rec) {
   try {
     await show(rec);
     // What else it is called was kept back with it.
-    for (const r of await db.list(KIND)) if (isName(r) && r.dmOnly && slug(r.sameAs) === slug(rec.name)) await show(r); // eslint-disable-line no-await-in-loop
+    for (const r of await db.list(KIND)) if (isName(r) && r.dmOnly && keyOf(r.sameAs) === keyOf(rec.name)) await show(r); // eslint-disable-line no-await-in-loop
     return good(`The players can read and choose ${rec.name} now`);
   } catch (err) { return bad(notSaved(err)); }
 }
@@ -207,13 +227,13 @@ function asSeen(record, now) {
 export async function keepPack(rows) {
   let done = 0;
   const late = [];
-  const names = new Set(read.records.filter(isName).map((r) => slug(r.name)));
+  const names = new Set(read.records.filter(isName).map((r) => keyOf(r.name)));
   try {
     for (const { record, state } of rows) {
       // eslint-disable-next-line no-await-in-loop
       if (state === 'new') { if ((await db.add(KIND, record)).made) done += 1; else late.push(record.name);
         // eslint-disable-next-line no-await-in-loop
-        if (!isName(record) && names.has(slug(record.name))) await forgetName(record.name);
+        if (!isName(record) && names.has(keyOf(record.name))) await forgetName(record.name);
       } else {
         // eslint-disable-next-line no-await-in-loop
         await changeRecord(KIND, { id: record.id }, (now) => asSeen(record, now), { read: async () => (await db.get(KIND, record.id)) || { id: record.id } });
@@ -333,7 +353,7 @@ function makerPanel(act, redraw) {
     const list = stops(rec);
     save.disabled = list.length > 0;
     card.replaceChildren(...(started() ? [...cardOf(rec, list), powerOf(rec, list)].filter(Boolean) : [el('p', { class: 'muted' }, 'Fill in the form. The spell stands here as the players will read it, with what a casting will do.')]));
-    const called = read.records.find((r) => isName(r) && rec.name && slug(r.name) === slug(rec.name) && slug(r.sameAs) !== slug(editing?.name || rec.name));
+    const called = read.records.find((r) => isName(r) && rec.name && keyOf(r.name) === keyOf(rec.name) && keyOf(r.sameAs) !== keyOf(editing?.name || rec.name));
     if (called && started()) card.append(el('p', {}, `${called.name} is another name for ${called.sameAs} now. Once you keep this spell, that is forgotten.`));
     wrong.replaceChildren(...(started() && list.length ? [el('p', { class: 'drawer-wrong' }, `${list.length === 1 ? 'One thing stops' : `${list.length} things stop`} it from being kept:`),
       el('ul', {}, [...new Set(list.map((p) => p.say))].map((s) => el('li', {}, s)))] : []));
@@ -467,6 +487,9 @@ function missingPanel(act, redraw) {
   return box;
 }
 
+/** A name is a secret only as long as a spell kept back has it. */
+const comesOut = (where) => `The players do not know this name. Once it is gone, they can read it in ${inWords(where)}. Take it out there first if it is to stay a secret.`;
+
 function ownPanel(act, redraw) {
   const own = read.records.filter((r) => !isName(r)).sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
   const names = read.records.filter(isName);
@@ -482,17 +505,25 @@ function ownPanel(act, redraw) {
         r.dmOnly ? button('Show it to the players', r.name, () => act(r.id, () => showSpell(r))) : null,
         button('Remove', r.name, async () => {
           let who;
-          try { who = await whoHas(r); } catch (err) { toast(notSaved(err), 'bad'); return; }
+          let where;
+          try { [who, where] = await Promise.all([whoHas(r), r.dmOnly ? namedIn(r.name) : []]); } catch (err) { toast(notSaved(err), 'bad'); return; }
           const yes = await askSheet(`Remove ${r.name}?`, (done) => [
             who.heroes.length ? el('p', {}, `${inWords(who.heroes)} ${who.heroes.length > 1 ? 'have' : 'has'} it. They keep its name and cannot cast it any more.`) : null,
             who.names.length ? el('p', {}, `${inWords(who.names)} ${who.names.length > 1 ? 'name' : 'names'} it. It is then listed as missing.`) : null,
+            where.length ? el('p', {}, comesOut(where)) : null,
             el('p', {}, 'It cannot be got back, but out of a daily copy in Settings.'),
             el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(true) }, 'Remove it')].filter(Boolean), 'Leave it');
           if (yes) act(r.id, () => removeSpell(r), () => { if (editing?.id === r.id) start(blankForm()); });
         })))))));
   if (names.length) {
     box.append(el('h4', {}, 'Other names'), el('ul', { class: 'drawer-list' }, names.map((n) => el('li', { class: 'drawer-thing' }, el('p', {}, el('strong', {}, n.name), ` is ${n.sameAs}.`),
-      el('div', { class: 'btnrow' }, button('Forget this name', n.name, () => act(n.id, () => removeSpell(n))))))));
+      el('div', { class: 'btnrow' }, button('Forget this name', n.name, async () => {
+        let where;
+        try { where = n.dmOnly ? await namedIn(n.name) : []; } catch (err) { toast(notSaved(err), 'bad'); return; }
+        const yes = !where.length || await askSheet(`Forget the name ${n.name}?`, (done) => [el('p', {}, comesOut(where)),
+          el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(true) }, 'Forget it')], 'Leave it');
+        if (yes) act(n.id, () => removeSpell(n));
+      }))))));
   }
   return box;
 }

@@ -161,7 +161,8 @@ watch('homebrew', () => { recompute(); nameSpells(); });
  */
 async function nameSpells() {
   const { homebrew } = getState();
-  if (!homebrew?.some((h) => h.features?.some((f) => f?.effects?.some((e) => e?.type === 'always_prepared_spells')))) return;
+  const gives = (parts) => [].concat(parts || []).some((f) => [].concat(f?.effects || []).some((e) => e?.type === 'always_prepared_spells' || gives(e?.options)));
+  if (!homebrew?.some((h) => gives(h.features) || gives(Object.values(h.options || {}).flat()))) return;
   try {
     const [names, { withNames }] = await Promise.all([db.list('custom-spells'), import('./core/spellshelf.js')]);
     const spells = names.some((r) => r.sameAs) ? await compendiumWithCustom('spells') : [];

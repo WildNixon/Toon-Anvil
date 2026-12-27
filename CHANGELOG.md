@@ -31,6 +31,8 @@ What a player does reaches the fight. Reload any page that is still open.
   damage, Concentration, higher slots, what it leaves on somebody, the simulator.
   It can be kept from the players until it is shown to them. A class or a feature of
   yours that names it is sent to them without that name, and the class's review says so.
+  Give it a new name and the old one stays a secret; before you remove it, you are told
+  where the players could then read its name.
 - **How strong a made spell is.** Under the maker's card: which level the spell
   plays like beside the spells of the rules, what that is made of, what could not
   be measured, and what would bring it to its own level. A note says when to look

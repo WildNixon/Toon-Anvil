@@ -1879,7 +1879,8 @@ async function removeOwn(store, row) {
   try { users = await usersOf(row); } catch (err) { toast(err.message, 'bad'); return; }
   const more = users.length > 8 ? ` and ${users.length - 8} more` : '';
   if (!window.confirm(`Remove "${name}" for good?${users.length
-    ? `\n\nStill in use by ${users.slice(0, 8).join(', ')}${more}. They keep the name and lose the rules behind it.` : ''}`)) return;
+    ? `\n\nStill in use by ${users.slice(0, 8).join(', ')}${more}. They keep the name and lose the rules behind it.${
+    row.dmOnly ? ' The players do not know this name. Once it is gone, they can read it there.' : ''}` : ''}`)) return;
   await db.del(store, row.shadowed || row.id);
   toast(`${name} removed`, 'ok');
   await readOwn();

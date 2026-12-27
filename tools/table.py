@@ -807,10 +807,11 @@ def without_links(value, profile: dict, names: dict):
 
 
 def reads_links(rule):
-    """The rule of a kind the DM writes in, with its links as a player reads them."""
+    """The rule of a kind the DM writes in, with its links as a player reads them.
+    What a rule is given beside the two (rule_for) goes through to it."""
     @functools.wraps(rule)
-    def seen(record, profile):
-        out = rule(record, profile)
+    def seen(record, profile, *more):
+        out = rule(record, profile, *more)
         if out is None or profile is None or profile.get("role") == "dm":
             return out
         return without_links(out, profile, {})
@@ -2385,7 +2386,7 @@ SPELL_BOOK = Path(__file__).resolve().parent.parent / "app" / "data" / "compendi
 def _spell_key(name) -> str:
     """slug() in app/core/rules2024.js, by which every screen finds a spell. A
     name with no such letter in it goes by itself."""
-    said = " ".join(str(name).lower().split())
+    said = " ".join(unicodedata.normalize("NFC", str(name)).lower().split())      # an accent may be a letter of its own
     return re.sub(r"[^a-z0-9]+", "-", said).strip("-") or said
 
 
@@ -2401,30 +2402,60 @@ def _spells_of_the_book() -> frozenset:
     return _book_spells[0]
 
 
-def _spells_held_back() -> set:
+class _AllBut(frozenset):
+    """Every key there is, but for these."""
+
+    def __contains__(self, key) -> bool:
+        return bool(key) and not super().__contains__(key)
+
+    def __bool__(self) -> bool:
+        return True
+
+
+def _spells_held_back():
     """What the spells that the DM keeps back are called, as keys: by their own
     name and by every other (`sameAs`). A name that the book or a shown spell
-    has too tells nothing, and stays."""
-    held, shown, called = set(), set(_spells_of_the_book()), []
-    for path in (ROOT / "data" / "custom-spells").glob("*.json"):
+    has too tells nothing, and stays. While a file cannot be read nobody can say
+    what it is called, so then every name is held but those that are known to be shown."""
+    held, shown, called, unread = set(), set(_spells_of_the_book()), [], False
+    for path in list((ROOT / "data" / "custom-spells").glob("*.json")):
         rec = what_decides(path)
-        if rec is None:                        # nobody can say what it is called: its file is named after it
-            held.add(_spell_key(path.stem))
+        if rec is None:
+            unread = unread or path.exists()   # one that is gone by now is no secret
             continue
         key, other = _spell_key(rec.get("name") or ""), _spell_key(rec.get("sameAs") or "")
         if other:
-            called.append((key, other))
+            called.append((key, other, rec.get("dmOnly")))
         if rec.get("dmOnly"):
             held |= {key, other}
         elif not other:
             shown.add(key)
     held -= shown
     for _ in called:                           # another name of another name is one of it too
-        more = {a for a, b in called if b in held} - shown - held
+        more = {a for a, b, _ in called if b in held} - shown - held
         if not more:
             break
         held |= more
+    if unread:
+        return _AllBut(shown | {a for a, b, back in called if not back and a not in held and b in shown})
     return held - {""}
+
+
+# How fine the time of a folder is taken to be: one that was written to just now may be again, with the same time.
+_FOLDER_TICK = 50_000_000
+
+
+def _held_now(seen: dict):
+    """_spells_held_back() for one answer, whose dict `seen` is. It is worked
+    out again when a spell is saved meanwhile: a class that was saved after its
+    secret spell may be in the same answer."""
+    try:
+        at = (ROOT / "data" / "custom-spells").stat().st_mtime_ns
+    except OSError:
+        at = None
+    if "held" not in seen or seen.get("held at") != at or seen.get("held new"):
+        seen.update({"held at": at, "held new": at is not None and abs(time.time_ns() - at) < _FOLDER_TICK, "held": _spells_held_back()})
+    return seen["held"]
 
 
 def _names_spells(value) -> bool:
@@ -2433,32 +2464,41 @@ def _names_spells(value) -> bool:
     return isinstance(value, list) and any(_names_spells(v) for v in value)
 
 
-def _without_spells(value, held: set):
+def _without_spells(value, held):
     """`value` with no spell of `held` in a class's list or in a table of the
-    spells that come by level, wherever in it they are."""
+    spells that come by level, wherever in it they are. A level may hold one
+    text for a list of one: the screens read that too."""
     def kept(rows):
-        return [r for r in rows if _spell_key((r.get("name") if isinstance(r, dict) else r) or "") not in held]
+        many = rows if isinstance(rows, list) else [rows]
+        left = [r for r in many if _spell_key((r.get("name") if isinstance(r, dict) else r) or "") not in held]
+        return rows if len(left) == len(many) else left
     if isinstance(value, list):
         return [_without_spells(v, held) for v in value]
     if not isinstance(value, dict):
         return value
     out = {k: _without_spells(v, held) for k, v in value.items()}
-    if isinstance(out.get("spellList"), list):
+    if out.get("spellList"):
         out["spellList"] = kept(out["spellList"])
     if isinstance(out.get("byLevel"), dict):   # a level that is left with nothing would say that there is something
-        out["byLevel"] = {at: rows for at, names in out["byLevel"].items()
-                          if (rows := kept(names) if isinstance(names, list) else names) or not names}
+        out["byLevel"] = {at: rows for at, names in out["byLevel"].items() if (rows := kept(names)) or not names}
     return out
 
 
 @reads_links
-def redact_homebrew(record: dict, profile: dict | None) -> dict | None:
+def redact_homebrew(record: dict, profile: dict | None, seen: dict | None = None) -> dict | None:
     """The rules everybody plays by, open to all, but for the names of spells
     that the DM keeps back: a class or a feature may list one. What the DM wrote
-    in a text of it is as they wrote it."""
+    in a text of it is as they wrote it. `seen` is one dict for each answer."""
     if profile is None or profile.get("role") == "dm" or not _names_spells(record):
         return record
-    return _without_spells(record, held) if (held := _spells_held_back()) else record
+    return _without_spells(record, held) if (held := _held_now({} if seen is None else seen)) else record
+
+
+@reads_links
+def redact_item(record: dict, profile: dict | None, seen: dict | None = None) -> dict | None:
+    """The DM's own item: kept back whole, or shown with the same spells left out as in a class."""
+    record = redact_custom.__wrapped__(record, profile)
+    return record if record is None else redact_homebrew.__wrapped__(record, profile, seen)
 
 
 # --------------------------------------------------------------------------
@@ -2671,10 +2711,22 @@ PLAYER_SEES = {
     "shops": redact_shop,        # the shelf and its prices, less what is kept for friends
     "homebrew": redact_homebrew,  # the rules everybody plays by, less the spells kept back
     "custom-monsters": redact_custom,     # a shared bestiary, like the bundled one
-    "custom-items": redact_custom,
+    "custom-items": redact_item,
     "custom-spells": redact_custom,
     "profiles": OPEN,            # who is at the table: a name and a colour
 }
+
+
+def rule_for(kind: str):
+    """The rule of a kind for ONE answer: what it has to look up for a list is
+    looked up once for the list, and not for each record in it."""
+    rule = PLAYER_SEES.get(kind)
+    if rule not in (redact_homebrew, redact_item):
+        return rule
+    seen: dict = {}
+    return lambda record, profile: rule(record, profile, seen)
+
+
 # Kinds whose rule can answer None. Even the id of such a record is a secret,
 # because ids are made out of names ("npc-baron-vex").
 HIDES_WHOLE = {"npcs", "pages", "preps", "maps", "trades", "chests", "drawer", "scenes", "rules-dm", "rule-counts",
@@ -3502,7 +3554,12 @@ def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
         return True
     kind = ev.get("type")
     if of_a_rule(ev):                 # by what is shown NOW: a rule hidden later takes its old lines with it
-        named, shown = _rules_named(ev), _shown(ev.get("campaignId"))[0]
+        rules, camp = seen.setdefault("rules", {}), ev.get("campaignId")
+        if not isinstance(camp, str):
+            return False
+        if camp not in rules:
+            rules[camp] = _shown(camp)[0]
+        named, shown = _rules_named(ev), rules[camp]
         if not named or not all(isinstance(r, str) and r in shown for r in named):
             return False
     if kind in _WORLD_ONLY:

@@ -4415,7 +4415,7 @@ class Handler(SimpleHTTPRequestHandler):
             # One rule for the list and the single record, because the list
             # was missed once and the leak was silent. A kind with no rule is
             # nobody's to read, the DM included, so that it is noticed.
-            fn = mod.PLAYER_SEES.get(parts[1]) if mod else None
+            fn = mod.rule_for(parts[1]) if mod else None
             if fn is None and (mod or me is not None):
                 return self._send_json({"error": "nothing says who may read that"}, 403)
             if fn is None or fn == mod.OPEN:

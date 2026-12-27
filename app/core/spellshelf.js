@@ -15,7 +15,11 @@ import { spellId, spellProblems, tidySpell } from './spellwork.js';
 import { BACKUP_FORMAT, goodId, readFile } from './transfer.js';
 
 export const KIND = 'custom-spells';
-const keyOf = (name) => slug(String(name || '').replace(/[\u2018\u2019]/g, "'"));
+/** What a spell is told from another by, as _spell_key() in tools/table.py has it. A name with no Latin letter goes by itself. */
+export function keyOf(name) {
+  const said = String(name || '').normalize('NFC').replace(/[\u2018\u2019]/g, "'");
+  return slug(said) || said.trim().replace(/\s+/g, ' ').toLowerCase();
+}
 const nameOf = (name) => spellName(String(name || '').replace(/[\u2018\u2019]/g, "'"));
 export const isName = (r) => Boolean(r?.sameAs);
 
@@ -23,17 +27,54 @@ export const isName = (r) => Boolean(r?.sameAs);
 /* names                                                               */
 /* ------------------------------------------------------------------ */
 
-const tablesOf = (brew) => (brew?.features || []).flatMap((f) => (f?.effects || [])
-  .filter((e) => e?.type === 'always_prepared_spells' && isObject(e.byLevel)).map((e) => e.byLevel));
+/** Where a rule can stand in homebrew. `options` of a class is a list for each of its names. */
+const PARTS = ['features', 'effects', 'options', 'subclasses'];
+
+/** The homebrew with `change` made to every table of spells by level that a rule in it gives: itself, when nothing changed. */
+function eachTable(part, change) {
+  if (Array.isArray(part)) {
+    const out = part.map((x) => eachTable(x, change));
+    return out.some((x, i) => x !== part[i]) ? out : part;
+  }
+  if (!isObject(part)) return part;
+  const next = part.type === 'always_prepared_spells' && isObject(part.byLevel) ? { byLevel: change(part.byLevel) } : {};
+  for (const k of PARTS) {
+    const at = part[k];
+    if (Array.isArray(at)) next[k] = eachTable(at, change);
+    else if (k === 'options' && isObject(at)) {
+      const lists = Object.entries(at).map(([name, list]) => [name, eachTable(list, change)]);
+      next[k] = lists.some(([name, list]) => list !== at[name]) ? Object.fromEntries(lists) : at;
+    }
+  }
+  return Object.keys(next).some((k) => next[k] !== part[k]) ? { ...part, ...next } : part;
+}
+function tablesOf(brew) {
+  const out = [];
+  eachTable(brew, (byLevel) => { out.push(byLevel); return byLevel; });
+  return out;
+}
 
 /** Every spell this homebrew names: [{name, at}], `at` the level it comes at or null. */
 export function spellsNamedBy(brew) {
   const tables = tablesOf(brew);
   // A table that is on no feature yet still says which spells are wanted.
   if (!tables.length && isObject(brew?.spellTable?.byLevel)) tables.push(brew.spellTable.byLevel);
-  const out = tables.flatMap((t) => Object.entries(t).flatMap(([at, names]) => (Array.isArray(names) ? names : []).map((name) => ({ name, at: Number(at) || null }))));
+  const out = tables.flatMap((t) => Object.entries(t).flatMap(([at, names]) => [].concat(names).map((name) => ({ name, at: Number(at) || null }))));
   for (const s of Array.isArray(brew?.spellList) ? brew.spellList : []) out.push({ name: typeof s === 'string' ? s : s?.name, at: null });
   return out.filter((x) => typeof x.name === 'string' && x.name.trim());
+}
+
+/**
+ * Does this record name the spell anywhere at all, in a table nobody uses or a
+ * suggestion nobody took as well? It is where the server leaves the name out for
+ * a player (_without_spells() in tools/table.py), and the two must agree.
+ */
+export function namesSpell(record, name) {
+  const key = keyOf(name);
+  const has = (names) => [].concat(names).some((n) => keyOf(isObject(n) ? n.name : n) === key);
+  const look = (v) => (Array.isArray(v) ? v.some(look) : isObject(v) && ((v.spellList && has(v.spellList))
+    || (isObject(v.byLevel) && Object.values(v.byLevel).some(has)) || Object.values(v).some(look)));
+  return Boolean(key && look(record));
 }
 
 /**
@@ -85,13 +126,12 @@ const asRead = new WeakMap();   // homebrew with other names put in: the same as
  */
 export function withNames(homebrew, records, spells = []) {
   const called = known(records, theirNames(spells, records));
-  const table = (byLevel) => Object.fromEntries(Object.entries(byLevel).map(([at, names]) => [at,
-    Array.isArray(names) ? [...new Set(names.map((n) => called.get(keyOf(n)) || n))] : names]));
+  const table = (byLevel) => (Object.values(byLevel).flat().some((n) => called.has(keyOf(n)))
+    ? Object.fromEntries(Object.entries(byLevel).map(([at, names]) => [at, [...new Set([].concat(names).map((n) => called.get(keyOf(n)) || n))]])) : byLevel);
   const out = (homebrew || []).map((now) => {
     const brew = asRead.get(now) || now;
-    if (!tablesOf(brew).some((t) => Object.values(t).flat().some((n) => called.has(keyOf(n))))) return brew;
-    const next = { ...brew, features: brew.features.map((f) => (f?.effects?.some((e) => e?.type === 'always_prepared_spells' && isObject(e.byLevel))
-      ? { ...f, effects: f.effects.map((e) => (e?.type === 'always_prepared_spells' && isObject(e.byLevel) ? { ...e, byLevel: table(e.byLevel) } : e)) } : f)) };
+    const next = eachTable(brew, table);
+    if (next === brew) return brew;
     if (JSON.stringify(tablesOf(next)) === JSON.stringify(tablesOf(now))) return now;
     asRead.set(next, brew);
     return next;
