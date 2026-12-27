@@ -305,6 +305,8 @@ def book_answer(entry: dict, digest: str) -> dict:
         "pages": entry.get("pages"),
         "error": entry.get("error"),
         **shelf_mod.found_in(entry),
+        # A book that failed this time keeps what it gave before. Why it failed is the news.
+        **({"say": entry["say"], "why": entry.get("why")} if entry.get("error") and entry.get("say") else {}),
     }
 
 
@@ -2922,7 +2924,10 @@ class Handler(SimpleHTTPRequestHandler):
             entry = shelf_mod.refresh(digest, _shelf_paths(), INBOX, asked=True, told=told if told in shelf_mod.TOLD else None)
             if not entry:
                 return self._send_json({"error": "no such book in the library"}, 404)
-            return self._send_json(book_answer(entry, digest))
+            answer = book_answer(entry, digest)
+            if shelf_mod.is_gone(entry, digest, INBOX):        # then nothing was read, and nobody is to think so
+                answer.update(say=shelf_mod.GONE, error=shelf_mod.GONE, why="gone")
+            return self._send_json(answer)
 
         if parsed.path == "/api/shelf/remove":
             # Undo an accidental drop. ONLY for uploads: an uploaded file's
@@ -4039,6 +4044,7 @@ class Handler(SimpleHTTPRequestHandler):
                         **{k: seen[k] for k in ("say", "why", "scanned", "ocr", "kinds", "adventure", "places", "sameAs")},
                         "hash": report.get("hash"),
                         "stale": report.get("splitter", 0) < shelf_mod.VERSION and d.name in kept,
+                        "gone": 0 < report.get("splitter", 0) < shelf_mod.VERSION and d.name not in kept,
                         "document": d.name,
                         "source": report.get("file", d.name),
                         "pages": report.get("pages"),

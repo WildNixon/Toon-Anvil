@@ -18,6 +18,7 @@ from pathlib import Path
 
 from tests import _harness  # noqa: F401  (puts tools/ on the path)
 import extras
+import serve
 import split_pdf
 from tests._harness import ROOT, LiveServer
 from tests.test_pdf_import import inbox_done, own_library
@@ -516,6 +517,40 @@ class OverHttp(LiveServer):
         again = self.post("/api/shelf/retry", {"hash": got["hash"], "as": "fifth"})
         self.assertEqual(again.status, 200, again.raw[:300])
         self.assertNotEqual(again.body["why"], "game")
+
+    def older(self, got):
+        """As if an older reader had read it."""
+        path = serve.EXTRACTED / got["document"] / "_report.json"
+        path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "splitter": split_pdf.VERSION - 1, "pages": 40}), encoding="utf-8")
+        with serve._write_lock:
+            man = serve.read_manifest()
+            man["processed"][got["hash"]]["pages"] = 40                            # thick: the list does not read it by itself
+            serve.write_manifest(man)
+        return serve.SHELF.joinpath(got["category"], got["name"])
+
+    def listed(self, got):
+        return next(d for d in self.get("/api/library").body["documents"] if d["document"] == got["document"])
+
+    def test_a_book_that_fails_when_it_is_read_again_says_why_in_plain_words(self):
+        got = self.drop(pdf_kinds.KINDS["feats_2014"]()["data"], "feats.pdf")
+        self.older(got).write_bytes(b"%PDF-1.4\nnot much of a book\n")
+        again = self.post("/api/shelf/retry", {"hash": got["hash"]}).body
+        self.assertEqual(again["why"], "broken")
+        self.assertTrue(again["say"].startswith("This PDF is damaged and could not be read."), again["say"])
+        self.assertEqual([(k["kind"], k["count"]) for k in again["kinds"]], [("feat", 4)], "what it gave stays")
+        self.assertEqual(self.get(f"/api/shelf/book/{got['hash']}").body["say"], again["say"])
+
+    def test_a_book_whose_pdf_is_gone_is_not_said_to_be_read(self):
+        got = self.drop(pdf_kinds.KINDS["feats_2014"]()["data"], "feats.pdf")
+        self.assertEqual((self.listed(got)["stale"], self.listed(got)["gone"]), (False, False))
+        pdf = self.older(got)
+        self.assertEqual((self.listed(got)["stale"], self.listed(got)["gone"]), (True, False))
+        pdf.unlink()
+        self.assertEqual((self.listed(got)["stale"], self.listed(got)["gone"]), (False, True))
+        again = self.post("/api/shelf/retry", {"hash": got["hash"]})
+        self.assertEqual((again.status, again.body["why"], again.body["error"]), (200, "gone", again.body["say"]))
+        self.assertEqual(again.body["say"], "The PDF of this book is no longer here, so it was not read again. What it gave before stays. Drop the PDF again to have it read anew.")
+        self.assertEqual([k["count"] for k in again.body["kinds"]], [4])
 
     def test_the_library_has_the_new_kinds(self):
         got = self.drop(pdf_kinds.KINDS["backgrounds_2024"]()["data"], "folk.pdf")

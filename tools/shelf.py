@@ -410,6 +410,14 @@ def _source_of(entry: dict, digest: str, inbox: Path | None) -> Path | None:
         return None
 
 
+GONE = "The PDF of this book is no longer here, so it was not read again. What it gave before stays. Drop the PDF again to have it read anew."
+
+
+def is_gone(entry: dict, digest: str, inbox: Path | None = None) -> bool:
+    """Is its PDF neither on the shelf nor in the inbox? Then it cannot be read again."""
+    return _source_of(entry, digest, inbox) is None
+
+
 def refresh(digest: str, paths: dict | None = None, inbox: Path | None = None, asked: bool = False, told: str | None = None) -> dict | None:
     """Read a known book again if an older splitter read it. Its entry, new or not.
     A book whose PDF is gone keeps what it had. `asked`: by a person, so one
