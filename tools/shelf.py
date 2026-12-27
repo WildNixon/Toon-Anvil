@@ -414,8 +414,8 @@ GONE = "The PDF of this book is no longer here, so it was not read again. What i
 
 
 def is_gone(entry: dict, digest: str, inbox: Path | None = None) -> bool:
-    """Is its PDF neither on the shelf nor in the inbox? Then it cannot be read again."""
-    return _source_of(entry, digest, inbox) is None
+    """Is there only what it gave, and its PDF neither on the shelf nor in the inbox? One that gave nothing keeps the reason it has."""
+    return bool(report_of(entry.get("outputDir"))) and _source_of(entry, digest, inbox) is None
 
 
 def refresh(digest: str, paths: dict | None = None, inbox: Path | None = None, asked: bool = False, told: str | None = None) -> dict | None:
