@@ -294,13 +294,13 @@ class Measure(Screens):
           const a = await analyse(brew, { seeds });
           const ran = [...globalThis.ran];
           // The long way: everything measured anew, as it was done before.
-          const { runCampaign } = await import('/sim/campaign.js'); const { buildGuide } = await import('/sim/playguide.js');
+          const { playFitted } = await import('/sim/fitted.js'); const { buildGuide } = await import('/sim/playguide.js');
           const { tune } = await import('/sim/tune.js'); const { loadVectors } = await import('/sim/vectors.js');
           const { compendia, dataFile } = await import('/core/db.js'); const { getState } = await import('/core/store.js');
           const c = await compendia('monsters', 'spells'); const { mechanics } = await dataFile('spell-mechanics.json');
           const sources = { ...getState().compendium, homebrew: [a.brew] };
           const base = { sources, ...c, mechanics };
-          const run = (seed, ablate) => runCampaign({ classId: a.brew.class, subclassId: a.brew.id, seed, maxLevel: 20, ...base,
+          const run = (seed, ablate) => playFitted({ classId: a.brew.class, subclassId: a.brew.id, seed, maxLevel: 20, ...base,
             ...(ablate ? { ablate } : {}) }).metrics.dpr;
           const effects = a.ablations.map((x) => { const on = { brewId: a.brew.id, featureId: x.featureId, effectType: x.effectType };
             return (run(0) - run(0, on) + run(1) - run(1, on)) / 2; });
@@ -308,7 +308,7 @@ class Measure(Screens):
           delete guide.generated; delete a.guide.generated;
           const sibling = a.analysis.sibling.metrics;
           const small = { brew: a.brew, ...base, seeds: 2, maxRounds: 1 };
-          const mine = Object.fromEntries(['stDpr', 'dpr', 'wipeRate', 'cpa', 'downRate'].map((k) => [k, a.guide.metrics[k]]));
+          const mine = Object.fromEntries(['stDpr', 'dpr', 'fallRate', 'wipeRate', 'cpa', 'downRate'].map((k) => [k, a.guide.metrics[k]]));
           const same = Object.fromEntries(Object.keys(mine).map((k) => [k, sibling[k]]));
           return { ran, effects: [a.ablations.map((x) => x.dDpr), effects], guide: [JSON.stringify(a.guide), JSON.stringify(guide)],
             tuned: [JSON.stringify(await tune({ ...small, measured: { mine, sibling: same } })), JSON.stringify(await tune(small))] }; }""", self.RAW)

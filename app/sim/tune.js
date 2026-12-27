@@ -17,7 +17,12 @@
  * before it is accepted).
  */
 
-import { runCampaign } from './campaign.js';
+import { derive } from '../core/derive.js';
+import { makeCharacter } from './campaign.js';
+import { inert, notWeighed, ruled } from './executable.js';
+import { playFitted } from './fitted.js';
+import { MEASURED_BY } from './measured.js';
+import { unweighed } from './ownhero.js';
 
 /** SRD sibling each homebrew subclass is measured against. */
 export const SIBLING = {
@@ -43,9 +48,13 @@ const DICE_STEPS = ['1d4', '1d6', '1d8', '1d10', '1d12', '2d6', '2d8', '2d10', '
 
 /**
  * Enumerate the tunable numbers inside a homebrew record.
- * Each knob knows how to read, step and write its own value.
+ * Each knob knows how to read, step and write its own value. A number that no
+ * fight weighs is none of them: whatever it did to the balance would be chance.
+ *
+ * `holds(pool, level)` says how many uses a pool has when a feature of that
+ * level is gained. No price is raised above it, for then nobody could pay it.
  */
-export function findKnobs(brew) {
+export function findKnobs(brew, holds = () => 6) {
   const knobs = [];
   brew.features.forEach((f, fi) => {
     (f.effects || []).forEach((eff, ei) => {
@@ -84,28 +93,13 @@ export function findKnobs(brew) {
           },
         });
       }
-      if (eff.type === 'action_option' && eff.cost?.amount) {
+      if (eff.type === 'action_option' && eff.cost?.amount && inert(eff) !== 'all') {
         knobs.push({
           ...at, id: `${f.id}.cost`, path: 'cost.amount', kind: 'int',
           label: `${f.name}: resource cost`,
           get: (b) => b.features[fi].effects[ei].cost.amount,
           set: (b, v) => { b.features[fi].effects[ei].cost.amount = v; },
-          steps: (v) => [v - 1, v + 1].filter((x) => x >= 1 && x <= 6),
-        });
-      }
-      if (eff.type === 'trigger' && Array.isArray(eff.natRange)) {
-        knobs.push({
-          ...at, id: `${f.id}.nat_range`, path: 'natRange', kind: 'range',
-          label: `${f.name}: trigger range`,
-          get: (b) => b.features[fi].effects[ei].natRange,
-          set: (b, v) => { b.features[fi].effects[ei].natRange = v; },
-          steps: (v) => {
-            const hi = Math.max(...v);
-            const out = [];
-            if (hi > 1) out.push(Array.from({ length: hi - 1 }, (_, i) => i + 1));
-            if (hi < 5) out.push(Array.from({ length: hi + 1 }, (_, i) => i + 1));
-            return out;
-          },
+          steps: (v) => [v - 1, v + 1].filter((x) => x >= 1 && x <= 6 && (x < v || x <= holds(eff.cost.resource, f.level || 1))),
         });
       }
     });
@@ -118,39 +112,57 @@ export function findKnobs(brew) {
 /* ------------------------------------------------------------------ */
 
 /**
- * How much of a difference counts as "one unit" on the rate-like axes.
- * Mirrors sim/bars.json v2 - keep the two in step.
+ * How much of a difference in falls counts as one unit: 25 of 100 fights.
+ * The same as in sim/bars.json v3; tests/test_balance_sign.py holds them together.
  */
-export const WIPE_SCALE = 0.02;    // 2 percentage points of wipe rate
-export const CONTROL_SCALE = 0.25; // 0.25 control events per action
+export const FALL_SCALE = 0.25;
 
 /**
- * Composite distance from the sibling.
+ * Composite distance from the sibling: the average of damage and toughness.
+ * Positive means stronger than the sibling, on both.
  *
  * Damage is compared RELATIVELY - stDpr sits around 8-25, comfortably away
  * from zero, so a percentage is meaningful.
  *
- * Survivability and control are compared on a SCALED-ABSOLUTE basis, because
- * relative comparison of a small rate is both unstable and, at zero, undefined:
+ * Toughness is how often the hero goes down, as a share of the fights, on a
+ * scaled-absolute basis. It is not how often the party is wiped out: the fight
+ * ends when the hero falls, so whoever falls early saves the party, and a hero
+ * with resistance to weapons came out weaker than one without.
  *
- *   - wipe rates of 0.51% vs 0.30% are a 0.2-point difference, roughly 0.8
- *     extra wipes across a 392-encounter campaign. Relatively that reads as
- *     "-71% survivability", which is how a rounding-scale difference ended up
- *     driving a real balance change.
- *   - the Open Hand monk's control rate is exactly 0, so a relative control
- *     axis saturated at 1.0 for the Fool Monk and could never be tuned no
- *     matter what the knobs did.
- *
- * Positive on every axis means "stronger than the sibling".
+ * Control is no part of it. No fight plays what a condition or a push does, so
+ * all that could be counted was how often a button is pressed, and a bonus
+ * action that does nothing at all made a subclass "121% over". What is left out
+ * so is named beside the number (notWeighed in executable.js), and neither side
+ * is played with it (fitted.js).
  */
 export function score(mine, sib) {
   const rel = (a, b) => (b === 0 ? (a === 0 ? 0 : 1) : (a - b) / Math.abs(b));
   const dDmg = rel(mine.stDpr, sib.stDpr);
-  const dSurv = -(mine.wipeRate - sib.wipeRate) / WIPE_SCALE;
-  const dCtl = (mine.cpa - sib.cpa) / CONTROL_SCALE;
-  const axes = { dDmg, dSurv, dCtl };
-  const rms = Math.sqrt((dDmg ** 2 + dSurv ** 2 + dCtl ** 2) / 3);
-  return { axes, rms, composite: (dDmg + dSurv + dCtl) / 3 };
+  const dSurv = -(mine.fallRate - sib.fallRate) / FALL_SCALE;
+  const axes = { dDmg, dSurv };
+  const rms = Math.sqrt((dDmg ** 2 + dSurv ** 2) / 2);
+  return { axes, rms, composite: (dDmg + dSurv) / 2 };
+}
+
+/**
+ * The word for a number: 'over', 'level' or 'under', and 'atleast' for one that
+ * comes out under while something in it is not weighed that its neighbour has
+ * not. What is missing could make up for it, so nobody may call that weak.
+ */
+export const wordOf = (composite, left = [], band = HOW.band) => (Math.abs(composite) <= band ? 'level'
+  : composite > 0 ? 'over' : left?.length ? 'atleast' : 'under');
+
+/**
+ * What no fight weighs in a subclass of one of the standard classes and its
+ * sibling has not, what is only in words among it: a number made stronger would
+ * make up for just that. `book` is { spells, mechanics }.
+ */
+export function leftOut(brew, sources, book = null) {
+  const classId = String(brew.class || '').toLowerCase();
+  const its = (sources.classes || []).find((c) => c.id === classId)?.subclasses?.find((s) => s.id === SIBLING[classId]);
+  const beside = its && ruled(its, classId, sources.srdEffects);
+  const named = notWeighed(brew, beside, book);
+  return [...named, ...(book ? unweighed(brew, beside, book).filter((x) => !named.some((n) => n.name === x.name)) : [])];
 }
 
 /**
@@ -163,14 +175,14 @@ export const HOW = { band: 0.10, seeds: 6, maxRounds: 4, check: 12 };
 async function measure(cfg, seeds, pause = null) {
   const runs = [];
   for (const seed of seeds) {
-    runs.push(runCampaign({ ...cfg, seed }));
+    runs.push(playFitted({ ...cfg, seed }));
     // eslint-disable-next-line no-await-in-loop
     if (pause) await pause();
   }
   const mean = (k) => runs.reduce((n, r) => n + r.metrics[k], 0) / runs.length;
   return {
     stDpr: mean('stDpr'), dpr: mean('dpr'),
-    wipeRate: mean('wipeRate'), cpa: mean('cpa'),
+    fallRate: mean('fallRate'), wipeRate: mean('wipeRate'), cpa: mean('cpa'),
     downRate: mean('downRate'),
   };
 }
@@ -191,6 +203,9 @@ async function measure(cfg, seeds, pause = null) {
  *   first numbers and with the last when any moved. The search chose its
  *   numbers by its own seeds, so only these say what the change is worth:
  *   { before, after } in the answer's `check`, and siblingC is theirs.
+ *   `left` is what no fight weighs in it (leftOut), found here when it is not
+ *   given. With something in it a number is never made stronger: it could be
+ *   making up for just that.
  *   `pause` is waited for after each campaign, so that a page can draw. When it
  *   throws, the whole search ends with that.
  */
@@ -220,11 +235,19 @@ export async function tune(cfg) {
 
   // Work on a deep copy. The stored record is never mutated.
   let current = structuredClone(brew);
+  const left = cfg.left || leftOut(brew, sources, { spells, mechanics });
   const withBrew = (b) => ({
     ...base,
     sources: { ...sources, homebrew: [...sources.homebrew.filter((h) => h.id !== b.id), b] },
     classId, subclassId: b.id,
   });
+
+  // How much each pool holds at a level, by the sheet: its own pools and those of its class.
+  const sheets = new Map();
+  const holds = (pool, level) => {
+    if (!sheets.has(level)) { const { sources: s } = withBrew(brew); sheets.set(level, derive(makeCharacter(classId, brew.id, level, s), s).resources); }
+    return sheets.get(level).find((r) => r.name.toLowerCase() === String(pool).toLowerCase())?.max || 0;
+  };
 
   // The search comes back to numbers it has tried: a step up, and then the step
   // down again. The same numbers with the same seeds are the same campaigns.
@@ -253,7 +276,12 @@ export async function tune(cfg) {
       break;
     }
 
-    const knobs = findKnobs(current);
+    if (wordOf(currentScore.composite, left, band) === 'atleast') {
+      reason = 'something in it is not weighed, so no number is made stronger to make up for it';
+      break;
+    }
+
+    const knobs = findKnobs(current, holds);
     if (!knobs.length) { reason = 'no tunable knobs found'; break; }
 
     let best = null;
@@ -327,7 +355,7 @@ export async function tune(cfg) {
     band, seeds, deadband,
     sibling, siblingB, siblingC, check: checked, baseline: history[0].metrics, baselineScore: history[0].score,
     final: currentMetrics, finalScore: currentScore,
-    converged, reason, applied, history,
+    converged, reason, applied, history, left, by: MEASURED_BY,
     variant: current,
   };
 }

@@ -165,6 +165,12 @@ function classifyResponse(win) {
   return { kind: 'other' };
 }
 
+/** Dice before the word "damage" that somebody is spared, that heal, or that the hero takes. */
+const hurtsNoFoe = (t, m) => /\b(?:less|fewer|hit points|from the)\b/i.test(m[3])
+  || /\b(?:reduc\w+|lessen\w*|lower\w*)\b[^.]*\bby\s+$/i.test(t.slice(0, m.index)) || /\bsubtract(?:s|ing)?\s+$/i.test(t.slice(0, m.index))
+  || /\byou\s+(?:(?:also|then|must|can|instead|immediately)\s+)?take\s+$/i.test(t.slice(0, m.index))
+  || /^\s+to yourself\b/i.test(t.slice(m.index + m[0].length));
+
 /**
  * Structured payload parsed from an action's full text: what the feature
  * DOES, so the simulator can score "push 15 feet" differently from
@@ -184,9 +190,11 @@ function actionPayload(text) {
   const moveM = /(?:push(?:ed)?|pull(?:ed)?|shove[ds]?|moved?)[^.]{0,40}?(\d+)\s*feet/i.exec(t);
   if (moveM) out.forcedMove = Number(moveM[1]);
   if (/each creature|all creatures|every creature/i.test(t)) out.aoe = true;
-  for (const m of t.matchAll(/(\d+d\d+)(?:\s*\+\s*(\d+))?\s+[^.]{0,25}damage/gi)) {
+  const dice = /(\d+d\d+)(?:\s*\+\s*(\d+))?\s+([^.]{0,25})damage/gi;
+  for (let m = dice.exec(t); m; m = dice.exec(t)) {
     const before = t.slice(Math.max(0, m.index - 12), m.index);
     if (/extra|additional/i.test(before)) continue;
+    if (hurtsNoFoe(t, m)) { dice.lastIndex = m.index + m[1].length; continue; }     // the next dice may
     out.expectedDamage = average(m[1]) + (Number(m[2]) || 0);
     break;
   }
@@ -1039,9 +1047,11 @@ export function suggestForFeature(feature, brew = {}, { spells = null } = {}) {
         ...(damageTypes ? { damageTypes } : {}),
       };
     }
-    // A reaction has no button, so nothing pays for it.
-    const cost = type === 'action_option' ? priceFor() : null;
-    const paying = cost && price ? [[price.from, price.to]] : [];
+    // A reaction has no button, so nothing pays for it on the sheet. The simulated
+    // fight pays: its own uses, or the price in the sentence that gives it.
+    const said = type === 'reaction_option' && !own && price ? sentences.find((s) => actionM.index >= s.from && actionM.index < s.from + s.text.length) : null;
+    const cost = type === 'action_option' || own || (said && price.from >= said.from && price.to <= said.from + said.text.length) ? priceFor() : null;
+    const paying = type === 'action_option' && cost && price ? [[price.from, price.to]] : [];
     add({
       type,
       name: feature.name,

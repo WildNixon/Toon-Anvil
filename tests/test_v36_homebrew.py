@@ -28,9 +28,10 @@ QUICK = """
 export function runCampaign({ classId, subclassId, sources }) {
   const brew = sources.homebrew.find((h) => h.id === subclassId);
   const ac = brew ? brew.features.flatMap((f) => f.effects).find((e) => e.type === 'ac_formula')?.base ?? 12 : 12;
-  const metrics = { stDpr: 10 * (1 + (ac - 12) * 0.35), dpr: 10, wipeRate: 0.02, cpa: 0, downRate: 0, encounters: 1 };
+  const metrics = { stDpr: 10 * (1 + (ac - 12) * 0.35), dpr: 10, fallRate: 0.4, wipeRate: 0.02, cpa: 0, downRate: 0, encounters: 1 };
   return { metrics, violations: [] };
 }
+export const makeCharacter = () => { throw new Error('nobody pays for anything here'); };
 """
 GUIDE = "export const buildGuide = () => ({ combat: [], roleplay: [], comparative: [], limits: [] });"
 
@@ -368,13 +369,13 @@ class KeepThisVersion(Bench):
         self.assertEqual([kept["base"], kept["ownNumbers"]], [12, {"base": 14}])
         self.assertIn("13", self.on_sheet())
         page.reload()
-        page.wait_for_selector(".hb-row .chip:text-is('Balanced')")
+        page.wait_for_selector(".hb-row .chip:text-is('Numbers changed')")
         page.click(".hb-changes summary")
         self.shows(page, "Frost Plate: the armour class starts at 12. Yours was 14.", ".hb-changes")
         self.press(page, "Go back to your own numbers")
         self.came(lambda: self.effects(), self.HOT["features"][0]["effects"])
         self.assertIn("15", self.on_sheet())
-        self.assertEqual(page.locator(".hb-row .chip:text-is('Balanced')").count(), 0)
+        self.assertEqual(page.locator(".hb-row .chip:text-is('Numbers changed')").count(), 0)
 
     def test_after_an_edit_by_hand_only_the_other_numbers_go_back(self):
         hot = json.loads(json.dumps(self.HOT))
@@ -411,7 +412,7 @@ class KeepThisVersion(Bench):
         ctx.reload()
         ctx.wait_for_selector("button[aria-label='Edit Storm Guard']")
         self.keep_it(ctx)
-        ctx.wait_for_selector(".hb-row .chip:text-is('Balanced')")
+        ctx.wait_for_selector(".hb-row .chip:text-is('Numbers changed')")
         look = """async () => { const { db } = await import('/core/db.js');
           const h = await db.get('homebrew', 'storm-guard'); return h.features[0].effects[0].base; }"""
         self.assertEqual(ctx.evaluate(look), 12)
@@ -422,7 +423,7 @@ class KeepThisVersion(Bench):
         ctx.evaluate(seat, "dm")
         ctx.goto("about:blank")
         ctx.goto(f"{self.base}/#dm-setup")
-        ctx.wait_for_selector(".hb-row .chip:text-is('Balanced')")
+        ctx.wait_for_selector(".hb-row .chip:text-is('Numbers changed')")
         ctx.context.set_offline(True)
         ctx.click(".hb-changes summary")
         self.press(ctx, "Go back to your own numbers")

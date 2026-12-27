@@ -54,8 +54,9 @@ with a bootstrap confidence interval. A feature whose interval crosses zero is
 reported as having no detectable effect, which is usually the more interesting
 result.
 
-**Balance.** A verdict against a pre-registered band, and a proposed change if
-it's outside. Every change is shown as a diff with the measurement that
+**Balance.** A verdict against a pre-registered band, from the damage a hero does
+and how often the hero goes down, and a proposed change if it's outside. What no
+simulated fight weighs, such as a condition or a push, is named and not counted. Every change is shown as a diff with the measurement that
 justified it, and the output page has an original/balanced toggle. The machine's
 opinion is visible and rejectable.
 
@@ -120,7 +121,7 @@ judged by a ruler that lives in the repo:
   CR chips, an Open button per row.
 - **Reactions simulate** — a bounded trigger/response model; ten corpus
   subclasses spend reactions in measurement.
-- **Corpus tie rate 27% → 17%** — feature actions score what they *do*
+- **Corpus tie rate 27% → 17%** — feature actions are told apart by what they *do*
   (conditions, saves, forced movement, parsed damage).
 - **Statblock yield 0.29 → 0.69** — column gutters, no-text-left-behind
   blocking, statblock stitching, and name rescue across page breaks; the

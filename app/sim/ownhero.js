@@ -13,7 +13,7 @@ import { derive } from '../core/derive.js';
 import { ABILITIES, atSteps } from '../core/rules2024.js';
 import { inWords } from '../core/store.js';
 import { COMMON, mainAbilities, traitsOf, TWICE } from './closest.js';
-import { EXECUTABLE, reactionVerdict } from './executable.js';
+import { EXECUTABLE, FELT, inert, reactionVerdict } from './executable.js';
 
 const uniq = (list) => [...new Set(list)];
 const effectsOf = (thing) => (thing?.features || []).flatMap((f) => (f.effects || []).map((e) => ({ ...e, level: f.level })));
@@ -85,11 +85,11 @@ export function withOwnRules(sources, cls) {
     srdEffects: { ...here, [cls.id]: { ...here[cls.id], ...features }, options: { ...here.options, ...lists } } };
 }
 
-/** A spell the simulator can cast for damage or for healing. */
+/** A spell the simulator can cast for something: damage. One that heals takes the turn there and heals nobody. */
 export function playable(name, { spells, mechanics }) {
   const spell = spells.find((s) => s.name.toLowerCase() === String(name).toLowerCase());
   const m = spell && mechanics[spell.id];
-  return Boolean(m?.executable && (m.damage || m.rider || m.healing));
+  return Boolean(m?.executable && (m.damage || m.rider));
 }
 
 /** Does a fight show this rule? A pool alone does nothing: what spends it does. */
@@ -98,6 +98,34 @@ export function shows(e, book) {
   if (e.type === 'reaction_option') return reactionVerdict(e).executable;
   if (e.type === 'always_prepared_spells') return Object.values(e.byLevel || {}).flat().some((n) => playable(n, book));
   return EXECUTABLE.has(e.type) || e.type === 'extra_attacks';
+}
+
+/**
+ * Does a simulated fight weigh this rule of a subclass? A skill is a rule, and no
+ * fight asks for it. A pool counts when something that is weighed is paid from
+ * it: `spent`, as spentBy() gives it.
+ */
+export function inFight(e, spent, book) {
+  if (e.type === 'resource') return spent.has(String(e.name).toLowerCase());
+  if (e.type === 'reaction_option' || e.type === 'action_option') return inert(e) !== 'all';
+  if (e.type === 'always_prepared_spells') return Object.values(e.byLevel || {}).flat().some((name) => playable(name, book));
+  return EXECUTABLE.has(e.type) || FELT.has(e.type) || (e.type === 'proficiency' && e.kind === 'save');
+}
+const withRules = (f) => (f.effects || []).filter((e) => e.type !== 'narrative_only');
+export const spentBy = (features) => new Set(features.flatMap(withRules).filter((e) => e.cost?.resource && inert(e) !== 'all').map((e) => String(e.cost.resource).toLowerCase()));
+
+/**
+ * The features of a subclass of which a fight weighs nothing, though they may
+ * matter in one: [{ name, more, why? }], as notWeighed() names them, `why`
+ * 'words' for one with no rule yet. What its neighbour has too, word for word,
+ * is left out, and so is what has no part in a fight at all.
+ */
+export function unweighed(brew, beside, book) {
+  const features = brew.features || [];
+  const spent = spentBy(features);
+  const same = new Set((beside?.features || []).map((f) => `${f.name}|${f.text || ''}`));
+  return features.filter((f) => !COMMON.test(f.name || '') && !same.has(`${f.name}|${f.text || ''}`) && !isAside(f) && !withRules(f).some((e) => inFight(e, spent, book)))
+    .map((f) => ({ name: f.name, more: false, ...(withRules(f).length ? {} : { why: 'words' }) }));
 }
 
 /**
@@ -138,9 +166,11 @@ const FOR_OTHERS = /\b(?:all(?:y|ies)|friendly creatures?|another creature|willi
 /** What has no part in a fight at all: nothing is missing when a fight does not show it. */
 const ASIDE = new Set(['proficiency', 'half_proficiency', 'skill_bonus', 'skill_ability', 'check_floor', 'speed_grant', 'speed_bonus',
   'condition_immunity', 'carry_size', 'attunement', 'rest_exhaustion']);
+/** Advantage on these is something in a fight. On Stealth or to calm a horse it is not. */
+const IN_FIGHTS = /\b(?:attacks?|sav(?:e|es|ing)|initiative|concentration|all|every|d20)\b/i;
 const isAside = (f) => {
   const rules = (f.effects || []).filter((e) => e.type !== 'narrative_only');
-  return rules.length > 0 && rules.every((e) => ASIDE.has(e.type));
+  return rules.length > 0 && rules.every((e) => ASIDE.has(e.type) || (e.type === 'advantage_rule' && !IN_FIGHTS.test(e.on || '')));
 };
 
 /** A second attack that is only in words: the sheet makes one attack, and half of the damage is missing. */

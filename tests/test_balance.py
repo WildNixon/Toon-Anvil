@@ -64,7 +64,7 @@ out.off = g([plate(14)], answer(-0.4));
 out.change = g([plate(14), words(1)], moved);
 out.thin = g([plate(14), words(1), words(2)], answer(0.05));
 out.thinchange = g([plate(14), words(1), words(2)], moved);
-out.unseen = g([plate(14)], { ...answer(0), axes: { dDmg: 0, dSurv: 0, dCtl: 0 } });
+out.unseen = g([plate(14)], { ...answer(0), axes: { dDmg: 0, dSurv: 0 } });
 out.hand = g([plate(14, { mappingStatus: 'hand', suggestions: [{ effect: { type: 'ac_formula', base: 14 }, guess: { type: 'ac_formula', base: 13 }, on: true, confidence: 1 }] })], moved);
 out.elsewhere = g([plate(14, { mappingStatus: 'hand', suggestions: [{ effect: { type: 'ac_formula', base: 14 }, on: true, confidence: 1 }] })], moved);
 out.balanced = g([plate(14, { mappingStatus: 'hand', suggestions: [{ effect: { type: 'ac_formula', base: 14, ownNumbers: { base: 16 } }, guess: { type: 'ac_formula', base: 16 }, on: true, confidence: 1 }] })], moved);
@@ -76,7 +76,7 @@ out.added = [g([{ ...page, _new: 'new1' }], moved), g([{ ...page, byHand: { adde
 out.round = g([plate(14)], answer(0.3, [{ at, from: 14, to: 13 }, { at, from: 13, to: 14 }]));
 out.seen = b.seenWords(brew('a', 'rogue', [plate(14), skill, words(1), words(2)]));
 out.words = [0.391, -0.12, 0.001].map(b.offWords);
-const axes = { dDmg: 0.1, dSurv: -0.4, dCtl: 3 };
+const axes = { dDmg: 0.1, dSurv: -0.4 };
 out.mostly = [b.mostly({ after: 0.9, axes }), b.mostly({ after: 0.05, axes })];
 """)
         self.assertEqual(got["level"], ["level", False])
@@ -94,7 +94,7 @@ out.mostly = [b.mostly({ after: 0.9, axes }), b.mostly({ after: 0.05, axes })];
         self.assertEqual(got["added"], [["change", False], ["change", False]])
         self.assertEqual(got["round"], ["off", False])
         self.assertEqual(got["seen"], "1 of its 4 features is in the measure. Left out: 2 not mapped and 1 with rules no fight shows.")
-        self.assertEqual(got["mostly"], ["Most of that is how much it holds foes back.", None])
+        self.assertEqual(got["mostly"], ["Mostly because the hero goes down more often.", None])
         self.assertEqual(got["words"], ["39% over", "12% under", "level"])
 
     def test_a_spell_no_fight_can_play_is_not_in_the_measure(self):
@@ -234,7 +234,7 @@ const turn = (x) => { x.brew.features[0].suggestions[0].effect.base = 17; };
 const run = b.makeRun({ openLanes: lanes(1), siblings: SIBLING, cache, changed: () => { if (run.items[0].status === 'runs') { turn(run.items[0]); turn(run.items[2]); } } });
 run.add(list);
 await run.start();
-out.is = run.items.map((x) => x.status); out.why = run.items[2].why; out.kept = [cache.size(), Boolean(cache.get(list[1].key))]; out.seen = seen.map((x) => x[0]);
+out.is = run.items.map((x) => x.status); out.why = run.items[2].why; out.kept = [cache.size(), Boolean(cache.get(b.answerKey(list[1])))]; out.seen = seen.map((x) => x[0]);
 """)
         self.assertEqual(got["is"], ["failed", "done", "failed"])
         self.assertIn("It was changed", got["why"])
@@ -399,7 +399,7 @@ class OnTheScreen(Bench):
         for words in ("Would change (3)", "Hot One", "the armour class starts at 14, would be 12", "% over before", "Against Champion",
                       "Thin One", "1 of its 4 features is in the measure. Left out: 3 not mapped.", "Warm One"):
             self.assertIn(words, said)
-        self.assertIn("Level One", self.section(page, "Balanced already (1)"))
+        self.assertIn("Level One", self.section(page, "No large difference seen (1)"))
         cannot = self.section(page, "Cannot be measured (2)")
         self.assertIn("nothing to measure", cannot)
         self.assertIn("Its class is Tinker", cannot)
@@ -431,7 +431,7 @@ class OnTheScreen(Bench):
                                                   sub("Cog Three", "tinker", rider("Mute Cog", "1d4"), plain(1), plain(2)), name="Cog Almanac")}, real=True)
         self.library(page)
         self.all_in(page, "Cog Almanac")
-        level = self.section(page, "Balanced already (2)")
+        level = self.section(page, "No large difference seen (2)")
         self.assertIn("Cog One", level)
         self.assertRegex(level, r"Measured against \w+ \(.*standard class")
         self.assertIn("beside the middle of the 2 subclasses of Tinker that can be measured", level)
@@ -446,7 +446,7 @@ class OnTheScreen(Bench):
         self.until(page, "() => /Measured against/.test(document.querySelector('.hb-review')?.innerText || '')", timeout=90)
         said = page.inner_text(".hb-review")
         self.assertIn("beside the middle of the 2 subclasses of Tinker that can be measured", said)
-        self.assertIn("It is balanced already", said)
+        self.assertIn("No large difference was seen", said)
         self.assertNotRegex(said, "Outside the band|nothing to be balanced against|no baseline comparison")
         self.assertEqual(page.crashed, [])
 
@@ -603,11 +603,11 @@ class OnTheScreen(Bench):
         self.library(page)
         self.all_in(page)
         said = self.section(page, "Not sure, so no change is offered (1)")
-        for words in ("Warm One", "the armour class starts at 12 and not 13 looked better", "12% over", "it was 1% over before and level after", "nothing is offered"):
+        for words in ("Warm One", "the armour class starts at 12 and not 13 looked better", "18% over", "it was 1% over before and level after", "nothing is offered"):
             self.assertIn(words, said)
         self.assertEqual(page.locator("button[aria-label='Keep: Warm One']").count(), 0)
         said = self.section(page, "Would change (2)")
-        self.assertIn("Played again with other dice: 24% over before, level after.", said)
+        self.assertIn("Played again with other dice: 35% over before, level after.", said)
         self.assertIn("Not in Keep all. Less than half of it was measured", said)
         self.shows(page, "Keep all 1", LIST)
 
@@ -755,7 +755,7 @@ class OnTheScreen(Bench):
         page.context.route("**/sim/campaign.js", lambda r: r.fulfill(content_type="text/javascript", body=body.replace("level <= maxLevel;", "level <= 4;")))
         one = {"id": "cold-hand", "name": "Cold Hand", "class": "wizard", "ruleset": "2024", "kind": "subclass", "features": [
             {"id": "grip", "level": 3, "name": "Grip", "suggestions": [{"on": True, "confidence": 1, "effect": {
-                "type": "ac_formula", "base": 15, "ability": "dex", "allowShield": False, "requiresNoArmor": True}}]}]}
+                "type": "damage_rider", "dice": "3d8", "damageType": "cold", "trigger": "on_hit"}}]}]}
         got = page.evaluate("""async (one) => {
           const [ui, { acceptSuggestions }, lanes] = await Promise.all([import('/homebrew/homebrew-ui.js'), import('/homebrew/mapping.js'), import('/homebrew/balance-lanes.js')]);
           const [lane] = lanes.openLanes();
