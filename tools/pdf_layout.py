@@ -1465,7 +1465,8 @@ ORDINALS = ("first second third fourth fifth sixth seventh eighth ninth tenth el
             "fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth").split()
 NTH = rf"(?:\d{{1,2}}\s?(?:st|nd|rd|th)|{'|'.join(ORDINALS)})"
 AT = rf"(?:({NTH})[-\s]+level|(?:level|lvl\.?)\s+(\d{{1,2}}))"
-MARK = re.compile(rf"^\(?{AT}(?:\s+(.{{2,45}}?))??\s+(?:sub ?class\s+|class\s+)?(?:feature|ability|trait|talent)s?\)?[.:]?$", re.I)
+# "Prerequisite: 6th-level Marsh Oath feature" says when it comes, and nobody chooses it: what is asked of one who chooses has a comma or no "feature".
+MARK = re.compile(rf"^\(?(?:prerequisites?\s*:\s*)?{AT}(?:\s+(.{{2,45}}?))??\s+(?:sub ?class\s+|class\s+)?(?:feature|ability|trait|talent)s?\)?[.:]?$", re.I)
 MARK_ALONE = re.compile(rf"^\(?(?:at\s+|from\s+)?{AT}\+?\)?[.:]?$", re.I)
 MARK_START = re.compile(rf"^\(?{AT}(?:\s+([A-Z][\w' \-]{{1,45}}?))?\s+feature\)?[.:]\s+(?=\S)", re.I)
 TITLE_FIRST = re.compile(rf"^{AT}\s*(?:[:.|\-\u2013\u2014]\s*|\s+)(.{{2,}})$", re.I)

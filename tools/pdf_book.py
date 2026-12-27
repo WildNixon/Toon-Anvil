@@ -3,7 +3,7 @@
 pdf_layout.py gives the lines, how they look and which box they stand in. Here
 they become what a DM reads at the table:
 
-    read_book(doc)   {title, levels, lede, sections, monsters, items, maps, adventure}
+    read_book(doc)   {title, levels, lede, sections, monsters, items, maps, adventure, mostly}
 
 Stat blocks are cut out first, because they run over columns and pages and have
 titles of their own. What is left is titles with text, tables and boxes under
@@ -15,11 +15,12 @@ import re
 from collections import Counter
 from statistics import median
 
+import pdf_places
 import pdf_same
 from pdf_blocks import AC_LINE, DOT, HEADS, SCORES, SIZES, TYPE_LINE, TYPES, any_kind, bare, cut, head_of, kind_of, straighten  # noqa: F401  (others take them from here)
 from pdf_blocks import OVER_NUMBERS as NUMBERS_TITLE
 from pdf_blocks import plain as _plain
-from pdf_layout import ANY_CLASS, SPELL_LIST, Section, _slug, markdown, shown
+from pdf_layout import SPELL_LIST, Section, _slug, markdown, shown
 
 FIELDS = {"armor class": "ac", "ac": "ac", "initiative": "initiative", "hit points": "hp", "hitpoints": "hp", "hp": "hp", "speed": "speed",
           "saving throws": "saves", "saves": "saves", "skills": "skills", "damage vulnerabilities": "vulnerabilities", "vulnerabilities": "vulnerabilities",
@@ -570,13 +571,24 @@ def read_book(doc, document: str) -> dict:
     opening = " ".join([doc.meta, lede, *(ln.text for ln in printed if ln.page <= 3)])
     everything = " ".join(ln.text for ln in printed)
     titles = [s["title"] for s in tree]
+    said = {}
+    for ln in printed:
+        said[ln.page] = f"{said.get(ln.page, '')}\n{ln.text}"
+    tree = pdf_places.numbered(tree, said)
+    for s in tree:
+        s["text"] = _flat_text(s["parts"], monsters, items)
     signs = (3 * any(re.search(r"\badventure (?:background|hooks?|overview|synopsis|summary)\b", t, re.I) for t in titles)
              + 2 * (sum(1 for t in titles if PART.match(t)) > 1 and len(HEROES.findall(everything)) > 4)
              + 2 * bool(re.search(r"\badventure\b[^.]{0,60}\b(?:characters?|party)\b", opening, re.I)) + (kinds["read"] > 1) + (len(monsters) > 0))
-    # A book for players speaks of classes on every page, and is no adventure.
-    rules = len(re.findall(rf"\b(?:{ANY_CLASS}) level|you gain (?:a|the) feature|as an? (?:{ANY_CLASS}),", everything, re.I))
-    like = signs >= 3 and rules < 6 and len(tree) > 2
-    adventure = like and (bool(MADE_FOR.search(opening)) or not _a_catalogue(titles, kinds["read"], everything, len(monsters) + len(items)))
-    return {"title": title or doc.meta or titles[0] if titles else doc.name, "levels": _levels(opening), "lede": lede, "sections": tree,
-            "monsters": monsters, "items": items, "maps": maps, "readAloud": kinds["read"], "sidebars": kinds["sidebar"],
-            "adventure": adventure, "catalogue": like and not adventure}
+    made_for = bool(MADE_FOR.search(opening))
+    like = signs >= 3 and len(tree) > 2
+    catalogue = like and not made_for and _a_catalogue(titles, kinds["read"], everything, len(monsters) + len(items))
+    places = pdf_places.places(tree, catalogue)
+    # "Part 1" and "Adventure Hooks" stand in books of rules too. What such a book says is rules all the same.
+    adventure = like and not catalogue and (made_for or not places["rules"]) or places["mostly"] and places["story"] and (made_for or kinds["read"] > 1)
+    # An adventure is a tree from its first page to its last. Of any other book the chapters are kept that tell of places.
+    held = tree if adventure else places["sections"]
+    return {"title": title or doc.meta or titles[0] if titles else doc.name, "levels": _levels(opening), "lede": lede, "sections": held,
+            "monsters": monsters, "items": items, "maps": maps, "readAloud": sum(p["kind"] == "read" for s in held for p in s["parts"]),
+            "sidebars": sum(p["kind"] == "sidebar" for s in held for p in s["parts"]),
+            "adventure": adventure, "mostly": adventure or places["mostly"], "catalogue": catalogue}

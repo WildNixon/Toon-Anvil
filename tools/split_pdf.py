@@ -59,8 +59,10 @@ import pdf_class                                            # noqa: E402
 import pdf_folk                                             # noqa: E402
 import pdf_games                                            # noqa: E402
 import pdf_layout                                           # noqa: E402
+import pdf_names                                            # noqa: E402
 import pdf_options                                          # noqa: E402
 import pdf_parts                                            # noqa: E402
+import pdf_places                                           # noqa: E402
 import pdf_rest                                             # noqa: E402
 import pdf_same                                             # noqa: E402
 import pdf_spells                                           # noqa: E402
@@ -74,7 +76,9 @@ INBOX = ROOT / "inbox"
 
 # One more with every change to what comes out. A book read by an older one is
 # read again when it is opened (shelf.refresh).
-VERSION = 9
+VERSION = 10
+NUMBERS = re.compile(r"\barmor class\b.*\bhit points\b.*\bspeed\b.*\bstr\b.*\bdex\b.*\bcha\b", re.I | re.S)
+SLOTS = re.compile(r"^\W*(?:\d+|at will|one|two|three|four)\s*(?:spell )?slots?\W*$", re.I)
 
 
 DMG = ("Acid|Bludgeoning|Cold|Fire|Force|Lightning|Necrotic|Piercing|Poison|"
@@ -1679,7 +1683,7 @@ def _many(n: int, one: str, more: str) -> str:
 def _unread(report: dict) -> str:
     """What of the book could not be read, and on which pages."""
     on, pages = pdf_rest.pages_in_words, report["pages"]
-    maps = [m["page"] for m in (report.get("adventure") or {}).get("maps", [])]
+    maps = [m["page"] for m in (report.get("adventure") or report.get("places") or {}).get("maps", [])]
     out = ""
     runs = report.get("levelRuns") or []
     if report.get("catalogue"):
@@ -1687,6 +1691,10 @@ def _unread(report: dict) -> str:
     if report.get("nameless"):
         n = report["nameless"]
         out += f" {_many(n, 'feature has', 'features have')} no name that could be found on the page, so {'it is' if n == 1 else 'they are'} called by {'its' if n == 1 else 'their'} level."
+    if report.get("drawnTitles"):
+        n = report["drawnTitles"]["count"]
+        out += (f" The titles on {on(report['drawnTitles']['pages'])} are drawings, or their letters are kept in a way that does not say which they are, "
+                f"so {_many(n, 'thing has', 'things have')} no name here and {'is' if n == 1 else 'are'} called by {'its' if n == 1 else 'their'} page.")
     for cls, page in report.get("lostLists") or []:
         out += f" The spell list of the {cls} on page {page} could not be read as a list, and its names are kept with the parts that are not recognised."
     left = report.get("leftTitles") or []
@@ -1756,16 +1764,20 @@ def sentence(report: dict) -> tuple[str, str | None]:
         return pdf_games.words(report["game"]) + look, "game"
     subs = report["subclasses"]
     parts = []
-    if book:
-        low, high = book["levels"] or (None, None)
-        maps = [m["page"] for m in book["maps"]]
+    tells = book or report.get("places")
+    if tells:
+        low, high = tells["levels"] or (None, None)
+        maps = [m["page"] for m in tells["maps"]]
         if maps:
             look = (f" {'Maps are' if len(maps) > 1 else 'A map is'} on page{'s' if len(maps) > 1 else ''} "
                     + (f"{maps[0]} to {maps[-1]}" if len(maps) > 2 and maps[-1] - maps[0] == len(maps) - 1 else ", ".join(map(str, maps)))
-                    + "." + (look if report["ocr"] else ""))
+                    + "." + look)
+    if book:
         parts.append(f"an adventure: {book['title']}"
                      + (f" (level {low})" if low and low == high else f" (levels {low} to {high})" if low else "")
                      + f", {_many(book['sections'], 'section', 'sections')}")
+    elif tells and tells["mostly"]:
+        parts.append(f"a book of places: {tells['title']}, {_many(tells['sections'], 'section', 'sections')}")
     if len(subs) == 1:
         s = subs[0]
         parts.append(f"1 subclass: {s['name']} ({s['class'] or 'class not known'}, "
@@ -1779,6 +1791,8 @@ def sentence(report: dict) -> tuple[str, str | None]:
             parts.append(f"{_many(n, *KIND_WORDS['goods'])}{' with prices' if priced else ' without prices'} ({_many(report['goods']['things'], 'thing', 'things')})")
         elif k in KIND_WORDS:
             parts.append(_many(n, *KIND_WORDS[k]))
+    if tells and not book and not tells["mostly"]:
+        parts.append(f"{_many(tells['sections'], 'section', 'sections')} that tell{'s' if tells['sections'] == 1 else ''} of places")
     if parts:
         return f"Found {'; '.join(parts)}.{look}", None
     if report.get("form"):
@@ -1867,7 +1881,8 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
     # A spell is taken out whole, and nothing of it is left among the other blocks.
     spells = pdf_spells.read_spells(doc, {p["number"]: p.get("dots") or [] for p in layout}, path.stem)
     subclasses, whole, chapters, things, late, runs, lists = [], [], None, {}, [], [], []
-    if not book["adventure"] and not game:
+    # A book is seldom one thing: an adventure has feats at its end, and a book of classes a chapter of lairs. So every reader reads every book.
+    if not game:
         secs = pdf_layout.with_levels(doc)
         # What is laid over a creature has a small table of levels, and is no class: it goes to the species first.
         laid, theirs = pdf_folk.read_templates(secs, path.stem)
@@ -1886,13 +1901,12 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
         runs = pdf_options.lists(secs, {i for i, s in enumerate(secs) if id(s) in mine})
         cut = {id(s) for s in pdf_options.without(secs, runs)}
         subclasses, whole = pdf_layout.find_subclasses(doc, path.stem, [s for s in rest if id(s) in cut and id(s) not in mine])
-    if book["adventure"] and not game:
-        # An adventure may have a species, a feat or things of its own at its end. Its rules, prices and levels are those of its places, and stay there.
-        found = pdf_things.find(pdf_layout.with_levels(doc), path.stem, {(pdf_layout._flat(name), page) for name, page in spells["blocks"]}, doc)["kinds"]
-        things = {k: found[k] for k in ("species", "background", "feat", "magic_item") if k in found}
+        # An item that stands among the places has its own words there, and is one of the items all the same.
+        among = {p["id"] for x in book["sections"] for p in x["parts"] if p["kind"] == "item"}
+        book["items"] = [m for m in book["items"] if m["id"] in among]
         have = {pdf_layout._flat(m["title"]) for m in book["items"]}
-        more = [r for r in things.pop("magic_item", []) if pdf_layout._flat(r["title"]) not in have]
-        book["items"] = sorted(book["items"] + more, key=lambda m: m.get("page") or 0)
+        if have:
+            things["magic_item"] = sorted(book["items"] + [r for r in things.get("magic_item", []) if pdf_layout._flat(r["title"]) not in have], key=lambda m: m.get("page") or 0)
     if chapters:
         subclasses, whole = chapters["subclasses"] + subclasses, chapters["classes"] + whole
     whole, _ = pdf_class.finish(whole, path.stem)
@@ -1900,13 +1914,15 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
     renamed = {c.pop("was").lower(): c["title"].lower() for c in whole if c.get("was")}
     for s in subclasses:
         s["class"] = renamed.get((s["class"] or "").lower(), s["class"])
-    if not chapters and not book["adventure"] and not game and not any(c["record"]["progression"] for c in whole):
+    if not chapters and not game and not any(c["record"]["progression"] for c in whole):
         one = pdf_class.alone(secs, [s for s in subclasses if not pdf_things.is_class_itself(s)], path.stem)
         if one:
             whole = [one]
             subclasses = [s for s in subclasses if pdf_layout._flat(s["name"]) != pdf_layout._flat(one["title"])]
     apart = []
-    if not book["adventure"] and not game:
+    if not game:
+        # "3rd level (2 slots)" is a line of a creature that casts spells.
+        subclasses = [s for s in subclasses if not s["features"] or not all(SLOTS.match(f["name"]) for f in s["features"])]
         subclasses, apart = pdf_options.of_a_class(subclasses, secs)
         subclasses = pdf_class.adopt(pdf_class.carry_on(subclasses), whole, secs)
         lists = pdf_class.spell_lists(whole, secs, doc.lines)
@@ -1944,16 +1960,25 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
                 pdf_layout._flat(b["title"]) in chapters["titles"] or len(start) == 60 and start in held):
             kind = b["kind"] = "unclassified"
             b["confidence"], b["evidence"] = 0.0, "a part of its class"
-        if not book["adventure"] and kind in ("feat", "species", "equipment", "magic_item"):
+        if kind in ("feat", "species", "equipment", "magic_item"):
             # Words alone take a chapter's opening for a species, and a rule for a feat. What is one was found by its looks.
             kind = b["kind"] = "unclassified"
             b["confidence"], b["evidence"] = 0.0, "like a " + b["evidence"] if b["evidence"] else ""
         buckets.setdefault(kind, []).append(b)
 
+    # What the words alone make of a chapter that tells of places is no find: "if the characters fail a DC 12 check" is of the room it stands in.
+    if book["sections"]:
+        told = pdf_layout._flat(" ".join(x["title"] + " " + x["text"] for x in book["sections"]))
+        # "Downtime" and "Travel" stand in every adventure, over what comes of it there. A rule of the book's own says that it is one.
+        if "rule" in things and book["adventure"]:
+            things["rule"] = [r for r in things["rule"] if r["record"]["sort"] != "subject" or pdf_layout._flat(r["text"])[:60] not in told]
+        buckets = {k: left for k, rows in buckets.items() if (left := [b for b in rows if ((start := pdf_layout._flat(b["text"])[:60]) not in told or not start
+                                                                        or k == "monster" and NUMBERS.search(b["text"]))])}
+    if game or book["adventure"]:
+        # Of a creature that only its words give, those with all of its numbers are sure.
+        buckets = {"monster": whole_ones} if not game and (whole_ones := [b for b in buckets.get("monster", []) if NUMBERS.search(b["text"])]) else {}
     # A stat block found by its looks is whole; one found by its words often is not.
-    if book["adventure"] or game:
-        buckets = {}
-    for kind, items in () if game else (("monster", _creatures(book["monsters"], chapters["monsters"]) if chapters else book["monsters"]), ("magic_item", book["items"] if book["adventure"] else [])):
+    for kind, items in () if game else (("monster", _creatures(book["monsters"], chapters["monsters"]) if chapters else book["monsters"]),):
         by_words = buckets.get(kind, [])
         printed = len(items) + sum(len(m.get("also") or ()) for m in items)
         if items and printed >= len(by_words):
@@ -1965,7 +1990,7 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
         # Creatures in a tight table are beside those with a stat block. The items are all here, with what the words alone found.
         same = {pdf_layout._flat(r["title"]) for r in buckets.get(kind, [])}
         buckets[kind] = buckets.get(kind, []) + [r for r in rows if pdf_layout._flat(r["title"]) not in same] if kind == "monster" else rows
-    if not subclasses and not whole and not book["adventure"] and not game:
+    if not subclasses and not whole and not game:
         # The page's looks gave nothing. Words alone may, where they give the name.
         subclasses = [s for s in assemble_subclasses(buckets.get("subclass_feature", []), path.stem, _collect_anchors(blocks))
                       if s["nameSource"] != "inferred" and not _of_scrolls(s)]
@@ -2027,19 +2052,28 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
     if game:
         # All of its words are kept, and none is taken for a thing of this game.
         buckets = {"unclassified": [{**b, "kind": "unclassified", "confidence": 0.0, "evidence": "another game"} for b in blocks]}
-        subclasses, whole, book = [], [], {**book, "adventure": False}
+        subclasses, whole, book = [], [], {**book, "adventure": False, "mostly": False, "sections": []}
 
     for kind in ("monster", "magic_item", "spell", "feat", "species", "background"):
         if kind in buckets:
             buckets[kind] = pdf_same.once(buckets[kind])
 
+    if book["sections"] and not book["adventure"]:
+        found = [x for rows in (subclasses, *(buckets.get(k, ()) for k in ("spell", "feat", "species", "background", "class", "class_options", "monster"))) for x in rows]
+        book["sections"] = pdf_places.without(
+            book["sections"], {(pdf_places._plain(x.get("title") or x.get("name") or ""), x.get("page") or (x.get("pages") or [None])[0]) for x in found},
+            " ".join(pdf_layout._flat(t) for x in found for t in (x.get("text") or "", *(f.get("text") or "" for f in x.get("features") or ()))))
     # Last of all: every word of the book that none of these lists has.
     buckets.pop("unclassified", None)
     rest = pdf_rest.unclaimed(doc, [
-        {k: v for k, v in buckets.items() if k != "subclass_feature"}, subclasses, book["sections"] if book["adventure"] else [],
+        {k: v for k, v in buckets.items() if k != "subclass_feature"}, subclasses, book["sections"],
         [book["title"], book["lede"]] if book["adventure"] else []], spells["lines"])
     if rest:
         buckets["unclassified"] = rest
+    nameless = sum(1 for s in subclasses for f in s["features"] if pdf_layout.NAMELESS.match(f["name"]))
+    drawn_on, drawn_titles = pdf_names.stand_ins({**{k: v for k, v in buckets.items() if k not in ("subclass_feature", "mechanic")}, "subclasses": subclasses, "sections": book["sections"]})
+    if not pdf_names.lettered(book["title"]):
+        book["title"] = pdf_layout.shown(doc.name.replace("_", " "))
 
     written = {}
     files = {}
@@ -2047,7 +2081,7 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
         if kind != "subclass_feature" and items:
             files[f"{kind}.json"] = items
             written[kind] = len(items)
-    if book["adventure"]:
+    if book["sections"]:
         files["sections.json"] = book["sections"]
     if subclasses:
         files["subclasses.json"] = subclasses
@@ -2094,21 +2128,23 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
     words = pdf_same.mark(pages)
     if words:
         report["mark"] = words
-    if book["adventure"]:
-        report["adventure"] = {
-            "title": book["title"], "levels": book["levels"], "lede": book["lede"],
+    if book["sections"]:
+        # "adventure" is what the book mostly is. "places" are chapters of places in a book that is something else, or many places and no adventure.
+        maps = book["maps"] if book["mostly"] else [m for m in book["maps"] if any(p["kind"] == "map" and p["page"] == m["page"] for x in book["sections"] for p in x["parts"])]
+        report["adventure" if book["adventure"] else "places"] = {
+            "title": book["title"], "levels": book["levels"], "lede": book["lede"], "mostly": book["mostly"],
             "sections": len(book["sections"]), "front": sum(1 for s in book["sections"] if s["front"]),
-            "readAloud": book["readAloud"], "sidebars": book["sidebars"], "maps": book["maps"]}
-        report["scanned"] = 0 if len(book["maps"]) >= doc.scanned else doc.scanned
+            "readAloud": book["readAloud"], "sidebars": book["sidebars"], "maps": maps}
+        report["scanned"] = 0 if len(maps) >= doc.scanned else doc.scanned
     if spells["spells"] and doc.scanned == 1 and doc.count > 3 and doc.pages[0]["picture"]:
         report["scanned"], report["cover"] = 0, True          # nothing to read is lost with it
-    if subclasses and not book["adventure"]:
+    if subclasses:
         # The book's own list of its parts, as a check on what was found.
         report["contents"] = pdf_chapters.compare(
             pdf_chapters.contents_of(doc), subclasses, [c["title"] for c in whole], (chapters or {}).get("titles") or ())
     if loose:
         report["levelRuns"] = [{"title": s["name"], "page": s["pages"][0]} for s in loose]
-    if rest and not game and (subclasses or set(written) - {"unclassified", "mechanic"}) and not book["adventure"]:
+    if rest and not game and (subclasses or book["sections"] or set(written) - {"unclassified", "mechanic"}):
         report["share"] = _share(doc, rest)
     long = [[r["title"], r["page"]] for kind in ("rule", "magic_item", "feat", "equipment") for r in buckets.get(kind, []) if r.get("page") and (r.get("last") or 0) - r["page"] > 1]
     if long and not game:
@@ -2118,7 +2154,8 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
             + sum(1 for s in subclasses for x in (s, *s["features"]) if _unreadable(x["name"]))
     if book.get("catalogue") and not game:
         report["catalogue"] = True
-    nameless = sum(1 for s in subclasses for f in s["features"] if pdf_layout.NAMELESS.match(f["name"]))
+    if drawn_titles:
+        report["drawnTitles"] = {"count": drawn_titles, "pages": drawn_on}
     if nameless:
         report["nameless"] = nameless
     if lists:
@@ -2133,10 +2170,10 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
     if buckets.get("class_options") and not game:
         filed = {pdf_layout._flat(x["title"]) for x in buckets["class_options"]}
         anywhere = {pdf_layout._flat(x["title"]) for kind, rows in buckets.items() if kind not in ("unclassified", "mechanic") for x in rows if x.get("title")}
-        report["leftTitles"] = [[t, p] for r in runs if any(pdf_layout._flat(x["title"]) in filed for x in r["rows"]) for t, p in r.get("left", []) if pdf_layout._flat(t) not in anywhere]
+        report["leftTitles"] = [[t, p] for r in runs if any(pdf_layout._flat(x["title"]) in filed for x in r["rows"]) for t, p in r.get("left", []) if pdf_names.lettered(t) and pdf_layout._flat(t) not in anywhere]
     if levels and not subclasses:
         report["byLevel"] = len(levels)
-    if not subclasses and not whole and not book["adventure"] and not game:
+    if not subclasses and not whole and not book["sections"] and not game:
         listed = pdf_chapters.names_only(secs)
         if listed > 5:
             report["namesOnly"] = listed

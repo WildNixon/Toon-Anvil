@@ -32,6 +32,7 @@
 /tools/shape.py      -export-ignore
 /tools/shelf.py      -export-ignore
 /tools/spend.py      -export-ignore
+/tools/pdf_blocks.py -export-ignore
 /tools/pdf_book.py   -export-ignore
 /tools/pdf_chapters.py -export-ignore
 /tools/pdf_guard.py  -export-ignore
@@ -44,7 +45,10 @@
 /tools/pdf_games.py -export-ignore
 /tools/pdf_goods.py -export-ignore
 /tools/pdf_items.py -export-ignore
+/tools/pdf_names.py -export-ignore
+/tools/pdf_options.py -export-ignore
 /tools/pdf_parts.py -export-ignore
+/tools/pdf_places.py -export-ignore
 /tools/pdf_rows.py -export-ignore
 /tools/pdf_rules.py -export-ignore
 /tools/pdf_same.py -export-ignore
