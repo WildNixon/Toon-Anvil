@@ -1,4 +1,4 @@
-For Toon Anvil 3.14, with the checks: what stands under "Unreleased" in the changelog.
+For Toon Anvil 3.15, with the checks and the encounter room.
 
 # One evening to try it out
 
