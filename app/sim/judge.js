@@ -7,9 +7,9 @@
  */
 
 import { compendia, dataFile } from '../core/db.js';
-import { HOW, HOW_WRITTEN, tune } from './tune.js';
+import { HOW, HOW_WRITTEN, OTHER, tune } from './tune.js';
 import { measureOwn } from './across.js';
-import { idOf, isWritten, MEASURED_BY } from './measured.js';
+import { idOf, isWritten, markOf, MEASURED_BY } from './measured.js';
 import { withClass } from './ownhero.js';
 
 let rules = null;
@@ -40,8 +40,8 @@ async function theCampaign(campaign) {
  *
  * `campaign` is the id of the written campaign, or one that owncampaign.js made;
  * without it the first is played. Such an answer says in `band` how far off is
- * still level. An answer of one campaign is no `sibling` for another: whoever
- * keeps answers keeps them apart by `by`.
+ * still level. An answer of one campaign is no `sibling` for another: such a one
+ * says in its own `by` where it was measured, and is refused anywhere else.
  */
 export async function judge(brew, { sibling = null, pause = null, own = null, campaign = null } = {}) {
   rules ||= load().catch((err) => { rules = null; throw err; });
@@ -49,6 +49,8 @@ export async function judge(brew, { sibling = null, pause = null, own = null, ca
   if (own && isWritten(campaign)) throw new Error('A subclass of a class of your own is measured by the first campaign only: the bands between classes are not worked out for another.');
   if (own) return judgeOwn(brew, own, { sources, ...rest }, sibling, pause);
   const played = isWritten(campaign) ? await theCampaign(campaign) : null;
+  // The first campaign's says nothing, as ever. Two of the DM's own have the same measures, so tune() could not tell them apart.
+  if (sibling && markOf(sibling.by?.campaign) !== markOf(played)) throw new Error(OTHER);
   const got = await tune({ ...(played ? { ...HOW_WRITTEN, campaign: played } : HOW), ...rest, brew, sources: { ...sources, homebrew: [brew] }, pause,
     measured: sibling ? { sibling: sibling.a, siblingB: sibling.b, siblingC: sibling.c } : null });
   const cls = sources.classes.find((c) => c.id === got.classId);
@@ -57,7 +59,7 @@ export async function judge(brew, { sibling = null, pause = null, own = null, ca
     before: got.baselineScore.composite, after: got.finalScore.composite, axes: got.finalScore.axes, check: got.check,
     left: got.left, by: got.by, ...(played ? { band: got.band } : {}),
     applied: got.applied.map(({ knob, from, to, at }) => ({ knob, from, to, at })),
-    sibling: { a: got.sibling, b: got.siblingB, c: got.siblingC },
+    sibling: { a: got.sibling, b: got.siblingB, c: got.siblingC, ...(played ? { by: got.by } : {}) },
   };
 }
 

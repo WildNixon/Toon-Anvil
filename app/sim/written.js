@@ -16,8 +16,14 @@
  *   every fight, round and foe has dice of its own (`dice`), so one more roll
  *   of the hero's does not change what the foes throw for the rest of the day
  *
- * Not in it: distance, sight, terrain, weapon masteries, feats, and what a
- * feature does for the allies other than healing.
+ * One spell slot a turn, so the hero weighs the spell of the action against that
+ * of the bonus action. Action Surge is no Magic action. A foe with Legendary
+ * Resistance spends it on a failed save that would leave a condition on it, and
+ * one with Magic Resistance has Advantage against spells and Magic actions.
+ *
+ * Not in it: distance, sight, terrain, weapon masteries, feats, what a feature
+ * does for the allies other than healing, a spell that strikes again on later
+ * turns without a new slot, and Disadvantage of the Restrained on Dexterity saves.
  */
 
 import { d20, average } from '../core/dice.js';
@@ -31,7 +37,7 @@ import { castable, stateOf } from './executable.js';
 import { checkAll } from './invariants.js';
 import { chooseReaction, priceOf } from './policy.js';
 import { ablateEffect } from './newhero.js';
-import { dice, readFoe, reachOf, throwDice, through } from './foes.js';
+import { dice, helpless, readFoe, reachOf, throwDice, through } from './foes.js';
 import { heroOf } from './hero.js';
 
 const MAX_ROUNDS = 20;
@@ -74,7 +80,9 @@ function spellsOf(sheet, hero, { spells, mechanics }, notCast = []) {
     if (!castable(spell, mech, notCast)) continue;
     const mark = mech.rider && /Bonus/.test(when) ? mech.rider : null;
     const state = stateOf(mech.condition);
-    out.push({ entry, spell, mech, mark, state, bonus: /Bonus/.test(when), smite: /immediately after hitting/.test(when),
+    // Some are only conjured with the Bonus Action, and a Magic action throws them: they take both.
+    const conjured = !mark && /Bonus/.test(when) && /(?:can take|As) a Magic action/.test(spell.text || '');
+    out.push({ entry, spell, mech, mark, state, conjured, bonus: /Bonus/.test(when) && !conjured, smite: /immediately after hitting/.test(when),
       plus: (sc.damageBonuses || []).filter((b) => b.spell === spell.name || (spell.level === 0 && (spell.classes || []).includes(b.cantripsOf))).reduce((n, b) => n + b.bonus, 0),
       reach: reachOf(mech.area), type: String(mech.damageType || mech.damageTypes?.[0] || 'force').toLowerCase(),
       only: /^[^.]*\b(Humanoid|Beast)\b/.exec(spell.text || '')?.[1]?.toLowerCase() || null,
@@ -106,7 +114,7 @@ function fight(F) {
     const block = monsters.get(id);
     if (!block) return [];
     const kit = foeOf(block, book);
-    return Array.from({ length: count }, () => ({ n: nth += 1, kit, hp: kit.hp, max: kit.hp, ac: kit.ac, bad: null, ready: true, used: {}, xp: kit.xp || CR_XP[kit.cr] || 0 }));
+    return Array.from({ length: count }, () => ({ n: nth += 1, kit, hp: kit.hp, max: kit.hp, ac: kit.ac, bad: null, waits: new Map(), used: {}, will: kit.will, xp: kit.xp || CR_XP[kit.cr] || 0 }));
   });
   const foes = bring(step.foes);
   let wave = step.wave ? { round: step.wave.round, foes: bring(step.wave.foes) } : null;
@@ -116,6 +124,7 @@ function fight(F) {
   let conc = null;            // what the hero concentrates on: { key, held: [foes], mark }
   let round = 0;
   let saves = { won: 0, lost: 0 };
+  let did = [];               // what the hero did in this turn, for whoever asked for a log
   pc.bad = null;
   for (const a of allies) a.bad = null;
   const danger = () => alive(foes).reduce((n, f) => n + f.xp, 0) / budget;
@@ -127,12 +136,16 @@ function fight(F) {
     .sort((a, b) => b[1] - a[1]).map(([x]) => x);
 
   /* ---- what is laid on somebody ---- */
+  const lit = new Set();      // cantrips conjured in this fight: they last longer than it does
+  let slotSpent = false;      // one spell slot a turn, and this is whether it is gone
+  let bonusLeft = true;
   const drop = () => { if (conc) for (const f of conc.held) if (f.bad?.held) f.bad = null; conc = null; };
   const lay = (on, state, more) => { if (state && !(on.bad?.lost && !state.lost)) on.bad = { ...state, turns: 1, ...more }; };
-  const endTurn = (who, save, rng) => {
+  /** `made(b)`: does this save, against what is laid on them, come out? */
+  const endTurn = (who, made) => {
     const b = who.bad;
     if (!b) return;
-    if (b.dc && b.turns > 1 && d20({ mod: save(b.ability), rng }).total >= b.dc) { who.bad = null; return; }
+    if (b.dc && b.turns > 1 && made(b)) { who.bad = null; return; }
     b.turns -= 1;
     if (b.turns <= 0) who.bad = null;
   };
@@ -144,6 +157,22 @@ function fight(F) {
     if (real && foe.bad?.frail) foe.bad = null;
     if (mine) tally.dealt += real;
     return real;
+  };
+  /** Does this foe make its save? `magic`: against a spell or a Magic action. `leaves`: a failure would leave a condition on it. */
+  const foeSaves = (foe, ab, dc, rng, magic = false, leaves = false) => {
+    if (magic && foe.kit.wards === 'all') return true;
+    const rolled = d20({ mod: foe.kit.saves[ab] || 0, advantage: magic && Boolean(foe.kit.wards), rng }).total;
+    if (rolled >= dc && !(helpless(foe) && /str|dex/.test(ab))) return true;
+    if (!leaves || foe.will <= 0) return false;
+    foe.will -= 1;
+    return true;
+  };
+  /** How likely it is to fail, as the hero reckons. That it may choose to succeed nobody can know. */
+  const fails = (foe, ab, dc, magic = false) => {
+    if (magic && foe.kit.wards === 'all') return 0;
+    if (helpless(foe) && /str|dex/.test(ab)) return 1;
+    const p = chance((foe.kit.saves[ab] || 0) + 22 - dc);
+    return magic && foe.kit.wards ? p * p : p;
   };
   /** Who sleeps wakes when hurt, so they are left alone while another stands. */
   const awake = () => { const all = alive(foes); const up = all.filter((f) => !(f.bad?.lost && f.bad.frail)); return up.length ? up : all; };
@@ -170,8 +199,9 @@ function fight(F) {
     const top = Math.max((sheet.spellcasting?.slots || []).length, 1);
     return d < 0.25 ? 0 : d < 0.6 ? Math.ceil(top / 3) : d < 1.1 ? Math.ceil((top * 2) / 3) : top;
   };
-  /** The slot this spell would be cast with now: { level, pay }, or null. */
-  const price = (s, most, over = 2) => {
+  /** The slot this spell would be cast with now: { level, pay }, or null. The 2024 rule is one spell slot a turn. */
+  const price = (s, most, over = 2) => { const p = priceNow(s, most, over); return slotSpent && slotted(p) ? null : p; };
+  const priceNow = (s, most, over) => {
     if (s.spell.level === 0) return { level: 0, pay: { amount: 0 } };
     if (hero.own || s.entry.pool) {
       const p = priceOf({ character, derived: sheet, own: hero.own || {} }, s.entry, s.spell, over);
@@ -184,11 +214,13 @@ function fight(F) {
     const { pact } = sheet.spellcasting;
     return most > 0 && pactLeft(sheet.spellcasting) > 0 && pact.lvl >= s.spell.level ? { level: pact.lvl, pay: null } : null;
   };
+  /** Is it paid with a spell slot? A cantrip, a pool and a free casting are not. */
+  const slotted = (p) => Boolean(p?.level && !p.pay);
   const pay = ({ level: l, pay: p }) => {
     if (p?.resource) spend(p.resource, p.amount);
     else if (!p && l) {
       const { events, error, ...spent } = useSlot(character, sheet, l);
-      if (!error) { Object.assign(character, spent); hero.sync(sheet); }
+      if (!error) { Object.assign(character, spent); hero.sync(sheet); slotSpent = true; }
     }
   };
 
@@ -197,15 +229,15 @@ function fight(F) {
   const bite = (s, foe, rolled) => {
     const { mech } = s;
     const get = Math.min(foe.hp, rolled.mean * through(foe.kit, s.type));
-    if (mech.attackRoll) return get * chance(foe.ac - sheet.spellcasting.attackBonus);
+    if (mech.attackRoll) return foe.kit.wards === 'all' ? 0 : get * chance(foe.ac - sheet.spellcasting.attackBonus);
     if (!mech.save) return get;
-    const fails = chance(foe.kit.saves[mech.save.ability] + 22 - sheet.spellcasting.saveDc);
-    return get * (fails + (mech.halfOnSave ? (1 - fails) / 2 : 0));
+    const p = fails(foe, mech.save.ability, sheet.spellcasting.saveDc, true);
+    return get * (p + (mech.halfOnSave ? (1 - p) / 2 : 0));
   };
   const swayOf = (s, foe) => {
     const state = s.state && stateOf(s.mech.condition, foe.kit.immune);
     if (!state || (s.only && s.only !== foe.kit.type)) return 0;
-    return sway(state, foe, s.mech.concentration ? 1.6 : 0.8) * chance((foe.kit.saves[s.mech.save?.ability] || 0) + 22 - sheet.spellcasting.saveDc);
+    return sway(state, foe, s.mech.concentration ? 1.6 : 0.8) * fails(foe, s.mech.save?.ability, sheet.spellcasting.saveDc, true);
   };
   const riders = () => sheet.damageRiders || [];
   const worthOf = (atk, foe) => {
@@ -226,17 +258,26 @@ function fight(F) {
   const actWorth = (a, foe) => {
     const list = a.aoe ? awake().slice(0, 3) : [foe];
     return list.reduce((n, f) => {
-      const p = a.save ? chance((f.kit.saves[a.save.ability] || 0) + 22 - dcOf(a)) : 0.65;
+      const p = a.save ? fails(f, a.save.ability, dcOf(a), a.magic) : 0.65;
       return n + p * (Math.min(f.hp, a.expectedDamage || 0) + sway(stateOf(a.conditions, f.kit.immune), f, 0.8));
     }, 0);
   };
-  /** The best spell of this economy, less what its slot would be worth later. */
-  const bestSpell = (bonus, foe) => {
+  const better = (a, b) => (b && (!a || b.worth > a.worth) ? b : a);
+  /**
+   * The best spells of this economy, each less what its slot would be worth
+   * later: `slot` the best that takes a slot, `free` the best that takes none,
+   * `mark` one that adds to the blows of a weapon, and `both` the best that is
+   * conjured first and so takes the bonus action too.
+   */
+  const bestSpells = (bonus, foe) => {
     const most = cap();
-    let best = null;
+    const best = { slot: null, free: null, mark: null, both: null };
+    if (!sheet.spellcasting) return best;
     for (const s of F.spells) {
       if (s.bonus !== bonus || s.smite || s.mech.healing) continue;
       if (s.mark && conc) continue;
+      const both = s.conjured && !lit.has(s.spell.id);
+      if (both && !bonusLeft) continue;
       const p = price(s, most);
       if (!p) continue;
       const rolled = castAt(s, p.level, level);
@@ -252,7 +293,8 @@ function fight(F) {
       // Holding something already, a new thing to hold lets the old one go.
       if (s.mech.concentration && conc) worth -= conc.held.reduce((n, f) => n + (f.hp > 0 && f.bad ? f.kit.blow : 0), 0);
       worth -= p.level * 1.5;
-      if (worth > 0 && (!best || worth > best.worth)) best = { kind: 'spell', s, p, rolled, on, worth };
+      const kind = both ? 'both' : s.mark ? 'mark' : slotted(p) ? 'slot' : 'free';
+      if (worth > 0 && (!best[kind] || worth > best[kind].worth)) best[kind] = { kind: 'spell', s, p, rolled, on, worth, both };
     }
     return best;
   };
@@ -260,11 +302,36 @@ function fight(F) {
     let best = null;
     const hard = danger() >= 0.4;
     for (const a of sheet.actions || []) {
-      if ((a.action || 'action') !== economy || (a.cost && !hard) || !canAfford(sheet, a.cost)) continue;
+      if ((a.action || 'action') !== economy || (surge && a.magic) || (a.cost && !hard) || !canAfford(sheet, a.cost)) continue;
       const worth = actWorth(a, foe);
       if (worth > 0 && (!best || worth > best.worth)) best = { kind: 'act', act: a, worth };
     }
     return best;
+  };
+
+  /** More unarmed strikes with the bonus action, by the class. */
+  const fists = (foe) => {
+    const strikes = F.moves.filter((x) => x.strikes && level >= (x.from || 1) && (!x.cost || (danger() >= 0.4 && canAfford(sheet, { resource: x.cost[0], amount: x.cost[1] })))).at(-1);
+    const fist = strikes && sheet.attacks.find((a) => a.kind === 'unarmed');
+    return fist ? { kind: 'fists', fist, strikes, worth: strikes.strikes * worthOf({ ...fist, perAction: 1 }, foe) } : null;
+  };
+  /**
+   * What the action is to do, and with it the bonus action: `slot` when both
+   * want the one spell slot is given to the one where it does more. Of Action
+   * Surge no spell comes and no Magic action.
+   */
+  const plan = (foe) => {
+    const blows = bestAttack(foe);
+    const plain = better(blows, bestAct('action', foe));
+    if (surge) return { pick: plain, side: null };
+    const mine = bestSpells(false, foe);
+    const free = better(plain, mine.free);
+    if (!bonusLeft) return { pick: better(free, mine.slot), side: null };
+    const by = bestSpells(true, foe);
+    const quiet = better(better(bestAct('bonus', foe), fists(foe)), by.free);
+    const any = better(quiet, by.slot);
+    return [[free, any], [blows, better(any, by.mark)], [mine.slot, quiet], [mine.both, null]].filter(([a]) => a)
+      .map(([pick, side]) => ({ pick, side, worth: pick.worth + (side?.worth || 0) })).reduce(better, null) || { pick: null, side: any };
   };
 
   /* ---- doing it ---- */
@@ -297,6 +364,8 @@ function fight(F) {
   };
   const cast = ({ s, p, rolled, on }, foe, rng) => {
     pay(p);
+    if (s.conjured) { bonusLeft = false; if (s.spell.level === 0) lit.add(s.spell.id); }
+    did.push({ spell: s.spell.name, slot: slotted(p) });
     bump(cov.spells, s.spell.name);
     const sc = sheet.spellcasting;
     if (s.mech.concentration) { drop(); conc = { key: s.spell.id, held: [], mark: s.mark }; }
@@ -310,32 +379,35 @@ function fight(F) {
       if (s.mech.attackRoll) {
         const r = d20({ mod: sc.attackBonus, advantage: Boolean(f.bad?.open), disadvantage: Boolean(pc.bad?.weak), rng });
         crit = r.isCrit;
-        part = crit || (!r.isFumble && r.total >= f.ac) ? 1 : 0;
-      } else if (s.mech.save) {
-        part = d20({ mod: f.kit.saves[s.mech.save.ability] || 0, rng }).total >= sc.saveDc ? (s.mech.halfOnSave ? 0.5 : 0) : 1;
+        part = f.kit.wards !== 'all' && (crit || (!r.isFumble && r.total >= f.ac)) ? 1 : 0;
       }
+      // A spell that has to hit asks for no save against its damage.
+      const leaves = s.mech.save && s.state && (!s.only || s.only === f.kit.type) && stateOf(s.mech.condition, f.kit.immune);
+      if (!s.mech.attackRoll && s.mech.save) part = foeSaves(f, s.mech.save.ability, sc.saveDc, rng, true, Boolean(leaves)) ? (s.mech.halfOnSave ? 0.5 : 0) : 1;
       if (rolled.harm && part) hurt(f, Math.floor((all ?? throwDice(rolled.harm, rng, crit)) * part) + (s.mech.damageFlat || 0), s.type, true);
-      const state = part === 1 && s.mech.save && s.state && (!s.only || s.only === f.kit.type) && stateOf(s.mech.condition, f.kit.immune);
+      const state = part === 1 && leaves;
       if (state && f.hp > 0) {
-        lay(f, state, { mine: true, frail: s.frail, ...(s.mech.concentration ? { turns: 10, held: true, dc: sc.saveDc, ability: s.mech.save.ability } : {}) });
+        lay(f, state, { mine: true, magic: true, frail: s.frail, ...(s.mech.concentration ? { turns: 10, held: true, dc: sc.saveDc, ability: s.mech.save.ability } : {}) });
         if (conc) conc.held.push(f);
         bump(cov.effectTypes, 'condition_applied');
       }
     }
   };
+  let surge = false;
   const act = (a, foe, rng) => {
     if (a.cost && !spend(a.cost.resource, a.cost.amount || 0)) return;
+    did.push({ act: a.name, surge });
     bump(cov.features, a.name);
     bump(cov.effectTypes, 'action_option');
     for (const f of a.aoe ? awake().slice(0, 3) : [foe]) {
-      const lands = a.save ? d20({ mod: f.kit.saves[a.save.ability] || 0, rng }).total < dcOf(a) : rng.float() < 0.65;
+      const lands = a.save ? !foeSaves(f, a.save.ability, dcOf(a), rng, a.magic, Boolean(stateOf(a.conditions, f.kit.immune))) : rng.float() < 0.65;
       if (!lands) continue;
       if (a.expectedDamage) hurt(f, a.expectedDamage, String(a.damageType || 'force').toLowerCase(), true);
       if (f.hp > 0) lay(f, stateOf(a.conditions, f.kit.immune), { mine: true });
     }
   };
 
-  /** Somebody of the party is down, or nearly: is there a way to help them? True when it took that part of the turn. */
+  /** Somebody of the party is down, or nearly: is there a way to help them? True when it took that part of the turn, null when the slot is kept for something else. */
   const help = (bonus, rng) => {
     const down = allies.find((a) => a.hp <= 0) || null;
     const who = down || party.filter((x) => x.hp < x.max * 0.25).sort((a, b) => a.hp / a.max - b.hp / b.max)[0];
@@ -348,25 +420,39 @@ function fight(F) {
       if (rolled?.heal && (!best || rolled.heal.mean > best.rolled.heal.mean)) best = { s, p, rolled };
     }
     if (!best) return false;
+    // The one slot of the turn may do more in a spell of the action. Somebody back on their feet is worth their turn too.
+    if (bonus && slotted(best.p) && alive(foes).length) {
+      const foe = weakest();
+      const mine = bestSpells(false, foe);
+      const plain = better(better(bestAttack(foe), bestAct('action', foe)), mine.free)?.worth || 0;
+      const back = Math.min(who.max - who.hp, best.rolled.heal.mean) + (down ? table.swings * table.damage * 0.65 : 0);
+      if ((mine.slot?.worth || 0) - plain > back) return null;
+    }
     pay(best.p);
+    did.push({ spell: best.s.spell.name, slot: slotted(best.p) });
     bump(cov.spells, best.s.spell.name);
     heal(who, throwDice(best.rolled.heal, rng) + (best.s.mech.healingAddsMod ? sheet.spellcasting.mod : 0));
     return true;
   };
 
+  let lostNow = false;
   function heroTurn() {
+    lostNow = false;
     const rng = stream('hero', round);
     pc.reacted = false;
+    slotSpent = false;
+    bonusLeft = true;
     if (pc.hp <= 0) {
-      if (pc.dead) return;
+      // Three good ones, and they are stable: down, and in no danger.
+      if (pc.dead || saves.won >= 3) return;
       const n = d20({ rng }).nat;
       if (n === 20) { pc.hp = 1; saves = { won: 0, lost: 0 }; } else if (n >= 10) saves.won += 1; else saves.lost += n === 1 ? 2 : 1;
       if (saves.lost >= 3) { pc.dead = true; tally.deaths += 1; }
       if (pc.hp <= 0) return;
     }
-    if (pc.bad?.lost) { tally.lostTurns += 1; endTurn(pc, (ab) => sheet.saves[ab]?.mod || 0, rng); return; }
+    lostNow = pc.bad?.lost;
+    if (lostNow) { tally.lostTurns += 1; endTurn(pc, (b) => partySaves(pc, b.ability, b.dc, rng)); return; }
     tally.turns += 1;
-    let bonusLeft = true;
     // Stances: on when the fight is worth it, and paid for.
     if (danger() >= 0.4) {
       for (const t of sheet.toggles) {
@@ -384,27 +470,23 @@ function fight(F) {
       }
     }
     const turn = { riders: new Set(), hit: null };
-    if (bonusLeft && help(true, rng)) bonusLeft = false;
-    let mainLeft = !(bonusLeft && help(false, rng));
+    const helped = bonusLeft ? help(true, rng) : false;
+    if (helped) bonusLeft = false;
+    const mainLeft = !(bonusLeft && helped !== null && help(false, rng));
     const main = () => {
       if (!alive(foes).length) return;
       const foe = weakest();
-      const options = [bestAttack(foe), bestAct('action', foe), sheet.spellcasting && bestSpell(false, foe)].filter(Boolean);
-      const pick = options.reduce((a, b) => (!a || b.worth > a.worth ? b : a), null);
+      const { pick, side } = plan(foe);
+      // A mark goes on before the blows it adds to.
+      if (side?.s?.mark) { cast(side, foe, rng); bonusLeft = false; }
       if (pick?.kind === 'attack') strike(pick.atk, pick.atk.perAction || 1, turn, rng);
       else if (pick?.kind === 'spell') cast(pick, foe, rng);
       else if (pick) act(pick.act, foe, rng);
     };
-    // A mark goes on before the blows it adds to.
-    if (bonusLeft && sheet.spellcasting && alive(foes).length) {
-      const m = bestSpell(true, weakest());
-      if (m?.s.mark) { cast(m, weakest(), rng); bonusLeft = false; }
-    }
     if (mainLeft) main();
     const moves = F.moves;
     const again = moves.find((x) => x.again && level >= (x.from || 1));
-    if (again && round <= 2 && danger() >= 0.8 && alive(foes).length && spend(...again.cost)) main();
-    mainLeft = false;
+    if (again && round <= 2 && danger() >= 0.8 && alive(foes).length && spend(...again.cost)) { surge = true; main(); surge = false; }
     if (bonusLeft) {
       const own = stream('bonus', round);
       const pool = moves.find((x) => x.pool);
@@ -418,26 +500,26 @@ function fight(F) {
         heal(pc, throwDice(diceOf(second.heals), own) + level * second.perLevel);
       } else if (alive(foes).length) {
         const foe = weakest();
-        const strikes = moves.filter((x) => x.strikes && level >= (x.from || 1) && (!x.cost || (danger() >= 0.4 && canAfford(sheet, { resource: x.cost[0], amount: x.cost[1] })))).at(-1);
-        const fist = strikes && sheet.attacks.find((a) => a.kind === 'unarmed');
         const smite = turn.hit?.hp > 0 && F.spells.filter((s) => s.smite && s.mech.damage).map((s) => ({ s, p: price(s, cap()) })).find((x) => x.p);
-        const options = [bestAct('bonus', foe), sheet.spellcasting && bestSpell(true, foe),
-          fist && { kind: 'fists', worth: strikes.strikes * worthOf({ ...fist, perAction: 1 }, foe) },
-          smite && { kind: 'smite', worth: castAt(smite.s, smite.p.level, level).harm.mean - smite.p.level * 1.5 }].filter((x) => x && !(x.s?.mark));
-        const pick = options.reduce((a, b) => (!a || b.worth > a.worth ? b : a), null);
+        const by = bestSpells(true, foe);
+        // A mark comes before the blows, and not after them.
+        const pick = [bestAct('bonus', foe), by.slot, by.free, fists(foe),
+          smite && { kind: 'smite', worth: castAt(smite.s, smite.p.level, level).harm.mean - smite.p.level * 1.5 }].reduce(better, null);
         if (pick?.kind === 'spell') cast(pick, foe, own);
         else if (pick?.kind === 'act') act(pick.act, foe, own);
-        else if (pick?.kind === 'fists') { if (strikes.cost) spend(...strikes.cost); strike(fist, strikes.strikes, turn, own); }
-        else if (pick) { pay(smite.p); hurt(turn.hit, throwDice(castAt(smite.s, smite.p.level, level).harm, own), smite.s.type, true); bump(cov.spells, smite.s.spell.name); }
+        else if (pick?.kind === 'fists') { const { fist, strikes } = pick; if (strikes.cost) spend(...strikes.cost); strike(fist, strikes.strikes, turn, own); }
+        else if (pick) { pay(smite.p); did.push({ spell: smite.s.spell.name, slot: slotted(smite.p) }); hurt(turn.hit, throwDice(castAt(smite.s, smite.p.level, level).harm, own), smite.s.type, true); bump(cov.spells, smite.s.spell.name); }
       }
     }
-    endTurn(pc, (ab) => sheet.saves[ab]?.mod || 0, stream('end', round));
+    const rolls = stream('end', round);
+    endTurn(pc, (b) => partySaves(pc, b.ability, b.dc, rolls));
   }
 
   function allyTurn(a, i) {
     if (a.hp <= 0) return;
     const rng = stream('ally', i, round);
-    if (a.bad?.lost) { endTurn(a, () => table.save, rng); return; }
+    const made = (b) => partySaves(a, b.ability, b.dc, rng);
+    if (a.bad?.lost) { endTurn(a, made); return; }
     if (i === 0 && a.heals > 0) {
       const down = party.find((x) => x.hp <= 0 && !x.dead) || party.find((x) => x.hp < x.max * 0.2);
       if (down) { a.heals -= 1; heal(down, table.heal, false); }
@@ -445,7 +527,7 @@ function fight(F) {
     if (i === 2 && a.bursts > 0 && alive(foes).length >= 3 && danger() >= 0.25) {
       a.bursts -= 1;
       for (const f of awake().slice(0, 4)) {
-        const held = d20({ mod: f.kit.saves.dex || 0, rng }).total >= table.dc;
+        const held = foeSaves(f, 'dex', table.dc, rng, true);
         tally.allied += hurt(f, table.burst * (held ? 0.5 : 1), 'force', false);
       }
     } else {
@@ -455,7 +537,7 @@ function fight(F) {
         if (r.isCrit || (!r.isFumble && r.total >= f.ac)) tally.allied += hurt(f, table.damage * (r.isCrit ? 1.6 : 1), 'force', false);
       }
     }
-    endTurn(a, () => table.save, rng);
+    endTurn(a, made);
   }
 
   /* ---- being hurt ---- */
@@ -518,7 +600,13 @@ function fight(F) {
   const saveOf = (who, ab, rng) => (who === pc
     ? d20({ mod: sheet.saves[ab]?.mod || 0, advantage: Boolean(sheet.saves[ab]?.advantage), disadvantage: Boolean(sheet.saves[ab]?.disadvantage), rng })
     : d20({ mod: table.save, rng })).total;
-  const afflict = (who, states, more) => lay(who, stateOf(states, who === pc ? F.immune : null), more);
+  /** Do they make it? Who is helpless fails with Strength and Dexterity, whatever the dice say. */
+  const partySaves = (who, ab, dc, rng) => saveOf(who, ab, rng) >= dc && !(helpless(who) && /str|dex/.test(ab));
+  const afflict = (who, states, more) => {
+    lay(who, stateOf(states, who === pc ? F.immune : null), more);
+    // Who is Incapacitated holds no spell.
+    if (who === pc && pc.bad?.lost) drop();
+  };
   const blowAt = (foe, a, rng) => {
     const reaches = rng.float() < F.reach;
     const who = victim(rng);
@@ -528,7 +616,7 @@ function fight(F) {
     if (r.isFumble || !(r.isCrit || r.total >= (who === pc ? sheet.ac : who.ac))) return;
     wound(who, a.parts.map((p) => ({ amount: throwDice(p.dice, rng, r.isCrit), type: p.type })), 'attack', foe);
     if (who.hp > 0) afflict(who, a.states);
-    if (who.hp > 0 && a.then && saveOf(who, a.then.save, rng) < a.then.dc) afflict(who, a.then.states);
+    if (who.hp > 0 && a.then && !partySaves(who, a.then.save, a.then.dc, rng)) afflict(who, a.then.states);
   };
 
   function foeTurn(foe) {
@@ -536,25 +624,26 @@ function fight(F) {
     const rng = stream('foe', foe.n, round);
     tally.foeTurns += 1;
     if (foe.bad?.mine) tally.spared += F.reach * foe.kit.blow * (foe.bad.lost ? 1 : foe.bad.weak ? 0.4 : 0);
-    const save = (ab) => foe.kit.saves[ab] || 0;
-    if (foe.bad?.lost) { endTurn(foe, save, rng); return; }
-    if (!foe.ready && rng.float() < 1 / 3) foe.ready = true;
+    const made = (b) => foeSaves(foe, b.ability, b.dc, rng, b.magic);
+    // "Recharge 5-6": a die at the start of each of its turns, one for each thing that waits.
+    for (const [name, back] of foe.waits) if (1 + Math.floor(rng.float() * 6) >= back) foe.waits.delete(name);
+    if (foe.bad?.lost) { endTurn(foe, made); return; }
     const near = rng.float() < F.reach;
-    const big = near && foe.kit.bigs.find((b) => b.worth > foe.kit.blow * 0.9 && (!b.back || foe.ready) && (foe.used[b.name] || 0) < b.uses);
+    const big = near && foe.kit.bigs.find((b) => b.worth > foe.kit.blow * 0.9 && !foe.waits.has(b.name) && (foe.used[b.name] || 0) < b.uses);
     if (big) {
-      if (big.back) foe.ready = false;
+      if (big.back) foe.waits.set(big.name, big.back);
       foe.used[big.name] = (foe.used[big.name] || 0) + 1;
       const amounts = big.parts.map((p) => ({ amount: throwDice(p.dice, rng), type: p.type }));
       const caught = new Set();
       for (let i = 0; i < Math.min(3, big.area); i += 1) { const who = victim(rng); if (who) caught.add(who); }
       for (const who of caught) {
-        const made = saveOf(who, big.save, rng) >= big.dc;
-        if (amounts.length && (!made || big.half)) wound(who, amounts.map((p) => ({ ...p, amount: made ? Math.floor(p.amount / 2) : p.amount })), 'save', foe);
-        if (!made && who.hp > 0) afflict(who, big.states, big.again ? { turns: 4, dc: big.dc, ability: big.save } : {});
+        const held = partySaves(who, big.save, big.dc, rng);
+        if (amounts.length && (!held || big.half)) wound(who, amounts.map((p) => ({ ...p, amount: held ? Math.floor(p.amount / 2) : p.amount })), 'save', foe);
+        if (!held && who.hp > 0) afflict(who, big.states, big.again ? { turns: 4, dc: big.dc, ability: big.save } : {});
       }
     } else for (const a of foe.kit.swings) if (foe.hp > 0) blowAt(foe, a, rng);
     if (foe.kit.legend) for (let i = 0; i < 2; i += 1) if (foe.hp > 0) blowAt(foe, foe.kit.legend, rng);
-    endTurn(foe, save, rng);
+    endTurn(foe, made);
   }
 
   /* ---- the rounds ---- */
@@ -564,7 +653,11 @@ function fight(F) {
     if (wave && (round >= wave.round || !alive(foes).length)) { foes.push(...wave.foes); wave = null; }
     for (const who of order) {
       if (!alive(foes).length || !alive(party).length) break;
-      if (who === pc) heroTurn();
+      if (who === pc) {
+        did = [];
+        heroTurn();
+        F.log?.({ where, turn: round, did, down: pc.hp <= 0, lost: Boolean(lostNow), saves: { ...saves }, holds: conc?.key || null });
+      }
       else if (who.ally) allyTurn(who, who.i);
       else if (foes.includes(who)) foeTurn(who);
     }

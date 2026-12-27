@@ -117,12 +117,21 @@ export function readFoe(m, book) {
   }
   const saves = Object.fromEntries(Object.entries(m.abilities || {}).map(([k, v]) => [k, v.save ?? v.mod ?? 0]));
   const immune = kinds(m.immunities);
+  const trait = (what) => (m.traits || []).find((t) => what.test(t.name));
+  const will = trait(/Legendary Resistance/i);
+  const warded = trait(/Magic Resistance/i);
   return { id: m.id, name: m.name, type: m.type, cr: m.cr, xp: m.xp, ac: m.ac || 12, hp: m.hp || 10, saves,
     first: m.initiative ?? (m.abilities?.dex?.mod || 0), swings, bigs: bigs.filter((b) => b.worth > 0).sort((a, b) => b.worth - a.worth), blow, unread,
-    immune, resists: kinds(m.resistances), weakTo: kinds(m.vulnerabilities),
+    immune,
+    // Failed saves it may turn into good ones, and what magic does to it: Advantage on the save, or nothing at all.
+    will: will ? Number(/(\d+)\s*\/\s*Day/i.exec(will.name)?.[1]) || 3 : 0, wards: !warded ? null : /automatically succeeds/i.test(warded.text) ? 'all' : 'some',
+    resists: kinds(m.resistances), weakTo: kinds(m.vulnerabilities),
     // Between the others' turns a legendary foe strikes twice more: a guess at what its list comes to.
     legend: best && (m.legendaryActions || []).length ? best : null };
 }
+
+/** Can it do nothing at all? Then it fails every Strength and Dexterity save. Who is only Incapacitated does not. */
+export const helpless = (who) => Boolean(who.bad?.lost && who.bad.open);
 
 /** How much of this kind of damage gets through. */
 export const through = (foe, type) => (foe.immune.has(type) ? 0 : (foe.resists.has(type) ? 0.5 : 1) * (foe.weakTo.has(type) ? 2 : 1));

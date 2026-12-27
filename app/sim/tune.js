@@ -180,6 +180,9 @@ export const HOW = { band: rulesFor(CAMPAIGN).band, seeds: 6, maxRounds: 4, chec
 /** The same by the written campaign: its dice say more, so the band is narrower. */
 export const HOW_WRITTEN = { band: rulesFor(WRITTEN).band, deadband: rulesFor(WRITTEN).deadband, seeds: 12, maxRounds: 8, check: 24, stride: true };
 
+/** Why a neighbour is refused. */
+export const OTHER = 'The neighbour was measured in another test campaign, so nothing can be said beside it.';
+
 /** Average metrics over a seed set. `pause` is waited for after each campaign. */
 async function measure(cfg, seeds, pause = null) {
   const runs = [];
@@ -243,7 +246,7 @@ export async function tune(cfg) {
   // Without the user's homebrew: a subclass of theirs may have the sibling's id.
   const measureSibling = cfg.levelAt || ((set) => measure({ ...base, sources: { ...sources, homebrew: [] }, classId, subclassId: siblingId }, set, pause));
   const sibling = measured?.sibling || await measureSibling(seedSetA);
-  if (Boolean(campaign) !== (sibling.hits !== undefined)) throw new Error('The neighbour was measured in another test campaign, so nothing can be said beside it.');
+  if (Boolean(campaign) !== (sibling.hits !== undefined)) throw new Error(OTHER);
   let siblingB = measured?.siblingB || null;      // the sibling never changes, so once is enough
   let siblingC = measured?.siblingC || null;
 

@@ -227,6 +227,31 @@ out.knobs = [null, W].map((c) => t.findKnobs({ features: [paid] }, undefined, c)
         self.assertEqual([s[:3] for s in got["seen"]], ["0 o", "Its"])
         self.assertEqual(got["knobs"], [0, 1])
 
+    def test_a_neighbour_of_another_campaign_is_refused(self):
+        got = rules("""
+const { judge } = await import(app + 'sim/judge.js');
+const day = (id, foes) => ({ ...campaign, id, levels: [{ level: 3, days: [{ kind: 'own', name: 'A', steps: [{ fight: 'F', foes }] }] }] });
+const [one, two] = [day('own-a1', [['ogre', 1]]), day('own-b2', [['wolf', 3]])];
+const it = { ...brew('x', 'fighter', f('Edge', { type: 'damage_rider', dice: '1d4', damageType: 'fire', trigger: 'on_hit' })) };
+const from = async (c, sibling = null) => (await judge(it, { campaign: c, sibling })).sibling;
+const refused = async (c, sibling) => { try { await from(c, sibling); return 'taken'; } catch (e) { return /another test campaign/.test(e.message) ? 'refused' : e.message; } };
+const [a, b2, w] = [await from(one), await from(two), await from(W)];
+const { by, ...bare } = a;
+out.got = [await refused(two, a), await refused(one, b2), await refused(one, w), await refused(W, a), await refused(null, a), await refused(one, bare), await refused(one, a), await refused(W, w)];
+""")
+        self.assertEqual(got["got"], ["refused"] * 6 + ["taken"] * 2)
+
+    def test_the_bench_does_not_take_the_list_of_uncast_spells_away(self):
+        got = rules("""
+const book = { spells: await read('compendium/spells.json'), mechanics: (await read('spell-mechanics.json')).mechanics };
+const stone = brew('a', 'cleric', f('Stone', { type: 'always_prepared_spells', byLevel: { 3: ['Meld into Stone'] } }));
+const say = () => [b.countsOf(stone, W).counted, Boolean(b.whyNot(stone, t.SIBLING, null, W))];
+b.useSpells({ ...book, notCast: campaign.notCast.spells }); out.list = say();
+b.useSpells(book); out.bench = say();
+b.useSpells({ ...book, notCast: campaign.notCast.spells }); out.again = say();
+""")
+        self.assertEqual(got, {k: [0, True] for k in ("list", "bench", "again")})
+
     def test_the_search_makes_nothing_stronger_while_its_campaign_does_not_weigh_all(self):
         got = rules("""
 const c = {}; for (const k of ['classes', 'equipment', 'monsters', 'spells']) c[k] = await read(`compendium/${k}.json`);

@@ -36,9 +36,12 @@ const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 /* ------------------------------------------------------------------ */
 
 const mapped = (f) => (f.effects || []).filter((e) => e.type !== 'narrative_only');
-/** What the simulator knows of spells, { spells, mechanics, notCast? }. Until it is told, no spell counts: Light and Knock are in no fight. */
+/**
+ * What the simulator knows of spells, { spells, mechanics, notCast? }. Until it is told, no spell counts: Light and Knock are in no fight.
+ * `notCast` is only for a written campaign, and only who asks for one says it: the bench, which does not, takes it from nobody.
+ */
 let book = { spells: [], mechanics: {} };
-export const useSpells = (known) => { book = known; };
+export const useSpells = (known) => { book = { ...known, notCast: known.notCast || book.notCast }; };
 
 /** Of how many features the measure knows something: { all, mapped, counted }. */
 export function countsOf(brew, campaign = null) {
