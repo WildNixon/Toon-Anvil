@@ -43,14 +43,19 @@ export function reachOf(area) {
 }
 
 /** A spell list in a stat block: the ones that do damage, with how often. */
-function castsOf(action, { spells, mechanics }) {
+function castsOf(action, { spells, mechanics }, whole = false) {
   const dc = Number(/spell save DC (\d+)/i.exec(action.text)?.[1]) || 13;
   const out = [];
   for (const [, often, names] of action.text.matchAll(/\*\*(At Will|\d+\/Day(?: Each)?):\*\*([^\n]*)/gi)) {
     for (const m of names.matchAll(/([A-Z][\w' ]+?)_?\s*(?:\(level (\d) version\))?(?=[,_]|$)/g)) {
       const spell = spells.find((s) => s.name === m[1].trim());
       const mech = spell && mechanics[spell.id];
-      if (!mech?.executable || !mech.damage || !(mech.save || mech.attackRoll) || !spell.level || /minute|hour|Reaction/.test(spell.castingTime)) continue;
+      if (!mech?.executable || !(mech.save || mech.attackRoll) || !spell.level || /minute|hour|Reaction/.test(spell.castingTime)) continue;
+      if (!mech.damage) {
+        // Hold Person and the like: no harm, and a turn lost.
+        if (whole && mech.save && stateOf(mech.condition)) out.push({ name: spell.name, save: mech.save.ability, dc, half: false, area: reachOf(mech.area), parts: [], states: mech.condition, again: Boolean(mech.concentration), uses: /will/i.test(often) ? Infinity : Number(often[0]) });
+        continue;
+      }
       const got = spellDice(spell, mech, { slotLevel: Number(m[2]) || spell.level });
       out.push({ name: spell.name, save: mech.save?.ability || 'dex', dc, half: Boolean(mech.halfOnSave), area: reachOf(mech.area),
         parts: [{ dice: dice(got.dice), type: mech.damageType || 'force' }], states: mech.condition || [],
@@ -63,16 +68,20 @@ function castsOf(action, { spells, mechanics }) {
 /** 'Fire, Poison; Charmed' as sets of small words. */
 const kinds = (text) => new Set(low(text).split(/[;,]\s*/).map((s) => s.trim()).filter(Boolean));
 
-/** One stat block, read. Keep what it gives: it does not change. */
-export function readFoe(m, book) {
+/** What only comes to one who is down or held already. */
+const ONLY_IF = /(?:that has the|that is|has) (?:Prone|Grappled|Restrained|Incapacitated)|Grappled by/i;
+
+/** One stat block, read. `whole`: its Bonus Actions as well, and what does no harm but takes a turn. */
+export function readFoe(m, book, whole = false) {
   const attacks = [];
   const bigs = [];
   let multi = '';
   let unread = 0;
-  for (const a of m.actions || []) {
+  for (const a of [...(m.actions || []), ...(whole ? (m.bonusActions || []).map((x) => ({ ...x, quick: true })) : [])]) {
     const text = a.text || '';
+    if (a.quick && (HIT.test(text) || !SAVE.test(text) || ONLY_IF.test(text.split(/_(?:First )?Failure:_/i)[0]))) continue;
     if (/Multiattack/i.test(a.name)) { multi = text.split(/\.\s|, or it makes/)[0]; continue; }
-    if (/^Spellcasting/i.test(a.name)) { bigs.push(...castsOf(a, book)); continue; }
+    if (/^Spellcasting/i.test(a.name)) { bigs.push(...castsOf(a, book, whole)); continue; }
     const hit = HIT.exec(text);
     if (hit) {
       const after = text.split(/_Hit(?: or Miss)?:_/i)[1] || '';
@@ -93,7 +102,7 @@ export function readFoe(m, book) {
       const states = statesIn(failed);
       const area = /(\d+)-foot(?:-\w+)*[ -](Cone|Emanation|Sphere|Cube|Line|Cylinder)|(\d+)-foot-(?:long|radius)[^.]*?(Line|Sphere|Cylinder)/i.exec(text);
       if (parts.length || stateOf(states)) {
-        bigs.push({ name: a.name, save: low(save[1]).slice(0, 3), dc: Number(save[2]), half: /_Success:_\s*Half/i.test(text), parts, states,
+        bigs.push({ name: a.name, ...(a.quick ? { quick: true } : {}), save: low(save[1]).slice(0, 3), dc: Number(save[2]), half: /_Success:_\s*Half/i.test(text), parts, states,
           again: /repeats the save/i.test(text), frail: /ends[^.]*if it takes[^.]*damage/i.test(text),
           area: area ? reachOf({ size: Number(area[1] || area[3]), shape: low(area[2] || area[4]) }) : /each (?:creature|enemy)/i.test(text) ? 2 : 1,
           back: Number(/Recharge (\d)/i.exec(a.name)?.[1]) || null, uses: Number(/(\d+)\/Day/i.exec(a.name)?.[1]) || Infinity });
@@ -121,7 +130,7 @@ export function readFoe(m, book) {
   const will = trait(/Legendary Resistance/i);
   const warded = trait(/Magic Resistance/i);
   return { id: m.id, name: m.name, type: m.type, cr: m.cr, xp: m.xp, ac: m.ac || 12, hp: m.hp || 10, saves,
-    first: m.initiative ?? (m.abilities?.dex?.mod || 0), swings, bigs: bigs.filter((b) => b.worth > 0).sort((a, b) => b.worth - a.worth), blow, unread,
+    first: m.initiative ?? (m.abilities?.dex?.mod || 0), swings, bigs: bigs.filter((b) => b.worth > 0 || (whole && (b.back || b.uses < Infinity))).sort((a, b) => b.worth - a.worth), blow, unread,
     immune,
     // Failed saves it may turn into good ones, and what magic does to it: Advantage on the save, or nothing at all.
     will: will ? Number(/(\d+)\s*\/\s*Day/i.exec(will.name)?.[1]) || 3 : 0, wards: !warded ? null : /automatically succeeds/i.test(warded.text) ? 'all' : 'some',
