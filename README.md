@@ -54,9 +54,10 @@ with a bootstrap confidence interval. A feature whose interval crosses zero is
 reported as having no detectable effect, which is usually the more interesting
 result.
 
-**Balance.** A verdict against a pre-registered band, from the damage a hero does
-and how often the hero goes down, and a proposed change if it's outside. What no
-simulated fight weighs, such as a condition or a push, is named and not counted. Every change is shown as a diff with the measurement that
+**Balance.** A verdict against a pre-registered band, from the damage a hero does,
+the harm the hero takes and the harm it keeps off its friends in one written test
+campaign, and a proposed change if it's outside. What no simulated fight weighs, such
+as a push, is named and not counted, and the screen says how good the measure is. Every change is shown as a diff with the measurement that
 justified it, and the output page has an original/balanced toggle. The machine's
 opinion is visible and rejectable.
 

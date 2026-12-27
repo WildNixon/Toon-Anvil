@@ -36,10 +36,11 @@ import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
 import { noAnswer, nowReading, readAgain, readingWords, SAY_ELSE, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
-import { balanceButton, balancePanel, bookRead, libraryRead, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
-import { doubtsOf, isConfirmed, keyOf, offWords, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
+import { balanceButton, balancePanel, bookRead, howGoodFold, libraryRead, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
+import { doubtsOf, isConfirmed, keyOf, notJudgedWords, offWords, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
 import { notWeighedWords } from '../sim/executable.js';
-import { MEASURED_BY } from '../sim/measured.js';
+import { byOf, nameOf, namedBy, STANDARD } from '../sim/measured.js';
+import { BARE, bareWords } from '../sim/scales/how-good.js';
 import { recompute, go } from '../app.js';
 
 export const title = 'Homebrew';
@@ -751,7 +752,7 @@ async function probeSamples() {
 const asItem = ({ _from, ...brew }, where, from, more = {}) => ({ key: keyOf(brew), id: brew.id, name: brew.name, brew: structuredClone(brew), where, from, ...more });
 const itemsOfBench = () => onBench().filter((b) => b.features && !b._other).map((b) => asItem(b, b._saved ? 'saved' : 'bench', 'the pages you imported', { uid: b._uid }));
 /** One an older measure moved is measured with its author's numbers: `old` says which those are, and what stands there now. */
-const asSaved = (b, from) => (isOldBalance(b) ? asItem(fromOwnNumbers(reopen(b)), 'saved', from, { old: balancedNumbers(b) }) : asItem(reopen(b), 'saved', from));
+const asSaved = (b, from) => (isOldBalance(b, STANDARD) ? asItem(fromOwnNumbers(reopen(b)), 'saved', from, { old: balancedNumbers(b) }) : asItem(reopen(b), 'saved', from));
 const itemsOfSaved = () => getState().homebrew.filter((b) => !b._error && b.features && (b.kind || 'subclass') === 'subclass').map((b) => asSaved(b, 'your homebrew'));
 
 /** The subclasses of a book as it is read now: [{ rec, page, brew }], `brew` as it would lie on the bench. */
@@ -800,7 +801,7 @@ async function keepItem(item, books = new Map()) {
     if (!brew) throw new Error('It is no longer in the book. The book was read again since it was measured.');
   }
   if (!brew) throw new Error(item.where === 'saved' ? 'It is no longer in your homebrew.' : 'It is no longer open here. If you saved it, balance it in your homebrew.');
-  if (item.old && now && isOldBalance(now)) brew = fromOwnNumbers(brew);
+  if (item.old && now && isOldBalance(now, STANDARD)) brew = fromOwnNumbers(brew);
   if (keyOf(brew) !== item.key || (item.doc && !same(wordsIn(brew), wordsIn(item.brew)))) throw new Error('It was changed after it was measured. Balance it again.');
   const lack = missing(brew);
   if (lack) throw new Error(lack.say);
@@ -1012,13 +1013,16 @@ const analysisOf = (brew) => { const a = analyses.get(brew.id); return a?.of ===
 
 /**
  * Run the measurement: campaigns for this subclass and its SRD sibling, paired
- * ablations for each live effect, then the play guide.
+ * ablations for each live effect, then the play guide. All of it in the
+ * campaign the app measures in, and with as many dice as "Balance all" (judge.js),
+ * so that both say the same.
  *
  * Deliberately NOT automatic. It runs hundreds of simulated campaigns, and
  * quietly burning that on every ingest would make the app feel broken.
  */
-export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
-  const { HOW, leftOut, score, SIBLING, tune, wordOf } = await import('../sim/tune.js');
+export async function analyse(rawBrew, { seeds: dice = null, autoBalance = false } = {}) {
+  const { HOW_WRITTEN, leftOut, score, SIBLING, tune, wordOf } = await import('../sim/tune.js');
+  const seeds = dice || HOW_WRITTEN.seeds;
   const saved = rules().homebrew;
   // One of a class of the user's own: measured by the level of that class, as "Balance all" does it.
   let own = withOwn([{ brew: rawBrew }], saved, SIBLING)[0].own || null;
@@ -1033,18 +1037,21 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   const { compendia, dataFile } = await import('../core/db.js');
   const { playFitted } = await import('../sim/fitted.js');
   const { buildGuide } = await import('../sim/playguide.js');
+  const { theCampaign } = await import('../sim/judge.js');
 
+  const campaign = await theCampaign(STANDARD);
   const c = await compendia('monsters', 'spells');
   const mechFile = await dataFile('spell-mechanics.json');
-  useSpells({ spells: c.spells, mechanics: mechFile.mechanics });
+  const book = { spells: c.spells, mechanics: mechFile.mechanics, notCast: campaign.notCast?.spells };
+  useSpells(book);
   // The same words as in "Balance all": what cannot be measured has no number here either.
-  const cannot = whyNot(rawBrew, SIBLING, own);
+  const cannot = whyNot(rawBrew, SIBLING, own, campaign);
   let sources = rules();
   sources.homebrew = [...saved.filter((h) => h.id !== brew.id), brew];
   if (own) sources = (await import('../sim/ownhero.js')).withClass(sources, own.cls);
   const base = {
     sources, monsters: c.monsters, spells: c.spells,
-    mechanics: mechFile.mechanics, maxLevel: 20,
+    mechanics: mechFile.mechanics, maxLevel: 20, campaign,
   };
 
   const mean = (runs, k) => runs.reduce((n, r) => n + r.metrics[k], 0) / runs.length;
@@ -1055,7 +1062,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
     return {
       stDpr: mean(runs, 'stDpr'), dpr: mean(runs, 'dpr'),
       fallRate: mean(runs, 'fallRate'), wipeRate: mean(runs, 'wipeRate'), cpa: mean(runs, 'cpa'),
-      downRate: mean(runs, 'downRate'), runs,
+      downRate: mean(runs, 'downRate'), hits: mean(runs, 'hits'), hurt: mean(runs, 'hurt'), helps: mean(runs, 'helps'), runs,
     };
   };
 
@@ -1063,7 +1070,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   const sibId = SIBLING[brew.class];
   let sibling = null;
   let sc = null;
-  let left = leftOut(brew, sources, { spells: c.spells, mechanics: mechFile.mechanics });
+  let left = leftOut(brew, sources, book, campaign);
   if (sibId && !cannot) {
     const sibM = measure(sibId, { sources: { ...sources, homebrew: [] } });
     const cls = sources.classes.find((x) => x.id === brew.class);
@@ -1077,7 +1084,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   let across = null;
   if (own && !cannot) {
     const { measureOwn } = await import('../sim/across.js');
-    across = await measureOwn({ cls: own.cls, subs: own.subs, sub: brew, sources, monsters: c.monsters, spells: c.spells, mechanics: mechFile.mechanics, seeds });
+    across = await measureOwn({ cls: own.cls, subs: own.subs, sub: brew, sources, monsters: c.monsters, spells: c.spells, mechanics: mechFile.mechanics, seeds, campaign });
     if (across.judging.judged && across.itself.hold !== 'alone') {
       sibling = { name: `the level of ${own.cls.name}`, metrics: across.level.a };
       sc = { composite: across.itself.composite, axes: across.itself.axes };
@@ -1125,10 +1132,10 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
     corpus = await loadVectors();
   } catch { /* corpus optional */ }
 
-  const thin = sc ? thinWords({ brew: rawBrew, result: { after: sc.composite, axes: sc.axes, own: across } }) : '';
+  const thin = sc ? thinWords({ brew: rawBrew, campaign, result: { after: sc.composite, axes: sc.axes, own: across } }) : '';
   const guide = buildGuide({
     brew, sources, monsters: c.monsters, spells: c.spells,
-    mechanics: mechFile.mechanics, seeds, ablations, corpus,
+    mechanics: mechFile.mechanics, seeds, ablations, corpus, campaign,
     runs: mine.runs, siblingRuns: sibling?.metrics.runs, compared: Boolean(across?.judging.judged), cannot, thin,
   });
 
@@ -1138,11 +1145,12 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   let tuned = null;
   let again = '';
   let searched = false;
-  const word = sc && wordOf(sc.composite, left);
+  const by = byOf(campaign);
+  const word = sc && wordOf(sc.composite, left, HOW_WRITTEN.band);
   if (autoBalance && sc && !['level', 'atleast'].includes(word) && (!own || across.tune)) {
     const result = await tune({
       brew, sources, monsters: c.monsters, spells: c.spells,
-      mechanics: mechFile.mechanics, ...HOW, seeds, left,
+      mechanics: mechFile.mechanics, ...HOW_WRITTEN, campaign, seeds, left,
       ...(own ? across.tune : { measured: { mine, sibling: sibling.metrics } }),
     });
     searched = true;
@@ -1151,23 +1159,24 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
       evidence: `composite ${(sc.composite * 100).toFixed(0)}% -> `
         + `${(a.compositeAfter * 100).toFixed(0)}%`,
     }));
-    if (changes.length) { balanced = result.variant; tuned = { applied: result.applied, variant: result.variant }; }
+    if (changes.length) { balanced = result.variant; tuned = { applied: result.applied, variant: result.variant, by }; }
     if (result.check) {
-      const found = { before: sc.composite, after: result.finalScore.composite, applied: result.applied, check: result.check };
+      const found = { before: sc.composite, after: result.finalScore.composite, applied: result.applied, check: result.check, by, band: HOW_WRITTEN.band };
       again = `Played again with other dice: ${offWords(result.check.before, left)} before, ${offWords(result.check.after, left)} after. ${isConfirmed(found)
-        ? doubtsOf({ brew: rawBrew, result: found }).join(' ') : 'So the change did no good there, and it was the dice that made it look better. Your own numbers are the safer choice.'}`;
+        ? doubtsOf({ brew: rawBrew, result: found, campaign }).join(' ') : 'So the change did no good there, and it was the dice that made it look better. Your own numbers are the safer choice.'}`;
     }
   }
 
   const analysis = sc ? {
     composite: sc.composite, axes: sc.axes, sibling,
-    inBand: word === 'level', word, left, by: MEASURED_BY,
-    changes, again, metricVersion: `balance measure ${MEASURED_BY.measure}, test campaign ${MEASURED_BY.campaign}`,
+    inBand: word === 'level', word, left, by, band: HOW_WRITTEN.band,
+    bare: !own && BARE.includes(brew.class) && sc.composite > HOW_WRITTEN.band ? bareWords(sibling.name) : '',
+    changes, again, metricVersion: namedBy(by),
     metrics: { stDpr: mine.stDpr, fallRate: mine.fallRate },
     thin,
   } : null;
 
-  return { cannot, brew, balanced, tuned, triedBalance: autoBalance, searched, of: fingerprint(rawBrew), analysis, across: across?.words || null, guide, ablations, seeds };
+  return { cannot, brew, balanced, tuned, triedBalance: autoBalance, searched, of: fingerprint(rawBrew), analysis, across: across ? { ...across.words, judged: across.judging.judged, by } : null, guide, ablations, seeds };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1202,7 +1211,7 @@ function outputsBlock(rawBrew) {
     analysisRow.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     try {
       const t0 = performance.now();
-      const res = await analyse(rawBrew, { seeds: 6, autoBalance });
+      const res = await analyse(rawBrew, { autoBalance });
       analyses.set(brew.id, res);
       const secs = ((performance.now() - t0) / 1000).toFixed(1);
       toast(`Analysis complete in ${secs}s`, 'ok');
@@ -1247,7 +1256,7 @@ function outputsBlock(rawBrew) {
           // Measure only. Silently rewriting someone's subclass because they
           // clicked "download the page" would be a change they never asked
           // for; auto-balance stays an explicit choice.
-          a = await analyse(rawBrew, { seeds: 6, autoBalance: false });
+          a = await analyse(rawBrew, { autoBalance: false });
           analyses.set(brew.id, a);
         } catch (err) {
           if (!err.said) console.error('[homebrew] analysis failed', err);
@@ -1261,6 +1270,7 @@ function outputsBlock(rawBrew) {
         brew: a?.balanced || brew,
         original: a?.balanced ? brew : null,
         analysis: a?.analysis || null,
+        across: a?.across || null,
         guide: a?.guide || null,
         coverage: stats,
       });
@@ -1335,9 +1345,10 @@ function analysisSummary(res, rawBrew) {
       el('span', { class: `chip ${analysis.inBand ? 'ok' : 'warn'}` },
         pct(analysis.composite)),
       el('span', { class: 'muted', style: 'font-size:13px' },
-        `vs ${analysis.sibling?.name || 'SRD sibling'} · ${seeds} paired seeds`)));
+        `against ${analysis.sibling?.name || 'the one of the rules'} · ${nameOf(analysis.by)}, with ${seeds} sets of dice`)));
     box.append(el('div', { class: 'mono muted', style: 'font-size:12px;margin-top:5px' },
-      `damage ${pct(analysis.axes.dDmg)} · toughness ${pct(analysis.axes.dSurv)}`));
+      `damage ${pct(analysis.axes.dDmg)} · toughness ${pct(analysis.axes.dSurv)} · help for its friends ${pct(analysis.axes.dCtl)}`));
+    if (analysis.bare) box.append(el('p', { class: 'fine is-warn', style: 'margin:8px 0 0' }, analysis.bare));
     if (analysis.thin) box.append(el('p', { class: 'fine is-warn', style: 'margin:8px 0 0' }, analysis.thin));
     if (analysis.left.length) {
       box.append(el('p', { class: 'fine hb-left', style: 'margin:8px 0 0' }, `${analysis.word === 'atleast'
@@ -1363,15 +1374,17 @@ function analysisSummary(res, rawBrew) {
     box.append(el('strong', {}, 'Cannot be measured'), el('p', { class: 'fine', style: 'margin:8px 0 0' }, res.cannot));
   } else if (!res.across) {
     box.append(el('p', { class: 'muted' },
-      'No SRD sibling known for this class, so no balance comparison.'));
+      'The rules have no subclass of this class, so there is nothing to compare it with.'));
   }
 
   // What is said of one of a class of the user's own: beside which class, and what no fight shows.
   if (res.across) {
-    const { line, parts, why, notJudged } = res.across;
-    [line, ...parts, notJudged].filter(Boolean).forEach((words) => box.append(el('p', { class: 'fine hb-across', style: 'margin:8px 0 0' }, words)));
+    const { line, parts, why } = res.across;
+    [line, ...parts, ...notJudgedWords(res.across)].forEach((words) => box.append(el('p', { class: 'fine hb-across', style: 'margin:8px 0 0' }, words)));
     box.append(el('details', { 'data-keep': `across:${rawBrew.id}` }, el('summary', {}, 'Why this class'), why.map((words) => el('p', { class: 'fine' }, words))));
   }
+
+  box.append(howGoodFold(STANDARD, `how-good:${rawBrew.id}`));
 
   const det = ablations.filter((a) => a.detectable);
   box.append(el('div', { class: 'eyebrow', style: 'margin-top:10px' },
@@ -1698,7 +1711,7 @@ function libraryPanel() {
       class: 'chip', style: b.accent ? `background:${b.accent};color:#fff` : '',
     }, cap(b.kind || 'subclass')));
     const info = el('div', { class: 'hb-info' });
-    info.append(el('div', {}, el('strong', {}, b.name || b.id), moved.length ? el('span', { class: `chip${isOldBalance(b) ? ' warn' : ''}`, style: 'margin-left:8px' }, isOldBalance(b) ? 'Changed by an older measure' : 'Numbers changed') : null));
+    info.append(el('div', {}, el('strong', {}, b.name || b.id), moved.length ? el('span', { class: `chip${isOldBalance(b, STANDARD) ? ' warn' : ''}`, style: 'margin-left:8px' }, isOldBalance(b, STANDARD) ? 'Changed by an older measure' : 'Numbers changed') : null));
     info.append(el('div', { class: 'mono muted', style: 'font-size:11px' },
       isOrigin(b) && !b._error ? originLine(b) : `${b.class ? classNamed(b.class) : 'class not known'} · ${stats.live}/${stats.features} features live · `
       + `${stats.effects} effects · ${b.sourceFile || 'manual'}`));

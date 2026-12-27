@@ -279,9 +279,6 @@ out.push = await go(wr, push);
             self.assertNotRegex(text, r"\b(BAND|band)\s*[=:]\s*0?\.\d|[<>]=?\s*-?(BAND\b|0?\.(05|10?)\b)|\b(10|5)\s?% (no|band)|plusmn;(10|5)%", path.name)
 
 
-# The short campaign of the bench tests, and what a written one brings beside it.
-BOTH = QUICK.replace("subclassId, sources })", "subclassId, sources, campaign })").replace(
-    "return { metrics", "if (campaign) Object.assign(metrics, { hits: 1 + (ac - 12) * 0.35, hurt: 1, helps: 0.2 });\n  return { metrics")
 KEPT = "toonanvil.balanced"
 
 
@@ -296,15 +293,23 @@ class OnTheDevice(Bench):
         return dict(json.loads(page.evaluate("(k) => localStorage.getItem(k)", KEPT))["rows"])
 
     def opened(self):
+        """As before the written campaign was the standard: what is measured first is of the first one."""
         self.shelf = self.sandbox.dir / "library"
         page = self.bench_({"Rime Almanac": book_of(sub("Hot One", "fighter", plate(14)), sub("Level One", "fighter", plate(12)))})
         page.context.unroute("**/sim/campaign.js")
-        page.context.route("**/sim/campaign.js", lambda r: r.fulfill(content_type="text/javascript", body=BOTH))
+        page.context.route("**/sim/campaign.js", lambda r: r.fulfill(content_type="text/javascript", body=QUICK))
         page.context.route("**/sim/playguide.js", lambda r: r.fulfill(content_type="text/javascript", body=GUIDE))
         page.reload()
         page.wait_for_selector(".hb-drop")
         self.library(page)
+        self.switch(page, None)
         return page
+
+    def again(self, page):
+        """What only the first campaign has seen waits for a press of its own."""
+        page.click("button[aria-label='Balance all in Rime Almanac']")
+        self.press(page, "Measure these 2 again", LIST)
+        self.done(page)
 
     def switch(self, page, campaign):
         page.evaluate("async (c) => (await import('/homebrew/balance-ui.js')).measureIn(c)", campaign)
@@ -319,12 +324,13 @@ class OnTheDevice(Bench):
         page.reload()
         page.wait_for_selector(".hb-drop")
         self.library(page)
+        self.switch(page, None)
         self.all_in(page)
         self.assertIn("Against the one kept before", page.inner_text(LIST), "it was not measured again")
         self.assertEqual(page.crashed, [])
         # The next answer that is kept writes the store anew: the marked ones stay, and what has no mark goes.
-        page.evaluate("async () => { const u = await import('/homebrew/balance-ui.js'); u.measureIn('written-1'); }")
-        self.all_in(page)
+        self.switch(page, "written-1")
+        self.again(page)
         self.until(page, "() => JSON.parse(localStorage.getItem('toonanvil.balanced')).rows.length === 4")
         rows = self.rows(page)
         self.assertEqual(sorted(k.split("m")[0] for k in rows), ["c1", "c1", "cwritten-1", "cwritten-1"])
@@ -335,7 +341,7 @@ class OnTheDevice(Bench):
         first = self.rows(page)
         self.assertEqual({r["by"]["campaign"] for r in first.values()}, {1})
         self.switch(page, "written-1")
-        self.all_in(page)
+        self.again(page)
         self.until(page, "() => JSON.parse(localStorage.getItem('toonanvil.balanced')).rows.length === 4")
         both = self.rows(page)
         self.assertEqual({k: both[k] for k in first}, first)
@@ -344,7 +350,7 @@ class OnTheDevice(Bench):
         page.wait_for_selector(".hb-drop")
         self.library(page)
         self.all_in(page)
-        self.assertEqual(self.rows(page), both, "after a reload the first is asked again, and nothing was lost")
+        self.assertEqual(self.rows(page), both, "after a reload both are known, and nothing was lost")
         self.assertEqual(page.crashed, [])
 
 

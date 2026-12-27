@@ -1,0 +1,358 @@
+"""The written campaign is the one the app measures in: the list, the bench, the printed page and the guide.
+
+What the first campaign said is kept, shown apart, and measured again only when
+somebody presses for just that. The screen says how good the measure is.
+"""
+from __future__ import annotations
+
+import json
+import re
+import unittest
+from pathlib import Path
+
+import tests.test_balance as balance      # not its classes by name, or their tests would run here again
+from tests.test_balance import LIST, book_of, plain, plate, sub
+from tests.test_balance_campaigns import LOAD
+from tests.test_items import NODE, ROOT, ask
+from tests.test_scales import numbers
+from tests.test_v36_homebrew import GUARD
+from tests.test_words import setUpModule, tearDownModule  # noqa: F401
+
+FIRST = {"campaign": 1, "measure": 4}
+WRITTEN = {"campaign": "written-1", "measure": 1}
+
+
+def rules(script, timeout=240):
+    return ask(LOAD + script + "\nconsole.log(JSON.stringify(out));", timeout)
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TheRun(unittest.TestCase):
+    RUN = """
+const seen = []; const lane = () => [{ measure: async (br, sib, own, c = null) => { seen.push([br.id, m.idOf(c)]); return { ...(c ? written(0.2) : answer(0.2)), sibling: { a: 1, b: null, c: null } }; }, close() {} }];
+const cache = store(); const { SIBLING } = t;
+const [a, c] = [item(brew('a', 'fighter', plate)), item(brew('c', 'monk', plate))];
+const own = item(brew('o', 'blade', plate), { own: { cls: { id: 'blade', name: 'Blade', primaryAbility: 'Strength' }, subs: [], mark: 'zz' } });
+const start = () => b.makeRun({ openLanes: lane, siblings: SIBLING, cache, each: 1000 });
+const how = (run) => run.items.map((x) => [x.id, x.status]);
+"""
+
+    def test_an_answer_of_the_first_campaign_waits_for_a_press_of_its_own(self):
+        got = rules(self.RUN + """
+cache.set(b.answerKey(a), answer(0.3, { back: true })); cache.set(b.answerKey(own), answer(0.3, { own: { judged: true, line: 'Then beside a Rogue.' } }));
+const run = start(); run.add([a, c, own], W);
+out.first = [how(run), run.progress().of, run.items.map((x) => [b.groupOf(x), b.inKeepAll(x)])];
+await run.start();
+out.started = [how(run), [...seen]];
+out.words = run.items.filter((x) => x.status === 'old').map(b.oldWords);
+await run.again();
+out.again = [how(run), [...seen], run.items.map((x) => x.result.by.campaign), run.items[0].result.back];
+out.kept = [...cache.all.keys()].filter((k) => k.startsWith('c1m4')).length;
+const later = start(); later.add([a, c, own], W); out.later = how(later);
+""")
+        self.assertEqual(got["first"], [[["a", "old"], ["c", "waits"], ["o", "old"]], 1, [["old", False], ["waits", False], ["old", False]]])
+        self.assertEqual(got["started"], [[["a", "old"], ["c", "done"], ["o", "old"]], [["c", "written-1"]]], "Balance all measures none of them again")
+        self.assertEqual(got["words"], ["Then, against x: 30% over. Within 10% counted as no large difference.", "Then beside a Rogue."])
+        self.assertEqual(got["again"][:3], [[["a", "done"], ["c", "done"], ["o", "done"]], [["c", "written-1"], ["a", "written-1"], ["o", "written-1"]], ["written-1"] * 3])
+        self.assertTrue(got["again"][3], "who went back to the own numbers has gone back, whatever measured them")
+        self.assertEqual(got["kept"], 2, "the old answers stay")
+        self.assertEqual(got["later"], [["a", "done"], ["c", "done"], ["o", "done"]])
+
+    def test_one_that_is_asked_for_by_name_is_measured(self):
+        got = rules(self.RUN + """
+cache.set(b.answerKey(a), answer(0.3));
+const run = start(); run.add([a], W); const other = start(); other.add([a], W, true);
+out.now = how(other); run.add([a], W, true); out.joined = how(run);
+const none = start(); none.add([a]); out.first = none.items[0].status;
+""")
+        self.assertEqual((got["now"], got["joined"]), ([["a", "waits"]], [["a", "waits"]]))
+        self.assertEqual(got["first"], "done", "in the first campaign it is an answer like any other")
+
+    def test_the_time_that_is_left_is_there_from_the_start(self):
+        got = rules(self.RUN + """
+let at = null; const run = b.makeRun({ openLanes: lane, siblings: SIBLING, cache, each: 90000, changed: () => { at ??= run.progress().left; } });
+run.add([a, c], W); await run.start(); out.left = at; out.over = run.progress().left;
+""")
+        self.assertEqual((got["left"], got["over"]), (180000, None))
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TheWords(unittest.TestCase):
+    def test_how_good_it_is_comes_out_of_the_proof(self):
+        got = rules("""
+const g = await import(app + 'sim/scales/how-good.js'); const { judge } = await import(app + 'sim/judge.js');
+out.good = g.howGood(W); out.first = g.howGood(null); out.target = g.TARGET; out.bare = [...g.BARE].sort();
+// Which standard subclasses do nothing in a fight here, and that no fight sees a push or a step.
+const { playFitted } = await import(app + 'sim/fitted.js'); const c = {}; for (const k of ['classes', 'equipment', 'monsters', 'spells']) c[k] = await read(`compendium/${k}.json`);
+const { mechanics } = await read('spell-mechanics.json'); const src = { classes: c.classes, equipment: c.equipment, species: [], backgrounds: [], feats: [], srdEffects: await read('srd-effects.json'), homebrew: [] };
+const go = (classId, subclassId, homebrew = []) => { const x = playFitted({ classId, subclassId, seed: 2, sources: { ...src, homebrew }, monsters: c.monsters, spells: c.spells, mechanics, campaign }).metrics; return [x.hits, x.hurt, x.helps].join(); };
+out.played = Object.entries(t.SIBLING).filter(([cls, sub]) => go(cls, sub) === go(cls, null)).map(([cls]) => cls).sort();
+const none = go('fighter', null);
+const probe = (e, cls = 'fighter') => { const x = { ...brew('p', cls, f('P', e)) }; return go(cls, 'p', [x]); };
+out.push = probe({ type: 'action_option', name: 'P', action: 'bonus', forcedMove: 15, save: { ability: 'str', dc: 'spell' } }) === none;
+out.speed = probe({ type: 'speed_bonus', value: 20 }) === none;
+out.armour = probe({ type: 'ac_bonus', value: 2 }, 'wizard') === go('wizard', null);
+""")
+        its = numbers()["campaigns"]["written-1"]
+        self.assertEqual(got["good"]["found"], f"We planted faults in the standard subclasses on purpose. It found {its['proof']['found']['biggest'] * 100:.1f}% of the biggest ones. The target was 80%, so the target was missed.")
+        self.assertIn("71.7%", got["good"]["found"])
+        self.assertEqual(got["good"]["lines"][:2], [got["good"]["found"], its["say"]])
+        self.assertIn("19%", got["good"]["lines"][2])
+        self.assertEqual(got["target"], 0.80)
+        self.assertEqual(got["bare"], got["played"], "the row of such a class says so, and these are they")
+        self.assertEqual((got["push"], got["speed"], got["armour"]), (True, True, True), "what the fold says is not seen is not seen")
+        self.assertIn("64.2%", got["first"]["found"])
+        self.assertEqual(got["first"]["missing"], [])
+        for words in (*got["good"]["lines"], *got["good"]["missing"]):
+            self.assertNotRegex(words, r"\b(sim|metric|composite|deadband|proof|SRD|sibling|seed)\b|undefined|NaN")
+
+    def test_whoever_asks_what_is_old_says_which_measure_is_the_standard(self):
+        got = rules("out.is = m.STANDARD; out.names = [first, second, undefined, { campaign: 'own-a1', measure: 1 }].map(m.nameOf); out.by = m.namedBy(second);")
+        self.assertEqual(got, {"is": "written-1", "names": ["the first test campaign", "the standard test campaign", "the first test campaign", "your own test campaign"],
+                               "by": "the standard test campaign (written-1, measure 1)"})
+        calls = [(p.name, c) for p in sorted((ROOT / "app/homebrew").glob("*.js")) for c in re.findall(r"(?<!function )isOldBalance\(([^)]*)\)", p.read_text(encoding="utf-8"))]
+        self.assertGreaterEqual(len(calls), 5)
+        for name, args in calls:
+            self.assertRegex(args, r", STANDARD$", name)
+
+    def test_the_guide_reads_the_written_campaign(self):
+        got = rules("""
+const { buildGuide } = await import(app + 'sim/playguide.js'); const c = {}; for (const k of ['classes', 'equipment', 'monsters', 'spells']) c[k] = await read(`compendium/${k}.json`);
+const { mechanics } = await read('spell-mechanics.json');
+const its = r.finished(brew('glow', 'fighter', f('Edge', { type: 'damage_rider', dice: '3d8', damageType: 'force', trigger: 'on_hit', oncePerTurn: true }),
+  f('Reed Gaze', { type: 'resource', name: 'Reeds', max: 4, recharge: 'long' }, { type: 'action_option', name: 'Reed Gaze', action: 'bonus', cost: { resource: 'Reeds', amount: 1 }, save: { ability: 'wis', dc: 'spell' }, conditions: ['stunned'] }),
+  f('Reed Calm', { type: 'condition_immunity', conditions: ['Charmed'] })));
+const cfg = { brew: its, sources: { classes: c.classes, equipment: c.equipment, species: [], backgrounds: [], feats: [], srdEffects: await read('srd-effects.json'), homebrew: [] }, monsters: c.monsters, spells: c.spells, mechanics, seeds: 2, maxLevel: 12 };
+const g = buildGuide({ ...cfg, campaign }); out.by = g.by; out.says = [...g.combat, ...g.comparative].map((x) => `${x.headline}: ${x.detail}`); out.limits = g.limits; out.inert = g.execution.inert;
+// Laid beside the reference subclasses it goes by the campaign those were played in.
+const { AXES } = await import(app + 'sim/vectors.js'); const stats = Object.fromEntries(AXES.map((k) => [k, { mean: 0, sd: 1 }]));
+const corpus = { axes: AXES, stats, vectors: [{ id: 'q', name: 'Q', class: 'monk', vec: AXES.map(() => 0) }] };
+out.like = buildGuide({ ...cfg, campaign, seeds: 1, maxLevel: 3, corpus }).comparative.at(-1).headline;
+""")
+        self.assertEqual(got["by"], WRITTEN)
+        said = "\n".join(got["says"])
+        self.assertNotRegex(said, r"NaN|undefined|Infinity|Reeds: [^\n]*never spent it")
+        self.assertRegex(said, r"Your biggest power spike is level \d+: Damage per action goes from [\d.]+ to [\d.]+")
+        self.assertRegex(said, r"Reeds: 4 at level 10.*Simulation spends about 0\.\d*[1-9]\d* per encounter")
+        self.assertRegex(said, r"help for its friends more\. Measured in the standard test campaign\. Composite \+\d+%, which is outside the ±5% band")
+        self.assertEqual(got["inert"], {"condition_immunity": 1}, "a condition is played here, and no foe charms")
+        self.assertIn("no foe in these fights lays that condition", " ".join(got["limits"]))
+        self.assertNotEqual(got["like"], "Positioning unavailable")
+
+    def test_the_printed_page_says_the_same(self):
+        got = rules("""
+const { emitHtml } = await import(app + 'homebrew/emit-html.js'); const g = await import(app + 'sim/scales/how-good.js');
+const its = r.finished(brew('glow', 'monk', plate));
+const analysis = { composite: 0.07, axes: { dDmg: 0.1, dSurv: 0.08, dCtl: 0.03 }, sibling: { name: 'Open Hand' }, inBand: false, word: 'over', left: [], changes: [], by: second, band: 0.05, metricVersion: m.namedBy(second), thin: '', bare: g.bareWords('Open Hand') };
+const text = (html) => html.slice(html.indexOf('<body>')).replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ');
+out.over = text(emitHtml({ brew: its, analysis }));
+out.unjudged = text(emitHtml({ brew: its, across: { judged: false, by: second, line: 'Not judged against Cleric (Life Domain).', why: [], parts: [], notJudged: 'Reed Call helps others.' } }));
+out.good = g.howGood(W); out.plain = text(emitHtml({ brew: its }));
+""")
+        over = got["over"]
+        for words in ("in the standard test campaign, from level 1 to 20", "outside the &plusmn;5% band", "Help for friends +3%", "it may look stronger than it is", "the standard test campaign (written-1, measure 1)",
+                      "How good this measure is", got["good"]["found"], *got["good"]["missing"]):
+            self.assertIn(words, over)
+        for words in ("Not judged", "Reed Call helps others.", "this does not mean that it is weak, or strong", got["good"]["found"]):
+            self.assertIn(words, got["unjudged"])
+        self.assertNotIn("How good this measure is", got["plain"], "nothing was measured, so nothing is said of the measure")
+
+
+OLD_ROW = {"against": "Champion", "before": 0.35, "after": 0.35, "axes": {"dDmg": 0.7, "dSurv": 0}, "check": None, "applied": [], "left": [], "by": FIRST}
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class OnTheScreen(balance.Bench):
+    bench_ = balance.OnTheScreen.bench
+    all_in, done, library, section, homebrew = (getattr(balance.OnTheScreen, k) for k in ("all_in", "done", "library", "section", "homebrew"))
+    BOOK = {"Rime Almanac": book_of(sub("Hot One", "fighter", plate(14)), sub("Level One", "fighter", plate(12)), sub("New One", "fighter", plate(13)))}
+
+    def opened(self, books=None, old=(), width=None, **kw):
+        self.shelf = self.sandbox.dir / "library"
+        page = self.bench_(books or self.BOOK, **kw)
+        if width:
+            page.set_viewport_size({"width": width, "height": 780})
+        if old:
+            self.before(page, old)
+        return page
+
+    def before(self, page, names, title="Rime Almanac"):
+        """As this device stood with the release before: these were measured in the first campaign."""
+        page.evaluate("""async ([list, row]) => { const b = await import('/homebrew/balance.js'); const { fromBook } = await import('/homebrew/door.js'); const { stage } = await import('/homebrew/rules.js');
+          const rows = list.map((rec) => { const { _from, ...brew } = stage(structuredClone(fromBook(rec)), null); return [b.answerKey({ key: b.keyOf(brew) }), row]; });
+          localStorage.setItem('toonanvil.balanced', JSON.stringify({ measure: 4, rows })); }""",
+                      [[x for x in self.books[title] if x["name"] in names], OLD_ROW])
+        page.reload()
+        page.wait_for_selector(".hb-drop")
+
+    def fits(self, page):
+        self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), page.viewport_size["width"])
+        for where in (LIST, ".hb-old"):
+            if page.locator(where).count():
+                small = page.evaluate("""(q) => [...document.querySelectorAll(`${q} button, ${q} summary`)].filter((n) => n.offsetParent && n.getBoundingClientRect().height < 44).map((n) => n.innerText)""", where)
+                self.assertEqual(small, [], "big enough for a thumb")
+                self.assertNotRegex(page.inner_text(where), r"undefined|\[object|\bnull\b|\u2014|NaN")
+
+    def test_old_answers_stand_apart_and_wait_for_a_press(self):
+        page = self.opened(old=("Hot One", "Level One"), width=360)
+        was = page.evaluate("() => localStorage.getItem('toonanvil.balanced')")
+        self.library(page)
+        page.click("button[aria-label='Balance all in Rime Almanac']")
+        self.shows(page, "Measured: 1 of 1", LIST)
+        self.assertIn("New One", self.section(page, "Would change (1)"))
+        self.shows(page, "2 were measured before, in the first test campaign. That was another measure, so do not compare the numbers.", LIST)
+        fold = page.locator(".hb-before details")
+        self.assertFalse(fold.evaluate("(n) => n.open"), "folded")
+        fold.locator("summary").click()
+        said = fold.inner_text()
+        for words in ("Measured in the first test campaign (2)", "Hot One", "Level One", "Old measure", "Then, against Champion: 35% over. Within 10% counted as no large difference."):
+            self.assertIn(words, said)
+        self.assertEqual(fold.locator("button:has-text('Keep')").count(), 0, "nothing is offered for them")
+        self.shows(page, "Keep all 1", LIST)
+        self.fits(page)
+        kept = dict(json.loads(was)["rows"])
+        self.press(page, "Measure these 2 again", LIST)
+        self.done(page)
+        self.shows(page, "Measured: 3 of 3", LIST)
+        self.assertEqual(page.locator(".hb-before").count(), 0)
+        self.assertIn("Hot One", self.section(page, "Would change (2)"))
+        self.assertIn("Level One", self.section(page, "No large difference seen (1)"))
+        self.until(page, "() => JSON.parse(localStorage.getItem('toonanvil.balanced')).rows.length === 5")
+        rows = dict(json.loads(page.evaluate("() => localStorage.getItem('toonanvil.balanced')"))["rows"])
+        self.assertEqual({k: rows[k] for k in kept}, kept, "the old answers are kept as they were")
+        self.assertEqual(self.homebrew(), [], "and nothing was saved")
+        self.assertEqual(page.crashed, [])
+
+    def test_when_all_is_old_nothing_runs_by_itself(self):
+        page = self.opened(old=("Hot One", "Level One", "New One"))
+        jobs = []
+        page.on("worker", lambda w: jobs.append(w.url))
+        self.library(page)
+        page.click("button[aria-label='Balance all in Rime Almanac']")
+        self.shows(page, "3 were measured before", LIST)
+        page.wait_for_timeout(400)
+        self.assertEqual((jobs, page.locator(".hb-progress").count()), ([], 0))
+
+    def test_the_change_is_told_once(self):
+        page = self.opened(old=("Hot One",), width=360)
+        notice = page.locator(".hb-old")
+        self.shows(page, "Balance is measured in a new way.", ".hb-old")
+        said = notice.inner_text()
+        for words in ("a difference counts when it is more than 5 points", "it had to be more than 10 points", "do not compare an old number with a new one", "What to do: nothing", "Press Balance all"):
+            self.assertIn(words, said)
+        self.assertEqual(notice.count(), 1)
+        self.fits(page)
+        self.press(page, "I have read it")
+        page.wait_for_selector(".hb-old", state="detached")
+        page.reload()
+        page.wait_for_selector(".hb-drop")
+        self.shows(page, "Your homebrew", "main")
+        self.assertEqual(notice.count(), 0, "once")
+
+    def test_who_never_measured_is_told_nothing(self):
+        page = self.opened()
+        self.shows(page, "Your homebrew", "main")
+        self.assertEqual(page.locator(".hb-old").count(), 0)
+        self.library(page)
+        self.all_in(page)
+        page.reload()
+        page.wait_for_selector(".hb-drop")
+        self.shows(page, "Your homebrew", "main")
+        self.assertEqual(page.locator(".hb-old").count(), 0, "an answer of the standard campaign is no news")
+
+    def test_a_saved_one_that_the_first_campaign_balanced(self):
+        """It has the numbers the first campaign gave it. The one notice names it, and a press measures it from its author's."""
+        guard = json.loads(json.dumps(GUARD))
+        guard.update(balancedBy=FIRST)
+        guard["features"][0]["effects"][0].update(base=12, ownNumbers={"base": 14})
+        self.keep("homebrew", guard)
+        page = self.opened()
+        self.shows(page, "This one still has a number that the old measure changed: Storm Guard. It stays as it is until you keep another.", ".hb-old")
+        self.assertNotIn("wrong way round", page.inner_text(".hb-old"), "that was the measure before")
+        page.wait_for_selector(".hb-row[data-brew='storm-guard'] .chip.warn:text-is('Changed by an older measure')")
+        self.press(page, "Balance it again")
+        self.done(page)
+        self.assertIn("Measured with your own number.", self.section(page, "Would change (1)"))
+        self.assertEqual(self.disk("homebrew", "storm-guard"), guard, "nothing is moved unasked")
+        page.click("button[aria-label='Keep: Storm Guard']")
+        self.came(lambda: self.disk("homebrew", "storm-guard").get("balancedBy"), WRITTEN)
+        page.reload()
+        page.wait_for_selector(".hb-row[data-brew='storm-guard'] .chip:text-is('Numbers changed')")
+        self.assertEqual(page.locator(".hb-old").count(), 0)
+
+    def test_the_list_the_bench_and_the_page_say_the_same(self):
+        edge = {"id": "edge", "level": 3, "name": "Cold Edge", "mappingStatus": "unmapped", "effects": [], "text": "When you hit a creature with a weapon attack, the target takes an extra 3d8 cold damage."}
+        page = self.opened({"Rime Almanac": book_of(sub("Cold One", "fighter", edge), sub("Warm One", "rogue", {**edge, "text": edge["text"].replace("cold", "fire")}))}, real=True, width=360)
+        self.library(page)
+        self.all_in(page)
+        folds = page.locator(f"{LIST} > details:not([open]) > summary")
+        while folds.count():
+            folds.first.click()
+        said = page.locator(f"{LIST} [data-balanced]", has_text="Cold One").inner_text()
+        over = re.search(r"Against Champion: (\d+)% over", said)
+        self.assertTrue(over, said)
+        self.assertRegex(page.locator(f"{LIST} [data-balanced]", has_text="Warm One").inner_text(), "it may look stronger than it is")
+        listed = page.inner_text(LIST)
+        for words in ("the harm it keeps off its friends", "Within 5 points no large difference was seen", "71.7%", "The target was 80%, so the target was missed", "There is no map."):
+            self.assertIn(words, listed)
+        self.fits(page)
+        page.click("button[aria-label='Open: Cold One']")
+        self.press(page, "Measure balance & playstyle", ".hb-review")
+        self.until(page, "() => /sets of dice/.test(document.querySelector('.hb-review')?.innerText || '')", timeout=90)
+        bench = page.inner_text(".hb-review")
+        for words in (f"+{over[1]}%", "Outside the band", "against Champion · the standard test campaign, with 12 sets of dice", "help for its friends"):
+            self.assertIn(words, bench)
+        page.locator(".hb-review .hb-howgood summary").click()
+        self.shows(page, "It found 71.7% of the biggest ones.", ".hb-review")
+        self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), 360)
+        with page.expect_download() as got:
+            self.press(page, "Subclass page (HTML)", ".hb-review")
+        html = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", Path(got.value.path()).read_text(encoding="utf-8")))
+        for words in (f"Composite +{over[1]}%", "outside the &plusmn;5% band", "in the standard test campaign", "Against Champion, the SRD subclass for your class", f"Composite +{over[1]}%, which is outside the ±5% band", "It found 71.7% of the biggest ones."):
+            self.assertIn(words, html)
+        self.assertNotIn("test campaign 1", html)
+        self.assertEqual(page.crashed, [])
+
+    def test_a_class_for_its_friends_is_not_judged_and_says_why(self):
+        """Such as one that gives orders: what it does, its friends do, and no fight plays that. It is not called weak."""
+        gives = {"id": "g", "level": 3, "name": "Loud Order", "mappingStatus": "unmapped", "effects": [], "text": "As a Bonus Action you shout, and one ally who can hear you makes an attack."}
+        self.keep("homebrew", {"id": "caller", "kind": "class", "name": "Caller", "custom": True, "primaryAbility": "Strength", "hitDie": 10, "savingThrows": ["str", "cha"], "armorTraining": "All armor",
+                               "weaponProficiencies": "Simple and Martial weapons", "casting": None, "spellList": [], "subclasses": [], "measuredAgainst": "cleric", "features": [
+                                   {"id": f"o{n}", "level": n, "name": f"Order {n}", "text": "An ally of your choice moves and strikes at once.", "effects": []} for n in (1, 2, 5, 6)]})
+        page = self.opened({"Rime Almanac": book_of(sub("Horn One", "caller", gives, {**plate(14), "id": "p"}), sub("Horn Two", "caller", gives, {**plate(13), "id": "p"}))}, real=True, width=360)
+        self.library(page)
+        self.all_in(page)
+        said = self.section(page, "Not judged (2)")
+        self.assertIn("Not judged against Cleric (Life Domain), the class you chose", said)
+        self.assertRegex(said, r"Order 1.* help others, and the others in a simulated fight have no sheet")
+        self.assertIn("So nothing is said of it: this does not mean that it is weak, or strong.", said)
+        self.assertNotRegex(said, r"% (under|over|weaker|stronger)")
+        self.fits(page)
+        page.click("button[aria-label='Open: Horn One']")
+        self.press(page, "Measure balance & playstyle", ".hb-review")
+        self.until(page, "() => /Not judged against/.test(document.querySelector('.hb-review')?.innerText || '')", timeout=90)
+        bench = page.inner_text(".hb-review")
+        self.assertIn("this does not mean that it is weak, or strong", bench)
+        self.assertRegex(bench, "help others")
+        with page.expect_download() as got:
+            self.press(page, "Subclass page (HTML)", ".hb-review")
+        html = Path(got.value.path()).read_text(encoding="utf-8")
+        self.assertIn("Not judged against Cleric (Life Domain)", html)
+        self.assertRegex(html, "help others")
+
+    def test_how_long_it_takes_goes_by_this_device(self):
+        page = self.opened(old=("Hot One", "Level One"))
+        self.library(page)
+        page.click("button[aria-label='Balance all in Rime Almanac']")
+        self.shows(page, "This takes less than a minute.", ".hb-before")
+        page.evaluate("() => localStorage.setItem('toonanvil.balanceEach', JSON.stringify({ mark: 'cwritten-1m1', ms: 600000 }))")
+        page.reload()
+        page.wait_for_selector(".hb-drop")
+        self.library(page)
+        page.click("button[aria-label='Balance all in Rime Almanac']")
+        lanes = page.evaluate("async () => (await import('/homebrew/balance-lanes.js')).lanesHere()")
+        self.shows(page, f"This takes about {round(20 / lanes)} minutes on this device.", ".hb-before")
+
+
+if __name__ == "__main__":
+    unittest.main()

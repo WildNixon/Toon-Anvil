@@ -616,11 +616,11 @@ class OnTheScreen(Bench):
         self.library(page)
         self.all_in(page)
         said = self.section(page, "Not sure, so no change is offered (1)")
-        for words in ("Warm One", "the armour class starts at 12 and not 13 looked better", "18% over", "it was 1% over before and level after", "nothing is offered"):
+        for words in ("Warm One", "the armour class starts at 12 and not 13 looked better", "12% over", "it was 1% over before and level after", "nothing is offered"):
             self.assertIn(words, said)
         self.assertEqual(page.locator("button[aria-label='Keep: Warm One']").count(), 0)
         said = self.section(page, "Would change (2)")
-        self.assertIn("Played again with other dice: 35% over before, level after.", said)
+        self.assertIn("Played again with other dice: 24% over before, level after.", said)
         self.assertIn("Not in Keep all. Less than half of it was measured", said)
         self.shows(page, "Keep all 1", LIST)
 
@@ -776,22 +776,19 @@ class OnTheScreen(Bench):
 
     def test_the_button_for_one_and_the_list_say_the_same_with_real_campaigns(self):
         page = self.bench(real=True)
-        body = (ROOT / "app/sim/campaign.js").read_text(encoding="utf-8")
-        self.assertIn("level <= maxLevel;", body)
-        # As they ship, but over after level 4: twenty levels take half a minute here.
-        page.context.route("**/sim/campaign.js", lambda r: r.fulfill(content_type="text/javascript", body=body.replace("level <= maxLevel;", "level <= 4;")))
-        one = {"id": "cold-hand", "name": "Cold Hand", "class": "wizard", "ruleset": "2024", "kind": "subclass", "features": [
+        one = {"id": "cold-hand", "name": "Cold Hand", "class": "fighter", "ruleset": "2024", "kind": "subclass", "features": [
             {"id": "grip", "level": 3, "name": "Grip", "suggestions": [{"on": True, "confidence": 1, "effect": {
                 "type": "damage_rider", "dice": "3d8", "damageType": "cold", "trigger": "on_hit"}}]}]}
         got = page.evaluate("""async (one) => {
           const [ui, { acceptSuggestions }, lanes] = await Promise.all([import('/homebrew/homebrew-ui.js'), import('/homebrew/mapping.js'), import('/homebrew/balance-lanes.js')]);
           const [lane] = lanes.openLanes();
-          const mine = await lane.measure(acceptSuggestions(one), null);
+          const mine = await lane.measure(acceptSuggestions(one), null, null, 'written-1');
           lane.close();
-          const { analysis, tuned } = await ui.analyse(one, { seeds: 6, autoBalance: true });
-          return { a: [analysis.composite, analysis.sibling.name, (tuned?.applied || []).map((x) => [x.from, x.to, x.at, x.compositeAfter])], again: analysis.again, check: mine.check,
+          const { analysis, tuned } = await ui.analyse(one, { autoBalance: true });
+          return { by: [analysis.by, analysis.band, mine.by, mine.band], a: [analysis.composite, analysis.sibling.name, (tuned?.applied || []).map((x) => [x.from, x.to, x.at, x.compositeAfter])], again: analysis.again, check: mine.check,
             b: [mine.before, mine.against, mine.applied.map((x) => [x.from, x.to, x.at]), mine.after] }; }""", one)
         a, b = got["a"], got["b"]
+        self.assertEqual(got["by"], [{"campaign": "written-1", "measure": 1}, 0.05] * 2)
         self.assertEqual((a[0], a[1], [x[:3] for x in a[2]]), (b[0], b[1], b[2]))
         self.assertEqual(a[2][-1][3] if a[2] else a[0], b[3])
         off = lambda n: f"{abs(n) * 100:.0f}% {'over' if n > 0 else 'under'}" if round(abs(n) * 100) else "level"  # noqa: E731

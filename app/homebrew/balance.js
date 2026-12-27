@@ -40,7 +40,7 @@ const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 const mapped = (f) => (f.effects || []).filter((e) => e.type !== 'narrative_only');
 /**
  * What the simulator knows of spells, { spells, mechanics, notCast? }. Until it is told, no spell counts: Light and Knock are in no fight.
- * `notCast` is only for a written campaign, and only who asks for one says it: the bench, which does not, takes it from nobody.
+ * `notCast` is only for a written campaign, and only who asks for one says it: the first takes it from nobody.
  */
 let book = { spells: [], mechanics: {} };
 export const useSpells = (known) => { book = { ...known, notCast: known.notCast || book.notCast }; };
@@ -135,6 +135,9 @@ export function withOwn(items, homebrew, siblings) {
 }
 /** What its answer is kept under: with the campaign and the measure, so that another of either is another answer. */
 export const answerKey = (item) => `${markOf(item.campaign)}-${item.own ? `${item.key}-${item.own.mark}` : item.key}`;
+
+/** What a fight cannot show of one of a class of the user's own, with its reason: sentences, or none. Not judged is not weak. */
+export const notJudgedWords = (own) => [own.notJudged, !own.judged && 'So nothing is said of it: this does not mean that it is weak, or strong.'].filter(Boolean);
 
 /** What was said of an item by the first campaign, in one sentence. Its number is its own: it goes by the band of then, and offers nothing. */
 export function oldWords({ was }) {

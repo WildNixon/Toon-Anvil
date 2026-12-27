@@ -77,9 +77,9 @@ function workerLane(instead) {
 }
 
 /** Two where the computer has cores to spare, so that the page and the server keep theirs. */
+export const lanesHere = () => ((navigator.hardwareConcurrency || 1) >= 4 ? 2 : 1);
 export function openLanes() {
   let taken = false;
   const instead = () => { if (taken) return null; taken = true; return pageLane(); };
-  const n = (navigator.hardwareConcurrency || 1) >= 4 ? 2 : 1;
-  return Array.from({ length: n }, () => workerLane(instead));
+  return Array.from({ length: lanesHere() }, () => workerLane(instead));
 }

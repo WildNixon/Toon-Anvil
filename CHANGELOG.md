@@ -19,6 +19,21 @@ and are left as they are.
 - **What was measured stays when the app gets a new version.** Until now every answer was
   thrown away then, and measured anew. An answer goes only when the measure it came from
   is not used any more.
+- **Balance is measured in a written test campaign.** Every subclass now plays the same
+  adventures from level 1 to 20, and three things count: the damage it does, the harm the
+  hero takes, and the harm it keeps off its friends. A difference counts when it is more
+  than 5 points, where it was 10. "Balance all", the bench, the printed page and the play
+  guide all go by it and say so. One notice in the Workshop tells it once.
+- **Old answers are kept, and kept apart.** What was measured before stands folded at the
+  end of the list, marked with its test campaign. It is never part of "Keep all", and it is
+  measured again only when you press the button beside it.
+- **The app says how good its measure is.** A fold beside the numbers says what was found
+  when faults were planted on purpose: 71.7% of the biggest ones, where the target was 80%,
+  so the target was missed. It also lists what no fight shows, such as a push, or an extra
+  attack for a friend.
+- **"Not judged" says why,** in the list, on the bench and on the printed page, and that it
+  does not mean weak.
+- **"How long it takes"** goes by what this device took the last time.
 
 ## [3.15.0] - 2026-12-27
 
