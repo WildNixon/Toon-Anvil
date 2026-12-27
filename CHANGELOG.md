@@ -19,6 +19,10 @@ and are left as they are.
 - **Mechanics: magic items have a family of their own**, and 52 more rules stand in the list. They
   are not built yet and say so, with what a table can do for now. "Poison" and "disease" each
   find all the rules about both.
+- **How many items a hero may attune to is yours to set**, from 1 to 10, on Mechanics. Nothing is
+  taken off anybody: who has more keeps them, and the page and the pack say so.
+- **A rule of your own that came in from a file counts on the sheets.** What it adds or takes off
+  is in the numbers of the heroes it is for, and it stands among their features as "Table rule".
 - **"Leave it out" for a missing spell.** World, Spells: a spell that your homebrew names and that
   your table does without is no longer listed as missing, and holds no feature back. It can be
   asked for again.

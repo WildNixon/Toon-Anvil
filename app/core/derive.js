@@ -30,6 +30,7 @@ import {
   applyIncreases, backgroundGifts, brewSkills, capstones, castingNote, heroFeats, rulesHere, skillsDue, skillTrait, title, toolFacts, toolGrants, toolNames, toolsHeld,
 } from './feats.js';
 import { hindersNobody, wornEffects } from './items.js';
+import { rulesOnSheet, settingsOf } from './tablerules.js';
 
 /** The skills these features give outright, so that no pick offers them again. */
 const givenSkills = (features) => features.flatMap((f) => (f.effects || [])
@@ -773,7 +774,7 @@ export function derive(character, sources = {}) {
     capacity: carryCapacity(scores.str, carriesAs),
     encumbrance: encumbrance(scores.str, carried, carriesAs),
     attuned: attuned.length,
-    attunementLimit: Math.max(ATTUNEMENT_LIMIT, ...byType('attunement').map((e) => e.value)),
+    attunementLimit: Math.max(settingsOf(sources.tableRules, 'attunement')?.limit ?? ATTUNEMENT_LIMIT, ...byType('attunement').map((e) => e.value)),
     itemEffects,
 
     // Anything the ingest could not map still reaches the sheet as prose.
@@ -1281,6 +1282,7 @@ function collectFeatures(ch, sources, worn = []) {
   for (const w of worn) {
     if (w.counted) out.push({ id: `item:${w.key}`, name: w.name, origin: 'Item', level: 1, effects: w.effects, text: '' });
   }
+  for (const r of rulesOnSheet(sources.tableRules, ch.id, sources.ruleCounts)) push(r, 'Table rule', 1);
 
   // A Fighting Style works the same however it was come by, and once.
   const styles = new Set();

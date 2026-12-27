@@ -244,6 +244,27 @@ class TheRest(Played):
         self.assertEqual((now["hitDice"]["spent"], now["hp"]["current"]), ({"fighter": 3}, 4 + 6 + 2))
 
 
+class ThePack(Played):
+    def test_the_limit_of_attunement(self):
+        rings = [{"id": f"i{n}", "name": f"Ring {n}", "qty": 1, "kind": "magic", "attunement": True, "attuned": n < 3} for n in range(4)]
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "inventory": rings})
+        kim = self.open("pack", token=self.kim)
+        self.shows(kim, "3 of 3", ".pack-top")
+        page = self.mech()
+        page.click(".mech-tabs button:text-is('All rules')")
+        self.rule(page, "attunement", "Magic items")
+        page.fill(".mech-number input", "2")
+        self.shows(page, "Kim Ironhand has 3 items attuned, and 2 is the most. Nothing is taken off.", ".mech-dry")
+        self.assertIn("Items they may attune to from 3 to 2", self.side(page))
+        self.change("attunement", "Magic items", limit=2)
+        self.shows(kim, "3 of 2", ".pack-top")
+        self.shows(kim, "One more than this table allows. Nothing is taken off.", ".pack-top")
+        self.assertEqual([i["attuned"] for i in self.disk("characters", "kim")["inventory"]], [True, True, True, False])
+        self.change("attunement", "Magic items", limit=4)
+        self.shows(kim, "3 of 4", ".pack-top")
+        self.assertNotIn("Nothing is taken off", kim.inner_text(".pack-top"))
+
+
 class ZNothingLeftOut(unittest.TestCase):
     """Last in the file, so that every test before it has run."""
 

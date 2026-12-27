@@ -2094,6 +2094,7 @@ function inventoryPanel(d) {
   panel.append(el('h3', {}, 'Inventory'));
   // Which worn things are in the numbers above, said beside each name.
   const counts = countedWords({ inventory: d.inventory }, d.itemEffects);
+  const over = d.attuned - d.attunementLimit;
   const full = d.capacity > 0 ? Math.min(1, d.carried / d.capacity) : 0;
   const load = el('span', { class: `load${full > 0.66 ? ' is-heavy' : ''}`, 'aria-hidden': 'true' }, el('span', {}));
   load.firstChild.style.width = `${(full * 100).toFixed(0)}%`;
@@ -2102,7 +2103,8 @@ function inventoryPanel(d) {
     el('div', {}, el('small', {}, 'Carrying'), el('strong', {}, `${d.carried} of ${d.capacity} lb`), load,
       d.encumbrance && !/^(none|unencumbered|ok)$/i.test(d.encumbrance)
         ? el('span', { class: 'fine' }, cap(d.encumbrance)) : null),
-    el('div', {}, el('small', {}, 'Attuned'), el('strong', {}, `${d.attuned} of ${d.attunementLimit}`))));
+    el('div', {}, el('small', {}, 'Attuned'), el('strong', {}, `${d.attuned} of ${d.attunementLimit}`),
+      over > 0 ? el('span', { class: 'fine' }, `${over === 1 ? 'One' : over} more than this table allows. Nothing is taken off.`) : null)));
 
   if (getState().characterId) panel.append(tradesOf(getState().characterId));
   if (!d.inventory.length) panel.append(el('div', { class: 'art-none' }, scene('empty', 'empty-pack'), el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.')));

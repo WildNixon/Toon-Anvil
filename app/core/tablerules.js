@@ -266,6 +266,42 @@ export function ruleLine(type, p, rules) {
 }
 
 /* ------------------------------------------------------------------ */
+/* what a rule does on a sheet: core/derive.js puts it in              */
+/* ------------------------------------------------------------------ */
+
+const wholeCount = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
+
+/** Where a rule's count stands for this hero, or for the whole table. `counts` is the `rule-counts` record. */
+export function countOf(rule, heroId, counts) {
+  const c = dict(counts?.counts) && has(counts.counts, rule.id) ? counts.counts[rule.id] : null;
+  const n = rule.on === 'table' ? c?.table : dict(c?.heroes) && has(c.heroes, heroId) ? c.heroes[heroId] : undefined;
+  return wholeCount(n ?? rule.starts);
+}
+
+/**
+ * The effects of a rule at this count, as a feature has them: `each` times the
+ * count is its number, and the effects of every height that is reached join in.
+ * They are read as a player is sent them, so that the DM's copy of a sheet and
+ * the phone's are the same, and none reaches a score, a DC or the most hit points.
+ */
+export function effectsFor(rule, count) {
+  const n = wholeCount(count);
+  const steps = dicts(rule.steps).filter((s) => figure(s.from) && s.from <= n);
+  return effectsSeen([...dicts(rule.rules), ...steps.flatMap((s) => dicts(s.rules))]).flatMap(({ each, ...e }) => {
+    if (figure(each)) e.value = (figure(e.value) ? e.value : 0) + each * n;
+    if (figure(each) && !e.value) return [];
+    // A feature's bonus to Armor Class is for whoever wears armor. A table's is for all.
+    return [e.type === 'ac_bonus' ? { needsArmor: false, ...e } : e];
+  });
+}
+
+/** The rules of the table that count on this hero's sheet: [{ id, name, text, effects }]. A secret one is not among them. */
+export const rulesOnSheet = (rules, heroId, counts) => (rules?.list || [])
+  .filter((r) => r.state.on && !r.secret && (r.rules || r.steps) && reaches(r, heroId))
+  .map((r) => ({ id: `rule:${r.id}`, name: r.name, text: r.says || '', effects: effectsFor(r, countOf(r, heroId, counts)) }))
+  .filter((f) => f.effects.length);
+
+/* ------------------------------------------------------------------ */
 /* what a player may know: twins of tools/table.py                     */
 /* ------------------------------------------------------------------ */
 

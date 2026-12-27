@@ -25,7 +25,7 @@ import {
 } from '../../core/tablerules.js';
 import {
   applyWaiting, changeRule, dropSet, dropWaiting, filePlan, heroesHere, hideRule, history, lastChange, mayWait, moveSays,
-  noticeOutside, readDesk, recordOf, rulesFile, saveSet, setPlan, setsOf, showRule, standsInTheWay, stateAfter, takePlan,
+  noticeOutside, overAttuned, readDesk, recordOf, rulesFile, saveSet, setPlan, setsOf, showRule, standsInTheWay, stateAfter, takePlan,
   toBook, trial, undo, whatMoves, whoItIsAbout, whoseIsBehind,
 } from '../../core/ruledesk.js';
 import { loadSheet, tabs } from '../../ui/kit.js';
@@ -536,6 +536,9 @@ function movesPart(moved, all, acts) {
   rest.length ? says(`${inWords(rest)}: nothing changes.`) : null];
 }
 
+/** Who has more items attuned than they may. They keep them. */
+const overPart = (all, src) => overAttuned(all, src).map((h) => says(`${h.name} has ${many(h.has, 'item')} attuned, and ${h.most} is the most. Nothing is taken off.`));
+
 function aboutPart(r, all, goesOff) {
   const about = whoItIsAbout(r, all, withRules(desk.rules));
   if (about?.heroes) {
@@ -565,12 +568,14 @@ function dryPart(r) {
   const turned = then.on !== r.state.on;
   const { clash, needs } = then.on ? standsInTheWay(desk.rules, r.id) : { clash: [], needs: [] };
   const said = moveSays(r, { from: stateAfter(r), to: then }).filter((x) => !/^turned o/.test(x));
+  const will = withRules(trial(desk, [{ id: r.id, to: press.to }]));
   return [el('h4', {}, press.head),
     turned ? says(then.on ? r.onSays : r.offSays) : null,
     said.length ? el('ul', { class: 'mech-moves' }, said.map((x) => el('li', {}, cap(x)))) : null,
     clash.length ? says(`It cannot be on together with ${inWords(clash.map((c) => c.name))}. Turn that off first.`, 'mech-no') : null,
     needs.length ? says(`It needs ${inWords(needs.map((n) => n.name))}, which is off.`, 'mech-no') : null,
-    ...movesPart(whatMoves(all, withRules(desk.rules), withRules(trial(desk, [{ id: r.id, to: press.to }]))), all, r.acts),
+    ...movesPart(whatMoves(all, withRules(desk.rules), will), all, r.acts),
+    ...(r.id === 'attunement' ? overPart(all, will) : []),
     r.id === 'dying' && r.state.settings.keep !== 'healed' && then.settings.keep === 'healed'
       ? says('Failures a hero still carries from the last time are forgotten when they next drop to 0.') : null,
     r.waiting ? says('What waits for this fight to end goes on waiting, except what you change here.') : null,
@@ -620,7 +625,8 @@ function nowPart(r) {
   const moved = touches(r);
   const not = all.filter((h) => !reaches(r, h.id)).map((h) => h.name);
   return part('Who it touches right now', ...(moved.length ? movesPart(moved, all.filter((h) => reaches(r, h.id))) : [says(r.acts || 'It moves no number on any sheet now.')]).filter(Boolean),
-    aboutPart(r, all.filter((h) => reaches(r, h.id)), false), not.length ? says(`Not for: ${inWords(not)}.`) : null);
+    aboutPart(r, all.filter((h) => reaches(r, h.id)), false),
+    ...(r.id === 'attunement' ? overPart(all, withRules(desk.rules)) : []), not.length ? says(`Not for: ${inWords(not)}.`) : null);
 }
 
 function knowsPart(r) {

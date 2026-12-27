@@ -234,6 +234,10 @@ export function whatMoves(heroes, was, will) {
   });
 }
 
+/** Who is attuned to more things than they may be, as `sources` has it: [{ id, name, has, most }]. Nothing is taken off them. */
+export const overAttuned = (heroes, sources) => heroes.map((h) => ({ h, d: derive(h, sources) }))
+  .filter(({ d }) => d.attuned > d.attunementLimit).map(({ h, d }) => ({ id: h.id, name: h.name, has: d.attuned, most: d.attunementLimit }));
+
 /**
  * Whom a rule is about, for one that moves no number: { heroes } who have what
  * it `asks` for, or { features: [{ feature, hero }] } that speak of it. Null

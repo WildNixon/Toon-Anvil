@@ -25,6 +25,14 @@ OWN = {"id": "own-ritual1", "family": "journey", "name": "The ritual", "kind": "
        "says": "Something nears its end.", "source": {"from": "own"}}
 
 
+def unbuilt(rid, key=None):
+    """The file with one rule, or one setting of it, not built yet. Which ones those are changes as they are built."""
+    book = copy.deepcopy(FILE)
+    rule = next(r for r in book["rules"] if r["id"] == rid)
+    (next(s for s in rule["settings"] if s["key"] == key) if key else rule)["waits"] = "P9"
+    return book
+
+
 def built():
     """The file as it will be once these are built."""
     book = copy.deepcopy(FILE)
@@ -73,11 +81,13 @@ class Desk(Browser):
             self.sandbox.write_record("characters", name.lower(), hero(name.lower(), name))
         (self.sandbox.data / "characters" / "kim.json").unlink(missing_ok=True)
 
-    def open(self, rich=True, *, size=None, hash_="dm-mechanics", **kw):
+    def open(self, rich=True, *, book=None, size=None, hash_="dm-mechanics", **kw):
         page = self.page(role=kw.pop("role", "dm"), **kw)
         page.set_viewport_size(size or self.size)
         self.faults = []
         page.on("pageerror", lambda e: self.faults.append(str(e)))
+        if book:
+            page.route("**/table-rules.json", lambda r: r.fulfill(json=book))
         if rich:
             page.route("**/table-rules.json", lambda r: r.fulfill(json=built()))
             text = (ROOT / "app" / "core" / "derive.js").read_text(encoding="utf-8")
@@ -208,7 +218,7 @@ class ThePage(Desk):
         self.shows(page, f"{on} rules in ", ".mech-found")
 
     def test_what_cannot_be_pressed_says_why(self):
-        page = self.open(rich=False)
+        page = self.open(rich=False, book=unbuilt("attunement", "limit"))
         for rid, family, words in (("hit-points", "The base of the game", "This cannot be switched off"), ("minions", "Monsters", "there is nothing to switch"),
                                    ("trading", "The table", "It is under \"The table\", beside every tab of the Screen"), ("attunement", "Magic items", "Changing this is not built yet")):
             with self.subTest(rid):
@@ -312,7 +322,7 @@ class SetsAndFiles(Desk):
         self.until(page, "() => !document.querySelector('.mech-sum').textContent.includes('change')")
 
     def test_a_set_says_what_it_has_to_leave_out(self):
-        page = self.open(rich=False)
+        page = self.open(rich=False, book=unbuilt("carrying-by-steps"))
         page.click(".mech-line button:text-is('Sets')")
         page.click("button[aria-label='Look at Gritty']")
         text = self.side(page)

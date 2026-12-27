@@ -209,7 +209,8 @@ export function canAttune(character, item, derived, note = '') {
   const have = Number(derived?.attuned) || 0;
   const limit = Number(derived?.attunementLimit) || 3;
   if (have >= limit) {
-    return { ok: false, reason: 'limit', says: `Attuned to ${have} things already. End one first.` };
+    return { ok: false, reason: 'limit', says: have > limit
+      ? `Attuned to ${have} things already, and this table allows ${limit}. End ${have - limit + 1} first.` : `Attuned to ${have} things already. End one first.` };
   }
   return { ok: true, reason: 'ok', says: '' };
 }
