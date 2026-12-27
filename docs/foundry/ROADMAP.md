@@ -7,7 +7,8 @@ each thing is wanted and what the code has today, and are the place to read
 first. `docs/ROADMAP.md` stays the project's own record of what each release
 was for.
 
-Its decisions were answered on 2026-12-24. Nothing below is built yet.
+Its decisions were answered on 2026-12-24. **All of it is built and released: every
+row reads PASS.** This roadmap is closed.
 
 ## The goal
 
@@ -29,11 +30,11 @@ Story (a made-up haggle or purchase) is a separate piece of work.
 
 | Stage | Theme | Exit (requirement IDs) | Milestones | Now |
 |---|---|---|---|---|
-| **R1 Items** | 3.8: an item that is worn does what it says | ITEM-01–06 | M1 | M1 in work |
-| **R2 Market** | 3.9: prices and shelves move with the days | MKT-01–05 | M2 | — |
-| **R3 Casting** | 3.10: a cast is checked, and reaches the DM | CAST-01–07 | M3 | — |
-| **3.11 Forge** | 3.11: the DM makes items and hands them out | every P0 | M4 | — |
-| **3.12 Talk** | 3.12: a talk that matters is settled by rules | SOC-01–06 | M5 | — |
+| **R1 Items** | 3.8: an item that is worn does what it says | ITEM-01–06 | M1 | released |
+| **R2 Market** | 3.9: prices and shelves move with the days | MKT-01–05 | M2 | released |
+| **R3 Casting** | 3.10: a cast is checked, and reaches the DM | CAST-01–07 | M3 | released |
+| **3.11 Forge** | 3.11: the DM makes items and hands them out | every P0 | M4 | released |
+| **3.12 Talk** | 3.12: a talk that matters is settled by rules | SOC-01–06 | M5 | released |
 
 ## Milestones
 
@@ -83,8 +84,8 @@ Story (a made-up haggle or purchase) is a separate piece of work.
 
 | P | PASS | Part | Planned | Decided | Open | Total |
 |---|---|---|---|---|---|---|
-| **P0** | 0 | 0 | 17 | 0 | 0 | 17 |
-| **P1** | 0 | 0 | 10 | 0 | 0 | 10 |
+| **P0** | 17 | 0 | 0 | 0 | 0 | 17 |
+| **P1** | 10 | 0 | 0 | 0 | 0 | 10 |
 | **P2** | 0 | 0 | 0 | 0 | 0 | 0 |
 
 ## Decisions

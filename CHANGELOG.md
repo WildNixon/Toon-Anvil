@@ -15,6 +15,12 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Changed
+- **The documents say what is there.** The README, the roadmap and every plan were
+  read against the code of 3.15.0. What was out of date is put right, each plan says
+  at its top how much of it is built, and all that is unfinished stands in one
+  proposal, `docs/PROPOSAL-UNFINISHED.md`.
+
 ## [3.15.0] - 2026-12-27
 
 Checks: a skill, a tool or a saving throw outside a fight, from "what are my
@@ -41,7 +47,7 @@ any page that is still open.
   the name stands in large letters. It says it once, never blocks a tap, and has its own
   place for a sound.
 - **Five difficulties for deeds**: Easy, Fair, Hard, Heroic and Legendary, each with its
-  own badge of set stones. Eleven new deeds fill the upper steps, from Slayer to Living legend.
+  own badge of set stones. Eleven new deeds, nine of them on the upper steps, from Slayer to Living legend.
 - **Build and the Market stop at the limit.** At the number of class skills, Expertise,
   cantrips or prepared spells the rest is locked until one is taken back. A spell above
   the hero's slots, a subclass before its level, a level past 20 or past the DM's grant,
@@ -63,7 +69,7 @@ any page that is still open.
   one. The price stands on the button. Files put in `data/sounds` by hand count too.
   Every phone at the table plays them, and the free one plays where one is missing or
   broken. They are never part of this repository.
-- **24 new places for a sound**, silent until the DM has one: a letter, coins, a
+- **24 new places for a sound**, most of them silent until the DM has one: a letter, coins, a
   trade offered, a condition, a fight won and more. Only the device it is about plays it,
   and none says how a check went.
 - **Ten more beds for the Ambience**, such as a forest, a town and a battle, when the DM
@@ -106,7 +112,14 @@ any page that is still open.
   says, who it touches, who knows, and what was changed when, with Undo. Sets change a
   whole table at once. Rules go out to a file and come in from one, and nothing is
   switched until you have seen what it would do. Nine rules can be changed today, the
-  ones below. The others say "Not built yet" or where their switch is.
+  ones below. Of the 215 listed, 180 say "Not built yet"; the rest say where their
+  switch is, or that they have none.
+- **The server's guard for the rules of a table.** Players are sent the rules you show them, field by field, and never the
+  setting that is yours, your book's file name, or a step nobody has reached. Rules
+  you keep secret, with their counts and their lines in the Story, reach no phone,
+  and nothing says that one was saved. A rule you hide later takes its old lines
+  with it. No rule of a table can change an ability score, a spell save DC or the
+  most hit points. A backup that holds such rules is refused by 3.14.0 and older.
 - **House rules at this table.** Players read the rules you changed, in the same
   families, from the sheet and from Settings: what the book says, and after it only
   what is different at this table. A secret one is never named there.
@@ -295,14 +308,6 @@ any page that is still open.
   writes them side by side for you to read. It tells a model that sent nothing
   from one that used up its room by thinking.
 
-- **The server's guard for the rules of a table**, before there is a page to switch
-  them on. Players are sent the rules you show them, field by field, and never the
-  setting that is yours, your book's file name, or a step nobody has reached. Rules
-  you keep secret, with their counts and their lines in the Story, reach no phone,
-  and nothing says that one was saved. A rule you hide later takes its old lines
-  with it. No rule of a table can change an ability score, a spell save DC or the
-  most hit points. A backup that holds such rules is refused by 3.14.0 and older.
-
 ### Changed
 - **The rules of the table reach the new screens.** Mechanics stands in the Workshop.
   Find knows the rules of the table: the DM finds every one, a player those they were
@@ -431,7 +436,6 @@ any page that is still open.
 - **What you keep from a PDF is what was read.** A spell keeps its classes and
   material, a creature its traits and experience. A creature without ability scores
   can be kept, and what is missing is named.
-- What three reviews of the joined checks found, each with a test, and False Life:
 - Eleven spells of the rules (Charm Monster, Clone, Dancing Lights, Demiplane, Heat
   Metal, Knock, Message, Moonbeam, Planar Binding, Resurrection, Simulacrum) carried
   the first paragraph of their text in the duration too. The table of Reincarnate
@@ -473,11 +477,14 @@ any page that is still open.
 - **The text of a PDF keeps its order.** Columns are no longer mixed, words broken
   at a line's end are whole, and titles, turned pages and the words typed into a
   form are kept. A book that writes a hyphen as several signs, as the open 2014
-  rules do, gives all its spells. Books read before are read again when opened.
+  rules do, gives all its spells. Which books are read again is said above.
 - **What the DM named or priced anew while the player's Market stood open is not
   sold at the old price.** The Market says "It is not as it was. Look again."
 
 ### Not yet
+- Of the 215 rules on the page Mechanics, 180 are not built, and six more work and
+  have no switch.
+- Goods, book rules and class options out of a PDF can be read and not used.
 - **"Something for everybody" sounds only on the DM's computer** when a fight is won or a
   quest is finished. Phones hear the start of a fight, not its end.
 - How much of a homebrew subclass the app carries out, rule by rule, is worked out

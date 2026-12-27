@@ -1,5 +1,11 @@
 # The Not yets: every one in the changelog, and a design for each that is open
 
+**Status at 3.15.0.** Built: LOOT-a, LOOT-c, FIGHT-A2, FIGHT-B, BREW-H1, BREW-H1s,
+BREW-H2, and all the checks. Partly: FIGHT-A1. Built and waiting for people: TALK-C and
+TABLE. **Not built: TALK-B, SAVE-1, LOOT-b, FIGHT-C1, FIGHT-C2.** Left out by your
+decision: TALK-A. The later Not yets of 3.15.0 are not designed here; they are in
+`docs/PROPOSAL-UNFINISHED.md`.
+
 Read against the code at `da55e07` (version 3.12.0). What has been built since
 says so in its row and in its section; nothing else in this file is built. The drawings are in `docs/NOT-YETS-WIRING.html`: a wiring diagram for
 every group, and a flow map of an evening with a strip for each item.
@@ -26,18 +32,18 @@ large is more than one step.
 | 3.12.0 | "The words that come with the app for each kind of person can be looked up by a player who opens its files. What you write yourself cannot." | Open | middle | TALK-B |
 | 3.12.0 | "Composure is left out." | Open, by your own decision D7 | large, if built at all | TALK-A |
 | 3.12.0 | "Reloading the DM's screen in the moment after Apply can still leave a hero unhurt: the fight and each sheet are saved one after the other." | Open | middle | SAVE-1 |
-| 3.11.0 | "An unidentified thing cannot be sold in a shop, only handed over or traded." | **Built** after 3.12.0 (Unreleased) | none | LOOT-a |
+| 3.11.0 | "An unidentified thing cannot be sold in a shop, only handed over or traded." | **Built** after 3.12.0 (3.15.0) | none | LOOT-a |
 | 3.11.0 | "The app has no rules for curses. It shows the words you wrote." | Open | middle to large | LOOT-b |
 | 3.11.0 | "No table of people has played a night on this version yet." | Open. **The kit is built** | with the kit | TABLE |
-| 3.10.0 | "A failed save does not set the condition by itself, and the DM says who stands near a Hobgoblin Captain." | The captain: built (unreleased). The condition: built for a save the DM calls and a monster's own; open for a player's spell | middle; small | FIGHT-A1, FIGHT-A2 |
-| 3.10.0 | "A cast made while no fight runs is not kept for a later one." | Built (unreleased) | small | FIGHT-B |
-| 3.10.0 | "Several small stacks of one material are not added together." | **Built** after 3.12.0 (Unreleased) | none | LOOT-c |
+| 3.10.0 | "A failed save does not set the condition by itself, and the DM says who stands near a Hobgoblin Captain." | The captain: built (3.15.0). The condition: built for a save the DM calls and a monster's own; open for a player's spell | middle; small | FIGHT-A1, FIGHT-A2 |
+| 3.10.0 | "A cast made while no fight runs is not kept for a later one." | Built (3.15.0) | small | FIGHT-B |
+| 3.10.0 | "Several small stacks of one material are not added together." | **Built** after 3.12.0 (3.15.0) | none | LOOT-c |
 | 3.10.0 | "No table of people has played a night on this version yet." | Open. **The kit is built** | with the kit | TABLE |
 | 3.7.0 | "A magic weapon spell counts on every weapon of the hero, and the temporary hit points of Heroism are a reminder each turn." | Open, both halves | middle; middle | FIGHT-C1, FIGHT-C2 |
 | 3.6.1 | "Species, backgrounds, feats and whole classes of your own are recognised, and cannot be used in Build." | Built, all four | middle; small; large | BREW-H1, BREW-H1s, BREW-H2 |
 | 3.6.1 | "An adventure is read into its parts. Its own screen comes with 3.8." | **Done in 3.7.0**, earlier than promised: `CHANGELOG.md:398-400`; `app/modes/dm/adventure.js:26` `openReview`, `:173` `reviewPanel`; `app/core/adventure.js:298`, `:359`; `tests/test_v361_adventure.py` | none | none |
 
-Fifteen lines. One is done, fourteen are open. Three of the open ones are the
+When this was written: fifteen lines, one done, fourteen open. Three of the open ones are the
 same point (no table has played it), so there are sixteen things to build or
 decide: three for talks, one for saving, three for loot, five for the fight,
 three for homebrew, and the kit.
@@ -57,6 +63,8 @@ repository, so a line number given for it is for the crew's own copy.
 ---
 
 ## TALK-B. The app's own words for each kind of person
+
+**State at 3.15.0: not built.**
 
 Changelog: 3.12.0. Middle. Changes `serve.py` (hard rule). After the checks' guard hand.
 
@@ -211,7 +219,7 @@ Not measured by any of these: a player who has the app from elsewhere. Said in t
 
 ## TALK-C. "Say it another way", with a real model
 
-**Built, under Unreleased after 3.12.0; the trial itself is open.** An empty answer
+**Built, in 3.15.0; the trial itself is open.** An empty answer
 is refused in words for every Ollama job (decision 5, the default), the cut mark
 shows under the box, and `tools/cue_trial.mjs` is there to run. `serve.py` was not
 touched: it already passed the cut mark on. The trial reads TALK-B's DM-only words
@@ -433,6 +441,8 @@ A switch that takes Composure out in the simulator. Any change to the target tab
 ---
 
 ## SAVE-1. One press of Apply is one act
+
+**State at 3.15.0: not built.**
 
 Changelog: 3.12.0. Middle. Changes `serve.py` (hard rule). After the checks are joined; not at the same time as FIGHT-A1 in `runner.js`.
 
@@ -732,6 +742,8 @@ Each is new, and each fails on 3.12.0 for the reason given.
 
 ## LOOT-b. Curses
 
+**State at 3.15.0: not built. The branch `claude/test-coverage-analysis-669thc` answers part of it in another way; compare the two first.**
+
 Changelog: 3.11.0. Middle to large. No hard-rule file. After LOOT-a and after the checks' guard, desk and craft hands.
 
 Drawn in `docs/NOT-YETS-WIRING.html`: the wiring of its group, and its own strip in the flow map.
@@ -962,7 +974,7 @@ The checks design does not touch these two files. Its crafting counts raw materi
 
 ## FIGHT-A1. A failed save sets the condition by itself
 
-**Partly built (unreleased).** The design below was written on 3.12.0. Since then:
+**Partly built (3.15.0).** The design below was written on 3.12.0. Since then:
 
 - Built, in another shape than below: a called save carries one or two conditions
   with their end (`call.puts`, not `cond` and `condEnds`), a monster's save fills
@@ -1359,7 +1371,7 @@ copy).
 
 ## FIGHT-A2. Who stands near a Hobgoblin Captain
 
-**Built (unreleased)**, tests in `tests/test_fails.py`. One change: the form keeps
+**Built (3.15.0)**, tests in `tests/test_fails.py`. One change: the form keeps
 no list of its own (`draft.inAura` is gone). The form and the button read and
 write the one set of the page, so they cannot disagree. Each mark remembers which
 captains were named when it was pressed, and holds while they all stand and are able.
@@ -1439,7 +1451,7 @@ button, not pressed.
 
 ## FIGHT-B. A cast made just before the fight is kept for it
 
-**Built (unreleased)**, tests in `tests/test_fails.py`. Beyond the design:
+**Built (3.15.0)**, tests in `tests/test_fails.py`. Beyond the design:
 
 - The page also listens for casts while the DM is on another of their screens.
   Else a cast of an hour ago would count as new when they come back to the Stage.
@@ -1550,12 +1562,14 @@ notes, by its own clock, when it first *heard* each cast.
   server could stamp when it received each line, and then a reload would not
   forget; that is a change to `serve.py`, a hard-rule file, for a small gain.
 - Asking for a save with no fight at all: the DM calls it by hand, or uses the
-  check call of 3.13 when that is built.
+  check call, which is in 3.15.0.
 - A cast of the DM's own foes before the fight.
 
 ---
 
 ## FIGHT-C1. A magic weapon spell is on one weapon
+
+**State at 3.15.0: not built.**
 
 Changelog: 3.7.0. Middle. Changes `app/core/derive.js` (hard rule). After FIGHT-C2 in `giving.py`.
 
@@ -1679,6 +1693,8 @@ nothing about it is told. Nothing new is secret.
 ---
 
 ## FIGHT-C2. Heroism gives its temporary hit points each turn
+
+**State at 3.15.0: not built.**
 
 Changelog: 3.7.0. Middle. No hard-rule file. After the checks' guard hand in `giving.py`.
 
@@ -1814,6 +1830,8 @@ record.
 ---
 
 ## BREW-H1 and BREW-H1s. A species, a background and a feat of your own
+
+**State at 3.15.0: built.**
 
 Changelog: 3.6.1. H1: middle; one line of `app/core/derive.js` (hard rule), which should land before the checks' phone hand opens that file. H1s: small, about 15 lines in `tools/giving.py`, after the checks' guard hand. The sections below are H1's; what belongs to H1s is named as such in them.
 
@@ -2285,6 +2303,8 @@ Also not measured: a hand-written feat file without `type` on its increase
 
 ## BREW-H2. A whole class of your own
 
+**State at 3.15.0: built.**
+
 Changelog: 3.6.1. Large. Three places in `app/core/derive.js` (hard rule). Waits for BREW-H1 and for the whole of 3.13/3.14 to be joined.
 
 Drawn in `docs/NOT-YETS-WIRING.html`: the wiring of its group, and its own strip in the flow map.
@@ -2634,7 +2654,7 @@ no baseline for it), and the look of a class with no `basedOn` on every screen.
 
 ## TABLE. No table of people has played it: the play-test kit
 
-**The kit is built, under Unreleased after 3.12.0. No table has played it.** It is for
+**The kit is built, in 3.15.0. No table has played it.** It is for
 the version with the checks (decision 21), so it differs from the text below:
 
 - Step 4 asks the phones, for the party and for one hero; the third check is asked
@@ -2712,8 +2732,8 @@ wrong" means "against this line, in the part the app keeps":
 
 Hiding has no row. Step 2 is a group Stealth check against a DC the DM picks, and the SRD's Hide
 action is another thing (DC 15, behind cover, "and you must be out of any enemy's line of sight").
-Hiding as an action belongs to the checks design (the settled checks design, 3.14) and is not built; its row
-is added to the script when it is.
+Hiding as an action belongs to the checks design (the settled checks design, built in 3.15.0); its row
+is not in the script yet.
 
 The talk's two clocks, six ways and three manners are the app's own (`docs/foundry/research/3.12-design.md`);
 the note sheet asks how they felt, and no SRD line judges that.
@@ -2932,13 +2952,16 @@ shows the first two; the script is changed after it.
 - **Reading `inbox/` or `data/`** by the crew. Both are closed (`.foundry/rules.md`, "Always"). The
   user carries the night file into `docs/playtest/` by hand, and that is the only way in.
 - **A second script** for a long campaign night, a one-on-one, or play by video. One evening first.
-- **Hiding**, until the checks design builds it. **Curses, selling an unnamed thing, the Hobgoblin
+- **Hiding** (built since). **Curses, selling an unnamed thing, the Hobgoblin
   Captain's neighbours, Composure** and the other "Not yet" lines: they belong to other groups. The
   script does not go near them.
 
 ---
 
 ## The checks still to do
+
+**All seven are built and went out in 3.15.0.** Only the last line is open: no evening
+has been played with them. The table is as it was.
 
 Not designed here. The plan is `docs/ACTION-PLAN-3.13.md`; section 0 says what is
 built. They are drawn in `docs/NOT-YETS-WIRING.html` in their own colour.
@@ -2959,6 +2982,10 @@ The hands: the guard lands first and alone (`serve.py`, `tools/table.py`,
 craft hand side by side. Then one joiner for `sw.js` and `index.html`.
 
 ## A suggested order of building
+
+**Mostly done.** What is left: TALK-B, then SAVE-1 (both `serve.py`); FIGHT-C2, then
+FIGHT-C1; the rest of FIGHT-A1; and LOOT-b once the other branch is decided. The rest
+of this section is as it was.
 
 What decides the order is which files two items share. Where two share a file
 they go one after the other, and the same joiner joins both.
