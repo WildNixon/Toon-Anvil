@@ -45,6 +45,9 @@ export const SUPPORTED_REACTION_TRIGGERS = new Set([
   'hit_by_attack', 'takes_damage',
 ]);
 
+/** A Reaction that lessens the harm of somebody else: only the written campaign plays it. */
+export const forFriend = (e) => e.trigger === 'ally_damaged' && e.response?.kind === 'reduce_damage' && !(e.damageTypes || []).includes('chosen');
+
 /** Instance-level verdict for one reaction_option effect. */
 export function reactionVerdict(e) {
   if (!e.trigger || e.trigger === 'other') {
@@ -164,10 +167,22 @@ export function stateOf(names, immune = null) {
   return worst;
 }
 
+/** What a rule can give a friend that the written campaign plays (friends.js says what each is). Moving without being struck is not among it: there is no map. */
+export const GIVES = new Set(['strike', 'hit', 'edge', 'damage', 'ac', 'save', 'roll', 'temp', 'heal', 'foil']);
+/** What a spell gives friends for as long as it is held, by its mechanics (Bless, Heroism), or null. */
+export function lendsOfSpell(mech) {
+  const more = mech?.upcast?.kind === 'targets' ? mech.upcast.perLevel : 0;
+  if (!mech?.concentration || mech.damage || mech.healing) return null;
+  if (mech.modifier?.applies === 'attack_and_save' && mech.modifier.sign > 0) return { to: 3, more, list: ['hit', 'save'].map((gives) => ({ gives, amount: mech.modifier.dice, lasts: 'fight' })) };
+  if (mech.tempHp === 'mod') return { to: 1, more, list: [{ gives: 'temp', amount: 'mod', each: true, lasts: 'fight' }] };
+  return null;
+}
+
 /** Is this spell ever cast in a fight of the written campaign? `notCast`: the list in its file. */
-export function castable(spell, mech, notCast = []) {
+export function castable(spell, mech, notCast = [], friends = false) {
   const when = spell?.castingTime || '';
   if (!mech?.executable || /minute|hour|Reaction/.test(when) || notCast.includes(spell.id)) return false;
+  if (friends && lendsOfSpell(mech)) return true;
   return Boolean(mech.damage || mech.healing || (mech.rider && /Bonus/.test(when)) || (stateOf(mech.condition) && mech.save));
 }
 
@@ -182,10 +197,14 @@ export const economyOf = (e) => ({ action: 'action', magic: 'action', utility: '
  * healing, conditions and an action in place of an attack, but no push.
  */
 export function inert(e, book = null, campaign = null) {
-  if (e.type === 'reaction_option') return reactionVerdict(e).executable ? null : 'all';
+  if (e.type === 'reaction_option') return reactionVerdict(e).executable || (isWritten(campaign) && forFriend(e)) ? null : 'all';
+  if (e.type === 'friend_help') return isWritten(campaign) && GIVES.has(e.gives) ? null : 'all';
   if (isWritten(campaign)) {
     if (e.type !== 'action_option') return null;
-    if (!economyOf(e) || !(e.expectedDamage || stateOf(e.conditions))) return 'all';
+    const lends = [].concat(e.helps || []);
+    const lent = lends.some((h) => GIVES.has(h.gives));
+    if (!economyOf(e) || !(e.expectedDamage || stateOf(e.conditions) || lent)) return 'all';
+    if (lends.some((h) => !GIVES.has(h.gives))) return 'more';
     return e.forcedMove || e.conditions?.some((c) => !stateNamed(c)) ? 'more' : null;
   }
   if (e.type === 'always_prepared_spells') {

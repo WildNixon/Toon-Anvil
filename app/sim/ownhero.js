@@ -103,12 +103,12 @@ export function takesShield(cls, sub, weapon) {
 /**
  * A spell the simulator can cast for something. In the first campaign that is
  * damage alone: one that heals takes the turn there and heals nobody. The
- * written one heals and lays conditions, and leaves out what `book.notCast` says.
+ * written one heals, lays conditions and helps friends (Bless), and leaves out what `book.notCast` says.
  */
 export function playable(name, { spells, mechanics, notCast }, campaign = null) {
   const spell = spells.find((s) => s.name.toLowerCase() === String(name).toLowerCase());
   const m = spell && mechanics[spell.id];
-  if (isWritten(campaign)) return Boolean(spell) && castable(spell, m, notCast);
+  if (isWritten(campaign)) return Boolean(spell) && castable(spell, m, notCast, true);
   return Boolean(m?.executable && (m.damage || m.rider));
 }
 
@@ -134,6 +134,7 @@ export function inFight(e, spent, book, campaign = null) {
   if (isWritten(campaign)) {
     if (e.type === 'advantage_rule') return leansInWritten(e);
     if (e.type === 'condition_immunity') return stopsState(e);
+    if (e.type === 'friend_help') return inert(e, null, campaign) !== 'all';
     if (e.type === 'spell_damage') return Boolean(e.spell || e.cantripsOf);
   }
   if (e.type === 'always_prepared_spells') return Object.values(e.byLevel || {}).flat().some((name) => playable(name, book, campaign));
@@ -241,6 +242,7 @@ function payer(cls, sub, book, campaign) {
 /** Why a fight shows nothing of this feature, or null when it shows something. */
 function unseen(f, cls, book, campaign, pays) {
   if (/^((two|three) )?extra attacks?\b/i.test(f.name)) return null;
+  if (campaign?.friends?.classes?.[cls.id]?.[f.name]) return null;
   // What it may wear and wield is on it from the start: kitOf().
   if (f.level <= 3 && (f.effects || []).some((e) => e.type === 'proficiency' && /^(armor|weapon)$/.test(e.kind))) return null;
   const effects = (f.effects || []).flatMap((e) => (e.type !== 'choice' ? [e]

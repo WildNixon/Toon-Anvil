@@ -11,7 +11,9 @@
 import { derive } from '../core/derive.js';
 import { STANDARD_ARRAY } from '../core/rules2024.js';
 import { makeCharacter, ownClass, PRIORITY } from './newhero.js';
-import { chosen, pointsOf, priorityOf, takesShield, withOwnRules } from './ownhero.js';
+import { friendsOf, lendOf } from './friends.js';
+import { dice } from './foes.js';
+import { chosen, kitOf, pointsOf, priorityOf, takesShield, withOwnRules } from './ownhero.js';
 
 const step = (table, level) => (table || []).filter(([from]) => from <= level).at(-1)?.[1] || 0;
 
@@ -42,6 +44,7 @@ export function heroOf({ classId, subclassId, sources: rules, campaign, spells, 
   const sources = own ? withOwnRules(rules, own) : rules;
   const classDef = (sources.classes || []).find((c) => c.id === classId);
   const sub = own && (sources.homebrew || []).find((h) => h.id === subclassId);
+  const subDef = (sources.homebrew || []).find((h) => h.id === subclassId) || (classDef?.subclasses || []).find((x) => x.id === subclassId) || null;
   const priority = own ? priorityOf(own, sub) : PRIORITY[classId];
   const grows = campaign.hero;
   const kit = (name) => (sources.equipment?.armor || []).find((a) => a.name === name);
@@ -50,7 +53,22 @@ export function heroOf({ classId, subclassId, sources: rules, campaign, spells, 
   // What the class lets them choose, and a weapon they are trained with where the first kit has another.
   character.choices = { ...character.choices, ...grows.choices?.[classId] };
   const arm = grows.weapon?.[classId] && (sources.equipment?.weapons || []).find((w) => w.name === grows.weapon[classId]);
-  if (arm) character.inventory = character.inventory.map((i) => (i.kind === 'weapon' ? { ...i, id: `w-${arm.id}`, name: arm.name, damage: arm.damage, properties: arm.properties, mastery: arm.mastery, category: arm.category, weight: arm.weight } : i));
+  const holds = (w) => (i) => (i.kind === 'weapon' ? { ...i, id: `w-${w.id}`, name: w.name, damage: w.damage, properties: w.properties, mastery: w.mastery, category: w.category, weight: w.weight } : i);
+  if (arm) character.inventory = character.inventory.map(holds(arm));
+  // A subclass that trains them with better arms or armour: they carry it, as a hero of a class of your own does.
+  // At each level the sheet says which is better, for the training comes at one, and a Monk is guarded better by none.
+  const spare = { arms: [], armor: null, from: 1 };
+  if (grows.picks && !own && subDef) {
+    const ruled = { ...subDef, features: (subDef.features || []).map((f) => ({ ...f, effects: f.effects || [] })) };
+    const [plain, now] = [kitOf(classDef), kitOf(classDef, ruled)];
+    // A Rapier goes by Dexterity, also for one who strikes with Intelligence in place of Strength. Both hands are not free behind a shield.
+    if (now.weapon !== plain.weapon) spare.arms = [now.weapon, 'Longsword'].map((name) => (sources.equipment?.weapons || []).find((w) => w.name === name))
+      .filter((w) => w && !(grows.shield.includes(classId) && /two-handed/i.test(w.properties || '')));
+    if (now.armor !== plain.armor && now.armor && kit(now.armor)) {
+      spare.armor = wears(kit(now.armor));
+      spare.from = Math.min(...ruled.features.filter((f) => f.effects.some((e) => e.type === 'proficiency' && e.kind === 'armor')).map((f) => f.level || 1));
+    }
+  }
   const shield = (own ? takesShield(own, sub, character.inventory.find((i) => i.kind === 'weapon')) : grows.shield.includes(classId)) && kit('Shield');
   if (shield) character.inventory.push(wears(shield));
   const hasMageArmor = (classDef?.spellList || []).some((s) => s.name === 'Mage Armor');
@@ -78,6 +96,11 @@ export function heroOf({ classId, subclassId, sources: rules, campaign, spells, 
     if (hero.mageArmor) sheet.ac = mage;
     sheet.ac += guard;
     for (const s of Object.values(sheet.saves)) s.mod += guard;
+    if (campaign.friends) {
+      const { acts, rules, at } = friendsOf({ classDef, sub: subDef, own, sources, campaign, level, sheet });
+      sheet.actions = [...sheet.actions, ...acts].map((a) => ({ ...a, lends: [].concat(a.helps || []).map((h) => lendOf({ name: a.name, ...h }, at)).filter(Boolean) }));
+      sheet.friends = rules;
+    }
     return sheet;
   };
 
@@ -99,16 +122,38 @@ export function heroOf({ classId, subclassId, sources: rules, campaign, spells, 
     if (!sheet) kept.set(key, sheet = make());
     return sheet;
   };
+  /** Of what they had and what they were trained with, the better one in their hand and on their back at this level. */
+  const first = { arms: null, armor: null };
+  const isWorn = (i) => i.kind === 'armor' && i.name !== 'Shield';
+  const worth = (inventory) => {
+    const mine = inventory.find((i) => i.kind === 'weapon')?.name;
+    const a = derive({ ...character, inventory }, sources).attacks.find((x) => x.name === mine);
+    return a ? Math.min(0.95, (7 + a.attackBonus) / 20) * (dice(String(a.damage)).mean + (a.damageBonus || 0)) : 0;
+  };
+  const choose = (better) => {
+    const most = (list, of) => list.map((inventory) => ({ inventory, n: of(inventory) })).reduce((a, b) => (b.n > a.n ? b : a)).inventory;
+    if (spare.arms.length) {
+      first.arms ||= character.inventory.find((i) => i.kind === 'weapon');
+      character.inventory = most([character.inventory.map((i) => (i.kind === 'weapon' ? first.arms : i)), ...spare.arms.map((w) => character.inventory.map(holds(w)))], worth);
+    }
+    if (spare.armor && level >= spare.from) {
+      first.armor ||= [character.inventory.find(isWorn)].filter(Boolean);
+      const others = character.inventory.filter((i) => !isWorn(i));
+      character.inventory = most([first.armor, [spare.armor]].map((worn) => [...others, ...worn.map(better)]), (inventory) => derive({ ...character, inventory }, sources).ac);
+    }
+  };
   hero.to = (next) => {
     level = next;
     kept = new Map();
     Object.assign(character, { classes: [{ ...character.classes[0], level }], abilities: abilitiesAt(priority, level, grows, increaseAt),
       slotState: {}, resourceState: {}, pactUsed: 0, toggles: {}, hitDice: { die: classDef?.hitDie || 8, remaining: level, spent: {} } });
-    character.inventory = character.inventory.map((i) => {
+    const better = (i) => {
       let now = i;
       for (const [from, to, at] of grows.armor) if (now.name === from && level >= at && kit(to)) now = wears(kit(to));
       return now;
-    });
+    };
+    character.inventory = character.inventory.map(better);
+    if (spare.armor || spare.arms.length) choose(better);
     if (own) {
       character.choices = chosen(character, sources, own, { spells, mechanics, notCast: campaign.notCast?.spells }, campaign);
       hero.own = { points: pointsOf(own, level, derive(character, sources)) };

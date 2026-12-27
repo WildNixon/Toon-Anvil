@@ -77,13 +77,13 @@ export function campaignOf({ name = 'My campaign', fights, monsters, own = [], b
     }
     return days.map((steps, i) => ({ kind: 'own', name: `Day ${i + 1}`, steps: steps.flatMap((s, n) => (n % 2 === 1 && n < steps.length - 1 ? [s, { rest: 'short' }] : [s])) }));
   };
-  const { hero, allies, foes, stances, moves, notCast } = base;
+  const { hero, allies, foes, stances, moves, friends, notCast } = base;
   const made = [...levels].sort((a, b) => a[0] - b[0]).map(([level, list]) => ({ level, place: name, days: daysOf(list) }));
   const blocks = own.filter((m) => used.has(m.id));
   const says = JSON.stringify([base.id, made.map((l) => [l.level, l.days.map((d) => d.steps.map((s) => s.rest || [s.foes, s.wave || null]))]),
     blocks.map(({ name: _, ...block }) => block)]);
   const id = `own-${hashString(says).toString(36)}${hashString(`${says}|again`).toString(36)}`;
-  return { left, campaign: { id, name, numbersFrom: { fights: 'The DM\'s own campaign.', hero: base.name }, hero, allies, foes, stances, moves, notCast, monsters: blocks, levels: made } };
+  return { left, campaign: { id, name, numbersFrom: { fights: 'The DM\'s own campaign.', hero: base.name }, hero, allies, foes, stances, moves, friends, notCast, monsters: blocks, levels: made } };
 }
 
 /** The fights of an imported adventure: its pages (core/adventure.js) and the levels it is for. */

@@ -9,6 +9,7 @@
   "allies": "By the sheets of the twelve standard heroes, and a guess where it says so. Not from any book."
  },
  "hero": {
+    "picks": true,
   "about": "How every hero grows, the same worth for all classes. Species and background are neutral: they give no fighting rule. Feats other than higher abilities are left out.",
   "background": [
    2,
@@ -465,7 +466,139 @@
    }
   ]
  },
- "kinds": {
+   "friends": {
+    "about": "What the standard classes do for their friends that the sheet has no rule for: Bardic Inspiration, the healing of the Life Domain and the like. By the name of the feature, so that a homebrew subclass of the class and its sibling have what is the class's alike. How each kind is played stands in app/sim/friends.js. Only what came of it is counted.",
+    "leftOut": "Aid, Shield of Faith, Haste, Warding Bond, Beacon of Hope and other spells the machine did not read; immunity of friends to conditions; cover; moving without being struck.",
+    "classes": {
+      "bard": {
+        "Bardic Inspiration": [
+          {
+            "action": "bonus",
+            "cost": {
+              "resource": "Bardic Inspiration",
+              "amount": 1
+            },
+            "helps": {
+              "gives": "roll",
+              "amount": [
+                [
+                  1,
+                  "1d6"
+                ],
+                [
+                  5,
+                  "1d8"
+                ],
+                [
+                  10,
+                  "1d10"
+                ],
+                [
+                  15,
+                  "1d12"
+                ]
+              ],
+              "to": 1,
+              "lasts": "fight"
+            }
+          }
+        ],
+        "Cutting Words": [
+          {
+            "when": "always",
+            "gives": "foil",
+            "amount": [
+              [
+                1,
+                "1d6"
+              ],
+              [
+                5,
+                "1d8"
+              ],
+              [
+                10,
+                "1d10"
+              ],
+              [
+                15,
+                "1d12"
+              ]
+            ],
+            "cost": {
+              "resource": "Bardic Inspiration",
+              "amount": 1
+            }
+          }
+        ]
+      },
+      "paladin": {
+        "Aura of Protection": [
+          {
+            "when": "always",
+            "gives": "save",
+            "amount": "cha",
+            "min": 1,
+            "to": "all",
+            "feet": [
+              [
+                6,
+                10
+              ],
+              [
+                18,
+                30
+              ]
+            ]
+          }
+        ]
+      },
+      "cleric": {
+        "Preserve Life": [
+          {
+            "action": "magic",
+            "cost": {
+              "resource": "Channel Divinity",
+              "amount": 1
+            },
+            "helps": {
+              "gives": "heal",
+              "amount": "5 * level",
+              "to": "all",
+              "shared": true,
+              "half": true
+            }
+          }
+        ],
+        "Disciple of Life": [
+          {
+            "when": "healing",
+            "gives": "heal",
+            "amount": 2,
+            "perSlot": true
+          }
+        ],
+        "Blessed Healer": [
+          {
+            "when": "healing",
+            "gives": "heal",
+            "amount": 2,
+            "perSlot": true,
+            "self": true
+          }
+        ],
+        "Improved Blessed Strikes": [
+          {
+            "when": "cantrip",
+            "gives": "temp",
+            "amount": "2 * wis",
+            "to": 1
+          }
+        ]
+      }
+    }
+  },
+"kinds": {
   "from": "Which kinds of foe: from the added-up numbers of 17 adventures (446 fights and table entries). Levels 11 to 20 are one row, from five adventures: too few to part them.",
   "shares": [
    {
@@ -519,6 +652,7 @@
   ]
  },
  "foes": {
+    "whole": true,
   "about": "There is no map. A foe that has to come near, has no clear line or chooses badly loses a blow, so only this share of them is aimed at somebody. SET, not measured: the number at which the twelve standard heroes and their party are beaten in 3 to 4 of 100 fights, and the hero falls in about 14.",
   "reach": 0.6
  },
