@@ -207,7 +207,7 @@ function paint() {
   effectsAt = null;
   // Who only watches has the fight all the same.
   if (room) {
-    container.append(room({ d: character && derived, character, redraw: draw, actBar, spendPanel, hpFlask, deathPanel, focusLine, effectsPanel, conditionsFold, checkParts, inspire, rest }));
+    container.append(room({ d: character && derived, character, redraw: draw, actBar, spendPanel, hpFlask, deathPanel, focusLine, effectsPanel, keptFailures, conditionsFold, checkParts, inspire, rest }));
     redrawRail = draw;
     return;
   }

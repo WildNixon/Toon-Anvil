@@ -193,6 +193,22 @@ class InTheRoom(Room):
         self.picture(page, "room-items")
         self.assertEqual(page.evaluate("() => document.documentElement.scrollWidth - innerWidth"), 0)
 
+    def test_the_table_s_rules_and_the_dm_s_new_spell_are_here_too(self):
+        self.keep("campaigns", {"id": "c", "name": "The Salt Road", "active": True, "day": 1, "tableRules": {"v": 1, "seen": 2, "set": {"dying": {"settings": {"keep": "long"}}}, "own": []}})
+        hero = self.disk("characters", "kim")
+        self.keep("characters", {**hero, "campaignId": "c", "classes": [{"class": "wizard", "level": 5}], "spells": {"known": [], "prepared": ["tin-lance"], "slotsUsed": {}},
+                                 "deathSaves": {"successes": 0, "failures": 2, "keep": "long"}})
+        lance = {"id": "tin-lance", "name": "Tin Lance", "level": 1, "school": "Evocation", "classes": ["wizard"], "text": "Tin.", "castingTime": "Action", "range": "60 feet", "custom": True}
+        self.keep("custom-spells", {**lance, "dmOnly": True})
+        page = self.phone("now")
+        self.fight()
+        self.in_room(page)
+        self.shows(page, "2 failed death saves still count, until a long rest.", ".room-you")
+        self.assertNotIn("Tin Lance", page.locator("main").inner_text())
+        self.assertEqual(self.put("/api/custom-spells/tin-lance", lance, token=self.dm).status, 200)
+        self.shows(page, "Tin Lance", ".room .act-bar")
+        self.assertEqual(page.crashed, [])
+
     def test_a_laptop_has_it_side_by_side(self):
         page = self.phone("now", size=(1366, 768))
         self.fight()

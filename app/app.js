@@ -1070,7 +1070,7 @@ async function watchTheTable() {
       if (homebrew) setState({ homebrew }); else askAgainFor('homebrew');
     }
     await nameSpells();
-    if (['now', 'sheet', 'build'].includes(getState().mode)) await renderMode();
+    if (['now', 'fight', 'sheet', 'build'].includes(getState().mode)) await renderMode();
   });
 
   // Homebrew the DM accepts changes heroes that are already open.

@@ -119,7 +119,7 @@ function stage(fight, redraw) {
 const number = (k, v) => (v === undefined || v === null ? null : el('div', { class: 'room-number' }, el('strong', {}, String(v)), el('span', {}, k)));
 
 /** The hero: how they are, and what is on them. */
-function you({ d, character, hpFlask, focusLine, effectsPanel, conditionsFold, inspire }) {
+function you({ d, character, hpFlask, focusLine, effectsPanel, keptFailures, conditionsFold, inspire }) {
   const box = el('section', { class: 'room-you panel rivets', 'aria-label': 'Your hero' });
   box.append(el('div', { class: 'room-vitals' },
     el('button', { type: 'button', class: 'room-hp', 'aria-label': `Hit points: ${d.hp.current} of ${d.hp.max}. Change them`, onClick: openHp }, hpFlask(d)),
@@ -127,7 +127,7 @@ function you({ d, character, hpFlask, focusLine, effectsPanel, conditionsFold, i
       character.inspiration ? el('button', { type: 'button', class: 'act small room-inspired', 'data-keep': 'inspire', onClick: () => inspire(false) }, art('rolls', 'inspiration', 32), 'Use Inspiration') : null)));
   if (d.concentration || character.concentrationLast) box.append(focusLine(d));
   for (const { name, text } of d.condition.lines) box.append(el('p', { class: 'hero-note is-bad condition-note' }, el('strong', {}, `${name}: `), text));
-  box.append(effectsPanel(), conditionsFold(d));
+  box.append(effectsPanel(), keptFailures(d), conditionsFold(d));
   return box;
 }
 
