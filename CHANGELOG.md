@@ -24,6 +24,8 @@ and are left as they are.
   older copy along, or after the folder of the app was moved, the list of books still named the
   old place: books were read again there, filing one failed, and once the old folder was deleted
   each book was called gone. A library that is in that state mends itself.
+- **Your own sounds work in the copy that is downloaded.** A file they need was missing from the
+  ZIP, and each page that opened wrote a fault in the app's window.
 
 ## [3.15.0] - 2026-12-27
 
