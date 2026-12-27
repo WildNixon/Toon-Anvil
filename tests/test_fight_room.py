@@ -165,6 +165,24 @@ class InTheRoom(Room):
         self.until(page, "() => !document.querySelector('.card-up')")
         self.picture(page, "room-save")
 
+    def test_the_order_shows_the_heroes_as_they_are(self):
+        """A hit on a hero does not send the fight again: their hit points are in the hero, not in the fight."""
+        kim, bo = self.phone("now"), self.phone("now", token=self.bo)
+        self.fight()
+        for page in (kim, bo):
+            self.in_room(page)
+        full = self.disk("characters", "kim")
+        for hp, down in ((9, 0), (0, 1), (5, 0)):
+            now = {**full, "hp": {**full["hp"], "current": hp}, "conditions": ["Prone"] if hp == 9 else []}
+            self.assertEqual(self.put("/api/characters/kim?changed=hp,conditions", now, token=self.dm).status, 200)
+            for page in (kim, bo):
+                self.shows(page, f"{hp}/28", "[data-keep='room:p0']")
+                self.assertEqual(page.locator(".room-one.is-down").count(), down)
+                self.assertEqual(page.locator("[data-keep='room:p0'] .room-conds").count(), int(hp == 9))
+        bo.click("[data-keep='room:p0']")
+        self.shows(bo, "5/28 hit points", ".room-closer")
+        self.assertEqual(self.disk("encounters", "current")["combatants"][0]["hp"], 28, "the fight itself still says what it said")
+
     def test_down_puts_the_death_saves_first(self):
         hero = self.disk("characters", "kim")
         self.keep("characters", {**hero, "hp": {**hero["hp"], "current": 0}})

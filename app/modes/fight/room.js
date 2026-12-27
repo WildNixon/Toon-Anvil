@@ -28,7 +28,7 @@ import { icon } from '../../ui/icons.js';
 import { tabs } from '../../ui/kit.js';
 import { openHp } from '../../ui/ribbon.js';
 import {
-  dicePanel, doneStrip, fightAsks, fightPanel, isMyTurn, liveCampaign, liveRecord, talkPanel, turnBanner,
+  dicePanel, doneStrip, fightAsItIs, fightAsks, fightPanel, isMyTurn, liveCampaign, liveRecord, talkPanel, turnBanner,
 } from '../../ui/components/liveside.js';
 import { betweenTurns, leftPanel } from '../../ui/components/fightside.js';
 import { rollModeBar } from '../sheet/rollmode.js';
@@ -200,7 +200,7 @@ export function room({ redraw, ...parts }) {
   else if (isMyTurn()) wants.append(leftPanel(fight, redraw) || '');
   wants.append(...betweenTurns(fight, redraw), talkPanel(redraw) || '');
 
-  const box = el('div', { class: `room${isMyTurn() ? ' is-mine' : ''}${mine.length ? '' : ' is-watching'}` }, stage(fight, redraw));
+  const box = el('div', { class: `room${isMyTurn() ? ' is-mine' : ''}${mine.length ? '' : ' is-watching'}` }, stage(fightAsItIs(), redraw));
   if (!mine.length) box.append(el('p', { class: 'room-watch' }, 'You are watching this one. The DM can bring your hero in at any time.'));
   // Two columns on a wide screen. On a phone they are not there, and the parts stand in the order of the style sheet.
   const main = el('div', { class: 'room-col' }, wants);

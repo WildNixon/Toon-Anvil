@@ -26,6 +26,8 @@ and are left as they are.
   each book was called gone. A library that is in that state mends itself.
 - **Your own sounds work in the copy that is downloaded.** A file they need was missing from the
   ZIP, and each page that opened wrote a fault in the app's window.
+- **The turn order of a fight shows the heroes as they are.** On the players' screens it kept the
+  hit points and conditions of the last turn: somebody who was down stood there at full.
 
 ## [3.15.0] - 2026-12-27
 
