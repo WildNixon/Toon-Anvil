@@ -254,7 +254,8 @@ const cache = kept(); const calls = [];
 const lanes = () => [{ measure: async (brew, level, own, c = null) => { calls.push([brew.id, M.idOf(c), level?.a || null]); return { against: 'x', before: 0, after: 0, axes: {}, applied: [], left: [], own: { judged: true, hold: null }, by: M.byOf(c), sibling: { a: `level in ${M.idOf(c)}`, mark: 'as it was given', b: null, c: null } }; }, close() {} }];
 const run = b.makeRun({ openLanes: lanes, siblings: SIBLING, cache }); const list = b.withOwn(three.slice(0, 2).map(item), [blade], SIBLING);
 run.add(list); await run.start(); const before = JSON.stringify(cache.keys().map((k) => [k, cache.get(k)]));
-run.add(list, W); await run.start();
+run.add(list, W); await run.start(); out.unasked = calls.length;
+run.add(list, W, true); await run.start();
 out.calls = calls; out.marks = cache.keys().map((k) => k.replace(/^(c1|cwritten-1)(m\\d+)-.*/, '$1$2')); out.kept = b.currentRows(cache.keys().map((k) => [k, cache.get(k)])).length;
 out.whole = JSON.stringify(cache.keys().slice(0, 2).map((k) => [k, cache.get(k)])) === before;
 // In a campaign of the DM's own it is measured in the written one, and says so.
@@ -262,6 +263,7 @@ const mine = { ...campaign, id: 'own-ab1' }; const other = b.makeRun({ openLanes
 other.add([...list, item({ ...cut('f', ['1d8']), class: 'fighter' })], mine); await other.start();
 out.mine = other.items.map((x) => [x.id, x.result.by.campaign]);
 """)
+        self.assertEqual(got["unasked"], 2, "what has an answer of the first is measured again only when somebody pressed for that")
         self.assertEqual(got["calls"][:4], [["a", 1, None], ["b", 1, "level in 1"], ["a", "written-1", None], ["b", "written-1", "level in written-1"]])
         self.assertEqual((got["marks"], got["kept"], got["whole"]), (["c1m4"] * 2 + ["cwritten-1m1"] * 2, 4, True))
         self.assertEqual(got["mine"], [["a", "written-1"], ["b", "written-1"], ["f", "own-ab1"]])
