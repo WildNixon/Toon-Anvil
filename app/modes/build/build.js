@@ -1287,8 +1287,11 @@ function skillsPanel(ch, compendium) {
   const { derived } = getState();
   const { n, held, room, from: open } = loose ? { room: Infinity, from: [] } : skillRoom(ch, derived, compendium.classes);
   if (room !== Infinity) {
-    panel.append(el('p', { class: `points-said${held > n ? ' is-bad' : ''}`, role: 'status' }, `${held} of ${n} class skills chosen.${
-      room ? '' : held > n ? ' Take back what is too many.' : ' The rest is locked. Take one back to pick another.'}`));
+    // Before 3.12 the skill that a species lets them choose was one more tick here. It is no tick too many, it only has no name yet.
+    const waits = held > n ? (derived?.choices || []).filter((c) => c.ticks && !c.value && !/^brew:/.test(c.key) && c.options.some((o) => chosen.has(o.key))) : [];
+    const over = held - n > waits.length;
+    panel.append(el('p', { class: `points-said${over ? ' is-bad' : ''}`, role: 'status' }, `${held} of ${n} class skills chosen.${
+      room ? '' : held > n ? `${waits.map((c) => ` One of them is your "${c.name}". Choose there which one.`).join('')}${over ? ' Take back what is too many.' : ''}` : ' The rest is locked. Take one back to pick another.'}`));
   }
   const named = new Set((derived?.choices || []).filter((c) => c.ticks).map((c) => c.value));
 

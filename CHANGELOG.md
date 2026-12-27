@@ -34,6 +34,10 @@ and are left as they are.
 - **The encounter room and the Hero page say the same.** After the fight the room's short rest is shut
   when the table's limit is used up, and says so. The house rules are in the room too. Who has no
   hero of their own is no longer offered another player's attacks.
+- **Small ones.** "Analyse" beside a book's subclass is no longer cut off on a phone. The World book
+  without a campaign no longer says "null", and the DM's Story has no empty panel then. The switch
+  for recaps in Settings stands under its heading. A human hero from before 3.12 is asked which of
+  the class skills is the Human one, and is not told to take one back.
 
 ## [3.15.0] - 2026-12-27
 
