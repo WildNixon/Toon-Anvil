@@ -25,7 +25,7 @@ class Wiring(unittest.TestCase):
 
     def test_what_it_reads_is_so(self):
         at = {s["id"]: s for s in self.got["screens"]}
-        self.assertEqual(len(at), 20)
+        self.assertEqual(len(at), 21)
         self.assertIn("/api/shelf/sections", at["dm-deck"]["doors"])
         self.assertIn("campaigns", at["dm-screen"]["writes"])
         self.assertIn("dm_screen_draft", at["dm-screen"]["jobs"])
