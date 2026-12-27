@@ -7,9 +7,9 @@
  */
 
 import { compendia, dataFile } from '../core/db.js';
-import { HOW, tune } from './tune.js';
+import { HOW, HOW_WRITTEN, tune } from './tune.js';
 import { measureOwn } from './across.js';
-import { MEASURED_BY } from './measured.js';
+import { idOf, isWritten, MEASURED_BY } from './measured.js';
 import { withClass } from './ownhero.js';
 
 let rules = null;
@@ -22,6 +22,14 @@ async function load() {
   return { sources: { ...sources, srdEffects }, monsters, spells, mechanics: spellsDo.mechanics };
 }
 
+/** By its id it is the one in the data file; the DM's own comes whole. */
+async function theCampaign(campaign) {
+  if (typeof campaign !== 'string') return campaign;
+  const file = await dataFile('test-campaign.json');
+  if (idOf(file) !== campaign) throw new Error(`There is no test campaign "${campaign}" here.`);
+  return file;
+}
+
 /**
  * `brew` has its effects (acceptSuggestions). `sibling` is what an earlier
  * answer gave back for this class, so that it is measured once. In the answer
@@ -29,18 +37,25 @@ async function load() {
  * it came from. `own` is
  * { cls, subs } for one of a class of the user's own: that class, and all of
  * its subclasses as they are written.
+ *
+ * `campaign` is the id of the written campaign, or one that owncampaign.js made;
+ * without it the first is played. Such an answer says in `band` how far off is
+ * still level. An answer of one campaign is no `sibling` for another: whoever
+ * keeps answers keeps them apart by `by`.
  */
-export async function judge(brew, { sibling = null, pause = null, own = null } = {}) {
+export async function judge(brew, { sibling = null, pause = null, own = null, campaign = null } = {}) {
   rules ||= load().catch((err) => { rules = null; throw err; });
   const { sources, ...rest } = await rules;
+  if (own && isWritten(campaign)) throw new Error('A subclass of a class of your own is measured by the first campaign only: the bands between classes are not worked out for another.');
   if (own) return judgeOwn(brew, own, { sources, ...rest }, sibling, pause);
-  const got = await tune({ ...HOW, ...rest, brew, sources: { ...sources, homebrew: [brew] }, pause,
+  const played = isWritten(campaign) ? await theCampaign(campaign) : null;
+  const got = await tune({ ...(played ? { ...HOW_WRITTEN, campaign: played } : HOW), ...rest, brew, sources: { ...sources, homebrew: [brew] }, pause,
     measured: sibling ? { sibling: sibling.a, siblingB: sibling.b, siblingC: sibling.c } : null });
   const cls = sources.classes.find((c) => c.id === got.classId);
   return {
     against: cls?.subclasses?.find((s) => s.id === got.siblingId)?.name || got.siblingId,
     before: got.baselineScore.composite, after: got.finalScore.composite, axes: got.finalScore.axes, check: got.check,
-    left: got.left, by: got.by,
+    left: got.left, by: got.by, ...(played ? { band: got.band } : {}),
     applied: got.applied.map(({ knob, from, to, at }) => ({ knob, from, to, at })),
     sibling: { a: got.sibling, b: got.siblingB, c: got.siblingC },
   };

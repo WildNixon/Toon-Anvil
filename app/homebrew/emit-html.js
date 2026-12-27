@@ -19,6 +19,7 @@
 
 import { classNamed, esc, saveFile } from '../core/store.js';
 import { notWeighedWords } from '../sim/executable.js';
+import { bandOf } from '../sim/measured.js';
 
 /** Trusted-ish inline markdown from ingested prose. Escaped first. */
 function md(text) {
@@ -146,6 +147,7 @@ function verdictBlock(analysis) {
   if (!analysis) return '';
   const { composite, axes, sibling, inBand, word, left = [], changes = [], metricVersion, thin } = analysis;
   const atleast = word === 'atleast';
+  const band = `&plusmn;${Math.round(bandOf(analysis) * 100)}%`;
   const pct = (v) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(0)}%`;
   return `<div class="verdict">
     <div class="eyebrow" style="color:var(--accent)">Balance</div>
@@ -153,7 +155,7 @@ function verdictBlock(analysis) {
     <p>Measured against <strong>${esc(sibling?.name || 'its SRD sibling')}</strong>
       over simulated campaigns to level 20.
       Composite <strong>${pct(composite)}</strong>
-      ${inBand ? '&mdash; inside the &plusmn;10% band.' : atleast ? '&mdash; without what is not weighed, so it is not called weaker.' : '&mdash; outside the &plusmn;10% band.'}</p>
+      ${inBand ? `&mdash; inside the ${band} band.` : atleast ? '&mdash; without what is not weighed, so it is not called weaker.' : `&mdash; outside the ${band} band.`}</p>
     ${thin ? `<p>${esc(thin)}</p>` : ''}
     ${left.length ? `<p>${esc(notWeighedWords(left))}</p>` : ''}
     <div class="stats">

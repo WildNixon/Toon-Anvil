@@ -15,6 +15,9 @@
  * silently drifts optimistic is worse than none.
  */
 
+import { readRolls } from '../core/tilts.js';
+import { isWritten } from './measured.js';
+
 /** Effect types the combat simulator resolves at run time. */
 export const EXECUTABLE = new Set([
   'action_option',      // chosen by policy.js, resolved in campaign.js
@@ -130,16 +133,54 @@ export function executableSplit(brew) {
   };
 }
 
+/**
+ * What a condition does in a fight of the written campaign, which has no map:
+ * `lost` the turn is gone, `weak` attacks have Disadvantage, `open` attacks
+ * against it have Advantage. Those not here do nothing that can be played
+ * (Charmed, Deafened, Grappled). In the first campaign none does anything.
+ */
+export const STATES = {
+  stunned: { lost: true, open: true }, paralyzed: { lost: true, open: true }, unconscious: { lost: true, open: true },
+  petrified: { lost: true, open: true }, incapacitated: { lost: true }, blinded: { weak: true, open: true },
+  restrained: { weak: true, open: true }, prone: { weak: true, open: true }, poisoned: { weak: true }, frightened: { weak: true },
+};
+const stateNamed = (n) => STATES[String(n).toLowerCase()];
+
+/** The hardest of some conditions that `immune` does not stop: { lost, weak, open }, or null. */
+export function stateOf(names, immune = null) {
+  let worst = null;
+  for (const n of names || []) {
+    const s = stateNamed(n);
+    if (!s || immune?.has(String(n).toLowerCase())) continue;
+    if (!worst || (s.lost && !worst.lost) || (!worst.lost && s.weak && s.open && !worst.open)) worst = s;
+  }
+  return worst;
+}
+
+/** Is this spell ever cast in a fight of the written campaign? `notCast`: the list in its file. */
+export function castable(spell, mech, notCast = []) {
+  const when = spell?.castingTime || '';
+  if (!mech?.executable || /minute|hour|Reaction/.test(when) || notCast.includes(spell.id)) return false;
+  return Boolean(mech.damage || mech.healing || (mech.rider && /Bonus/.test(when)) || (stateOf(mech.condition) && mech.save));
+}
+
 /** Which part of a turn it takes: 'action', 'bonus' or null. A Magic or a Utility action is the action. What takes neither is never used in a fight here. */
 export const economyOf = (e) => ({ action: 'action', magic: 'action', utility: 'action', bonus: 'bonus' }[e.action || 'action'] || null);
 
 /**
  * Of one rule: 'all' when no fight weighs what it does, 'more' when a part of it
  * is weighed, else null. `book`, { spells, mechanics }, tells which spells heal;
- * without it nothing is said of spells.
+ * without it nothing is said of spells. `campaign` is the one that is asked, or
+ * its id; without it the first. The written one plays damage to several foes,
+ * healing, conditions and an action in place of an attack, but no push.
  */
-export function inert(e, book = null) {
+export function inert(e, book = null, campaign = null) {
   if (e.type === 'reaction_option') return reactionVerdict(e).executable ? null : 'all';
+  if (isWritten(campaign)) {
+    if (e.type !== 'action_option') return null;
+    if (!economyOf(e) || !(e.expectedDamage || stateOf(e.conditions))) return 'all';
+    return e.forcedMove || e.conditions?.some((c) => !stateNamed(c)) ? 'more' : null;
+  }
   if (e.type === 'always_prepared_spells') {
     const names = Object.values(e.byLevel || {}).flat();
     const heal = book ? names.filter((n) => isHealing(n, book)).length : 0;
@@ -157,7 +198,7 @@ export function isHealing(name, { spells, mechanics }) {
 }
 
 /** Why it is not weighed, where that is not simply that no fight shows it. */
-const whyInert = (e) => (e.type === 'always_prepared_spells' ? 'heals'
+const whyInert = (e, campaign) => (isWritten(campaign) ? (inert(e, null, campaign) === 'more' ? 'part' : null) : e.type === 'always_prepared_spells' ? 'heals'
   : e.type !== 'action_option' || !e.expectedDamage || !economyOf(e) ? null
     : e.aoe ? 'area' : e.conditions?.length || e.forcedMove ? null : 'turn');
 
@@ -168,16 +209,18 @@ const whyInert = (e) => (e.type === 'always_prepared_spells' ? 'heals'
  * number; an action that takes the whole turn; and healing spells. A foe that is
  * Frightened, held or pushed fights on here just as before, so such an action
  * is not worth nothing: it is not known what it is worth. It is named, and it is
- * no part of the number.
+ * no part of the number. In the written campaign most of that is played, and
+ * what is left is a push, a condition that does nothing there, and a reaction
+ * nobody can play.
  *
  * `beside` is what the thing is compared with: what that has too is left out.
  * Returns [{ name, more, why? }], `more` when a part is weighed and the rest is
- * not, `why` 'area', 'turn' or 'heals'.
+ * not, `why` 'area', 'turn', 'heals' or 'part'.
  */
-export function notWeighed(thing, beside = null, book = null) {
-  const found = (x) => (x?.features || []).flatMap((f) => (f.effects || []).filter((e) => inert(e, book))
-    .map((e) => ({ name: f.name || e.name, is: inert(e, book), why: whyInert(e),
-      what: whyInert(e) === 'heals' ? Object.values(e.byLevel).flat().filter((n) => isHealing(n, book)).map((n) => n.toLowerCase()) : [JSON.stringify(e)] })));
+export function notWeighed(thing, beside = null, book = null, campaign = null) {
+  const found = (x) => (x?.features || []).flatMap((f) => (f.effects || []).filter((e) => inert(e, book, campaign))
+    .map((e) => ({ name: f.name || e.name, is: inert(e, book, campaign), why: whyInert(e, campaign),
+      what: whyInert(e, campaign) === 'heals' ? Object.values(e.byLevel).flat().filter((n) => isHealing(n, book)).map((n) => n.toLowerCase()) : [JSON.stringify(e)] })));
   const theirs = new Set(found(beside).flatMap((r) => r.what));
   const out = new Map();
   for (const { name, is, why, what } of found(thing)) {
@@ -193,7 +236,7 @@ export function notWeighed(thing, beside = null, book = null) {
 export function notWeighedWords(list) {
   const of = (why) => (list || []).filter((x) => (x.why || null) === why);
   const names = (some) => some.map((x) => x.name).join(', ');
-  const [plain, area, heals, words, turn] = [null, 'area', 'heals', 'words', 'turn'].map(of);
+  const [plain, area, heals, words, turn, part] = [null, 'area', 'heals', 'words', 'turn', 'part'].map(of);
   return [
     plain.length && `Not weighed: ${plain.map((x) => (x.more ? `${x.name} beyond its damage` : x.name)).join(', ')}. No fight shows what ${
       plain.length > 1 ? 'they do' : plain[0].more ? 'else it does' : 'it does'}.`,
@@ -201,8 +244,14 @@ export function notWeighedWords(list) {
     heals.length && `Not weighed: the healing in ${names(heals)}. No spell heals anybody in these fights.`,
     words.length && `Not weighed: ${names(words)}. ${words.length > 1 ? 'They have' : 'It has'} no rule yet, only words.`,
     turn.length && `Weighed only in part: ${names(turn)}. ${turn.length > 1 ? 'Each takes' : 'It takes'} the place of an attack, and its damage is counted but not taken off the foe, so the number can come out far too low.`,
+    part.length && `Weighed only in part: ${names(part)}. No fight shows that a foe is moved, nor what every condition does.`,
   ].filter(Boolean).join(' ');
 }
+
+/** Does a fight of the written campaign roll with it? Its attacks with a weapon, its saves and its Initiative do. */
+export const leansInWritten = (e) => !e.when && (readRolls(e.on) || []).some((k) => /^(save|attack|initiative)/.test(k) && !/spell/.test(k));
+/** Is one of these a condition its foes can lay on a hero? */
+export const stopsState = (e) => (e.conditions || []).some(stateNamed);
 
 /** A bundled class or subclass with its rules on it, as a homebrew one has them. */
 export const ruled = (thing, id, srdEffects) => ({ ...thing, custom: false,

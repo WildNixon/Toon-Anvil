@@ -13,16 +13,15 @@
 import { compendia, dataFile } from '../core/db.js';
 import { el, inWords, selfPainting, repaint, toast } from '../core/store.js';
 import { isDm } from '../core/session.js';
-import { MEASURE_VERSION } from '../sim/measured.js';
-import { VERSION } from '../version.js';
+import { bandOf, isWritten, MEASURE_VERSION, WRITTEN } from '../sim/measured.js';
 import { afterPress } from './correct.js';
-import { answerKey, changesOf, doubtsOf, groupOf, inKeepAll, makeRun, mostly, newBooks, offWords, seenWords, thinWords, useSpells } from './balance.js';
+import { answerKey, changesOf, currentRows, doubtsOf, groupOf, inKeepAll, keepRow, makeRun, mostly, newBooks, offWords, seenWords, thinWords, useSpells } from './balance.js';
 import { openLanes } from './balance-lanes.js';
 import { notWeighedWords } from '../sim/executable.js';
 import { isOldBalance } from './rules.js';
 
 const HOST = 'data-balance';
-const KEPT = 'toonanvil.balanced';        // what was measured: { version, measure, rows: [[key, result]] }, the key with its campaign
+const KEPT = 'toonanvil.balanced';        // what was measured: { measure, rows: [[key, result]] }, the key with its campaign and its measure
 const SEEN = 'toonanvil.balanceSeen';     // the books that are no news any more
 const ASKED = 'toonanvil.balanceAsked';   // until the shelf was listed once: { book: was the card answered }
 const ALWAYS = 'toonanvil.balanceAlways';
@@ -41,25 +40,34 @@ export function useBalance(hooks) { app = hooks; }
 const recall = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 const remember = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* no room, or no storage: this page remembers it */ } };
 
+/**
+ * The test campaign that is measured in: null for the first, or as judge() takes
+ * it. No screen offers a choice yet, so for whoever uses the app it is the first.
+ */
+let chosen = null;
+/** Another campaign from now on. The list goes, for two campaigns never stand in one; what was measured is kept. */
+export function measureIn(campaign) {
+  run?.stop();
+  run = null;
+  chosen = campaign || null;
+}
+
 let answers = null;
 let writing = 0;
 const cache = {
   all() {
     if (!answers) {
-      const had = recall(KEPT);
-      // Another version may play a fight differently, and another measure weighs it differently.
-      answers = new Map(had?.version === VERSION && had.measure === MEASURE_VERSION && Array.isArray(had.rows) ? had.rows : []);
+      // Row by row, by its own mark: another version of the app throws none away.
+      answers = new Map(currentRows(recall(KEPT)?.rows));
     }
     return answers;
   },
   get(key) { return this.all().get(key) || null; },
   set(key, result) {
     const all = this.all();
-    all.delete(key);
-    all.set(key, result);
-    while (all.size > MOST) all.delete(all.keys().next().value);
+    keepRow(all, key, result, MOST, chosen);
     clearTimeout(writing);
-    writing = setTimeout(() => remember(KEPT, { version: VERSION, measure: MEASURE_VERSION, rows: [...all] }), 200);
+    writing = setTimeout(() => remember(KEPT, { measure: MEASURE_VERSION, rows: [...all] }), 200);
   },
 };
 
@@ -104,7 +112,8 @@ async function begin(title, get) {
   repaint(HOST);
   try {
     const [items, { SIBLING }, { spells }, { mechanics }] = await Promise.all([get(), import('../sim/tune.js'), compendia('spells'), dataFile('spell-mechanics.json')]);
-    useSpells({ spells, mechanics });
+    const file = isWritten(chosen) ? (chosen === WRITTEN ? await dataFile('test-campaign.json') : chosen) : null;
+    useSpells({ spells, mechanics, ...(file ? { notCast: file.notCast?.spells } : {}) });
     if (!run || anew) {
       anew = false;
       run = makeRun({ openLanes, siblings: SIBLING, cache, changed });
@@ -112,7 +121,7 @@ async function begin(title, get) {
     }
     if (!titles.includes(title)) titles.push(title);
     titles.sort((a, b) => asked.indexOf(a) - asked.indexOf(b));
-    run.add(app.withOwn(items, SIBLING));
+    run.add(app.withOwn(items, SIBLING), chosen);
     measuredOld();
     run.start();
   } catch (err) {
@@ -268,7 +277,7 @@ function paint() {
     el('h3', { tabindex: '-1' }, `Balance: ${what()}`),
     el('p', { class: 'muted fine' }, 'Each subclass plays the same simulated campaigns to level 20 as one from the rules of its class. One of a class of your own is measured by the other subclasses of that class, beside the closest standard class. '
       + 'The number is the average of two things: the damage it does, and how often the hero goes down in a fight. Only what the app could map to a rule is in it, and what no fight weighs is named and not counted. '
-      + 'Within 10% no large difference was seen, which is not the same as none. It is a hint, and your table knows better.'),
+      + `Within ${Math.round(bandOf(null) * 100)}% no large difference was seen, which is not the same as none. It is a hint, and your table knows better.`),
     of ? el('div', { class: 'hb-progress' },
       el('progress', { max: String(of), value: String(n), 'aria-label': 'Measured' }),
       el('span', { role: 'status' }, run.running ? `${n} of ${of}${now.length ? `: ${inWords(now)}` : ''}${left ? `. About ${left === 1 ? 'a minute' : `${left} minutes`} left` : ''}`
@@ -328,7 +337,7 @@ function row(item) {
     if (!['unsure', 'unjudged'].includes(group) && mostly(result)) say(mostly(result));
     if (!result.own && result.left?.length) say(notWeighedWords(result.left));
     if (group === 'atleast') say('So no number is made stronger: it could be making up for just that.', 'muted fine');
-    say(seenWords(item.brew), 'muted fine');
+    say(seenWords(item.brew, item.campaign), 'muted fine');
     const thin = !moves.length && group !== 'unjudged' && thinWords(item);
     if (thin) say(thin, 'is-warn fine');
     const doubts = group === 'change' && !item.kept ? doubtsOf(item) : [];

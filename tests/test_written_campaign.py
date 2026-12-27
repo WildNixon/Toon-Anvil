@@ -1,0 +1,294 @@
+"""The written test campaign (app/data/test-campaign.json, app/sim/written.js),
+beside the first one, which must not move by a single number."""
+from __future__ import annotations
+
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.test_items import NODE, ROOT, ask
+
+LOAD = """
+const { createHash } = await import('node:crypto');
+const { runCampaign } = await import(app + 'sim/campaign.js');
+const { score, SIBLING } = await import(app + 'sim/tune.js');
+const { heroOf } = await import(app + 'sim/hero.js');
+const { playFitted } = await import(app + 'sim/fitted.js');
+const { campaignOf, fightsOfPages, fightsPrepared, fightsPlayed } = await import(app + 'sim/owncampaign.js');
+const { derive } = await import(app + 'core/derive.js');
+const { spendResource, useSlot } = await import(app + 'core/engine.js');
+const [classes, equipment, srdEffects, monsters, spells, m, campaign] = await Promise.all(['compendium/classes.json', 'compendium/equipment.json',
+  'srd-effects.json', 'compendium/monsters.json', 'compendium/spells.json', 'spell-mechanics.json', 'test-campaign.json'].map(read));
+const sources = { classes, equipment, srdEffects, homebrew: [], species: [], backgrounds: [], feats: [] };
+const rest = { monsters, spells, mechanics: m.mechanics };
+const brew = (cls, ...effects) => ({ id: 'probe', name: 'Probe', kind: 'subclass', class: cls, ruleset: '2024', features: [{ id: 'p', name: 'P', level: 3, text: 'Probe.', effects }] });
+const run = (classId, own, more = {}) => runCampaign({ classId, subclassId: own ? 'probe' : SIBLING[classId], seed: 1, ...rest, sources: { ...sources, homebrew: own ? [own] : [] }, campaign, ...more });
+const mean = (list) => Object.fromEntries(['hits', 'hurt', 'helps'].map((k) => [k, list.reduce((n, x) => n + x.metrics[k], 0) / list.length]));
+const out = {};
+"""
+
+
+def rules(script, timeout=240):
+    return ask(LOAD + script + "\nconsole.log(JSON.stringify(out));", timeout)
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TheWrittenCampaign(unittest.TestCase):
+    def test_neither_campaign_has_moved(self):
+        """Kept answers go by the mark of their campaign and not by the version of the app. When this is red
+        and the change is meant, the campaign needs a new id or a measure more (app/sim/measured.js)."""
+        got = rules("""
+const hash = (x) => createHash('md5').update(JSON.stringify(x)).digest('hex');
+for (const c of ['fighter', 'wizard', 'warlock', 'monk']) {
+  const cfg = { classId: c, subclassId: SIBLING[c], seed: 3, ...rest, sources, maxLevel: 8 };
+  out[c] = [hash(runCampaign(cfg).metrics), hash(playFitted(cfg).metrics), hash(playFitted({ ...cfg, campaign, maxLevel: 20 }).metrics)];
+}
+""")
+        self.assertEqual({k: v[:2] for k, v in got.items()}, {k: v[:2] for k, v in PINNED.items()}, "answers kept from the first campaign would say something else now")
+        self.assertEqual({k: v[2] for k, v in got.items()}, {k: v[2] for k, v in PINNED.items()}, "and so would those of the written one")
+
+    def test_the_same_dice_give_the_same_answer_and_nothing_costs_nothing(self):
+        got = rules("""
+const a = run('wizard'); const b = run('wizard');
+out.same = JSON.stringify(a) === JSON.stringify(b);
+// A subclass with nothing in it, by another id, beside no subclass at all.
+const none = brew('fighter', { type: 'narrative_only' });
+out.nothing = score(run('fighter', none).metrics, run('fighter', null, { subclassId: null }).metrics).composite;
+out.levels = a.perLevel.length;
+""")
+        self.assertEqual(got, {"same": True, "nothing": 0, "levels": 20})
+
+    def test_what_guards_a_hero_never_makes_them_weaker(self):
+        got = rules("""
+const probes = { resist: { type: 'resistance', types: ['bludgeoning', 'piercing', 'slashing'] }, hp: { type: 'hp_bonus', value: 'level' },
+  halve: { type: 'reaction_option', name: 'R', action: 'reaction', trigger: 'hit_by_attack', response: { kind: 'reduce_damage', halve: true } },
+  hits: { type: 'damage_rider', dice: '1d6', damageType: 'force', trigger: 'on_hit' } };
+for (const c of ['fighter', 'wizard']) {
+  const play = (own) => mean([0, 1, 2, 3].map((seed) => run(c, own, { seed })));
+  const bare = play(brew(c, { type: 'narrative_only' }));
+  for (const [k, e] of Object.entries(probes)) out[`${c} ${k}`] = score(play(brew(c, e)), bare).composite;
+}
+""")
+        # The wizard here casts and never swings the dagger, so a die on a hit is worth nothing to them.
+        self.assertAlmostEqual(got.pop("wizard hits"), 0, delta=0.02)
+        for what, worth in got.items():
+            self.assertGreater(worth, 0, what)
+
+    def test_the_sheet_that_is_kept_says_what_a_new_one_would(self):
+        got = rules("""
+for (const c of Object.keys(SIBLING)) {
+  const hero = heroOf({ classId: c, subclassId: SIBLING[c], sources, campaign, ...rest });
+  const sheet = hero.to(11);
+  const pool = sheet.resources.find((r) => r.max > 0);
+  if (pool) hero.character.resourceState = spendResource(hero.character, sheet, pool.name, 1).resourceState;
+  if (sheet.spellcasting) { const { events, error, ...spent } = useSlot(hero.character, sheet, 1); Object.assign(hero.character, spent); }
+  hero.character.hp.current -= 5;
+  const kept = hero.sync();
+  const now = derive(hero.character, sources);
+  const told = (d) => JSON.stringify([d.resources.map((r) => [r.name, r.current]), d.spellcasting?.slotState, d.spellcasting?.pact?.used, d.hp.current, d.hitDice.pools.map((p) => p.left)]);
+  out[c] = told(kept) === told(now) || [told(kept), told(now)];
+}
+""")
+        self.assertEqual({v if v is True else str(v) for v in got.values()}, {True}, got)
+
+    def test_the_hero_grows_as_its_class_says(self):
+        got = rules("""
+const withFeats = { ...sources, feats: await read('compendium/feats.json') };
+const at = (c, level) => { const h = heroOf({ classId: c, subclassId: SIBLING[c], sources: withFeats, campaign, ...rest }); const sheet = h.to(level); return { sheet, all: Object.values(h.character.abilities).reduce((n, x) => n + x, 0) }; };
+out.gained = Object.fromEntries(['fighter', 'rogue', 'wizard'].map((c) => [c, at(c, 16).all - at(c, 1).all]));
+// Each answer in the file is one the sheet asks for and takes.
+out.open = Object.entries(campaign.hero.choices).flatMap(([c, answers]) => { const { choices } = at(c, 17).sheet; return Object.entries(answers).filter(([k, v]) => choices.find((x) => x.key === k)?.value !== v).map(([k]) => `${c} ${k}`); });
+const bard = at('bard', 5).sheet; const bow = bard.attacks.find((a) => a.kind !== 'unarmed');
+out.bard = bow.attackBonus - bard.mods.dex - 1 - bard.proficiencyBonus;
+""")
+        self.assertEqual(got["gained"], {"fighter": 12, "rogue": 10, "wizard": 8})
+        self.assertEqual(got["open"], [])
+        self.assertEqual(got["bard"], 0, "the bard fights with a weapon it is trained with")
+
+    def test_a_condition_comes_only_with_what_brings_it(self):
+        got = rules("""
+const { readFoe } = await import(app + 'sim/foes.js');
+const foe = (text) => readFoe({ id: 'x', name: 'X', type: 'beast', cr: 1, hp: 9, ac: 12, abilities: {}, actions: [{ name: 'Bite', text: `_Melee Attack Roll:_ +4, reach 5 ft. _Hit:_ 4 (1d4 + 2) Piercing damage. ${text}` }] }, rest).swings[0];
+const say = (text) => { const a = foe(text); return [a.states, a.then && [a.then.save, a.then.dc, a.then.states]]; };
+out.plain = say('If the target is a Large or smaller creature, it has the Prone condition.');
+out.run = say('If the target is a Large or smaller creature and the ram moved 20+ feet straight toward it immediately before the hit, the target has the Prone condition.');
+out.down = say('If the target is reduced to 0 Hit Points by this attack, the target becomes Stable but has the Paralyzed condition for 1 hour.');
+out.save = say('_Constitution Saving Throw:_ DC 12. _Failure:_ The target has the Paralyzed condition until the end of its next turn. _Failure by 5 or More:_ The target has the Unconscious condition.');
+""")
+        self.assertEqual(got, {"plain": [["prone"], None], "run": [[], None], "down": [[], None], "save": [[], ["con", 12, ["paralyzed"]]]})
+
+    def test_a_broken_rule_is_told_and_no_standard_hero_breaks_one(self):
+        got = rules("""
+out.clean = Object.keys(SIBLING).flatMap((c) => run(c).violations.map((v) => `${c} ${v.id}`));
+out.broken = [...new Set(run('fighter', brew('fighter', { type: 'ac_bonus', value: 40 })).violations.map((v) => v.id))];
+""")
+        self.assertEqual(got, {"clean": [], "broken": ["ac_is_sane"]})
+
+    def test_what_is_kept_off_the_party_is_what_would_have_reached_it(self):
+        got = rules("""
+const stun = brew('fighter', { type: 'action_option', name: 'P', action: 'bonus', cost: null, save: { ability: 'wis', dc: 'spell' }, conditions: ['stunned'] });
+const kept = (reach) => run('fighter', stun, { campaign: { ...campaign, foes: { ...campaign.foes, reach } }, maxLevel: 5 }).perLevel.reduce((n, l) => n + l.spared, 0);
+out.none = kept(0);
+out.some = kept(0.6) > 0;
+""")
+        self.assertEqual(got, {"none": 0, "some": True}, "blows that reach nobody were counted as kept off")
+
+    def test_magic_that_hits_nobody_is_not_cast_as_an_attack(self):
+        got = rules("""
+const ids = new Set(spells.map((s) => s.id));
+out.unknown = campaign.notCast.spells.filter((id) => !ids.has(id));
+out.cast = ['cleric', 'druid'].flatMap((c) => Object.keys(run(c).coverage.spells)).filter((n) => campaign.notCast.spells.includes(spells.find((s) => s.name === n).id));
+const plus = (e) => run('sorcerer', brew('sorcerer', e)).metrics.hits;
+out.more = plus({ type: 'spell_damage', cantripsOf: 'Sorcerer', value: 'cha' }) > plus({ type: 'narrative_only' });
+""")
+        self.assertEqual(got, {"unknown": [], "cast": [], "more": True})
+
+    def test_the_search_steps_over_a_step_too_small_to_see(self):
+        got = rules("""
+const { tune, HOW_WRITTEN } = await import(app + 'sim/tune.js');
+const strong = brew('rogue', { type: 'damage_rider', dice: '3d8', damageType: 'force', trigger: 'on_hit', oncePerTurn: true });
+const t = await tune({ ...HOW_WRITTEN, brew: strong, sources, ...rest, campaign });
+Object.assign(out, { converged: t.converged, after: Math.abs(t.finalScore.composite) <= t.band, moved: t.applied.length > 1 });
+""")
+        self.assertEqual(got, {"converged": True, "after": True, "moved": True})
+
+    def test_the_file_holds_what_can_be_played(self):
+        got = rules("""
+const ids = new Set(monsters.map((x) => x.id));
+const steps = campaign.levels.flatMap((l) => l.days.flatMap((d) => d.steps));
+const fights = steps.filter((s) => s.foes);
+out.unknown = fights.flatMap((s) => [...s.foes, ...(s.wave?.foes || [])]).map(([id]) => id).filter((id) => !ids.has(id));
+out.levels = campaign.levels.map((l) => l.level).join();
+out.kinds = [...new Set(campaign.levels.flatMap((l) => l.days.map((d) => d.kind)))].sort();
+out.played = run('fighter').metrics.encounters === fights.length;
+out.rows = campaign.allies.rows.length;
+""")
+        self.assertEqual(got["unknown"], [])
+        self.assertEqual(got["levels"], ",".join(str(n) for n in range(1, 21)))
+        self.assertEqual(got["kinds"], ["boss", "delve", "journey", "town", "wild"])
+        self.assertTrue(got["played"])
+        self.assertEqual(got["rows"], 20)
+
+    def test_the_file_is_what_its_program_writes_and_holds_no_scene(self):
+        file = ROOT / "app" / "data" / "test-campaign.json"
+        before = file.read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            made = Path(tmp) / "made.json"
+            done = subprocess.run([NODE, str(ROOT / "tools" / "write_test_campaign.mjs"), str(made)], capture_output=True, text=True, encoding="utf-8", timeout=120)
+            self.assertEqual(done.returncode, 0, done.stderr[-500:])
+            self.assertEqual(made.read_bytes().decode("utf-8"), before.decode("utf-8"), "write it with the program, never by hand")
+        self.assertEqual(file.read_bytes(), before)
+        campaign = json.loads(before)
+        keys = {k for lv in campaign["levels"] for d in lv["days"] for s in d["steps"] for k in s}
+        self.assertEqual(keys, {"fight", "hard", "foes", "wave", "rest"}, "nothing plays checks, saves and talks")
+        self.assertIn("guess", campaign["numbersFrom"]["gear"].lower())
+        self.assertNotIn("outside", campaign["numbersFrom"])
+
+    def test_every_new_file_is_kept_for_offline(self):
+        shell = (ROOT / "app" / "sw.js").read_text(encoding="utf-8")
+        for path in ("sim/written.js", "sim/hero.js", "sim/newhero.js", "sim/foes.js", "sim/owncampaign.js", "data/test-campaign.json"):
+            self.assertTrue((ROOT / "app" / path).is_file(), path)
+            self.assertIn(f"'./{path}'", shell)
+        self.assertFalse((ROOT / "app" / "sim" / "outside.js").exists())
+
+    def test_armour_and_items_come_by_level(self):
+        got = rules("""
+for (const c of ['fighter', 'cleric', 'rogue']) { const h = heroOf({ classId: c, subclassId: SIBLING[c], sources, campaign, ...rest });
+  out[c] = [1, 3, 5, 11].map((l) => { h.to(l); return h.character.inventory.find((i) => i.kind === 'armor' && i.name !== 'Shield').name; }); }
+const at = (l) => { const h = heroOf({ classId: 'fighter', subclassId: null, sources, campaign, ...rest }); const s = h.to(l); const d = derive(h.character, sources); return [s.attacks[0].attackBonus - d.attacks[0].attackBonus, s.ac - d.ac, s.saves.wis.mod - d.saves.wis.mod]; };
+out.plus = [4, 5, 11, 17].map(at);
+""")
+        self.assertEqual(got["fighter"], ["Chain Mail", "Chain Mail", "Splint Armor", "Plate Armor"])
+        self.assertEqual(got["cleric"], ["Chain Shirt", "Chain Shirt", "Breastplate", "Half Plate Armor"])
+        self.assertEqual(got["rogue"], ["Leather Armor"] + ["Studded Leather Armor"] * 3)
+        self.assertEqual(got["plus"], [[0, 0, 0], [1, 0, 0], [2, 1, 1], [3, 2, 2]])
+
+    def test_a_magic_action_is_the_action_and_a_reaction_has_its_price(self):
+        got = rules("""
+const play = (c, ...effects) => playFitted({ classId: c, subclassId: 'probe', seed: 1, ...rest, sources: { ...sources, homebrew: [brew(c, ...effects)] }, campaign, maxLevel: 8 });
+const blow = (action) => play('fighter', { type: 'action_option', name: 'P', action, expectedDamage: 60, save: { ability: 'wis', dc: 'spell' } }).metrics.hits;
+out.magic = blow('magic') === blow('action') && blow('magic') > play('fighter').metrics.hits;
+const pool = { type: 'resource', name: 'P', max: '1', recharge: 'long' };
+const halve = { type: 'reaction_option', name: 'P', trigger: 'hit_by_attack', response: { kind: 'reduce_damage', halve: true } };
+const used = (...e) => play('fighter', ...e).metrics.reactionsUsed;
+out.free = used(halve); out.once = used(halve, pool); out.said = used({ ...halve, cost: { resource: 'P', amount: 1 } }, pool);
+""")
+        self.assertTrue(got["magic"])
+        self.assertEqual(got["once"], got["said"])
+        self.assertLess(got["once"] * 2, got["free"])
+
+    def test_a_kind_of_rule_is_in_the_measure_when_it_moves_a_fight_and_only_then(self):
+        got = rules("""
+const { EFFECT_TYPES } = await import(app + 'homebrew/effects.js'); const { inFight } = await import(app + 'sim/ownhero.js');
+const strong = { ac_formula: { base: 18, ability: 'dex' }, ac_bonus: { value: 4, needsArmor: false }, save_bonus: { value: 8 }, ability_set: { ability: 'con', value: 26 }, crit_range: { range: 10 }, unarmed_strike: { die: '4d12', types: ['force'] },
+  ability_substitution: { replace: 'int', with: 'dex', scope: ['save_dc', 'spell_attack'] }, resistance: { types: ['slashing', 'piercing', 'bludgeoning'] }, immunity: { types: ['slashing', 'piercing', 'bludgeoning'] }, advantage_rule: { mode: 'advantage', on: 'Dexterity saving throws' },
+  condition_immunity: { conditions: ['Frightened', 'Prone', 'Poisoned'] }, action_option: { action: 'bonus', conditions: ['frightened'] }, reaction_option: { trigger: 'takes_damage', response: { kind: 'reduce_damage', halve: true } }, always_prepared_spells: { byLevel: { 3: ['Hold Person', 'Healing Word'] } }, damage_rider: { trigger: 'on_hit', dice: '3d6', damageType: 'force' } };
+const more = { sneak: { type: 'advantage_rule', mode: 'advantage', on: 'Stealth checks' }, focus: { type: 'advantage_rule', mode: 'advantage', on: 'concentration' }, first: { type: 'advantage_rule', mode: 'advantage', on: 'Initiative' }, blows: { type: 'advantage_rule', mode: 'advantage', on: 'attack rolls' },
+  charm: { type: 'condition_immunity', conditions: ['Charmed'] }, push: { type: 'action_option', action: 'bonus', forcedMove: 15 }, area: { type: 'action_option', action: 'bonus', expectedDamage: 12, aoe: true },
+  charms: { type: 'action_option', action: 'bonus', conditions: ['charmed'] }, stone: { type: 'always_prepared_spells', byLevel: { 3: ['Meld into Stone'] } }, spells: { type: 'spell_damage', cantripsOf: 'Wizard', value: 5 }, none: { type: 'spell_damage', value: 5 } };
+const play = (k, e) => { const r = playFitted({ classId: k, subclassId: 'probe', seed: 0, ...rest, sources: { ...sources, homebrew: [brew(k, ...e)] }, campaign, maxLevel: 12 }).metrics; return JSON.stringify([r.hits, r.hurt, r.helps]); };
+const plain = { fighter: play('fighter', []), wizard: play('wizard', []), bard: play('bard', []) };
+const book = { spells, mechanics: m.mechanics, notCast: campaign.notCast.spells };
+const probe = (e) => [Object.keys(plain).some((k) => play(k, [e]) !== plain[k]), Boolean(inFight(e, new Set(), book, campaign))];
+for (const type of Object.keys(EFFECT_TYPES)) if (type !== 'resource') out[type] = probe({ type, ...(strong[type] || EFFECT_TYPES[type].example) });
+for (const [k, e] of Object.entries(more)) out[k] = probe(e);
+""")
+        self.assertEqual({k: v for k, v in got.items() if v[0] != v[1]}, {}, "[it moved a fight, it is said to]")
+        self.assertEqual([k for k in ("condition_immunity", "advantage_rule", "area", "blows") if not got[k][0]], [], "the first campaign weighs none of these")
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TheDmsOwn(unittest.TestCase):
+    def test_a_list_of_fights_becomes_a_campaign(self):
+        got = rules("""
+const own = [{ ...monsters.find((x) => x.id === 'ogre'), id: 'cm-bog', name: 'Bog Thing' }, { id: 'cm-empty', name: 'Only A Name', hp: 0, actions: [] }];
+const fights = [{ name: 'Gate', level: 3, foes: [{ id: 'cm-bog', count: 1 }, { name: 'goblin warrior', count: 4 }] }, { name: 'Well', level: 3, foes: [{ id: 'wolf', count: 3 }] },
+  { name: 'Barn', level: 3, foes: [{ id: 'wolf', count: 2 }] }, { name: 'Hill', level: 3, foes: [{ id: 'ogre', count: 1 }] },
+  { name: 'Hall', level: 4, foes: [{ id: 'cm-empty', count: 1 }, { name: 'Nobody', count: 1 }] }, { name: 'Peak', level: 4, foes: [{ name: 'Tarrasque', count: 1 }] }, { name: 'Lost', foes: [{ id: 'wolf' }] }];
+const { campaign: mine, left } = campaignOf({ fights, monsters, own, base: campaign });
+Object.assign(out, { left, days: mine.levels.map((l) => l.days.map((d) => d.steps.map((s) => s.rest || s.fight))), monsters: mine.monsters.map((x) => x.id) });
+const got = runCampaign({ classId: 'cleric', subclassId: 'life-domain', seed: 1, ...rest, sources, campaign: mine });
+out.played = [got.metrics.encounters, got.perLevel.map((l) => l.level)];
+""")
+        self.assertEqual(got["days"], [[["Gate", "Well", "short", "Barn"], ["Hill"]]])
+        self.assertEqual(got["played"], [4, [3]])
+        self.assertEqual(got["monsters"], ["cm-bog"])
+        self.assertEqual(len(got["left"]), 4, got["left"])
+
+    def test_it_takes_along_all_the_written_one_says_and_its_id_is_no_name(self):
+        got = rules("""
+const wolf = { id: 'cm-w', name: 'My Wolf', hp: 11, ac: 12, actions: monsters.find((x) => x.id === 'wolf').actions, abilities: {} };
+const make = (more = {}, fight = {}, own = [wolf]) => campaignOf({ name: 'The Secret Of The Mill', fights: [{ name: 'The Traitor', level: 6, foes: [{ id: 'cm-w', count: 3 }], ...fight }, { level: 6, foes: [{ id: 'ogre', count: 2 }] }], monsters, own, base: campaign, ...more }).campaign;
+const mine = make();
+out.forgot = Object.keys(campaign).filter((k) => !(k in mine) && k !== 'about');
+out.stone = playFitted({ classId: 'cleric', subclassId: 'life-domain', seed: 1, ...rest, sources, campaign: make({}, { foes: [{ id: 'hill-giant', count: 4 }] }) }).coverage.spells['Meld into Stone'] || 0;
+out.id = /^own-[a-z0-9]+$/.test(mine.id);
+out.same = [make({ name: 'Other' }).id, make({}, { name: 'Other' }).id, make({}, {}, [{ ...wolf, name: 'Grey' }]).id].map((id) => id === mine.id);
+out.other = [make({}, { level: 7 }).id, make({}, { foes: [{ id: 'cm-w', count: 4 }] }).id, make({}, {}, [{ ...wolf, hp: 90 }]).id, make({}, { wave: { round: 2, foes: [{ id: 'ogre', count: 1 }] } }).id, make({ base: { ...campaign, id: 'written-2' } }).id].map((id) => id === mine.id);
+""")
+        self.assertEqual(got, {"forgot": [], "stone": 0, "id": True, "same": [True] * 3, "other": [False] * 5})
+
+    def test_the_three_places_that_have_one(self):
+        got = rules("""
+const page = (order, name, foes, text) => ({ id: `p${order}`, order, name, foes, parts: [{ id: 'a', as: 'text', text }] });
+out.pages = fightsOfPages([page(3, 'Cave', ['ogre'], 'Dark.'), page(1, 'Road', [], 'Three wary [wolves](monsters/wolf) wait.'), page(2, 'Inn', [], 'Nobody.')], { low: 2, high: 3 });
+out.prepared = fightsPrepared({ encounterTemplates: [{ id: 't', name: 'Bridge', monsters: [{ monsterId: 'wolf', count: 2 }] }] }, 5);
+out.played = fightsPlayed([{ type: 'encounter_start', payload: { name: 'Ford', combatants: ['Mira', 'Wolf', 'Wolf 2'] } }, { type: 'encounter_start', payload: { combatants: 5, xp: 200 } }], { level: 2, heroes: ['Mira'] });
+""")
+        self.assertEqual(got["pages"], [{"name": "Road", "foes": [{"id": "wolf", "count": 3}], "level": 2}, {"name": "Cave", "foes": [{"id": "ogre", "count": 1}], "level": 3}])
+        self.assertEqual(got["prepared"], [{"name": "Bridge", "level": 5, "foes": [{"id": "wolf", "count": 2}]}])
+        self.assertEqual(got["played"], [{"name": "Ford", "level": 2, "foes": [{"name": "Wolf", "count": 2}]}])
+
+
+# Metrics of seed 3: the first campaign at levels 1 to 8, as it plays and as a balance plays it, taken
+# from commit cccdf31, the last one without a second campaign; and the written one, all levels.
+PINNED = {
+    "fighter": ["320bdb203819a2cacf040f14bd5080d7", "320bdb203819a2cacf040f14bd5080d7", "a0e8ceaa8e87018d2cfe4c4c9ab43fe8"],
+    "wizard": ["31e40e731af456418f645f47ca0efb08", "31e40e731af456418f645f47ca0efb08", "e607772fa3ab09fc074f47ea1e506aec"],
+    "warlock": ["fcd264234395281f714fe13811d89341", "fcd264234395281f714fe13811d89341", "cb31238a781dbb1700ce18fa7dccab1c"],
+    "monk": ["3ba91a68a69996b632179abbc24d1999", "2f84fd625fbd1396abee1e78a48b5344", "8c5c730d46da0254c0038bf6befa2dd7"],
+}
+
+if __name__ == "__main__":
+    unittest.main()

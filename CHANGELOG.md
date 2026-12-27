@@ -198,6 +198,9 @@ What a player does reaches the fight. Reload any page that is still open.
 - After a save, the DM is told **who failed**, by name, and no longer only how many.
 - The Story says who healed a hero, and with what.
 - The measure is about three times as quick.
+- **What was measured stays when the app gets a new version.** Until now every answer was
+  thrown away then, and measured anew. An answer goes only when the measure it came from
+  is not used any more.
 - **The balance number is the average of two things**: the damage a hero does, and how
   often the hero goes down in a fight. Why it changed stands under Fixed. Inside the
   10% it now says "No large difference seen" and no longer "Balanced".

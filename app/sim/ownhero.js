@@ -13,7 +13,8 @@ import { derive } from '../core/derive.js';
 import { ABILITIES, atSteps } from '../core/rules2024.js';
 import { inWords } from '../core/store.js';
 import { COMMON, mainAbilities, traitsOf, TWICE } from './closest.js';
-import { EXECUTABLE, FELT, inert, reactionVerdict } from './executable.js';
+import { castable, EXECUTABLE, FELT, inert, leansInWritten, reactionVerdict, stopsState } from './executable.js';
+import { isWritten } from './measured.js';
 
 const uniq = (list) => [...new Set(list)];
 const effectsOf = (thing) => (thing?.features || []).flatMap((f) => (f.effects || []).map((e) => ({ ...e, level: f.level })));
@@ -103,16 +104,28 @@ export function shows(e, book) {
 /**
  * Does a simulated fight weigh this rule of a subclass? A skill is a rule, and no
  * fight asks for it. A pool counts when something that is weighed is paid from
- * it: `spent`, as spentBy() gives it.
+ * it: `spent`, as spentBy() gives it. `campaign`, or its id, is the one that is
+ * asked, and without it the first. For the written one `book.notCast` may hold
+ * the spells its file leaves out.
  */
-export function inFight(e, spent, book) {
+export function inFight(e, spent, book, campaign = null) {
   if (e.type === 'resource') return spent.has(String(e.name).toLowerCase());
-  if (e.type === 'reaction_option' || e.type === 'action_option') return inert(e) !== 'all';
+  if (e.type === 'reaction_option' || e.type === 'action_option') return inert(e, null, campaign) !== 'all';
+  if (isWritten(campaign)) {
+    if (e.type === 'advantage_rule') return leansInWritten(e);
+    if (e.type === 'condition_immunity') return stopsState(e);
+    if (e.type === 'spell_damage') return Boolean(e.spell || e.cantripsOf);
+    if (e.type === 'always_prepared_spells') return Object.values(e.byLevel || {}).flat().some((name) => cast(name, book));
+  }
   if (e.type === 'always_prepared_spells') return Object.values(e.byLevel || {}).flat().some((name) => playable(name, book));
   return EXECUTABLE.has(e.type) || FELT.has(e.type) || (e.type === 'proficiency' && e.kind === 'save');
 }
+const cast = (name, { spells, mechanics, notCast }) => {
+  const spell = spells.find((s) => s.name.toLowerCase() === String(name).toLowerCase());
+  return Boolean(spell) && castable(spell, mechanics[spell.id], notCast);
+};
 const withRules = (f) => (f.effects || []).filter((e) => e.type !== 'narrative_only');
-export const spentBy = (features) => new Set(features.flatMap(withRules).filter((e) => e.cost?.resource && inert(e) !== 'all').map((e) => String(e.cost.resource).toLowerCase()));
+export const spentBy = (features, campaign = null) => new Set(features.flatMap(withRules).filter((e) => e.cost?.resource && inert(e, null, campaign) !== 'all').map((e) => String(e.cost.resource).toLowerCase()));
 
 /**
  * The features of a subclass of which a fight weighs nothing, though they may
@@ -120,11 +133,11 @@ export const spentBy = (features) => new Set(features.flatMap(withRules).filter(
  * 'words' for one with no rule yet. What its neighbour has too, word for word,
  * is left out, and so is what has no part in a fight at all.
  */
-export function unweighed(brew, beside, book) {
+export function unweighed(brew, beside, book, campaign = null) {
   const features = brew.features || [];
-  const spent = spentBy(features);
+  const spent = spentBy(features, campaign);
   const same = new Set((beside?.features || []).map((f) => `${f.name}|${f.text || ''}`));
-  return features.filter((f) => !COMMON.test(f.name || '') && !same.has(`${f.name}|${f.text || ''}`) && !isAside(f) && !withRules(f).some((e) => inFight(e, spent, book)))
+  return features.filter((f) => !COMMON.test(f.name || '') && !same.has(`${f.name}|${f.text || ''}`) && !isAside(f) && !withRules(f).some((e) => inFight(e, spent, book, campaign)))
     .map((f) => ({ name: f.name, more: false, ...(withRules(f).length ? {} : { why: 'words' }) }));
 }
 

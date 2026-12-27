@@ -9,7 +9,11 @@
  * made, both sides go in without what no fight weighs, and what is left is used
  * when it is of use. The days, the foes and the dice are those of campaign.js.
  *
- * Not touched: that a foe loses no hit points to the damage of a feature. It is
+ * The written campaign (written.js) plays conditions, healing and damage to
+ * several, its rests are written, and it takes an action only when that does
+ * more. So nothing is taken off a hero there (`priced`).
+ *
+ * Not touched in the first campaign: that a foe loses no hit points to the damage of a feature. It is
  * added up, and the fight goes on as if it had not been done.
  */
 
@@ -36,11 +40,17 @@ export function fitted(sheet) {
   // a hero whose modifier is 0, reads as used up, and sent them after every fight.
   const magic = (sheet.saveDcs || []).map((x) => x.points?.pool);
   const resources = (sheet.resources || []).map((r) => (magic.includes(r.name) && r.max > 0 ? r : { ...r, quiet: true }));
-  // A reaction saved before it had its price is paid from the uses of its own feature.
-  const its = (e) => resources.find((r) => r.name === e.name && r.source === e.from);
-  const reactions = (sheet.reactions || []).map((e) => (!e.cost && its(e) ? { ...e, cost: { resource: e.name, amount: 1 } } : e));
-  return { ...sheet, actions, reactions, resources };
+  return { ...sheet, actions, reactions: pricedReactions(sheet), resources };
 }
+
+/** A reaction saved before it had its price is paid from the uses of its own feature. */
+function pricedReactions({ reactions = [], resources = [] }) {
+  const its = (e) => resources.find((r) => r.name === e.name && r.source === e.from);
+  return reactions.map((e) => (!e.cost && its(e) ? { ...e, cost: { resource: e.name, amount: 1 } } : e));
+}
+
+/** The sheet for the written campaign: a Magic action is the action there too, and a reaction has its price. */
+export const priced = (sheet) => ({ ...sheet, reactions: pricedReactions(sheet), actions: (sheet.actions || []).map((a) => ({ ...a, action: economyOf(a) })).filter((a) => a.action) });
 
 /** Healing spells take the turn and the slot, and nobody is healed: the hero fights on instead. */
 const stripped = new WeakMap();
@@ -51,5 +61,6 @@ export function withoutHealing(mechanics) {
   return stripped.get(mechanics);
 }
 
-/** runCampaign() for a balance number. */
-export const playFitted = (cfg) => runCampaign({ ...cfg, mechanics: withoutHealing(cfg.mechanics), fit: fitted });
+/** runCampaign() for a balance number, in the first campaign or in the one `cfg.campaign` is. */
+export const playFitted = (cfg) => (cfg.campaign ? runCampaign({ ...cfg, fit: priced })
+  : runCampaign({ ...cfg, mechanics: withoutHealing(cfg.mechanics), fit: fitted }));

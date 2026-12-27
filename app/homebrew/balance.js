@@ -7,7 +7,12 @@
  * on the bench, and its `status` goes from 'waits' over 'runs' to 'done',
  * 'cannot' (with `why`) or 'failed' (with `why`). Its `result` is judge()'s:
  * { against, before, after, axes, applied, check, left, by, sibling, own? }, `left` being what no fight weighs in it
- * and `by` the campaign and the measure it came from. Nothing here changes a brew.
+ * and `by` the campaign and the measure it came from. An answer of the written
+ * campaign has its own `band`. Nothing here changes a brew.
+ *
+ * `campaign` of a thing is the test campaign it is measured in, or its id;
+ * without it that is the first one. Each says what it weighs, and how far off is
+ * still level.
  *
  * Pure but for the lanes and the spells it is given.
  */
@@ -16,15 +21,13 @@ import { acceptSuggestions, isOn } from './mapping.js';
 import { cap, inWords, ownOf } from '../core/store.js';
 import { fingerprint, numberName, readAt, same, withOwnNumbers, writeAt } from './rules.js';
 import { notWeighed, notWeighedWords } from '../sim/executable.js';
-import { MARK } from '../sim/measured.js';
+import { bandOf, idOf, isCurrentKey, markOf, rulesFor } from '../sim/measured.js';
 import { hashString } from '../core/rng.js';
 import { mainAbilities } from '../sim/closest.js';
 import { inFight, spentBy } from '../sim/ownhero.js';
 
-/** As in tune.js: this far from its sibling is as good as level with it. */
-export const BAND = 0.10;
-/** And this much nearer is no more than the dice. */
-const DEADBAND = 0.02;
+/** The band of the first campaign, and of an answer kept without one. Every other answer brings its own: bandOf(). */
+export const BAND = bandOf(null);
 
 const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 
@@ -33,16 +36,16 @@ const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 /* ------------------------------------------------------------------ */
 
 const mapped = (f) => (f.effects || []).filter((e) => e.type !== 'narrative_only');
-/** What the simulator knows of spells, { spells, mechanics }. Until it is told, no spell counts: Light and Knock are in no fight. */
+/** What the simulator knows of spells, { spells, mechanics, notCast? }. Until it is told, no spell counts: Light and Knock are in no fight. */
 let book = { spells: [], mechanics: {} };
 export const useSpells = (known) => { book = known; };
 
 /** Of how many features the measure knows something: { all, mapped, counted }. */
-export function countsOf(brew) {
+export function countsOf(brew, campaign = null) {
   const { features } = acceptSuggestions(brew);
-  const spent = spentBy(features);
+  const spent = spentBy(features, campaign);
   return { all: features.length, mapped: features.filter((f) => mapped(f).length).length,
-    counted: features.filter((f) => mapped(f).some((e) => inFight(e, spent, book))).length };
+    counted: features.filter((f) => mapped(f).some((e) => inFight(e, spent, book, campaign))).length };
 }
 /** So little of it was in the measure that its answer says little about the subclass. */
 export const isThin = ({ all, counted }) => counted * 2 < all;
@@ -54,9 +57,9 @@ export const isThin = ({ all, counted }) => counted * 2 < all;
 export const isUnseen = ({ after, axes }) => after === 0 && Object.values(axes || { none: 1 }).every((n) => n === 0);
 
 /** Why its answer says little about it, in words, or ''. The list and the bench say the same. */
-export function thinWords({ brew, result }) {
+export function thinWords({ brew, result, campaign }) {
   if (!result.own && isUnseen(result)) return 'It played every fight just as the other did, so no rule of it was ever used. This does not say that it is balanced.';
-  return isThin(countsOf(brew)) ? 'Less than half of it was measured, so this does not say that it is balanced.' : '';
+  return isThin(countsOf(brew, campaign)) ? 'Less than half of it was measured, so this does not say that it is balanced.' : '';
 }
 
 /** Why nobody can play it, whatever its features are, in words, or null. */
@@ -71,13 +74,13 @@ export function whyNoClass(brew, siblings, own = null) {
 }
 
 /** Why there is nothing to measure, in words, or null. `siblings` is SIBLING of sim/tune.js, `own` what withOwn() gives. */
-export function whyNot(brew, siblings, own = null) {
+export function whyNot(brew, siblings, own = null, campaign = null) {
   if (!brew.features?.length) return 'There is no feature in it.';
   const why = whyNoClass(brew, siblings, own);
   if (why) return why;
-  const n = countsOf(brew);
+  const n = countsOf(brew, campaign);
   if (!n.mapped) return `${n.all === 1 ? 'Its one feature is' : `None of its ${n.all} features is`}${n.all === 1 ? ' not' : ''} mapped to a rule, so there is nothing to measure. Open it to add rules by hand.`;
-  const left = n.counted ? [] : notWeighed(acceptSuggestions(brew), null, book);
+  const left = n.counted ? [] : notWeighed(acceptSuggestions(brew), null, book, campaign);
   if (left.length) return notWeighedWords(left);
   if (!n.counted) return `${many(n.mapped, 'feature is', 'features are')} mapped, but only to rules no fight shows, such as a skill.`;
   return null;
@@ -126,7 +129,7 @@ export function withOwn(items, homebrew, siblings) {
   });
 }
 /** What its answer is kept under: with the campaign and the measure, so that another of either is another answer. */
-export const answerKey = (item) => `${MARK}-${item.own ? `${item.key}-${item.own.mark}` : item.key}`;
+export const answerKey = (item) => `${markOf(item.campaign)}-${item.own ? `${item.key}-${item.own.mark}` : item.key}`;
 
 /* ------------------------------------------------------------------ */
 /* after it                                                            */
@@ -162,7 +165,7 @@ export function changesOf(brew, result) {
 export function tunedOf(brew, result) {
   const variant = structuredClone(acceptSuggestions(brew));
   for (const { at, to } of result.applied) writeAt(variant.features[at.featureIndex].effects[at.effectIndex], at.path, to);
-  return { applied: result.applied, variant };
+  return { applied: result.applied, variant, by: result.by };
 }
 
 /** Does this number make a subclass stronger as it grows? Average of the dice, and a cost counts the other way. */
@@ -178,13 +181,15 @@ export const isWrongWay = ({ before, applied }) => {
   for (const { at, from, to } of applied) { const key = JSON.stringify(at); ends.set(key, { path: at.path, from: ends.get(key)?.from ?? from, to }); }
   return [...ends.values()].some((c) => (strength(c.path, c.to) - strength(c.path, c.from)) * before > 0);
 };
+/** Nearer by no more than this is the dice, in the campaign the answer came from. */
+const deadbandOf = (result) => (rulesFor(result.by?.campaign) || rulesFor()).deadband;
 /**
  * Did the change do any good in campaigns the search never saw? It was off
  * there too, the same way, and is nearer to level with the new numbers.
  */
-export const isConfirmed = ({ before, check }) => Boolean(check) && Math.abs(check.before) > BAND && check.before * before > 0
-  && Math.abs(check.before) - Math.abs(check.after) > DEADBAND;
-export const isStillOff = ({ after, check }) => Math.max(Math.abs(after), Math.abs(check?.after || 0)) > BAND;
+export const isConfirmed = (result) => Boolean(result.check) && Math.abs(result.check.before) > bandOf(result) && result.check.before * result.before > 0
+  && Math.abs(result.check.before) - Math.abs(result.check.after) > deadbandOf(result);
+export const isStillOff = (result) => Math.max(Math.abs(result.after), Math.abs(result.check?.after || 0)) > bandOf(result);
 
 /**
  * Where a thing stands in the list:
@@ -206,21 +211,21 @@ export function groupOf(item) {
   const { own } = item.result;
   if (own && (!own.judged || own.hold === 'alone')) return 'unjudged';
   if (changesOf(item.brew, item.result).length) return isConfirmed(item.result) ? 'change' : 'unsure';
-  if (isThin(countsOf(item.brew)) || (!own && isUnseen(item.result))) return 'thin';
-  if (Math.abs(item.result.after) <= BAND) return 'level';
+  if (isThin(countsOf(item.brew, item.campaign)) || (!own && isUnseen(item.result))) return 'thin';
+  if (Math.abs(item.result.after) <= bandOf(item.result)) return 'level';
   if (isFloor(item.result)) return 'atleast';
   return own?.hold ? 'held' : 'off';
 }
 
 /** Under, and something in it is not weighed that its sibling has not: at least level, then. */
-export const isFloor = ({ after, left }) => after < -BAND && Boolean(left?.length);
+export const isFloor = (result) => result.after < -bandOf(result) && Boolean(result.left?.length);
 
 /** Why a change is for a person to look at, and not for "Keep all": sentences, or none. */
-export function doubtsOf({ brew, result }) {
+export function doubtsOf({ brew, result, campaign }) {
   return [
     result.back && 'You went back to your own numbers.',
     changesOf(brew, result).some((c) => c.hand) && 'A number in it is your own.',
-    isThin(countsOf(brew)) && 'Less than half of it was measured, so the change may only make up for what is missing.',
+    isThin(countsOf(brew, campaign)) && 'Less than half of it was measured, so the change may only make up for what is missing.',
     isWrongWay(result) && (result.before > 0 ? 'It came out too strong, and this should make it stronger still.' : 'It came out too weak, and this should make it weaker still.'),
     isStillOff(result) && 'It is still not level after the change.',
   ].filter(Boolean);
@@ -239,16 +244,18 @@ export function offWords(n, left = []) {
 }
 
 const AXES = { dDmg: ['it does less damage', 'it does more damage'], dSurv: ['the hero goes down more often', 'the hero goes down less often'] };
+/** The written campaign has three parts, and its toughness is the harm that lands on the hero. */
+const AXES_WRITTEN = { dDmg: AXES.dDmg, dSurv: ['the hero takes more harm', 'the hero takes less harm'], dCtl: ['it keeps less harm off its friends', 'it keeps more harm off its friends'] };
 /** What most of a difference comes from, or null when it is level. */
 export function mostly(result) {
-  if (Math.abs(result.after) <= BAND || !result.axes) return null;
+  if (Math.abs(result.after) <= bandOf(result) || !result.axes) return null;
   const [axis, n] = Object.entries(result.axes).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0];
-  return `Mostly because ${AXES[axis][n > 0 ? 1 : 0]}.`;
+  return `Mostly because ${('dCtl' in result.axes ? AXES_WRITTEN : AXES)[axis][n > 0 ? 1 : 0]}.`;
 }
 
 /** What the measure saw of it: "3 of its 6 features are in the measure. 2 are not mapped..." */
-export function seenWords(brew) {
-  const { all, mapped: known, counted } = countsOf(brew);
+export function seenWords(brew, campaign = null) {
+  const { all, mapped: known, counted } = countsOf(brew, campaign);
   if (counted === all) return `${all === 1 ? 'Its one feature is' : `All ${all} features are`} in the measure.`;
   const left = [all - known ? `${all - known} not mapped` : '', known - counted ? `${known - counted} with rules no fight shows` : ''].filter(Boolean);
   return `${counted} of its ${all} features ${counted === 1 ? 'is' : 'are'} in the measure. Left out: ${inWords(left)}.`;
@@ -263,24 +270,48 @@ export const STOPPED = 'stopped';
 export const CLOSED = 'closed';
 
 /**
- * A list that is worked off. `openLanes()` gives [{ measure(brew, sibling, own),
- * close() }]; `cache` has get and set, by answerKey(); `changed(what)` is told of
+ * What is still good of the answers a device kept: [[key, result]], each by the
+ * mark of its own key. Neither another version of the app nor another campaign
+ * throws an answer away; one of an older measure goes, or without any mark.
+ */
+export const currentRows = (rows) => (Array.isArray(rows) ? rows : []).filter((r) => Array.isArray(r) && r[1] && isCurrentKey(r[0]));
+
+/** Keep `result` in this Map. When there is room for `most` only, the oldest of a campaign that is not the chosen one goes first. */
+export function keepRow(rows, key, result, most, campaign = null) {
+  rows.delete(key);
+  rows.set(key, result);
+  const mark = `${markOf(campaign)}-`;
+  while (rows.size > most) {
+    const old = [...rows.keys()].filter((k) => k !== key);
+    rows.delete(old.find((k) => !k.startsWith(mark)) ?? old[0]);
+  }
+}
+
+/**
+ * A list that is worked off. `openLanes()` gives [{ measure(brew, sibling, own,
+ * campaign), close() }]; `cache` has get and set, by answerKey(); `changed(what)` is told of
  * every step. Stopped and started again it goes on where it was.
+ *
+ * What is added is measured in the first campaign, or in the one add() is told.
+ * One of a class of the user's own always in the first: the bands between
+ * classes are worked out for no other.
  */
 export function makeRun({ openLanes, siblings, cache, changed = () => {} }) {
   const items = [];
-  const known = new Map();      // class -> what its sibling came to, and it is measured once
+  const known = new Map();      // campaign and class -> what its sibling came to there, and it is measured once
   const asking = new Set();     // the classes whose sibling is being measured now
   let lanes = null;
   let waiting = [];
   let took = [];                // milliseconds of each, for the time that is left
-  const classOf = (item) => item.own?.mark || String(item.brew.class).toLowerCase();
+  const classOf = (item) => `${markOf(item.campaign)}|${item.own?.mark || String(item.brew.class).toLowerCase()}`;
   const wake = () => { const all = waiting; waiting = []; all.forEach((go) => go()); };
 
-  function add(more) {
-    for (const item of more) {
-      if (items.some((x) => x.key === item.key && x.where === item.where)) continue;
-      const why = item.why || whyNot(item.brew, siblings, item.own);
+  function add(more, chosen = null) {
+    for (const one of more) {
+      const { campaign: _, ...rest } = one;
+      const item = chosen && !one.own ? { ...rest, campaign: chosen } : rest;
+      if (items.some((x) => x.key === item.key && x.where === item.where && idOf(x.campaign) === idOf(item.campaign))) continue;
+      const why = item.why || whyNot(item.brew, siblings, item.own, item.campaign);
       const had = why ? null : cache.get(answerKey(item));
       items.push({ ...item, ...(why ? { status: 'cannot', why } : had ? { status: 'done', result: had } : { status: 'waits' }) });
     }
@@ -310,7 +341,7 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {} }) {
       const t0 = Date.now();
       try {
         // eslint-disable-next-line no-await-in-loop
-        const { sibling, ...result } = await lane.measure(acceptSuggestions(item.brew), known.get(cls) || null, item.own ? { cls: item.own.cls, subs: item.own.subs } : null);
+        const { sibling, ...result } = await lane.measure(acceptSuggestions(item.brew), known.get(cls) || null, item.own ? { cls: item.own.cls, subs: item.own.subs } : null, item.campaign || null);
         const had = known.get(cls);
         if (sibling) known.set(cls, { ...sibling, b: sibling.b || had?.b || null, c: sibling.c || had?.c || null });
         took.push(Date.now() - t0);
