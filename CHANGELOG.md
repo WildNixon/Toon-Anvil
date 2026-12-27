@@ -15,6 +15,11 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Changed
+- **What was measured stays when the app gets a new version.** Until now every answer was
+  thrown away then, and measured anew. An answer goes only when the measure it came from
+  is not used any more.
+
 ## [3.15.0] - 2026-12-27
 
 Checks: a skill, a tool or a saving throw outside a fight, from "what are my
@@ -326,9 +331,6 @@ any page that is still open.
   talk, which has its own.
 - A check card is drawn at a table with or without a fight.
 - The measure is about three times as quick.
-- **What was measured stays when the app gets a new version.** Until now every answer was
-  thrown away then, and measured anew. An answer goes only when the measure it came from
-  is not used any more.
 - **The balance number is the average of two things**: the damage a hero does, and how
   often the hero goes down in a fight. Why it changed stands under Fixed. Inside the
   10% it now says "No large difference seen" and no longer "Balanced".
