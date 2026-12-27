@@ -422,6 +422,10 @@ class ANoticeAmongThePlaces(Case):
                 w = sheet(seed).w
                 s = {"title": "The Lands of the Weir", "text": "Written by Orla Reed. Copyright 2021 Orla Reed. All rights reserved. " + w.prose(6)}
                 self.assertFalse(pdf_places.about_itself(s, True))
+        house = ("Weir Press is a small house of one person, and it makes books on bells and reeds for any table that likes them. We hope that you like this one as much as we liked to make it. "
+                 "\u00a9 Weir Press. All Rights Reserved. The Weir Press name and its reed are protected by copyright. "
+                 "Any reproduction or unauthorized use of what stands in here is prohibited without the express written permission of Weir Press.")
+        self.assertTrue(pdf_places.about_itself({"title": "Who We Are", "text": house}))
         self.assertTrue(pdf_places.about_itself({"title": "Small Print", "text": "Copyright 2021 Orla Reed. All rights reserved. The Weir and its bell are trademarks of Orla Reed. " + LAWFUL}, True))
 
     def test_a_notice_on_the_first_page_does_not_make_it_a_cover(self):

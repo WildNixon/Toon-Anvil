@@ -45,7 +45,7 @@ ABOUT_IT = re.compile(r"^(?:table of )?contents$|^(?:backer )?credits?\b|^(?:ope
 # The same deep in a book, where "The Book" or "Contents" may be of a room.
 ABOUT_DEEP = re.compile(r"^(?:backer )?credits?$|^(?:open game )?licen[sc]es?$|^about (?:the |this )?(?:authors?|artists?|publishers?|book)$|^legal (?:notices?|information|text)$", re.I)
 # Whom the words belong to. A thief may leave her trademark, and a guild hold the copyright of its maps: that is a story.
-LEGAL = re.compile(r"\u00a9|\bCopyright\b|\bCOPYRIGHT\b|(?i:\b(?:is|are) (?:an? )?(?:registered )?trade ?marks?\b|\bregistered trade ?marks?\b|\btrade ?marks? (?:of|and)\b|\bcopyrighted\b|\ball rights reserved\b|"
+LEGAL = re.compile(r"\u00a9|\bCopyright\b|\bCOPYRIGHT\b|(?i:\b(?:is|are) (?:an? )?(?:registered )?trade ?marks?\b|\bregistered trade ?marks?\b|\btrade ?marks? (?:of|and)\b|\bcopyrighted\b|\bprotected by copyright\b|\bunauthori[sz]ed (?:use|copying|reproduction)\b|\bwritten permission|\ball rights reserved\b|"
                    r"\bopen game (?:licen[sc]e|content)\b|\bproduct identity\b|\bcommunity content\b|\bfan content policy\b|\bunder (?:the|an?|this) [^.]{0,50}\b(?:licen[sc]e|agreement)\b)")
 SENTENCE = re.compile(r"(?<=[.!?])\s+|\n\n")
 FRONT = re.compile(r"^(?:introduction|foreword|preface|inspiration|acknowledge?ments?|(?:design|designer'?s) notes|(?:creator |author )?bios?|bibliography|the authors)\b", re.I)
@@ -65,12 +65,12 @@ def _plain(title):
 
 
 def about_itself(s, top=False):
-    """Is this chapter about the book: its credits, its licence, its trade marks? A line on who drew the map makes no notice of a room: most of the sentences must be of that kind."""
+    """Is this chapter about the book: its credits, its licence, its trade marks? A line on who drew the map makes no notice of a room: a good part of its words must stand in sentences of that kind."""
     if (ABOUT_IT if top else ABOUT_DEEP).match(s["title"].strip(" :")):
         return True
     said = [x for x in SENTENCE.split(s["text"]) if WORD.search(x)]
     legal = [x for x in said if LEGAL.search(x)]
-    return len(legal) > 1 and 2 * sum(len(WORD.findall(x)) for x in legal) >= sum(len(WORD.findall(x)) for x in said)
+    return len(legal) > 1 and 5 * sum(len(WORD.findall(x)) for x in legal) >= 2 * sum(len(WORD.findall(x)) for x in said)
 
 
 def _sum(counts):
