@@ -148,6 +148,38 @@ class Sent(Screens):
         desk.locator("#deeds-desk").wait_for(state="hidden")
         self.came(lambda: [e["payload"]["on"] for e in self.story("play_marked")], [True, False])
 
+    def marks(self):
+        return [e["payload"]["on"] for e in self.story("play_marked")]
+
+    def test_a_dm_who_has_left_runs_nothing(self):
+        phone, desk = self.phone(), self.desk()
+        desk.goto("about:blank")                                         # as closing the tab does
+        self.came(self.marks, [True, False])
+        self.write(phone, "spell_cast", {"level": 1})
+        desk = self.desk()                                               # back again, and Run is pressed
+        self.write(phone, "rest_long", {})
+        self.shows(desk, "A deed waits for your word", "#deeds-desk")
+        self.shows(desk, "Well rested", "#deeds-desk")
+        self.assertNotIn("First spell", desk.inner_text("#deeds-desk"))
+
+    def test_a_dm_who_comes_back_to_set_up_runs_nothing(self):
+        """Their laptop went dark in the middle of the game, and no page could say goodbye."""
+        self.post("/api/events", [{"id": "on", "ts": "2026-03-01T12:00:00Z", "type": "play_marked", "cat": "world", "v": 2, "payload": {"on": True}}], token=self.dm)
+        self.open("dm-screen", role="dm", token=self.dm)
+        self.came(self.marks, [True, False])
+
+    def test_a_second_screen_of_the_dm_that_closes_leaves_the_game_running(self):
+        phone, desk = self.phone(), self.desk()
+        second = self.desk()
+        desk.wait_for_timeout(2500)
+        was = self.marks()
+        second.goto("about:blank")
+        self.came(self.marks, was + [False, True])
+        desk.wait_for_timeout(2500)
+        self.assertEqual(self.marks(), was + [False, True], "and the two do not go on contradicting each other")
+        self.write(phone, "spell_cast", {"level": 1})
+        self.shows(desk, "First spell", "#deeds-desk")
+
     def test_send_all_is_one_announcement(self):
         phone, desk = self.phone(), self.desk()
         for type_, payload in (("spell_cast", {"level": 1}), ("rest_long", {}), ("roll", {"nat": 20})):

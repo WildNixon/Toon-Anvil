@@ -28,6 +28,9 @@ and are left as they are.
   ZIP, and each page that opened wrote a fault in the app's window.
 - **The turn order of a fight shows the heroes as they are.** On the players' screens it kept the
   hit points and conditions of the last turn: somebody who was down stood there at full.
+- **No deed is earned after the DM has left.** A DM's page that closes while the game runs now ends
+  the running, and one that opens in Set up does so too. A second screen of the DM's keeps the
+  game going.
 
 ## [3.15.0] - 2026-12-27
 
