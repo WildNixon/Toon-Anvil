@@ -1,4 +1,4 @@
-For Toon Anvil 3.15, with the checks and the encounter room.
+For Toon Anvil 3.15, with the checks.
 
 # One evening to try it out
 
