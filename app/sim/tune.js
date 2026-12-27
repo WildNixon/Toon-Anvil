@@ -22,6 +22,7 @@ import { makeCharacter } from './campaign.js';
 import { inert, notWeighed, ruled } from './executable.js';
 import { playFitted } from './fitted.js';
 import { MEASURED_BY } from './measured.js';
+import { unweighed } from './ownhero.js';
 
 /** SRD sibling each homebrew subclass is measured against. */
 export const SIBLING = {
@@ -151,11 +152,17 @@ export function score(mine, sib) {
 export const wordOf = (composite, left = [], band = HOW.band) => (Math.abs(composite) <= band ? 'level'
   : composite > 0 ? 'over' : left?.length ? 'atleast' : 'under');
 
-/** What no fight weighs in a subclass of one of the standard classes and its sibling has not. `book` is { spells, mechanics }. */
+/**
+ * What no fight weighs in a subclass of one of the standard classes and its
+ * sibling has not, what is only in words among it: a number made stronger would
+ * make up for just that. `book` is { spells, mechanics }.
+ */
 export function leftOut(brew, sources, book = null) {
   const classId = String(brew.class || '').toLowerCase();
   const its = (sources.classes || []).find((c) => c.id === classId)?.subclasses?.find((s) => s.id === SIBLING[classId]);
-  return notWeighed(brew, its && ruled(its, classId, sources.srdEffects), book);
+  const beside = its && ruled(its, classId, sources.srdEffects);
+  const named = notWeighed(brew, beside, book);
+  return [...named, ...(book ? unweighed(brew, beside, book).filter((x) => !named.some((n) => n.name === x.name)) : [])];
 }
 
 /**

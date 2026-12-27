@@ -30,12 +30,16 @@ export function fitted(sheet) {
     .map((a) => ({ ...a, action: economyOf(a), worth: a.expectedDamage }))
     .filter((a) => a.action === 'bonus' || a.worth > own)
     .sort((a, b) => b.worth - a.worth);
-  // A spent pool is no reason for a rest: one that is paid for came out three
-  // times as strong as the same blow for nothing, because everybody rested more.
+  // No pool is a reason for a rest but the one its magic is paid from, as pact
+  // slots are: a blow with a price came out three times as strong as the same for
+  // nothing, because everybody rested more. A pool that holds nothing at all, of
+  // a hero whose modifier is 0, reads as used up, and sent them after every fight.
   const magic = (sheet.saveDcs || []).map((x) => x.points?.pool);
-  const spent = [...actions, ...(sheet.reactions || [])].map((e) => e.cost?.resource).filter((name) => name && !magic.includes(name));
-  const resources = (sheet.resources || []).map((r) => (spent.includes(r.name) ? { ...r, quiet: true } : r));
-  return { ...sheet, actions, resources };
+  const resources = (sheet.resources || []).map((r) => (magic.includes(r.name) && r.max > 0 ? r : { ...r, quiet: true }));
+  // A reaction saved before it had its price is paid from the uses of its own feature.
+  const its = (e) => resources.find((r) => r.name === e.name && r.source === e.from);
+  const reactions = (sheet.reactions || []).map((e) => (!e.cost && its(e) ? { ...e, cost: { resource: e.name, amount: 1 } } : e));
+  return { ...sheet, actions, reactions, resources };
 }
 
 /** Healing spells take the turn and the slot, and nobody is healed: the hero fights on instead. */

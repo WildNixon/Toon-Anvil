@@ -222,14 +222,20 @@ What a player does reaches the fight. Reload any page that is still open.
     simulated fight plays what a condition, a push or a help does. Neither side is
     played with such actions any more, so that they are worth nothing whatever they
     cost: paid from a pool that a short rest fills, one still sent the whole party to
-    rest and counted for that. They are named beside the number, as "Not weighed". So
-    are damage to an area, for the number has only damage to one foe, and healing
-    spells, which heal nobody in these fights. While there is one that its neighbour
+    rest and counted for that, and so did a pool that holds nothing, such as one of a
+    Charisma modifier of 0. They are named beside the number, as "Not weighed". So
+    are damage to an area, for the number has only damage to one foe, healing
+    spells, which heal nobody in these fights, a feature that is only in words, and
+    advantage or temporary hit points of a feature, which no fight uses. While there is one that its neighbour
     has not, a subclass is called "at least level" and never under, and no number is
     made stronger to make up for it.
   - *An action was used in place of better attacks*, and one behind an idle one was never
     used, nor was a Magic action. The hero now uses the best there is, and none that does
     less than the own attacks.
+  - *A reaction with a limit counted as if it had none.* One that can be used once a day
+    was as strong as the same one every round. It now pays with its uses.
+  - *Dice that hurt no foe counted as damage*: those a hero takes, those an ally is
+    spared, and those that heal.
   - *The search raised a price until nobody could pay it.* It changes no number of
     something no fight weighs, and no price goes above what the pool holds.
   - Many verdicts change. By a count made from stored runs before this was built, 75 of
@@ -313,8 +319,9 @@ What a player does reaches the fight. Reload any page that is still open.
 - The balance hardly sees one point of armour class, and of holding foes, healing and
   help for others it sees nothing. The simulated days and fights are the same as before,
   with one hero and three plain allies; healing spells heal nobody there. The damage of
-  an action is counted, but not taken off the foe, so one that takes the whole turn comes
-  out a little too low. It is named, and never called under for that.
+  an action is counted, but not taken off the foe, so one that takes the whole turn can
+  come out 20 points or more too low, and even below the subclass without it. It is
+  named, and never called under for that.
 - "Plays most like" in the play guide is silent until the reference library is measured
   again on the simulator page. The numbers that came with the app are of an older
   measure, and are no longer laid beside new ones.

@@ -38,6 +38,7 @@ const PLANT = { resist: [{ type: 'resistance', types: ['bludgeoning', 'piercing'
   paid: [act({ cost }), pool], paidturn: [act({ action: 'magic', cost, save: { ability: 'wis', dc: 'spell' }, conditions: ['frightened'] }), pool],
   area: [act({ action: 'action', expectedDamage: 28, aoe: true })], heals: [{ type: 'always_prepared_spells', byLevel: { 3: ['Cure Wounds', 'Healing Word'] } }],
   feeble: [act({ action: 'action', expectedDamage: 3 })], strong: [act({ action: 'magic', expectedDamage: 40 })],
+  empty: [act({ cost, conditions: ['frightened'] }), { ...pool, max: 'cha' }], bare: [{ ...pool, max: 'cha' }], hollow: [{ ...pool, max: '0' }],
   blow: [act({ expectedDamage: 9 })], second: [act({ name: 'Lamp Wink' }), act({ expectedDamage: 9 })], paidblow: [act({ expectedDamage: 9, cost }), pool] };
 // By the way the app itself makes the number, and not by a sum of our own.
 const HAD = {};
@@ -68,7 +69,7 @@ class TheSign(unittest.TestCase):
         ask_for = lambda some: long("""
 for (const k of %s) {
   out[k] = {};
-  for (const [name, seeds] of [['resist', 4], ['hp2', 4], ['idle', 1], ['prone', 1], ['paid', 1], ['paidturn', 1], ['area', 1], ['heals', 1],
+  for (const [name, seeds] of [['resist', 4], ['hp2', 4], ['idle', 1], ['prone', 1], ['paid', 1], ['paidturn', 1], ['area', 1], ['heals', 1], ['empty', 1], ['bare', 1], ['hollow', 1],
     ['feeble', 4], ['strong', 1], ['blow', 1], ['second', 1], ['paidblow', 1]]) out[k][name] = await number(k, PLANT[name], seeds);
 }""" % json.dumps(some))  # noqa: E731
         with ThreadPoolExecutor(2) as two:
@@ -85,9 +86,17 @@ for (const k of %s) {
 
     def test_an_action_without_an_effect_moves_the_number_by_nothing(self):
         # Paid from a pool that a short rest fills, it sent the whole party to rest: 17 points for nothing.
-        for what in ("idle", "prone", "paid", "paidturn"):
+        for what in ("idle", "prone", "paid", "paidturn", "empty", "bare", "hollow"):
             with self.subTest(what):
                 self.assertEqual(self.of(what), dict.fromkeys(CLASSES, 0))
+
+    def test_an_empty_pool_of_magic_sends_nobody_to_rest_either(self):
+        got = ask('''
+const { fitted } = await import(app + 'sim/fitted.js'); const { shouldShortRest } = await import(app + 'sim/policy.js');
+const pool = (name, current, max) => ({ name, current, max, recharge: 'short' });
+const rests = (...resources) => shouldShortRest(fitted({ hp: { current: 9, max: 9 }, attacks: [], resources, saveDcs: [{ points: { pool: 'Glow' } }] }), 1);
+console.log(JSON.stringify([rests(pool('Glow', 0, 0)), rests(pool('Glow', 0, 4)), rests(pool('Glow', 4, 4)), rests(pool('Odd', 0, 4))]));''')
+        self.assertEqual(got, [False, True, False, False], "a spent pool of magic is a reason to rest, as pact slots are")
 
     def test_what_is_named_as_not_weighed_moves_it_by_nothing_too(self):
         for what in ("area", "heals"):
@@ -102,6 +111,48 @@ for (const k of %s) {
         self.assertEqual({k: n for k, n in self.of("blow").items() if n <= 0.05}, {})
         self.assertEqual(self.of("second"), self.of("blow"), "the idle one before it takes no turn from it")
         self.assertEqual({k: v for k, v in self.got.items() if not 0 < v["paidblow"] < v["blow"]}, {})
+
+
+MAP = """
+const { acceptSuggestions, suggestForFeature } = await import(app + 'homebrew/mapping.js');
+const from = (k, name, text) => acceptSuggestions({ class: k, features: [{ id: 'p', name, level: 3, text, suggestions: suggestForFeature({ id: 'p', name, level: 3, text }, { class: k }) }] }).features[0].effects;
+const WARD = 'When you are hit by an attack, you can use your Reaction to halve the damage.'; const ONCE = " Once you use this feature, you can't use it again until you finish a Long Rest.";
+"""
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TheReaction(unittest.TestCase):
+    def test_one_with_a_limit_is_weaker_than_the_same_without(self):
+        got = long(MAP + """
+for (const k of ['fighter', 'rogue', 'cleric']) {
+  const once = from(k, 'Lamp Ward', WARD + ONCE);
+  out[k] = [await number(k, from(k, 'Lamp Ward', WARD), 2), await number(k, once, 2), await number(k, once.map(({ cost: _, ...e }) => e), 2)];
+}""")
+        for k, (free, once, saved) in got.items():
+            with self.subTest(k):
+                self.assertGreater(free, 0)
+                self.assertLess(once, free * 0.75, "once a day is not every round")
+                self.assertEqual(saved, once, "a rule that was saved without its price is weighed with it too")
+
+    def test_its_price_is_its_own_or_that_of_its_sentence(self):
+        got = ask(MAP + """
+const cost = (k, text) => from(k, 'Lamp Ward', text).find((e) => e.type === 'reaction_option').cost;
+console.log(JSON.stringify([cost('fighter', WARD), cost('fighter', WARD + ONCE), cost('monk', 'When you are hit by an attack, you can use your Reaction to expend 1 Focus Point and halve the damage.'),
+  cost('monk', WARD + ' Afterwards you can expend 1 Focus Point to walk away.')]));""")
+        self.assertEqual(got, [None, {"resource": "Lamp Ward", "amount": 1}, {"resource": "Focus Points", "amount": 1}, None])
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TheDice(unittest.TestCase):
+    def test_dice_that_hurt_no_foe_are_no_damage(self):
+        got = ask(MAP + """
+const does = (text) => from('fighter', 'Lamp Deal', `As a Bonus Action, ${text}`).find((e) => e.type === 'action_option').expectedDamage ?? null;
+console.log(JSON.stringify({ none: ['an ally within 30 feet takes 1d10 less damage from each attack.', 'an ally takes 1d10 fewer points of damage.', 'you lessen a blow by 1d8 damage. You reduce it by 1d8 points of damage.',
+    'you take 1d6 Necrotic damage and shine.', 'you then take 2d6 Fire damage.', 'you deal 1d6 Fire damage to yourself.', 'you regain 2d8 Hit Points when you take damage.', 'you subtract 1d8 from the damage.'].map(does),
+  some: ['one creature takes 2d6 Force damage.', 'you take 1d6 Necrotic damage, and one creature takes 2d6 Force damage.', 'a foe near you must save or take 2d6 Cold damage.', 'you deal 2d6 Force damage.', 'you both take 2d6 Fire damage.',
+    'you reduce its Speed to 0 and it takes 2d6 Cold damage.', 'the creature that hit you takes 2d6 Fire damage.', 'you regain 1d8 Hit Points and it takes 2d6 Fire damage.'].map(does) }));""")
+        self.assertEqual(got["none"], [None] * 8)
+        self.assertEqual(got["some"], [7] * 8)
 
 
 @unittest.skipUnless(NODE, "node is not installed")
@@ -172,11 +223,52 @@ const split = x.executableSplit({ features: [f('a', { type: 'temp_hp', value: 'l
 out.split = [split.executed, split.inert, Object.keys(split.reasons).sort()];
 console.log(JSON.stringify(out));""")
         self.assertEqual(got["area"], ["Not weighed: Reed Burst. Only damage to one foe is in the number, and not damage to an area.", "atleast"])
-        self.assertEqual(got["turn"], ["Weighed only in part: Reed Blow. It takes the place of an attack, and its damage is counted but not taken off the foe.", "atleast"])
+        self.assertEqual(got["turn"], ["Weighed only in part: Reed Blow. It takes the place of an attack, and its damage is counted but not taken off the foe, so the number can come out far too low.", "atleast"])
         self.assertEqual(got["heals"], ["Not weighed: the healing in Warm Hand. No spell heals anybody in these fights.", "atleast"])
         self.assertEqual(got["free"], ["Not weighed: Reed Edge. No fight shows what it does.", "atleast"], "no hero in a fight ever presses it")
         self.assertEqual((got["fire"], got["blow"], got["beside"]), (["", "under"], ["", "under"], []))
         self.assertEqual(got["split"], [{"action_option": 1}, {"temp_hp": 1, "action_option": 1}, ["action_option", "temp_hp"]], "no sheet gives a hero temporary hit points of a feature")
+
+    def test_what_is_only_in_words_is_named_and_never_makes_it_under(self):
+        got = ask('''
+const x = await import(app + 'sim/executable.js'); const { leftOut, wordOf } = await import(app + 'sim/tune.js'); const b = await import(app + 'homebrew/balance.js');
+const book = { spells: await read('compendium/spells.json'), ...(await read('spell-mechanics.json')) };
+const f = (name, ...effects) => ({ id: name, name, level: 3, text: `${name}.`, effects, suggestions: effects.map((effect) => ({ effect, confidence: 1 })) });
+const its = { id: 'champion', name: 'Champion', features: [f('Reed Lore')] };
+const said = (...features) => { const left = leftOut({ id: 'a', class: 'fighter', features }, { classes: [{ id: 'fighter', subclasses: [its] }] }, book); return [x.notWeighedWords(left), wordOf(-0.3, left)]; };
+const edge = f('Edge', { type: 'damage_rider', dice: '1d4', trigger: 'on_hit' });
+const out = { words: said(edge, f('Reed Heart'), f('Reed Song', { type: 'narrative_only' })), one: said(edge, f('Reed Heart')), hearts: said(edge, f('Reed Heart', { type: 'temp_hp', value: 'level' })),
+  saves: said(edge, f('Reed Eyes', { type: 'advantage_rule', mode: 'advantage', on: 'Dexterity saving throws' })), sneak: said(edge, f('Soft Foot', { type: 'advantage_rule', mode: 'advantage', on: 'Stealth checks' })),
+  skill: said(edge, f('Reader', { type: 'proficiency', kind: 'skill', values: ['Arcana'] })), theirs: said(edge, f('Reed Lore')), common: said(edge, f('Ability Score Improvement'), f('Extra Attack')),
+  pool: said(edge, f('Embers', { type: 'resource', name: 'Embers', max: '3' })), full: said(edge, f('Hide', { type: 'hp_bonus', value: 'level' }), f('Plate', { type: 'ac_bonus', value: 1 })) };
+const brew = (...features) => ({ id: 'a', class: 'fighter', features });
+out.seen = [b.seenWords(brew(f('Reed Eyes', { type: 'advantage_rule', mode: 'advantage', on: 'Dexterity saving throws' }))), b.countsOf(brew(edge, f('Hide', { type: 'hp_bonus', value: 'level' }))).counted];
+console.log(JSON.stringify(out));''')
+        self.assertEqual(got["words"], ["Not weighed: Reed Heart, Reed Song. They have no rule yet, only words.", "atleast"])
+        self.assertEqual(got["one"], ["Not weighed: Reed Heart. It has no rule yet, only words.", "atleast"])
+        self.assertEqual(got["hearts"], ["Not weighed: Reed Heart. No fight shows what it does.", "atleast"])
+        self.assertEqual(got["saves"], ["Not weighed: Reed Eyes. No fight shows what it does.", "atleast"])
+        self.assertEqual(got["pool"], ["Not weighed: Embers. No fight shows what it does.", "atleast"])
+        for what in ("sneak", "skill", "theirs", "common", "full"):
+            self.assertEqual(got[what], ["", "under"], what)
+        self.assertEqual(got["seen"], ["0 of its 1 features are in the measure. Left out: 1 with rules no fight shows.", 2])
+
+    def test_a_kind_of_rule_is_in_the_measure_when_it_moves_a_fight_and_only_then(self):
+        got = long('''
+const { EFFECT_TYPES } = await import(app + 'homebrew/effects.js'); const { inFight } = await import(app + 'sim/ownhero.js'); const { playFitted } = await import(app + 'sim/fitted.js');
+// Strong enough to be seen in one campaign. What is not here is its own example.
+const strong = { ac_formula: { base: 18, ability: 'dex' }, ac_bonus: { value: 4, needsArmor: false }, save_bonus: { value: 8 }, ability_set: { ability: 'con', value: 26 }, crit_range: { range: 10 }, unarmed_strike: { die: '4d12', types: ['force'] },
+  ability_substitution: { replace: 'int', with: 'dex', scope: ['save_dc', 'spell_attack'] }, resistance: { types: ['slashing', 'piercing', 'bludgeoning'] }, immunity: { types: ['slashing', 'piercing', 'bludgeoning'] }, advantage_rule: { mode: 'advantage', on: 'Dexterity saving throws' },
+  action_option: { action: 'bonus', expectedDamage: 9 }, reaction_option: { trigger: 'takes_damage', response: { kind: 'reduce_damage', halve: true } }, always_prepared_spells: { byLevel: { 3: ['Scorching Ray'], 5: ['Fireball'] } }, damage_rider: { trigger: 'on_hit', dice: '3d6', damageType: 'force' } };
+const run = (k, effects) => { const brew = planted(k, effects); const { metrics } = playFitted({ ...rules, sources: { ...lists, srdEffects, homebrew: [brew] }, classId: k, subclassId: brew.id, seed: 0, maxLevel: 12 }); return JSON.stringify([metrics.dpr, metrics.fallRate]); };
+const plain = { fighter: run('fighter', []), wizard: run('wizard', []), cleric: run('cleric', []) };
+for (const type of Object.keys(EFFECT_TYPES)) {
+  if (type === 'resource') continue;                 // counts with what it pays for
+  const e = { type, ...(strong[type] || EFFECT_TYPES[type].example) };
+  out[type] = [Object.keys(plain).some((k) => run(k, [e]) !== plain[k]), Boolean(inFight(e, new Set(), rules))];
+}''')
+        self.assertEqual({k: v for k, v in got.items() if v[0] != v[1]}, {}, "[it moved a fight, it is said to]")
+        self.assertGreater(sum(v[0] for v in got.values()), 10)
 
     def test_the_list_counts_a_pool_only_with_what_it_pays_for(self):
         got = ask("""
@@ -231,10 +323,12 @@ const idle = { id: 'p', name: 'Lamp Dance', level: 3, text: '', effects: PLANT.i
 const go = async (brew) => { const r = await tune({ ...rules, sources: { ...lists, srdEffects, homebrew: [brew] }, brew, seeds: 1, maxRounds: 1, maxLevel: 8,
   measured: { mine: { stDpr: 5, fallRate: 0.6 }, sibling: { stDpr: 10, fallRate: 0.3 } } }); return [r.history.length, r.applied.length, r.reason, r.left, r.by]; };
 out.idle = await go(weak([idle]));
+out.words = await go(weak([{ id: 'w', name: 'Reed Heart', level: 3, text: 'You gain Temporary Hit Points.', effects: [] }]));
 """)
         self.assertEqual(got["idle"][:2], [1, 0], "not one campaign was played for it")
         self.assertIn("not weighed", got["idle"][2])
         self.assertEqual(got["idle"][3], [{"name": "Lamp Dance", "more": False}])
+        self.assertEqual((got["words"][:2], got["words"][3]), ([1, 0], [{"name": "Reed Heart", "more": False, "why": "words"}]))
         self.assertEqual(got["idle"][4], {"campaign": 1, "measure": 4}, "the answer says where it came from")
 
     def test_the_bars_are_the_ones_that_are_used(self):

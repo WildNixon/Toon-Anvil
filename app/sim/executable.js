@@ -71,9 +71,18 @@ export const NOT_EXECUTED = {
   proficiency: 'skill and tool proficiencies do not affect simulated combat',
   condition_immunity: 'monsters in the corpus rarely apply conditions',
   speed_grant: 'movement is abstracted; positioning is not simulated',
+  advantage_rule: 'no roll of a simulated fight is made with it',
   temp_hp: 'derive() gives no feature\'s temporary hit points to the hero',
   narrative_only: 'flavour, by definition not mechanical',
 };
+
+/**
+ * What derive() turns into a number a fight reads, beside EXECUTABLE. Whatever is
+ * in neither does nothing there, and tests/test_balance_sign.py plays each kind
+ * a homebrew feature can have to see that this is so.
+ */
+export const FELT = new Set(['ac_bonus', 'ac_floor', 'save_bonus', 'ability_set', 'ability_increase', 'ability_substitution', 'hp_bonus', 'hp_max',
+  'attack_bonus', 'damage_bonus', 'extra_attacks', 'initiative_bonus', 'check_bonus', 'spell_dc']);
 
 /** Split a brew's effects into what will be measured and what will not. */
 export function executableSplit(brew) {
@@ -184,13 +193,14 @@ export function notWeighed(thing, beside = null, book = null) {
 export function notWeighedWords(list) {
   const of = (why) => (list || []).filter((x) => (x.why || null) === why);
   const names = (some) => some.map((x) => x.name).join(', ');
-  const [plain, area, heals, turn] = [null, 'area', 'heals', 'turn'].map(of);
+  const [plain, area, heals, words, turn] = [null, 'area', 'heals', 'words', 'turn'].map(of);
   return [
     plain.length && `Not weighed: ${plain.map((x) => (x.more ? `${x.name} beyond its damage` : x.name)).join(', ')}. No fight shows what ${
       plain.length > 1 ? 'they do' : plain[0].more ? 'else it does' : 'it does'}.`,
     area.length && `Not weighed: ${names(area)}. Only damage to one foe is in the number, and not damage to an area.`,
     heals.length && `Not weighed: the healing in ${names(heals)}. No spell heals anybody in these fights.`,
-    turn.length && `Weighed only in part: ${names(turn)}. ${turn.length > 1 ? 'Each takes' : 'It takes'} the place of an attack, and its damage is counted but not taken off the foe.`,
+    words.length && `Not weighed: ${names(words)}. ${words.length > 1 ? 'They have' : 'It has'} no rule yet, only words.`,
+    turn.length && `Weighed only in part: ${names(turn)}. ${turn.length > 1 ? 'Each takes' : 'It takes'} the place of an attack, and its damage is counted but not taken off the foe, so the number can come out far too low.`,
   ].filter(Boolean).join(' ');
 }
 

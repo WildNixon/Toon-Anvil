@@ -15,11 +15,11 @@
 import { acceptSuggestions, isOn } from './mapping.js';
 import { cap, inWords, ownOf } from '../core/store.js';
 import { fingerprint, numberName, readAt, same, withOwnNumbers, writeAt } from './rules.js';
-import { inert, NOT_EXECUTED, notWeighed, notWeighedWords } from '../sim/executable.js';
+import { notWeighed, notWeighedWords } from '../sim/executable.js';
 import { MARK } from '../sim/measured.js';
 import { hashString } from '../core/rng.js';
 import { mainAbilities } from '../sim/closest.js';
-import { playable } from '../sim/ownhero.js';
+import { inFight, spentBy } from '../sim/ownhero.js';
 
 /** As in tune.js: this far from its sibling is as good as level with it. */
 export const BAND = 0.10;
@@ -33,10 +33,6 @@ const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 /* ------------------------------------------------------------------ */
 
 const mapped = (f) => (f.effects || []).filter((e) => e.type !== 'narrative_only');
-/** Does a simulated fight weigh this rule? A skill is a rule, and no fight asks for it. A pool counts when something that is weighed is paid from it: `spent`. */
-const inFights = (e, spent) => (e.type === 'resource' ? spent.has(String(e.name).toLowerCase()) : ['reaction_option', 'action_option'].includes(e.type) ? inert(e) !== 'all'
-  : e.type === 'always_prepared_spells' ? Object.values(e.byLevel || {}).flat().some((name) => playable(name, book))
-    : !(e.type in NOT_EXECUTED));
 /** What the simulator knows of spells, { spells, mechanics }. Until it is told, no spell counts: Light and Knock are in no fight. */
 let book = { spells: [], mechanics: {} };
 export const useSpells = (known) => { book = known; };
@@ -44,9 +40,9 @@ export const useSpells = (known) => { book = known; };
 /** Of how many features the measure knows something: { all, mapped, counted }. */
 export function countsOf(brew) {
   const { features } = acceptSuggestions(brew);
-  const spent = new Set(features.flatMap(mapped).filter((e) => e.cost?.resource && inert(e) !== 'all').map((e) => String(e.cost.resource).toLowerCase()));
+  const spent = spentBy(features);
   return { all: features.length, mapped: features.filter((f) => mapped(f).length).length,
-    counted: features.filter((f) => mapped(f).some((e) => inFights(e, spent))).length };
+    counted: features.filter((f) => mapped(f).some((e) => inFight(e, spent, book))).length };
 }
 /** So little of it was in the measure that its answer says little about the subclass. */
 export const isThin = ({ all, counted }) => counted * 2 < all;
