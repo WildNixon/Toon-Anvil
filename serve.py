@@ -309,6 +309,8 @@ def book_answer(entry: dict, digest: str) -> dict:
         "pages": entry.get("pages"),
         "error": entry.get("error"),
         **shelf_mod.found_in(entry),
+        # A book that failed this time keeps what it gave before. Why it failed is the news.
+        **({"say": entry["say"], "why": entry.get("why")} if entry.get("error") and entry.get("say") else {}),
     }
 
 
@@ -2954,7 +2956,10 @@ class Handler(SimpleHTTPRequestHandler):
             entry = shelf_mod.refresh(digest, _shelf_paths(), INBOX, asked=True, told=told if told in shelf_mod.TOLD else None)
             if not entry:
                 return self._send_json({"error": "no such book in the library"}, 404)
-            return self._send_json(book_answer(entry, digest))
+            answer = book_answer(entry, digest)
+            if shelf_mod.is_gone(entry, digest, INBOX):        # then nothing was read, and nobody is to think so
+                answer.update(say=shelf_mod.GONE, error=shelf_mod.GONE, why="gone")
+            return self._send_json(answer)
 
         if parsed.path == "/api/shelf/remove":
             # Undo an accidental drop. ONLY for uploads: an uploaded file's
@@ -3943,7 +3948,7 @@ class Handler(SimpleHTTPRequestHandler):
                 # a re-extraction (better splitter, CLI re-run) updates it,
                 # and the Deck must report what the book yields NOW.
                 written = e.get("written", {})
-                adventure = False
+                adventure = places = False
                 out_dir = e.get("outputDir")
                 if out_dir:
                     rep_fp = Path(out_dir) / "_report.json"
@@ -3951,7 +3956,7 @@ class Handler(SimpleHTTPRequestHandler):
                         if rep_fp.is_file():
                             report = json.loads(rep_fp.read_text(encoding="utf-8"))
                             written = report.get("written", written)
-                            adventure = bool(report.get("adventure"))
+                            adventure, places = bool(report.get("adventure")), bool(report.get("places"))
                     except (OSError, ValueError):
                         pass
                 cats.setdefault(e["category"], []).append({
@@ -3961,7 +3966,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "category": e["category"],
                     "confidence": e.get("confidence"),
                     "evidence": e.get("evidence", []),
-                    "written": written, "adventure": adventure,
+                    "written": written, "adventure": adventure, "places": places,
                     "pages": e.get("pages"),
                     "origin": e.get("origin"),
                     "present": bool(sp and Path(sp).exists()),
@@ -4100,9 +4105,10 @@ class Handler(SimpleHTTPRequestHandler):
 
                     seen = shelf_mod.found_in({"outputDir": str(d)})
                     documents.append({
-                        **{k: seen[k] for k in ("say", "why", "scanned", "ocr", "kinds", "adventure", "sameAs")},
+                        **{k: seen[k] for k in ("say", "why", "scanned", "ocr", "kinds", "adventure", "places", "sameAs")},
                         "hash": report.get("hash"),
                         "stale": report.get("splitter", 0) < shelf_mod.VERSION and d.name in kept,
+                        "gone": 0 < report.get("splitter", 0) < shelf_mod.VERSION and d.name not in kept,
                         "document": d.name,
                         "source": report.get("file", d.name),
                         "pages": report.get("pages"),

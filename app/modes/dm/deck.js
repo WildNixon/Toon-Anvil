@@ -1304,6 +1304,7 @@ function shelfBlock() {
     const open = (words, adventure) => el('button', {
       class: 'act ghost small', onClick: () => openBook(b.document || b.slug, b.name, adventure) }, words);
     if (holdsAdventure(b)) row.append(open('Open this adventure', true));
+    else if (b.places) row.append(open('Open its places', true));
     if (b.category === 'settings') row.append(open('Ingest', false));
     else if (!holdsAdventure(b)) {
       row.append(el('span', { class: 'muted fine' },

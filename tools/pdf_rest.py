@@ -129,6 +129,13 @@ def _reach(entry):
     return (page - 1, page + 1 + size // 800) if isinstance(page, int) else None
 
 
+def _reaches(entry):
+    """The same, for each place where the book prints it."""
+    first = _reach(entry)
+    pages = [p for p in entry.get("also") or () if isinstance(p, int)] if first else []
+    return [r for r in (first, *(_reach({**entry, "pages": None, "page": p}) for p in pages)) if r]
+
+
 def _joined(doc, lines):
     """[words of each line], where a word that a line's end cuts in two belongs whole to the first line;
     and the numbers of the lines that have no word left for that."""
@@ -201,10 +208,10 @@ def unclaimed(doc, files: dict, also=()) -> list[dict]:
     lines = [ln for ln in doc.lines]
     by_page, anywhere = {}, []
     for entry in _rows_in(files):
-        claim, reach = Claimed(_strings(entry)), _reach(entry)
-        if reach is None:
+        claim, reaches = Claimed(_strings(entry)), _reaches(entry)
+        if not reaches:
             anywhere.append(claim)
-        else:
+        for reach in reaches:
             for n in range(max(1, reach[0]), min(doc.count, reach[1]) + 1):
                 by_page.setdefault(n, []).append(claim)
     beside = {}
@@ -237,7 +244,7 @@ def unclaimed(doc, files: dict, also=()) -> list[dict]:
     beasts = [m for m in _rows_in(files) if isinstance(m.get("record"), dict) and "abilities" in m["record"]]
     known = {}
     for m in beasts:
-        for n in (m.get("page"), (m.get("page") or 0) + 1):            # a stat block may run on over the page
+        for n in (n + k for n in (m.get("page") or 0, *(m.get("also") or ())) for k in (0, 1)):            # a stat block may run on over the page
             known.setdefault(n, set()).update((k, a.get("score"), a.get("mod"), a.get("save", a.get("mod"))) for k, a in m["record"]["abilities"].items())
     number = lambda t: int(re.sub("[\u2212\u2013]", "-", t))        # noqa: E731
     for i, ln in enumerate(lines):
@@ -275,6 +282,12 @@ def unclaimed(doc, files: dict, also=()) -> list[dict]:
         i = j
     if bare:
         rows.append(_row("Titles with nothing under them", "\n".join(f"{t} (page {p})" for t, p in bare), bare[0][1], "what stood under each is in another list"))
+    for n in sorted({ln.page for ln in doc.notes}):
+        mine = ""
+        for ln in doc.notes:
+            mine = doc._join(mine, ln.text) if ln.page == n else mine
+        rows.append(_row("A column cut off by the edge of the paper", mine, n, "a column cut off by the paper") if n in doc.cut_columns else
+                    _row("A note set askew beside the text", mine, n, "a note beside the text"))
     contents = [f"{c['title']}, {c['page']}" if c["page"] else c["title"] for c in doc.contents]
     if contents:
         rows.append(_row("The book's list of contents", "\n".join(contents), 1, "a list of contents"))

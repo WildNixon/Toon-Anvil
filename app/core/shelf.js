@@ -236,7 +236,8 @@ async function leaf(book, file) {
 
 /**
  * An adventure as the reader left it: { status, sections, monsters, items,
- * about }. What is in them is said in core/adventure.js. A book read before
+ * about }. The chapters of places in a book that is no adventure come the same
+ * way, with `about.places`. What is in them is said in core/adventure.js. A book read before
  * there was a tree gives its sections one under the other, and `flat`.
  */
 export async function getAdventure(book, name = book) {
@@ -244,8 +245,13 @@ export async function getAdventure(book, name = book) {
     const tree = await leaf(book, 'sections.json');
     if (tree) {
       const [monsters, items, shelf] = await Promise.all([leaf(book, 'monster.json'), leaf(book, 'magic_item.json'), jfetch('/api/library')]);
-      const row = (Array.isArray(shelf.documents) ? shelf.documents : []).find((d) => d?.adventure?.url?.includes(`/${encodeURIComponent(book)}/`));
-      return { status: 200, sections: tree, monsters: monsters || [], items: items || [], about: row?.adventure || {} };
+      const here = (x) => x?.url?.includes(`/${encodeURIComponent(book)}/`);
+      const row = (Array.isArray(shelf.documents) ? shelf.documents : []).find((d) => here(d?.adventure) || here(d?.places));
+      const places = here(row?.places) ? row.places : null;
+      // Chapters of places in a book of something else: only the creatures and items that stand in them.
+      const theirs = new Set(tree.flatMap((s) => (Array.isArray(s?.parts) ? s.parts : [])).map((p) => p?.id).filter(Boolean));
+      const mine = (all) => (places && !places.mostly ? (all || []).filter((x) => theirs.has(x?.id)) : all || []);
+      return { status: 200, sections: tree, monsters: mine(monsters), items: mine(items), about: row?.adventure || (places ? { ...places, places: true } : {}) };
     }
   } catch (err) { return { status: 0, error: err instanceof TypeError ? await noAnswer() : err.message }; }
   const { status, error, sections = [] } = await getSections(book, true);

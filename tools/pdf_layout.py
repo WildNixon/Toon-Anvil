@@ -16,11 +16,16 @@ import math
 import re
 import zlib
 from collections import Counter
+from difflib import SequenceMatcher
 from statistics import median
+
+import pdf_blocks
 
 LIGATURES = {"\ufb00": "ff", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi", "\ufb04": "ffl",
              "\ufb05": "st", "\ufb06": "st", "\u00a0": " ", "\u2007": " ", "\u202f": " ", "\u2019": "'",
-             "\u2018": "'", "\u201c": '"', "\u201d": '"', "\u200b": "", "\ufeff": ""}
+             "\u2018": "'", "\u201c": '"', "\u201d": '"',
+             # These have no shape: they say where a word may be cut, or which way it runs.
+             **dict.fromkeys("\u200b\u200c\u200d\u200e\u200f\u2060\u2061\u2062\u2063\ufeff", "")}
 LIG = str.maketrans(LIGATURES)
 BULLET = re.compile(r"^[\u2022\u25cf\u25aa\u25e6\u2023\u00b7\u25a0\u25c6\uf0b7\uf0a7\u2217*]\s*|^[-\u2013]\s+")
 BOLD = re.compile(r"bold|black|heavy|demi|[-,]bd\b", re.I)
@@ -33,7 +38,7 @@ class Line:
 
     __slots__ = ("cells", "runs", "text", "size", "bold", "italic", "caps", "x0", "x1", "y", "page", "col",
                  "left", "right", "gap", "margin", "box", "grid", "row", "head",
-                 "parts", "cut")
+                 "parts", "cut", "drawn", "note")
 
     def __init__(self, cells, page, col):
         self.cells = [c["text"] for c in cells]
@@ -53,6 +58,8 @@ class Line:
         self.grid, self.row, self.head = None, None, False
         self.parts = cells
         self.cut = False           # it runs off the paper
+        self.drawn = None          # a title that is a drawing of its letters: (how it looks, the line under it, that line's gap before)
+        self.note = False          # it is of a note set askew beside the text
         # Where each cell begins, for a table's columns.
         self.cells = [(c["text"], c["x0"], c["x1"]) for c in cells]
 
@@ -77,6 +84,22 @@ SIGNS = {"symbol": {"\uf0b7": "\u2022", "\uf02d": "-", "\uf0b1": "\u00b1", "\uf0
          "wingdings": {"\uf0a7": "\u25aa", "\uf09f": "\u2022", "\uf06c": "\u25cf", "\uf06e": "\u25a0", "\uf075": "\u25c6", "\uf0a8": "\u25e6", "\uf0d8": "\u2023", "\uf0e0": "\u2192"}}
 CID = re.compile(r"\(cid:(\d+)\)")
 LOST = "\ufffd"                  # stands in the text for a letter nobody can tell
+# A shape without a code is kept apart by its font and its width until the whole book is read (Document._joined): each has a sign of its own in a range no book uses.
+UNTOLD = re.compile("[\U000f0000-\U000ffffd]")
+# Two or three letters that many fonts draw as one shape, and words everybody knows that prove which ones a shape is.
+JOINED = ("ti", "tt", "ft", "fi", "fl", "ff", "ffi", "ffl", "th", "st", "ct", "tf", "fj")
+KNOWN = set("""action actions reaction reactions until time times additional condition conditions option options creation position section duration concentration
+    initiative abilities activities location direction attention function continue entire certain multiple notice native active positive
+    attack attacks attacking attacker better battle little matter attuned attunement bottom letter letters written getting setting hitting putting
+    after left often swift soft gift gifts craft crafted shift lift drift fifth fifteen fifty
+    first find finds five fire finish finishes finished proficiency proficient proficiencies benefit benefits fight fighter fighting final field figure fill specific fine finger
+    fly flying flat flame flames floor flow flesh reflex influence conflict flank
+    effect effects off different affected affect suffer suffers difference offer effort staff stuff cliff
+    difficult difficulty sufficient office officer shuffle muffled baffled
+    the that this with they then their there other others than these those through three both another either strength something anything death
+    must cast most still last just strength constitution start starts stand step stone instead against rest best first test long-standing
+    object objects direct directly effect effects affected select selected contact exact expect protect respect perfect
+    """.split())
 COMMON = set("the of and to a in is you your it that on for with or as at by an from can this level hit".split())
 
 
@@ -184,6 +207,10 @@ def plain_letters(chars: list[dict], proved: dict | None = None) -> None:
         chars[:] = [c for i, c in enumerate(chars) if i not in drop]
 
 
+def _untold(t):
+    return t == LOST or bool(UNTOLD.fullmatch(t))
+
+
 def _sign(t, font):
     """What a code says that no letter was found for: a dot, a sign, LOST, or nothing for a drawing out of a symbol font."""
     if not _odd(t):
@@ -256,12 +283,62 @@ def _says_nothing(page):
     return any(SHOWN.search(x.get_data() or b"") for x in map(resolve, page.page_obj.contents or ()) if hasattr(x, "get_data"))
 
 
+HIDDEN = re.compile(rb"(?<![\d.])3\s+Tr\b")
+
+
+def _set_by_hand(page):
+    """Were the letters set by whoever made the page? Their fonts are cut out and put into the file ("ABCDEF+Name").
+
+    A program that reads a scan lays its letters under the picture, not to be seen, or in a font that every computer has."""
+    solid = [c for c in page.chars if (c.get("text") or "").strip()]
+    if sum(1 for c in solid if re.match(r"[A-Z]{6}\+", c.get("fontname") or "")) <= 0.6 * len(solid):
+        return False
+    return not any(HIDDEN.search(x.get_data() or b"") for x in map(resolve, page.page_obj.contents or ()) if hasattr(x, "get_data"))
+
+
 def _angle(c) -> int:
-    """How far a letter is turned, in degrees against the clock. A slope of a few degrees is none."""
+    """How far a letter is turned, in degrees against the clock. A slope of a few degrees is none, but where the rest of the page is straight (_slanted)."""
     m = c.get("matrix")
+    if c.get("slant"):
+        return c["slant"] % 360
     if not m or not (m[0] or m[1]) or m[0] > 0 and abs(m[1]) < 0.15 * m[0]:
         return 0
     return round(math.degrees(math.atan2(m[1], m[0]))) % 360
+
+
+def _cut_column(lines, x1) -> bool:
+    """Mark a column of which only the first letters are on the paper: "At 15", "you le", "way of". Nothing of it can be read, and it is none of the text."""
+    wide, found = {}, False
+    for ln in lines:
+        wide.setdefault(ln.col, []).append(ln)
+    for mine in wide.values():
+        size, lo, hi = median([ln.size for ln in mine]), min(ln.x0 for ln in mine), max(ln.x1 for ln in mine)
+        if len(wide) > 1 and len(mine) > 11 and hi > x1 - 2 * size and hi - lo < 4.5 * size and lo > x1 - 7 * size and not any(ln.grid for ln in mine) \
+                and sum(1 for ln in mine if re.search(r"[A-Za-z]{2}", ln.text)) > 0.7 * len(mine):
+            for ln in mine:
+                ln.note = "cut"
+            found = True
+    return found
+
+
+def _slanted(page):
+    """Mark the letters of a note that is set a little askew over a straight page, as if by hand: `slant`, in degrees.
+
+    Each letter stands a little lower than the one before it, so among the straight lines they fall into the rows
+    of the text beside them, letter by letter. A sheet that lies askew as a whole is no such thing, and neither is one word
+    that a program read so in a scan."""
+    solid = [c for c in page.chars if (c.get("text") or "").strip() and c.get("matrix") and c["matrix"][0] > 0 and not c.get("arc") and not _angle(c)]
+    slope = {id(c): math.degrees(math.atan2(c["matrix"][1], c["matrix"][0])) for c in solid}
+    if sum(1 for a in slope.values() if abs(a) < 0.3) < 0.6 * len(solid):
+        return
+    askew = Counter(round(a) for a in slope.values() if abs(a) >= 1.5)
+    many = [a for a, n in askew.items() if sum(askew[b] for b in (a - 1, a, a + 1)) >= 20]
+    for c in page.chars if many else ():
+        m = c.get("matrix")
+        if m and m[0] > 0 and not c.get("arc") and not _angle(c):
+            a = math.degrees(math.atan2(m[1], m[0]))
+            if abs(a) >= 1.5 and round(a) in many:
+                c["slant"] = round(a)
 
 
 class _Turned:
@@ -275,6 +352,7 @@ class _Turned:
         # The paper's corners, seen that way up.
         corners = [(x * cos + y * sin, -x * sin + y * cos) for x in (x0, x1) for y in (0, bottom - top)]
         self.page_number = page.page_number
+        self.note = any(c.get("slant") for c in chars)            # a note set askew, and no table on its side
         low, high = min(y for _, y in corners), max(y for _, y in corners)
         self.bbox = (min(x for x, _ in corners), 0.0, max(x for x, _ in corners), high - low)
         self.chars = []
@@ -283,7 +361,7 @@ class _Turned:
             long, size = c["adv"] * math.hypot(a, b), _tall(c)
             at, y = e * cos + f * sin, high - (-e * sin + f * cos)
             self.chars.append({**c, "x0": at, "x1": at + long, "size": size, "top": y - 0.8 * size, "bottom": y + 0.2 * size,
-                               "matrix": (1, 0, 0, 1, at, high - low - y), "upright": True})
+                               "matrix": (1, 0, 0, 1, at, high - low - y), "upright": True, "slant": None})
 
 
 def _on_its_side(page):
@@ -368,15 +446,21 @@ def _left_out(page):
 def _letters(page):
     x0, top, x1, bottom = page.bbox
     least = _too_small(page)
-    out = []
-    for c in page.chars:
+    out, chars = [], page.chars
+    for i, c in enumerate(chars):
         t = c.get("text") or ""
+        if t == "\x00" and 0.4 * c["size"] < c["x1"] - c["x0"] < 2 * c["size"] and any((x.get("text") or "").isalpha() for x in chars[max(0, i - 1):i + 2]) \
+                and sum(x.get("text") == "\x00" for x in chars[max(0, i - 1):i + 2]) == 1:
+            t = LOST                           # as wide as a letter and beside one: a shape the file has no letter for. A whole line of such signs is a stamp on the page
         if not t.strip("\x00") or not c.get("upright", True) or c["size"] < least or c.get("arc") or _angle(c):
             continue
         if c["x1"] < x0 or c["x0"] > x1 or c["bottom"] < top or c["top"] > bottom:
             continue
         m = c.get("matrix")
         t = "\u2022" if t == "(cid:127)" else _sign(t, c.get("fontname") or "").translate(LIG)      # the dot as reportlab writes it
+        if t == LOST and c["size"] > 0 and c["x1"] > c["x0"]:
+            # Which shape it is, as far as anybody can say: the same font and the same width.
+            t = chr(0xF0000 + zlib.crc32(f"{c.get('fontname')}|{(c['x1'] - c['x0']) / c['size']:.3f}".encode()) % 0xFFFE)
         if len(t) > 1 and set(t) <= set(DASHES) and set(t) != {"-"}:           # one drawn hyphen that stands for several signs
             t = "-"
         if t:
@@ -429,6 +513,9 @@ def _drop_caps(chars, body):
     for cap in big:
         if any(o is not cap and o["t"].strip() and abs(o["y"] - cap["y"]) < 2 and o["size"] > 1.3 * body
                and abs(o["x0"] - cap["x1"]) < 1.2 * cap["size"] for o in chars):
+            continue
+        # In small capitals the first letter is as much larger as a capital is, and stands on the line of the others.
+        if any(o is not cap and o["t"].isupper() and abs(o["y"] - cap["y"]) < 1 and cap["size"] < 1.6 * o["size"] and -1 < o["x0"] - cap["x1"] < 0.3 * o["size"] for o in chars):
             continue
         beside = [o for o in chars if o is not cap and o["t"].strip() and o["size"] < 1.3 * body
                   and cap["y"] - 0.75 * cap["size"] < o["y"] <= cap["y"] + 2
@@ -493,6 +580,9 @@ def _gutters(spans, left, right):
         # One table over the whole width: every row has all its cells, the first ones stand in two columns, and the last is no line of prose.
         if both > 5 and both >= 0.85 * max(lefts, rights) and short > 0.8 * both and firsts and firsts.most_common(1)[0][1] > 0.7 * both:
             continue
+        # A short table without drawn lines: its rows stand on both sides, and their last cells are no lines of prose. A title and the end of a paragraph over it may stand on one side.
+        if 3 <= both <= 5 and lefts + rights - 2 * both <= 2 and short >= both and firsts and firsts.most_common(1)[0][1] > 0.7 * both:
+            continue
         # The widest clear band wins, and its middle is the cut.
         if best is None or blocked < best[0]:
             best = [blocked, [x]]
@@ -501,6 +591,8 @@ def _gutters(spans, left, right):
     if not best:
         return []
     x = median(best[1])
+    if sum(1 for _, row in spans if any(a < x < b for a, b in row)) > best[0]:
+        x = best[1][0]                    # the dots of a list stand between two clear bands: they begin the column on the right
     more = []
     if width > 700:                       # three columns, or two pages side by side
         more = _gutters(spans, left, x) + _gutters(spans, x, right)
@@ -551,10 +643,26 @@ def _filled(spans, low, high):
 def _cell(chars, body):
     """Letters -> one cell: its words, and how they look."""
     chars = sorted(chars, key=lambda c: c["x0"])
+    # Behind two letters drawn as one some files put a space that takes no room: the next letter stands where it would without it.
     solid = [c for c in chars if c["t"].strip()]
+    tight = {id(a): b for a, b in zip(solid, solid[1:]) if len(a["t"]) > 1 and b["t"].isalpha() and b["x0"] - a["x1"] < 0.08 * a["size"]}
+    if tight:
+        kept, until = [], None
+        for c in chars:
+            if until is None or c["t"].strip():
+                kept.append(c)
+                until = tight.get(id(c))
+        chars = kept
     apart = [b["x0"] - a["x1"] for a, b in zip(solid, solid[1:]) if b["x0"] > a["x0"]]
     # Titles are sometimes set with air between all their letters.
     air = max(0.0, median(apart)) if len(apart) > 3 else 0.0
+    # A narrow font may have no sign for the space, and set its words a hair apart: letters touch, and words stand at a tenth of their height or more.
+    wide = 0.2
+    em = median(c["size"] for c in solid)
+    if len(solid) > 7 and len(solid) == len(chars) and air < 0.02 * em:
+        near, far = [g / em for g in apart if g <= 0.1 * em], [g / em for g in apart if 0.1 * em < g <= 0.25 * em]
+        if far and len(far) * 2 <= len(apart) and max(near, default=0.0) < 0.04:
+            wide = 0.1
     runs, prev, twice = [], None, 0
     for c in chars:
         style = (bool(BOLD.search(c["font"])), bool(ITALIC.search(c["font"])))
@@ -565,7 +673,7 @@ def _cell(chars, body):
                 continue
             if c.get("cap") and prev["t"] in "AI":
                 runs[-1][0] += "\u2060"
-            space = c["x0"] - prev["x1"] > air + 0.2 * min(c["size"], prev["size"])
+            space = c["x0"] - prev["x1"] > air + wide * min(c["size"], prev["size"])
             if space and prev["t"].strip() and c["t"].strip():
                 runs[-1][0] += " "
         if runs and (tuple(runs[-1][1:]) == style or not c["t"].strip()):
@@ -573,6 +681,8 @@ def _cell(chars, body):
         else:
             runs.append([c["t"], *style])
         prev = c
+    # A soft hyphen shows at the end of a line alone.
+    runs = [[re.sub("\u00ad+(?=\\w)", "", r[0]), *r[1:]] for r in runs]
     text = "".join(r[0] for r in runs)
     if air > 0.12 * body and " " in text:   # A S H   W A R D E N, with real spaces between
         parts = text.split()
@@ -630,7 +740,15 @@ def _tight(row, edges):
 def _spread(row, edges):
     """{column: its letters}. Words of a heading that stand over several columns go to the first."""
     out, now = {}, []
-    solid = [c for c in sorted(row, key=lambda c: c["x0"]) if c["t"].strip()]
+    ordered = sorted(row, key=lambda c: c["x0"])
+    solid = [c for c in ordered if c["t"].strip()]
+    # The sign of a space goes with the letter before it: a narrow one is all that parts two words.
+    blank, last = {}, None
+    for c in ordered:
+        if c["t"].strip():
+            last = c
+        elif last is not None:
+            blank.setdefault(id(last), []).append(c)
     at = lambda c: sum(1 for e in edges[1:-1] if (c["x0"] + c["x1"]) / 2 > e)        # noqa: E731
     for c, after in zip(solid, [*solid[1:], None]):
         now.append(c)
@@ -638,8 +756,11 @@ def _spread(row, edges):
             # Also where the edge falls between two letters of a word in a heading.
             whole = _crosses(now, edges[1:-1]) or all(BOLD.search(x["font"]) for x in now) and any(
                 at(a) != at(b) and b["x0"] - a["x1"] < 0.12 * a["size"] for a, b in zip(now, now[1:]))
-            for x in now:
-                out.setdefault(at(now[0]) if whole else at(x), []).append(x)
+            for x, nxt in zip(now, [*now[1:], None]):
+                col = at(now[0]) if whole else at(x)
+                out.setdefault(col, []).append(x)
+                if nxt is not None and (whole or at(nxt) == col):
+                    out[col].extend(blank.get(id(x), ()))
             now = []
     return out
 
@@ -662,6 +783,8 @@ def _shaded_tables(page, chars, body):
             same[2].append(x1)
         else:
             bands.append([top, foot, [x0, x1]])
+    # One tinted cell alone, a line high: the name of a group of rows, where it stands at the left edge of a table.
+    singles = [b for b in bands if len(b[2]) == 2 and b[1] - b[0] < 2.6 * body]
     bands = sorted((b for b in bands if len(b[2]) > 2), key=lambda b: (b[2][0], b[0]))
     if not bands:
         return [], chars
@@ -738,6 +861,22 @@ def _shaded_tables(page, chars, body):
         if len({k for r in last for k in _spread(r, edges)}) < 2:
             last = []
         rows = [(x, h) for x, h in [(heading, True), (first, False), *rows, (last, False)] if x]
+        # The name of a group on its own tinted cell is a row of its own, and so is what stands over it and under it.
+        groups_at = [b for b in singles if abs(b[2][0] - x0) < 1.5 and b[2][1] <= x1 + 1.5]
+        if groups_at:
+            apart = []
+            for lines, is_head in rows:
+                now = []
+                for r in lines:
+                    named = any(b[0] < y_of(r) - 0.25 * size_of(r) < b[1] for b in groups_at) and set(_spread(r, edges)) == {0}
+                    if named:
+                        apart += [(now, is_head)] if now else []
+                        apart.append(([r], False))
+                        now = []
+                    else:
+                        now.append(r)
+                apart += [(now, is_head)] if now else []
+            rows = apart
         out = []
         for lines, is_head in rows:
             made = []
@@ -887,36 +1026,143 @@ def covered(pictures, paper=()) -> float:
     return len(seen) / (n * n)
 
 
+def _drawn_titles(page, lines, number) -> int:
+    """Put a line of LOST signs where a title is drawn and not written, and say how many letters that is.
+
+    A program that turns a title's font into outlines leaves a row of filled shapes, each as large as a letter, and no letter in the file.
+    Such a row stands where no written line stands, and its shapes are of different widths, as letters are and ornaments are not."""
+    if not lines or not 3 < len(page.curves) < 3000:
+        return 0
+    body = median(ln.size for ln in lines)
+    shapes = []
+    for d in page.curves:
+        w, h = d["x1"] - d["x0"], d["y1"] - d["y0"]
+        if d.get("fill") and 0.35 * body < h < 45 and 0.3 < w < 2.6 * h and len(d.get("pts") or ()) > 4:
+            shapes.append((d["x0"], d["x1"], -d["y1"], -d["y0"], str(d.get("non_stroking_color")), len(d["pts"])))
+    if len(shapes) < 4:
+        return 0
+    shapes.sort()
+    # The hole of an "O" is a shape inside a shape.
+    outer = [a for i, a in enumerate(shapes) if not any(b is not a and b[0] - 0.3 <= a[0] and a[1] <= b[1] + 0.3 and b[2] - 0.3 <= a[2] and a[3] <= b[3] + 0.3 and (b[1] - b[0]) * (b[3] - b[2]) > (a[1] - a[0]) * (a[3] - a[2])
+                                                    for b in shapes[max(0, i - 6):i + 6])]
+    # Shapes that stand on one line, then those of them that stand side by side.
+    bands, rows = [], []
+    for a in sorted(outer, key=lambda a: a[3]):
+        if bands and a[3] - bands[-1][-1][3] < 0.12 * max(a[3] - a[2], bands[-1][-1][3] - bands[-1][-1][2]):
+            bands[-1].append(a)
+        else:
+            bands.append([a])
+    for band in bands:
+        band.sort()
+        tall = max(a[3] - a[2] for a in band)
+        mine = [a for a in band if a[3] - a[2] > 0.3 * tall]
+        rows.append(mine[:1])
+        for a in mine[1:]:
+            if a[0] - max(x[1] for x in rows[-1]) < 1.2 * tall:
+                rows[-1].append(a)
+            else:
+                rows.append([a])
+    found = []
+    for row in rows:
+        row.sort()
+        x0, x1, top, foot = row[0][0], max(a[1] for a in row), min(a[2] for a in row), median(a[3] for a in row)
+        tall = max(a[3] - a[2] for a in row)
+        if len(row) < 4 or tall < 0.6 * body or len({round((a[1] - a[0]) / tall, 1) for a in row}) < 3 or median(a[5] for a in row) < 7:
+            continue
+        if any(ln.x0 < x1 + 2 and ln.x1 > x0 - 2 and ln.y - 0.75 * ln.size < foot and ln.y > top for ln in lines):
+            continue                                   # a drawing behind or beside written words
+        # A title is set larger than the running words, begins where its column begins, and heads the lines under it.
+        # A divider between two paragraphs is small or stands in the middle, and reads the same from both ends.
+        look = tuple((round((a[1] - a[0]) / tall, 1), round((a[3] - a[2]) / tall, 1)) for a in row)
+        under = [ln for ln in lines if ln.y > foot and ln.x0 < x1 and ln.x1 > x0 and not _untold(ln.text[:1])]
+        nxt = min(under, key=lambda ln: ln.y) if under else None
+        if tall < 0.74 * body or look == look[::-1] or not nxt or nxt.y - foot > 2.6 * max(tall / 0.7, body):
+            continue
+        edge = min(ln.x0 for ln in lines if ln.col == nxt.col)
+        if abs(x0 - edge) > max(3.0, 0.3 * tall):
+            continue
+        text = ""
+        for a, b in zip(row, [*row[1:], None]):
+            text += LOST + (" " if b and b[0] - a[1] > 0.3 * tall else "")
+        found.append((x0, x1, foot, tall, text, look))
+    # The same drawing twice on a page is an ornament: two titles are not letter for letter alike.
+    found = [f for f in found if not any(g is not f and _same_look(f[5], g[5]) for g in found)]
+    if not found or len(found) > 30:
+        return 0
+    for x0, x1, foot, tall, text, look in sorted(found, key=lambda f: f[2]):
+        size = round(tall / 0.7 * 2) / 2
+        new = Line([{"text": text, "runs": [(text, False, False)], "size": size, "bold": False, "italic": False, "caps": False, "x0": x0, "x1": x1, "y": foot}], number, 0)
+        new.parts, new.drawn = None, (look, None, 0.0)
+        # Its place among the lines: over the first written line under it in its column, or after the last one over it.
+        under = [ln for ln in lines if ln.y > foot and ln.x0 < x1 and ln.x1 > x0 and not _untold(ln.text[:1])]
+        over = [ln for ln in lines if ln.y <= foot and ln.x0 < x1 and ln.x1 > x0]
+        if under:
+            nxt = min(under, key=lambda ln: ln.y)
+            at = next(i for i, ln in enumerate(lines) if ln is nxt)
+            new.col = nxt.col
+            before = lines[at - 1] if at and lines[at - 1].col == nxt.col and lines[at - 1].y < foot else None
+            new.gap = foot - before.y if before else 0.0
+            new.drawn = (look, nxt, nxt.gap)
+            nxt.gap = nxt.y - foot
+            lines.insert(at, new)
+        elif over:
+            prev = max(over, key=lambda ln: ln.y)
+            new.col, new.gap = prev.col, foot - prev.y
+            lines.insert(next(i for i, ln in enumerate(lines) if ln is prev) + 1, new)
+    return sum(f[4].count(LOST) for f in found)
+
+
+def _same_look(a, b) -> bool:
+    """Two rows of shapes that are one drawing: as many shapes, each as wide and as tall as its fellow."""
+    return len(a) == len(b) and all(abs(x - y) < 0.15 for s, t in zip(a, b) for x, y in zip(s, t))
+
+
+def _no_ornaments(pages):
+    """The same drawing in several places of a book is its ornament, and no title of letters: it is taken out again."""
+    rows = [ln for p in pages for ln in p["lines"] if getattr(ln, "drawn", None)]
+    again = {id(ln) for ln in rows if any(b is not ln and _same_look(ln.drawn[0], b.drawn[0]) for b in rows)}
+    for p in pages:
+        for ln in [ln for ln in p["lines"] if id(ln) in again]:
+            _, nxt, gap = ln.drawn
+            if nxt is not None:
+                nxt.gap = gap
+            p["lines"].remove(ln)
+            p["lost"] = max(0, p.get("lost", 0) - ln.text.count(LOST))
+
+
 def read_page(page, number: int) -> dict:
     """{lines, height, picture, ...}. `picture` is a page with nothing to read; whether a
     page with a few words is one too, only the whole document can tell (Document._pictures)."""
     typed, bent = _typed(page), _bent(page, number)
+    _slanted(page)
     chars = [*_letters(page), *typed]
     height = float(page.bbox[3] - page.bbox[1])
     pictures = _pictures(page)
-    lost = sum(1 for c in chars if c["t"] == LOST)
+    lost = sum(1 for c in chars if _untold(c["t"]))
     solid = sum(1 for c in chars if c["t"].strip())
     got = {"lines": [], "height": height, "picture": False, "number": number, "pictures": pictures, "lost": lost, "garbled": False,
            "typed": len({c["y"] for c in typed}), "drawn": bool(page.images) or len(page.curves) > 5, "letters": solid, "curves": len(page.curves),
-           "leftOut": _left_out(page), "broken": None}
+           "leftOut": _left_out(page), "broken": None, "set": bool(page.images) and _set_by_hand(page)}
     if solid > lost:
         got.update(_read(page, chars, number))
+        got["lost"] += _drawn_titles(page, got["lines"], number)
     got["lines"] = [*got["lines"], *bent]
     for n, part in enumerate(_on_its_side(page), 1):
         chars = _letters(part)
-        if not any(c["t"].strip() and c["t"] != LOST for c in chars):
+        if not any(c["t"].strip() and not _untold(c["t"]) for c in chars):
             continue
         lines = _read(part, chars, number)["lines"]
         got["letters"] += len(chars)
         for ln in lines:
             ln.col += 10 * n
+            ln.note = part.note
             # A name on the outer edge is a running head like any other.
             ln.margin = "side" if len(lines) < 4 and len(chars) < 80 else None
         got["lines"] += lines
     # A page of letters that say nothing is not read, though the few good lines of it are kept.
     if lost > 0.3 * solid:
         got["garbled"] = True
-        got["lines"] = [ln for ln in got["lines"] if ln.text.count(LOST) <= 0.3 * len(ln.text)]
+        got["lines"] = [ln for ln in got["lines"] if sum(map(_untold, ln.text)) <= 0.3 * len(ln.text)]
     if not got["lines"] and not got["garbled"]:
         got["picture"] = bool(page.images) or len(page.curves) > 100
         if not got["picture"] and _says_nothing(page):
@@ -1038,6 +1284,7 @@ def _read(page, chars, number: int) -> dict:
     _boxes(page, lines, body)
     # Words that run off the paper: a browser prints a column too many that way, cut through.
     off = sum(1 for c in solid if c["x1"] > x1 + 1) > 2
+    off = _cut_column(lines, x1) or off
     return {"lines": lines, "under": under, "off": off}
 
 
@@ -1219,6 +1466,10 @@ ORDINALS = ("first second third fourth fifth sixth seventh eighth ninth tenth el
 NTH = rf"(?:\d{{1,2}}\s?(?:st|nd|rd|th)|{'|'.join(ORDINALS)})"
 AT = rf"(?:({NTH})[-\s]+level|(?:level|lvl\.?)\s+(\d{{1,2}}))"
 MARK = re.compile(rf"^\(?{AT}(?:\s+(.{{2,45}}?))??\s+(?:sub ?class\s+|class\s+)?(?:feature|ability|trait|talent)s?\)?[.:]?$", re.I)
+# "Prerequisite: 6th-level Marsh Oath feature" under a feature of Marsh Oath says when it comes, and nobody chooses it. Of any other name the same words ask something of one who chooses.
+ASKED = re.compile(r"^\W?prerequisites?\s*:\s*", re.I)
+# What stands over a list to choose from.
+CHOSEN = re.compile(r"\b(?:choose|pick|select|learn|gain)\b[^.:]{0,40}\b(?:of|from|among) (?:these|the following)\b|\b(?:choose|pick|select)\b[^.:]{0,60}\boptions?\b|\bof your choice\b[^.]{0,40}\b(?:options|below|following)\b", re.I)
 MARK_ALONE = re.compile(rf"^\(?(?:at\s+|from\s+)?{AT}\+?\)?[.:]?$", re.I)
 MARK_START = re.compile(rf"^\(?{AT}(?:\s+([A-Z][\w' \-]{{1,45}}?))?\s+feature\)?[.:]\s+(?=\S)", re.I)
 TITLE_FIRST = re.compile(rf"^{AT}\s*(?:[:.|\-\u2013\u2014]\s*|\s+)(.{{2,}})$", re.I)
@@ -1291,7 +1542,7 @@ PATTERN = {(3, 7, 10, 15, 18): "fighter", (3, 6, 11, 17): "monk", (3, 7, 15, 20)
            (1, 2, 6, 8, 17): "cleric", (1, 6, 10, 14): "warlock"}
 # Titles that say what sort of thing follows, and are the name of nothing.
 GENERIC = re.compile(
-    rf"^(?:the\s+)?(?:new\s+)?(?:(?:{ANY_CLASS})s?(?:'s?)?\s*)?(?:{'|'.join(CATEGORY.values())}|sub-?class(?:es)?(?:\s+(?:options?|features?))?"
+    rf"^(?:(?:the|an?)\s+)?(?:new\s+)?(?:(?:{ANY_CLASS})s?(?:'s?)?\s*)?(?:{'|'.join(CATEGORY.values())}|sub-?class(?:es)?(?:\s+(?:options?|features?))?"
     r"|archetypes?|class(?:es)?(?:\s+(?:features?|options?))?|features?|options?|overview|introduction|summary|homebrew|description"
     r"|table of contents|contents|chapter\s+\w+|part\s+\w+|appendix.*|playtest.*|unearthed arcana.*|player options)?\s*:?$", re.I)
 JUNK = re.compile(r"^(?:credits?|change ?log|version.*|licen[sc]e.*|legal.*|art(?:ist|work)?(?: credits?)?|images?.*|"
@@ -1317,6 +1568,15 @@ def class_named(title: str) -> tuple[str, str | None]:
 
 
 ITEM_LINE = re.compile(r"^(?:wondrous item|weapon|armou?r|ring|rod|staff|wand|potion|scroll)\b[^.]{0,60}\b(?:common|uncommon|rare|legendary|artifact)(?: \(requires attunement[^)]*\))?$", re.I)
+# What an item is, at the head of a line that says nothing else. It may go on in the next line, inside its bracket.
+# What stands right under a name at the head of a page and belongs to nothing else: the kind of an item, the level of a spell and its first lines, what a feat asks.
+FIRST_WORDS = re.compile(r"^(?:(?:wondrous items?|weapons?|armou?rs?|rings?|rods?|staffs?|staves|wands?|potions?|scrolls?)\b(?:\s*\([^)]{1,60}\))?\s*,\s*(?:very rare|uncommon|common|rare|legendary|artifact|unique|rarity varies|varies)\b"
+                         r"|(?:\d(?:st|nd|rd|th)[- ]level|level \d) (?:abjuration|conjuration|divination|enchantment|evocation|illusion|necromancy|transmutation)\b"
+                         r"|(?:abjuration|conjuration|divination|enchantment|evocation|illusion|necromancy|transmutation) cantrip\b"
+                         r"|(?:prerequisites?|casting time|range|components|duration)\s*:)", re.I)
+WHAT_IT_IS = re.compile(rf"^(?:an?|the|new)\s+(?:{ANY_CLASS})\s+(?:sub-?class|archetype|tradition|oath|patron|circle|college|domain|path|conclave|origin|school|specialist)$", re.I)
+THING_LINE = re.compile(r"^(?:wondrous items?|weapons?|armou?rs?|shields?|rings?|rods?|staffs?|staves|wands?|potions?|scrolls?|ammunition)\b(?:\s*\([^)]{1,60}\))?\s*,\s*"
+                        r"(?:very rare|uncommon|common|rare|legendary|artifact|unique|rarity varies|varies)\b\s*(?:(?:\(|,?\s*requires\b|or\b|,\s*(?:very rare|uncommon|rare|legendary)).*)?$", re.I)
 SPELL_LIST = re.compile(r"^(?:cantrips?|\d(?:st|nd|rd|th)[- ]level|at will|\d+/(?:day|rest))\b[^.]{0,40}:", re.I)
 SMALL = {"of", "the", "and", "a", "an", "or", "in", "to", "for", "with", "on", "at", "by"}
 
@@ -1328,6 +1588,13 @@ def shown(raw: str) -> str:
         return t
     return " ".join(w if any(c.isdigit() for c in w) else w.lower() if i and w.lower() in SMALL
                     else "/".join("-".join(p.capitalize() for p in x.split("-")) for x in w.split("/")) for i, w in enumerate(t.split()))
+
+
+def _titled(text):
+    """Written as a title is, whatever its capitals were. Numbers and Roman numerals stay."""
+    words = text.split()
+    return " ".join(w if any(c.isdigit() for c in w) or re.fullmatch(r"\W*[IVX]{2,}\W*", w) else w.lower() if i and w.lower().strip(",") in SMALL
+                    else re.sub(r"[a-z\u00df-\u00ff]+(?:'[a-z]+)*", lambda m: m.group()[0].upper() + m.group()[1:], w.lower()) for i, w in enumerate(words))
 
 
 # --------------------------------------------------------------------------
@@ -1345,10 +1612,12 @@ class Section:
         self.ends = page           # of its last line; last_page is also the page of the next title
         self.parts = []            # ("p", text) or ("table", rows)
         self.level = self.owner = None
+        self.titled_owner = False  # its owner is a name: of more than one word, or a title in the book
         self.cut = False           # its title runs off the paper
         self.wide = False          # its level holds for the titles under it too
         self.run_in = False
         self.box = None            # the box its title stands in
+        self.back = False          # it goes on with the page's text after a box
         self.kinds = []            # lines that say what it is: "Ranger Archetype"
 
     @property
@@ -1362,6 +1631,8 @@ class Section:
 
 def markdown(rows):
     width = max(len(r) for r in rows)
+    if len(rows) > 1 and any(re.fullmatch(r"\W*\d[\d,.]*\s*[csegp]p\W*", c, re.I) for c in rows[0]):
+        rows = [[""] * width, *rows]           # a row with a price is a ware: the line that named the columns is lost
     lines = ["| " + " | ".join([c.replace("|", "/") for c in r] + [""] * (width - len(r))) + " |" for r in rows]
     return "\n".join([lines[0], "|" + "---|" * width, *lines[1:]])
 
@@ -1395,6 +1666,11 @@ def _key(ln):
 
 def _mend(lines):
     """Put right what a reading program is known to get wrong, and nothing it may have right."""
+    for ln, below in zip(lines, lines[1:]):
+        # The small capitals of "Actions" are misread more than any other word: the attacks right under it say what it is.
+        if re.fullmatch(r"A[ce][A-Za-z]{0,2} ?[a-zA-Z]{1,4}[sS]", ln.text) and ln.text.lower() not in ("actions", "across", "access", "acres", "actors", "actress") \
+                and re.match(r"Mult\w{1,3}t\w{1,3}ck\b|.{3,50}\bA\w{3,5}k: .{0,40}\bto hit\b", below.text):
+            ln.text, ln.runs, ln.cells = "Actions", [("Actions", ln.bold, ln.italic)], [("Actions", ln.x0, ln.x1)]
     is_open = False
     for ln in lines:
         runs = []
@@ -1434,7 +1710,9 @@ OF_A_THING = re.compile(r"(?:Tiny|Small|Medium|Large|Huge|Gargantuan)(?: or (?:T
 class Document:
     def __init__(self, pages: list[dict], name: str = "", title: str = "", made_by: str = ""):
         self.name, self.meta = name, title
+        _no_ornaments(pages)
         # A scan whose letters a program has read has a picture under its words.
+        self._joined(pages)
         # Paper that a web page or a publisher lays under all pages is one picture.
         self._stamps(pages)
         full = [p for p in pages if p["own"] >= 250] or pages       # a web site's line on a scan is no reading of it
@@ -1443,12 +1721,18 @@ class Document:
         web = FROM_WEB.search(made_by) and (shared or len(paper) < 3)      # a different picture under each page is a scan, whoever saved it
         self.ocr = bool(READ_BY.search(made_by)) or (
             sum(paper.values()) > 0.6 * len(full) and any(p["own"] >= 100 for p in full)
-            and shared < 0.5 * sum(paper.values()) and not web)
+            and shared < 0.5 * sum(paper.values()) and not web
+            and sum(1 for p in full if p.get("set")) < 0.5 * len(full))
         if self.ocr:
             for p in pages:
                 _mend(p["lines"])
         self.furniture, self.buyer, self.contents = [], set(), []
         self.count = len(pages)
+        # A note that somebody seems to have written over the page stands in none of its paragraphs: it is kept by itself.
+        self.notes = [ln for p in pages for ln in p["lines"] if ln.note]
+        self.cut_columns = sorted({ln.page for ln in self.notes if ln.note == "cut"})
+        for p in pages if self.notes else ():
+            p["lines"] = [ln for ln in p["lines"] if not ln.note]
         self._pictures(pages)
         self.ocr = self.ocr and any(p["lines"] for p in pages)
         self.unread = [p["number"] for p in pages if p["picture"]]
@@ -1480,11 +1764,14 @@ class Document:
                     count[ln.size] += 1
                     words[ln.size] += len(ln.cells) > 1 or ln.text[0].islower() or ln.text[-1] in ".,;"
         self.plain = {k for k, n in count.items() if n >= 20 and self.body < k < 1.35 * self.body and words[k] > 0.3 * n}
+        self.plain_at = self._other_bodies(pages)
+        self._even_capitals(pages)
         self.outline = next((p["outline"] for p in pages if p.get("outline")), [])
         self.use_contents = True         # pdf_chapters: one sign of several
-        self.pages = pages
+        self.pages, self.prose = pages, set()
         lines = self._without_furniture(pages)
         self.lines = lines
+        self._large_prose(lines)
         # A book that sets in the first line of its paragraphs says so itself
         # where one begins; a short line before is then only a short line.
         begun = Counter()
@@ -1495,6 +1782,15 @@ class Document:
         self.indents = begun["in"] >= 4 and begun["in"] > 2 * begun["flush"]
         steps = [ln.gap for ln in lines if 0 < ln.gap < 2.2 * self.body and abs(ln.size - self.body) < 1]
         self.step = median(steps) if steps else 1.2 * self.body
+        # A part in larger type has its lines further apart. Their distances are told in those of the book, so that a paragraph is one there too.
+        self.gap_scale = {}
+        for size in set(self.plain_at.values()):
+            there = {n for n, k in self.plain_at.items() if k == size}
+            wide = [ln.gap for ln in lines if ln.page in there and ln.size == size and 0 < ln.gap < 2.2 * size]
+            if len(wide) > 5 and median(wide) > 1.1 * self.step:
+                self.gap_scale.update(dict.fromkeys(there, self.step / median(wide)))
+        for ln in lines:
+            ln.gap *= self.gap_scale.get(ln.page, 1.0)
         self.words = Counter(w.lower() for ln in lines for w in re.findall(r"[A-Za-z][A-Za-z'-]+", ln.text))
         # Does the book break its words between syllables, or only at hyphens they have anyway?
         halves = Counter()
@@ -1505,6 +1801,7 @@ class Document:
                 own = self.words[m.group(1).lower()] and self.words[n.group()] - 1 > 0
                 halves["broken" if whole > linked or not (own or linked) else "own"] += 1
         self.breaks_words = halves["broken"] > 0.5 * halves["own"]
+        self._asked_of_its_own(lines)
         said = re.search(r"\bv(?:ersion )?\s?(\d+(?:\.\d+)+)\b", " ".join([title, name, *self.furniture]), re.I)
         self.version = said.group(1) if said else None
         for ln in lines:                       # the large first letter of a chapter: a word of its own?
@@ -1514,7 +1811,133 @@ class Document:
                 ln.text = ln.text.replace("\u2060", put)
                 ln.runs = [(t.replace("\u2060", put), *how) for t, *how in ln.runs]
                 ln.cells = [(t.replace("\u2060", put), *at) for t, *at in ln.cells]
+        # "M arsh Goods": a title whose large first letter stands so far off that it seems a word. The book writes the word whole elsewhere, and what is left of it alone hardly ever.
+        whole = lambda t: re.sub(r"\b([A-Z]) ([a-z]{2,})\b", lambda m: m.group(1) + m.group(2) if self.words[(w := (m.group(1) + m.group(2)).lower())] >= max(2, self.words[m.group(2)]) and w[1:] not in SMALL else m.group(0), t)          # noqa: E731
+        for ln in lines:
+            if ln.size > 1.15 * self.body and (t := whole(ln.text)) != ln.text:
+                ln.text = t
+                ln.runs = [(whole(x), *how) for x, *how in ln.runs]
+                ln.cells = [(whole(x), *at) for x, *at in ln.cells]
+        self._small_capitals(lines)
         self.sections = self._sections(self._boxes_apart(lines))
+
+    @staticmethod
+    def _joined(pages):
+        """Say which letters a shape without a code is, where the words of the book prove it, and leave LOST where they do not.
+
+        "ac?on", "un?l" and "?mes" with the same shape in all three: it is "ti". A shape is told when it makes two or more words that everybody knows
+        as one pair of letters, and as any other pair not half as many. It is then those letters in every word it stands in."""
+        word = re.compile("[A-Za-z'\U000f0000-\U000ffffd]+")
+        seen = {}
+        for p in pages:
+            for ln in p.get("lines") or ():
+                if not UNTOLD.search(ln.text):
+                    continue
+                for w in word.findall(ln.text):
+                    marks = UNTOLD.findall(w)
+                    if len(marks) == 1 and len(w) > 2:
+                        seen.setdefault(marks[0], set()).add(w.lower())
+        told = {}
+        for mark, words in seen.items():
+            hits = sorted(((sum(w.replace(mark, pair) in KNOWN for w in words), pair) for pair in JOINED), reverse=True)
+            if hits[0][0] >= 2 and hits[0][0] >= 2 * hits[1][0] + 1:
+                told[mark] = hits[0][1]
+        # What is left stands in too few words for that. The other shapes are told now, so the book's own words can say it: one pair makes a word of it, and no other does.
+        def told_in(text):
+            return UNTOLD.sub(lambda m: told.get(m.group(), m.group()), text)
+        have = Counter(w.lower() for p in pages for ln in p.get("lines") or () for w in re.findall(r"[A-Za-z]{4,}", told_in(ln.text))) if len(told) < len(seen) else {}
+        for mark, words in seen.items():
+            if mark not in told:
+                hits = sorted(((sum(1 for w in words if len(w) > 3 and ((x := w.replace(mark, pair)) in KNOWN or have.get(x))), pair) for pair in JOINED), reverse=True)
+                if hits[0][0] and not hits[1][0] and hits[0][0] >= 0.5 * len(words):
+                    told[mark] = hits[0][1]
+        # Alone between a word and its last "s", and in no other place, it is the apostrophe.
+        places = {}
+        for p in pages:
+            for ln in p.get("lines") or ():
+                for m in UNTOLD.finditer(ln.text):
+                    places.setdefault(m.group(), []).append(bool(re.match(r"[A-Za-z]{2}.s?(?![A-Za-z])", ln.text[max(0, m.start() - 2):m.end() + 2])) if m.start() > 1 else False)
+        for mark, ok in places.items():
+            if mark not in told and sum(ok) >= 3 and sum(ok) > 0.8 * len(ok):
+                told[mark] = "'"
+        inside = re.compile("(?<=[A-Za-z])[\U000f0000-\U000ffffd]|[\U000f0000-\U000ffffd](?=[A-Za-z])")
+
+        def put(text, count=None):
+            if not UNTOLD.search(text):
+                return text
+            def one(m):
+                pair = told.get(m.group())
+                if pair and count is not None:
+                    count[0] += 1
+                return pair or m.group()
+            return UNTOLD.sub(LOST, inside.sub(one, text))
+
+        for p in pages:
+            mended = [0]
+            for ln in p.get("lines") or ():
+                if not UNTOLD.search(ln.text):
+                    continue
+                ln.text = put(ln.text, mended)
+                ln.runs = [(put(t), *how) for t, *how in ln.runs]
+                ln.cells = [(put(t), *at) for t, *at in ln.cells]
+                for part in ln.parts or ():
+                    if isinstance(part, dict) and "text" in part:
+                        part["text"] = put(part["text"])
+                        if "runs" in part:
+                            part["runs"] = [(put(t), *how) for t, *how in part["runs"]]
+            if mended[0]:
+                p["lost"] = max(0, p.get("lost", 0) - mended[0])
+
+    @staticmethod
+    def _even_capitals(pages):
+        """"KeEper oF tHe slUice": a face of small capitals, in which some letters were typed as large ones to look better.
+
+        On the page all of them are capitals. The titles of one look are written as titles when many of them have a large letter
+        after a small one; a single "McKay" among others says nothing."""
+        styles = {}
+        for p in pages:
+            for ln in p["lines"]:
+                if len(ln.cells) == 1 and not ln.grid and len(ln.text) < 80 and not ln.text.endswith((".", ",")) and re.search(r"[A-Za-z]{4}", ln.text):
+                    styles.setdefault((ln.size, ln.bold), []).append(ln)
+        for lines in styles.values():
+            odd = {ln.text for ln in lines if re.search(r"[a-z][A-Z]", ln.text)}
+            if len(odd) < 3 or sum(ln.text in odd for ln in lines) < 0.4 * len(lines):
+                continue
+            # A saying set in such a face is no title: there only the letters that stand inside words as large ones are made small.
+            small = {c for ln in lines for c in re.findall(r"(?<=[a-z])[A-Z]", ln.text)}
+            of_text = set()
+            for i, ln in enumerate(lines):
+                near = [x for x in lines[max(0, i - 2):i + 3] if (x.page, x.col) == (ln.page, ln.col) and abs(x.y - ln.y) < 3.2 * ln.size]
+                if len(near) > 2 and any(re.search(r"[.,;!?]['\"]?$", x.text) or len(x.text) > 30 for x in near):
+                    of_text.add(id(ln))
+            for i, ln in enumerate(lines):
+                if ln.text != ln.text.upper():
+                    if id(ln) in of_text:
+                        begins = not i or id(lines[i - 1]) not in of_text or re.search(r"[.!?]['\"]?$", lines[i - 1].text)
+                        low = "".join(c.lower() if c in small else c for c in ln.text)
+                        ln.text = re.sub((r"^\W*[a-z]|" if begins else "") + r"\bi\b|(?<=[.!?] )[a-z]", lambda m: m.group().upper(), low)
+                    else:
+                        ln.text = _titled(ln.text)
+                    ln.runs, ln.cells = [(ln.text, ln.bold, ln.italic)], [(ln.text, ln.x0, ln.x1)]
+
+    def _other_bodies(self, pages) -> dict:
+        """{page: the size of its running words} where a part of the book is set larger than the rest: a foreword, or another book bound in at the end.
+
+        Most letters of such a page are of that size, and its lines read like running words: they begin small or end with a full stop."""
+        out = {}
+        for p in pages:
+            sizes, plain, count = Counter(), Counter(), Counter()
+            for ln in p["lines"]:
+                sizes[ln.size] += len(ln.text)
+                if not ln.bold and not ln.caps:
+                    count[ln.size] += 1
+                    plain[ln.size] += len(ln.cells) > 1 or ln.text[0].islower() or ln.text[-1] in ".,;:"
+            if not sizes:
+                continue
+            size, letters = sizes.most_common(1)[0]
+            if self.body + 0.9 <= size < 2 * self.body and size not in self.plain and letters > 0.5 * sum(sizes.values()) and count[size] >= 8 and plain[size] > 0.5 * count[size]:
+                out[p["number"]] = size
+        return out
 
     # -- pages that are pictures --------------------------------------------
 
@@ -1575,7 +1998,7 @@ class Document:
                 self.furniture += [ln.text for ln in p["lines"] if not BUYER.search(ln.text)]
                 self.buyer.update(ln.text for ln in p["lines"] if BUYER.search(ln.text))
                 p["lines"], p["picture"] = [], True
-            elif (much > 0.7 or drawn) and not self.ocr and sum(len(ln.text) for ln in left) < 250:
+            elif (much > 0.7 or drawn or sum(len(ln.text) for ln in left) < 60) and not self.ocr and sum(len(ln.text) for ln in left) < 250:
                 self.titled.append(p["number"])
         for p in pages:                        # an empty sheet of the book's own paper
             if p["picture"] and p.get("pictures") and paper and not covered(p["pictures"], paper):
@@ -1600,8 +2023,128 @@ class Document:
                 out.add(k)
         return out
 
+    def _outside(self, pages) -> set:
+        """The lines that stand outside the frame the book's text keeps to, at one height on page after page: a page's own name, its number, a credit.
+
+        Their words may be others on every page (the name of the thing on it), so they are told by their place alone. The frame is where running
+        text stands: lines that follow one another closely. No column ends below it, so what does is none of the text."""
+        def runs(p, step):
+            """Is each line one of several that follow one another?"""
+            lines = p["lines"]
+            near = [a.col == b.col and 0 < b.y - a.y < step * min(a.size, b.size) for a, b in zip(lines, lines[1:])]
+            return [(i > 0 and near[i - 1]) or (i < len(near) and near[i]) for i in range(len(lines))]
+        tops, feet, lefts, rights, close = [], [], [], [], {}
+        for p in pages:
+            close[id(p)] = in_text = runs(p, 1.5)
+            text = [ln for ln, yes in zip(p["lines"], in_text) if yes and (len(ln.text) > 25 or ln.grid)]
+            if len(text) > 4:
+                tops.append(min(ln.y - ln.size for ln in text) + p["height"])
+                feet.append(max(ln.y for ln in text))
+                lefts.append(min(ln.x0 for ln in text))
+                rights.append(max(ln.x1 for ln in text))
+        if len(feet) < 3:
+            return set()
+        k = len(feet) // 30                    # one page in thirty may be set in another way
+        top, foot, left, right = sorted(tops)[k], sorted(feet)[-1 - k], sorted(lefts)[k], sorted(rights)[-1 - k]
+        # "Reed Cloak" right over "Wondrous item, rare" is the name of what the page holds, though every page has one there.
+        heads = set()
+        for p in pages:
+            for ln, below in zip(p["lines"], [*p["lines"][1:], None]):
+                if FIRST_WORDS.match(ln.text):
+                    heads.add(id(ln))
+                elif below and below.col == ln.col and 0 < below.y - ln.y < 3.2 * max(ln.size, below.size) and FIRST_WORDS.match(below.text):
+                    heads.add(id(ln))
+        at, out = {}, set()
+        for p in pages:
+            for ln, near in zip(p["lines"], close[id(p)]):
+                if near or ln.grid or id(ln) in heads:
+                    continue
+                words = len(ln.text.split())            # the first line of a paragraph may stand alone at a foot, and its last one at a head: they are sentences
+                if words > 7 or words > 2 and re.search(r"[a-z][.!?]$", ln.text):
+                    continue
+                if ln.y - 0.5 * ln.size > foot:
+                    at.setdefault(("foot", round(ln.size)), []).append((ln.y, p["number"], ln))
+                elif ln.y + p["height"] < top and ln.size < 1.2 * self.body:
+                    at.setdefault(("top", round(ln.size)), []).append((ln.y + p["height"], p["number"], ln))
+                elif (ln.x1 < left or ln.x0 > right) and PAGE_NO.fullmatch(ln.text):
+                    out.add(id(ln))
+        for found in at.values():
+            for y, _, ln in found:
+                if len({n for other, n, _ in found if abs(other - y) < 2}) >= 3:
+                    out.add(id(ln))
+        return out
+
+    def _large_prose(self, lines):
+        """A saying or a story set larger than the running words is text all the same: lines alike that follow one another closely, and read like sentences."""
+        i = 0
+        while i < len(lines):
+            j = i + 1
+            while j < len(lines) and self._style(lines[j]) == self._style(lines[i]) and (lines[j].page, lines[j].col) == (lines[i].page, lines[i].col) \
+                    and 0 < lines[j].y - lines[j - 1].y < 1.5 * lines[j].size and not lines[j].grid and len(lines[j].cells) == 1:
+                j += 1
+            run = lines[i:j]
+            small = sum(x.text[0].islower() for x in run[1:])
+            ends = sum(bool(re.search(r"[.,;!?]['\"]?$", x.text)) for x in run)
+            if len(run) > 2 and small and ends or len(run) == 2 and small and re.search(r"\w\.['\"]?$", run[1].text) and len(run[0].text) > 30:
+                self.prose.update(map(id, run))
+            i = j
+
+    def _named_again(self, lines) -> set:
+        """The name of a thing, printed a second time on its page with nothing under it: beside its picture, or at the page's edge."""
+        out, titles = set(), {}
+        for i, ln in enumerate(lines):
+            if self._rank(ln):
+                name = ln.text
+                for x in (None, *lines[i + 1:i + 3]):
+                    if x is not None:
+                        if self._style(x) != self._style(ln) or x.col != ln.col or x.page != ln.page:
+                            break
+                        name += " " + x.text
+                    titles.setdefault((ln.page, _flat(name)), []).append((i, ln))
+        bare = lambda t: re.sub(r"\d+$", "", t)                  # noqa: E731 - "Reed Cloak, +2" beside the picture, "Reed Cloak +1, +2, +3" over the text
+        known = {}
+        for (page, name), at in titles.items():
+            known.setdefault(bare(name), set()).update(page + k for k in (-1, 0, 1))
+
+        def told(name, page):
+            """Beside a picture in capitals a name is set anew by hand, and a slip in it is none in the title."""
+            return page in known.get(name, ()) or len(name) > 9 and any(page in on and abs(len(k) - len(name)) < 3 and SequenceMatcher(None, k, name).ratio() > 0.85 for k, on in known.items())
+        i = 0
+        while i < len(lines):
+            ln = lines[i]
+            # In small type, a good deal under the text's, no more is asked: the picture may stand on the page beside, and two names one over the other.
+            if ln.size < 0.85 * self.body and len(ln.text) < 60 and not ln.grid and len(ln.cells) == 1:
+                n = 0
+                for j in range(i + 1, min(i + 4, len(lines) + 1)):
+                    x = lines[j - 1]
+                    if (x.page, x.col, x.size) != (ln.page, ln.col, ln.size):
+                        break
+                    name = bare(_flat(" ".join(x.text for x in lines[i:j])))
+                    if len(name) > 3 and (ln.page in known.get(name, ()) or ln.caps and told(name, ln.page)):
+                        n = j - i
+                if n:
+                    out.update(range(i, i + n))
+                    i += n
+                    continue
+            j = i + 1
+            before = lines[i - 1] if i else None
+            apart = not before or (before.page, before.col) != (ln.page, ln.col) or not 0 < ln.y - before.y < 1.6 * max(ln.size, before.size) or abs(before.size - ln.size) > 0.9
+            if apart and len(ln.text) < 60 and re.match(r"[\"'(]?[A-Z0-9]", ln.text) and ln.text[-1] not in ".,;:" and not ln.grid and len(ln.cells) == 1:
+                while j < len(lines) and j - i < 3 and (lines[j].page, lines[j].col) == (ln.page, ln.col) and 0 < lines[j].y - lines[j - 1].y < 1.6 * ln.size and abs(lines[j].size - ln.size) < 0.6:
+                    j += 1
+                after = lines[j] if j < len(lines) else None
+                if not after or (after.page, after.col) != (ln.page, ln.col) or not 0 < after.y - lines[j - 1].y < 1.8 * max(ln.size, after.size):
+                    name = _flat(" ".join(x.text for x in lines[i:j]))
+                    if len(name) > 3 and any(not i <= n < j and t.size > ln.size + 0.9 for n, t in titles.get((ln.page, name), ())):
+                        out.update(range(i, j))
+                        i = j
+                        continue
+            i += 1
+        return out
+
     def _without_furniture(self, pages):
         key = _key
+        outside = self._outside(pages)
         seen, on, elsewhere = Counter(), {}, set()
         for n, p in enumerate(pages):
             mine = {key(ln) for ln in p["lines"] if ln.margin}
@@ -1611,6 +2154,14 @@ class Document:
             elsewhere.update(key(ln) for ln in p["lines"] if not ln.margin)
         many = 2 if len(pages) <= 6 else 3
         counted = self._counted(pages)
+
+        def ends_a_block(lines, i):
+            """"11 (2d6 + 4) bludgeoning damage" ends a block in smaller type on many a page: two lines or more of the text run down to it, or a sentence goes on into it."""
+            ln, k, joined = lines[i], i, 0
+            while ln.margin == "foot" and k and lines[k - 1].col == ln.col and 0 < lines[k].y - lines[k - 1].y <= 1.5 * ln.size and abs(lines[k - 1].size - ln.size) < 0.6:
+                k -= 1
+                joined += not lines[k].margin
+            return joined > 1 or joined == 1 and not re.search(r"[.!?]\W*$", lines[k].text)
 
         def runs_on(p, i):
             """Is this line, though many pages have it at their edge, a line of the text beside it?"""
@@ -1629,10 +2180,12 @@ class Document:
                 # The name of a chapter stands over page after page, higher than any column begins.
                 mine = on[key(ln)]
                 follow = sum(1 for a, b in zip(mine, mine[1:]) if b - a < 3)
-                level = any(abs(x.y - ln.y) < 1.2 * ln.size and abs(x.col - ln.col) >= 1 and seen[key(x)] < many for x in lines)
+                level = any(abs(x.y - ln.y) < 0.6 * ln.size and abs(x.col - ln.col) >= 1 and seen[key(x)] < many for x in lines)
                 return key(ln) in elsewhere or level or follow < 0.5 * (len(mine) - 1)
-            if seen[key(ln)] >= 0.5 * len(pages) or abs(ln.size - self.body) > 0.6:
+            if seen[key(ln)] >= 0.5 * len(pages):
                 return False
+            if abs(ln.size - self.body) > 0.6:
+                return ends_a_block(lines, i)
             if ln.margin == "top" and re.match(r"[a-z]", ln.text):
                 return True                        # the end of a sentence from the page before: no head begins so
             near = 1.4 * ln.size
@@ -1640,11 +2193,19 @@ class Document:
                         or over and ln.y - over.y <= near and abs(over.size - ln.size) < 0.6
                         or over and over.size > 1.25 * self.body and ln.y - over.y < 2 * over.size and ln.margin == "top" and seen[key(over)] < many)
 
+        def of_creature(text):
+            return OF_CREATURE.match(text) or pdf_blocks.kind_of(text)
+
         def names_a_creature(p, i):
-            """"Reed Lurk CR 3" at the head of a page, right over "Large Monstrosity", or that line itself."""
+            """"Reed Lurk CR 3" at the head of a page, right over "Large Monstrosity", or that line itself; its armour class; and "Combat Actions" right over an attack."""
             ln, below = p["lines"][i], p["lines"][i + 1] if i + 1 < len(p["lines"]) else None
-            return bool(below and below.col == ln.col and 0 < below.y - ln.y < 2.6 * ln.size
-                        and (OF_CREATURE.match(below.text) or OF_CREATURE.match(ln.text) and re.match(r"(?:Armou?r Class|AC)\b", below.text)))
+            if not below or below.col != ln.col or not 0 < below.y - ln.y < 2.6 * ln.size:
+                return False
+            if pdf_blocks.AC_LINE.match(pdf_blocks.bare(ln.text)):
+                return any(pdf_blocks.HP_LINE.match(pdf_blocks.bare(x.text)) for x in p["lines"][i + 1:i + 4])
+            if pdf_blocks.head_of(ln.text):
+                return any(pdf_blocks.ATTACK.search(x.text) for x in p["lines"][i + 1:i + 4])
+            return bool(of_creature(below.text) or of_creature(ln.text) and any(x.col == ln.col and pdf_blocks.AC_LINE.match(pdf_blocks.bare(x.text)) for x in p["lines"][i + 1:i + 7]))
 
         def page_of_contents(p):
             """Dots with no number after them are a line of the contents only among such lines."""
@@ -1668,12 +2229,15 @@ class Document:
                 if ln.grid:
                     out.append(ln)
                     continue
+                if id(ln) in outside and not names_a_creature(p, i):
+                    self.furniture.append(t)
+                    continue
                 if ln.margin and not (ln.margin == "top" and names_a_creature(p, i)) and (seen[key(ln)] >= many and not runs_on(p, i)
                                   or PAGE_NO.fullmatch(t)
                                   or (ln.size <= self.body and re.search(r"^\d+\s*\||\|\s*\d+$", t))
-                                  or (ln.size < 0.95 * self.body and re.search(r"^\d+\s|\s\d+$", t))
+                                  or (ln.size < 0.95 * self.body and re.search(r"^\d+\s|\s\d+$", t) and not ends_a_block(p["lines"], i))
                                   or (ln.margin == "foot" and ln.size < 0.88 * self.body and ln.gap != 0
-                                      and ln.gap > 1.3 * ln.size)):
+                                      and ln.gap > 1.3 * ln.size and not ends_a_block(p["lines"], i))):
                     self.furniture.append(t)
                     continue
                 listed = CONTENTS.match(t)
@@ -1686,6 +2250,10 @@ class Document:
                 if ln.margin and re.search(r"homebrewery|gm ?binder|^https?://|©|\ball rights reserved", t, re.I):
                     continue
                 out.append(ln)
+        again = self._named_again(out)
+        if again:
+            self.furniture += [out[i].text for i in sorted(again)]
+            out = [ln for i, ln in enumerate(out) if i not in again]
         edges = {}
         for ln in out:
             lo, hi = edges.get((ln.page, ln.col), (ln.x0, ln.x1))
@@ -1693,6 +2261,48 @@ class Document:
         for ln in out:
             ln.left, ln.right = edges[ln.page, ln.col]
         return out
+
+    def _small_capitals(self, lines):
+        """The small capitals of an old font are small letters in the file: "t3. mill loft", large and by itself over its text, is a title and is written like one."""
+        for i, ln in enumerate(lines[:-1]):
+            to, last, t = lines[i + 1], lines[i - 1] if i else None, ln.text
+            if t and t[0].islower() and ln.size > 1.25 * self.body and ln.size not in self.plain and not ln.grid and len(ln.cells) == 1 and len(t) < 50 and len(t.split()) < 7 \
+                    and t[-1] not in ".,;:-" and id(ln) not in self.prose and to.size < 0.85 * ln.size and to.col == ln.col and 0 < to.y - ln.y < 2.6 * ln.size \
+                    and (not last or last.size < 0.85 * ln.size and (last.col != ln.col or re.search(r"[.!?:)\"'\u201d]$", last.text))):
+                t = _titled(t)
+                ln.text = t[0].upper() + t[1:]
+                ln.cells, ln.runs = [(ln.text, ln.x0, ln.x1)], [(ln.text, ln.bold, ln.italic)]
+
+    def _asked_of_its_own(self, lines):
+        """"Prerequisite: 6th-level Marsh Oath feature" is the line of a level where a title before it names the Marsh Oath, and that is no class. Then the first word goes."""
+        said = {}
+
+        def chosen(i):
+            """Does the title over these say that one chooses among them? "When you gain a trick, you choose one of these options"."""
+            name = next((k for k in range(i - 1, -1, -1) if self._rank(lines[k])), None)
+            over = next((k for k in range(name - 1, -1, -1) if self._rank(lines[k]) and lines[k].size > lines[name].size), None) if name else None
+            if over is None:
+                return False
+            to = next(k for k in range(over + 1, len(lines)) if self._rank(lines[k]) and lines[k].size < lines[over].size)
+            return bool(CHOSEN.search(" ".join(x.text for x in lines[over + 1:to])))
+
+        for i, ln in enumerate(lines):
+            first = ASKED.match(ln.text) if len(ln.cells) == 1 and i else None
+            m = MARK.match(ln.text[first.end():]) if first else None
+            if not m or not m.group(3):
+                continue
+            name = re.sub(r"^the ", "", m.group(3).strip().lower())
+            if name not in said:
+                # Only of a class one speaks by its levels: "your warlock level".
+                of_class = name in CLASSES or name in ("class", "subclass") or any(re.search(rf"\b{re.escape(name)} levels?\b", x.text, re.I) for x in lines)
+                over = [k for k, x in enumerate(lines) if len(x.text) < 60 and x.size > ln.size and x.text[-1] not in ".,;"
+                        and (_flat(name) in _flat(x.text) or k + 1 < len(lines) and lines[k + 1].size == x.size and _flat(name) == _flat(f"{x.text} {lines[k + 1].text}"))]
+                said[name] = [] if of_class else over
+            if not any(k < i for k in said[name]) or chosen(i):
+                continue
+            ln.text = ln.text[first.end():].rstrip(")")
+            ln.cells = [(ln.text, ln.x0, ln.x1)]
+            ln.runs = [(ln.text, ln.bold, ln.italic)]
 
     def _boxes_apart(self, lines):
         """A box between two lines of a feature stands after them, so that the text goes on over it."""
@@ -1740,14 +2350,18 @@ class Document:
     def _rank(self, ln) -> float:
         """How much a line stands out. 0 is a line of plain text."""
         t = ln.text
+        if id(ln) in self.prose:
+            return 0.0
         if ln.grid or len(ln.cells) > 1 or len(t) > 80 or len(t.split()) > 11 or len(t) < 3 or BULLET.match(t):
             return 0.0
+        if LOST in t and not t.strip(LOST + " "):
+            t = t.replace(LOST, "X")                   # a title whose letters nobody can tell is a title
         if not re.match(r"^[\"'(]?[A-Z0-9\u00c0-\u00de]", t) or not any(c.isalpha() for c in t):
             return 0.0
         if t.endswith((".", ",", ";")) and not re.search(r"\bfeature\.$", t) and not (t[-1] == "," and ln.size > 1.3 * self.body):
             return 0.0
         larger = ln.size - self.body
-        if ln.size in self.plain:
+        if ln.size in self.plain or self.plain_at.get(ln.page) == ln.size:
             larger = 0.0
         if larger < 0.9 and not (ln.bold or ln.caps) or ln.size < 0.85 * self.body:
             return 0.0
@@ -1760,6 +2374,13 @@ class Document:
                 ln.text = ln.text[:-1]
                 ranks[i] = self._rank(ln)
                 ln.text += "."
+        self._over_things(lines, ranks)
+        self._over_levels(lines, ranks)
+        for i, ln in enumerate(lines[:-1]):        # the first line of a paragraph in bold, that goes on in plain letters: "The balance of the old weir is a thing" / "that few can hold"
+            to = lines[i + 1]
+            if ranks[i] and not ranks[i + 1] and ln.size <= self.body + 0.6 and abs(to.size - ln.size) < 0.6 and to.text[0].islower() and (to.page, to.col) == (ln.page, ln.col) \
+                    and 0 < to.y - ln.y < 1.4 * ln.size and len(ln.text.split()) > 4 and not re.search(r"[.:!?]$", ln.text) and not self._fits(ln, to):
+                ranks[i] = 0.0
         # Four lines alike, one under the other, are a paragraph in bold.
         i = 0
         while i < len(lines):
@@ -1806,7 +2427,7 @@ class Document:
                 continue
             mark = MARK.match(ln.text) or (MARK_ALONE.match(ln.text) if len(ln.cells) == 1 else None)
             # "1st-Level" over a list of names is a title, and no feature's level.
-            if mark and not self._in_table(lines, i) and not (rank and ln.col % 1 and mark.re is MARK_ALONE):
+            if mark and not self._in_table(lines, i) and not (rank and mark.re is MARK_ALONE and (ln.col % 1 or self._over_names(lines, i))):
                 level = level_from(mark)
                 owner = (mark.group(3) if mark.re is MARK else None)
                 fresh = sec.title and not sec.parts and sec.level is None
@@ -1822,7 +2443,7 @@ class Document:
                 title = ln.text
                 while (i + 1 < len(lines) and (ranks[i + 1] == rank or self._style(lines[i + 1]) == self._style(ln))
                        and len(lines[i + 1].cells) == 1 and lines[i + 1].page == ln.page
-                       and lines[i + 1].col == ln.col and 0 < lines[i + 1].gap <= 1.45 * ln.size
+                       and lines[i + 1].col == ln.col and 0 < lines[i + 1].gap <= (1.9 if ln.text.endswith(":") and WHAT_IT_IS.match(lines[i + 1].text) else 1.45) * ln.size
                        and len(title) + len(lines[i + 1].text) < 90 and self._runs_on(lines[i], lines[i + 1])):
                     i += 1
                     title += " " + lines[i].text
@@ -1834,6 +2455,12 @@ class Document:
                 out.append(new)
                 i += 1
                 continue
+            # What stands in no box is none of the box before it, once that box has said its last sentence: it goes on where the page's own text was.
+            if sec.box and sec.title and not ln.box and i and lines[i - 1].box == sec.box and not ranks[i - 1] and re.search(r"[.!?)\"'\u201d|]$", lines[i - 1].text) \
+                    and (re.match(r"[\"'(\u201c]?[A-Z\u2022]", ln.text) or re.search(r"[\w,-]$", next((x.text for x in reversed(lines[max(0, i - 80):i]) if not x.box), "."))) and sum(x.box == sec.box for x in lines[max(0, i - 4):i]) > 2:
+                sec = Section("", 0.0, ln.page)
+                sec.back = True
+                out.append(sec)
             rows, after = self._table(lines, i)
             if rows:
                 before = sec.parts[-1] if sec.parts else ("", None)
@@ -1845,13 +2472,101 @@ class Document:
                 i = after
                 continue
             i = self._paragraph(lines, ranks, i, out)
-        return [s for s in out if s.title or s.parts or s.level]
+        # A word cut at the end of a line inside a cell, or where a box begins, is made whole as in running text.
+        for sec in out:
+            sec.parts = [(k, self._whole(p) if k == "p" else [[self._whole(c) for c in row] for row in p]) for k, p in sec.parts]
+        kept, home = [], None
+        for sec in out:
+            if sec.back and home is not None and sec.page - home.last_page <= 1:
+                home.parts += sec.parts
+                home.last_page, home.ends = max(home.last_page, sec.last_page), max(home.ends, sec.ends)
+                continue
+            if sec.title and not sec.run_in:
+                home = None if sec.box else sec
+            elif sec.title and home is not None:
+                home = sec if not sec.box else home
+            kept.append(sec)
+        return [s for s in kept if s.title or s.parts or s.level]
+
+    def _whole(self, text):
+        """"pierc- ing" -> "piercing". "2nd- and 3rd-level" stays."""
+        first, *rest = re.split(r"(?<=[a-z]{2}-) (?!(?:and|or|to|nor|but|through)\b)(?=[a-z])", text)
+        for part in rest:
+            first = self._join(first, part)
+        return first
+
+    def _over_things(self, lines, ranks):
+        """The line that says what an item is ("Wondrous item, rare") is no title, however bold. What stands over it is one, however plain: no item has its kind without its name."""
+        for i, ln in enumerate(lines):
+            if not THING_LINE.match(ln.text) or ln.grid or len(ln.cells) > 1:
+                continue
+            over, first = lines[i - 1] if i else None, lines[i - 2] if i > 1 else None
+            near = over and (over.page, over.col) == (ln.page, ln.col) and 0 < ln.y - over.y < 2.6 * max(ln.size, over.size)
+            if not near or over.grid or len(over.cells) > 1:
+                continue
+            if not ranks[i - 1]:
+                t = over.text
+                begins = not first or (first.page, first.col) != (over.page, over.col) or self._style(first) != self._style(over) or over.y - first.y > 1.35 * over.size or re.search(r"[.!?)]$", first.text)
+                if len(t) > 60 or len(t.split()) > 9 or not re.match(r"[\"'(]?[A-Z0-9]", t) or t[-1] in ".,;:!?" or not begins or BULLET.match(t) or THING_LINE.match(t):
+                    continue
+                ranks[i - 1] = over.size + (0.4 if over.bold else 0.3)
+            ranks[i], text, j = 0.0, ln.text, i + 1
+            while text.count("(") > text.count(")") and j < min(len(lines), i + 3) and self._style(lines[j]) == self._style(ln) and lines[j].col == ln.col:
+                ranks[j], text = 0.0, text + " " + lines[j].text
+                j += 1
+
+    def _over_levels(self, lines, ranks):
+        """"6th-level Marsh Oath feature" stands right under the feature's name, as the game's own books have it: the short line over it is that name, however plain or small it is.
+
+        A book that prints the names of six features so prints its other titles of that rank so too: the heading of a list, the next part."""
+        so, short = {}, lambda t: len(t) < 61 and len(t.split()) < 10 and re.match(r"[\"'(]?[^\W_]", t) and t[-1] not in ".,;:" and not BULLET.match(t) and not MARK.match(t)          # noqa: E731
+        for i in range(len(lines) - 1, 1, -1):     # "Channel Divinity:" over "Tide of Reeds" is one name of two lines
+            a, b, ln = lines[i - 2:i + 1]
+            if a.text.endswith(":") and (m := MARK.match(ln.text)) and m.group(3) and self._style(a) == self._style(b) and (a.page, a.col) == (b.page, b.col) == (ln.page, ln.col) \
+                    and 0 < b.y - a.y < 2.6 * b.size and 0 < ln.y - b.y < 2.6 * b.size and short(a.text[:-1]) and short(b.text) and not a.grid and not b.grid:
+                t = f"{a.text} {b.text}"
+                b.text, b.cells, b.runs = t, [(t, b.x0, b.x1)], [(t, b.bold, b.italic)]
+                ranks[i - 1] = max(ranks[i - 2:i])
+                del lines[i - 2], ranks[i - 2]
+        for i, ln in enumerate(lines):
+            m = MARK.match(ln.text) if i and not ln.grid and len(ln.cells) == 1 else None
+            over = lines[i - 1] if m else None
+            if not over or ranks[i - 1] or not m.group(3) or (over.page, over.col) != (ln.page, ln.col) or not 0 < ln.y - over.y < 2.6 * max(ln.size, over.size) or over.grid or len(over.cells) > 1:
+                continue
+            t, first = over.text, lines[i - 2] if i > 1 else None
+            begins = not first or (first.page, first.col) != (over.page, over.col) or self._style(first) != self._style(over) or over.y - first.y > 1.35 * over.size or re.search(r"[.!?)]$", first.text)
+            if not short(t) or not begins:
+                continue
+            # Small capitals of an old font come off the page in mixed letters: "pulse Of the fEn".
+            if t[0].islower() or re.search(r"\b[a-z]+[A-Z]|\b[A-Z]{2,}[a-z]", t):
+                t = _titled(t)
+                over.text, over.cells, over.runs = t, [(t, over.x0, over.x1)], [(t, over.bold, over.italic)]
+            ranks[i - 1], ranks[i] = over.size + (0.4 if over.bold else 0) + (0.2 if over.caps else 0), 0.0
+            so[self._style(over)] = so.get(self._style(over), 0) + 1
+        so = {k for k, n in so.items() if n > 5 and k[0] > self.body + 0.7}
+        for i, ln in enumerate(lines[:-1] if so else ()):
+            if ranks[i] or self._style(ln) not in so or ln.grid or len(ln.cells) > 1 or not short(ln.text) or not ln.text[0].isupper():
+                continue
+            near = [o for o in (lines[i - 1] if i else None, lines[i + 1]) if o and (o.page, o.col) == (ln.page, ln.col)]
+            if not any(self._style(o) == self._style(ln) for o in near) and all(o.y > ln.y or ln.y - o.y > 1.35 * ln.size for o in near):
+                ranks[i] = ln.size + (0.4 if ln.bold else 0) + (0.2 if ln.caps else 0)
 
     def _style(self, ln):
         return (round(ln.size * 2) / 2, ln.bold, ln.caps)
 
+    def _over_names(self, lines, i):
+        """Do names follow line i, one under the other with nothing between them? So stand the spells of a level in a class's list."""
+        mine = lines[i + 1:i + 4]
+        return len(mine) == 3 and all(x.page == lines[i].page and x.col == lines[i].col and self._style(x) == self._style(mine[0]) and len(x.text) < 45 and len(x.text.split()) < 7
+                                      and re.match(r"[A-Z]", x.text) and x.text[-1] not in ".,:;!?" and not MARK_ALONE.match(x.text) for x in mine) \
+            and all(0 < b.y - a.y < 1.7 * b.size for a, b in zip(mine, mine[1:]))
+
     def _runs_on(self, a, b):
         """A title too long for its column goes on in the next line."""
+        if b.text[0].islower() and not MARK.match(b.text) and self._style(a) == self._style(b) and a.size > self.body + 0.9:
+            return True                            # "Paladin Oath" over "of the Marsh"
+        if a.text.endswith(":") and WHAT_IT_IS.match(b.text):
+            return True                            # "Reed Reader:" over "A Sorcerer Subclass"
         if TITLE_FIRST.match(b.text) or MARK.match(b.text) or GENERIC.match(a.text) or GENERIC.match(b.text):
             return False
         return not self._fits(a, b) or b.text[0].islower() or a.text.split()[-1].lower() in SMALL or a.text.endswith("-")
@@ -2062,6 +2777,9 @@ class Document:
                     break
                 if (ended or not same) and self._name_at_head(ln):
                     break
+                # "**Mend.** You close one wound" ends with no stop, and short of the edge: the next name in bold begins an entry of its own.
+                if short and self._name_at_head(first) and (new := self._name_at_head(ln)) and not re.search(r"\d|\blevel\b", new, re.I):
+                    break
                 if short and re.match(r"(?:prerequisites?|requirements?)\s*:", text, re.I) and re.match(r"[A-Z]", ln.text):
                     break
                 if ended and short and not hangs and not self.indents and re.match(r"^[A-Z\"(]", ln.text):
@@ -2260,6 +2978,11 @@ def _class_of(name, sections, doc, chain, before, levels, said=None):
         score[c] += min(6, 3 * len(re.findall(TERMS[c], text, re.I)))
         if re.search(rf"\b{c}s?\b", " ".join([doc.name.replace("_", " ").replace("-", " "), doc.meta, *doc.furniture[:4]]), re.I):
             plain[c] += 4
+    for s in chain:                      # "a lamplighter gains the Wick feature. These are available to a lamplighter"
+        own = shown(s.title or "")
+        if not plain and own.lower() not in CLASSES and 0 < len(own.split()) < 4 and re.search(
+                rf"\b(?:an?|every|each) {re.escape(own)}\b[^.]{{0,20}}\b(?:gains?|chooses?|gets?|selects?)\b|\bavailable to (?:an? )?{re.escape(own)}s?\b", s.prose, re.I):
+            return own.lower(), "said"
     total = plain + score
     ranked = total.most_common(2)
     if ranked and (len(ranked) == 1 or ranked[0][1] > ranked[1][1]) and ranked[0][1] >= 2:
@@ -2307,14 +3030,58 @@ def with_levels(doc: Document) -> list[Section]:
     return secs
 
 
+# Parts of a class by the game's own words: none of them is a feature, and none is the name of a subclass.
+CLASS_PART = re.compile(r"^(?:hit (?:points?|dice|die|point (?:dice|die))(?: at .*)?|(?:class )?proficienc(?:y|ies)|(?:starting )?equipment|quick build|multi-?classing)$", re.I)
+NAMELESS = re.compile(r"^Level \d+ feature$")
+CLASS_FIRST = re.compile(rf"^(?:{ANY_CLASS})s?\s*:\s*\S", re.I)
+# "Marsh Oath Spells" is the title of a table, however large: the subclass is "Marsh Oath".
+SPELLS_OF = re.compile(r"\s+(?:(?:origin|expanded|specialization|specialist|patron|conclave) )?spells?(?: list)?$", re.I)
+# Features for a class that everybody has, in place of its own or beside them.
+FOR_ALL = re.compile(rf"^(?:(?:new|optional|variant|alternat(?:e|ive)|additional|revised|expanded)\s+)+(?:(?:{ANY_CLASS})s?(?:'s?)?\s+)?class(?:\s+(?:feature|option)s?(?: variants?)?)?$", re.I)
+
+
 def is_feature(s):
-    return bool(s.level and s.title and not JUNK.match(s.title) and not NOT_A_FEATURE.search(s.text[:500])
-                and not re.search(r"\bfeatures$", s.title, re.I))
+    t = s.title.strip(" :") if s.title else ""
+    # "3rd-level Marsh Oath feature" is said over the words, and the name of the feature is not seen: a feature of Marsh Oath all the same.
+    if not t and s.level and s.owner and s.titled_owner and s.parts:
+        return not NOT_A_FEATURE.search(s.text[:500])
+    # "Druid:" over the next subclass is the class's name, and "Druid: Circle of Reeds" is the next subclass: no features of the one before.
+    return bool(s.level and t and not JUNK.match(t) and t.lower() not in CLASSES and not CLASS_FIRST.match(t) and not CLASS_PART.match(t)
+                and not NOT_A_FEATURE.search(s.text[:500]) and not re.search(r"\bfeatures$", t, re.I)
+                and not (re.match(r"cantrips?\b", t, re.I) and not re.search(r"\byou\b", s.prose, re.I)))
+
+
+def _names_over(secs):
+    """A title with features of three levels under it is the name they stand under, though its own text says "at 3rd level"."""
+    for i, s in enumerate(secs):
+        if s.level and s.title and not s.run_in and not s.box and s.printed == s.title and not re.match(rf"\W*(?:\w+ ){{0,6}}?(?:{NTH}[- ]level|level \d+)\b", s.prose, re.I) \
+                and not re.search(r"\bfollowing options\b", s.prose, re.I):
+            under = set()
+            for x in secs[i + 1:]:
+                if x.title and not x.run_in and x.rank >= s.rank - 0.1:
+                    break
+                if x.level and x.title and not x.run_in and not x.box and level_in_text(x.prose[:120]) == x.level:
+                    under.add(x.level)
+            if len(under) > 2 and min(under) >= s.level:
+                s.level = None
 
 
 def find_subclasses(doc: Document, document: str, secs: list[Section] | None = None) -> tuple[list[dict], list[dict]]:
     """(subclass records, whole classes as {title, text, page})."""
     secs = with_levels(doc) if secs is None else secs
+    # A title that is a line of a spell (its name, "Range: 60 feet") heads no feature and no subclass: the spell has it.
+    spell = getattr(doc, "spell_lines", None) or set()
+    secs = [s for s in secs if not (s.title and (s.page, _flat(s.printed)) in spell)]
+    _names_over(secs)
+    titles = {_flat(s.title) for s in secs if s.title}
+    for s in secs:
+        s.titled_owner = bool(s.owner) and s.owner.lower() not in CLASSES and (len(s.owner.split()) > 1 or _flat(s.owner) in titles)
+    # "Druid: Circle of Reeds", set like a feature, names the next subclass all the same.
+    last = None
+    for s in secs:
+        if s.title and not s.run_in and CLASS_FIRST.match(s.title):
+            s.rank = max(s.rank, last or 0)
+            last = s.rank
     marked = [s for s in secs if is_feature(s)]
     if not marked:
         return [], []
@@ -2324,8 +3091,8 @@ def find_subclasses(doc: Document, document: str, secs: list[Section] | None = N
         out, rank = [], secs[i].rank
         for j in range(i - 1, -1, -1):
             s = secs[j]
-            if s.title and s.rank > rank + 0.1 and not s.run_in:
-                out.append(s)
+            if s.title and s.rank > rank + 0.1 and not s.run_in and not (s.box and NOT_A_FEATURE.search(s.text[:500])):
+                out.append(s)            # the box of a companion is among the features, and over none
                 rank = s.rank
         return out
 
@@ -2342,7 +3109,7 @@ def find_subclasses(doc: Document, document: str, secs: list[Section] | None = N
             if s.title and NOT_A_FEATURE.search(s.text[:500]):
                 # A creature under a smaller title, with more features after it, is of the feature that calls it.
                 after = next((x for x in secs[i + 1:] if is_feature(x) or x.title and x.rank > top + 0.1), None)
-                if re.match(r"hit points?$", s.title, re.I) or not (now["chain"] and s.rank < top - 0.1 and after is not None and is_feature(after) and abs(after.rank - top) <= 0.1):
+                if re.match(r"hit points?$", s.title, re.I) or not (now["chain"] and (s.box or s.rank < top - 0.1) and after is not None and is_feature(after) and abs(after.rank - top) <= 0.1):
                     now = None       # a spell or a creature between them
                 else:
                     now["pets"].append(s)
@@ -2392,19 +3159,26 @@ def find_subclasses(doc: Document, document: str, secs: list[Section] | None = N
             now["end"] = i
 
     found, classes = [], []
+    doc.many_subclasses = len({_flat(c.title) for g in groups for c in ([g["head"]] if g["head"] else []) + g["chain"][:1] if c.title and anchor_like(c)}) > 3
     for g in groups:
         records, whole = _group(g, secs, doc, document, is_feature)
         found.extend(records)
         classes.extend(whole)
     # Two halves of one: a page between them held a picture or a table of its own.
-    out = {}
+    # So are "Marsh Oath" and "Marsh Oath Magic" of one class, side by side: a line under one feature says a word more than the others.
+    out, less = {}, re.compile(r"\s+(?:domain|magic|spells?|features?)$", re.I)
     for r in found:
+        near = next((x for x in found if x is not r and x["class"] == r["class"] and _flat(x["name"]) == _flat(less.sub("", r["name"]))
+                     and x["pages"][0] - 1 <= r["pages"][0] <= x["pages"][1] + 1), None) if r["class"] and less.search(r["name"]) else None
+        if near:
+            r["name"], r["id"] = near["name"], near["id"]
         key = _flat(r["name"])
         if key in out and out[key]["class"] == r["class"]:
-            had = {_flat(f["name"]) for f in out[key]["features"]}
-            out[key]["features"] = sorted(out[key]["features"] + [f for f in r["features"] if _flat(f["name"]) not in had],
+            own = lambda f: (_flat(f["name"]), _flat(f["text"][:60]))          # noqa: E731 - two of one name with other words are two
+            had = {own(f) for f in out[key]["features"]}
+            out[key]["features"] = sorted(out[key]["features"] + [f for f in r["features"] if own(f) not in had],
                                           key=lambda f: f["level"])
-            out[key]["pages"][1] = max(out[key]["pages"][1], r["pages"][1])
+            out[key]["pages"] = [min(out[key]["pages"][0], r["pages"][0]), max(out[key]["pages"][1], r["pages"][1])]
         else:
             out[key if key not in out else f"{key}{len(out)}"] = r
     return list(out.values()), classes
@@ -2430,7 +3204,7 @@ def _group(g, secs, doc, document, is_feature):
             continue
         if re.search(r"\bfeatures?$", s.title, re.I) and any(k == "table" for k, _ in s.parts) and len(s.prose) < 300:
             continue                 # the table of levels has said what it had to say
-        alike = s.title and abs(s.rank - top) <= 0.1 and not s.run_in
+        alike = s.title and not s.run_in and (abs(s.rank - top) <= 0.1 or bool(built and built[-1] and built[-1]["sec"].owner and s.style == built[-1]["sec"].style))
         known = _flat(s.title) in tables if s.title else False
         if is_feature(s) and (s.rank >= top - 0.1 or s.run_in or s.owner or True) or (alike and s.parts) or known:
             built.append({"sec": s, "parts": list(s.parts), "level": s.level or tables.get(_flat(s.title)),
@@ -2445,6 +3219,10 @@ def _group(g, secs, doc, document, is_feature):
                 built[-1]["parts"].extend(s.parts)
             built[-1]["sec"].last_page = max(built[-1]["sec"].last_page, s.last_page)
     built = [b for b in built if b]
+    # Behind the last feature stands the heading of the list that is chosen from ("Marsh Tricks", "... can use these tricks"), or that says nothing to "you": it is none itself.
+    while len(built) > 1 and built[-1]["guess"] and not built[-1]["sec"].run_in and (m := re.search(r"\b(\w{4,}s)$", built[-1]["sec"].title.strip(" :"))) \
+            and (re.search(rf"\bthese {re.escape(m.group(1))}\b", built[-1]["sec"].prose, re.I) or not re.search(r"\byou\b|\|", built[-1]["sec"].text, re.I)) and not re.search(r"\b\d+(?:st|nd|rd|th)[ -]level\b", built[-1]["sec"].prose):
+        built.pop()
 
     # One heading, two subclasses in it: the lines "3rd-level X feature" tell them apart.
     split, last = {}, None
@@ -2465,33 +3243,67 @@ def _group(g, secs, doc, document, is_feature):
         mine.sort(key=lambda b: order[id(b)])
         owner = next((b["owner"] for b in mine if b.get("owner")), None)
         chain = ([g["head"]] if g["head"] else []) + g["chain"]
-        titles = [c for c in chain if not GENERIC.match(re.sub(r"\s+features$", "", c.title, flags=re.I))]
+        titles = [c for c in chain if not GENERIC.match(re.sub(r"\s+features$", "", c.title, flags=re.I)) and not CLASS_PART.match(c.title.strip(" :"))]
         source, said, head = "inferred", None, None
         if owner:
             source = "text"
             pool = titles + [s for s in reversed(secs[:g["end"]]) if s.title and not is_feature(s)]
-            head = next((c for c in pool if _flat(owner) in _flat(c.title) and len(c.title) < 60), None)
-            name, said = class_named(re.sub(r"\s+features$", "", head.title, flags=re.I)) if head else (owner, None)
+            near = mine[0]["sec"].page
+            head = next((c for c in pool if _flat(owner) == _flat(c.title) and near - 3 <= c.page <= near), None) \
+                or next((c for c in pool if len(_flat(c.title)) > 3 and near - 3 <= c.page <= near and re.match(rf"(?:the )?{re.escape(c.title.strip(' :'))} (?:origin|domain|patron|conclave|archetype|tradition|speciali[sz]ation|sub-?class)$", owner, re.I)), None) \
+                or next((c for c in pool if _flat(owner) in _flat(c.title) and len(c.title) < 60), None)
+            name, said = class_named(re.sub(r"\s+features?$", "", head.title, flags=re.I)) if head else (owner, None)
+            if head and re.fullmatch(rf"(?:{ANY_CLASS})\s+(.+)", name, re.I) and _flat(name).endswith(_flat(owner)):
+                name = owner                       # "Paladin Oath of the Marsh", which its features call "Oath of the Marsh"
         elif titles:
             source, head = "anchor", titles[0]
             name, said = class_named(re.sub(r"\s+features$", "", head.title, flags=re.I))
+        elif (head := _said_beside(g, secs, mine)) is not None:
+            source = "anchor"
+            name, said = class_named(re.sub(r"\s+features$", "", head.title, flags=re.I))
+        elif any(FOR_ALL.match(c.title.strip(" :")) for c in chain):
+            name, said = "Optional Class", None
+        elif (cls := next((c.title.strip(" :").lower() for c in chain if c.title.strip(" :").lower() in CLASSES), None)) and re.search(
+                rf"\b{cls} subclass\b|\bas an? {cls}, you gain the following", " ".join(s.text for s in items + chain), re.I):
+            continue                 # the features of the class itself, under its own name
         else:
             name, said = class_named(re.sub(r"[_-]+", " ", doc.meta or doc.name))
             name = re.sub(r"\s*(?:\(\d+\)|v\d[\d.]*|final|copy)\s*$", "", name, flags=re.I) or doc.name
-        name = shown(name)
+            if doc.many_subclasses:
+                name, said = "Optional Class", None        # a book of many subclasses is none itself: these are of the class
+        name = re.sub(r"\s*[(\[]?\bv(?:er(?:sion)?)?\.? ?\d[\d.]*[)\]]?$", "", shown(name), flags=re.I) or shown(name)       # "Reed Walker (v1.2)"
+        if (source == "anchor" and SPELLS_OF.search(name) and re.fullmatch("|".join(["origin", "oath", "domain", "patron", "circle", "pact", *(w for w in CLASSES)]), SPELLS_OF.sub("", name), re.I)):
+            continue                 # "Origin Spells" is a word of the game and no name
+        name = SPELLS_OF.sub("", name) if SPELLS_OF.search(name) and _over_spells(name, head, secs, owner) else name
+        if head is not None and _flat(head.title) != _flat(name):          # named by the title of its list of spells: its story stands under the title that is the name
+            told = next((s for s in reversed(secs[:g["end"]]) if s.title and _flat(s.title) == _flat(name) and s.rank > head.rank and len(s.prose) > 60 and mine[0]["sec"].page - 3 <= s.page <= mine[0]["sec"].page), None)
+            head = told or head
+        for_all = bool(FOR_ALL.match(name))
+        if not for_all and re.fullmatch(r"(?:(?:new|additional|expanded|optional|class|other)\b\s*)*", name, re.I):
+            continue                 # a list of spells
+        none = False                 # features by level that are of no subclass: they are told, and kept with what is not recognised
         text = " ".join(b["sec"].prose for b in mine)
+        if head and re.search(rf"\b(?:the|all|any|every|each) (?:{ANY_CLASS})\b[^.]{{0,20}}\bsubclass(?:es)?\b", head.prose, re.I) and re.search(r"\bfrom your (?:chosen )?subclass\b", text, re.I):
+            none = True              # a rule for whoever has a subclass, and none itself
         intro = head if head else (g["chain"][0] if g["chain"] else None)
         around = [s for s in ([intro] if intro else []) + [c for c in chain if c is not intro]]
         everything = " ".join(s.text for s in around) + " " + " ".join(s.text for s in items if s not in g["pets"])
         if re.search(r"\bHit (?:Dice|Die|Point Die)\b", everything) and re.search(r"\bProficienc|\bSaving Throws?\b", everything) \
                 and not owner:
             whole.append({"title": name, "text": "\n\n".join(f"{b['sec'].title}\n{b['sec'].text}" for b in mine),
-                          "page": mine[0]["sec"].page})
+                          "page": mine[0]["sec"].page, "secs": [_with(b) for b in mine]})
             continue
         if name.lower() in CLASSES and not owner:
             continue                 # features for the class itself
         levels = [b["level"] for b in mine if b["level"]]
-        strong = owner or said or any(re.search(p, name, re.I) for p in SHAPE.values()) \
+        if not owner and not for_all and len(mine) > 20 and sum(b < a for a, b in zip(levels, levels[1:])) > 5:
+            none = True              # levels that begin again and again are of many things, each with its own: no subclass is so
+        other = [m.group(1).lower() for b in mine if (m := re.fullmatch(r"(\w+) level \d+", b["sec"].title.strip(" :"), re.I))]
+        if other and not owner and len(other) >= 0.5 * len(levels) and not any(w in CLASSES or w in ("class", "character", "hero", "subclass") for w in other):
+            none = True              # "Curse Level 2": the levels are of the curse, and not of a class
+        if not owner and not for_all and len(mine) > 8 and len(levels) < 0.25 * len(mine):
+            none = True              # a subclass gives each thing at a level: one level among many titles is that of something else
+        strong = for_all or owner or said or any(re.search(p, name, re.I) for p in SHAPE.values()) \
             or any(GENERIC.match(c.title) and c.title for c in chain)
         if len(mine) < 2 and not strong or not levels:
             continue
@@ -2506,7 +3318,7 @@ def _group(g, secs, doc, document, is_feature):
                 if s.title and GENERIC.match(s.title):
                     before.append(s.title)
         cls, how = _class_of(name, [*([intro] if intro else []), *[_with(b) for b in mine]], doc, chain, before, levels, said)
-        feats = features_of([{**b, "title": shown(b["sec"].title) or name} for b in mine], levels[0] if levels else 3)
+        feats = features_of([{**b, "title": shown(b["sec"].title) or (f"Level {b['level']} feature" if b["sec"].owner and b["level"] else name)} for b in mine], levels[0] if levels else 3)
         feats.sort(key=lambda f: f["level"])
         pages = [min(s.page for s in [b["sec"] for b in mine] + ([head] if head else [])),
                  max(b["sec"].last_page for b in mine)]
@@ -2516,7 +3328,48 @@ def _group(g, secs, doc, document, is_feature):
                 lede += [p for k, p in s.parts if k == "p"]
         out.append(record_of(doc, document, name, cls, how, feats, lede, pages, spells if len(split) == 1 else None, source,
                              _edition([_with(b) for b in mine]), next((k for c in ([head] if head else []) + around for k in c.kinds), ""), dice_of([(shown(b["sec"].title) or name, b["parts"]) for b in mine])))
+        if for_all:
+            out[-1]["ofClass"] = True
+        if none:
+            out[-1]["ofNone"] = True
     return out, whole
+
+
+def _said_beside(g, secs, mine):
+    """The title that names these features where only general words stand over them ("Martial Archetype"), or None.
+
+    It is the one that the title of their table says ("Reed Archer Features"), the line above or under the general
+    one, or the one with the story right before the first feature."""
+    first = next(i for i, s in enumerate(secs) if s is mine[0]["sec"] or s is g["items"][0])
+    fit = lambda s: s.title and not GENERIC.match(s.title.strip(" :")) and not JUNK.match(s.title) and not FOR_ALL.match(s.title.strip(" :")) and not CLASS_PART.match(s.title.strip(" :"))   # noqa: E731
+    ours = {_flat(b["sec"].title) for b in mine}
+    for s in [*reversed(secs[max(0, first - 4):first]), *g["items"][:3]]:
+        bare = re.sub(r"\s+features?$", "", s.title or "", flags=re.I)
+        # The table says the name of the title over it with a word more: that title is the name, and its story stands under it.
+        large = next((x for x in secs[max(0, first - 6):first] if x.title and x is not s and _flat(x.title) == _flat(bare) and x.rank >= s.rank), None) if bare != s.title else None
+        if large is not None:
+            return large
+        if bare != s.title and not GENERIC.match(bare) and bare.lower() not in CLASSES and (len(ours & set(_tables(s)[0])) > 1 or not s.prose):
+            return s
+    over = g["chain"][0] if g["chain"] else None
+    if over is None or not any(re.fullmatch(rf"(?:the\s+)?(?:{w})", over.title.strip(" :"), re.I) for w in CATEGORY.values()):
+        return None
+    at = next(i for i, s in enumerate(secs) if s is over)
+    if at and fit(secs[at - 1]) and abs(secs[at - 1].rank - over.rank) <= 0.1 and not secs[at - 1].parts:
+        return secs[at - 1]
+    after = secs[at + 1] if at + 1 < len(secs) else None
+    return after if after is not None and fit(after) and not is_feature(after) and len(after.prose) > 60 and at + 1 < first + 1 else None
+
+
+def _over_spells(name, head, secs, owner):
+    """Is "Marsh Oath Spells" the title of the Marsh Oath's list, and not "School of Lost Spells" by its own name?"""
+    bare = SPELLS_OF.sub("", name)
+    if re.search(r"\bof(?: the)?$", bare, re.I):
+        return False
+    if not any(re.search(p, bare, re.I) for p in SHAPE.values()) or len(bare.split()) < 3:
+        return True
+    return head is None or any(k == "table" for k, _ in head.parts) or bool(_tables(head)[1]) or owner is not None and _flat(owner) == _flat(bare) \
+        or any(x.title and x is not head and _flat(x.title) == _flat(bare) for x in secs) or bool(re.search(rf"\b{re.escape(bare)}\b(?! spells?\b)", " ".join(x.prose for x in secs[:400]), re.I))
 
 
 def features_of(built, start=3):

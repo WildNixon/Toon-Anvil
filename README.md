@@ -619,7 +619,8 @@ toon-anvil/
 A PDF is split on drop — the app notices a file it hasn't seen (by content
 hash), extracts it, and files the results under
 `library/extracted/<document name>/`. It won't re-split a file it has already
-done. If you want to run it by hand:
+done, until an update brings a better reader: then the library says "Read by an
+older reader. Read it again." If you want to run it by hand:
 
 ```bash
 python tools/split_pdf.py

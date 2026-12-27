@@ -116,6 +116,22 @@ class Pictures(unittest.TestCase):
         self.assertIn("On pages 2 and 3 only a few words stand over a picture.", report["say"])
         self.assertFalse(report["ocr"])
 
+    def test_a_picture_on_half_a_page_with_only_its_caption_is_named(self):
+        """LIB-02: a block that is a picture, and under it who drew it. Nothing else is on the page."""
+        p = Press(size=11)
+        road(p)
+        p.next_page()
+        p.c.drawImage(scan(31), 40, 310, 260, 440)
+        p.c.drawImage(scan(33), 320, 40, 270, 420)
+        p.c.setFont(SANS, 10)
+        p.c.drawString(60, 290, "Drawn by a lamplighter")
+        p.next_page()
+        p.para(prose(p.rand, 12))
+        p.c.drawImage(scan(32), 320, 100, 240, 300)                                 # a picture beside a page of words is nothing to speak of
+        report, files = read(p.done())
+        self.assertEqual((report["titled"], report["unread"]), ([2], []))
+        self.assertIn("Drawn by a lamplighter", everything(files))
+
     def test_a_name_s_line_on_a_scan_goes_nowhere(self):
         p = Press()
         for n in (1, 2):
@@ -193,6 +209,40 @@ class Letters(unittest.TestCase):
         self.assertFalse(re.search("[\ue000-\uf8ff]", everything(files)))
         self.assertIn("3 letters on page 2 could not be told", report["say"])
         self.assertIn("The letters on page 3 are kept in a way", report["say"])
+
+    def test_two_letters_joined_into_one_shape_without_a_code(self):
+        """LIB-03: "ti", "tt" and "ft" are one shape each in some fonts, and the PDF does not say which letters they are.
+        Words that everybody knows tell it, and then the shape is those letters wherever it stands."""
+        ti, tt, ft, odd = "\u00a4", "\u00ae", "\u00b6", "\u00a5"
+        p = Press(size=10)
+        p.head("The Lamp Trade", 16)
+        said = ("As an ac{ti}on you can light a lamp un{ti}l the end of your next turn. You can do so a number of {ti}mes equal to your bonus. "
+                "Each addi{ti}onal lamp gives a bonus to Wisdom (Percep{ti}on) checks and to your celes{ti}al no{ti}ons. "
+                "When you a{tt}ack with a lamp, the a{tt}ack is be{tt}er by a li{tt}le, and the wick may scu{tt}le off. "
+                "A{ft}er a long rest the lamp is le{ft} as it was, and you can shi{ft} its light o{ft}en and swi{ft}ly a{ft}. The sign {odd} is on its foot.")
+        p.para(said.format(ti=ti, tt=tt, ft=ft, odd=odd))
+        p.next_page()
+        p.head("More of It", 16)
+        p.para("The lamplighters take no{ti}ce of a gli{tt}ering dri{ft} of sparks.".format(ti=ti, tt=tt, ft=ft))
+        report, files = read(pdf_kinds.manner(p.done(), {"Times-Roman": ("AAAAAA+Joined", dict.fromkeys((ti, tt, ft, odd), "\ufffd"))}))
+        text = re.sub(r"\s+", " ", everything(files))
+        for word in ("action", "until", "times", "additional", "Perception", "celestial notions", "attack", "better", "little", "scuttle", "After", "left", "shift", "often", "swiftly aft",
+                     "notice of a glittering drift of sparks"):
+            self.assertIn(word, text)
+        self.assertIn("The sign \ufffd is on its foot", text)
+        self.assertEqual(report["lostLetters"], {"count": 1, "pages": [1]})
+
+    def test_a_shape_that_no_known_word_proves_stays_untold(self):
+        """Two words are not enough to say which letters a shape is, and words nobody knows are none."""
+        p = Press(size=10)
+        p.head("The Lamp Trade", 16)
+        p.para("The zor\u00a4ks of the lamp are many, and each bla\u00a4nd has a gro\u00a4m of its own. Nobody can say what a \u00a4 is. One ac\u00a4on is not enough.")
+        report, files = read(pdf_kinds.manner(p.done(), {"Times-Roman": ("AAAAAA+Joined", {"\u00a4": "\ufffd"})}))
+        text = re.sub(r"\s+", " ", everything(files))
+        self.assertIn("zor\ufffdks", text)
+        self.assertIn("ac\ufffdon", text)
+        self.assertEqual(report["lostLetters"]["count"], 5)
+        self.assertFalse(re.search("[\U000f0000-\U000ffffd]", text))
 
     def test_a_book_of_such_letters_is_refused_in_words_that_say_why(self):
         p = Press(size=11, font="Courier")
@@ -339,7 +389,7 @@ class Order(unittest.TestCase):
         p.next_page()
         p.head("The Vale of Nine Weirs", 26)
         for _ in range(9):
-            p.para(said.prose(12))
+            p.para(said.prose(2))
             p.next_page()
         p.head("Sayings", 16)
         again = s["features"][3][2][0].split(". ")[0] + "."          # word for word as in the last feature
@@ -641,6 +691,43 @@ class Kept(unittest.TestCase):
             self.assertIn(f"Card {n}", rest(files))
         self.assertEqual(pdf_rest._at_the_edge([f"The Kiln {n}" for n in range(3, 40)]), ["The Kiln 3 (on other pages with 3 to 39 for a number)"])
 
+    def test_a_narrow_font_without_space_signs(self):
+        """LIB-50: the words of a small block are set one by one, a hair apart, with no sign for the space between them."""
+        from reportlab.pdfbase.pdfmetrics import stringWidth                        # noqa: PLC0415
+        p = Press(size=10)
+        p.head("The Yard Cat", 16)
+        p.para("The cat of the yard is known to all who work there, and it keeps the grain.")
+        lines = ["Small Beast", "Armor Class 11", "Speed 30 ft., climb 20 ft.", "Senses passive Perception 12", "Soft Step. The cat makes no sound when it walks on stone or on", "wood, and none when it sits."]
+        for line in lines:
+            p.y -= 11
+            x = p.x
+            for word in line.split():
+                p.c.setFont(SANS, 8)
+                p.c.drawString(x, p.y, word)
+                x += stringWidth(word, SANS, 8) + 1.2
+        p.y -= 14
+        p.para("Nothing else is known of it. A word and its neighbour stand apart here as in any book.")
+        _, files = read(p.done())
+        text = everything(files)
+        for line in lines:
+            self.assertIn(line, text)
+        self.assertNotIn("ArmorClass", text)
+        self.assertIn("A word and its neighbour stand apart here as in any book.", text)
+
+    def test_letters_set_a_little_apart_are_one_word(self):
+        """Air between all letters of a title is no space, with or without space signs."""
+        p = Press(size=10)
+        p.head("The Yard Cat", 16)
+        p.c.setFont(SANS, 12)
+        x = p.x
+        for ch in "LAMPLIGHTERS":
+            p.c.drawString(x, p.y - 20, ch)
+            x += p.c.stringWidth(ch, SANS, 12) + 1.5
+        p.y -= 34
+        p.para("The cat of the yard is known to all who work there, and it keeps the grain.")
+        _, files = read(p.done())
+        self.assertIn("LAMPLIGHTERS", everything(files))
+
     def test_four_and_five_columns(self):
         for n, wide, gap in ((4, 122, 14), (4, 112, 24), (5, 95, 14)):
             with self.subTest((n, gap)):
@@ -737,6 +824,210 @@ class Kept(unittest.TestCase):
         began = time.process_time()
         pdf_layout._wide_boxes(page, [200], [])
         self.assertLess(time.process_time() - began, 2)
+
+
+def drawn_word(p, x, y, letters, height=9.0, grey=0.3):
+    """A word as a drawing program writes it when its font is turned into outlines: a filled shape for each letter, and no letter in the file."""
+    for n, ch in enumerate(letters):
+        if ch == " ":
+            x += 0.45 * height
+            continue
+        wide = height * (0.35 + 0.09 * (ord(ch) % 7))
+        tall = height * (1.0 if n == 0 else 0.82)
+        path = p.c.beginPath()
+        path.moveTo(x, y)
+        path.curveTo(x + 0.2 * wide, y - 0.02 * tall, x + 0.8 * wide, y - 0.02 * tall, x + wide, y)
+        path.lineTo(x + wide, y + 0.2 * tall)
+        path.lineTo(x + 0.92 * wide, y + 0.3 * tall)                               # a serif
+        path.lineTo(x + wide, y + 0.4 * tall)
+        path.curveTo(x + wide, y + 0.8 * tall, x + 0.8 * wide, y + tall, x + 0.5 * wide, y + tall)
+        path.curveTo(x + 0.2 * wide, y + tall, x, y + 0.8 * tall, x, y + 0.5 * tall)
+        path.lineTo(x + 0.06 * wide, y + 0.3 * tall)
+        path.close()
+        p.c.setFillGray(grey)
+        p.c.drawPath(path, stroke=0, fill=1)
+        if ord(ch) % 3 == 0:                                                        # the hole of an "O"
+            hole = p.c.beginPath()
+            hole.moveTo(x + 0.3 * wide, y + 0.3 * tall)
+            hole.curveTo(x + 0.7 * wide, y + 0.3 * tall, x + 0.7 * wide, y + 0.7 * tall, x + 0.5 * wide, y + 0.7 * tall)
+            hole.curveTo(x + 0.3 * wide, y + 0.7 * tall, x + 0.3 * wide, y + 0.5 * tall, x + 0.3 * wide, y + 0.3 * tall)
+            p.c.setFillGray(1)
+            p.c.drawPath(hole, stroke=0, fill=1)
+        p.c.setFillGray(0)
+        x += wide + 0.08 * height
+
+
+@unittest.skipIf(extras.missing(extras.READ_PDF + extras.WRITE_PDF), "the PDF packages are not installed")
+class DrawnTitles(unittest.TestCase):
+    """LIB-45: the titles of a book are drawings of their letters. Nobody can read them, and that is said; what stands under each stays apart."""
+
+    def book(self, drawn=True):
+        p, said = Press(cols=2, size=10), pdf_kinds.Words(11)
+        self.under = []
+        for n, name in enumerate(("Kiln Rooms", "The Salt Stair", "Reed Boats", "Tar Pits", "Loom Halls", "Quay Cranes", "Wick Shops", "Ash Carts")):
+            p.room(90)
+            p.y -= 22
+            if drawn:
+                drawn_word(p, p.x, p.y, name)
+            else:
+                p.c.setFont(BOLD, 12)
+                p.c.drawString(p.x, p.y, name)
+            p.y -= 4
+            first = f"What the yard keeps here is number {n + 1} of its works, and it is worth {n + 3}00 gp to those who own it."
+            self.under.append(first)
+            p.para(first)
+            for _ in range(3):
+                p.para(said.prose(4))
+        return p.done()
+
+    def test_each_drawn_title_is_a_title_of_letters_nobody_can_tell(self):
+        doc, secs = sections_of(self.book())
+        titled = [(title, text) for _, title, text in secs if title]
+        self.assertEqual(len(titled), 8, [t for t, _ in titled])
+        for (title, text), first in zip(titled, self.under):
+            self.assertRegex(title, "^[\ufffd ]+$")
+            self.assertTrue(text.startswith(first), text[:80])
+        self.assertEqual([len(t.replace(" ", "")) for t, _ in titled], [9, 12, 9, 7, 9, 10, 9, 8])
+        self.assertEqual([t.count(" ") for t, _ in titled], [1, 2, 1, 1, 1, 1, 1, 1])
+
+    def test_the_sentence_says_so(self):
+        report, files = read(self.book())
+        self.assertEqual(report["lostLetters"]["count"], 73)
+        self.assertIn("73 letters on pages", report["say"])
+        self.assertIn("could not be told", report["say"])
+
+    def test_written_titles_are_as_before(self):
+        doc, secs = sections_of(self.book(drawn=False))
+        self.assertEqual([t for _, t, _ in secs if t], ["Kiln Rooms", "The Salt Stair", "Reed Boats", "Tar Pits", "Loom Halls", "Quay Cranes", "Wick Shops", "Ash Carts"])
+
+    def test_ornaments_and_small_drawings_are_no_titles(self):
+        """A row of the same flourish, a rule of dots, and a small picture beside the words."""
+        p, said = Press(cols=2, size=10), pdf_kinds.Words(11)
+        for n in range(4):
+            p.head(f"The {('Ash', 'Salt', 'Reed', 'Tar')[n]} Quarter", 14)
+            p.para(said.prose(5))
+            p.y -= 16
+            drawn_word(p, p.x + 20, p.y, "oooooooo")                                # eight flourishes alike
+            p.y -= 10
+            p.para(said.prose(5))
+            p.y -= 14
+            for k in range(30):                                                     # a rule of dots
+                p.c.circle(p.x + 6 * k, p.y, 1.2, stroke=0, fill=1)
+            p.y -= 8
+            p.para(said.prose(5))
+        report, files = read(p.done())
+        self.assertNotIn("\ufffd", everything(files))
+        self.assertEqual(report["lostLetters"]["count"], 0)
+
+    def test_a_divider_of_unequal_leaves_parts_nothing(self):
+        """Between the paragraphs of one part stands a row of leaves, small to large to small, or a short uneven sprig twice on a page, or one smaller than the words."""
+        for name, leaves, at, height in (("in the middle, the same from both ends", "ilWli", 80, 9.0), ("the same sprig over and over", "Wlimo", 0, 9.0),
+                                         ("smaller than the words", "Wlimo", 0, 6.0)):
+            with self.subTest(name):
+                p, said = Press(cols=2, size=10), pdf_kinds.Words(11)
+                firsts = []
+                for n in range(4):
+                    p.head(f"The {('Ash', 'Salt', 'Reed', 'Tar')[n]} Quarter", 14)
+                    p.para(said.prose(5))
+                    p.y -= 16
+                    drawn_word(p, p.x + at, p.y, leaves, height)
+                    p.y -= 8
+                    firsts.append(f"The quarter keeps {n + 2} wells besides.")
+                    p.para(firsts[-1] + " " + said.prose(4))
+                report, files = read(p.done())
+                self.assertNotIn("\ufffd", everything(files))
+                self.assertEqual(report["lostLetters"]["count"], 0)
+
+    def test_a_divider_leaves_the_part_whole(self):
+        p, said = Press(cols=2, size=10), pdf_kinds.Words(11)
+        for n in range(4):
+            p.head(f"The {('Ash', 'Salt', 'Reed', 'Tar')[n]} Quarter", 14)
+            p.para(said.prose(5))
+            p.y -= 16
+            drawn_word(p, p.x + 80, p.y, "ilWli")
+            p.y -= 8
+            p.para(f"The quarter keeps {n + 2} wells besides. " + said.prose(4))
+        doc, secs = sections_of(p.done())
+        titled = [(title, text) for _, title, text in secs if title]
+        self.assertEqual([t for t, _ in titled], ["The Ash Quarter", "The Salt Quarter", "The Reed Quarter", "The Tar Quarter"])
+        for n, (_, text) in enumerate(titled):
+            self.assertIn(f"The quarter keeps {n + 2} wells besides.", text)
+
+
+def sections_of(data):
+    """The titles of a book with what stands under each, as the page reader gives them."""
+    import tempfile                                                                 # noqa: PLC0415
+    from pathlib import Path                                                        # noqa: PLC0415
+    import pdf_layout                                                               # noqa: PLC0415
+    import split_pdf                                                                # noqa: PLC0415
+    with tempfile.TemporaryDirectory() as td:
+        pdf, layout = Path(td) / "trades.pdf", []
+        pdf.write_bytes(data)
+        split_pdf.extract_pages(pdf, layout)
+        doc = pdf_layout.Document(layout, "trades", "", "")
+        return doc, [(s.page, s.title, s.text) for s in pdf_layout.with_levels(doc)]
+
+
+@unittest.skipIf(extras.missing(extras.READ_PDF + extras.WRITE_PDF), "the PDF packages are not installed")
+class AnotherBodySize(unittest.TestCase):
+    """LIB-43: a part of the book that is set in larger type than the rest. Its plain lines are no titles."""
+    KNACKS = ("Kiln Hand", "Salt Tongue", "Reed Ear", "Tar Foot", "Ash Eye", "Loom Back", "Quay Lungs", "Brine Blood", "Slate Nerve", "Wick Thumb", "Chalk Knee", "Hemp Wrist")
+
+    def book(self, large=12, pages=5, part=True):
+        p, said = Press(cols=2, size=8.5), pdf_kinds.Words(7)
+        for n in range(pages):
+            p.head(f"The {('Ash', 'Salt', 'Reed', 'Tar', 'Loom', 'Quay', 'Wick')[n]} Quarter", 14)
+            for _ in range(9):
+                p.para(said.prose(8))
+            p.next_page()
+        if part:
+            p.size = large
+            p.head("Knacks of the Yard", 27, font=SANS)
+            p.head("Of the Body", 24, font=SANS)
+            for name in self.KNACKS:
+                p.head(name, 16, font=SANS, before=30)
+                p.para(f"You are better at this than most who work the {name.split()[0].lower()}.")
+                p.para(f"Benefit: When the {name.lower()} fails you, you may try once more and keep whichever try you like better.")
+                p.para("You can do so twice, and again after you sleep a night.")
+        return p.done()
+
+    def test_each_title_of_the_part_has_its_words_under_it(self):
+        doc, secs = sections_of(self.book())
+        late = [(title, text) for page, title, text in secs if page > 5 and title]
+        self.assertEqual([t for t, _ in late], ["Knacks of the Yard", "Of the Body", *self.KNACKS])
+        for title, text in late[2:]:
+            self.assertIn(f"Benefit: When the {title.lower()} fails you, you may try once more and keep whichever try you like better.", text)
+            self.assertIn("again after you sleep a night.", text)
+
+    def test_one_page_in_larger_type(self):
+        """A foreword of one page in larger type is plain words too."""
+        p, said = Press(cols=1, size=12), pdf_kinds.Words(3)
+        p.head("To the Reader", 20)
+        for _ in range(5):
+            p.para(said.prose(8))
+        p.next_page()
+        p.size, p.cols = 8.5, 2
+        for n in range(5):
+            p.head(f"The {('Ash', 'Salt', 'Reed', 'Tar', 'Loom')[n]} Quarter", 14)
+            for _ in range(9):
+                p.para(said.prose(8))
+            p.next_page()
+        doc, secs = sections_of(p.done())
+        self.assertEqual([title for page, title, _ in secs if page == 1 and title], ["To the Reader"])
+
+    def test_a_page_of_titles_in_larger_type_keeps_them(self):
+        """Large lines that are titles stay titles: they do not read like running words."""
+        p, said = Press(cols=2, size=8.5), pdf_kinds.Words(7)
+        for n in range(4):
+            p.head(f"The {('Ash', 'Salt', 'Reed', 'Tar')[n]} Quarter", 14)
+            for _ in range(9):
+                p.para(said.prose(8))
+            p.next_page()
+        for name in self.KNACKS:
+            p.head(name, 12, font=SANS)
+            p.para(said.prose(2))
+        doc, secs = sections_of(p.done())
+        self.assertEqual([title for page, title, _ in secs if page > 4 and title], list(self.KNACKS))
 
 
 if __name__ == "__main__":

@@ -23,18 +23,31 @@ import pdf_items
 import pdf_rows
 import pdf_rules
 from pdf_layout import _flat
-from pdf_parts import copies, row
+from pdf_parts import copies, is_title, row
 
 # What the app calls each kind of file.
 KINDS = ("species", "background", "feat", "magic_item", "equipment", "monster", "rule")
 
 
-def find(secs, document, skip=()):
+CREDIT = re.compile(r"^(?:(?:created|written|made|designed|homebrew|original|concept|art) )?by:? \S.{1,60}$", re.I)
+
+
+def credited(secs):
+    """"By Sedge Marrow" right under a title says who made the thing. The thing is named by the title over it, and its text goes on under that."""
+    for a, b in zip(secs, secs[1:]):
+        if is_title(a) and is_title(b) and not a.parts and b.rank < a.rank - 0.1 and not a.box and CREDIT.match(b.title.strip()):
+            a.parts, b.parts, a.ends = [("p", b.title), *b.parts], [], max(a.ends, b.ends)
+            b.title = b.printed = ""
+    return secs
+
+
+def find(secs, document, skip=(), doc=None):
     """`skip`: (the letters of a title, its page) of what another reader has whole already (spells).
 
     "taken" is what is a thing for certain. A rule or a list of goods may stand in the
-    middle of a class, and is left there too."""
-    secs = copies(secs)
+    middle of a class, and is left there too. `doc` is the whole book, for what only its lines show
+    (creatures set in two lines each)."""
+    secs = credited(copies(secs))
     kinds, taken = {}, {i for i, s in enumerate(secs) if s.title and (_flat(s.title), s.page) in skip}
     for i in taken:
         secs[i].parts = []
@@ -44,7 +57,7 @@ def find(secs, document, skip=()):
         for i in mine:
             secs[i].parts = []                      # the title stays, as the border of what stands before it
     refused = set()
-    kinds["monster"] = pdf_rows.read_rows(secs, document, refused)
+    kinds["monster"] = pdf_rows.read_rows(secs, document, refused, doc)
     if kinds["monster"]:
         for s in secs:
             s.parts = [(k, p) for k, p in s.parts if k != "table" or id(p) in refused or not pdf_rows.is_theirs(p)]

@@ -231,6 +231,26 @@ released yet. Reload any page that is still open.
   book's own rules, which are listed and never switched on. What the page did not
   give is named. Goods, rules and class options of a PDF are read in the library:
   Build cannot use them yet.
+- **The places of any PDF book.** A book is seldom one thing. Feats at the end of an
+  adventure are found, and so is the chapter of lairs in a book of rules. Such chapters
+  of places are a list of their own: the shelf in the Deck says "Open its places", you
+  look them over there before they come into the campaign, and only the creatures and
+  things that stand in them come along.
+  A book of cities, of shops or of places with a number each is read as places too.
+- **What a class lets you choose is an entry of its own** in a PDF, with its list, its
+  class and its subclass. Feats, species, items, creatures and goods are found in more
+  ways of setting a page than before.
+- **The answer to a PDF says more of what is missing**: titles that are only drawings,
+  lists of spells it left out, columns off the paper, names a scan seems to misread,
+  very long entries, and how much of the book is in no entry. A thing whose name cannot
+  be read is called after its page, "Spell on page 12 (name not readable)".
+- **A book of an older reader says so.** The reader is a new one, so **every book read
+  before must be read again**. The library in the workshop names each such book "read by
+  an older reader", and in the opened book stands "Read by an older reader. Read it
+  again." with a button. A book of up to 12 pages is read again by itself when the
+  library is opened, and a longer one when something of it is opened; that takes as long
+  as the first time. It needs the PDF: where that is gone, the library says so and the
+  book keeps what it had. What you saved out of a book stays as it is.
 - **No word of a PDF is lost in silence.** What no list has stands under "other
   parts", and the answer names the pages that could not be read, a scan with a web
   site's line on every page among them.
@@ -387,6 +407,20 @@ released yet. Reload any page that is still open.
 - **Fewer things are taken for others.** Doors and ships are no creatures, people of
   a story are no backgrounds or species, a found treasure is no shop list, and the
   levels of a companion are no subclass.
+- **An old list opens no wrong entry.** A book that was read again while its list still
+  stood on the page could open, or save, the entry that had moved to that place. The page
+  now says that the list is new, also under "Open in the spell maker". Ticks for
+  "Combine" stay on the subclasses that were ticked, and an open review never stands in
+  for another entry.
+- **"Parse" writes nothing over unasked.** A monster, an item or a spell of a book that
+  is kept already is only replaced after a question, and its rules stay.
+- **A book that fails when it is read again** says why in plain words. What it gave stays.
+- **A line on who holds the rights takes no room away.** A map credit, a notice on the
+  first page or a thief's "trademark" cost a book its rooms. A key to a map with a short
+  line to each room is cut into its places, and a list of steps is not.
+- **A book of rules is no adventure** for having parts and a page of hooks, and loses
+  nothing over it. Features by level that belong to something else are no subclass; the
+  answer says how many there are and where. What is printed twice is filed once.
 - **More is found in a PDF.** Feats after the last background, "Talents", armour in
   groups, trade goods and services, "Mask, rare", speeds in metres, spells counted
   in rings, and creatures with their challenge beside the name.
@@ -457,6 +491,12 @@ released yet. Reload any page that is still open.
   is cast in the simulator's own runs, and is not in those two measures.
 - How strong a made spell is, is said for damage and healing. A spell that does
   neither is not judged.
+- **How much of a PDF is found differs from book to book.** On 18 books that nobody who
+  wrote its rules had seen, the reader found 713 of 1786 entries at the first try, and
+  gave 617 that were in no list of theirs. Some causes are mended since. Look a book over
+  before you count on it: what was not found stands under "other parts".
+- Advice on how to lead a game can still pass for a chapter of places, and a name that
+  is drawn and not written cannot be read.
 - "Keep all … spells" and "Open in the spell maker" are tried with books made for
   the tests, and with no book of a publisher.
 - A background and a whole class out of a PDF book open in the review, and have not

@@ -136,7 +136,7 @@ export async function reviewOf(read, { book, name }) {
   const about = read.about || {};
   const [low, high] = list(about.levels).map(Number);
   return { book, title: str(about.title).trim() || name, levels: low ? (high && high !== low ? `Levels ${low} to ${high}` : `Level ${low}`) : '',
-    flat: Boolean(read.flat), ocr: Boolean(about.ocr), maps, rows, monsters, items };
+    places: Boolean(about.places), flat: Boolean(read.flat), ocr: Boolean(about.ocr), maps, rows, monsters, items };
 }
 
 /** "page 11" or "pages 11 and 12": where the maps are in the book. */

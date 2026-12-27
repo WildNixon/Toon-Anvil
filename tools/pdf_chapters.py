@@ -25,7 +25,7 @@ import re
 from collections import Counter
 from difflib import SequenceMatcher
 
-from pdf_layout import (dice_of, find_subclasses, GENERIC, JUNK, SHAPE, _edition, _flat, _tables, _with, features_of, markdown, record_of,
+from pdf_layout import (ANY_CLASS, dice_of, find_subclasses, GENERIC, JUNK, SHAPE, _edition, _flat, _tables, _with, features_of, markdown, record_of,
                         shown, NTH, ORDINALS)
 
 HIT_DICE = re.compile(r"\bHit (?:Point )?(?:Dice|Die)\b\W{0,8}\d*\s?d\d+\s*(?:per|for each)\s+(?:(?!level)([\w' -]{2,24}?)\s+)?levels?\b"
@@ -42,6 +42,10 @@ FEATS = re.compile(r"^(?:new |general |origin |epic boon |epic |racial |species 
 # A title over things to choose from, each with a name of its own.
 LISTS = re.compile(r"\b(?:talents|invocations|infusions|maneuvers|metamagic|options|rites|mutagens|tricks|techniques|formulas|runes|gadgets|secrets|curses)$", re.I)
 CONDITION = re.compile(r"^(?:restrictions?|prerequisites?|requirements?)\b", re.I)
+# "Base Trick, Prerequisite: 3rd level": the kind of the entry may stand before what it asks.
+ASKS = re.compile(r"^(?:[A-Z][\w' -]{2,30}[,;.]\s+)?(?:restrictions?|prerequisites?|requirements?)\s*:", re.I)
+# "Reed Walker Subclass" is the name of one; "Subclasses" and "Sage Subclass" are titles over them.
+ONE_OF = re.compile(r"^(?P<name>\S.*?)\s+sub-?class$", re.I)
 # How a spell, or a magic item, begins under its name.
 OWN_KIND = re.compile(r"[^.]{0,60}\b(?:cantrip|\d(?:st|nd|rd|th)[- ]level (?:abj|conj|div|ench|evoc|illu|necr|trans)\w+)|.{0,120}\bCasting Time\b"
                       r"|[^.]{0,60}\b(?:common|uncommon|rare|very rare|legendary|artifact)\b", re.I | re.S)
@@ -67,6 +71,14 @@ def contents_of(doc) -> list[dict]:
         out.append({"title": e["title"], "page": e["page"], "depth": len(stack)})
         stack.append((*look, e["col"]))
     return out
+
+
+def _one_of(title, cls=""):
+    """The name in "Reed Walker Subclass", or None for a title that says no name."""
+    m = ONE_OF.match(re.sub(r"\(.*?\)", "", title).strip(" :"))
+    if not m or GENERIC.match(m.group("name")) or GENERIC.match(title.strip()) or re.match(r"(?:an?|the|your|each|every|this|that|no|choos\w+|new)$", m.group("name"), re.I):
+        return None
+    return None if cls and alike(re.sub(r"^the\s+", "", m.group("name"), flags=re.I), cls) >= 0.9 else m.group("name")
 
 
 def _core(name):
@@ -114,6 +126,7 @@ class Part:
         self.inside = False              # of a stat block or a box: no title of the book
         self.stat = None                 # the title of the stat block it is of
         self.note = False                # a box beside the text
+        self.caption = False             # the title of a table
 
 
 def _parts(secs):
@@ -135,6 +148,12 @@ def _parts(secs):
             p.inside = True
         p.inside = p.inside or p.sec.run_in
     return parts
+
+
+def _of_a_table(sec):
+    """Nothing under this title but a table, and at most a line that says what its columns are."""
+    kinds = [k for k, _ in sec.parts]
+    return "table" in kinds and all(k == "table" or k == "p" and len(t) < 60 for k, t in sec.parts) and kinds.count("p") < 2
 
 
 def _end(parts, i, rank=None):
@@ -171,9 +190,37 @@ def _chapters(parts):
             continue
         # The title of a book of one class may say more than the class's name.
         title = shown(parts[best].title)
-        name = title if not word or _flat(word) in (_flat(title), _flat(re.sub(r"^the\s+", "", title, flags=re.I))) else word.title()
+        # "Lords of the Marsh: The Reed Knight": the class is what its own words call it.
+        last = re.sub(r"^the\s+", "", title.split(": ")[-1], flags=re.I)
+        if ": " in title and re.search(rf"\b{re.escape(last)} levels?\b|\b[Aa]n? {re.escape(last)}\b", " ".join(x.sec.text for x in parts[best:i + 12]), re.I):
+            title = last
+        own = _own_title(parts, best, i)
+        name = shown(own.title) if own else title if not word or _flat(word) in (_flat(title), _flat(re.sub(r"^the\s+", "", title, flags=re.I))) else word.title()
         out.append((best, _end(parts, best), re.sub(r"^the\s+", "", name, flags=re.I), i))
+    # "Subclasses", and a list of things to choose that the class speaks of, may be titles as large as the class's own, right after it.
+    # In a book of several classes a bare "Subclasses" holds those of all of them, and is brought home part by part.
+    starts = {i for _, i in bodies}
+    for n, (first, end, name, body) in enumerate(out):
+        while end < len(parts) and not parts[end].inside and abs(parts[end].rank - parts[first].rank) <= 0.1:
+            stop = _end(parts, end)
+            kids = [p for p in parts[end + 1:stop] if not p.inside]
+            top = max((p.rank for p in kids), default=0)
+            title = re.sub(rf"^(?:the\s+)?(?:{re.escape(name)}(?:'s)?\s+)?", "", parts[end].title.strip(" :"), flags=re.I)
+            if starts & set(range(end, stop)) or not kids or FEATS.match(parts[end].title.strip(" :")) or not (
+                    re.fullmatch(r"sub-?class(?:es)?(?:\s+options?)?", title, re.I) and len(kids) > 2 and (len(out) == 1 or title != parts[end].title.strip(" :"))
+                    or _asked([p for p in kids if p.rank >= top - 0.1]) and _spoken_of(parts[end].title, parts[first:end], name)):
+                break
+            end = stop
+        out[n] = (first, end, name, body)
     return out
+
+
+def _own_title(parts, first, body):
+    """The title that is the class's name for certain: the class says "As a lamplighter, you gain the following class features".
+
+    A book of one class may stand under a longer title, and a hit die copied from another class names that one."""
+    said = re.search(r"\bAs an? ([\w' -]{3,30}?), you (?:gain|get|have) the following\b(?! (?:racial|species|ancestry|lineage|\w+ traits|traits))", " ".join(p.sec.text for p in parts[first:body + 6]), re.I)
+    return said and next((p for p in parts[first:body + 1] if not p.inside and _flat(re.sub(r"^the\s+", "", p.title, flags=re.I)) == _flat(said.group(1))), None)
 
 
 def _is_class(parts):
@@ -223,6 +270,17 @@ def _number(raw):
 def _chapter(doc, parts, first, end, name, body, listed, document):
     """(subclasses, the class itself, its lists) of one chapter."""
     cls = name.lower()
+    # The titles of tables may be set larger than the titles they stand among. They are no titles of the class for that.
+    # Such a title stands out of the smaller one before it, and all titles of its size are titles of tables.
+    sized, before = {}, None
+    for p in parts[body + 1:end]:
+        if not p.inside and p.rank < parts[first].rank - 0.1:
+            sized.setdefault(round(p.rank, 1), []).append((p, before))
+        before = p if not p.inside else before
+    for mine in sized.values():
+        if all(_of_a_table(p.sec) and last is not None and p.rank > last.rank + 0.1 for p, last in mine):
+            for p, _ in mine:
+                p.inside = p.caption = True
     own = {}
     for p in parts[first:end]:
         found = _named_in(p.sec)
@@ -255,7 +313,7 @@ def _chapter(doc, parts, first, end, name, body, listed, document):
 
     def may_be(i):
         t = parts[i].title
-        return not (parts[i].inside or i <= body or ABOUT.search(t) or JUNK.match(t) or GENERIC.match(re.sub(r"\(.*?\)", "", t).strip()) or is_own(t))
+        return not (parts[i].inside or i <= body or ABOUT.search(t) and not _one_of(t, cls) or JUNK.match(t) or GENERIC.match(re.sub(r"\(.*?\)", "", t).strip()) or is_own(t))
 
     expected = _levels_of(parts[first:end][:max(1, _own_end(parts, first, end, body, own))])
     strong = []
@@ -333,7 +391,8 @@ def _chapter(doc, parts, first, end, name, body, listed, document):
             continue
         stop = min(end, _end(parts, i))
         if i > starts and not any(i < h < stop for h in heads):
-            found = [] if LISTS.search(parts[i].title) else _by_looks(doc, document, [p.sec for p in parts[i:stop]])
+            asked = _asked(entries(i)) and _spoken_of(parts[i].title, parts[first:starts], name)
+            found = [] if asked or LISTS.search(parts[i].title) else _by_looks(doc, document, [p.sec for p in parts[i:stop]])
             if found:                            # subclasses for other classes, after the class
                 others.extend(found)
             elif FEATS.match(parts[i].title):
@@ -344,6 +403,8 @@ def _chapter(doc, parts, first, end, name, body, listed, document):
                 if mine:                         # what is said of the whole list is the class's
                     lead = next((p.at for p in parts[i + 1:stop] if not p.inside), stop)
                     after.extend(x for x in (parts[i].title, *(p.sec.text for p in parts[i:lead])) if x)
+                else:                            # a thing or a spell at the end of the class is found by its own signs
+                    free.update(p.at for p in parts[i + 1:stop] if p.title and OWN_KIND.match(p.sec.text))
             else:
                 free.update(range(i, stop))      # rules of their own
                 stop = i + 1                     # and perhaps feats within them
@@ -351,7 +412,7 @@ def _chapter(doc, parts, first, end, name, body, listed, document):
             continue
         i += 1
     text = "\n\n".join(["\n".join(x for x in (p.sec.printed or p.title, p.sec.text) if x) for p in parts[first:starts]] + after)
-    return subs + others, {"title": name, "text": text, "page": parts[first].sec.page, "chars": len(text)}, lists, feats, free
+    return subs + others, {"title": name, "text": text, "page": parts[first].sec.page, "chars": len(text), "secs": [p.sec for p in parts[first:starts]]}, lists, feats, free
 
 
 def _by_looks(doc, document, secs):
@@ -364,7 +425,12 @@ def _by_looks(doc, document, secs):
 
 def _conditions(entries):
     """Do most of these ask something of the one who takes them?"""
-    return sum(1 for p in entries if CONDITION.match(p.sec.text.strip("* "))) > 0.5 * len(entries)
+    return sum(1 for p in entries if ASKS.match(p.sec.text.strip("* ")) or CONDITION.match(p.sec.text.strip("* "))) > 0.5 * len(entries)
+
+
+def _asked(entries):
+    """Three things or more, of which some ask something of the one who takes them: no subclass has such features."""
+    return len(entries) > 2 and sum(1 for p in entries if ASKS.match(p.sec.text.strip("* "))) >= max(2, 0.25 * len(entries))
 
 
 def _to_choose(entries):
@@ -374,6 +440,9 @@ def _to_choose(entries):
 
 def _spoken_of(title, own, name):
     """Does the class itself speak of this list, or the list of the class?"""
+    pieces = [t for t in re.split(r"\s*(?:&|,|\band\b)\s*", re.sub(r"\(.*?\)", "", title)) if t.strip()]
+    if len(pieces) > 1:                          # "Wick Tricks & Refinements": the class may speak of either
+        return any(_spoken_of(t, own, name) for t in pieces)
     word = re.sub(r"s$", "", re.sub(r"\(.*?\)", "", title).strip(), flags=re.I)
     if any(re.search(rf"\b{re.escape(w)}", title, re.I) for w in name.split() if len(w) > 3):
         return True
@@ -520,7 +589,7 @@ def _subclass(doc, parts, i, stop, more, cls, document, begins=3, usual=(), expe
     pages = [head.page, max([head.ends, *(max(p.sec.ends, p.sec.page) for p in mine)])]
     lede = [t if k == "p" else markdown(t) for k, t in [*head.parts, *before["parts"]]]
     spells = {k: v for k, v in spells.items() if v}
-    return record_of(doc, document, shown(head.title), cls, "chapter", feats, lede, pages, spells or None, "anchor",
+    return record_of(doc, document, shown(_one_of(head.title, cls) or head.title), cls, "chapter", feats, lede, pages, spells or None, "anchor",
                      _edition([_with(b) for b in built]), next(iter(head.kinds), ""),
                      dice_of([(shown(head.title), before["parts"] + head.parts), *((b["title"], b["parts"]) for b in built)]), notes)
 
@@ -535,12 +604,14 @@ def _list(parts, i, stop, name):
     out = []
     for p, x in zip([p for p in parts[i + 1:stop] if not p.inside and p.rank >= top - 0.1], _leaves(parts[i + 1:stop], top)):
         within = [q for q in parts[p.at + 1:_end(parts, p.at)] if not q.inside]
-        if LISTS.search(p.title) and len(within) > 2:        # talents under "Ember Talents": each is one of its own
-            high = max(q.rank for q in within)
+        said = [q for q in within if q.sec.text.strip()]     # "Long Wick Refinements", with nothing under it, only says what follows
+        high = max((q.rank for q in said), default=0)
+        # Talents under "Ember Talents": each is one of its own. So is what builds on an entry and asks for it.
+        if LISTS.search(p.title) and len(within) > 2 or said and _conditions([q for q in said if q.rank >= high - 0.1]):
             head = "\n\n".join(_leaves([p, *(q for q in parts[p.at + 1:within[0].at])], p.rank)[0]["text"].split("\n\n"))
             if head:
                 out.append({"title": x["title"], "text": head, "page": x["page"], "chars": len(head), "of": shown(parts[i].title), "class": name.lower()})
-            out += [{**y, "of": x["title"], "class": name.lower()} for y in _leaves(parts[p.at + 1:_end(parts, p.at)], high)]
+            out += [{**y, "of": x["title"], "class": name.lower()} for y in _leaves(parts[p.at + 1:_end(parts, p.at)], high) if y["text"]]
         else:
             out.append({**x, "of": shown(parts[i].title), "class": name.lower()})
     return out
@@ -554,7 +625,10 @@ def _leaves(parts, top):
         elif out:
             _add(out[-1], p)
     made = []
+    twice = {t for t, n in Counter(_flat(x["title"]) for x in out).items() if n > 1}
     for x in out:
+        if _flat(x["title"]) in twice and x["sec"].printed:      # "Deep Lamp (Level 2)": the title as printed tells them apart
+            x["title"] = shown(x["sec"].printed)
         text = "\n\n".join(t if k == "p" else markdown(t) for k, t in x["parts"]).strip()
         made.append({"title": x["title"], "text": text, "page": x["sec"].page, "chars": len(text)})
     return made
@@ -633,12 +707,24 @@ def read_chapters(doc, secs, document) -> dict | None:
     taken = set()
     for first, end, name, body in chapters:
         subs, whole, lists, feats, free = _chapter(doc, parts, first, end, name, body, listed_under(contents, name), document)
+        if _own_title(parts, first, body):
+            whole["sure"] = True
         if not subs:
             # No subclass by the class's own order: what the looks of each title alone make of it.
             subs = _by_looks(doc, document, secs[first:end])
             title = shown(parts[first].title)
             if len(chapters) > 1:                # "Weaver Class", over the class's own features, is the class
                 subs = [s for s in subs if _flat(s["name"]) != _flat(f"{title} class")]
+            if len(chapters) == 1 and whole.get("sure") and _is_class(parts[first:end]) and not any(len(_named_in(p.sec)) > 4 for p in parts[first:end]):
+                # A class by itself whose table of levels is a picture, or is not there: what has levels in it is the class's own.
+                # A title about the class ("Spellcasting", "Hit Points") with the class's features under it is no subclass of it.
+                subs = [s for s in subs if not ABOUT.search(s["name"]) and alike(s["name"], title) < 0.84]
+                for s in subs:
+                    s["class"], s["classSource"] = (s["class"], s["classSource"]) if s["classSource"] == "said" else (name.lower(), "chapter")
+                out["subclasses"] += subs
+                out["classes"].append(whole)
+                taken.update(range(first, end))
+                continue
             if len(chapters) == 1 or any(alike(s["name"], title) >= 0.84 for s in subs) or not _is_class(parts[first:end]):
                 continue                         # a class by itself, or a subclass whose companion has hit dice
             for s in subs:
@@ -670,6 +756,101 @@ def read_chapters(doc, secs, document) -> dict | None:
     out["titles"] = {_flat(p.title) for i, p in enumerate(parts) if i in taken and p.title and not p.inside and not OWN_KIND.match(p.sec.text)}
     out["rest"] = [s for i, s in enumerate(secs) if i not in taken]
     return out
+
+
+# --------------------------------------------------------------------------
+# a class carried on past its last level
+# --------------------------------------------------------------------------
+
+LATE = re.compile(r"\b(?:at|reach(?:es|ing)?|from|by)\s+(?:level\s+(\d\d)|(\d\d)(?:st|nd|rd|th)[- ]level)\b", re.I)
+
+
+def _late_rows(sec):
+    """{name: level} of a table of levels that begins after the 20th, or None: such a table carries a class on."""
+    for kind, rows in sec.parts:
+        if kind != "table":
+            continue
+        levels = [(int(m.group(1)), row) for row in rows if (m := re.match(r"^(\d\d)(?:st|nd|rd|th)?$", row[0].strip(), re.I))]
+        if len(levels) > 2 and min(n for n, _ in levels) > 20 and [n for n, _ in levels] == list(range(levels[0][0], levels[0][0] + len(levels))):
+            out = {}
+            for n, row in levels:
+                cell = next((c for c in row[1:] if len(re.findall(r"[A-Za-z]", c)) > 3), "")
+                for name in cell.split(","):
+                    out.setdefault(_flat(re.sub(r"\(.*?\)", "", name)), n)
+            out.pop("", None)
+            return out
+    return None
+
+
+def _late_level(p, named):
+    m = LATE.search(re.split(r"(?<=[a-z])\.\s", p.sec.text, maxsplit=1)[0][:200])       # in its first sentence
+    n = int(m.group(1) or m.group(2)) if m else None
+    if n and 20 < n <= 40:
+        return n
+    return named.get(_flat(p.title)) or next((lv for t, lv in named.items() if alike(p.title, t) >= 0.84), None)
+
+
+def carried_on(secs, classes=()) -> tuple[list[dict], set[int]]:
+    """(the features of pages that carry a class on past its 20th level, the numbers of their sections).
+
+    Such a page has the class in its title, a table of levels that begins after the 20th, and
+    features that say "At 21st level". It is no class and no subclass: its table and its
+    features are filed with the class they belong to, each with its level."""
+    parts = _parts(secs)
+    known = [*ANY_CLASS.split("|"), *(c.lower() for c in classes)]
+    out, taken = [], set()
+    for t, at in enumerate(parts):
+        named = None if t in taken else _late_rows(at.sec)
+        if named is None:
+            continue
+        # The features are the first titles after the table that have such a level; the page's title is the larger one over them.
+        first = next((p for p in parts[t + 1:t + 8] if not p.inside and _late_level(p, named)), None)
+        if first is None:
+            continue
+        head = at if at.title and not at.inside and at.rank > first.rank + 0.1 else next(
+            (p for p in reversed(parts[max(0, t - 3):t]) if not p.inside and p.rank > first.rank + 0.1), None)
+        if head is None:
+            continue
+        said = f"{head.title} {at.title}"
+        cls = next((c for c in known if re.search(rf"\b{re.escape(c)}s?\b", said, re.I)), None)
+        stop = min(_end(parts, head.at), next((p.at for p in parts[t + 1:] if _late_rows(p.sec) is not None), len(parts)))
+        built = []
+        for p in parts[first.at:stop]:
+            if not p.inside and p.rank >= first.rank - 0.1 and (level := _late_level(p, named)):
+                built.append({"sec": p.sec, "title": shown(p.title), "parts": list(p.sec.parts), "level": level})
+            else:
+                _add(built[-1], p)               # a title the table does not name is part of the feature before it
+        if not cls or len(built) < 2:
+            continue
+        # The table itself, and what the page says before its first feature, stay with the page's title.
+        own = {"sec": head.sec, "title": shown(head.title), "parts": list(head.sec.parts), "level": min(named.values(), default=min(b["level"] for b in built))}
+        for p in parts[head.at + 1:first.at]:
+            _add(own, p)
+        for b in [own] * bool(own["parts"]) + built:
+            text = "\n\n".join(x if k == "p" else markdown(x) for k, x in b["parts"]).strip()
+            out.append({"title": b["title"], "text": text, "page": b["sec"].page, "chars": len(text), "of": shown(head.title), "class": cls, "level": b["level"]})
+        taken.update(range(head.at, stop))
+    return out, taken
+
+
+# --------------------------------------------------------------------------
+# a list of names
+# --------------------------------------------------------------------------
+
+POINTER = re.compile(r"^(?:hide\s+)?([A-Z][\w'\u2019 /-]{2,50}?)[*\u2020\u2021]?\s*\((?=[^)]*(?:\bp(?:age|g)?\.?\s?\d|\b[A-Z]{2,}\b))[^)]{2,60}\)$")
+
+
+def names_only(secs) -> int:
+    """How many names a list of subclasses gives with nothing under them but where each is printed.
+
+    "Path of Reeds (Marsh Book p. 9)" under a title that names a class: there is nothing to file."""
+    n = 0
+    for s in secs:
+        if s.title and re.search(rf"\b(?:{ANY_CLASS})s?\b", s.title, re.I):
+            lines = [t.strip() for k, t in s.parts if k == "p" for t in re.split(r"\n|(?<=\))\s+(?=[A-Z])", t)]
+            mine = sum(1 for t in lines if POINTER.match(t))
+            n += mine if mine > 0.6 * len(lines) else 0
+    return n
 
 
 def compare(contents, subclasses, classes=(), own=()) -> dict | None:
