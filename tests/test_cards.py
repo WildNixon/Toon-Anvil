@@ -114,6 +114,39 @@ class OnThePhone(AtTheTable):
         kim.evaluate("async () => (await import('/ui/ribbon.js')).refresh()")
         kim.wait_for_selector(".rb-hp:not([data-old])", timeout=3000)
 
+    def test_a_heal_counts_on_a_phone_that_has_not_heard_of_the_hit(self):
+        """It shows a hero at full, so there the heal changes nothing. The hero is not at full."""
+        kim = self.open("pack", token=self.kim)
+        full = self.disk("characters", "kim")
+        kim.route("**/api/characters**", lambda r: r.abort() if r.request.method == "GET" else r.continue_())
+        hit = {**full, "hp": {**full["hp"], "current": full["hp"]["max"] - 6}}
+        self.assertEqual(self.put("/api/characters/kim?changed=hp", hit, token=self.dm).status, 200)
+        kim.wait_for_timeout(400)
+        self.assertIn(f'{full["hp"]["max"]}/{full["hp"]["max"]}', kim.inner_text(".rb-hp"), "it has not heard")
+        kim.click(".rb-hp")
+        kim.fill("#hp-amount", "4")
+        kim.click("#rb-hp button:text-is('Heal')")
+        self.came(lambda: self.disk("characters", "kim")["hp"]["current"], full["hp"]["max"] - 2)
+        self.shows(kim, f'{full["hp"]["max"] - 2}/{full["hp"]["max"]}', ".rb-hp")
+
+    def test_and_when_the_first_try_is_lost_on_the_way(self):
+        kim = self.open("pack", token=self.kim)
+        full, lost = self.disk("characters", "kim"), []
+
+        def way(route):
+            if route.request.method == "PUT" and not lost:
+                lost.append(route.request.post_data_json["hp"])
+                hit = {**full, "hp": {**full["hp"], "current": full["hp"]["max"] - 6}}
+                self.assertEqual(self.put("/api/characters/kim?changed=hp", hit, token=self.dm).status, 200)
+                return route.abort()
+            return route.continue_()
+        kim.route("**/api/characters/**", way)
+        kim.click(".rb-hp")
+        kim.fill("#hp-amount", "4")
+        kim.click("#rb-hp button:text-is('Heal')")
+        self.came(lambda: self.disk("characters", "kim")["hp"]["current"], full["hp"]["max"] - 2)
+        self.assertEqual([h["current"] for h in lost], [full["hp"]["max"]])
+
     def test_heal_and_temp_can_be_read_on_the_bar(self):
         kim = self.open("pack", token=self.kim)
         for width in (360, 1280):

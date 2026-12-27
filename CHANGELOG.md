@@ -386,6 +386,8 @@ released yet. Reload any page that is still open.
 - **Leaving a sandbox** brings back the hero who was in hand before.
 - **Two quick presses** can no longer buy with the same coin, take two starting packages,
   or pick one skill too many.
+- **A heal is not lost on a phone that is behind.** It had not heard of the DM's hit yet
+  and showed the hero at full, so it saved nothing while the Story told of the heal.
 - **A tap on the hero's bar is not lost** when a hit from the DM draws the bar again
   under the finger.
 - **A total typed for a save is not wiped** when another player answers first. The

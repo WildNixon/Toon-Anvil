@@ -189,7 +189,10 @@ class Night:
             return route.continue_()
         roll = self.rng.random() if self.lossy and route.request.method == "PUT" else 1
         if roll < .12:
-            self.faults["request lost"] += 1
+            # A heal at full asks and changes nothing: with it nothing is lost.
+            sent = route.request.post_data_json or {}
+            same = "hp" in sent and (sent.get("_was") or {}).get("hp") == sent["hp"]
+            self.faults["question lost" if same else "request lost"] += 1
             route.abort()
         elif roll < .24:
             self.faults["reply lost"] += 1

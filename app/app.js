@@ -214,7 +214,7 @@ export async function adjustHp(delta, damageType, from = `${getState().character
     const out = strikeHero(c, sources(), delta, damageType);
     res = out.res;
     return out.hero;
-  }, { failed: () => {
+  }, { sure: ['hp'], failed: () => {
     giveBack(from, Math.abs(delta));
     if (damageType) giveBack(from.replace(/amount$/, 'kind').replace(/^ribbon:/, 'ribbon-kind:'), damageType);
   } });
@@ -242,9 +242,9 @@ let saves = 0;
  * hero as the save before it left them. Anything that adds to a list or a
  * number has to be a function: a plain object is what this screen saw.
  * `failed` runs when it was not saved, before the redraw: the moment to put
- * back what was typed (giveBack in store.js).
+ * back what was typed (giveBack in store.js). `sure`: see changeRecord.
  */
-export async function saveCharacter(patch, { failed = null } = {}) {
+export async function saveCharacter(patch, { failed = null, sure = [] } = {}) {
   const { character, mode } = getState();
   if (!character) return null;
   let next;
@@ -257,7 +257,7 @@ export async function saveCharacter(patch, { failed = null } = {}) {
       // its new maximum - a level 5 fighter reading 10 of 34 and looking
       // wounded when it has never been hit.
       return settleDeathSaves(reconcileHp(edited));
-    });
+    }, { sure });
   } catch (err) {
     // The server said no - the level gate, a frozen field, somebody else's
     // sheet. Its reason is written for a person; show it and keep the

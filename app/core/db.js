@@ -532,10 +532,11 @@ class ServerAdapter {
    *
    * With `check` too, the server says 409 instead of writing over a field
    * somebody else changed since `base`. changeRecord() below is the caller.
+   * `sure`: fields it asks about even when they are not changed here.
    * `restore`: it comes out of a backup, so what lay on a fight comes along.
    */
-  async put(kind, record, base = null, { check = false, wait = 0, restore = false } = {}) {
-    const keys = base ? changedKeys(base, record) : [];
+  async put(kind, record, base = null, { check = false, wait = 0, restore = false, sure = [] } = {}) {
+    const keys = base ? [...new Set([...changedKeys(base, record), ...sure.filter((k) => base[k] !== undefined && record[k] !== undefined)])] : [];
     if (check && !keys.length) return base;
     // Out of a backup it is put back as it was: nothing ends or begins by it.
     const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : restore ? '?restore=1' : '';
@@ -893,15 +894,17 @@ export const db = new Proxy({}, {
  * the first one left. One that is refused leaves nothing and stops nobody.
  * `read` fetches the record when the turn comes, for a caller with no copy.
  * `wait` is how many ms to stand still for an answer. Left out, there is no end.
+ * `sure` names fields the server is asked about even when `fn` leaves them as
+ * they were: a heal does nothing to a hero at full, and this copy may be old.
  */
-export function changeRecord(kind, base, fn, { read = null, wait = 0 } = {}) {
+export function changeRecord(kind, base, fn, { read = null, wait = 0, sure = [] } = {}) {
   const key = `${kind}/${base.id}`;
   const line = lines.get(key) || { waiting: 0, left: null, last: Promise.resolve() };
   lines.set(key, line);
   line.waiting += 1;
   const turn = line.last.then(async () => {
     try {
-      line.left = await changeNow(kind, read ? await read() : line.left || base, fn, wait);
+      line.left = await changeNow(kind, read ? await read() : line.left || base, fn, wait, sure);
       return line.left;
     } catch (err) {
       if (err.stored) line.left = err.stored;
@@ -923,13 +926,13 @@ const moves = (kind, was, now) => (kind === 'characters'
     || JSON.stringify(was.toGive || null) !== JSON.stringify(now.toGive || null)
   : kind === 'campaigns' && was.day !== now.day);
 
-async function changeNow(kind, base, fn, wait) {
+async function changeNow(kind, base, fn, wait, sure) {
   let from = base;
   for (let tries = 1; ; tries += 1) {
     const next = fn(structuredClone(from));
     try {
       // eslint-disable-next-line no-await-in-loop
-      const out = await db.put(kind, next, from, { check: true, wait });
+      const out = await db.put(kind, next, from, { check: true, wait, sure });
       // With a server it settles this by itself.
       if (db.mode !== 'server' && moves(kind, from, out)) import('./hand.js').then((m) => m.settleHere(kind, out)).catch(() => {});
       // Refused, and then nothing was left to change: `out` is the record that
@@ -946,7 +949,10 @@ async function changeNow(kind, base, fn, wait) {
       err.stored = err.stored || await db.get(kind, base.id, { wait }).catch(() => null);
       if (!err.stored) throw err;
       if (err.status === 409 && tries < 10) { from = err.stored; continue; }
-      if (changedKeys(from, next).every(
+      const mine = changedKeys(from, next);
+      // Nothing to do here, but this copy was old: it is worked out on what is there.
+      if (!mine.length && tries < 10 && sure.some((k) => JSON.stringify(err.stored[k]) !== JSON.stringify(from[k]))) { from = err.stored; continue; }
+      if (mine.every(
         (k) => JSON.stringify(err.stored[k]) === JSON.stringify(next[k]))) return err.stored;
       throw err;
     }
