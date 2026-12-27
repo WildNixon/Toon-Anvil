@@ -1468,6 +1468,8 @@ AT = rf"(?:({NTH})[-\s]+level|(?:level|lvl\.?)\s+(\d{{1,2}}))"
 MARK = re.compile(rf"^\(?{AT}(?:\s+(.{{2,45}}?))??\s+(?:sub ?class\s+|class\s+)?(?:feature|ability|trait|talent)s?\)?[.:]?$", re.I)
 # "Prerequisite: 6th-level Marsh Oath feature" under a feature of Marsh Oath says when it comes, and nobody chooses it. Of any other name the same words ask something of one who chooses.
 ASKED = re.compile(r"^\W?prerequisites?\s*:\s*", re.I)
+# What stands over a list to choose from.
+CHOSEN = re.compile(r"\b(?:choose|pick|select|learn|gain)\b[^.:]{0,40}\b(?:of|from|among) (?:these|the following)\b|\b(?:choose|pick|select)\b[^.:]{0,60}\boptions?\b|\bof your choice\b[^.]{0,40}\b(?:options|below|following)\b", re.I)
 MARK_ALONE = re.compile(rf"^\(?(?:at\s+|from\s+)?{AT}\+?\)?[.:]?$", re.I)
 MARK_START = re.compile(rf"^\(?{AT}(?:\s+([A-Z][\w' \-]{{1,45}}?))?\s+feature\)?[.:]\s+(?=\S)", re.I)
 TITLE_FIRST = re.compile(rf"^{AT}\s*(?:[:.|\-\u2013\u2014]\s*|\s+)(.{{2,}})$", re.I)
@@ -2274,6 +2276,16 @@ class Document:
     def _asked_of_its_own(self, lines):
         """"Prerequisite: 6th-level Marsh Oath feature" is the line of a level where a title before it names the Marsh Oath, and that is no class. Then the first word goes."""
         said = {}
+
+        def chosen(i):
+            """Does the title over these say that one chooses among them? "When you gain a trick, you choose one of these options"."""
+            name = next((k for k in range(i - 1, -1, -1) if self._rank(lines[k])), None)
+            over = next((k for k in range(name - 1, -1, -1) if self._rank(lines[k]) and lines[k].size > lines[name].size), None) if name else None
+            if over is None:
+                return False
+            to = next(k for k in range(over + 1, len(lines)) if self._rank(lines[k]) and lines[k].size < lines[over].size)
+            return bool(CHOSEN.search(" ".join(x.text for x in lines[over + 1:to])))
+
         for i, ln in enumerate(lines):
             first = ASKED.match(ln.text) if len(ln.cells) == 1 and i else None
             m = MARK.match(ln.text[first.end():]) if first else None
@@ -2286,7 +2298,7 @@ class Document:
                 over = [k for k, x in enumerate(lines) if len(x.text) < 60 and x.size > ln.size and x.text[-1] not in ".,;"
                         and (_flat(name) in _flat(x.text) or k + 1 < len(lines) and lines[k + 1].size == x.size and _flat(name) == _flat(f"{x.text} {lines[k + 1].text}"))]
                 said[name] = [] if of_class else over
-            if not any(k < i for k in said[name]):
+            if not any(k < i for k in said[name]) or chosen(i):
                 continue
             ln.text = ln.text[first.end():].rstrip(")")
             ln.cells = [(ln.text, ln.x0, ln.x1)]

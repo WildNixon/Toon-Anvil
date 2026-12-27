@@ -370,6 +370,204 @@ class NamesAndLevels(Case):
         self.assertFalse(pdf_names.lettered("\ufffd\ufffd 2"))
 
 
+SIX = ("Gate Room", "Bell Room", "Hall Room", "Kiln Room", "Reed Room", "Last Room")
+BELL = (("Cut the wood", "Take a plank that is as long as your arm and as thick as two fingers, and lay it on the floor by the door."),
+        ("Boil the glue", "Put the pot on the fire until the glue runs like milk, and open a window so that the smoke leaves the room."),
+        ("Set the frame", "Press the four parts together, hold them against the wall, and count to a hundred before you let them go."),
+        ("Hang the bell", "Tie the rope with two knots, pull it over the roof beam, and see that the bell swings free of the wall."),
+        ("Paint it", "Two coats of tar keep the rain out, and the second one goes on when the first is dry to the touch by the window."))
+NIGHT = (("The bell rings", "At dusk it begins."), ("The guards leave", "They go north."), ("The fire starts", "It burns the mill."),
+         ("The thief runs", "She goes over the roofs."), ("The river rises", "Water fills the cellar."), ("The sun rises", "All is over."))
+KEY = (("Gatehouse", "Two guards sleep by the door; the key hangs on the north wall."), ("Coat Room", "Empty hooks line the wall, and a door leads east."),
+       ("Kitchen", "A cook works here. Stairs lead down to the cellar."), ("Cellar", "Barrels fill the room. A tunnel runs to the river."),
+       ("Shrine", "A cracked bell stands under the window in the west wall."), ("Tower", "The stairs are broken, and the roof is gone."),
+       ("Guest Hall", "Four beds, one window, and a hidden door in the floor."))
+
+
+@unittest.skipUnless(READY, "the PDF packages are not installed")
+class ANoticeAmongThePlaces(Case):
+    def book(self, seed, at=None, extra="", first=""):
+        """A book of places. `extra` stands at the end of the room `at`, and `first` over all rooms."""
+        p = sheet(seed)
+        p.title("The Lands of the Weir", 34)
+        p.text(first + p.w.prose(2))
+        for n in SIX:
+            room(p, n, 20)
+            if n == at:
+                p.text(extra)
+        return p
+
+    def test_a_room_with_a_credit_or_a_thief_with_a_trademark_stays(self):
+        for n, extra in enumerate(("Map copyright \u00a9 2021 Orla Reed.",
+                                   "The thief leaves her trademark, a black feather, on every sill. The characters may know the trademark from the market in the town.",
+                                   "The guild of printers holds the copyright of every map in the city, and the clerk at the door asks who broke that copyright.")):
+            with self.subTest(extra):
+                got = read(self.book(501 + n, "Hall Room", extra).key())
+                self.assertLessEqual(set(SIX), set(names(got, "sections")))
+                self.assertIn(extra[:30], one(got, "sections", "Hall Room")["text"])
+
+    def test_a_chapter_over_rooms_stays_when_its_opening_has_the_credit(self):
+        p = sheet(504)
+        rules(p)
+        p.title("The Drowned Hall", 26)
+        p.text("The hall stands on an island in the river. A road leads north to its gate. Map copyright \u00a9 2021 Orla Reed. " + p.w.prose(1))
+        for n in ("The Gate Room", "The Bell Chamber", "The Flooded Stair", "The Kiln Room"):
+            room(p, n)
+        self.assertEqual(names(read(p.key()), "sections"), ["The Drowned Hall", "The Gate Room", "The Bell Chamber", "The Flooded Stair", "The Kiln Room"])
+
+    def test_the_first_chapter_stays_with_a_line_on_who_wrote_it(self):
+        import pdf_places                                                       # noqa: PLC0415
+        for seed in (505, 506, 507):
+            with self.subTest(seed):
+                w = sheet(seed).w
+                s = {"title": "The Lands of the Weir", "text": "Written by Orla Reed. Copyright 2021 Orla Reed. All rights reserved. " + w.prose(6)}
+                self.assertFalse(pdf_places.about_itself(s, True))
+        self.assertTrue(pdf_places.about_itself({"title": "Small Print", "text": "Copyright 2021 Orla Reed. All rights reserved. The Weir and its bell are trademarks of Orla Reed. " + LAWFUL}, True))
+
+    def test_a_notice_on_the_first_page_does_not_make_it_a_cover(self):
+        for seed in (511, 512, 513):
+            for how in ("notice", "credit"):
+                with self.subTest(f"{seed} {how}"):
+                    line = "Copyright \u00a9 2021 Orla Reed. " if how == "notice" else ""
+                    p = self.book(seed, "Gate Room" if not line else None, "Map copyright \u00a9 2021 Orla Reed.", "Written by Orla Reed. " + line)
+                    got = read(p.key())
+                    self.assertLessEqual(set(SIX), set(names(got, "sections")))
+
+    def test_a_cover_with_a_line_about_the_book_is_still_one(self):
+        p = sheet(514)
+        p.title("The Drowned Bell and the Long Reeds of the Weir", 34)        # two lines of it
+        p.text(p.w.prose(3))
+        p.title("An Adventure for Four Characters of 3rd Level", 16)
+        p.text("The bell under the river rings again. " + p.w.prose(2))
+        p.title("Credits", 14)
+        p.text("Written by Orla Reed. Drawn by Tam Slate. Copyright \u00a9 2021 Orla Reed. All rights reserved.")
+        p.next_page()
+        p.title("Adventure Background", 24)
+        p.text(p.w.prose(3))
+        monster(p, "Weir Warden")
+        for n in SIX:
+            room(p, n)
+        got = read(p.key())
+        self.assertIn("an adventure: The Drowned Bell and the Long Reeds of the Weir", got["say"])
+        self.assertNotIn("An Adventure for Four Characters of 3rd Level", names(got, "sections"))
+        self.assertLessEqual(set(SIX), set(names(got, "sections")))
+
+
+@unittest.skipUnless(READY, "the PDF packages are not installed")
+class NumberedLists(Case):
+    def listed(self, seed, head, rows):
+        p = sheet(seed)
+        p.title("The Old Weir", 34)
+        p.text(p.w.prose(2))
+        p.title(head, 24)
+        for n, (a, b) in enumerate(rows, 1):
+            p.text(f"{n}. {a}. {b}")
+        for n in ("Gate Room", "Bell Room"):
+            room(p, n, 24)
+        return names(read(p.key()), "sections")
+
+    def test_a_key_to_a_map_with_a_short_line_to_each_room(self):
+        for seed in (521, 522, 523):
+            with self.subTest(seed):
+                self.assertEqual([t for t in self.listed(seed, "The Mill", KEY) if t[0].isdigit()], [f"{n}. {a}" for n, (a, _) in enumerate(KEY, 1)])
+
+    def test_steps_and_what_happens_in_a_night_are_no_places(self):
+        there = " The characters see it from the street, and whoever waits at the door of the tavern hears the bell from the tower over the river."
+        capitals = [(" ".join(x if x in ("the", "it") else x.capitalize() for x in a.split()), b) for a, b in BELL]
+        for n, (head, rows) in enumerate((("How a Bell Is Built", BELL), ("How a Bell Is Built", capitals), ("What Happens in the Night", [(a, b + there) for a, b in NIGHT]))):
+            with self.subTest(head + str(n)):
+                got = self.listed(531 + n, head, rows)
+                self.assertEqual([t for t in got if t[0].isdigit()], [])
+                self.assertLessEqual({head, "Gate Room", "Bell Room"}, set(got))
+
+
+@unittest.skipUnless(READY, "the PDF packages are not installed")
+class WhatTheSecondReviewFound(Case):
+    def test_a_title_that_begins_like_a_chapter_is_the_name_of_the_book(self):
+        import pdf_book                                                         # noqa: PLC0415
+        rooms = [{"title": "Gate Room", "size": 34, "page": 1}]
+        for title in ("License to Kiln", "Legal Tender", "Inspiration Point", "Introduction to the Weir", "Credits of the Dead", "Preface to a Drowning", "Print Page", "Letter X", "Web"):
+            self.assertEqual(pdf_book.name_of(title, "", rooms, "reeds"), title)
+        for title in ("Introduction", "Legal Notices", "Legal Information", "Open Game License Version 1.0a", "License", "Credits", "Preface", "Foreword", "Page 3", "Table of Contents", "About the Author"):
+            self.assertEqual(pdf_book.name_of(title, "A4", rooms, "reeds"), "Gate Room", title)
+        p = sheet(541)
+        p.title("License to Kiln", 34)
+        p.text("An adventure for four characters of 3rd level. " + p.w.prose(2))
+        for n in SIX:
+            room(p, n)
+        monster(p, "Weir Warden")
+        self.assertIn("an adventure: License to Kiln", read(p.key())["say"])
+
+    def tricks(self, seed, head, line, oath):
+        p = sheet(seed)
+        p.title("Ways of the Weir", 30)
+        p.text(p.w.prose(2))
+        if oath:
+            subclass(p, "Oath of the Weir", OATH)
+        p.title(head, 20)
+        p.text("When you gain a trick, you choose one of these options. " + p.w.prose(1))
+        rows = (("Bell Trick", 5), ("Kiln Trick", 5), ("Slate Trick", 7), ("Weir Trick", 9), ("Oar Trick", 12), ("Reed Trick", 15))
+        for name, level in rows:
+            p.title(name, 13)
+            p.italic(line.format(nth(level)))
+            p.text("You can use a bonus action to lift it. " + p.w.rule())
+        return read(p.key()), {n for n, _ in rows}
+
+    def test_a_list_of_choices_for_a_class_of_ones_own_is_no_subclass(self):
+        got, rows = self.tricks(551, "Warden Tricks", "Prerequisite: {}-level Warden feature", False)
+        self.assertEqual(names(got, "subclasses"), [])
+        self.assertLessEqual(rows, set(names(got, "class_options") + names(got, "unclassified")))
+
+    def test_choices_that_ask_for_a_feature_of_the_subclass_are_none_of_its_features(self):
+        got, rows = self.tricks(552, "Tricks of the Weir", "Prerequisite: {}-level Oath of the Weir feature", True)
+        self.assertEqual([(s["name"], [f["name"] for f in s["features"]]) for s in got["files"]["subclasses"]], [("Oath of the Weir", [n for n, _ in OATH])])
+        self.assertLessEqual(rows, set(names(got, "class_options") + names(got, "unclassified")))
+
+    def test_a_chapter_of_places_takes_no_rule_out_of_a_book_of_rules(self):
+        p = sheet(561)
+        rules(p)
+        p.title("The Drowned Hall", 26)
+        p.text("The hall stands on an island in the river. A road leads north to its gate. " + p.w.prose(1))
+        for n in ("The Gate Room", "The Bell Chamber", "The Flooded Stair", "The Kiln Room"):
+            room(p, n)
+        p.title("Rules for the Road", 26)
+        p.text(p.w.prose(2))
+        for n in ("Foraging", "Travel", "Downtime", "Crafting"):
+            p.title(n, 14)
+            p.text("When the characters travel north through the forest, each character can make a Wisdom (Survival) check with a DC of 12. On a success the character finds food at the river. "
+                   "On a failure the party walks on hungry to the village. " + p.w.prose(1))
+        self.assertEqual(sorted(names(read(p.key()), "rule")), ["Crafting", "Downtime", "Foraging", "Travel"])
+
+    def test_a_creature_told_again_in_plain_words_pages_on_is_there_once(self):
+        def book(again):
+            p = sheet(571)
+            p.title("The Drowned Bell", 34)
+            p.text("An adventure for four characters of 3rd level. " + p.w.prose(2))
+            room(p, "Gate Room")
+            monster(p, "Weir Warden")
+            for n in SIX[1:]:
+                room(p, n)
+            p.next_page()
+            p.next_page()
+            p.title("All Creatures at a Glance", 24)
+            p.text(p.w.prose(2))
+            for n, ac, hp in again:
+                p.title(n, 13)
+                for line in ("Medium humanoid, neutral", f"Armor Class {ac}", f"Hit Points {hp}", "Speed 30 ft.", "Abilities: STR 10 (+0) DEX 12 (+1) CON 11 (+0) INT 8 (-1) WIS 9 (-1) CHA 7 (-2)"):
+                    p.para(line)
+                p.text("It waits by the river. " + p.w.prose(1))
+            return read(p.key())
+        first = one(book(()), "monster", "Weir Warden")["record"]
+        # Another of the same name, with other numbers, is another creature.
+        self.assertEqual(names(book((("Weir Warden", first["ac"] + 3, first["hp"] + 40),)), "monster"), ["Weir Warden"] * 2)
+        got = book((("Weir Warden", first["ac"], first["hp"]), ("Reed Ferryman", 12, 22)))
+        self.assertEqual(sorted(names(got, "monster")), ["Reed Ferryman", "Weir Warden"])
+        warden = one(got, "monster", "Weir Warden")
+        self.assertEqual(len(warden["also"]), 1)
+        self.assertGreater(warden["also"][0], warden["page"] + 1)
+        self.assertTrue(warden["id"])
+
+
 class OnTheShelf(unittest.TestCase):
     """What the shelf hands to the screens for a book of rules with places in it."""
 

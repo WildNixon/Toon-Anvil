@@ -44,12 +44,13 @@ WORD = re.compile(r"[^\W\d_]{2,}")
 ABOUT_IT = re.compile(r"^(?:table of )?contents$|^(?:backer )?credits?\b|^(?:open game )?licen[sc]e\b|^(?:about|the) (?:the |this )?(?:authors?|artists?|publishers?|book)$|^index$|^legal\b", re.I)
 # The same deep in a book, where "The Book" or "Contents" may be of a room.
 ABOUT_DEEP = re.compile(r"^(?:backer )?credits?$|^(?:open game )?licen[sc]es?$|^about (?:the |this )?(?:authors?|artists?|publishers?|book)$|^legal (?:notices?|information|text)$", re.I)
-# Whom the words belong to. One such word may stand in any story, and a notice is full of them.
-LEGAL = re.compile(r"\btrade ?marks?(?:ed)?\b|\bcopyright(?:s|ed)?\b|\u00a9|\ball rights reserved\b|\bopen game (?:licen[sc]e|content)\b|\bproduct identity\b|\bcommunity content\b|\bfan content policy\b|"
-                   r"\bunder (?:the|an?|this) [^.]{0,50}\b(?:licen[sc]e|agreement)\b", re.I)
+# Whom the words belong to. A thief may leave her trademark, and a guild hold the copyright of its maps: that is a story.
+LEGAL = re.compile(r"\u00a9|\bCopyright\b|\bCOPYRIGHT\b|(?i:\b(?:is|are) (?:an? )?(?:registered )?trade ?marks?\b|\bregistered trade ?marks?\b|\btrade ?marks? (?:of|and)\b|\bcopyrighted\b|\ball rights reserved\b|"
+                   r"\bopen game (?:licen[sc]e|content)\b|\bproduct identity\b|\bcommunity content\b|\bfan content policy\b|\bunder (?:the|an?|this) [^.]{0,50}\b(?:licen[sc]e|agreement)\b)")
+SENTENCE = re.compile(r"(?<=[.!?])\s+|\n\n")
 FRONT = re.compile(r"^(?:introduction|foreword|preface|inspiration|acknowledge?ments?|(?:design|designer'?s) notes|(?:creator |author )?bios?|bibliography|the authors)\b", re.I)
 NUMBERED = re.compile(r"^(?:[A-Z]{0,2}\d{1,3}[a-z]?[.:)]|(?:area|room|location) [A-Z]?\d)", re.I)
-SHORT = 20                                            # words: less is a line of a list, and no place
+SHORT = 20                                            # words: less is a line of a list, and a place only under the name of one
 LEAST, SURE, LONG, PARTS = 200, 300, 1000, 3          # words in a book and in a chapter, and titles: less is a paragraph that speaks of a room
 
 
@@ -64,9 +65,12 @@ def _plain(title):
 
 
 def about_itself(s, top=False):
-    """Is this chapter about the book: its credits, its licence, its trade marks?"""
-    n = len(LEGAL.findall(s["text"]))
-    return bool((ABOUT_IT if top else ABOUT_DEEP).match(s["title"].strip(" :"))) or n > 1 and 100 * n >= len(WORD.findall(s["text"]))
+    """Is this chapter about the book: its credits, its licence, its trade marks? A line on who drew the map makes no notice of a room: most of the sentences must be of that kind."""
+    if (ABOUT_IT if top else ABOUT_DEEP).match(s["title"].strip(" :")):
+        return True
+    said = [x for x in SENTENCE.split(s["text"]) if WORD.search(x)]
+    legal = [x for x in said if LEGAL.search(x)]
+    return len(legal) > 1 and 2 * sum(len(WORD.findall(x)) for x in legal) >= sum(len(WORD.findall(x)) for x in said)
 
 
 def _sum(counts):
@@ -86,6 +90,17 @@ def told(c, enough=12):
 
 # "7. The Drowned Bell: Under the pier ...", "7. The Drowned Bell. Under the pier ..."
 ENTRY = re.compile(r"^(\d{1,3})[.)]\s*([^\W\d_][^:.\n]{1,60}(?:\([^)\n]*\))?)[:.]\s+(?=\S)")
+# "Cut the wood", "Take a plank": an order to the reader. "Behind the Door" is a place.
+ORDER = re.compile(r"^(?!(?:%s)\b)[A-Z][a-z]+(?<!ing) (?:the|an?|your|it|them|this|these|each|every|all|both|one|two|three|four)\b" % "|".join(
+    "The A An This That These Those In On At By Of To Up And Or But If When While Where Once After Before Behind Below Beneath Under Above Over Beyond Beside Between Inside Outside Within Into Onto Through "
+    "Across Along Around Among Against Near Next Past Toward Towards Down Off From For With Without As Is Are All Both Only Even Every Each Not Here There".split()))
+NO_CAPITAL = frozenset("the a an of and or in on at to by for from with under over near".split())
+
+
+def _a_name(title):
+    """"Coat Room", "Hall of the Weir", "Old gate" are names of places. "The guards leave" is a sentence."""
+    words = re.findall(r"[^\W\d_][\w'\u2019-]*", title)
+    return bool(words) and not ORDER.match(title) and (all(w[0].isupper() or w in NO_CAPITAL for w in words) or len(words) < 5 and bool(ROOM.fullmatch(words[-1])))
 
 
 def numbered(tree, pages):
@@ -102,12 +117,16 @@ def numbered(tree, pages):
         if len(run) < 5 or told(_count(s), 8) != "places":
             continue
         # What one place says: all up to the next, and of the last one only its own paragraph. A list of rumours or of steps has numbers too, and a sentence or two to each.
+        # A key to a map is as short, but over its lines stand names and no sentences, and next to every one tells of a room.
         at_all = [(i, k, para) for i, p in enumerate(s["parts"]) for k, para in enumerate(p["text"].split("\n\n") if p["kind"] == "text" else (None,))]
         begins = [next(n for n, x in enumerate(at_all) if x[:2] == y[:2]) for y in run]
         mine = [at_all[a:b] for a, b in zip(begins, [*begins[1:], begins[-1] + 1])]
         said = [" ".join(x[2] or "" for x in one) for one in mine]
-        of_a_place = [len(WORD.findall(x)) >= SHORT and (bool(ROOM.search(x)) or m[0].rstrip().endswith(":")) for x, (_, _, m) in zip(said, run)]
-        if 4 * sum(of_a_place) < 3 * len(run):
+        named = [_a_name(m[2]) for _, _, m in run]
+        long_ones = [len(WORD.findall(x)) >= SHORT and (m[0].rstrip().endswith(":") or name and bool(ROOM.search(x))) for x, name, (_, _, m) in zip(said, named, run)]
+        a_key = [name and bool(ROOM.search(x)) for x, name in zip(said, named)]
+        orders = sum(bool(ORDER.match(m[2]) or ORDER.match(x[m.end():])) for x, (_, _, m) in zip(said, run))
+        if 2 * orders >= len(run) or 4 * sum(long_ones) < 3 * len(run) and 10 * sum(a_key) < 9 * len(run) - 5:
             continue
         # Where each of the others is one paragraph, what follows the last is of the chapter.
         after = at_all[begins[-1] + 1][:2] if begins[-1] + 1 < len(at_all) and 4 * sum(len(x) == 1 for x in mine[:-1]) >= 3 * len(mine[:-1]) else None

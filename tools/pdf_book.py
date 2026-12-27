@@ -507,12 +507,16 @@ def _a_catalogue(titles, boxes, text, things):
 NO_NAME = re.compile(r"^(?:(?:on |about )?the cover|(?:front |back )?cover(?: page| art| image)?|title page|chapter|part|beginning|page \d+|map)$", re.I)
 OF_A_PROGRAM = re.compile(r"\b(?:a[3-6]|(?:us )?letter|legal|tabloid|half letter|layout|page|pages|spreads?|print|screen|web|final|draft|version|copy|template|portrait|landscape|bleed|untitled|document|"
                           r"adobe|indesign|illustrator|photoshop|affinity|publisher|scribus|canva|powerpoint|word|google docs|homebrewery|gm ?binder|indd|pdf|x|in|inch(?:es)?|mm|cm)\b", re.I)
+# The whole of it: "Legal Notices" is a chapter, and "Legal Tender" may be a book.
+A_CHAPTER = re.compile(r"^(?:(?:table of )?contents|index|(?:backer |special )?(?:credits?|thanks)(?:(?: and| &|,) .*)?|(?:the )?(?:open game |ogl )?licen[sc]es?(?: (?:version|v)?\.? ?[\d.]+\w?| information| text| agreement)?|"
+                       r"legal(?: (?:notices?|information|info|text|stuff|disclaimers?|matters))?|(?:about|the) (?:the |this )?(?:authors?|artists?|publishers?|book|adventure|module)|"
+                       r"introduction(?: to (?:the|this) (?:book|game|adventure|module|setting))?|foreword|preface|inspirations?|acknowledge?ments?|(?:design|designer'?s) notes|(?:creator |author )?bios?|bibliography)$", re.I)
 
 
-def _names_a_book(title):
+def _names_a_book(title, of_a_file=False):
+    """`of_a_file`: what the PDF says of itself, where a layout program may have spoken."""
     t = re.sub(r"\s+", " ", title or "").strip(" .:-_")
-    return len(re.findall(r"[^\W\d_]", OF_A_PROGRAM.sub("", t))) > 2 and not (
-        NO_NAME.match(t) or pdf_places.ABOUT_IT.match(t) or pdf_places.FRONT.match(t))
+    return len(re.findall(r"[^\W\d_]", OF_A_PROGRAM.sub("", t) if of_a_file else t)) > 2 and not (NO_NAME.match(t) or A_CHAPTER.match(t))
 
 
 def name_of(title, meta, secs, name):
@@ -522,7 +526,20 @@ def name_of(title, meta, secs, name):
     # "123456789-The-Reed-Lands": the number is of the place it was fetched from.
     clean = re.sub(r"^(?:\d{5,}[\s_-]+)+", "", name)
     clean = shown(re.sub(r"[_\s]+" if " " in clean else r"[_-]+", " ", clean).strip())
-    return next((t for t in (title, meta, largest) if _names_a_book(t)), clean[:1].upper() + clean[1:])
+    return next((t for t in (title, meta, largest) if _names_a_book(t, t is meta)), clean[:1].upper() + clean[1:])
+
+
+def _tells(doc, first, big):
+    """Does the book begin on its first page, with a title and a notice over it? Then two chapters have text there, or one has much of it. A cover has a line under its title, a blurb and the credits."""
+    words, now = [], None
+    for ln in first:
+        if doc._rank(ln):
+            now = None if ln.size >= big.size - 0.1 or A_CHAPTER.match(ln.text.strip(" :")) else 0
+            if now is not None:
+                words.append(0)
+        elif now is not None and not re.search(r"\u00a9|\ball rights reserved\b", ln.text, re.I):
+            words[-1] += len(ln.text.split())
+    return sum(n >= 25 for n in words) > 1 or any(n >= 150 for n in words)
 
 
 def read_book(doc, document: str) -> dict:
@@ -556,7 +573,7 @@ def read_book(doc, document: str) -> dict:
     lede = ""
     # A cover holds a line or two about the book, and credits.
     if title and any(re.match(r"^credits?$", ln.text, re.I) or "\u00a9" in ln.text for ln in first) and not any(
-            STORY.match(ln.text) for ln in first if doc._rank(ln)):
+            STORY.match(ln.text) for ln in first if doc._rank(ln)) and not _tells(doc, first, big):
         after = first[first.index(big):]
         stop = next((k for k, ln in enumerate(after) if ln.size != big.size and doc._rank(ln)), len(after))
         lede = "\n\n".join(p for k, p in _parts(doc, [ln for ln in after[:stop] if ln.size != big.size]) if k == "p")

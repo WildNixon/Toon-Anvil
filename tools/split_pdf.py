@@ -77,7 +77,7 @@ INBOX = ROOT / "inbox"
 
 # One more with every change to what comes out. A book read by an older one is
 # read again when it is opened (shelf.refresh).
-VERSION = 11
+VERSION = 12
 NUMBERS = re.compile(r"\barmor class\b.*\bhit points\b.*\bspeed\b.*\bstr\b.*\bdex\b.*\bcha\b", re.I | re.S)
 SLOTS = re.compile(r"^\W*(?:\d+|at will|one|two|three|four)\s*(?:spell )?slots?\W*$", re.I)
 
@@ -1871,6 +1871,18 @@ def _is_one_of(block: dict, found: list[dict]) -> bool:
     return False
 
 
+def _told_before(block: dict, found: list[dict]) -> bool:
+    """The same name with the same armour class and hit points, however many pages on: the creature is there, and its page is noted with it."""
+    numbers = [re.search(rf"\b{what}\W*(\d+)", block["text"], re.I) for what in ("armor class", "hit points")]
+    if not all(numbers):
+        return False
+    same = next((m for m in found if pdf_layout._flat(m["title"]) == pdf_layout._flat(block["title"])
+                 and [m["record"].get("ac"), m["record"].get("hp")] == [int(x[1]) for x in numbers]), None)
+    if same and block.get("page") and block["page"] != same.get("page") and block["page"] not in same.get("also", ()):
+        same["also"] = [*same.get("also", []), block["page"]]
+    return bool(same)
+
+
 def split(path: Path, out_dir: Path | None = None, digest: str | None = None, tick=lambda at: None, fifth: bool = False) -> dict:
     """Read one PDF into a folder of its own. What the folder held before stays
     until all of the new is there, so a failed run costs nothing. `fifth`: the user
@@ -1984,7 +1996,8 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
     if book["sections"]:
         told = pdf_layout._flat(" ".join(x["title"] + " " + x["text"] for x in book["sections"]))
         # "Downtime" and "Travel" stand in every book of places, over what comes of it there. A rule of the book's own says that it is one, and is in both lists.
-        if "rule" in things:
+        # In a book of rules one chapter of places takes nothing away from them.
+        if "rule" in things and book["mostly"]:
             things["rule"] = [r for r in things["rule"] if r["record"]["sort"] != "subject" or pdf_layout._flat(r["text"])[:60] not in told]
         buckets = {k: left for k, rows in buckets.items() if (left := [b for b in rows if ((start := pdf_layout._flat(b["text"])[:60]) not in told or not start
                                                                         or k == "monster" and NUMBERS.search(b["text"]))])}
@@ -1997,7 +2010,7 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
         printed = len(items) + sum(len(m.get("also") or ()) for m in items)
         # Those of an adventure have a place in it, which knows them by their id. They all stay, and what only the words give is added to them.
         if items and book["adventure"]:
-            by_words = [b for b in by_words if "|" not in b["title"]]           # "KIND: | HITS" is a row of a table
+            by_words = [b for b in by_words if "|" not in b["title"] and not _told_before(b, items)]           # "KIND: | HITS" is a row of a table
             buckets[kind] = sorted(items + [b for b in by_words if not _is_one_of(b, items)], key=lambda m: m.get("page") or 0)
         elif items and printed >= len(by_words):
             buckets[kind] = items
