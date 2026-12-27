@@ -19,6 +19,9 @@ and are left as they are.
 - **Mechanics: magic items have a family of their own**, and 52 more rules stand in the list. They
   are not built yet and say so, with what a table can do for now. "Poison" and "disease" each
   find all the rules about both.
+- **"Leave it out" for a missing spell.** World, Spells: a spell that your homebrew names and that
+  your table does without is no longer listed as missing, and holds no feature back. It can be
+  asked for again.
 
 ## [3.15.1] - 2026-12-27
 

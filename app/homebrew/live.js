@@ -23,6 +23,7 @@
  */
 
 import { CONDITIONS, SKILLS } from '../core/rules2024.js';
+import { keyOf } from '../core/spellshelf.js';
 import { effectProblems, EFFECT_TYPES } from './effects.js';
 import { CLASS_POOLS, isOn, nothingElse, plainly, sentencesOf, spellNow, suggestAll, withoutOpeners } from './mapping.js';
 import { ownBack, same } from './rules.js';
@@ -171,6 +172,11 @@ const live = (effects) => (effects || []).filter((e) => e && e.type !== 'narrati
 /** The rules of a feature that count: ticked on the bench, or saved. */
 const rulesOn = (f) => live(f.suggestions ? f.suggestions.filter((s) => isOn(s)).map((s) => s.effect) : f.effects);
 
+/** Is a spell there, or did the DM leave it out for good? Nothing waits for that one. */
+const isHere = (n, have) => have.spells.has(spellNow(n, have.spells)) || have.leftOut.has(keyOf(n));
+/** Those of a rule that are not. */
+const notHere = (e, have) => Object.values(e.byLevel).flat().filter((n) => !isHere(n, have)).map((n) => spellNow(n, have.spells));
+
 /** Why a rule on the sheet does nothing, by the name of a reason, or null when it acts. */
 function idle(e, have, level) {
   if (!EFFECT_TYPES[e.type]) return 'sheet';
@@ -180,7 +186,7 @@ function idle(e, have, level) {
   if (e.minLevel > (level || 1)) return 'sheet';
   switch (e.type) {
     case 'always_prepared_spells':
-      return Object.values(e.byLevel).flat().every((n) => have.spells.has(spellNow(n, have.spells))) ? null : 'spell';
+      return Object.values(e.byLevel).flat().every((n) => isHere(n, have)) ? null : 'spell';
     case 'action_option': return e.cost?.resource && !have.pools.has(e.cost.resource) ? 'price' : null;
     // A second pool of the class's own name would stand on the sheet twice.
     case 'resource': return have.classPools.has(e.name) ? 'uses' : null;
@@ -231,7 +237,7 @@ const trains = (e) => e.type === 'proficiency' && (e.kind === 'armor' || e.kind 
  * id, or given as its record: a class of the table's own (store.js sources())
  * brings the pools and the switches of its own features, as the sheet has them.
  */
-function whatThereIs(brew, { spells = [], classes = CLASSES } = {}) {
+function whatThereIs(brew, { spells = [], classes = CLASSES, leftOut = [] } = {}) {
   const id = String(brew.class || '').toLowerCase();
   const rules = (brew.features || []).flatMap(rulesOn);
   const own = [...classes].find((c) => c && typeof c === 'object' && c.custom && c.id === id);
@@ -240,6 +246,7 @@ function whatThereIs(brew, { spells = [], classes = CLASSES } = {}) {
   return {
     known: [...classes].some((c) => (c && typeof c === 'object' ? c.id : c) === id),
     spells: new Set([...spells].map((s) => s?.name || s)),
+    leftOut: new Set([...leftOut].map(keyOf)),
     classPools,
     pools: new Set([...classPools, ...rules.filter((e) => e.type === 'resource').map((e) => e.name)]),
     toggles: new Set([...[...rules, ...ownRules].filter((e) => e.type === 'toggle').map((e) => e.key), ...(id === 'barbarian' ? ['rage'] : [])]),
@@ -295,7 +302,7 @@ function rulesIn(f, guesses, have) {
     if (answer === 'words' || (answer === 'table' && tableFits(c.text))) return { state: answer };
     const spell = bad.find((r) => r.on && r.why === 'spell');
     if (spell) {
-      return { state: 'missing', why: 'spell', spells: Object.values(spell.effect.byLevel).flat().map((n) => spellNow(n, have.spells)).filter((n) => !have.spells.has(n)) };
+      return { state: 'missing', why: 'spell', spells: notHere(spell.effect, have) };
     }
     const then = asksFor(without(c, mine.filter((r) => r.why !== 'unread').flatMap((r) => r.spans)));
     if (bad.length && (then === null || then === 'map' || then === 'words' || bad[0].why === 'limit' || then === bad[0].why)) return { state: 'missing', why: bad.find((r) => r.why !== 'yes')?.why || bad[0].why };
@@ -317,7 +324,7 @@ function rulesIn(f, guesses, have) {
   for (const r of readings) {
     if (clauses.some((c) => r.spans.some((s) => meets(c, s)))) continue;
     const why = r.on ? r.why : r.why || 'yes';
-    const spells = why === 'spell' ? Object.values(r.effect.byLevel).flat().map((n) => spellNow(n, have.spells)).filter((n) => !have.spells.has(n)) : null;
+    const spells = why === 'spell' ? notHere(r.effect, have) : null;
     out.push({ key: clauseKey(r.evidence), text: r.evidence, ...(!have.known ? { state: 'missing', why: 'class' }
       : why ? { state: 'missing', why, ...(spells ? { spells } : {}) } : { state: stateOf(r.effect), by: r.effect.type }) });
   }
@@ -328,7 +335,8 @@ function rulesIn(f, guesses, have) {
 /**
  * The rules of one feature of `brew`: [{ key, text, state, why?, next?, by?, spells? }].
  * `why` is a key of REASONS, `next` 'yes', 'words', 'write' or 'app', `by` the kind of the rule that carries it.
- * @param {object} sources  { spells: names or records the app has, classes: ids it has, or their records }
+ * @param {object} sources  { spells: names or records the app has, classes: ids it has, or their records,
+ *     leftOut: names of spells this table does without, core/spellshelf.js leftOut() }
  */
 export function rulesOf(brew, index, sources) {
   return liveCount(brew, sources).each[index].rules;

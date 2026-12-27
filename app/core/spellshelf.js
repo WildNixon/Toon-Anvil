@@ -6,6 +6,10 @@
  * { id: "called-...", name: the other name, sameAs: the spell's own name }. It
  * goes along in a backup and in a pack, and db.js keeps it out of every list.
  *
+ * A name that the DM leaves out for good is such a record too, of a name that is
+ * the same as itself: { ..., sameAs: name, leftOut: true }. Whoever does not know
+ * `leftOut` reads a name that leads nowhere, which says nothing.
+ *
  * Pure: nothing here reads, shows or saves anything.
  */
 
@@ -92,6 +96,9 @@ function known(records, there = new Set()) {
   }
   return out;
 }
+/** The names the DM left out for good. */
+export const leftOut = (records) => (records || []).filter((r) => isName(r) && r.leftOut === true).map((r) => r.name);
+const goneOf = (records, there) => new Set(leftOut(records).map(keyOf).filter((key) => !there.has(key)));
 const theirNames = (spells, records) => new Set([...(spells || []), ...(records || []).filter((r) => !isName(r))].map((s) => keyOf(s.name)));
 
 /**
@@ -102,12 +109,13 @@ const theirNames = (spells, records) => new Set([...(spells || []), ...(records 
 export function missingSpells(homebrew, spells, records = []) {
   const there = theirNames(spells, records);
   const called = known(records, there);
+  const gone = goneOf(records, there);
   const out = new Map();
   for (const brew of homebrew || []) {
     if (!brew || brew._error) continue;
     for (const { name } of spellsNamedBy(brew)) {
       const key = keyOf(name);
-      if (!key || there.has(key) || there.has(keyOf(called.get(key)))) continue;
+      if (!key || gone.has(key) || there.has(key) || there.has(keyOf(called.get(key)))) continue;
       const one = out.get(key) || { name: nameOf(name), by: [] };
       if (!one.by.some((b) => b.id === brew.id)) one.by.push({ id: brew.id, name: brew.name || brew.id });
       out.set(key, one);
@@ -122,12 +130,14 @@ const asRead = new WeakMap();   // homebrew with other names put in: the same as
  * The homebrew with every other name written as the spell's own: the very same
  * list when there is nothing to change, since a page that watches its homebrew
  * asks again after each change. It goes back to the names as they were read, so
- * another name that is corrected or forgotten is so here too.
+ * another name that is corrected or forgotten is so here too. A name that was
+ * left out for good is not in it.
  */
 export function withNames(homebrew, records, spells = []) {
-  const called = known(records, theirNames(spells, records));
-  const table = (byLevel) => (Object.values(byLevel).flat().some((n) => called.has(keyOf(n)))
-    ? Object.fromEntries(Object.entries(byLevel).map(([at, names]) => [at, [...new Set([].concat(names).map((n) => called.get(keyOf(n)) || n))]])) : byLevel);
+  const there = theirNames(spells, records);
+  const [called, gone] = [known(records, there), goneOf(records, there)];
+  const table = (byLevel) => (Object.values(byLevel).flat().some((n) => called.has(keyOf(n)) || gone.has(keyOf(n)))
+    ? Object.fromEntries(Object.entries(byLevel).map(([at, names]) => [at, [...new Set([].concat(names).filter((n) => !gone.has(keyOf(n))).map((n) => called.get(keyOf(n)) || n))]])) : byLevel);
   const out = (homebrew || []).map((now) => {
     const brew = asRead.get(now) || now;
     const next = eachTable(brew, table);
@@ -147,6 +157,13 @@ export function otherName(name, target, spells) {
   if (keyOf(name) === keyOf(of.name)) return { say: 'That is its name already.' };
   if ((spells || []).some((s) => keyOf(s.name) === keyOf(name))) return { say: `There is a spell called ${nameOf(name)}.` };
   return { record: { id: `called-${spellId(name)}`, name: nameOf(name), sameAs: of.name, ...(of.dmOnly ? { dmOnly: true } : {}), custom: true } };
+}
+
+/** The record of a name that is left out for good, or why there is none: {record} or {say}. */
+export function leaveOut(name, spells) {
+  if (!keyOf(name)) return { say: 'It has no name.' };
+  if ((spells || []).some((s) => keyOf(s.name) === keyOf(name))) return { say: `There is a spell called ${nameOf(name)}.` };
+  return { record: { id: `called-${spellId(name)}`, name: nameOf(name), sameAs: nameOf(name), leftOut: true, custom: true } };
 }
 
 /** The spell of this name in a list, whatever its capitals. `but` is the id of the one that is being changed. */
@@ -227,11 +244,12 @@ export function lookAtPack(rows, { books = [], own = [] } = {}) {
   }
 
   function nameRow(row) {
-    const { record, say } = otherName(row.name, row.sameAs, spells);
-    if (!record) return no(row, nameOf(row.name) && !spellCalled(row.sameAs, spells) ? `It is another name for ${nameOf(row.sameAs) || 'a spell'}, which is not here.` : say);
+    const away = row.leftOut === true;
+    const { record, say } = away ? leaveOut(row.name, spells) : otherName(row.name, row.sameAs, spells);
+    if (!record) return no(away ? { name: row.name } : row, away ? say : nameOf(row.name) && !spellCalled(row.sameAs, spells) ? `It is another name for ${nameOf(row.sameAs) || 'a spell'}, which is not here.` : say);
     if (taken.has(keyOf(record.name))) return no(row, 'It is in this file twice. The first one counts.');
     taken.add(keyOf(record.name));
     const had = mine.find((r) => r.id === record.id);
-    return { record, state: !had ? 'new' : alike(had, record) ? 'same' : 'differs', say: `Another name for ${record.sameAs}.` };
+    return { record, state: !had ? 'new' : alike(had, record) ? 'same' : 'differs', say: away ? 'Left out for good. No feature waits for it.' : `Another name for ${record.sameAs}.` };
   }
 }
