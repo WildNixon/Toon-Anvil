@@ -18,10 +18,11 @@ import { derive } from '../core/derive.js';
 import { expectedDamage } from './engine.js';
 import { makeCharacter } from './campaign.js';
 import { playFitted } from './fitted.js';
-import { HOW, leftOut, score, SIBLING, wordOf } from './tune.js';
-import { project, nearest, axisGaps, FAR } from './vectors.js';
+import { leftOut, score, SIBLING, wordOf } from './tune.js';
+import { AXES, project, nearest, axisGaps, FAR } from './vectors.js';
 import { executableSplit, danglingCosts, notWeighedWords } from './executable.js';
-import { MEASURED_BY } from './measured.js';
+import { byOf, nameOf, rulesFor } from './measured.js';
+import { inFight, spentBy } from './ownhero.js';
 
 const TIERS = [
   { name: 'Tier 1', levels: [1, 4], at: 3 },
@@ -97,10 +98,11 @@ function powerCurve(runs) {
   for (const run of runs) {
     for (const lvl of run.perLevel) {
       byLevel[lvl.level] ||= { dmg: 0, actions: 0, falls: 0, encounters: 0 };
-      byLevel[lvl.level].dmg += lvl.singleTargetDealt;
-      byLevel[lvl.level].actions += lvl.pcActions;
-      byLevel[lvl.level].falls += lvl.falls;
-      byLevel[lvl.level].encounters += lvl.encounters;
+      // The written campaign names them otherwise: all that came off a foe, and the fights the hero went down in.
+      byLevel[lvl.level].dmg += lvl.singleTargetDealt ?? lvl.dealt;
+      byLevel[lvl.level].actions += lvl.pcActions ?? lvl.turns;
+      byLevel[lvl.level].falls += lvl.fell ?? lvl.falls;
+      byLevel[lvl.level].encounters += lvl.encounters ?? lvl.fights;
     }
   }
   const curve = Object.entries(byLevel).map(([lvl, v]) => ({
@@ -151,9 +153,11 @@ function resourceEconomy(brew, sources, runs) {
 
   const spends = runs.reduce((n, r) => n + (r.coverage.eventTypes?.resource_spent || 0), 0);
   const encounters = runs.reduce((n, r) => n + r.metrics.encounters, 0);
-  const perEncounter = encounters ? spends / encounters : 0;
 
   for (const res of d.resources) {
+    // The written campaign counts each pool by itself, over all twenty levels; the first one counts every spend alike.
+    const spent = runs.every((r) => r.coverage.pools) ? runs.reduce((n, r) => n + (r.coverage.pools[res.name] || 0), 0) : spends;
+    const perEncounter = encounters ? spent / encounters : 0;
     const runsDry = perEncounter > 0
       ? Math.max(1, Math.round(res.max / Math.max(0.1, perEncounter)))
       : null;
@@ -297,7 +301,7 @@ function roleplay(brew) {
 /* ------------------------------------------------------------------ */
 
 /** Nearest neighbours in the corpus on the measured vector. */
-function comparative(metrics, sibling, corpus, brew, left, { cannot = null, thin = '' } = {}) {
+function comparative(metrics, sibling, corpus, brew, left, { cannot = null, thin = '', like = metrics, campaign = null } = {}) {
   if (cannot) return [insight('comparative', 'Cannot be measured', cannot)];
   const out = [];
   // A corpus entry can BE the SRD sibling (the Open5e Champion is the SRD
@@ -313,21 +317,24 @@ function comparative(metrics, sibling, corpus, brew, left, { cannot = null, thin
       + 'measured against, so there is no meaningful comparison to draw here.'));
   } else if (sibling) {
     const s = score(metrics, sibling.metrics);
-    const axis = (v, hi, lo) => (v > 0.1 ? hi : v < -0.1 ? lo : 'about the same');
+    const { band } = rulesFor(campaign);
+    const near = Math.round(band * 100);
+    const axis = (v, hi, lo) => (v > band ? hi : v < -band ? lo : 'about the same');
     out.push(insight('comparative',
       `Against ${sibling.name}, the SRD subclass for your class`,
       `Damage ${axis(s.axes.dDmg, 'higher', 'lower')}, `
-      + `toughness ${axis(s.axes.dSurv, 'better', 'worse')}. `
+      + `toughness ${axis(s.axes.dSurv, 'better', 'worse')}${'dCtl' in s.axes ? `, help for its friends ${axis(s.axes.dCtl, 'more', 'less')}` : ''}. `
+      + `Measured in ${nameOf(byOf(campaign))}. `
       + `Composite ${s.composite >= 0 ? '+' : ''}${(s.composite * 100).toFixed(0)}%, `
-      + ({ level: `which is inside the ±${Math.round(HOW.band * 100)}% band: no large difference was seen.`,
-        atleast: 'without what is not weighed, so call it at least level and not weaker.' }[wordOf(s.composite, left, HOW.band)]
-        || `which is outside the ±${Math.round(HOW.band * 100)}% band - ${s.composite > 0 ? 'stronger' : 'weaker'} `
+      + ({ level: `which is inside the ±${near}% band: no large difference was seen.`,
+        atleast: 'without what is not weighed, so call it at least level and not weaker.' }[wordOf(s.composite, left, band)]
+        || `which is outside the ±${near}% band - ${s.composite > 0 ? 'stronger' : 'weaker'} `
           + 'than the baseline by more than the band allows.')
       + [thin, notWeighedWords(left)].filter(Boolean).map((words) => ` ${words}`).join(''),
       { composite: s.composite, axes: s.axes, left }));
   }
 
-  out.push(...playsLike(metrics, corpus, brew));
+  out.push(...playsLike(like, corpus, brew));
   return out;
 }
 
@@ -404,7 +411,7 @@ function playsLike(metrics, corpus, brew) {
     + `Closest is ${near[0].name}; the biggest difference is ${top.label} - `
     + `this one has ${direction} of it. Distances are in standard deviations `
     + `across ${corpus.vectors.length} measured subclasses, so under 1.0 means `
-    + 'genuinely similar.',
+    + 'genuinely similar. All of them were played in the first test campaign.',
     { ...meta, differsMostOn: top.axis })];
 }
 
@@ -415,11 +422,20 @@ function playsLike(metrics, corpus, brew) {
 const withBrew = (sources, brew) =>
   [...(sources.homebrew || []).filter((h) => h.id !== brew.id), brew];
 
+/** How it plays in the campaign the reference subclasses were measured in (vectors.js), and with as many dice. */
+function likeOf(cfg) {
+  const runs = Array.from({ length: 6 }, (_, seed) => playFitted({ ...cfg, seed }).metrics);
+  return Object.fromEntries(AXES.map((k) => [k, runs.reduce((n, m) => n + m[k], 0) / runs.length]));
+}
+
 /**
  * Build the guide.
  *
  * @param {object} cfg {brew, sources, monsters, spells, mechanics, seeds,
- *                      ablations, corpus, runs, siblingRuns, compared}
+ *                      ablations, corpus, runs, siblingRuns, compared, campaign}
+ *   `campaign` is the written campaign that is played; without it, the first.
+ *   What it plays most like is always looked for in the first, for that is where
+ *   the reference subclasses were measured, and two campaigns are never compared.
  *   `runs` and `siblingRuns` are the campaigns of seeds 0 to seeds - 1, for a
  *   caller who has run them: the same seed gives the same campaign.
  *   `compared` when the caller has another measure to show beside the guide,
@@ -429,24 +445,25 @@ const withBrew = (sources, brew) =>
 export function buildGuide(cfg) {
   const {
     brew, sources, monsters, spells, mechanics,
-    seeds = 8, ablations = [], corpus = null, maxLevel = 20,
+    seeds = 8, ablations = [], corpus = null, maxLevel = 20, campaign = null,
   } = cfg;
 
   const srcs = { ...sources, homebrew: withBrew(sources, brew) };
-  const base = { sources: srcs, monsters, spells, mechanics, maxLevel };
+  const base = { sources: srcs, monsters, spells, mechanics, maxLevel, ...(campaign ? { campaign } : {}) };
 
   const runs = cfg.runs || Array.from({ length: seeds }, (_, s) => playFitted({
     classId: brew.class, subclassId: brew.id, seed: s, ...base,
   }));
-  const mean = (k) => runs.reduce((n, r) => n + r.metrics[k], 0) / runs.length;
+  const metricsOf = (list) => {
+    const of = (k) => list.reduce((n, r) => n + r.metrics[k], 0) / list.length;
+    return { stDpr: of('stDpr'), dpr: of('dpr'), fallRate: of('fallRate'), wipeRate: of('wipeRate'), cpa: of('cpa'), downRate: of('downRate'),
+      ...(campaign ? { hits: of('hits'), hurt: of('hurt'), helps: of('helps') } : { dtpr: of('dtpr') }) };
+  };
   // Must cover every axis in vectors.js AXES - a missing key projects to NaN,
   // and NaN sorts arbitrarily, so "plays most like" silently returns whatever
   // order the corpus happened to be in.
-  const metrics = {
-    stDpr: mean('stDpr'), dpr: mean('dpr'),
-    fallRate: mean('fallRate'), wipeRate: mean('wipeRate'), cpa: mean('cpa'), downRate: mean('downRate'),
-    dtpr: mean('dtpr'),
-  };
+  const metrics = metricsOf(runs);
+  const like = campaign && corpus?.vectors?.length ? likeOf({ ...base, campaign: null, classId: brew.class, subclassId: brew.id }) : metrics;
 
   // Sibling measured the same way, so the comparison is apples to apples.
   let sibling = null;
@@ -455,12 +472,11 @@ export function buildGuide(cfg) {
     const sibRuns = cfg.siblingRuns || Array.from({ length: seeds }, (_, s) => playFitted({
       classId: brew.class, subclassId: sibId, seed: s, ...base,
     }));
-    const sMean = (k) => sibRuns.reduce((n, r) => n + r.metrics[k], 0) / sibRuns.length;
     sibling = {
       id: sibId,
       name: (sources.classes.find((c) => c.id === brew.class)?.subclasses || [])
         .find((s) => s.id === sibId)?.name || sibId,
-      metrics: { stDpr: sMean('stDpr'), fallRate: sMean('fallRate') },
+      metrics: metricsOf(sibRuns),
     };
   }
 
@@ -471,10 +487,12 @@ export function buildGuide(cfg) {
     ...featureValues(ablations),
   ];
   const rp = roleplay(brew);
-  const compare = comparative(metrics, sibling, corpus, brew, leftOut(brew, sources, { spells, mechanics }), cfg);
+  const book = { spells, mechanics, notCast: campaign?.notCast?.spells };
+  const compare = comparative(metrics, sibling, corpus, brew, leftOut(brew, sources, book, campaign), { ...cfg, like });
 
   // Measured at a mid tier, where every feature but the capstone is online.
-  const execution = executableSplit(brew);
+  const spent = campaign && spentBy(brew.features || [], book, campaign);
+  const execution = executableSplit(brew, campaign ? (e) => e.type === 'resource' || inFight(e, spent, book, campaign) : null);
   const dangling = danglingCosts(
     derive(characterAt(brew, Math.min(maxLevel, 12), sources), srcs),
   );
@@ -485,7 +503,7 @@ export function buildGuide(cfg) {
     class: brew.class,
     generated: new Date().toISOString(),
     seeds,
-    by: MEASURED_BY,
+    by: byOf(campaign),
     metrics,
     sibling,
     combat,
@@ -506,7 +524,7 @@ export function buildGuide(cfg) {
     limits: [
       combat.length === 0 && 'No combat advice: nothing measurable fired in simulation.',
       rp.length === 0 && 'No roleplay advice: the brew carries no flavour text or tables.',
-      !sibling && !cfg.compared && `No SRD sibling known for class "${brew.class}", so no baseline comparison.`,
+      !sibling && !cfg.compared && 'The rules have no subclass of this class, so it is not compared with one.',
       !corpus?.vectors?.length
         && 'What it plays most like is not said: the reference subclasses were measured in an older way.',
       execution.counts.inert > 0

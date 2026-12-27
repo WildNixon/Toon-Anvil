@@ -1,6 +1,6 @@
 /**
  * The written campaign: the second test campaign of the balancer, beside the
- * one in campaign.js, which stays the default and is not changed by this one.
+ * one in campaign.js, which is not changed by this one. The app measures in this one.
  *
  *   runCampaign({ ...cfg, campaign })   campaign is data/test-campaign.json, or
  *                                       one that owncampaign.js made
@@ -194,6 +194,7 @@ function fight(F) {
     if (!r || r.current < n) return false;
     r.current -= n;
     character.resourceState = { ...character.resourceState, [name]: r.current };
+    bump(cov.pools, name, n);
     return true;
   };
   /** The part of its slots, each counted by its level, that the hero still has today; or of the pool a class of your own pays from. */
@@ -729,7 +730,7 @@ export function runWritten(cfg) {
   const hero = heroOf({ classId, subclassId, sources, campaign, spells, mechanics, fit });
   const { character } = hero;
   const byId = new Map([...monsters, ...(campaign.monsters || [])].map((m) => [m.id, m]));
-  const cov = { effectTypes: {}, features: {}, spells: {}, eventTypes: {}, triggers: {}, rollTables: {} };
+  const cov = { effectTypes: {}, features: {}, spells: {}, eventTypes: {}, triggers: {}, rollTables: {}, pools: {} };
   const perLevel = [];
   const notes = [];
   const violations = [];

@@ -5,7 +5,7 @@
  * The share of planted faults it finds and `say` are read out of
  * subclass-numbers.js, which tools/scales.mjs writes, so they cannot drift from
  * the proof. What no fight plays stands here by hand, for a script cannot know
- * what it does not play. tests/test_how_good.py holds what of it can be played.
+ * what it does not play. tests/test_balance_choice.py holds what of it can be played.
  */
 
 import { idOf, isWritten, WRITTEN } from '../measured.js';

@@ -23,7 +23,7 @@ async function load() {
 }
 
 /** By its id it is the one in the data file; the DM's own comes whole. */
-async function theCampaign(campaign) {
+export async function theCampaign(campaign) {
   if (typeof campaign !== 'string') return campaign;
   const file = await dataFile('test-campaign.json');
   if (idOf(file) !== campaign) throw new Error(`There is no test campaign "${campaign}" here.`);

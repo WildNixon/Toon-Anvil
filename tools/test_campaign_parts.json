@@ -1,7 +1,7 @@
 {
  "id": "written-1",
  "name": "The written campaign",
- "about": "The second test campaign of the balancer: levels 1 to 20, the same fights for every hero. Our own days and places, monsters of the free rules only. The first campaign (app/sim/campaign.js) stays the default and is not touched by this file.",
+ "about": "The second test campaign of the balancer: levels 1 to 20, the same fights for every hero. Our own days and places, monsters of the free rules only. The first campaign (app/sim/campaign.js) is kept for the answers of before, and is not touched by this file.",
  "numbersFrom": {
   "fights": "How hard, which shape, how many foes, second waves: from the added-up numbers of 17 adventures (296 fights placed in a story). Difficulty is priced with today's budget for four heroes. Fights above the high budget are held to 7 in 100, not 17, because many of those in the books can be talked round or passed by, and nobody here can.",
   "days": "Fights in a level and in a day: from the added-up numbers of 17 adventures, days from 10 of them. Levels 11 to 20 rest on five adventures only, taken together, and one of them has four in ten of their fights: half a guess.",

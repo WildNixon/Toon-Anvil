@@ -87,8 +87,12 @@ export const NOT_EXECUTED = {
 export const FELT = new Set(['ac_bonus', 'ac_floor', 'save_bonus', 'ability_set', 'ability_increase', 'ability_substitution', 'hp_bonus', 'hp_max',
   'attack_bonus', 'damage_bonus', 'extra_attacks', 'initiative_bonus', 'check_bonus', 'spell_dc']);
 
-/** Split a brew's effects into what will be measured and what will not. */
-export function executableSplit(brew) {
+/**
+ * Split a brew's effects into what will be measured and what will not. The
+ * written campaign plays more than the first: who asks for it says in `plays`
+ * whether a rule is in a fight there (inFight() of ownhero.js).
+ */
+export function executableSplit(brew, plays = null) {
   const executed = {};
   const unrun = {};
   const reactionNotes = [];
@@ -101,6 +105,8 @@ export function executableSplit(brew) {
         if (!v.executable) {
           reactionNotes.push(`"${e.name || f.name}" (${v.reason})`);
         }
+      } else if (plays) {
+        runs = plays(e);
       } else {
         runs = EXECUTABLE.has(e.type) && inert(e) !== 'all';
       }
@@ -115,7 +121,8 @@ export function executableSplit(brew) {
       .filter((t) => NOT_EXECUTED[t])
       .map((t) => [t, NOT_EXECUTED[t]]),
   );
-  if (unrun.action_option) reasons.action_option = 'no fight shows what they do; only damage to one foe is counted';
+  if (unrun.action_option) reasons.action_option = `no fight shows what they do${plays ? '' : '; only damage to one foe is counted'}`;
+  if (plays && unrun.condition_immunity) reasons.condition_immunity = 'no foe in these fights lays that condition on a hero';
   if (unrun.reaction_option) {
     // Per-instance honesty in the same {type: reason} shape the play
     // guide already renders.
