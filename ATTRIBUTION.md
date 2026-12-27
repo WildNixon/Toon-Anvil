@@ -178,7 +178,7 @@ and the gym refuses a sting whose file is not in it. 17 files,
 | `spell-cast.mp3` | interface-sounds / `glass_004.ogg` | 0.69s | 6,103 B |
 | `rest-long.mp3` | rpg-audio / `doorClose_1.ogg` | 0.67s | 5,894 B |
 
-## Pixel art (`app/assets/art`, `app/assets/logo`)
+## Pixel art (`app/assets/art`, `app/assets/logo`, `app/icons`)
 
 Made for this project with [Retro Diffusion](https://retrodiffusion.ai/) by its
 owner, then cut and cleaned. Under the

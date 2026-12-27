@@ -1,6 +1,6 @@
 # Art handoff: Retro Diffusion in the player's screens
 
-> **Status, 27 December 2026: put in.** `app/assets/art` holds the pictures, `app/ui/art.js` draws them, and `docs/art-sources.json` keeps how each was asked for. Species outside the free rules, and the new app icon, were left out.
+> **Status, 27 December 2026: put in.** `app/assets/art` holds the pictures, `app/ui/art.js` draws them, and `docs/art-sources.json` keeps how each was asked for. Species outside the free rules were left out. The app icon is made from `docs/icon-mark.png` by `tools/make_icons.py`.
 
 For whoever makes the art and whoever puts it in. Written against 3.14.0. This is a list of places, not a change: no art has been made and no screen has been touched.
 

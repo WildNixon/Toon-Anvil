@@ -6,6 +6,7 @@ machines of the checks, never on a developer's.
 """
 from __future__ import annotations
 
+import json
 import io
 import os
 import re
@@ -89,6 +90,17 @@ class Batches(unittest.TestCase):
             text = raw.decode("ascii").lower()
             labels = set(re.findall(r"^:(\w+)", text, re.M))
             self.assertEqual(set(re.findall(r"(?:goto |call :)(\w+)", text)) - labels, set(), name)
+
+    def test_every_icon_named_is_there_and_as_large_as_it_says(self):
+        app = ROOT / "app"
+        said = [(i["src"], i["sizes"]) for i in json.loads((app / "manifest.webmanifest").read_text(encoding="utf-8"))["icons"]]
+        page = (app / "index.html").read_text(encoding="utf-8")
+        said += [(src, src.split("-")[1].split(".")[0] + "x" + src.split("-")[1].split(".")[0])
+                 for src in re.findall(r'rel="(?:apple-touch-)?icon" href="([^"]+)"', page)]
+        self.assertEqual(len(said), 5)
+        for src, size in said:
+            body = (app / src).read_bytes()
+            self.assertEqual("%dx%d" % (int.from_bytes(body[16:20], "big"), int.from_bytes(body[20:24], "big")), size, src)
 
     def test_the_shortcuts_start_files_that_are_there(self):
         for _, target, _ in setup_app.SHORTCUTS:

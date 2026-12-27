@@ -21,6 +21,7 @@ makes, a species, a background, a feat and a whole class of your own in Build,
 and more of a PDF read. Reload any page that is still open.
 
 ### Added
+- **A new app icon**: the anvil and the glowing die. iPhones get an icon of their own size.
 - **Pictures on the player's screens.** Pixel art made for this app: a class emblem, a
   picture for each kind of thing in the pack and at the Market, conditions, spell
   schools, medals for deeds, the land the party is in, the four shops, the coins, the
