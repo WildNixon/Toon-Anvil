@@ -4461,8 +4461,13 @@ export async function runLevelUpFlow(CheckClass) {
       .find((i) => i.value === '2') || null, { timeout: 8000 });
     check.ok(!!lvl, 'Build opens on their character with the level field');
     setField(lvl, '3');
-    const saved = await waitFor(() => (/Level 3/.test(mainText(doc)) ? true : null),
-      { timeout: 8000 });
+    // Asked of the server: arriving uses up the grant, and Build can leave the
+    // screen a tenth of a second after it first says "Level 3".
+    const saved = await waitFor(async () => {
+      const kept = await fetch('/api/characters/gym-lvl-probe', {
+        headers: { 'X-Toon-Token': pt } }).then((r) => r.json());
+      return kept.classes?.[0]?.level === 3 || null;
+    }, { timeout: 8000 });
     check.ok(!!saved, 'level 3 saves - the grant covers it');
 
     // The moment: an overlay names the level, blocks nothing (its backdrop

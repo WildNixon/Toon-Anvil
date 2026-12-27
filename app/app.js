@@ -1270,6 +1270,7 @@ function mountSandboxBar() {
 
 watch('toast', (state) => {
   const node = $('#toast');
+  if (!node) return;                         // the gym's page has none
   if (!state.toast) { node.hidden = true; return; }
   node.hidden = false;
   node.className = state.toast.kind;
