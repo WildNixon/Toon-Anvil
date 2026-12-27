@@ -56,7 +56,9 @@ export function byOf(campaign) {
   return { campaign: idOf(campaign), measure: rules.measure };
 }
 /** The same in one word, for a key: c1m4, cwritten-1m1. */
-export const markOf = (campaign) => { const by = byOf(campaign); return `c${by.campaign}m${by.measure}`; };
+export const markOf = (campaign) => markOfBy(byOf(campaign));
+/** The mark of an answer by what it says of itself. One that says nothing is of the first campaign. */
+export const markOfBy = (by) => { const { campaign, measure } = by || MEASURED_BY; return `c${campaign}m${measure}`; };
 
 /** Does this key of a kept answer begin with a mark that is still in use? One without a mark, or of an older measure, does not. */
 export function isCurrentKey(key) {

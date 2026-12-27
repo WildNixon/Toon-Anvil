@@ -24,6 +24,9 @@ const [classes, equipment, srdEffects, monsters, spells, m, campaign] = await Pr
 const sources = { classes, equipment, srdEffects, homebrew: [], species: [], backgrounds: [], feats: [] };
 const rest = { monsters, spells, mechanics: m.mechanics };
 const brew = (cls, ...effects) => ({ id: 'probe', name: 'Probe', kind: 'subclass', class: cls, ruleset: '2024', features: [{ id: 'p', name: 'P', level: 3, text: 'Probe.', effects }] });
+// The standard subclass with one feature more, as a homebrew one.
+const standard = (c, ...effects) => ({ ...brew(c), features: [...classes.find((x) => x.id === c).subclasses.find((x) => x.id === SIBLING[c]).features
+  .map((f, i) => ({ id: `s${i}`, ...f, effects: srdEffects[SIBLING[c]]?.[f.name] || srdEffects[c]?.[f.name] || [] })), ...brew(c, ...effects).features] });
 const run = (classId, own, more = {}) => runCampaign({ classId, subclassId: own ? 'probe' : SIBLING[classId], seed: 1, ...rest, sources: { ...sources, homebrew: own ? [own] : [] }, campaign, ...more });
 const mean = (list) => Object.fromEntries(['hits', 'hurt', 'helps'].map((k) => [k, list.reduce((n, x) => n + x.metrics[k], 0) / list.length]));
 const out = {};
@@ -41,13 +44,12 @@ class TheWrittenCampaign(unittest.TestCase):
         and the change is meant, the campaign needs a new id or a measure more (app/sim/measured.js)."""
         got = rules("""
 const hash = (x) => createHash('md5').update(JSON.stringify(x)).digest('hex');
-for (const c of ['fighter', 'wizard', 'warlock', 'monk']) {
-  const cfg = { classId: c, subclassId: SIBLING[c], seed: 3, ...rest, sources, maxLevel: 8 };
-  out[c] = [hash(runCampaign(cfg).metrics), hash(playFitted(cfg).metrics), hash(playFitted({ ...cfg, campaign, maxLevel: 20 }).metrics)];
-}
+const cfg = (c, maxLevel) => ({ classId: c, subclassId: SIBLING[c], seed: 3, ...rest, sources, maxLevel });
+out.first = Object.fromEntries(['fighter', 'wizard', 'warlock', 'monk'].map((c) => [c, [hash(runCampaign(cfg(c, 8)).metrics), hash(playFitted(cfg(c, 8)).metrics)]]));
+out.written = Object.fromEntries(Object.keys(SIBLING).map((c) => [c, hash(playFitted({ ...cfg(c, 20), campaign }).metrics)]));
 """)
-        self.assertEqual({k: v[:2] for k, v in got.items()}, {k: v[:2] for k, v in PINNED.items()}, "answers kept from the first campaign would say something else now")
-        self.assertEqual({k: v[2] for k, v in got.items()}, {k: v[2] for k, v in PINNED.items()}, "and so would those of the written one")
+        self.assertEqual(got["first"], PINNED, "answers kept from the first campaign would say something else now")
+        self.assertEqual(got["written"], PINNED_WRITTEN, "and so would those of the written one")
 
     def test_the_way_from_the_measures_to_the_answer_is_pinned_too(self):
         """The hashes above are of the measures. This holds what is made of them, and one whole answer with a
@@ -59,13 +61,18 @@ const own = brew('fighter', { type: 'damage_rider', dice: '3d8', damageType: 'fo
   { type: 'action_option', name: 'P', action: 'bonus', cost: null, save: { ability: 'wis', dc: 'spell' }, conditions: ['stunned'] });
 const answer = await judge(own, { campaign: 'written-1' });
 out.moved = answer.applied.length > 0;
-out.answer = createHash('md5').update(JSON.stringify(answer)).digest('hex');
+const hash = (x) => createHash('md5').update(JSON.stringify(x)).digest('hex');
+out.answer = hash(answer);
+// Of a caster: one that is conjured and thrown, two for the bonus action, one that holds a foe,.
+const magic = brew('druid', { type: 'always_prepared_spells', byLevel: { 3: ['Produce Flame', 'Healing Word', 'Spiritual Weapon'], 7: ['Banishment'] } });
+out.magic = hash(await judge(magic, { campaign: 'written-1' }));
 """)
         parts = {**got["score"]["axes"], "rms": got["score"]["rms"], "all": got["score"]["composite"]}
         for what, worth in {"dDmg": 0.2, "dSurv": 0.25, "dCtl": 0.4, "rms": 0.295804, "all": 0.283333}.items():
             self.assertAlmostEqual(parts[what], worth, places=5, msg=what)
         self.assertTrue(got["moved"], "the search is in the answer too")
         self.assertEqual(got["answer"], PINNED_ANSWER, "answers kept from the written campaign would say something else now")
+        self.assertEqual(got["magic"], PINNED_MAGIC, "and so would those of a caster")
 
     def test_the_same_dice_give_the_same_answer_and_nothing_costs_nothing(self):
         got = rules("""
@@ -274,6 +281,10 @@ const { priced } = await import(app + 'sim/fitted.js');
 """
 
 
+# What one more spell still costs who has it: with 24 sets of dice Sleep comes to -0.019 for the cleric and -0.026 for the druid.
+KNOWN_LOSS = {"cleric Sleep": -0.03, "druid Sleep": -0.04}
+
+
 @unittest.skipUnless(NODE, "node is not installed")
 class TheRulesOfATurn(unittest.TestCase):
     """The 2024 rules a fight of the written campaign keeps."""
@@ -296,7 +307,16 @@ for (const c of ['wizard', 'bard', 'druid']) {
   const bare = play({ type: 'narrative_only' });
   for (const name of ['Healing Word', 'Spiritual Weapon', 'Produce Flame', "Dragon's Breath", "Hunter's Mark"]) out[`${c} ${name}`] = score(play({ type: 'always_prepared_spells', byLevel: { 3: [name] } }), bare).composite;
 }
+// These beside all their subclass gives, as somebody would play them.
+for (const c of ['ranger', 'paladin', 'cleric', 'druid']) {
+  const play = (...effects) => mean(seeds((seed) => run(c, standard(c, ...effects), { seed }), 24));
+  const bare = play({ type: 'narrative_only' });
+  for (const name of ['Banishment', 'Sleep']) out[`${c} ${name}`] = score(play({ type: 'always_prepared_spells', byLevel: { 3: [name] } }), bare).composite;
+}
 """)
+        # Sleep is one, still: who sleeps is left alone, so the fight lasts longer, and that costs more than the foe's lost turns give.
+        for who, most in KNOWN_LOSS.items():
+            self.assertGreater(got.pop(who), most, who)
         self.assertEqual({k: v for k, v in got.items() if v < -0.005}, {})
         self.assertGreater(got["wizard Healing Word"], 0.01, "spoken whenever somebody was hurt, in place of a bigger spell, it is worth nothing")
 
@@ -327,7 +347,8 @@ out.magic = n(did('magic')); out.plain = n(did('action'));
 
     def test_a_foe_chooses_to_succeed_while_it_can(self):
         got = rules(OWN + """
-const stun = brew('fighter', act({ save: { ability: 'wis', dc: 40 }, conditions: ['stunned'] }));
+// A point of damage with it: for the condition alone nobody would go on trying (the next test).
+const stun = brew('fighter', act({ save: { ability: 'wis', dc: 40 }, expectedDamage: 1, conditions: ['stunned'] }));
 const boss = (...traits) => small([block('boss', hits('4 (1d4 + 2) Slashing damage.'), { traits })]);
 const lost = (...traits) => run('fighter', stun, { campaign: boss(...traits) }).perLevel.reduce((n, l) => n + l.spared, 0);
 const once = lost() / 20;
@@ -335,6 +356,46 @@ const text = 'If the boss fails a saving throw, it can choose to succeed instead
 out.held = [lost({ name: 'Legendary Resistance (3/Day)', text }), lost({ name: 'Legendary Resistance (4/Day, or 5/Day in Lair)', text })].map((n) => Math.round((lost() - n) / once));
 """)
         self.assertEqual(got["held"], [3, 4], "it failed as many times fewer as its stat block says")
+
+    def test_no_condition_is_laid_again_on_a_foe_that_was_seen_to_shrug_it_off(self):
+        got = rules(OWN + """
+// A boss worth holding, whose blows reach nobody, so the hero is not hurt.
+const boss = (...traits) => ({ ...small([block('boss', hits('90 (20d8) Slashing damage.'), { traits, xp: 90000, saves: { cha: -30 } })], 17), foes: { reach: 0 } });
+const holds = brew('ranger', { type: 'always_prepared_spells', byLevel: { 3: ['Banishment'] } });
+const cast = (...traits) => seeds((seed) => turns('ranger', holds, { seed, campaign: boss(...traits) }).flatMap((t) => t.did).filter((d) => d.spell === 'Banishment').length, 4);
+out.shrugs = cast({ name: 'Legendary Resistance (3/Day)', text: 'If the boss fails a saving throw, it can choose to succeed instead.' });
+out.held = cast().every((n) => n > 0);
+""")
+        self.assertEqual(got, {"shrugs": [1] * 4, "held": True}, "once nobody can know; after that a slot and a turn are lost for nothing")
+
+    def test_a_spell_that_is_free_at_will_takes_no_slot(self):
+        got = rules(OWN + """
+const gives = (more) => brew('cleric', { type: 'always_prepared_spells', byLevel: { 3: ['Fireball'] }, ...more });
+const cast = (more) => seeds((seed) => turns('cleric', gives(more), { seed, maxLevel: 8 }), 2).flat().flatMap((t) => t.did.filter((d) => d.spell === 'Fireball'));
+const [free, paid] = [cast({ atWill: true }), cast({})];
+out.free = [free.length > paid.length, free.filter((d) => d.slot).length]; out.paid = paid.length > 0 && paid.every((d) => d.slot);
+""")
+        self.assertEqual(got, {"free": [True, 0], "paid": True}, "[cast more often than for slots, castings that took a slot]")
+
+    def test_a_flame_that_burns_leaves_the_bonus_action_free(self):
+        got = rules(OWN + """
+const both = brew('cleric', { type: 'always_prepared_spells', byLevel: { 3: ['Produce Flame'] } }, act({ name: 'Blow', expectedDamage: 1, save: { ability: 'dex', dc: 15 } }));
+const told = seeds((seed) => turns('cleric', both, { seed }), 6).flat();
+const lit = new Set(); let [later, beside, first] = [0, 0, 0];
+for (const t of told) { if (!t.did.some((d) => d.spell === 'Produce Flame')) continue; const blow = t.did.some((d) => d.act === 'Blow'); if (t.turn === 1) lit.clear();
+  if (lit.has(t.where)) { later += 1; beside += blow; } else { first += blow; lit.clear(); lit.add(t.where); } }
+Object.assign(out, { many: later > 10, most: beside > later * 0.8, first });
+""")
+        self.assertEqual(got, {"many": True, "most": True, "first": 0}, "only conjuring it takes the bonus action")
+
+    def test_the_spell_of_the_action_is_weighed_against_a_smite(self):
+        """One slot a turn: a spell a little better than the blows is worse than the blows and a smite."""
+        got = rules(OWN + """
+const foe = small([block('ogre', hits('9 (2d8) Slashing damage.'), { ac: 5, xp: 90000, hp: 400, saves: { con: -30 } })], 3);
+const told = seeds((seed) => turns('paladin', brew('paladin', { type: 'always_prepared_spells', byLevel: { 3: ['Guiding Bolt'] } }), { seed, campaign: foe }), 6).flat().flatMap((t) => t.did.map((d) => d.spell));
+out.bolts = told.filter((n) => n === 'Guiding Bolt').length; out.smites = told.filter((n) => /Smite/.test(n)).length > 5;
+""")
+        self.assertEqual(got, {"bolts": 0, "smites": True})
 
     def test_magic_resistance_is_advantage_against_magic_only(self):
         got = rules(OWN + """
@@ -441,19 +502,37 @@ out.played = fightsPlayed([{ type: 'encounter_start', payload: { name: 'Ford', c
         self.assertEqual(got["played"], [{"name": "Ford", "level": 2, "foes": [{"name": "Wolf", "count": 2}]}])
 
 
-# Metrics of seed 3: the first campaign at levels 1 to 8, as it plays and as a balance plays it, taken
-# from commit cccdf31, the last one without a second campaign; and the written one, all levels. That was
-# taken anew when the rules of a turn were mended: no screen had offered it and nobody had kept an
-# answer, so its mark stayed what it was. From the first kept answer on, that is no longer so.
+# Metrics of seed 3. The first campaign at levels 1 to 8, as it plays and as a balance plays it, taken
+# from commit cccdf31, the last one without a second campaign.
 PINNED = {
-    "fighter": ["320bdb203819a2cacf040f14bd5080d7", "320bdb203819a2cacf040f14bd5080d7", "91ec3f39420414a3ad25b24285505cb6"],
-    "wizard": ["31e40e731af456418f645f47ca0efb08", "31e40e731af456418f645f47ca0efb08", "a4e88f2b265660147b0e2607df5eda2a"],
-    "warlock": ["fcd264234395281f714fe13811d89341", "fcd264234395281f714fe13811d89341", "fb89ae51c14862a40923969802128820"],
-    "monk": ["3ba91a68a69996b632179abbc24d1999", "2f84fd625fbd1396abee1e78a48b5344", "ffe623c917c3abf80900809d8914b6d1"],
+    "fighter": ["320bdb203819a2cacf040f14bd5080d7", "320bdb203819a2cacf040f14bd5080d7"],
+    "wizard": ["31e40e731af456418f645f47ca0efb08", "31e40e731af456418f645f47ca0efb08"],
+    "warlock": ["fcd264234395281f714fe13811d89341", "fcd264234395281f714fe13811d89341"],
+    "monk": ["3ba91a68a69996b632179abbc24d1999", "2f84fd625fbd1396abee1e78a48b5344"],
+}
+# The written one: all twelve standard heroes, all levels. Nobody has kept an answer of it yet, so its mark
+# stays what it was when an answer is mended. From the first kept answer on, that is no longer so.
+# Moved since 76cb5d8: cleric, druid, paladin, bard and warlock, for a foe that was seen to use Legendary
+# Resistance is not aimed at with conditions again; the paladin also weighs a smite against the spell of its
+# action; the ranger reckons what a mark is worth before it lets it go for another spell.
+PINNED_WRITTEN = {
+    "sorcerer": "0a5db0929fd69470925a70059f4d3707",
+    "monk": "ffe623c917c3abf80900809d8914b6d1",
+    "fighter": "91ec3f39420414a3ad25b24285505cb6",
+    "barbarian": "4390b0a69ad442d6fd69069413708ab0",
+    "rogue": "d29002c280fe477843cc9a57db068a41",
+    "cleric": "c2986400a7719aa94e8d4d754874df6a",
+    "druid": "a268519f02121e02b0c2fea0443ffed4",
+    "paladin": "48c31805d52352ebdfe541a29bf26a82",
+    "ranger": "fe7e8353056788c784817f322e6d22e5",
+    "bard": "f6943e4d110af070958382bc3531894d",
+    "warlock": "c950745ad5ac90807f830400d4e14100",
+    "wizard": "a4e88f2b265660147b0e2607df5eda2a",
 }
 
-# One whole answer of judge() in the written campaign, its search and its check with it.
+# Whole answers of judge() in the written campaign, the first with its search and its check: a fighter's and a druid's.
 PINNED_ANSWER = "ad93f6ddb8af46373e182eeac4cc400a"
+PINNED_MAGIC = "ad320d8811a6468ffdc6485a3acf5abd"
 
 if __name__ == "__main__":
     unittest.main()

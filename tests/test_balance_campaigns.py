@@ -238,8 +238,12 @@ const refused = async (c, sibling) => { try { await from(c, sibling); return 'ta
 const [a, b2, w] = [await from(one), await from(two), await from(W)];
 const { by, ...bare } = a;
 out.got = [await refused(two, a), await refused(one, b2), await refused(one, w), await refused(W, a), await refused(null, a), await refused(one, bare), await refused(one, a), await refused(W, w)];
+// The same campaign, and an older measure of it.
+const older = (s) => ({ ...s, by: { ...s.by, measure: s.by.measure - 1 } });
+out.older = [await refused(W, older(w)), await refused(one, older(a))];
 """)
         self.assertEqual(got["got"], ["refused"] * 6 + ["taken"] * 2)
+        self.assertEqual(got["older"], ["refused"] * 2)
 
     def test_the_bench_does_not_take_the_list_of_uncast_spells_away(self):
         got = rules("""
