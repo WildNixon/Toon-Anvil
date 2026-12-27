@@ -44,8 +44,8 @@ class Download(unittest.TestCase):
 
     def test_it_holds_what_is_played_and_nothing_else(self):
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), sorted([
-            *BATS, "ATTRIBUTION.md", "LICENSE", "README.md", "VERSION", "app", "examples", "inbox",
-            "library", "requirements.txt", "run.py", "serve.py", "tools"]))
+            *BATS, "ATTRIBUTION.md", "LICENSE", "NOTICE", "README.md", "VERSION", "app", "examples",
+            "inbox", "library", "requirements.txt", "run.py", "serve.py", "tools"]))
 
     def test_the_first_file_in_the_folder_is_the_installer(self):
         files = sorted((p.name for p in self.dir.iterdir() if p.is_file()), key=str.lower)

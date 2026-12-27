@@ -1,12 +1,12 @@
 # Attribution & licensing
 
-**[LICENSE](LICENSE) (MIT) covers the Toon Anvil SOURCE CODE only.** The game
+**[LICENSE](LICENSE) (Apache 2.0) covers the Toon Anvil SOURCE CODE only.** The game
 content and typefaces bundled with it are separately licensed, and this file is
 the authoritative statement of what is covered by what:
 
 | What | Where | Licence |
 |---|---|---|
-| Source code | everything except the rows below | MIT |
+| Source code | everything except the rows below | Apache-2.0 |
 | Rules content | `app/data/compendium/` | CC-BY-4.0 (SRD 5.2.1) |
 | Typefaces | `app/data/fonts/` | SIL Open Font License 1.1 |
 | QR encoder | `app/ui/vendor/qrcodegen.js` | MIT (Project Nayuki) |
@@ -127,7 +127,7 @@ rather than loaded from a CDN so the app works fully offline.
 ## Crests, patterns and frames
 
 The twelve class crests, the page patterns and the panel frames are original
-drawings made for Toon Anvil and are covered by its MIT licence. They do not
+drawings made for Toon Anvil and are covered by its Apache 2.0 licence. They do not
 copy or derive from Wizards of the Coast's class symbols, logos or artwork.
 
 ## Vendored code
