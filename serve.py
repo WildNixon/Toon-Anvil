@@ -137,6 +137,8 @@ def saves(route):
             return self._send_json({"error": f"not saved - {err.args[0]}"}, 500)
         except ConnectionError:
             raise                      # the caller went away: nobody to tell
+        except RecursionError:         # what was sent, or what is saved there from before MOST_DEEP
+            return self._send_json({"error": "not saved: it is nested too deep"}, 400)
         except OSError as err:
             sys.stderr.write(f"  not saved: {err}\n")
             why = "the disk is full" if err.errno in DISK_FULL \
@@ -1306,6 +1308,18 @@ THINGS = 100_000                  # lists, fields and texts looked through for t
 # A hero is some 20 KB, and holds no picture. Writing 30 MB of one takes two
 # seconds in which nobody else can save.
 PLAYERS_MOST = 1_000_000
+# Lists and fields inside one another in what a browser sends. What reads a
+# record or a line calls itself for each, and Python stops at 1000 of those.
+MOST_DEEP = 100
+
+
+def too_deep(value) -> bool:
+    row = [value]
+    for _ in range(MOST_DEEP):
+        row = [x for v in row for x in (v.values() if isinstance(v, dict) else v) if isinstance(x, (dict, list))]
+        if not row:
+            return False
+    return True
 
 
 class TooLong(ValueError):
@@ -2231,7 +2245,7 @@ class Handler(SimpleHTTPRequestHandler):
         return False, ({"error": why, "needsJoin": who is None},
                        401 if who is None else 403)
 
-    def _read_json(self, shape: str = "object"):
+    def _read_json(self, shape: str = "object", deep: bool = False):
         """The request body as JSON, or None when it is not the shape asked.
 
         `shape` is "object" (a dict, which is what every route but one
@@ -2241,6 +2255,9 @@ class Handler(SimpleHTTPRequestHandler):
         caller got a dropped connection instead of a refusal, on eleven
         routes (API-1). None is the one answer every caller already turns
         into a 400.
+
+        One nested deeper than MOST_DEEP is a RecursionError, here and not in
+        whoever reads it later; `saves` answers it. `deep` lets it through.
         """
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -2250,8 +2267,10 @@ class Handler(SimpleHTTPRequestHandler):
             return None
         try:
             payload = plain_json(self.rfile.read(n).decode("utf-8"))
-        except (ValueError, RecursionError):        # NotPlain and bad UTF-8 too
+        except ValueError:                          # NotPlain and bad UTF-8 too
             return None
+        if not deep and isinstance(payload, (dict, list)) and too_deep(payload):
+            raise RecursionError
         if isinstance(payload, dict):
             return payload
         if shape == "events" and isinstance(payload, list) \
@@ -3438,8 +3457,9 @@ class Handler(SimpleHTTPRequestHandler):
 
         if parsed.path == "/api/events/restore":
             # Before the table opens, like any other solo act. During one, the
-            # past is not something a seat may add to.
-            payload = self._read_json(shape="events")
+            # past is not something a seat may add to. A line that is too deep
+            # was in the log it is a copy of: refusing it would lose the rest.
+            payload = self._read_json(shape="events", deep=True)
             if payload is None:
                 return self._send_json({"error": "bad json body"}, 400)
             mod = self._table()
@@ -4209,6 +4229,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if me is not None and me.get("role") != "dm":
                     for name in ("jobs", "willDo", "tries", "recapAway"):
                         said.pop(name, None)
+                    for cap in said["capabilities"]:
+                        cap.pop("readyProviders", None)     # it names who was chosen for the pictures
                 return self._send_json(said)
             except Exception as exc:                       # noqa: BLE001
                 return self._send_json({
@@ -4371,7 +4393,7 @@ class Handler(SimpleHTTPRequestHandler):
             want_char = (query.get("character") or [None])[0]
             want_campaign = (query.get("campaign") or [None])[0]
             want_session = (query.get("session") or [None])[0]
-            types = {t for t in (query.get("type") or [""])[0].split(",") if t}
+            types = tuple(t for t in (query.get("type") or [""])[0].split(",") if t)    # a line's may be a list
             since = (query.get("since") or [""])[0].replace(" ", "+")   # + in a URL
             if since:
                 since = moment(since)
@@ -4391,6 +4413,14 @@ class Handler(SimpleHTTPRequestHandler):
             standing, fallen = mod.notes_standing(notes, me, page_now) if notes else (set(), [])
 
             def want(ev: dict) -> bool:
+                try:
+                    return theirs(ev)
+                except Exception:                          # noqa: BLE001
+                    if whole:
+                        raise
+                    return False       # an odd line, from a backup: left out, and the rest is read
+
+            def theirs(ev: dict) -> bool:
                 # Who reads a line is asked here and not afterwards, so that a
                 # limit counts what this reader may read. Coming up short of it
                 # would say that something was left out.
