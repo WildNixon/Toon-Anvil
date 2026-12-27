@@ -869,13 +869,16 @@ The page exists and four rules can be switched, none of which enters the sheet's
 - **Files:** `app/core/derive.js` **(H)**, `rules2024.js`, `items.js`, `tablerules.js`, the sheet's "why".
 - **Tests:** off after on gives the first sheet back, number for number; a hasted, loaded hero is slowed before the doubling; a hero held at Speed 0 stays there; a feature that raises attunement outlives a lower table number; a rule that names the most hit points never reaches the sums.
 - **Built.** Other than planned: the line "Opportunity Attack" fell away, for the app draws no such line. "Heavily slowed" can also mean Disadvantage on Strength, Dexterity and Constitution, with a switch of its own. The family "Magic items" came with it, with the 52 rows found in the library (M-01 to M-52); of those M-31 is built, "The party chest has a limit".
-- **Open:** a limit of attunement by proficiency bonus (the other half of B4.13). A rule that counts something stands at the number it starts with until P4 brings the counts. The limit of the chest is held on a player's screen, and the server does not check it.
+- **Open:** a limit of attunement by proficiency bonus (the other half of B4.13). Counts came with P4. The limit of the chest is held on a player's screen, and the server does not check it.
 
 ### P4. Trackers · large · rows: 35 · waits for P3
 
 - **Does:** the tracker and its form; counts on a hero, the party, an item, a foe's row; heights with words and numbers; pools a player spends; clocks tied to the campaign's clocks; a rest clears only the pools that come back on a rest.
 - **Files:** new `app/core/trackers.js`; `tablerules.js`, `app/modes/dm/mechanics.js`, the sheet (a part "Counts"), `runner.js`, `app/core/engine.js` (the long rest), `items.js`.
 - **Tests:** a count stays in bounds; a height's numbers count only from that height; a pool whose rule was off overnight is still spent; a count falls when the DM's screen hears the rest; pressing a secret count sends no notice; an item's tier moves its numbers; the simulator's measures are unchanged by the new long rest.
+- **Built:** the form ("Make a count") for a count on each hero or the whole table, a thing in a pack that grows, and points a player spends; plus and minus on Mechanics and on the Screen under Campaign; what is reached on Now, Hero, in the encounter room, on the fight's rows, in the party, in House rules, in Find and in the Story; the fall at a long rest or with a new day; "Wear and repair"; "Action, luck and fate points"; renown, growing items and "once in a level" as forms that are ready to be made from. A height that is not reached is sent to no player.
+- **Other than planned:** a player's points stand beside the class's own pools and not among them, so that no feature of a class meets them by name. The rows that only bring a form have no switch: what is made from them has one. A phone is sent by how much a count falls, so that it can say so.
+- **Open:** counts on a foe's row (P13); a clock's shape and a tie to the campaign's clocks; a skill challenge as one card with its own end (P5); firearms and special ammunition (P10); once a day by a deed; mutations; a list with a count (M-30). The rows whose rule would roll or act by itself (B5.9, B6.17, B7.9 and their like) are counted by hand and say so. The server checks no limit of marks. The fall is worked out by a screen of the DM: with none open it waits until one is.
 
 ### P5. Rules as words, and catching them from books · large · rows: 36 · waits for P1, the PDF reader under way, and the "workshop" of "every feature live"
 
@@ -905,6 +908,7 @@ A table rolled at a moment (a critical hit, a natural 1, dropping to 0, a cast).
 A lasting thing with stages and a save at each rest or day: lasting poisons, diseases, a weapon's coating, a bite that changes the hero.
 - **Files:** `app/core/trackers.js`, `strikes.js`, `tools/giving.py`.
 - **Test:** a stage that lowers the most hit points is an effect that is laid, and the server books it.
+- **Built early, of E27:** "Give an effect" can lower the most hit points. Bites of one name add up, a long rest gives the maximum back unless the DM says that it lasts, and it stays at 1 or more. **Open of E27:** a score that is drained, years, and reading the amount out of a stat block.
 
 ### P10. Creatures and vehicles tied to a hero · large · rows: 12 · waits for own classes
 

@@ -331,5 +331,29 @@ class Pools(unittest.TestCase):
         self.assertEqual(got, {})
 
 
+@unittest.skipUnless(NODE, "needs node")
+class KeptAndCopied(unittest.TestCase):
+    def test_a_campaign_kept_beside_another_takes_its_counts_and_marks_along(self):
+        """Heroes get a new id when one of that id is there already, and what was counted is under the new one."""
+        from tests.test_v37_fix_keeps import Rules as Keeps
+        got = Keeps.node(self, """
+          const [real, box] = [new MemoryAdapter(), new MemoryAdapter()]; const kinds = t.BACKUP_KINDS.filter((k) => k !== 'encounters');
+          for (const [store, name] of [[real, 'There'], [box, 'Here']]) {
+            await store.put('campaigns', { id: 'c', name, active: true, tableRules: { v: 1, set: { 'own-d': { on: true, not: ['bo'] } }, own: [] } });
+            await store.put('characters', { id: 'kim', name, campaignId: 'c', classes: [], inventory: [{ id: 'p', name: 'Pin', marks: { wear: 2, 'own-p': 1 } }], resourceState: { 'rule:own-q': 1 } });
+          }
+          await box.put('rule-counts', { id: 'c', counts: { 'own-d': { heroes: { kim: 3 } }, 'own-t': { table: 2 } }, heard: { rests: ['e-1'], day: 4 } });
+          await t.keepIn(real, await t.contentsOf(box, kinds), new Map());
+          const who = (await bare(real, 'characters')).find((h) => h.name.startsWith('Here')); const counts = (await bare(real, 'rule-counts'))[0];
+          console.log(JSON.stringify([who.id !== 'kim', counts.id === who.campaignId, counts.counts['own-d'].heroes[who.id], Object.keys(counts.counts['own-d'].heroes).length, counts.counts['own-t'], who.inventory[0].marks, who.resourceState]));
+        """)
+        self.assertEqual(got, [True, True, 3, 1, {"table": 2}, {"wear": 2, "own-p": 1}, {"rule:own-q": 1}])
+
+    def test_who_is_gone_is_not_counted(self):
+        got = ask(MADE + f"""desk = await D.saveOwn(desk, {json.dumps(SLEEPY)}, {{ on: true }}); await step('own-sleep1', 'kim', 2);
+          say(K.countsHere({{ list: desk.rules.list.filter((r) => r.id === 'own-sleep1') }}, [{{ id: 'bo', name: 'Bo' }}], {{ counts: await kept() }}, {{ secret: true }}).map((x) => x.rows.map((r) => [r.hero.id, r.n])))""")
+        self.assertEqual(got, [[["bo", 0]]])
+
+
 if __name__ == "__main__":
     unittest.main()
