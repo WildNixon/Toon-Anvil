@@ -19,6 +19,7 @@ ANN = {**hero("ann", "Ann Vell"), "campaignId": "c", "currency": {"gp": 12, "sp"
     {"id": "anvil", "name": "Travelling anvil", "kind": "gear", "qty": 1, "costCp": 900, "weight": "150 lb."}]}
 BOB = {**hero("bob", "Bob Tarn"), "campaignId": "c", "currency": {"gp": 5}, "inventory": [
     {"id": "lamp", "name": "Hooded <b>lamp</b>", "kind": "gear", "qty": 1, "costCp": 50, "weight": "2 lb."}]}
+CHEST = ":chest"
 WIDE = {"width": 1300, "height": 900}
 
 
@@ -265,6 +266,39 @@ class AtTheTable(Trading):
         dm.click(".trade-log summary")
         dm.select_option("[aria-label='Whose trades']", "ann")
         self.assertEqual(dm.locator(".trade-log > ul > li").count(), 1)
+
+    def test_the_chest_has_a_limit_when_the_table_says_so(self):
+        # Ann has Strength 16 and carries 154 of 240 pounds, Bob 2 of 240. The chest holds 300.
+        self.keep("chests", {"id": "c", "campaignId": "c", "inventory": [{"id": "st", "name": "Statue", "qty": 2, "weight": "150 lb."}], "currency": {}})
+        big = {"id": "b", "name": "Bronze door", "kind": "gear", "qty": 1, "weight": "80 lb."}
+        self.keep("characters", {**BOB, "inventory": [*BOB["inventory"], big]})
+        bob, dm = self.phone("bob"), self.desk()
+        self.press(bob, "Party chest")
+        bob.wait_for_selector(".trade-thing")
+        self.assertNotIn("Holds", bob.inner_text(".trade-cols"))
+        bob.click(".action-sheet button:text-is('Close')")
+        camp = self.disk("campaigns", "c")
+        out = self.request("PUT", "/api/campaigns/c", {**camp, "tableRules": {"v": 1, "seen": 3, "set": {"chest-limit": {"on": True}}, "own": []}}, token=self.dm)
+        self.assertEqual(out.status, 200)
+        self.until(bob, "async () => (await import('/core/store.js')).sources().tableRules?.get('chest-limit')?.state.on")
+        self.press(bob, "Party chest")
+        self.shows(bob, "Holds 300 of 244 lb. That is what all heroes together can still carry.", ".trade-cols")
+        bob.click(".trade-thing label:has-text('Bronze door')")
+        self.shows(bob, "The party chest would hold 380 lb, and all heroes together can still carry 324 lb. The DM can still put it in.", ".trade-sum")
+        self.assertTrue(bob.is_disabled("button:text-is('Ask the DM')"))
+        self.fits(bob)
+        bob.click(".trade-thing label:has-text('Bronze door')")
+        bob.click(".trade-cols section:nth-of-type(2) .trade-thing label:has-text('Statue')")
+        self.until(bob, "() => ![...document.querySelectorAll('.action-sheet button')].find((b) => b.innerText === 'Ask the DM').disabled")
+        self.assertNotIn("would hold", bob.inner_text(".trade-sum"))
+        self.press(dm, "Move things")
+        dm.select_option(".trade-whos select[aria-label='From']", "bob")
+        dm.select_option(".trade-whos select[aria-label='To']", CHEST)
+        dm.click(".trade-thing label:has-text('Bronze door')")
+        self.shows(dm, "The party chest would hold 380 lb, and all heroes together can still carry 324 lb.", ".trade-sum")
+        self.assertNotIn("The DM can", dm.inner_text(".trade-sum"))
+        self.press(dm, "Do it")
+        self.shows(dm, "Bronze door", ".dm-trades")
 
     def test_with_the_keyboard(self):
         ann = self.phone("ann")

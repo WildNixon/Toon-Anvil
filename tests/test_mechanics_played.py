@@ -296,7 +296,30 @@ class ThePack(Played):
         kim = self.open("pack", token=self.kim)
         self.shows(kim, "Heavily slowed", ".pack-top")
         self.change("carrying-by-steps", "Gear and loads", "Turn it off")
-        self.shows(kim, "Heavily encumbered", ".pack-top")
+        self.shows(kim, "Encumbered", ".pack-top")
+
+
+    def test_the_party_chest_has_a_limit(self):
+        # Kim and Ann can each carry 240 pounds, and Kim has 600.
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "inventory": [{"id": "an", "name": "Anvil", "kind": "gear", "qty": 3, "weight": "200 lb."}]})
+        self.change("chest-limit", "Gear and loads", "Turn it on")
+        kim = self.open("pack", token=self.kim)
+        self.press(kim, "Party chest")
+        self.shows(kim, "Holds 0 of 240 lb.", ".trade-cols")
+        kim.click(".trade-thing label:has-text('Anvil')")
+        go = kim.locator(".action-sheet button.sheet-act").first
+        kim.fill("[aria-label='How many Anvil']", "3")
+        self.shows(kim, "The party chest would hold 600 lb, and all heroes together can still carry 480 lb. The DM can still put it in.", ".trade-sum")
+        self.assertTrue(go.is_disabled())
+        kim.fill("[aria-label='How many Anvil']", "1")               # 200 in it, and Ann's 240 are free
+        self.until(kim, "() => !document.querySelector('.trade-sum').innerText.includes('would hold')")
+        self.assertFalse(go.is_disabled())
+        kim.click(".action-sheet button:text-is('Close')")
+        self.change("chest-limit", "Gear and loads", "Turn it off")
+        self.until(kim, "async () => !(await import('/core/store.js')).sources().tableRules.get('chest-limit').state.on")
+        self.press(kim, "Party chest")
+        kim.wait_for_selector(".trade-thing")
+        self.assertNotIn("Holds", kim.inner_text(".trade-cols"))
 
 
 class ZNothingLeftOut(unittest.TestCase):

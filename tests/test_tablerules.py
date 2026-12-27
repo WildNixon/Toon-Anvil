@@ -52,7 +52,7 @@ class TheFile(unittest.TestCase):
         self.assertEqual(sorted(LATER), [f"M-{n:02}" for n in range(1, 53)])
         family = {f["name"]: f["id"] for f in FILE["families"]}
         how = {"runs itself": "self", "press": "press", "tracked": "table"}
-        built = {"M-31"}                         # the party chest: test_carrying.py
+        built = {"M-31"}                         # the party chest: test_v37_trade_screens.py
         for row, (_, where, goes, packet) in LATER.items():
             mine = [r for r in FILE["rules"] if row in r.get("rows", [])]
             with self.subTest(row):
@@ -60,9 +60,9 @@ class TheFile(unittest.TestCase):
                 r = mine[0]
                 self.assertEqual(r["family"], "magic-items" if row in MAGIC else family[where])
                 self.assertEqual((r["source"], r["book"]["on"]), ({"from": "house"}, False))
+                self.assertEqual(r["carried"], how[goes])
                 if row in built and not r.get("waits"):
                     continue
-                self.assertEqual(r["carried"], how[goes])
                 self.assertTrue(r["waits"] and r["today"], "it says what it waits for, and what the table does meanwhile")
                 if re.match(r"P\d", packet):
                     self.assertEqual(r["waits"], re.match(r"P\d+", packet).group())

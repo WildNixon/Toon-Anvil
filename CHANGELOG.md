@@ -25,6 +25,8 @@ and are left as they are.
   slower, from two thirds 20, with Disadvantage on Strength, Dexterity and Constitution. Each of
   these is yours to change. The page says whom it slows before you press, and the set "Gritty"
   brings it along.
+- **The party chest can have a limit**: what all heroes at the table together can still carry. The
+  chest says what it holds, and a player who puts in more is told so. You can put in what you like.
 - **A rule of your own that came in from a file counts on the sheets.** What it adds or takes off
   is in the numbers of the heroes it is for, and it stands among their features as "Table rule".
 - **"Leave it out" for a missing spell.** World, Spells: a spell that your homebrew names and that
