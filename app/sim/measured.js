@@ -30,6 +30,9 @@ export const MEASURE_VERSION = 4;
 /** The written campaign (written.js, data/test-campaign.json), by its id. A change that moves any answer of it is a new id, or a measure more. */
 export const WRITTEN = 'written-1';
 
+/** The one the app measures in: the list, the bench, the printed page and the guide. The first is kept for the answers it gave. */
+export const STANDARD = WRITTEN;
+
 /**
  * Each campaign with a measure number of its own. Its bands stand in one place
  * alone, scales/subclass-numbers.js, which tools/scales.mjs writes: `band`, how
@@ -73,6 +76,11 @@ export function isCurrentKey(key) {
   const [, id, measure] = /^c(.+?)m(\d+)-/.exec(String(key)) || [];
   return Boolean(id) && rulesFor(id === String(CAMPAIGN) ? CAMPAIGN : id)?.measure === Number(measure);
 }
+
+/** What the screen calls the campaign of an answer, by its `by`. One that says nothing is of the first. */
+export const nameOf = (by) => { const id = by?.campaign ?? CAMPAIGN; return id === CAMPAIGN ? 'the first test campaign' : id === WRITTEN ? 'the standard test campaign' : 'your own test campaign'; };
+/** The same with its id and its measure, for a page that is kept and read later. */
+export const namedBy = (by) => `${nameOf(by)} (${by?.campaign ?? CAMPAIGN}, measure ${by?.measure ?? MEASURE_VERSION})`;
 
 /** The first campaign's band is that of every answer that says none: those kept before there was a second. */
 export const bandOf = (result) => result?.band ?? rulesFor(CAMPAIGN).band;

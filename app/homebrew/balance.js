@@ -5,7 +5,9 @@
  *
  * A thing to measure is { key, id, name, brew, where, ... }, `brew` as it lies
  * on the bench, and its `status` goes from 'waits' over 'runs' to 'done',
- * 'cannot' (with `why`) or 'failed' (with `why`). Its `result` is judge()'s:
+ * 'cannot' (with `why`) or 'failed' (with `why`). 'old' is one that has only an
+ * answer of the first campaign, `was`: it is shown by itself, and measured when
+ * somebody asks for just that. Its `result` is judge()'s:
  * { against, before, after, axes, applied, check, left, by, sibling, own? }, `left` being what no fight weighs in it
  * and `by` the campaign and the measure it came from. An answer of the written
  * campaign has its own `band`. Nothing here changes a brew.
@@ -134,6 +136,12 @@ export function withOwn(items, homebrew, siblings) {
 /** What its answer is kept under: with the campaign and the measure, so that another of either is another answer. */
 export const answerKey = (item) => `${markOf(item.campaign)}-${item.own ? `${item.key}-${item.own.mark}` : item.key}`;
 
+/** What was said of an item by the first campaign, in one sentence. Its number is its own: it goes by the band of then, and offers nothing. */
+export function oldWords({ was }) {
+  if (was.own) return was.own.line;
+  return `Then, against ${was.against}: ${offWords(was.before, was.left)}. Within ${Math.round(bandOf(was) * 100)}% counted as no large difference.`;
+}
+
 /* ------------------------------------------------------------------ */
 /* after it                                                            */
 /* ------------------------------------------------------------------ */
@@ -207,9 +215,10 @@ export const isStillOff = (result) => Math.max(Math.abs(result.after), Math.abs(
  *   unjudged  of a class of the user's own, and no fight can play it as itself, or it
  *             is the only subclass, with nothing to be balanced against
  *   cannot, failed, waits
+ *   old       it has an answer of the first campaign and none of this one
  */
 export function groupOf(item) {
-  if (item.status === 'cannot' || item.status === 'failed') return item.status;
+  if (['cannot', 'failed', 'old'].includes(item.status)) return item.status;
   if (item.status !== 'done') return 'waits';
   const { own } = item.result;
   if (own && (!own.judged || own.hold === 'alone')) return 'unjudged';
@@ -299,8 +308,12 @@ export function keepRow(rows, key, result, most, campaign = null) {
  * One of a class of the user's own is measured in the written campaign where a
  * DM's own is chosen: the bands between classes are worked out for no DM's own.
  * Its answer says so in `by`.
+ *
+ * One that has only an answer of the first campaign is not measured by that: it
+ * is 'old' until again() is called, or it is added with `anew`. `each` is how
+ * long one takes, in milliseconds, till this run knows better.
  */
-export function makeRun({ openLanes, siblings, cache, changed = () => {} }) {
+export function makeRun({ openLanes, siblings, cache, changed = () => {}, each: guess = null }) {
   const items = [];
   const known = new Map();      // campaign and class -> what its sibling came to there, and it is measured once
   const asking = new Set();     // the classes whose sibling is being measured now
@@ -310,14 +323,18 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {} }) {
   const classOf = (item) => `${markOf(item.campaign)}|${item.own?.mark || String(item.brew.class).toLowerCase()}`;
   const wake = () => { const all = waiting; waiting = []; all.forEach((go) => go()); };
 
-  function add(more, chosen = null) {
+  const before = (item) => (isWritten(item.campaign) ? cache.get(answerKey({ ...item, campaign: null })) : null);
+
+  function add(more, chosen = null, anew = false) {
     for (const one of more) {
       const { campaign: _, ...rest } = one;
       const item = chosen ? { ...rest, campaign: one.own && isWritten(chosen) ? WRITTEN : chosen } : rest;
-      if (items.some((x) => x.key === item.key && x.where === item.where && idOf(x.campaign) === idOf(item.campaign))) continue;
+      const twice = items.find((x) => x.key === item.key && x.where === item.where && idOf(x.campaign) === idOf(item.campaign));
+      if (twice) { if (anew && twice.status === 'old') Object.assign(twice, item, { status: 'waits' }); continue; }
       const why = item.why || whyNot(item.brew, siblings, item.own, item.campaign);
       const had = why ? null : cache.get(answerKey(item));
-      items.push({ ...item, ...(why ? { status: 'cannot', why } : had ? { status: 'done', result: had } : { status: 'waits' }) });
+      const was = why || had ? null : before(item);
+      items.push({ ...item, ...(was ? { was } : {}), ...(why ? { status: 'cannot', why } : had ? { status: 'done', result: had } : { status: was && !anew ? 'old' : 'waits' }) });
     }
     wake();
   }
@@ -350,6 +367,8 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {} }) {
         if (sibling) known.set(cls, { ...sibling, b: sibling.b || had?.b || null, c: sibling.c || had?.c || null });
         took.push(Date.now() - t0);
         if (!moved()) {
+          // Who went back to the own numbers did so whatever measured them.
+          if (item.was?.back) result.back = true;
           cache.set(answerKey(item), result);
           Object.assign(item, { status: 'done', result });
         }
@@ -368,13 +387,21 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {} }) {
     items,
     add,
     get running() { return Boolean(lanes); },
-    /** { n, of, now: [names], left: minutes or null }: how far it is, of those that can be measured. */
+    /** Those of the first campaign are measured in this one, for somebody asked for just that. */
+    again() {
+      for (const x of items) if (x.status === 'old') x.status = 'waits';
+      wake();
+      return run.start();
+    },
+    /** Milliseconds for each so far, when there were enough to say. */
+    get each() { return took.length > 2 ? took.reduce((a, b) => a + b, 0) / took.length : null; },
+    /** { n, of, now: [names], left: milliseconds or null }: how far it is, of those that are to be measured. */
     progress() {
-      const of = items.filter((x) => x.status !== 'cannot');
+      const of = items.filter((x) => x.status !== 'cannot' && x.status !== 'old');
       const n = of.filter((x) => x.status === 'done' || x.status === 'failed').length;
-      const each = took.length > 2 ? took.reduce((a, b) => a + b, 0) / took.length : null;
+      const each = run.each || guess;
       return { n, of: of.length, now: of.filter((x) => x.status === 'runs').map((x) => x.name),
-        left: each && lanes ? Math.max(1, Math.ceil(((of.length - n) * each) / Math.max(1, lanes.length) / 60000)) : null };
+        left: each && lanes ? ((of.length - n) * each) / Math.max(1, lanes.length) : null };
     },
     async start() {
       if (lanes || !items.some((x) => x.status === 'waits')) return;

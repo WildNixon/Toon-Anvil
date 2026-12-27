@@ -6,8 +6,6 @@
  *   node tools/scales.mjs subclass --write      the same, and writes app/sim/scales/subclass-numbers.js
  *        --campaign written-1    only this campaign; the other one stays as it is in the file
  *        --jobs 2                so many at once
- *        --same-measure          write though the engine plays otherwise and the measure number is the old one: only
- *                                while nobody has kept an answer of that campaign, and the file says that it was used
  *        --raw FILE              every campaign played goes into FILE, and one that is there is not played again
  *
  * What it writes, and by which rule. The rules were set before the first run of this script:
@@ -28,6 +26,7 @@
  *
  * Nor does it write when the engine plays otherwise than the file says and the measure number was not
  * raised: the check would be green again, and old answers would stand beside new ones under one mark.
+ * Answers of both campaigns are kept on people's devices, so there is no way round that.
  */
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
@@ -44,6 +43,7 @@ const { heroOf } = await app('sim/hero.js');
 const { isWritten, rulesFor, WRITTEN } = await app('sim/measured.js');
 const { HOW, HOW_WRITTEN, score, SIBLING } = await app('sim/tune.js');
 const { default: NUMBERS } = await app('sim/scales/subclass-numbers.js');
+const { TARGET } = await app('sim/scales/how-good.js');
 
 const FILE = new URL('../app/sim/scales/subclass-numbers.js', import.meta.url);
 const read = async (f) => JSON.parse(await readFile(new URL(`../app/data/${f}`, import.meta.url), 'utf8'));
@@ -51,7 +51,7 @@ const CLASSES = Object.keys(SIBLING);
 const CASTERS = ['bard', 'cleric', 'druid', 'sorcerer', 'warlock', 'wizard'];
 
 /** What is asked of a campaign before its numbers are written. */
-export const BARS = { found: 0.80, order: 0.85, wrong: 0.02, nothing: 0.05, dice: 0.05, word: 0.10 };
+export const BARS = { found: TARGET, order: 0.85, wrong: 0.02, nothing: 0.05, dice: 0.05, word: 0.10 };
 /** It keeps its bands though it misses a bar. */
 const KEEPS = ['1'];
 
@@ -276,15 +276,12 @@ function stale() {
 }
 
 /** Why this campaign may not be written as it is played now: a sentence, or null. What the file has no number for yet has not moved. */
-function unraised(id, probe, args) {
+function unraised(id, probe) {
   const its = NUMBERS.campaigns[id];
   const { measure } = rulesFor(CAMPAIGNS[id]);
   const moved = movedOf(probe, its.probe).filter((k) => its.probe[k] && probe[k]);
   if (!moved.length || its.measure !== measure) return null;
-  const may = !KEEPS.includes(id);
-  if (may && args.includes('--same-measure')) return null;
-  return `Campaign ${id} plays otherwise than the file says (${moved.join(', ')}), and it is still measure ${measure}. Raise it in app/sim/measured.js, or answers that were kept stand beside new ones as if they were the same.`
-    + (may ? ' If nobody has kept an answer of it yet, --same-measure writes all the same, and the file says so.' : '');
+  return `Campaign ${id} plays otherwise than the file says (${moved.join(', ')}), and it is still measure ${measure}. Raise it in app/sim/measured.js, or answers that were kept stand beside new ones as if they were the same.`;
 }
 
 async function main(args) {
@@ -304,7 +301,7 @@ async function main(args) {
   const list = ids.flatMap((campaign) => CLASSES.flatMap((classId) => Object.keys(PROBES).filter((p) => isPlanted(classId, p))
     .map((probe) => ({ campaign, classId, probe, seeds: range(BLOCKS * seedsOf(campaign)) }))));
   const probes = Object.fromEntries(ids.map((id) => [id, probeOf(id)]));
-  const old = args.includes('--write') ? ids.map((id) => unraised(id, probes[id], args)).filter(Boolean) : [];
+  const old = args.includes('--write') ? ids.map((id) => unraised(id, probes[id])).filter(Boolean) : [];
   if (old.length) { console.log(`${old.join('\n')}\nNothing was played and nothing was written.`); return 1; }
   const got = await playAll({ list, at: Number(after('--jobs')) || 1 }, after('--raw'), markOfNumbers(Object.fromEntries(Object.keys(CAMPAIGNS).map((id) => [id, probes[id] || probeOf(id)]))));
   const campaigns = { ...NUMBERS.campaigns };
@@ -321,12 +318,8 @@ async function main(args) {
       + (p.found.biggest < BARS.found ? 'missed.' : 'met.')
       + ` Armour is planted only where it changes the sheet, a rule from before the first run: ${p.found.notPlanted.ac.join(', ')} wear none, so ${CLASSES.length * Object.keys(PLANTED).length * BLOCKS - p.found.of} of ${CLASSES.length * Object.keys(PLANTED).length * BLOCKS} are left out.`;
     p.misses = misses;
-    // Said for as long as the measure is the same, and not only by the run that did it.
     const { measure } = rulesFor(CAMPAIGNS[id]);
-    const its = NUMBERS.campaigns[id];
-    const same = its.measure === measure && (its.sameMeasure || (args.includes('--same-measure') && movedOf(probes[id], its.probe).some((k) => its.probe[k])
-      ? 'Written with --same-measure: the engine plays otherwise than before under the same number, because nobody had kept an answer.' : null));
-    campaigns[id] = { measure, ...(same ? { sameMeasure: same } : {}), band, deadband, alike: keeps ? hadAlike : made.alike, any: keeps ? had : made.any,
+    campaigns[id] = { measure, band, deadband, alike: keeps ? hadAlike : made.alike, any: keeps ? had : made.any,
       ...(keeps ? { kept: `Bands from before this script. By its rule they would be ${made.any} between any two classes and ${made.alike} between the closest.` } : {}),
       proof: p, say: sayOf(p, band), probe: probes[id] };
     console.log(`\ncampaign ${id}, band ${band}\n${JSON.stringify({ any: made.any, alike: made.alike, ...p }, null, 1)}`);

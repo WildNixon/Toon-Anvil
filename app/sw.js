@@ -278,6 +278,7 @@ const SHELL = [
   './sim/invariants.js',
   './sim/executable.js',
   './sim/measured.js',
+  './sim/scales/how-good.js',
   './sim/scales/index.js',
   './sim/scales/subclass.js',
   './sim/scales/subclass-numbers.js',

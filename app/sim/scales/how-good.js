@@ -1,0 +1,46 @@
+/**
+ * How good the measure of a subclass is, in words, for the fold "How good this
+ * measure is": in the list, on the bench and on the printed page.
+ *
+ * The share of planted faults it finds and `say` are read out of
+ * subclass-numbers.js, which tools/scales.mjs writes, so they cannot drift from
+ * the proof. What no fight plays stands here by hand, for a script cannot know
+ * what it does not play. tests/test_how_good.py holds what of it can be played.
+ */
+
+import { idOf, isWritten, WRITTEN } from '../measured.js';
+import NUMBERS from './subclass-numbers.js';
+
+/** The share of the biggest planted faults that was to be found. tools/scales.mjs asks for it too. */
+export const TARGET = 0.80;
+
+/** The standard subclass of these does nothing in a fight here, so one of the user's own stands beside a hero without any. */
+export const BARE = Object.freeze(['monk', 'rogue', 'cleric', 'bard', 'wizard']);
+
+/** What a row of such a class says when it came out strong. */
+export const bareWords = (against) => `No fight here shows what ${against} gives. So yours stood beside a hero with no subclass, and it may look stronger than it is.`;
+
+const share = (x) => `${Number((x * 100).toFixed(1))}%`;
+
+/** What the written campaign does not play, or knows too little of. */
+const MISSING = [
+  'There is no map. Pushing a foe, speed, range, sight and cover count for nothing.',
+  'What a subclass does for its friends counts only when it heals them or keeps a foe from acting well. Extra attacks, bonuses or movement for friends count for nothing.',
+  'A spellcaster in these fights casts spells. Gifts to a weapon are hardly seen there.',
+  'A bonus to armour class does nothing for a hero who wears no armour.',
+  'Weapon masteries and feats are left out.',
+  'Talking, sneaking and exploring are not judged at all.',
+  'For the Monk, Rogue, Cleric, Bard and Wizard no fight shows what the standard subclass gives. Yours stands beside a hero with no subclass there, and may look stronger than it is.',
+  'When two things in a subclass are too strong at once, the change of numbers often stops half way.',
+  'Levels 11 to 20 rest on few adventures, and the magic items a hero finds are a guess.',
+  'Nobody has checked yet whether it agrees with what players feel at a table.',
+];
+
+/** { found, lines: [], missing: [] }: `found` is the first line, and says whether the target was met. */
+export function howGood(campaign = null) {
+  const { proof, say, any } = NUMBERS.campaigns[isWritten(campaign) ? WRITTEN : idOf(campaign)];
+  const { biggest } = proof.found;
+  const found = `We planted faults in the standard subclasses on purpose. It found ${share(biggest)} of the biggest ones. The target was ${share(TARGET)}, so the target was ${biggest < TARGET ? 'missed' : 'met'}.`;
+  return { found, lines: [found, say, `A class of your own is compared with the closest standard class. Four in five pairs of standard classes lie up to ${share(any)} apart, so there only more than that is a word about the class. How many faults it finds in classes of your own was not measured.`],
+    missing: isWritten(campaign) ? MISSING : [] };
+}
