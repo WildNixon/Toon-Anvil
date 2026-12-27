@@ -196,7 +196,7 @@ class TheRest(Played):
         self.shows(kim, "At this table a death save needs 15.", "main")
         self.came(lambda: self.disk("characters", "kim").get("exhaustion"), 1)
         kim.click("main button:text-matches('^Death save')")
-        self.came(lambda: self.disk("characters", "kim")["deathSaves"], {"successes": 0, "failures": 1, "keep": "long"})
+        self.came(lambda: self.disk("characters", "kim").get("deathSaves"), {"successes": 0, "failures": 1, "keep": "long"})
         kim.fill("main #hp-amount", "9")
         kim.click("main button:text-is('Heal')")
         self.shows(kim, "1 failed death save still counts, until a long rest.", "main")
