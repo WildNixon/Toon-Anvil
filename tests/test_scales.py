@@ -145,8 +145,17 @@ const { classWords } = await import(app + 'sim/across.js'); const its = { compos
                 self.assertEqual(sorted(found["notPlanted"]["ac"]), ["barbarian", "monk", "sorcerer", "wizard"])
                 self.assertEqual(found["of"], (14 * 12 - 8) * 3)
                 self.assertIn("24 of 504 are left out", found["counted"])
-        self.assertEqual(its["written-1"]["proof"]["misses"], [])
+                self.assertEqual(any(m.startswith("the biggest faults found, over everything") for m in one["proof"]["misses"]), found["biggest"] < 0.80, "told as missed, however else it is counted")
         self.assertTrue(its["1"]["kept"])
+
+    def test_the_gifts_to_friends_have_a_row_of_their_own(self):
+        its = numbers()["campaigns"]
+        self.assertNotIn("friends", its["1"]["proof"], "nobody is helped in the first campaign")
+        row = its["written-1"]["proof"]["friends"]
+        self.assertEqual((row["of"], row["nothingOf"], len(row["byKind"])), (11 * 12 * 3, 5 * 12 * 3, 11))
+        self.assertEqual(any("gifts to friends found" in m for m in its["written-1"]["proof"]["misses"]), row["biggest"] < 0.80)
+        self.assertIn(f"gifts to the friends of a hero it finds {round(row['biggest'] * 100 + 1e-9)}", its["written-1"]["say"])
+        self.assertEqual("a bonus to saves (" in its["written-1"]["say"].split("What friends get")[-1], 0 < row["byKind"]["save"] < 0.5)
 
 
 @unittest.skipUnless(NODE, "node is not installed")
@@ -176,11 +185,20 @@ const out = {{ good: s.missed(good), found: s.missed({{ ...good, found: {{ bigge
 const ids = Array.from({{ length: 12 }}, (_, i) => i); const off = (a, b) => (a - b) / 100;
 const near = s.between(ids, off, (a) => (a ? a - 1 : 1), 36); const far = s.between(ids, off, (a) => (a + 6) % 12, 36);
 out.near = [near.any, near.alike, near.proof.pairs]; out.far = [far.any, far.alike];
+out.end = s.verdict(good); out.met = s.verdict({{ ...good, found: {{ biggest: 0.8, withoutCasterWeapons: 0.86 }} }});
+const all = {{ ...good, found: {{ biggest: 0.8, withoutCasterWeapons: 0.86 }} }}; const kind = {{ biggest: 0.9, order: 0.9, wrong: 0, nothing: 0 }};
+out.friends = [kind, {{ ...kind, biggest: 0.79 }}, {{ biggest: 0.1, order: 0.1, wrong: 0.1, nothing: 0.1 }}].map((friends) => s.allMissed({{ ...all, friends }}).length); out.writes = s.missed({{ ...all, friends: {{ ...kind, biggest: 0.1 }} }}).length;
 console.log(JSON.stringify(out));""", 120)
         self.assertEqual(got["good"], [])
         self.assertEqual(len(got["found"]), 1)
         self.assertIn("the biggest faults found: 79%, and the bar is at least 80%", got["found"][0])
         self.assertEqual(got["two"], 2)
+        # The one way of counting that was chosen after the numbers had been seen never makes it "met".
+        self.assertNotIn("Every bar is met", got["end"])
+        self.assertIn("MISSED: the biggest faults found, over everything that was planted: 70%, and the bar is at least 80%", got["end"])
+        self.assertIn("chosen after the numbers had been seen, so the bar stays missed", got["end"])
+        self.assertEqual(got["met"], "Every bar is met.")
+        self.assertEqual((got["friends"], got["writes"]), ([0, 1, 4], 0), "a bar of the friends is told, and no band hangs on it")
         self.assertEqual((got["near"], got["far"]), ([0.07, 0.01, 66], [0.07, 0.07]), "112 of 132 lie within 7 steps, and 102 within 6")
 
     def test_the_numbers_are_those_the_engine_plays(self):

@@ -20,9 +20,19 @@
  *                    when they are nearer than twelve pairs by chance would be (1 in 20), else it is `any`
  *   proof            faults of 14 kinds in 3 sizes, planted in the twelve standard subclasses and played with
  *                    three separate sets of dice; rules worth next to nothing; the same hero with other dice
+ *   proof.friends    only in the written campaign: gifts to friends of 11 kinds in 3 sizes, on the same twelve.
+ *                    A row of its own, so that the other numbers stay those of the same 14 kinds as ever
  *
- * It does not write when a bar is missed, and says which. The first campaign is the exception: it keeps the
- * bands it has, whatever it misses, for it is on its way out and kept answers were made with them.
+ * The bar of the friends was written down before their row was ever played by this script, and is the one the
+ * faults have: every kind counts, the bonus to saves too. It is no blind bar. Nine of the eleven kinds had been
+ * tried in a prototype, by whoever chose these sizes, and the bonus to saves was seen in none of twelve classes.
+ *
+ * It does not write when a bar is missed, and says which. There are three exceptions, and each is told as missed
+ * in the file and at the end all the same:
+ *   the first campaign keeps the bands it has, whatever it misses, for it is on its way out and kept answers were made with them
+ *   the biggest faults over everything: the user took the written campaign knowing that it misses this. Without the
+ *     weapon gifts on casters it must be met, a way of counting chosen after the numbers had been seen
+ *   the friends: no band is made of their row
  *
  * Nor does it write when the engine plays otherwise than the file says and the measure number was not
  * raised: the check would be green again, and old answers would stand beside new ones under one mark.
@@ -49,7 +59,7 @@ const FILE = new URL('../app/sim/scales/subclass-numbers.js', import.meta.url);
 const read = async (f) => JSON.parse(await readFile(new URL(`../app/data/${f}`, import.meta.url), 'utf8'));
 const CLASSES = Object.keys(SIBLING);
 
-/** What is asked of a campaign before its numbers are written. */
+/** What is asked of a campaign. Of the friends' row: found, order, wrong and nothing. */
 export const BARS = { found: TARGET, order: 0.85, wrong: 0.02, nothing: 0.05, dice: 0.05, word: 0.10 };
 /** It keeps its bands though it misses a bar. */
 const KEEPS = ['1'];
@@ -78,6 +88,29 @@ const PLANTED = {
   lessdmg: each([-1, -2, -4], (value) => [{ type: 'damage_bonus', value }]),
   lesshp: each(['-level', '-2*level', '-3*level'], (value) => [{ type: 'hp_bonus', value }]),
 };
+/**
+ * Gifts to friends, in the sizes the same gift has above for the hero, or a third, two and all three of the friends.
+ * What takes the bonus action has no price beside it; what is always there reaches all three.
+ */
+const always = (gives, amount) => [{ type: 'friend_help', when: 'always', gives, amount, to: 'all' }];
+const press = (helps) => bonus({ helps });
+const AMOUNTS = ['1d6', 'level', '2 * level'];
+const GIFTS = {
+  strike: each([1, 2, 3], (to) => press({ gives: 'strike', to })),
+  edge: each([1, 2, 3], (to) => press({ gives: 'edge', to, lasts: 'round' })),
+  hit: each([1, 2, 4], (n) => always('hit', n)),
+  dmg: each([1, 3, 6], (n) => always('damage', n)),
+  ac: each([1, 2, 4], (n) => always('ac', n)),
+  save: each([1, 3, 6], (n) => always('save', n)),
+  temp: each(AMOUNTS, (amount) => press({ gives: 'temp', amount, to: 1 })),
+  heal: each(AMOUNTS, (amount) => press({ gives: 'heal', amount, to: 1 })),
+  less: each(['1d6', '2d8', '6d8'], (dice) => [{ type: 'reaction_option', name: 'P', action: 'reaction', trigger: 'ally_damaged', response: { kind: 'reduce_damage', dice } }]),
+  half: each([['fire'], PHYSICAL, ALL], (types) => [{ type: 'friend_help', when: 'always', gives: 'half', types, to: 'all' }]),
+  foil: each(['1d4', '1d8', '2d8'], (dice) => always('foil', dice)),
+};
+const NO_GIFT = [[{ type: 'friend_help', when: 'always', gives: 'move', to: 'all' }], press({ gives: 'move', to: 3 }), [{ type: 'friend_help', when: 'always', gives: 'half', types: ['thunder'], to: 'all' }],
+  [{ type: 'friend_help', when: 'always', gives: 'save', amount: 1, to: 1 }], [{ type: 'friend_help', when: 'initiative', gives: 'temp', amount: 1, to: 1 }]];
+const GIFT = 'friend-';
 const WEAPONS = ['rider', 'hit', 'dmg', 'lesshit', 'lessdmg'];
 const NOTHING = [bonus({ forcedMove: 5 }), [{ type: 'initiative_bonus', value: 1 }], [{ type: 'initiative_bonus', value: 2 }], [{ type: 'speed_bonus', value: 10 }],
   [{ type: 'save_bonus', value: 1, abilities: ['int'] }], bonus({ ...save('int'), expectedDamage: 1 }), [{ type: 'resistance', types: ['thunder'] }],
@@ -108,7 +141,8 @@ const ONLY = {
   sorcerer: { cantrip: [{ type: 'spell_damage', cantripsOf: 'Sorcerer', value: 'cha' }] },
 };
 const PROBES = { '': null, ...Object.fromEntries(Object.entries(PLANTED).flatMap(([kind, sizes]) => sizes.map((e, i) => [`${kind}${i + 1}`, e]))),
-  ...Object.fromEntries(NOTHING.map((e, i) => [`nothing${i}`, e])) };
+  ...Object.fromEntries(NOTHING.map((e, i) => [`nothing${i}`, e])),
+  ...Object.fromEntries(Object.entries(GIFTS).flatMap(([kind, sizes]) => sizes.map((e, i) => [`${GIFT}${kind}${i + 1}`, e]))), ...Object.fromEntries(NO_GIFT.map((e, i) => [`${GIFT}nothing${i}`, e])) };
 
 /* ---- playing ---- */
 
@@ -187,14 +221,26 @@ export function between(ids, off, closestOf, dice) {
     proof: { pairs: all.length / 2, comparisons: all.length, dice, ...told(all), furthestOf: furthest, closest: { comparisons: near.length, ...told(near), byChance: round(chance) } } };
 }
 
-/** Which bars are missed: sentences, or none. */
+const pct = (x) => `${round(x * 100, 1)}%`;
+const least = (name, x, bar) => (x < bar ? [`${name}: ${pct(x)}, and the bar is at least ${pct(bar)}`] : []);
+const most = (name, x, bar) => (x > bar ? [`${name}: ${pct(x)}, and the bar is at most ${pct(bar)}`] : []);
+/** Which bars are missed that nothing is written without: sentences, or none. The biggest faults are those without the weapon gifts on casters: allMissed() has the others. */
 export function missed(proof) {
-  const pct = (x) => `${round(x * 100, 1)}%`;
-  const least = (name, x, bar) => (x < bar ? [`${name}: ${pct(x)}, and the bar is at least ${pct(bar)}`] : []);
-  const most = (name, x, bar) => (x > bar ? [`${name}: ${pct(x)}, and the bar is at most ${pct(bar)}`] : []);
   return [...least('the biggest faults found', proof.found.withoutCasterWeapons, BARS.found), ...least('sizes in the right order', proof.order, BARS.order),
     ...most('called the wrong way round', proof.wrong, BARS.wrong), ...most('called, though worth next to nothing', proof.nothing, BARS.nothing),
     ...most('the same hero with other dice', proof.dice.outside, BARS.dice), ...most('the word changes with other dice', proof.word, BARS.word)];
+}
+
+/** Every bar that is missed, for the file and the last line. */
+export const allMissed = (proof) => [...least('the biggest faults found, over everything that was planted', proof.found.biggest, BARS.found), ...missed(proof),
+  ...(proof.friends ? [...least('the biggest gifts to friends found', proof.friends.biggest, BARS.found), ...least('gifts to friends in the right order', proof.friends.order, BARS.order),
+    ...most('gifts to friends called the wrong way round', proof.friends.wrong, BARS.wrong), ...most('gifts to friends called, though worth next to nothing', proof.friends.nothing, BARS.nothing)] : [])];
+/** The last line. It says that every bar is met only when that needs no other way of counting. */
+export function verdict(proof) {
+  const all = allMissed(proof);
+  if (!all.length) return 'Every bar is met.';
+  const apart = proof.found.biggest < BARS.found && proof.found.withoutCasterWeapons >= BARS.found;
+  return `MISSED: ${all.join('; ')}.${apart ? ` With weapon gifts on the six casters counted apart it is ${pct(proof.found.withoutCasterWeapons)}, but that way of counting was chosen after the numbers had been seen, so the bar stays missed.` : ''}`;
 }
 
 function proofOf(got, campaignId, blocks, size, band) {
@@ -206,11 +252,15 @@ function proofOf(got, campaignId, blocks, size, band) {
   const word = (x) => (Math.abs(x) <= band ? 0 : Math.sign(x));
   const has = (c, p) => got.has([campaignId, c, p, 0].join('|'));
   const answers = (c, p) => sets.map((set) => score(mean(c, p, set), mean(c, '', set)).composite);
-  const rows = CLASSES.flatMap((c) => Object.keys(PLANTED).filter((kind) => has(c, `${kind}1`))
-    .map((kind) => ({ c, kind, way: kind.startsWith('less') ? -1 : 1, sizes: [1, 2, 3].map((n) => answers(c, `${kind}${n}`)) })));
+  const rowsOf = (kinds, before, wayOf) => CLASSES.flatMap((c) => Object.keys(kinds).filter((kind) => has(c, `${before}${kind}1`))
+    .map((kind) => ({ c, kind, way: wayOf(kind), sizes: [1, 2, 3].map((n) => answers(c, `${before}${kind}${n}`)) })));
+  const rows = rowsOf(PLANTED, '', (kind) => (kind.startsWith('less') ? -1 : 1));
+  const wrongOf = (list) => round(share(list.flatMap((r) => r.sizes.flat().map((x) => word(x) === -r.way))));
+  const orderOf = (list) => round(share(list.flatMap((r) => [[0, 1], [0, 2], [1, 2]].flatMap(([a, b]) => r.sizes[a].map((x, i) => (r.sizes[b][i] - x) * r.way > 1e-9)))));
   const found = (list, n) => list.flatMap((r) => r.sizes[n].map((x) => word(x) === r.way));
   const weapons = (r) => CASTERS.includes(r.c) && WEAPONS.includes(r.kind);
-  const nothing = CLASSES.flatMap((c) => NOTHING.flatMap((_, i) => answers(c, `nothing${i}`).map((x) => word(x) !== 0)));
+  const calledOf = (list, before) => CLASSES.flatMap((c) => list.flatMap((_, i) => answers(c, `${before}nothing${i}`).map((x) => word(x) !== 0)));
+  const nothing = calledOf(NOTHING, '');
   const twos = (list) => list.flatMap((x, i) => list.slice(i + 1).map((y) => [x, y]));
   const again = rows.flatMap((r) => r.sizes.flatMap(twos));
   // One hero beside itself, with sets of dice drawn out of all of them.
@@ -227,16 +277,26 @@ function proofOf(got, campaignId, blocks, size, band) {
   // Of armour nothing is planted where it changes nothing: isPlanted().
   const notPlanted = Object.fromEntries(['ac', 'lessac'].map((kind) => [kind, CLASSES.filter((c) => !has(c, `${kind}1`))]));
   const some = (list) => round(share(found(rows.filter(list), 2)));
+  const gifts = rowsOf(GIFTS, GIFT, () => 1);
+  const friendsOf = () => {
+    const [big, called] = [found(gifts, 2), calledOf(NO_GIFT, GIFT)];
+    const sorted = (kind, n) => gifts.filter((r) => r.kind === kind).flatMap((r) => r.sizes[n]).sort((a, b) => a - b);
+    return { of: big.length, biggest: round(share(big)), middle: round(share(found(gifts, 1))), smallest: round(share(found(gifts, 0))),
+      byKind: Object.fromEntries(Object.keys(GIFTS).map((k) => [k, round(share(found(gifts.filter((r) => r.kind === k), 2)))])),
+      size: Object.fromEntries(Object.keys(GIFTS).map((k) => [k, [0, 1, 2].map((n) => round(holding(sorted(k, n), 0.5)))])),
+      wrong: wrongOf(gifts), order: orderOf(gifts), nothing: round(share(called)), nothingOf: called.length };
+  };
   return { any: pairs.any, alike: pairs.alike, proof: {
     dice: { sets: blocks, inEach: size, outside: round(share(own.map((x) => x > band))), nineteenInTwenty: round(holding(own, 0.95)),
       oneAnswer: round(holding(again.map(([x, y]) => Math.abs(x - y)), 0.95)) },
     found: { of: biggest.length, notPlanted, biggest: round(share(biggest)), middle: round(share(found(rows, 1))), smallest: round(share(found(rows, 0))),
       casterWeapons: some(weapons), casterWeaponsOf: found(rows.filter(weapons), 2).length, withoutCasterWeapons: some((r) => !weapons(r)),
       byKind: Object.fromEntries(Object.keys(PLANTED).map((k) => [k, some((r) => r.kind === k)])) },
-    wrong: round(share(rows.flatMap((r) => r.sizes.flat().map((x) => word(x) === -r.way)))),
-    order: round(share(rows.flatMap((r) => [[0, 1], [0, 2], [1, 2]].flatMap(([a, b]) => r.sizes[a].map((x, i) => (r.sizes[b][i] - x) * r.way > 1e-9))))),
+    wrong: wrongOf(rows),
+    order: orderOf(rows),
     nothing: round(share(nothing)), nothingOf: nothing.length,
     word: round(share(again.map(([x, y]) => word(x) !== word(y)))),
+    ...(gifts.length ? { friends: friendsOf() } : {}),
     between: pairs.proof } };
 }
 
@@ -244,15 +304,19 @@ function proofOf(got, campaignId, blocks, size, band) {
 const KIND = { rider: 'a die on every hit', hit: 'a bonus to hit', dmg: 'a bonus to damage', hp: 'more hit points', ac: 'a bonus to armour class', react: 'a reaction that lowers damage',
   blow: 'a blow with the bonus action', resist: 'resistances', save: 'a bonus to saves', cond: 'conditions', lesshit: 'a penalty to hit', lessac: 'a penalty to armour class',
   lessdmg: 'a penalty to damage', lesshp: 'fewer hit points' };
+const GIVEN = { strike: 'attacks by them', edge: 'Advantage on their attacks', hit: 'a bonus to hit', dmg: 'a bonus to damage', ac: 'a bonus to armour class', save: 'a bonus to saves',
+  temp: 'temporary Hit Points', heal: 'healing', less: 'a reaction that lowers their damage', half: 'resistances', foil: 'a die taken off what hits them' };
 /** What the fold "How good this measure is" can show, out of the proof and of nothing else. */
 const sayOf = (p, band) => {
   const n = (x) => Math.round(x * 100);
-  const kinds = (from, to) => Object.entries(p.found.byKind).filter(([, x]) => x >= from && x < to).map(([k, x]) => (x ? `${KIND[k]} (${n(x)} of 100)` : KIND[k]));
+  const kinds = (from, to, by = p.found.byKind, names = KIND) => Object.entries(by).filter(([, x]) => x >= from && x < to).map(([k, x]) => (x ? `${names[k]} (${n(x)} of 100)` : names[k]));
+  const unseen = p.friends ? kinds(0, 0.5, p.friends.byKind, GIVEN) : [];
   const [never, seldom] = [kinds(0, 1e-9), kinds(1e-9, 0.5)];
   return [`Of 100 clear faults planted in standard subclasses it finds ${n(p.found.biggest)}, and of 100 small ones ${n(p.found.smallest)}.`,
     never.length && `However large, it never finds: ${never.join(', ')}.`,
     seldom.length && `It misses more than half, even of the largest: ${seldom.join(', ')}.`,
     `A gift to the weapons of a caster it hardly sees: ${n(p.found.casterWeapons)} of 100. Without those it finds ${n(p.found.withoutCasterWeapons)}.`,
+    p.friends && `Of 100 large gifts to the friends of a hero it finds ${n(p.friends.biggest)}, and of 100 small ones ${n(p.friends.smallest)}.${unseen.length ? ` What friends get that it misses more than half of the time, however large: ${unseen.join(', ')}.` : ''}`,
     `Within ${n(band)} points no large difference was seen, which is not the same as none.`].filter(Boolean).join(' ');
 };
 
@@ -304,7 +368,7 @@ async function main(args) {
   if (unknown) throw new Error(`There is no campaign "${unknown}".`);
   const BLOCKS = 3;
   const seedsOf = (id) => (isWritten(CAMPAIGNS[id]) ? HOW_WRITTEN : HOW).seeds;
-  const list = ids.flatMap((campaign) => CLASSES.flatMap((classId) => Object.keys(PROBES).filter((p) => isPlanted(classId, p))
+  const list = ids.flatMap((campaign) => CLASSES.flatMap((classId) => Object.keys(PROBES).filter((p) => isPlanted(classId, p) && (isWritten(CAMPAIGNS[campaign]) || !p.startsWith(GIFT)))
     .map((probe) => ({ campaign, classId, probe, seeds: range(BLOCKS * seedsOf(campaign)) }))));
   const probes = Object.fromEntries(ids.map((id) => [id, probeOf(id)]));
   const old = args.includes('--write') ? ids.map((id) => unraised(id, probes[id])).filter(Boolean) : [];
@@ -323,13 +387,13 @@ async function main(args) {
     p.found.counted = 'Weapon gifts for the six casters are a row of their own and the bar is asked of the rest. That way of counting was chosen after the numbers had been seen: over everything the bar of 80% is '
       + (p.found.biggest < BARS.found ? 'missed.' : 'met.')
       + ` Armour is planted only where it changes the sheet, a rule from before the first run: ${p.found.notPlanted.ac.join(', ')} wear none, so ${CLASSES.length * Object.keys(PLANTED).length * BLOCKS - p.found.of} of ${CLASSES.length * Object.keys(PLANTED).length * BLOCKS} are left out.`;
-    p.misses = misses;
+    p.misses = allMissed(p);
     const { measure } = rulesFor(CAMPAIGNS[id]);
     campaigns[id] = { measure, band, deadband, alike: keeps ? hadAlike : made.alike, any: keeps ? had : made.any,
       ...(keeps ? { kept: `Bands from before this script. By its rule they would be ${made.any} between any two classes and ${made.alike} between the closest.` } : {}),
       proof: p, say: sayOf(p, band), probe: probes[id] };
     console.log(`\ncampaign ${id}, band ${band}\n${JSON.stringify({ any: made.any, alike: made.alike, ...p }, null, 1)}`);
-    console.log(misses.length ? `MISSED: ${misses.join('; ')}${keeps ? '\nIt keeps its bands all the same.' : ''}` : 'Every bar is met.');
+    console.log(`${verdict(p)}${misses.length && keeps ? '\nIt keeps its bands all the same.' : ''}`);
   }
   if (!args.includes('--write')) return refused ? 1 : 0;
   if (refused) { console.log('\nNothing was written.'); return 1; }
