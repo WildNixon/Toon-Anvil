@@ -392,7 +392,8 @@ class TheSave(Table):
                 self.press(dm, "Drop it")
                 self.came(lambda: self.shared().get("call"), None)
                 page.wait_for_timeout(500)
-                held[0][0].fulfill(response=held[0][1])          # the fight as it was
+                for route, was in held:          # two can ask at once: every one is answered
+                    route.fulfill(response=was)                  # the fight as it was
                 self.until(page, "() => !document.querySelector('.save-ask')", timeout=5)
                 self.assertEqual(page.crashed, [])
 
