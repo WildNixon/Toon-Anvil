@@ -418,7 +418,7 @@ function rulePart(r) {
   const still = r.kept || r.waits ? [] : r.settings.filter((s) => !s.press);
   const out = [...headPart(r.name),
     el('p', { class: 'mech-chips' }, ...stateChips(r), el('span', { class: 'mech-far' }, farSays(r))),
-    says(r.says, 'mech-lead'), says(sourceSays(r), 'fine muted'), says(r.note), says(r.today && (r.waits ? `What it does now: ${r.today}` : r.today)),
+    says(r.says, 'mech-lead'), says(sourceSays(r), 'fine muted'), says(r.note), says(r.today && (r.waits ? `For now: ${r.today}` : r.today)),
     r.replaces?.length ? says(`It takes the place of ${inWords(r.replaces.map(nameOf))}.`) : null,
     r.lock === 'always' ? says('This cannot be switched off: the app would stop making sense. Every sheet and every fight is built on it.') : null,
     r.waits ? laterPart(r) : null,

@@ -15,6 +15,11 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Added
+- **Mechanics: magic items have a family of their own**, and 52 more rules stand in the list. They
+  are not built yet and say so, with what a table can do for now. "Poison" and "disease" each
+  find all the rules about both.
+
 ## [3.15.1] - 2026-12-27
 
 What an outside look at 3.15.0 found. Reload any page that is still open.

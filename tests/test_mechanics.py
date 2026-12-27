@@ -210,7 +210,7 @@ class ThePage(Desk):
     def test_what_cannot_be_pressed_says_why(self):
         page = self.open(rich=False)
         for rid, family, words in (("hit-points", "The base of the game", "This cannot be switched off"), ("minions", "Monsters", "there is nothing to switch"),
-                                   ("trading", "The table", "It is under \"The table\", beside every tab of the Screen"), ("attunement", "Gear and loads", "Changing this is not built yet")):
+                                   ("trading", "The table", "It is under \"The table\", beside every tab of the Screen"), ("attunement", "Magic items", "Changing this is not built yet")):
             with self.subTest(rid):
                 if page.locator(".mech-row[data-rule]").count():
                     page.evaluate("() => document.querySelectorAll('.mech-family[open] > summary').forEach((s) => s.click())")
@@ -218,6 +218,18 @@ class ThePage(Desk):
                 self.rule(page, rid, family)
                 self.assertIn(words, self.side(page))
                 self.assertEqual(page.locator(".mech-foot").count(), 0)
+
+    def test_a_row_that_is_not_built_says_what_the_table_can_do_meanwhile(self):
+        page = self.open(rich=False)
+        page.fill(".mech input[type=search]", "disease")
+        self.shows(page, "Poison and oil on a weapon", ".mech-list")
+        page.fill(".mech input[type=search]", "")
+        self.rule(page, "items-switched-off", "Magic items")
+        text = self.side(page)
+        self.assertIn("Not built yet", text)
+        self.assertIn("For now: Take the item off, or end its attunement.", text)
+        self.assertEqual(page.locator(".mech-foot").count(), 0)
+        self.assertEqual(self.faults, [])
 
     def test_opportunity_attacks_as_the_page_stands_today(self):
         page = self.open(rich=False)
@@ -248,7 +260,7 @@ class ThePage(Desk):
         page = self.open()
         self.rule(page, "carrying-by-steps", "Gear and loads")
         took = page.evaluate("""async () => { const times = [];
-          for (let i = 0; i < 6; i += 1) for (const id of ['attunement', 'carrying-by-steps']) {
+          for (let i = 0; i < 6; i += 1) for (const id of ['carrying', 'carrying-by-steps']) {
             const row = document.querySelector(`.mech-row[data-rule='${id}']`); const at = performance.now(); row.click();
             void document.body.offsetHeight; if (id === 'carrying-by-steps') times.push(performance.now() - at);
             await new Promise((ok) => requestAnimationFrame(ok)); }
