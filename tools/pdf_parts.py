@@ -94,6 +94,8 @@ def labels_in(parts, names):
             pairs = [((m.group("first") or m.group("later")), p[m.end():(hits[n + 1].start() if n + 1 < len(hits) else len(p))].strip(" \n*"))
                      for n, m in enumerate(hits)]
         for name, value in pairs:
+            # "... Proficiencies:" is a label whatever stands before it, and ends the field before it.
+            value = re.split(r"(?:^|\s)\**[A-Z][a-z]+(?: [A-Za-z]+)? Proficienc(?:y|ies)\**:", value, maxsplit=1)[0].strip(" \n*")
             key = next((k for k, pattern in names.items() if re.fullmatch(pattern, name, re.I)), None)
             if key and key not in out and value:
                 out[key] = value

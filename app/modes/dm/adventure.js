@@ -172,7 +172,7 @@ export { back as takeItBack };
 /** The whole review, or null when none is open. `after(campaign)` once something was saved. */
 export function reviewPanel({ campaign, after }) {
   if (!open) return null;
-  const panel = el('div', { class: 'panel rivets accent adv' }, el('span', { class: 'lvl accent' }, 'An adventure'),
+  const panel = el('div', { class: 'panel rivets accent adv' }, el('span', { class: 'lvl accent' }, open.review?.places ? 'Places out of a book' : 'An adventure'),
     el('h3', {}, open.review?.title || open.name));
   const leave = (words = 'Leave it') => el('button', { type: 'button', class: 'act ghost', disabled: Boolean(open.busy), onClick: shut }, words);
   if (open.error) {

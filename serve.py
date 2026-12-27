@@ -3879,7 +3879,7 @@ class Handler(SimpleHTTPRequestHandler):
                 # a re-extraction (better splitter, CLI re-run) updates it,
                 # and the Deck must report what the book yields NOW.
                 written = e.get("written", {})
-                adventure = False
+                adventure = places = False
                 out_dir = e.get("outputDir")
                 if out_dir:
                     rep_fp = Path(out_dir) / "_report.json"
@@ -3887,7 +3887,7 @@ class Handler(SimpleHTTPRequestHandler):
                         if rep_fp.is_file():
                             report = json.loads(rep_fp.read_text(encoding="utf-8"))
                             written = report.get("written", written)
-                            adventure = bool(report.get("adventure"))
+                            adventure, places = bool(report.get("adventure")), bool(report.get("places"))
                     except (OSError, ValueError):
                         pass
                 cats.setdefault(e["category"], []).append({
@@ -3897,7 +3897,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "category": e["category"],
                     "confidence": e.get("confidence"),
                     "evidence": e.get("evidence", []),
-                    "written": written, "adventure": adventure,
+                    "written": written, "adventure": adventure, "places": places,
                     "pages": e.get("pages"),
                     "origin": e.get("origin"),
                     "present": bool(sp and Path(sp).exists()),
@@ -4036,7 +4036,7 @@ class Handler(SimpleHTTPRequestHandler):
 
                     seen = shelf_mod.found_in({"outputDir": str(d)})
                     documents.append({
-                        **{k: seen[k] for k in ("say", "why", "scanned", "ocr", "kinds", "adventure", "sameAs")},
+                        **{k: seen[k] for k in ("say", "why", "scanned", "ocr", "kinds", "adventure", "places", "sameAs")},
                         "hash": report.get("hash"),
                         "stale": report.get("splitter", 0) < shelf_mod.VERSION and d.name in kept,
                         "document": d.name,

@@ -427,6 +427,9 @@ function bookRows(r) {
   if (pdf.adventure) {
     out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, 'It is an adventure. Its pages, people, monsters and items come in after you have looked them over.'),
       small('Open this adventure', async () => (await import('../modes/dm/shared.js')).openAdventure(pdf.document || pdf.slug, pdf.name))));
+  } else if (pdf.places) {
+    out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, `${pdf.places.mostly ? 'It is a book of places.' : 'Some of its chapters tell of places.'} They come into a campaign after you have looked them over.`),
+      small('Open the places', async () => (await import('../modes/dm/shared.js')).openAdventure(pdf.document || pdf.slug, pdf.name))));
   } else if (pdf.category === 'adventures') {
     out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, 'It is filed under Adventures.'),
       small('Open in the Deck', () => app.openDeck(pdf.slug), { class: 'act ghost small' })));

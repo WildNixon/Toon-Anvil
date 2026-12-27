@@ -199,6 +199,23 @@ class FromTheDropToTheFight(Mill):
         self.told(page, "gone again")
         self.assertEqual([m["name"] for m in self.all("custom-monsters")], ["Mill Thug"])
 
+    def test_the_places_of_a_book_of_rules_come_in_without_the_rest_of_it(self):
+        """A book of classes with a chapter of places: the shelf offers the places, and the creatures that stand nowhere in them stay out."""
+        about = {**self.library["documents"][0].pop("adventure"), "mostly": False}
+        self.library["documents"][0]["places"] = about
+        book, = self.shelf["categories"]["adventures"]
+        self.shelf["categories"].update(adventures=[], options=[{**book, "category": "options", "adventure": False, "places": True}])
+        page = self.desk()
+        shelf_ = page.locator(".shelf")
+        shelf_.get_by_role("button", name="Open its places").wait_for()
+        self.assertEqual(shelf_.get_by_role("button", name="Open this adventure").count(), 0)
+        shelf_.get_by_role("button", name="Open its places").click()
+        page.locator(".adv-rows").first.wait_for()
+        said = page.locator(".adv").inner_text()
+        self.assertIn("places out of a book", said.lower())
+        self.assertIn("Mill Thug", said)
+        self.assertNotIn("Reed Horror", said)
+
     def test_into_a_new_campaign(self):
         page = self.review()
         page.get_by_label("Which campaign it goes into").select_option("new")

@@ -3,7 +3,7 @@
 pdf_layout.py gives the lines, how they look and which box they stand in. Here
 they become what a DM reads at the table:
 
-    read_book(doc)   {title, levels, lede, sections, monsters, items, maps, adventure}
+    read_book(doc)   {title, levels, lede, sections, monsters, items, maps, adventure, mostly}
 
 Stat blocks are cut out first, because they run over columns and pages and have
 titles of their own. What is left is titles with text, tables and boxes under
@@ -15,20 +15,19 @@ import re
 from collections import Counter
 from statistics import median
 
-from pdf_layout import ANY_CLASS, SPELL_LIST, Section, _slug, markdown, shown
+import pdf_places
+import pdf_same
+from pdf_blocks import AC_LINE, DOT, HEADS, SCORES, SIZES, TYPE_LINE, TYPES, any_kind, bare, cut, head_of, kind_of, straighten  # noqa: F401  (others take them from here)
+from pdf_blocks import OVER_NUMBERS as NUMBERS_TITLE
+from pdf_blocks import plain as _plain
+from pdf_layout import SPELL_LIST, Section, _slug, markdown, shown
 
-SIZES = r"tiny|small|medium|large|huge|gargantuan"
-TYPES = r"aberration|beast|celestial|construct|dragon|elemental|fey|fiend|giant|humanoid|monstrosity|ooze|plant|undead"
-TYPE_LINE = re.compile(rf"^({SIZES})(?:(?:\s+or\s+|/)(?:{SIZES}|smaller|larger))?\s+((?:swarm of (?:{SIZES})\s+)?(?:{TYPES}))(?:e?s)?\b\s*(\(([^)]*)\))?\s*(?:,\s*(.+))?$", re.I)
-AC_LINE = re.compile(r"^(?:Armor Class|AC)\b\s*:?\s*\d", re.I)
-FIELDS = {"armor class": "ac", "ac": "ac", "initiative": "initiative", "hit points": "hp", "hp": "hp", "speed": "speed",
-          "saving throws": "saves", "skills": "skills", "damage vulnerabilities": "vulnerabilities", "vulnerabilities": "vulnerabilities",
+FIELDS = {"armor class": "ac", "ac": "ac", "initiative": "initiative", "hit points": "hp", "hitpoints": "hp", "hp": "hp", "speed": "speed",
+          "saving throws": "saves", "saves": "saves", "skills": "skills", "damage vulnerabilities": "vulnerabilities", "vulnerabilities": "vulnerabilities",
           "damage resistances": "resistances", "resistances": "resistances", "damage immunities": "immunities", "immunities": "immunities",
-          "condition immunities": "conditions", "resistant": "resistances", "immune": "immunities", "vulnerable": "vulnerabilities", "senses": "senses", "languages": "languages", "gear": "gear",
+          "condition immunities": "conditions", "resistant": "resistances", "resist": "resistances", "immune": "immunities", "vulnerable": "vulnerabilities", "senses": "senses", "languages": "languages", "gear": "gear",
           "challenge rating": "challenge", "challenge": "challenge", "cr": "challenge", "proficiency bonus": "pb"}
-FIELD = re.compile(rf"^({'|'.join(sorted(FIELDS, key=len, reverse=True))})\b\s*:?\s*(.*)$", re.I)
-HEADS = {"traits": "traits", "actions": "actions", "bonus actions": "bonusActions", "reactions": "reactions",
-         "legendary actions": "legendaryActions", "mythic actions": "legendaryActions"}
+FIELD = re.compile(rf"^({'|'.join(sorted(FIELDS, key=len, reverse=True))})(?![a-z])\s*:?\s*(.*)$", re.I)
 KEYS = ("str", "dex", "con", "int", "wis", "cha")
 # "Hill Lurk   CR 1/2": the challenge may stand beside the name, and nowhere else.
 NAME_CR = re.compile(r"^(?P<name>.*\w\W?)\s+(?:CR|Challenge(?: Rating)?)\s*:?\s*(?P<cr>\d+(?:/\d+)?|[\u00bc\u00bd\u215b])(?:\s*\([\d,]+ XP\))?$", re.I)
@@ -41,6 +40,12 @@ ITEM = re.compile(rf"^((?:wondrous item|weapon|armou?r|ring|rod|staff|wand|potio
 STORY = re.compile(r"^(?:the )?(?:adventure |story )?(?:background|synopsis|overview|summary|hooks?)\b|^adventure\b.*hooks?$|^(?:part|chapter|act|episode|scene)\s+(?:\d|[ivx]+\b|one\b)", re.I)
 PART = re.compile(r"^(?:part|chapter|act|episode)\s+(?:\d+|[ivx]+\b|one|two|three|four|five|six|seven|eight|nine|ten)\b", re.I)
 TOP = re.compile(r"^(?:rewards|appendix|appendices|conclusion|epilogue|aftermath|concluding the adventure|map \d+|handouts?|index)\b", re.I)
+A_PLACE = re.compile(r"^(?:[A-Z]{0,2}\d{1,3}[a-z]?[.:]\s|(?:area|room|location|encounter)\s+[A-Z]?\d)", re.I)
+# Whom an adventure speaks of. The books of one house say "the characters", those of others "the PCs" or "the players".
+HEROES = re.compile(r"\bthe (?:player[- ]characters|characters|players|adventurers|party|heroes)\b|\b(?:the )?PCs\b", re.I)
+# "An adventure for four characters of 3rd to 5th level": it says so itself.
+MADE_FOR = re.compile(r"\b(?:adventure|module|scenario|one-?shot|quest)\b[^.]{0,60}\bfor\b[^.]{0,60}\b(?:characters?|part(?:y|ies)|players|adventurers|PCs|heroes)\b[^.]{0,60}\blevels?\b"
+                      r"|\b(?:adventure|module|scenario|one-?shot|quest)\b[^.]{0,60}\bfor\b[^.]{0,60}\blevels?\b[^.]{0,30}\b(?:characters?|part(?:y|ies)|players|adventurers|PCs|heroes)\b", re.I)
 LEVELS = (re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s*(?:-|\u2013|\u2014|to|through)\s*(\d{1,2})(?:st|nd|rd|th)?[- ]level\b", re.I),
           re.compile(r"\blevels?\s+(\d{1,2})(?:st|nd|rd|th)?\s*(?:-|\u2013|\u2014|to|through)\s*(\d{1,2})\b", re.I),
           re.compile(r"\bcharacters? of (\d{1,2})(?:st|nd|rd|th) level\b()|\bfor (?:a |an )?(\d{1,2})(?:st|nd|rd|th)[- ]level (?:characters|party|adventur)", re.I))
@@ -91,59 +96,39 @@ def _number(text):
     return int(m.group().replace(",", "")) if m else None
 
 
-def _plain(text):
-    return re.sub(r"\s+", " ", re.sub(r"[\u2212\u2010\u2011]", "-", text)).strip()
-
-
-def _cut_blocks(doc):
-    """[(start, end)] over doc.lines, each a whole stat block with its name."""
-    lines, out, i = doc.lines, [], 0
-    while i < len(lines):
-        near = lines[i + 1:i + 5]
-        if not TYPE_LINE.match(_plain(lines[i].text)) or not any(AC_LINE.match(ln.text) for ln in near) or i == 0:
-            i += 1
-            continue
-        start = i - 1
-        name = lines[start]
-        while start > (out[-1][1] if out else 0) and doc._style(lines[start - 1]) == doc._style(name) \
-                and lines[start - 1].col == name.col and lines[start - 1].page == name.page and i - start < 3 \
-                and 0 < lines[start].gap <= 1.5 * name.size and name.size > doc.body:
-            start -= 1
-        size = Counter(ln.size for ln in lines[i + 1:i + 9]).most_common(1)[0][0]
-        done, j = bool(NAME_CR.match(_plain(lines[i - 1].text))), i + 1
-        while j < len(lines):
-            ln = lines[j]
-            head = re.sub(r"[.:]$", "", ln.text.strip()).lower() in HEADS
-            if not head and (name.box or None) != (ln.box or None) and name.box and name.page == ln.page and name.col == ln.col:
-                break
-            if TYPE_LINE.match(_plain(lines[j + 1].text)) if j + 1 < len(lines) else False:
-                break
-            if done and not head:
-                if ln.size >= name.size > size + 0.5 or (doc._rank(ln) and ln.size > size + 0.9):
-                    break
-                if abs(ln.size - size) > 0.35 and abs(ln.size - doc.body) < 0.1:
-                    break               # the page's own text goes on
-            if re.match(r"^(?:challenge|cr)\b", ln.text, re.I):
-                done = True
-            j += 1
-        # A name over two lines belongs whole to the next block.
-        while j < len(lines) and j - 1 > i and doc._style(lines[j - 1]) == doc._style(lines[j]) == doc._style(name) and name.size > size + 0.5:
-            j -= 1
-        if done:
-            out.append((start, j))
-        i = max(j, i + 1)
-    return out
-
-
 # "AC 17   Initiative +7 (17)", "AC 13, HP 45 (6d8 + 18), Speed 30 ft.": several of them in one line.
-AND_MORE = re.compile(r"\s*[|;,\u00b7\u2022]?\s+(?=(?:Initiative\s*[+-]?\d|(?:HP|Hit Points|Speed|CR|Challenge(?: Rating)?|AC|Armor Class)\s*:?\s*\d))")
+AND_MORE = re.compile(r"\s*[|;,\u00b7\u2022]?\s+(?=(?:Initiative\s*[+-]?\d|(?:HP|Hit ?Points|Speed|CR|Challenge(?: Rating)?|AC|Armor Class)\s*:?\s*\d))")
+# "Damage Resistances poison Senses darkvision 60 ft.": a label in the middle of a line begins a value of its own.
+IN_LINE = re.compile(r"(?<=[^,;]) (?=(?:Saving Throws|Skills|Damage (?:Resistances|Immunities|Vulnerabilities)|Condition Immunities|Senses|Languages|Challenge(?: Rating)?|Proficiency Bonus) [\dA-Za-z+\u2014-])")
 OVER_SCORES = re.compile(r"^(?:\s*(?:mod|save|score|modifier|saving throw)s?\b)+$", re.I)
 
 
 def _said_in(ln):
     """The labelled values of one line of a stat block, each by itself."""
-    t = _plain(ln.text)
+    t = bare(ln.text)
+    if FIELD.match(t) or IN_LINE.search(t):
+        t = IN_LINE.sub("\n", t)
+    if "\n" in t:
+        return [x for part in t.split("\n") for x in (AND_MORE.split(part) if AC_LINE.match(part) else [part])]
     return AND_MORE.split(t) if AC_LINE.match(t) or re.match(r"(?:Initiative|HP|Hit Points|Speed)\b", t) else [t]
+
+
+def _bold_lead(ln):
+    """The bold words that a line begins with, when others follow them."""
+    lead = ""
+    for text, b, _ in ln.runs:
+        if not b and text.strip():
+            return _plain(lead)
+        lead += text
+    return ""
+
+
+def _set_apart(ln):
+    """(name, rest) where only the bold face ends the name: "Keen Nose The lurk has advantage ..."."""
+    lead, t = _bold_lead(ln), _plain(ln.text)
+    m = re.match(r"^[A-Z][\w'-]*(?: (?:[A-Z(+][\w'/)+-]*|of|the|and|in|to|with|a|from|or|\d[\w/-]*\)?)){0,6}$", lead)
+    rest = t[len(lead):].strip() if m and t.startswith(lead) else ""
+    return (lead, rest) if len(lead) > 2 and re.match(r"[A-Z(]", rest) and not FIELD.match(lead) else None
 
 
 def _name_of(ln, bold):
@@ -154,8 +139,7 @@ def _name_of(ln, bold):
             if not b and text.strip():
                 break
             lead += text
-        lead = _plain(lead)
-        t = _plain(ln.text)
+        lead, t = DOT.sub("", _plain(lead)), DOT.sub("", _plain(ln.text))
         # The full stop after a name is not always bold with it.
         # The first word of the text may be bold with it: "Stone Memory (3/Day). If".
         more = re.match(r"^(.{2,80}?[\w)])\.\s+\w{1,12}$", lead)
@@ -169,20 +153,35 @@ def _name_of(ln, bold):
     return (m.group(1), m.group(2)) if m else None
 
 
-def _monster(doc, lines, document):
-    at = next(i for i, ln in enumerate(lines) if TYPE_LINE.match(_plain(ln.text)))
+def _monster(doc, block, document):
+    lines, at = doc.lines[block.start:block.end], block.under - block.start
     beside = NAME_CR.match(_plain(" ".join(ln.text for ln in lines[:at])))
-    name = shown(beside.group("name") if beside else " ".join(ln.text for ln in lines[:at]))
-    size, kind, _, tags, alignment = TYPE_LINE.match(_plain(lines[at].text)).groups()
-    if kind.lower().startswith("swarm"):
+    name = shown(beside.group("name") if beside else _plain(" ".join(ln.text for ln in lines[:at])))
+    kind_line = " ".join(_plain(ln.text) for ln in lines[at:block.body - block.start])
+    is_ = block.kind or {"size": None, "kind": None, "tags": None, "alignment": None}
+    size, kind, tags, alignment = is_["size"], is_["kind"], is_["tags"], is_["alignment"]
+    if kind and kind.lower().startswith("swarm"):
         kind = re.sub(r"(?<!s)(?<!undead)$", "s", kind)
+    at = block.body - block.start - 1
     said, now, i = {}, None, at + 1
-    numbers = ""
+    numbers, traits, aside = "", False, []
     rows = [(i, t) for i in range(at + 1, len(lines)) for t in _said_in(lines[i])]
-    for i, t in [*rows, (len(lines), "actions")]:
-        if re.sub(r"[.:]$", "", t).lower() in HEADS:
+    for n, (i, t) in enumerate([*rows, (len(lines), "actions")]):
+        if head_of(t) == "traits" and n + 1 < len(rows) and FIELD.match(rows[n + 1][1]):         # some set the saves and the immunities under this head too
+            traits = True
+            continue
+        # Other labels than the game's own ("Summary", "Trade") are no more of the languages: they are what the page says of the one it has no kind for.
+        own = (traits or not kind and now in ("languages", "senses", "skills", "aside")) and not FIELD.match(t) and i < len(lines) and _set_apart(lines[i])
+        if own and any(re.match(r"STR\b", x) for _, x in rows[n + 1:n + 9]):                      # the scores are still to come
+            now = "aside"
+        elif head_of(t) or own:
             break
-        m = FIELD.match(t) if t[:1].isupper() else None
+        if now == "aside" and not FIELD.match(t) and not re.match(r"STR\b", t, re.I):
+            aside.append(lines[i])
+            continue
+        if NUMBERS_TITLE.fullmatch(t):
+            continue
+        m = FIELD.match(t) if t[:1].isupper() or re.match(r"hp \d", t) else None
         if beside and now != "senses" and re.match(r"(?:Perception|Stealth)\s+\d+\b", t):           # what others must beat to see it, or to hide from it
             now = "passive"
             said[now] = f"{said[now]} {t}" if now in said else t
@@ -191,10 +190,14 @@ def _monster(doc, lines, document):
             continue
         if m:
             now = FIELDS[m.group(1).lower()]
+            if now in ("ac", "hp", "challenge") and now in said:
+                break
             said[now] = m.group(2)
         elif re.match(r"^STR\b", t, re.I):
             now, numbers = "abilities", t
-        elif now == "abilities" and beside and len(re.findall(r"(?<!\d)[+-]\s?\d+", numbers)) >= 6:
+        elif numbers and re.match(r"^INT\s+WIS\s+CHA\b", t):                                      # the other half of the scores, across a gap
+            now, numbers = "abilities", f"{numbers} {t}"
+        elif now == "abilities" and (beside or "challenge" in said) and len(re.findall(r"(?<!\d)[+\u2013\u2014-]\s?\d+", numbers)) >= 6:
             break                                      # no line with the challenge stands between the scores and the traits
         elif now == "abilities":
             numbers += " " + t
@@ -202,12 +205,16 @@ def _monster(doc, lines, document):
             break
         elif now:
             said[now] += " " + t
-    body = lines[i:]
+    body = aside + lines[i:]
     if beside and "challenge" not in said:
         said["challenge"] = beside.group("cr")
 
-    abilities = {}
-    pairs = re.findall(r"(\d{1,2})\s*\(\s*([+-]?\s*\d+)\s*\)", re.sub(r"[\u2013\u2014]", "-", numbers))
+    abilities, numbers = {}, re.sub(r"[\u2013\u2014]", "-", numbers)
+    pairs = re.findall(r"(\d{1,2})\s*\(\s*([+-]?\s*\d+)\s*\)?", numbers)
+    if len(pairs) < 6 and re.search(r"\bCHA\b", numbers):       # "12 (+1) 0 0 0": a thing with no mind
+        loose = re.findall(r"(?<![\d+-])(\d{1,2})(?:\s*\(\s*([+-]?\s*\d+)\s*\)|(?=\s|$))", re.split(r"\bCHA\b", numbers)[-1])
+        if len(loose) == 6 and len(pairs) > 1:
+            pairs = [(a, b or str((int(a) - 10) // 2)) for a, b in loose]
     rows = dict((k.lower(), v) for k, *v in re.findall(r"\b(STR|DEX|CON|INT|WIS|CHA)\s*(\d{1,2})\s*([+-]\s?\d+)\s*([+-]\s?\d+)", numbers, re.I))
     for n, k in enumerate(KEYS):
         if k in rows:
@@ -225,13 +232,14 @@ def _monster(doc, lines, document):
     lists = {k: [] for k in HEADS.values()}
     lead, to = "", "traits"
     bold = any(_name_of(ln, True) for ln in body)
+    apart = not bold and any(_set_apart(ln) for ln in body)
     for ln in body:
         t = _plain(ln.text)
-        head = HEADS.get(re.sub(r"[.:]$", "", t).lower())
+        head = head_of(t)
         if head:
             to = head
             continue
-        begins = None if SPELL_LIST.match(t) or re.match(r"^\d/day\b", t, re.I) else _name_of(ln, bold)
+        begins = None if SPELL_LIST.match(t) or re.match(r"^\d/day\b", t, re.I) else _set_apart(ln) if apart else _name_of(ln, bold)
         if begins:
             lists[to].append({"name": begins[0], "text": begins[1]})
         elif lists[to]:
@@ -245,7 +253,7 @@ def _monster(doc, lines, document):
 
     # The word "Actions" may be lost to the edge of the page. An attack is an action all the same.
     if not lists["actions"]:
-        first = next((n for n, e in enumerate(lists["traits"]) if re.match(r"multiattack\b", e["name"], re.I) or re.match(r"(?:melee|ranged|melee or ranged)\b.{0,20}\battack\b", e["text"], re.I)), None)
+        first = next((n for n, e in enumerate(lists["traits"]) if re.match(r"multiattack\b", e["name"], re.I) or re.match(r"\(?(?:melee|ranged|melee or ranged)\b.{0,20}\battack\b", e["text"], re.I)), None)
         if first is not None:
             lists["actions"], lists["traits"] = lists["traits"][first:], lists["traits"][:first]
 
@@ -256,7 +264,7 @@ def _monster(doc, lines, document):
         top, _, under = cr_text.partition("/")
         cr = int(top) / int(under) if under and int(under) else int(top or 0)
         cr = int(cr) if cr == int(cr) else cr
-    xp = re.search(r"([\d,]+)\s*XP|XP\s*([\d,]+)", said.get("challenge", ""))
+    xp = re.search(r"([\d,]+)\s*XP|XP\s*([\d,]+)", said.get("challenge", "") or kind_line)
     pb = _number(said.get("pb")) or _number((re.search(r"PB\s*\+?(\d+)", said.get("challenge", "")) or [""])[0])
     note = re.search(r"\((.*)\)", said.get("ac", ""))
     dice = re.search(r"\(([^)]*d[^)]*)\)", said.get("hp", ""))
@@ -267,7 +275,7 @@ def _monster(doc, lines, document):
         return v if v and not re.fullmatch(r"[-\u2013\u2014]+", v) else None
 
     record = {
-        "id": _slug(name), "name": name, "size": size.capitalize(), "type": kind.lower(), "tags": tags,
+        "id": _slug(name), "name": name, "size": size and size.capitalize(), "type": kind and kind.lower(), "tags": tags,
         "alignment": alignment and " ".join(w.capitalize() if w != "or" else w for w in alignment.split()),
         "ac": _number(said.get("ac")), "acNote": note.group(1) if note else None,
         "initiative": _number(said.get("initiative")) if said.get("initiative") else abilities.get("dex", {}).get("mod"),
@@ -280,7 +288,7 @@ def _monster(doc, lines, document):
         "source": {"document": document, "page": lines[0].page}, "custom": True,
     }
     # Written out the way a stat block is, for whoever reads the text.
-    text = [name, _plain(lines[at].text), f"Armor Class {said.get('ac', '')}",
+    text = [name, *([kind_line] if kind_line else []), f"Armor Class {said.get('ac', '')}",
             *([f"Initiative {said['initiative']}"] if said.get("initiative") else []), f"Hit Points {said.get('hp', '')}", f"Speed {said.get('speed', '')}"]
     if said.get("passive"):
         text.append(said["passive"])
@@ -301,7 +309,7 @@ def _monster(doc, lines, document):
         if lists[key] or (key == "legendaryActions" and lead):
             text += ([title] if title else []) + ([lead] if key == "legendaryActions" and lead else [])
             text += [f"{e['name']}. {e['text']}" if e["name"] else e["text"] for e in lists[key]]
-    return {"id": record["id"], "title": name, "text": "\n".join(text), "page": lines[0].page, "record": record, "missing": lacking(record)}
+    return {"id": record["id"], "title": name, "text": "\n".join(text), "page": lines[0].page, "record": record, "missing": lacking(record) + ([] if kind else ["what kind of creature it is"])}
 
 
 def lacking(record):
@@ -487,18 +495,55 @@ def _levels(text):
     return None
 
 
+def _a_catalogue(titles, boxes, text, things):
+    """A book of creatures and items, with a story to each, has parts and hooks and boxes like an adventure. But an adventure goes from place to place:
+    its places have numbers, or boxes to read aloud, or its text speaks of what the characters do. A catalogue has more things than all of these."""
+    places = sum(1 for t in titles if A_PLACE.match(t))
+    to_them = len(HEROES.findall(text))
+    return things > 5 and things > 2 * (places + boxes) and to_them < 0.005 * len(text.split())
+
+
+# A cover, a list of contents or a chapter's own title is no name of a book, and neither is what a layout program calls its file: "A4", "Layout 1".
+NO_NAME = re.compile(r"^(?:(?:on |about )?the cover|(?:front |back )?cover(?: page| art| image)?|title page|chapter|part|beginning|page \d+|map)$", re.I)
+OF_A_PROGRAM = re.compile(r"\b(?:a[3-6]|(?:us )?letter|legal|tabloid|half letter|layout|page|pages|spreads?|print|screen|web|final|draft|version|copy|template|portrait|landscape|bleed|untitled|document|"
+                          r"adobe|indesign|illustrator|photoshop|affinity|publisher|scribus|canva|powerpoint|word|google docs|homebrewery|gm ?binder|indd|pdf|x|in|inch(?:es)?|mm|cm)\b", re.I)
+
+
+def _names_a_book(title):
+    t = re.sub(r"\s+", " ", title or "").strip(" .:-_")
+    return len(re.findall(r"[^\W\d_]", OF_A_PROGRAM.sub("", t))) > 2 and not (
+        NO_NAME.match(t) or pdf_places.ABOUT_IT.match(t) or pdf_places.FRONT.match(t))
+
+
+def name_of(title, meta, secs, name):
+    """What the book is called: the large title of its first page, what the PDF says, a title of its next pages that is as large as any, or the name of its file."""
+    most = max((s["size"] for s in secs if s["title"]), default=0)
+    largest = next((s["title"] for s in secs if s["title"] and s["page"] <= 5 and s["size"] >= most - 0.1 and len(s["title"].split()) > 1 and _names_a_book(s["title"]) and not any(x.match(s["title"]) for x in (PART, STORY, TOP))), "")
+    # "123456789-The-Reed-Lands": the number is of the place it was fetched from.
+    clean = re.sub(r"^(?:\d{5,}[\s_-]+)+", "", name)
+    clean = shown(re.sub(r"[_\s]+" if " " in clean else r"[_-]+", " ", clean).strip())
+    return next((t for t in (title, meta, largest) if _names_a_book(t)), clean[:1].upper() + clean[1:])
+
+
 def read_book(doc, document: str) -> dict:
+    straighten(doc)
     lines = doc.lines
-    cuts = _cut_blocks(doc)
     monsters, seen, flow, at = [], Counter(), [], 0
-    for start, end in cuts:
-        m = _monster(doc, lines[start:end], document)
+    for block in cut(doc):
+        m = _monster(doc, block, document)
+        # A creature that is printed where it is met and again at the back is one creature.
+        twin = next((x for x in monsters if x["title"] == m["title"] and pdf_same.told_alike(x["text"], m["text"])), None)
+        if twin:
+            twin["also"] = [*twin.get("also", []), m["page"]]
+            flow += [*lines[at:block.start], (twin["id"], twin["title"])]
+            at = block.end
+            continue
         seen[m["id"]] += 1
         if seen[m["id"]] > 1:
             m["id"] = m["record"]["id"] = f"{m['id']}-{seen[m['id']]}"
         monsters.append(m)
-        flow += [*lines[at:start], (m["id"], m["title"])]
-        at = end
+        flow += [*lines[at:block.start], (m["id"], m["title"])]
+        at = block.end
     flow += lines[at:]
     printed = [ln for ln in flow if not isinstance(ln, tuple)]
 
@@ -548,11 +593,24 @@ def read_book(doc, document: str) -> dict:
     opening = " ".join([doc.meta, lede, *(ln.text for ln in printed if ln.page <= 3)])
     everything = " ".join(ln.text for ln in printed)
     titles = [s["title"] for s in tree]
+    said = {}
+    for ln in printed:
+        said[ln.page] = f"{said.get(ln.page, '')}\n{ln.text}"
+    tree = pdf_places.numbered(tree, said)
+    for s in tree:
+        s["text"] = _flat_text(s["parts"], monsters, items)
     signs = (3 * any(re.search(r"\badventure (?:background|hooks?|overview|synopsis|summary)\b", t, re.I) for t in titles)
-             + 2 * (sum(1 for t in titles if PART.match(t)) > 1 and len(re.findall(r"\bthe (?:characters|adventurers|party|heroes)\b", everything, re.I)) > 4)
+             + 2 * (sum(1 for t in titles if PART.match(t)) > 1 and len(HEROES.findall(everything)) > 4)
              + 2 * bool(re.search(r"\badventure\b[^.]{0,60}\b(?:characters?|party)\b", opening, re.I)) + (kinds["read"] > 1) + (len(monsters) > 0))
-    # A book for players speaks of classes on every page, and is no adventure.
-    rules = len(re.findall(rf"\b(?:{ANY_CLASS}) level|you gain (?:a|the) feature|as an? (?:{ANY_CLASS}),", everything, re.I))
-    return {"title": title or doc.meta or titles[0] if titles else doc.name, "levels": _levels(opening), "lede": lede, "sections": tree,
-            "monsters": monsters, "items": items, "maps": maps, "readAloud": kinds["read"], "sidebars": kinds["sidebar"],
-            "adventure": signs >= 3 and rules < 6 and len(tree) > 2}
+    made_for = bool(MADE_FOR.search(opening))
+    like = signs >= 3 and len(tree) > 2
+    catalogue = like and not made_for and _a_catalogue(titles, kinds["read"], everything, len(monsters) + len(items))
+    places = pdf_places.places(tree, catalogue)
+    # "Part 1" and "Adventure Hooks" stand in books of rules too. What such a book says is rules all the same.
+    adventure = like and not catalogue and (made_for or not places["rules"]) or places["mostly"] and places["story"] and (made_for or kinds["read"] > 1)
+    # An adventure is a tree from its first page to its last. Of any other book the chapters are kept that tell of places.
+    held = tree if adventure else places["sections"]
+    return {"title": name_of(title, doc.meta, secs, doc.name), "levels": _levels(opening), "lede": lede, "sections": held,
+            "monsters": monsters, "items": items, "maps": maps, "readAloud": sum(p["kind"] == "read" for s in held for p in s["parts"]),
+            "sidebars": sum(p["kind"] == "sidebar" for s in held for p in s["parts"]),
+            "adventure": adventure, "mostly": adventure or places["mostly"], "catalogue": catalogue}

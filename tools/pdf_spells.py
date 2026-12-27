@@ -21,6 +21,7 @@ import re
 from pdf_book import AC_LINE, FIELD, HEADS, TYPE_LINE
 from pdf_layout import BULLET, CLASSES, NTH, ORDINALS, _slug, markdown, shown
 
+HIGHEST = 20                # the level of a spell in a book for play past 20th level
 SCHOOLS = ("abjuration", "conjuration", "divination", "enchantment", "evocation", "illusion", "necromancy", "transmutation")
 CASTING = "time"
 CORE = (CASTING, "range", "components", "duration")
@@ -31,7 +32,7 @@ LABELS = {
     "ritual": r"ritual", "concentration": r"concentration", "source": r"source",
 }
 LABEL = re.compile("|".join(f"(?P<{k}>{v})" for k, v in LABELS.items()), re.I)
-AT_LABEL = re.compile(rf"^(?:{'|'.join(LABELS.values())})\s*(?P<mark>[:.])?(?=\s|$)", re.I)
+AT_LABEL = re.compile(rf"^(?:{'|'.join(LABELS.values())})\s*(?P<mark>[:.])?(?=\s|$|(?<=:)\d)", re.I)
 INSIDE = re.compile(rf"(?:\s*[,;|\u2022]\s*|(?<=[\w).])\s+)(?=(?:{'|'.join(LABELS[k] for k in CORE)})\s*:)", re.I)
 OTHER = re.compile(r"^([A-Z][\w'/ -]{2,24}):\s+(\S.*)$")
 HIGHER = re.compile(r"^(?:at higher(?: spell)?(?: slot)? levels?|(?:using|with) a higher[- ]level (?:spell )?slot|using a higher[- ]level spell slot|"
@@ -57,6 +58,13 @@ UNITS = {"instantaneous", "permanent", "special", "round", "rounds", "turn", "tu
          "dispelled", "triggered", "destroyed", "ends"}
 A_TIME = re.compile(r"\d|action|minute|hour|round|turn|instant|special|ritual|attack|rest\b|varies|see |\b(?:one|two|ten)\b", re.I)
 OPEN_END = {"or", "and", "to", "of", "up", "until", "the", "a", "an", "per", "for", "your", "by", "in", "with", "from", "bonus", "long", "concentration", "within", "which"}
+# The level of a whole chapter of spells, in its title: "Cantrips", "1st Level", "Level 2 Spells", "Spells of the Third Level".
+LEVEL_TITLE = re.compile(rf"^(?:cantrips?(?:\s*[(\[]\s*(?:0(?:th)?[-\s]*level|level\s*0)\s*[)\]])?(?:\s+spells)?"
+                         rf"|(?:spells\s+of\s+(?:the\s+)?)?(?:(?P<nth>{NTH}|0)[-\s]*(?:level|lvl)|(?:level|lvl)\.?\s*(?P<n>\d{{1,2}}))(?:\s+spells)?)$", re.I)
+# "Name - School (Classes)": a title with nothing but its school beside it. The level stands over the chapter.
+TITLE_SCHOOL = re.compile(rf"^(?P<name>[\"'\u2018\u201c]?[A-Z].{{1,60}}?)\s*(?:\s[\u2013\u2014|:-]\s+|\s[(\[]\s*)(?P<school>{'|'.join(SCHOOLS)})\s*[)\]]?\s*(?:[(\[](?P<who>[^)\]]*)[)\]]?)?$", re.I)
+NOTED = re.compile(rf"^(?P<head>(?:(?:{NTH}|0)[-\s]*(?:level|lvl)\s+(?:{'|'.join(SCHOOLS)})|(?:{'|'.join(SCHOOLS)})\s+cantrip|cantrip\s+(?:{'|'.join(SCHOOLS)}))(?:\s*\(ritual\))?)"
+                   r"(?P<note>/[A-Z][\w'-]+|\s+for\s+[A-Z(].*|,\s+(?:inspired|adapted|taken|based|from|after|by)\b[^.]*)$", re.I)
 NAME_LEVEL = re.compile(rf"\s*[(\[]\s*(?:{NTH}|cantrip|level\s*\d)(?:[- ]level)?\s*[)\]]$", re.I)
 
 
@@ -88,7 +96,37 @@ def _named(text):
 
 
 def _is_class(name):
-    return name.lower() in CLASSES
+    return _one(name).lower() in CLASSES
+
+
+def _one(name):
+    """"Wizards" is the wizard."""
+    return name[:-1] if name[-1:] == "s" and name[:-1].lower() in CLASSES else name
+
+
+def level_title(text) -> int | None:
+    """The level that the title of a chapter of spells gives to all of them."""
+    m = LEVEL_TITLE.match(_plain(text).strip("*_:. "))
+    if not m:
+        return None
+    raw = (m.group("nth") or m.group("n") or "0").lower()
+    level = int(re.match(r"\d+", raw).group()) if raw[0].isdigit() else ORDINALS.index(raw) + 1
+    return level if level <= HIGHEST else None
+
+
+def _levels_over(doc, lines):
+    """For each line, (level, size) of the chapter of spells it stands in. A title as large that names no level ends it."""
+    out, now = [], None
+    for ln in lines:
+        rank = doc._rank(ln)
+        if rank and ln.size > doc.body + 0.9:
+            level = level_title(ln.text)
+            if level is not None:
+                now = (level, ln.size)
+            elif now and ln.size >= now[1] - 0.05:
+                now = None
+        out.append(now)
+    return out
 
 
 def _school(word):
@@ -113,17 +151,24 @@ def head_of(text) -> dict | None:
     text = _plain(text).strip("*_ ")
     if not 5 < len(text) < 200 or text.endswith((",", ";")):
         return None
+    # "4th level evocation for Wizard, Reedcaller", "2nd-level conjuration, inspired by an old song": once level and school are said, the rest is a note.
+    noted = NOTED.match(text)
+    if noted:
+        after = re.sub(r"^(?:/|for\s+(?:the\s+)?)", "", noted.group("note").strip(" ,"))
+        used = noted.group("note").lstrip()[0] == "/" or any(map(_is_class, _named(after)))
+        head = head_of(noted.group("head") + (f" ({after})" if used else ""))
+        return head and {**head, "said": None if used else after}
     beside = " , ".join(re.findall(r"[(\[]([^)\]]*)[)\]]?", text))
     rest = re.sub(r"[(\[][^)\]]*[)\]]?", " ", text)
     level, school, odd, strange = None, None, None, []
-    m = re.search(rf"\b(?:({NTH}|0)[-\s]*(?:level|lvl|ring)|(?:level|lvl)\.?\s*(\d))\b", rest, re.I)
+    m = re.search(rf"\b(?:({NTH}|0)[-\s]*(?:level|lvl|ring)|(?:level|lvl)\.?\s*(\d{{1,2}}))\b", rest, re.I)
     if m:
         raw = (m.group(1) or m.group(2)).lower()
         level = int(re.match(r"\d+", raw).group()) if raw[0].isdigit() else ORDINALS.index(raw) + 1
         rest = rest[:m.start()] + " " + rest[m.end():]
     if re.search(r"\bcantrip\b", rest, re.I):
         level, rest = 0, re.sub(r"\bcantrip\b", " ", rest, flags=re.I)
-    if level is None or level > 9 or len(rest) > 60:
+    if level is None or level > HIGHEST or len(rest) > 60:
         return None
     rest = SOURCES.sub(" ", rest)
     ritual = bool(re.search(r"\britual\b", f"{rest} {beside}", re.I))
@@ -141,6 +186,9 @@ def head_of(text) -> dict | None:
             school = inside[0].lower()
             said.remove(inside[0])
     if any(w.lower() in NO_SCHOOL for w in strange) or len(strange) > (0 if school else 1) or not (school or strange) or (strange and not rest.strip(" ,.-").replace(" ", "").isalpha()):
+        return None
+    # Past 9th level only a book for play beyond 20th has spells, and it names one of the eight schools without a slip.
+    if level > 9 and (odd or not school):
         return None
     said = [s for s in said if not re.fullmatch(r"ritual", s, re.I)]
     classes = [s for s in said if re.match(r"[A-Z]", s)] if any(map(_is_class, said)) else []
@@ -521,21 +569,31 @@ def _flow(doc, lines, dots):
     for i, ln in enumerate(lines):
         if ln.box and i not in inside:
             boxes.setdefault(ln.box, []).append(ln)
-    aside, before = set(), {id(b): a for a, b in zip(lines, lines[1:])}
+    aside, text, before = set(), set(), {id(b): a for a, b in zip(lines, lines[1:])}
     for box, mine in boxes.items():
         spell = any(k == CASTING for ln in mine for k, _ in labels_of(ln)) or len(mine) < 4 and any(head_of(ln.text) for ln in mine)
         # A row of a table may lie on a strip of grey. What goes on from the line over it is no note.
         over = before.get(id(mine[0]))
         goes_on = over is not None and (over.page, over.col) == (mine[0].page, mine[0].col) and over.box != box and abs(over.size - mine[0].size) < 0.1 \
             and 0 < mine[0].y - over.y < 1.4 * mine[0].size and not mine[0].bold
-        if not spell and not goes_on and sum(len(ln.cells) > 1 for ln in mine) < 0.6 * len(mine):
+        # A tint behind the words that begin right under a spell's four lines is the paper of its text, and so is the next band of the same words.
+        own = over is not None and not mine[0].bold and (over.box in text and abs(over.size - mine[0].size) < 0.1 or over.box is None and any(k in CORE for k, _ in labels_of(over)))
+        if own:
+            text.add(box)
+        elif not spell and not goes_on and sum(len(ln.cells) > 1 for ln in mine) < 0.6 * len(mine):
             aside.add(box)
+    if len(text) > 2:
+        # A book that lays the words of its spells on tinted paper does so wherever it likes: a band of plain words there is no note. A note has a title.
+        for box in list(aside):
+            first = boxes[box][0]
+            if box[2] == "fill" and not first.bold and abs(first.size - doc.body) < 0.6 and not doc._rank(first):
+                aside.discard(box)
     out, last = [], None
     for i, ln in enumerate(lines):
         if i in inside or ln.box in aside:
             continue
         if last is not None and (last.page, last.col) == (ln.page, ln.col):
-            ln.gap = max(0.0, ln.y - last.y)
+            ln.gap = max(0.0, ln.y - last.y) * getattr(doc, "gap_scale", {}).get(ln.page, 1.0)
         out.append(ln)
         last = ln
     return out, blocks
@@ -546,7 +604,7 @@ def _flow(doc, lines, dots):
 # --------------------------------------------------------------------------
 
 
-def _header(doc, lines, i, floor):
+def _header(doc, lines, i, floor, over=None):
     """The spell whose casting time is said in line i: its title, its lines and where its text begins."""
     free = not re.match(r"[^:]{0,20}:", _plain(lines[i].text))
     said, head, at, first, long, beside = {}, None, None, i, 1, {}
@@ -568,6 +626,24 @@ def _header(doc, lines, i, floor):
             both = head_of(m.group(2)) if m and re.match(r"[A-Z]", m.group(1)) and not head_of(m.group(1)) and not labs else None
             if both and both["school"]:
                 head, at, first, title = both, j, j, m.group(1)
+                break
+            # The school alone beside the title: the level is that of the chapter, or nobody says it.
+            whole = _plain(lines[j].text).strip("*_ ")
+            # The list of those who cast it may run on into the next line: a bracket that is open at the line's end is read to where it closes.
+            if whole.count("(") > whole.count(")") and j + 1 < i and not labels_of(lines[j + 1], free) and ")" in lines[j + 1].text and "(" not in lines[j + 1].text.split(")")[0]:
+                # A note in square brackets inside the list stays with the name it stands beside.
+                more = re.sub(r"\[([^\[\]]*)\]", "{\\1}", _plain(lines[j + 1].text).strip("*_ "))
+                whole = f"{whole} {more}"
+            m = None if labs or len(lines[j].cells) > 1 else TITLE_SCHOOL.match(whole)
+            if m and not head_of(m.group("name")):
+                above = over[j] if over else None
+                if above is None or above[1] < lines[j].size + 0.9:
+                    return None
+                who = [w.replace("{", "[").replace("}", "]") for w in _named(m.group("who") or "")]
+                known = [_one(w) for w in who if re.match(r"[A-Z]", w)] if any(map(_is_class, who)) else []
+                head = {"level": above[0], "school": m.group("school").lower(), "classes": known, "tags": [] if known else [w for w in who if not re.fullmatch(r"ritual", w, re.I)],
+                        "ritual": any(re.fullmatch(r"ritual", w, re.I) for w in who), "odd": None, "chapter": True}
+                at, first, title = j, j, m.group("name")
                 break
         if head is None and not labs:
             if "level" in seen and doc._rank(lines[j]):
@@ -624,6 +700,12 @@ def _header(doc, lines, i, floor):
             k += 1
             continue
         if labs and k > i:
+            # A slip of the book: a label twice, and the first time with the words of the components ("Duration: V, S").
+            which, value = labs[0]
+            if len(labs) == 1 and which in CORE and "components" not in said and re.fullmatch(r"[VSM](?:\s*,\s*[VSM])*(?:\s*\(.*)?", said.get(which, "")):
+                said["components"], said[which], now = said[which], value, which
+                k += 1
+                continue
             break
         if head is None and k > i:
             below, long = _head_at(lines, k)
@@ -697,7 +779,7 @@ def _header(doc, lines, i, floor):
     else:
         top = first
     title = shown(NAME_LEVEL.sub("", title.strip("*_# ")))
-    if not re.search(r"[^\W\d_]", title):
+    if not re.search(r"[^\W\d_]|\ufffd{3}", title):          # a name whose letters nobody can tell is a name still, and the book says so
         return None
     return {"title": title, "head": head, "said": said, "start": first, "text": k, "rank": doc._rank(lines[top]), "size": lines[top].size, "page": lines[first].page,
             "others": others, "flavour": " ".join(_plain(lines[k].text) for k in flavour)}
@@ -837,6 +919,8 @@ def _record(doc, s, lines, blocks, document):
         row["statBlocks"] = stats
     if s["flavour"]:
         row["flavour"] = s["flavour"]
+    if head.get("said"):
+        row["note"] = f'The page says "{head["said"]}".'
     if odd and school:
         row["note"] = f'The page says "{odd}".'
     elif odd:
@@ -880,10 +964,10 @@ def read_spells(doc, dots=None, document="") -> dict:
     if not any(k == CASTING for ln in lines for k, _ in labels_of(ln)):
         return nothing
     lines, blocks = _flow(doc, lines, dots or {})
-    starts, floor = [], 0
+    starts, floor, over = [], 0, _levels_over(doc, lines)
     for i, ln in enumerate(lines):
         if i >= floor and any(k == CASTING for k, _ in labels_of(ln)):
-            s = _header(doc, lines, i, floor)
+            s = _header(doc, lines, i, floor, over)
             if s:
                 starts.append(s)
                 floor = s["text"]
@@ -919,6 +1003,7 @@ def read_spells(doc, dots=None, document="") -> dict:
         spells.append(row)
         for ln in [*lines[s["start"]:s["end"]], *(ln for _, part in has.get(n, []) for ln in part)]:
             used += [(ln.page, t) for t in printed.get(id(ln), [ln.text])]
+    doc.spell_lines = {(page, _flat(t)) for page, t in used}
     return {"spells": spells, "lines": used, "blocks": [(name, part[0].page) for own in has.values() for name, part in own]}
 
 
