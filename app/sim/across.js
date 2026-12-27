@@ -28,30 +28,37 @@
  *
  * What the simulator cannot play is "not judged": no word of weak or strong,
  * and no number is changed for it.
+ *
+ * All of it goes by one campaign, `campaign`, or the first without it: who is
+ * judged, the bands, the parts of the number. The level of a class is kept and
+ * handed on, so one from the written campaign says so in its `mark`, and one
+ * without is from the first. It is refused in any other.
  */
 
 import { inWords } from '../core/store.js';
 import { closestClass } from './closest.js';
 import { inert, notWeighed, notWeighedWords, ruled } from './executable.js';
 import { playFitted } from './fitted.js';
-import { CAMPAIGN, rulesFor } from './measured.js';
+import { CAMPAIGN, isWritten, markOf, rulesFor } from './measured.js';
 import { notJudged, shows, strikesInWords, withClass } from './ownhero.js';
-import { score, SIBLING, wordOf } from './tune.js';
+import { OTHER, score, SIBLING, wordOf } from './tune.js';
 
-/** The same as between two subclasses of one class: that is what is compared. */
+/** The first campaign's: the same as between two subclasses of one class, for that is what is compared. */
 export const SUBCLASS_BAND = rulesFor(CAMPAIGN).band;
 /**
  * Between two classes 10 % says nothing: four in five pairs of the twelve SRD
  * heroes lie within this one. How the pairs lie is in the proof beside it
- * (scales/subclass-numbers.js). In this first campaign the class closest to a
- * standard one by closest.js is no nearer than any other, so there is one band
- * for all, and not a narrower one for those that are alike.
+ * (scales/subclass-numbers.js). In neither campaign is the class closest to a
+ * standard one by closest.js nearer than pairs by chance are, so there is one
+ * band for all, and not a narrower one for those that are alike. This is the
+ * first campaign's; rulesFor() has those of the other.
  */
 export const CLASS_BAND = rulesFor(CAMPAIGN).any;
 
-const KEYS = ['stDpr', 'dpr', 'fallRate', 'wipeRate', 'cpa', 'downRate'];
-const each = (fn) => Object.fromEntries(KEYS.map((k) => [k, fn(k)]));
-const average = (list) => each((k) => list.reduce((n, m) => n + m[k], 0) / list.length);
+/** The last three are measures of the written campaign, and no answer of the first has them. */
+const KEYS = ['stDpr', 'dpr', 'fallRate', 'wipeRate', 'cpa', 'downRate', 'hits', 'hurt', 'helps'];
+const each = (list, fn) => Object.fromEntries(KEYS.filter((k) => list[0][k] !== undefined).map((k) => [k, fn(k)]));
+const average = (list) => each(list, (k) => list.reduce((n, m) => n + m[k], 0) / list.length);
 
 async function measure(cfg, seeds, pause) {
   const runs = [];
@@ -87,12 +94,12 @@ const seedsFrom = (from, n) => Array.from({ length: n }, (_, i) => from + i);
  * A hero with 12 of 15 features missing measured 81 % weaker than a Wizard, and
  * that was the 12.
  */
-export function judging(cls, sub, closestId, book) {
-  const mine = notJudged(cls, sub, book);
+export function judging(cls, sub, closestId, book, campaign = null) {
+  const mine = notJudged(cls, sub, book, campaign);
   const its = book.sources.classes.find((c) => c.id === closestId);
   const theirSub = (its.subclasses || []).find((s) => s.id === SIBLING[closestId]);
   const [itsRules, theirRules] = [its, theirSub].map((x) => x && ruled(x, closestId, book.sources.srdEffects));
-  const theirs = notJudged(itsRules, theirRules, book);
+  const theirs = notJudged(itsRules, theirRules, book, campaign);
   const both = (a, b) => ({ features: [...(a.features || []), ...(b?.features || [])] });
   const ofClass = new Set((cls.features || []).map((f) => f.name));
   const why = [];
@@ -102,24 +109,24 @@ export function judging(cls, sub, closestId, book) {
   if (strikesInWords(cls) || strikesInWords(sub)) why.push('strikes');
   if (mine.hero.missing * 2 > mine.hero.fights) why.push('little');
   if (mine.own.missing * 2 >= mine.own.fights) why.push('subclass');
-  const left = { whole: notWeighed(both(cls, sub), both(itsRules, theirRules), book), class: notWeighed(cls, itsRules, book), itself: notWeighed(sub, null, book) };
+  const left = { whole: notWeighed(both(cls, sub), both(itsRules, theirRules), book, campaign), class: notWeighed(cls, itsRules, book, campaign), itself: notWeighed(sub, null, book, campaign) };
   // A pressed button is no feature in the measure when nothing it does is weighed.
-  const pressed = both(cls, sub).features.filter((f) => (f.effects || []).some((e) => inert(e) === 'all')
-    && !f.effects.some((e) => shows(e, book) && inert(e) !== 'all') && !mine.parts.some((p) => p.name === f.name)).length;
+  const pressed = both(cls, sub).features.filter((f) => (f.effects || []).some((e) => inert(e, null, campaign) === 'all')
+    && !f.effects.some((e) => shows(e, book, campaign) && inert(e, null, campaign) !== 'all') && !mine.parts.some((p) => p.name === f.name)).length;
   return { judged: !why.length, why, share: mine.share, all: mine.all, seen: mine.seen - pressed, own: mine.own,
     theirShare: theirs.share, theirAll: theirs.all, theirSeen: theirs.seen, parts: mine.parts, words: mine.words, left };
 }
 
-const middle = (list) => each((k) => {
+const middle = (list) => each(list, (k) => {
   const at = list.map((m) => m[k]).sort((x, y) => x - y);
   return (at[Math.floor((at.length - 1) / 2)] + at[Math.floor(at.length / 2)]) / 2;
 });
 
 /** An even number has two in the middle, and what lies between two that differ is the level of neither. */
-function agree(list, level) {
+function agree(list, level, band) {
   const off = list.map((m) => score(m, level).composite).sort((x, y) => x - y);
   const half = off.length / 2;
-  return off.length % 2 === 1 || (Math.abs(off[half - 1]) <= SUBCLASS_BAND && Math.abs(off[half]) <= SUBCLASS_BAND);
+  return off.length % 2 === 1 || (Math.abs(off[half - 1]) <= band && Math.abs(off[half]) <= band);
 }
 
 /**
@@ -127,9 +134,9 @@ function agree(list, level) {
  * id: metrics } }. With one subclass it is the class without it, and `bare` is
  * the closest class without its own.
  */
-async function levelAt(from, by, { cls, subs, sources, monsters, spells, mechanics, seeds = 6, maxLevel = 20, pause = null }, against) {
+async function levelAt(from, by, { cls, subs, sources, monsters, spells, mechanics, seeds = 6, maxLevel = 20, pause = null, campaign = null }, against) {
   const all = withClass(sources, cls);
-  const run = (classId, subclassId, homebrew = []) => measure({ monsters, spells, mechanics, maxLevel,
+  const run = (classId, subclassId, homebrew = []) => measure({ monsters, spells, mechanics, maxLevel, campaign,
     sources: { ...all, homebrew }, classId, subclassId }, seedsFrom(from, seeds), pause);
   const mine = {};
   if (by.length > 1) {
@@ -144,11 +151,12 @@ async function levelAt(from, by, { cls, subs, sources, monsters, spells, mechani
  * One subclass of a class of your own.
  *
  * @param {object} cfg { cls, sub, subs, sources, monsters, spells, mechanics,
- *                       seeds, maxLevel, pause, level }
+ *                       seeds, maxLevel, pause, level, campaign }
  *   `sub` and `subs` have their effects (acceptSuggestions). `subs` are ALL the
  *   subclasses of the class, as they are written: its level does not move while
  *   they are tuned. `level` is what an earlier answer gave back for this class,
  *   so that it is measured once. It is plain data, for a worker and back.
+ *   `campaign` is the written campaign itself; without it the first is played.
  * @returns {{ closest, against, judging, level, mine, whole, class, itself, tune, words }}
  *   whole, class, itself   { composite, axes, band, verdict }, verdict 'level',
  *                          'weak', 'atleast' or 'strong'; null when it is not judged. Of
@@ -162,37 +170,39 @@ async function levelAt(from, by, { cls, subs, sources, monsters, spells, mechani
  *          level of its class. Null when there is nothing to tune
  */
 export async function measureOwn(cfg) {
-  const { cls, sub, sources, monsters, spells, mechanics, seeds = 6, maxLevel = 20, pause = null } = cfg;
-  const book = { sources, spells, mechanics };
+  const { cls, sub, sources, monsters, spells, mechanics, seeds = 6, maxLevel = 20, pause = null, campaign = null } = cfg;
+  const book = { sources, spells, mechanics, notCast: campaign?.notCast?.spells };
+  const { band: within, any: apart } = rulesFor(campaign);
+  if (cfg.level && (cfg.level.mark || markOf(null)) !== markOf(campaign)) throw new Error(OTHER);
   const subs = (cfg.subs || []).some((s) => s.id === sub.id) ? cfg.subs : [...(cfg.subs || []), sub];
   const { closest, against } = besideOf(cls, sources);
-  const sees = judging(cls, sub, closest.id, book);
+  const sees = judging(cls, sub, closest.id, book, campaign);
   const told = { closest, against, judging: sees };
   // No campaign is played for a hero the simulator cannot play as itself.
   if (!sees.judged) {
     const nothing = { ...told, level: cfg.level || null, mine: null, whole: null, class: null, itself: null, tune: null };
     return { ...nothing, words: wordsFor(cls, nothing) };
   }
-  const play = (more, from = 0) => measure({ monsters, spells, mechanics, maxLevel, ...more }, seedsFrom(from, seeds), pause);
+  const play = (more, from = 0) => measure({ monsters, spells, mechanics, maxLevel, campaign, ...more }, seedsFrom(from, seeds), pause);
   let { level } = cfg;
   if (!level) {
-    const by = subs.filter((s) => judging(cls, s, closest.id, book).judged).map((s) => s.id);
+    const by = subs.filter((s) => judging(cls, s, closest.id, book, campaign).judged).map((s) => s.id);
     const first = await levelAt(0, by, { ...cfg, subs }, against);
-    level = { by, a: first.level, b: null, c: null, bare: first.bare, mine: first.mine, agree: agree(Object.values(first.mine), first.level),
-      theirs: await play({ sources: { ...sources, homebrew: [] }, classId: against.classId, subclassId: against.subclassId }) };
+    level = { by, a: first.level, b: null, c: null, bare: first.bare, mine: first.mine, agree: agree(Object.values(first.mine), first.level, within),
+      theirs: await play({ sources: { ...sources, homebrew: [] }, classId: against.classId, subclassId: against.subclassId }),
+      ...(isWritten(campaign) ? { mark: markOf(campaign) } : {}) };
   }
   // `subs` are as their author wrote them, and `sub` may have a balanced number by now.
   const rulesOf = (s) => JSON.stringify((s?.features || []).map((f) => f.effects || []));
   const asWritten = rulesOf(subs.find((s) => s.id === sub.id)) === rulesOf(sub);
   const mine = (asWritten && level.mine[sub.id]) || await play({ sources: { ...withClass(sources, cls), homebrew: [sub] }, classId: cls.id, subclassId: sub.id });
-  const band = CLASS_BAND;
-  const part = (m, to, within, left) => {
+  const part = (m, to, band, left) => {
     const { axes, composite } = score(m, to);
-    const word = wordOf(composite, left, within);
-    return { axes, composite, band: within, left, verdict: { over: 'strong', under: 'weak' }[word] || word };
+    const word = wordOf(composite, left, band);
+    return { axes, composite, band, left, verdict: { over: 'strong', under: 'weak' }[word] || word };
   };
-  const whole = part(mine, level.theirs, band, sees.left.whole);
-  const itself = part(mine, level.a, SUBCLASS_BAND, sees.left.itself);
+  const whole = part(mine, level.theirs, apart, sees.left.whole);
+  const itself = part(mine, level.a, within, sees.left.itself);
   itself.hold = null;
   if (level.by.length < 2) Object.assign(itself, { verdict: 'alone', band: null, hold: 'alone' });
   else if (itself.verdict !== 'level' && !level.agree) itself.hold = 'split';
@@ -201,7 +211,7 @@ export async function measureOwn(cfg) {
   const tunes = !itself.hold && itself.verdict !== 'level';
   // The second set of dice is only for a change, and most need none.
   if (tunes && !level.b) level = { ...level, b: (await levelAt(1000, level.by, { ...cfg, subs }, against)).level };
-  const out = { ...told, level, mine, itself, whole, class: part(level.a, level.bare || level.theirs, band, sees.left.class),
+  const out = { ...told, level, mine, itself, whole, class: part(level.a, level.bare || level.theirs, apart, sees.left.class),
     tune: tunes ? { left: itself.left, against: `the level of ${cls.name}`, measured: { mine, sibling: level.a, siblingB: level.b, siblingC: level.c || null },
       levelAt: async (set) => (await levelAt(set[0], level.by, { ...cfg, subs, seeds: set.length }, against)).level } : null };
   return { ...out, words: wordsFor(cls, out) };
@@ -215,16 +225,20 @@ const pct = (n) => `${Math.round(Math.abs(n) * 100)}%`;
 const off = (n, left = []) => (!Math.round(Math.abs(n) * 100) ? 'level' : n > 0 ? `${pct(n)} stronger`
   : left?.length ? `at least level, and ${pct(n)} weaker without what is not weighed` : `${pct(n)} weaker`);
 
-const AXES = [['dDmg', 'damage'], ['dSurv', 'toughness']];
+const AXES = [['dDmg', 'damage'], ['dSurv', 'toughness'], ['dCtl', 'help for its friends']];
 
-/** What is said of the class itself. An average of nothing can be two large faults that cancel, so each part is looked at. */
+/** What is said of the class itself. An average of nothing can be two large faults that cancel, so each part is
+ * looked at. In the written campaign that would say nothing: of the pairs of standard classes that are level by it, nine in ten
+ * have a part further apart than the band for the average, and no band for the parts is made. So they are told, and that is said. */
 export function classWords(name, own, beside) {
-  const each1 = AXES.map(([k, word]) => `${word} ${off(own.axes[k])}`).join(', ');
+  const written = 'dCtl' in own.axes;
+  const parts = AXES.filter(([k]) => k in own.axes);
+  const each1 = parts.map(([k, word]) => `${word} ${off(own.axes[k])}`).join(', ');
   const usual = `Four in five pairs of standard classes lie up to ${pct(own.band)} apart by this measure`;
-  const apart = AXES.filter(([k]) => Math.abs(own.axes[k]) > own.band).map(([, word]) => word);
+  const apart = parts.filter(([k]) => !written && Math.abs(own.axes[k]) > own.band).map(([, word]) => word);
   const then = own.verdict === 'atleast' ? 'Something in the class is not weighed, so nobody can call it weak for that.' : own.verdict !== 'level' ? `${usual}, so look at the class. No subclass is changed for it.`
     : apart.length ? `${usual}, and on the average it is within that, but not in ${inWords(apart)}: look there in the class.`
-      : `${usual}, so that is nothing out of the way.`;
+      : `${usual}, so that is nothing out of the way.${written ? ' Each part by itself often lies further apart than that, between standard classes too.' : ''}`;
   return `The class ${name} by itself, beside ${beside}: ${off(own.composite, own.left)} (${each1}). ${then}`;
 }
 
@@ -248,7 +262,7 @@ const SURE = { tie: 'one of the closest standard classes', far: 'though no stand
 
 /**
  * For the screen: { line, why: [], parts: [], notJudged }. The percent is the
- * average of damage and toughness, as everywhere on the bench.
+ * average of its parts, as everywhere on the bench.
  */
 function wordsFor(cls, out) {
   const { closest, against, level, whole, class: own, judging: sees } = out;

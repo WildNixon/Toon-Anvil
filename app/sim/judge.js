@@ -9,7 +9,7 @@
 import { compendia, dataFile } from '../core/db.js';
 import { HOW, HOW_WRITTEN, OTHER, tune } from './tune.js';
 import { measureOwn } from './across.js';
-import { idOf, isWritten, markOf, markOfBy, MEASURED_BY } from './measured.js';
+import { byOf, idOf, isWritten, markOf, markOfBy, WRITTEN } from './measured.js';
 import { withClass } from './ownhero.js';
 
 let rules = null;
@@ -41,14 +41,19 @@ async function theCampaign(campaign) {
  * `campaign` is the id of the written campaign, or one that owncampaign.js made;
  * without it the first is played. Such an answer says in `band` how far off is
  * still level. An answer of one campaign is no `sibling` for another: such a one
- * says in its own `by` where it was measured, and is refused anywhere else.
+ * says in its own `by` where it was measured (the level of a class of the user's
+ * own in its `mark`), and is refused anywhere else.
+ *
+ * One of a class of the user's own goes by the first campaign or by the written
+ * one. The bands between classes are made for no other, so a campaign of the
+ * DM's own is refused for it.
  */
 export async function judge(brew, { sibling = null, pause = null, own = null, campaign = null } = {}) {
   rules ||= load().catch((err) => { rules = null; throw err; });
   const { sources, ...rest } = await rules;
-  if (own && isWritten(campaign)) throw new Error('A subclass of a class of your own is measured by the first campaign only: the bands between classes are not worked out for another.');
-  if (own) return judgeOwn(brew, own, { sources, ...rest }, sibling, pause);
+  if (own && isWritten(campaign) && idOf(campaign) !== WRITTEN) throw new Error('A subclass of a class of your own is not measured in a campaign of your own: the bands between classes are not worked out for it.');
   const played = isWritten(campaign) ? await theCampaign(campaign) : null;
+  if (own) return judgeOwn(brew, own, { sources, ...rest }, sibling, pause, played);
   // The first campaign's says nothing, as ever. Two of the DM's own have the same measures, so tune() could not tell them apart.
   if (sibling && markOfBy(sibling.by) !== markOf(played)) throw new Error(OTHER);
   const got = await tune({ ...(played ? { ...HOW_WRITTEN, campaign: played } : HOW), ...rest, brew, sources: { ...sources, homebrew: [brew] }, pause,
@@ -69,14 +74,16 @@ export async function judge(brew, { sibling = null, pause = null, own = null, ca
  * what is said of it: { judged, hold, line, why, parts, notJudged }. What no
  * fight can play as itself has no number at all.
  */
-async function judgeOwn(brew, own, { sources, ...rest }, level, pause) {
-  const got = await measureOwn({ ...own, ...rest, sources, sub: brew, seeds: HOW.seeds, pause, level });
+async function judgeOwn(brew, own, { sources, ...rest }, level, pause, played) {
+  const how = played ? { ...HOW_WRITTEN, campaign: played } : HOW;
+  const got = await measureOwn({ ...own, ...rest, sources, sub: brew, seeds: how.seeds, pause, level, campaign: played });
   const { judged } = got.judging;
   const said = { judged, hold: got.itself?.hold || null, ...got.words };
   const answer = { against: `the level of ${own.cls.name}`, before: got.itself?.composite ?? null, after: got.itself?.composite ?? null,
-    axes: got.itself?.axes || null, check: null, applied: [], own: said, left: got.itself?.left || [], by: MEASURED_BY, sibling: got.level };
+    axes: got.itself?.axes || null, check: null, applied: [], own: said, left: got.itself?.left || [], by: byOf(played),
+    ...(played ? { band: how.band } : {}), sibling: got.level };
   if (!got.tune) return answer;
-  const t = await tune({ ...HOW, ...rest, ...got.tune, brew, pause, sources: { ...withClass(sources, own.cls), homebrew: [brew] } });
+  const t = await tune({ ...how, ...rest, ...got.tune, brew, pause, sources: { ...withClass(sources, own.cls), homebrew: [brew] } });
   return { ...answer, after: t.finalScore.composite, axes: t.finalScore.axes, check: t.check,
     applied: t.applied.map(({ knob, from, to, at }) => ({ knob, from, to, at })),
     sibling: { ...got.level, c: t.siblingC || got.level.c || null } };

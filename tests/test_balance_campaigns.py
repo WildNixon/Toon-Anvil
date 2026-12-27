@@ -116,9 +116,9 @@ const again = b.makeRun({ openLanes: () => [lane], siblings: SIBLING, cache });
 again.add([one], W); again.add([one]);
 out.again = again.items.map((i) => [i.status, i.result.by.campaign]);
 """)
-        self.assertEqual(got["items"], [["a", 1], ["b", 1], ["a", "written-1"], ["b", "written-1"], ["c", 1]], "a class of the user's own stays with the first")
-        self.assertEqual(got["seen"], [["a", 1, None], ["b", 1, "fighter of 1"], ["a", "written-1", None], ["b", "written-1", "fighter of written-1"], ["c", 1, None]])
-        self.assertEqual(sorted(got["keys"]), ["c1m4"] * 3 + ["cwritten-1m1"] * 2, "one brew measured in both is two answers")
+        self.assertEqual(got["items"], [["a", 1], ["b", 1], ["a", "written-1"], ["b", "written-1"], ["c", "written-1"]], "a class of the user's own goes along")
+        self.assertEqual(got["seen"], [["a", 1, None], ["b", 1, "fighter of 1"], ["a", "written-1", None], ["b", "written-1", "fighter of written-1"], ["c", "written-1", None]])
+        self.assertEqual(sorted(got["keys"]), ["c1m4"] * 2 + ["cwritten-1m1"] * 3, "one brew measured in both is two answers")
         self.assertEqual(got["again"], [["done", "written-1"], ["done", 1]])
 
     def test_all_three_ways_of_a_lane_hand_the_campaign_on(self):
@@ -152,7 +152,7 @@ out.by = [one.by, two.by]; out.band = [one.band ?? null, two.band]; out.axes = [
 out.word = [one, two].map((a) => a.before > 0.05); out.ends = Math.abs(two.after) <= two.band;
 const no = async (o) => { try { await judge(b1, o); return 'played'; } catch (e) { return e.message; } };
 out.crossed = [await no({ campaign: W, sibling: one.sibling }), await no({ sibling: two.sibling })];
-out.own = await no({ campaign: W, own: { cls: { id: 'x' }, subs: [] } });
+out.own = await no({ campaign: { ...campaign, id: 'own-a1' }, own: { cls: { id: 'x' }, subs: [] } });
 """, 900)
         self.assertEqual(got["by"], [{"campaign": 1, "measure": 4}, {"campaign": "written-1", "measure": 1}])
         self.assertEqual(got["band"], [None, 0.05], "an answer of the first is as it was before there was another")
@@ -160,7 +160,7 @@ out.own = await no({ campaign: W, own: { cls: { id: 'x' }, subs: [] } });
         self.assertEqual((got["word"], got["ends"]), ([True, True], True))
         for said in got["crossed"]:
             self.assertIn("another test campaign", said)
-        self.assertIn("first campaign only", got["own"])
+        self.assertIn("not measured in a campaign of your own", got["own"])
 
 
 @unittest.skipUnless(NODE, "node is not installed")

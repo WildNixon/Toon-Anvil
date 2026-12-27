@@ -188,6 +188,7 @@ function fight(F) {
   const worst = () => { const all = awake(); const open = all.filter((f) => !shrugs(f)); return (open.length ? open : all).reduce((a, b) => (b.kit.blow > a.kit.blow ? b : a)); };
 
   /* ---- paying ---- */
+  const points = hero.own?.points || null;      // a class of your own may pay for its magic from a pool
   const spend = (name, n) => {
     const r = sheet.resources.find((x) => x.name === name);
     if (!r || r.current < n) return false;
@@ -195,8 +196,9 @@ function fight(F) {
     character.resourceState = { ...character.resourceState, [name]: r.current };
     return true;
   };
-  /** The part of its slots, each counted by its level, that the hero still has today. */
+  /** The part of its slots, each counted by its level, that the hero still has today; or of the pool a class of your own pays from. */
   const unspent = () => {
+    if (points) { const r = sheet.resources.find((x) => x.name === points.pool); return r?.max ? r.current / r.max : 0; }
     const slots = sheet.spellcasting?.slots || [];
     const all = slots.reduce((n, x, i) => n + x * (i + 1), 0);
     return all ? 1 - Object.entries(character.slotState || {}).reduce((n, [l, used]) => n + l * used, 0) / all : 0;
@@ -204,7 +206,7 @@ function fight(F) {
   const cap = () => {
     // Who has more left than the day still has fights is less careful.
     const d = danger() * (unspent() > F.togo ? 2 : 1);
-    const top = Math.max((sheet.spellcasting?.slots || []).length, 1);
+    const top = Math.max(points ? [1, 2, 3, 4, 5, 6, 7, 8, 9].filter((l) => points.cost(l) <= points.most).length : (sheet.spellcasting?.slots || []).length, 1);
     return d < 0.25 ? 0 : d < 0.6 ? Math.ceil(top / 3) : d < 1.1 ? Math.ceil((top * 2) / 3) : top;
   };
   /** The slot this spell would be cast with now: { level, pay }, or null. The 2024 rule is one spell slot a turn. */
@@ -212,9 +214,15 @@ function fight(F) {
   const priceNow = (s, most, over) => {
     if (s.spell.level === 0) return { level: 0, pay: { amount: 0 } };
     if (s.entry.atWill) return { level: s.spell.level, pay: { amount: 0 } };
-    if (hero.own || s.entry.pool) {
-      const p = priceOf({ character, derived: sheet, own: hero.own || {} }, s.entry, s.spell, over);
-      return p && (p.pay || p.level <= Math.max(most, s.spell.level)) ? p : null;
+    // What has a pool of its own is paid from that, and is as good as free.
+    if (s.entry.pool && s.entry.pool !== points?.pool) return priceOf({ character, derived: sheet, own: {} }, s.entry, s.spell, over);
+    // Points are saved for a hard fight as slots are. When they were not, the same magic came out 27 to 34 points stronger for being paid with points.
+    if (points) {
+      for (let l = Math.min(9, s.spell.level + over, most); l >= s.spell.level; l -= 1) {
+        const pay = { resource: points.pool, amount: points.cost(l) };
+        if (pay.amount <= points.most && canAfford(sheet, pay)) return { level: l, pay };
+      }
+      return null;
     }
     const slots = sheet.spellcasting.slots || [];
     for (let l = Math.min(slots.length, s.spell.level + over, most); l >= s.spell.level; l -= 1) {

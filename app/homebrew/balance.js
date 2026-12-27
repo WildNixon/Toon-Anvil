@@ -21,7 +21,7 @@ import { acceptSuggestions, isOn } from './mapping.js';
 import { cap, inWords, ownOf } from '../core/store.js';
 import { fingerprint, numberName, readAt, same, withOwnNumbers, writeAt } from './rules.js';
 import { notWeighed, notWeighedWords } from '../sim/executable.js';
-import { bandOf, idOf, isCurrentKey, markOf, rulesFor } from '../sim/measured.js';
+import { bandOf, idOf, isCurrentKey, isWritten, markOf, rulesFor, WRITTEN } from '../sim/measured.js';
 import { hashString } from '../core/rng.js';
 import { mainAbilities } from '../sim/closest.js';
 import { inFight, spentBy } from '../sim/ownhero.js';
@@ -296,8 +296,9 @@ export function keepRow(rows, key, result, most, campaign = null) {
  * every step. Stopped and started again it goes on where it was.
  *
  * What is added is measured in the first campaign, or in the one add() is told.
- * One of a class of the user's own always in the first: the bands between
- * classes are worked out for no other.
+ * One of a class of the user's own is measured in the written campaign where a
+ * DM's own is chosen: the bands between classes are worked out for no DM's own.
+ * Its answer says so in `by`.
  */
 export function makeRun({ openLanes, siblings, cache, changed = () => {} }) {
   const items = [];
@@ -312,7 +313,7 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {} }) {
   function add(more, chosen = null) {
     for (const one of more) {
       const { campaign: _, ...rest } = one;
-      const item = chosen && !one.own ? { ...rest, campaign: chosen } : rest;
+      const item = chosen ? { ...rest, campaign: one.own && isWritten(chosen) ? WRITTEN : chosen } : rest;
       if (items.some((x) => x.key === item.key && x.where === item.where && idOf(x.campaign) === idOf(item.campaign))) continue;
       const why = item.why || whyNot(item.brew, siblings, item.own, item.campaign);
       const had = why ? null : cache.get(answerKey(item));

@@ -11,7 +11,7 @@
 import { derive } from '../core/derive.js';
 import { STANDARD_ARRAY } from '../core/rules2024.js';
 import { makeCharacter, ownClass, PRIORITY } from './newhero.js';
-import { chosen, pointsOf, priorityOf, withOwnRules } from './ownhero.js';
+import { chosen, pointsOf, priorityOf, takesShield, withOwnRules } from './ownhero.js';
 
 const step = (table, level) => (table || []).filter(([from]) => from <= level).at(-1)?.[1] || 0;
 
@@ -51,7 +51,7 @@ export function heroOf({ classId, subclassId, sources: rules, campaign, spells, 
   character.choices = { ...character.choices, ...grows.choices?.[classId] };
   const arm = grows.weapon?.[classId] && (sources.equipment?.weapons || []).find((w) => w.name === grows.weapon[classId]);
   if (arm) character.inventory = character.inventory.map((i) => (i.kind === 'weapon' ? { ...i, id: `w-${arm.id}`, name: arm.name, damage: arm.damage, properties: arm.properties, mastery: arm.mastery, category: arm.category, weight: arm.weight } : i));
-  const shield = grows.shield.includes(classId) && kit('Shield');
+  const shield = (own ? takesShield(own, sub, character.inventory.find((i) => i.kind === 'weapon')) : grows.shield.includes(classId)) && kit('Shield');
   if (shield) character.inventory.push(wears(shield));
   const hasMageArmor = (classDef?.spellList || []).some((s) => s.name === 'Mage Armor');
 
@@ -110,7 +110,7 @@ export function heroOf({ classId, subclassId, sources: rules, campaign, spells, 
       return now;
     });
     if (own) {
-      character.choices = chosen(character, sources, own, { spells, mechanics });
+      character.choices = chosen(character, sources, own, { spells, mechanics, notCast: campaign.notCast?.spells }, campaign);
       hero.own = { points: pointsOf(own, level, derive(character, sources)) };
     }
     const sheet = hero.sheet();

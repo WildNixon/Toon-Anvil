@@ -86,16 +86,34 @@ export function withOwnRules(sources, cls) {
     srdEffects: { ...here, [cls.id]: { ...here[cls.id], ...features }, options: { ...here.options, ...lists } } };
 }
 
-/** A spell the simulator can cast for something: damage. One that heals takes the turn there and heals nobody. */
-export function playable(name, { spells, mechanics }) {
+/**
+ * May it carry a shield beside this weapon? Only the written campaign asks, for
+ * there the standard classes carry theirs (data/test-campaign.json, hero.shield),
+ * and by this rule: trained with one, and a hand free for it.
+ */
+export function takesShield(cls, sub, weapon) {
+  const rules = early(cls, sub);
+  const trained = `${cls.armorTraining || ''}, ${rules.filter((e) => e.type === 'proficiency' && e.kind === 'armor').flatMap((e) => e.values || []).join(', ')}`;
+  return traitsOf({ custom: true, ...cls, armorTraining: trained }).shield && Boolean(weapon) && !/two-handed/i.test(weapon.properties || '')
+    && !rules.some((e) => e.type === 'ac_formula' && e.requiresNoShield);
+}
+
+/**
+ * A spell the simulator can cast for something. In the first campaign that is
+ * damage alone: one that heals takes the turn there and heals nobody. The
+ * written one heals and lays conditions, and leaves out what `book.notCast` says.
+ */
+export function playable(name, { spells, mechanics, notCast }, campaign = null) {
   const spell = spells.find((s) => s.name.toLowerCase() === String(name).toLowerCase());
   const m = spell && mechanics[spell.id];
+  if (isWritten(campaign)) return Boolean(spell) && castable(spell, m, notCast);
   return Boolean(m?.executable && (m.damage || m.rider));
 }
 
 /** Does a fight show this rule? A pool alone does nothing: what spends it does. */
-export function shows(e, book) {
+export function shows(e, book, campaign = null) {
   if (e.type === 'resource') return false;
+  if (isWritten(campaign)) return inFight(e, new Set(), book, campaign);
   if (e.type === 'reaction_option') return reactionVerdict(e).executable;
   if (e.type === 'always_prepared_spells') return Object.values(e.byLevel || {}).flat().some((n) => playable(n, book));
   return EXECUTABLE.has(e.type) || e.type === 'extra_attacks';
@@ -115,15 +133,10 @@ export function inFight(e, spent, book, campaign = null) {
     if (e.type === 'advantage_rule') return leansInWritten(e);
     if (e.type === 'condition_immunity') return stopsState(e);
     if (e.type === 'spell_damage') return Boolean(e.spell || e.cantripsOf);
-    if (e.type === 'always_prepared_spells') return Object.values(e.byLevel || {}).flat().some((name) => cast(name, book));
   }
-  if (e.type === 'always_prepared_spells') return Object.values(e.byLevel || {}).flat().some((name) => playable(name, book));
+  if (e.type === 'always_prepared_spells') return Object.values(e.byLevel || {}).flat().some((name) => playable(name, book, campaign));
   return EXECUTABLE.has(e.type) || FELT.has(e.type) || (e.type === 'proficiency' && e.kind === 'save');
 }
-const cast = (name, { spells, mechanics, notCast }) => {
-  const spell = spells.find((s) => s.name.toLowerCase() === String(name).toLowerCase());
-  return Boolean(spell) && castable(spell, mechanics[spell.id], notCast);
-};
 const withRules = (f) => (f.effects || []).filter((e) => e.type !== 'narrative_only');
 export const spentBy = (features, campaign = null) => new Set(features.flatMap(withRules).filter((e) => e.cost?.resource && inert(e, null, campaign) !== 'all').map((e) => String(e.cost.resource).toLowerCase()));
 
@@ -146,10 +159,10 @@ export function unweighed(brew, beside, book, campaign = null) {
  * fight shows, then the order of the page. The standard heroes choose nothing.
  * Skills, tools and the like stay open here too.
  */
-export function chosen(character, sources, cls, book) {
+export function chosen(character, sources, cls, book, campaign = null) {
   const own = (c) => c.from_ && ((c.from_.e.from === 'class options' && c.from_.e.class === cls.id)
     || (c.from_.e.from === 'spells' && c.from_.e.lists?.includes(cls.id)));
-  const worth = (o) => ((o.effects || []).some((e) => shows(e, book)) ? 1 : 0);
+  const worth = (o) => ((o.effects || []).some((e) => shows(e, book, campaign)) ? 1 : 0);
   const open = (hero) => derive(hero, sources).choices.find((c) => own(c) && !c.value && c.options.length);
   const hero = { ...character, choices: { ...character.choices } };
   // One at a time, because one answer can open or close another.
@@ -191,14 +204,14 @@ export const strikesInWords = (thing) => (thing?.features || []).some((f) => TWI
   && !/^((two|three) )?extra attacks?\b/i.test(f.name || '') && !(f.effects || []).some((e) => e.type === 'extra_attacks'));
 
 /** Why a fight shows nothing of this feature, or null when it shows something. */
-function unseen(f, cls, book) {
+function unseen(f, cls, book, campaign) {
   if (/^((two|three) )?extra attacks?\b/i.test(f.name)) return null;
   // What it may wear and wield is on it from the start: kitOf().
   if (f.level <= 3 && (f.effects || []).some((e) => e.type === 'proficiency' && /^(armor|weapon)$/.test(e.kind))) return null;
   const effects = (f.effects || []).flatMap((e) => (e.type !== 'choice' ? [e]
     : [e, ...(e.from === 'class options' ? cls.options?.[e.list] || [] : e.options || []).flatMap((o) => o.effects || []),
       ...(e.from === 'spells' ? cls.spellList || [] : []).map((s) => ({ type: 'always_prepared_spells', byLevel: { 1: [s.name] } }))]));
-  if (effects.some((e) => shows(e, book))) return null;
+  if (effects.some((e) => shows(e, book, campaign))) return null;
   if (FOR_OTHERS.test(f.text || '')) return 'others';
   const rules = effects.filter((e) => e.type !== 'narrative_only');
   if (!rules.length) return 'words';
@@ -213,7 +226,8 @@ const WHY = {
 };
 
 /**
- * How much of a class, with or without a subclass, a simulated fight sees.
+ * How much of a class, with or without a subclass, a simulated fight sees: in
+ * the first campaign, or in the one that is asked.
  *
  * @returns {{ all, seen, share, parts, magic, words, hero, own }}
  *   share  of its features, what is NOT in the measure, 0 to 1
@@ -223,14 +237,14 @@ const WHY = {
  *   magic  false when it has magic and not one spell of it can be cast here
  *   words  for the screen; '' when everything is in the measure
  */
-export function notJudged(cls, sub, book) {
+export function notJudged(cls, sub, book, campaign = null) {
   const features = [...(cls.features || []), ...(sub?.features || [])].filter((f) => !COMMON.test(f.name || '') || /extra attack/i.test(f.name));
-  const magic = magicPlayed(cls, sub, book);
+  const magic = magicPlayed(cls, sub, book, campaign);
   // A pool counts when something in the measure is paid from it.
-  const spent = new Set(features.flatMap((f) => f.effects || []).flatMap((e) => [shows(e, book) && e.cost?.resource, e.usesPool]));
+  const spent = new Set(features.flatMap((f) => f.effects || []).flatMap((e) => [shows(e, book, campaign) && e.cost?.resource, e.usesPool]));
   if (magic) spent.add(cls.casting?.points?.pool);
   const paid = (f) => (f.effects || []).every((e) => e.type !== 'resource' || spent.has(e.name));
-  const parts = features.map((f) => ({ f, why: unseen(f, cls, book) })).filter(({ f, why }) => why && !(why === 'pool' && paid(f)))
+  const parts = features.map((f) => ({ f, why: unseen(f, cls, book, campaign) })).filter(({ f, why }) => why && !(why === 'pool' && paid(f)))
     .map(({ f, why }) => ({ f, name: f.name, level: f.level, why }));
   const count = (of) => {
     const fights = of.filter((f) => !isAside(f));
@@ -245,15 +259,15 @@ export function notJudged(cls, sub, book) {
 }
 
 /** Can it cast a spell of level 1 or more at level 5? Null when it has no magic. */
-function magicPlayed(cls, sub, book) {
+function magicPlayed(cls, sub, book, campaign) {
   const how = traitsOf({ custom: true, ...cls }).magic;
   if (how === 'none') return null;
   const character = { id: 'sim-ask', name: 'ask', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
     classes: [{ class: cls.id, subclass: sub?.id || null, level: 5 }], hp: {}, inventory: [] };
   const sources = { ...withOwnRules(withClass(book.sources, cls), cls), ...(sub ? { homebrew: [...(book.sources.homebrew || []).filter((h) => h.id !== sub.id), sub] } : {}) };
-  const sheet = derive({ ...character, choices: chosen(character, sources, cls, book) }, sources);
+  const sheet = derive({ ...character, choices: chosen(character, sources, cls, book, campaign) }, sources);
   const level = (name) => book.spells.find((s) => s.name.toLowerCase() === name.toLowerCase())?.level;
-  const has = (list) => list.some((s) => level(s.name) > 0 && playable(s.name, book));
+  const has = (list) => list.some((s) => level(s.name) > 0 && playable(s.name, book, campaign));
   const given = sheet.grantedSpells || [];
   if (cls.casting?.points) return has(given.filter((s) => !s.pool));
   const top = Math.max((sheet.spellcasting?.slots || []).length, sheet.spellcasting?.pact?.lvl || 0);
