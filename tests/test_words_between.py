@@ -88,6 +88,42 @@ class Words(Table):
         kinds = lambda who: [c["kind"] for c in self.get(f"/api/changes?since={rev}", token=self.seats[who]).body["changes"]]  # noqa: E731
         self.assertEqual((kinds("bob"), kinds("cid")), (["events"], ["pages"]))
 
+    def test_a_word_stays_with_the_two_people_and_not_with_the_hero(self):
+        self.word("ann", "bob")
+        self.word("dm", "bob", "You are followed")
+        kept = [json.loads(x) for x in (self.sandbox.data / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertTrue(all(e["seats"] for e in kept if e["type"] == "word"))
+        for who in ("ann", "bob", "dm"):
+            self.assertTrue(all("seats" not in e for e in self.log(who)), who)
+        # The DM hands Bob to Cid, and Bob's player still has what was said to them.
+        cid = next(p["id"] for p in self.get("/api/table", token=self.dm).body["profiles"] if "cid" in p["characterIds"])
+        self.send("/api/table/claim", {"characterId": "bob", "profileId": cid}, self.dm)
+        self.assertEqual((len(self.log("cid")), len(self.log("bob"))), (0, 2))
+
+    def test_the_next_evening_reads_none_of_the_last(self):
+        self.word("ann", "bob")
+        self.send("/api/table/close", {}, self.dm)
+        dm = self.open_table()
+        # The same name again, and the same hero: it may be anybody.
+        for name in ("Bob", "bob", "Ann"):
+            seat = self.join(dm["code"], name)["token"]
+            self.post("/api/table/claim", {"characterId": name.lower()}, token=seat)
+            self.assertNotIn(SECRET, json.dumps(self.get("/api/events", token=seat).body), name)
+
+    def test_no_hero_is_called_everybody(self):
+        for rid in ("party", "Party"):
+            self.assertEqual(self.request("PUT", f"/api/characters/{rid}", {"id": rid, "name": "P"}, token=self.seats["ann"]).status, 400)
+
+    def test_what_only_looks_like_a_word(self):
+        for kind in ("Word", "word ", " WORD"):
+            self.assertEqual(self.word("ann", "bob", type=kind).status, 403, kind)
+
+    def test_a_player_cannot_name_the_seats(self):
+        self.word("ann", "bob", seats=["x|p-cid"])
+        kept = json.loads((self.sandbox.data / "events.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+        self.assertEqual(len(kept["seats"]), 2)
+        self.assertEqual(self.log("cid"), [])
+
     def test_to_the_dm_and_from_the_dm(self):
         self.word("ann", "dm")
         self.assertEqual([e["payload"]["text"] for e in self.log("dm")], [SECRET])

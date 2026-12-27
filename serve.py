@@ -3511,7 +3511,7 @@ class Handler(SimpleHTTPRequestHandler):
                         return self._send_json({"ok": True, "written": 0, "rev": _rev})
                 # In the shape it is kept in, before it is held against what is there:
                 # a second sending is known by its words.
-                events = [mod.plain_word(mod.plain_ask(mod.plain_suggestion(mod.plain_answer(ev)))) for ev in events]
+                events = [mod.plain_word(mod.plain_ask(mod.plain_suggestion(mod.plain_answer(ev))), who) for ev in events]
                 if any(ev.get("type") in mod.CHECKS for ev in events):
                     events, refused = self._checks(mod, events, who)
                     if refused:

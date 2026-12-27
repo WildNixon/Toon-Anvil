@@ -207,6 +207,13 @@ and more of a PDF read. Reload any page that is still open.
   the hero, spells by name, uses and what brings them back. Rules you saved stay.
 
 ### Fixed
+- **A total typed for a save is not wiped** when another player answers first. The
+  card at the foot of the screen emptied the box, and "Send" then did nothing.
+- **A private word stays with the two people it was between.** Whoever took over a hero
+  could read the words that hero had got before. Now only the two who were there read
+  them, and nobody after the table closes. Words from before this change are closed.
+- **"Hand the DM your story" leaves out words between players**, and says how many lines
+  it left out. No hero can have the id "party", which made a word to them public.
 - **A damaged page of a PDF is named.** One broken link could cost a whole page
   without a word. It costs nothing now, and a page that cannot be read, or only in
   part, is said by its number. Letters far too small to see, or printed as in a

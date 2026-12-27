@@ -354,7 +354,7 @@ const clock = (ts) => (ts ? new Date(ts).toLocaleTimeString([], { hour: 'numeric
 /** Who wrote it, and to whom. */
 function wordLine(ev) {
   const { from, to } = namesOf(ev, getState().characters || []);
-  return `${from} to ${to}: ${ev.payload?.text || ''}`;
+  return ev.payload?.closed ? `${from} wrote to ${to}. It is for them alone` : `${from} to ${to}: ${ev.payload?.text || ''}`;
 }
 /** A roll's own summary only says that dice were rolled. */
 const say = (ev) => (ev.type === 'roll' && ev.payload?.total !== undefined
@@ -473,7 +473,9 @@ function rollsRow(rolls, hero, people) {
 /* ------------------------------------------------------------------ */
 
 /** What goes to the DM: not the lines only their writer may read. */
-const forTheDm = () => events.filter((e) => e.for !== 'me');
+// A word between two players is not the DM's to read, in a file either.
+const between = (e) => e.type === 'word' && Boolean(e.characterId) && e.payload?.to !== 'dm';
+const forTheDm = () => events.filter((e) => e.for !== 'me' && !between(e));
 
 function buildMarkdown() {
   const { character, derived } = getState();
@@ -570,7 +572,7 @@ function exportAs(format) {
   const { character } = getState();
   const given = forTheDm();
   const kept = events.length - given.length;
-  if (kept) toast(`${kept === 1 ? '1 line only you can read is' : `${kept} lines only you can read are`} not in it.`, 'info');
+  if (kept) toast(`${kept === 1 ? '1 line the DM may not read is' : `${kept} lines the DM may not read are`} not in it.`, 'info');
   saveRecord(format, {
     title: character?.name || 'Chronicle',
     name: `${character?.name || 'character'}-chronicle`,

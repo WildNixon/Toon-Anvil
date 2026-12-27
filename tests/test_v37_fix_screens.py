@@ -503,6 +503,7 @@ class Phones(trades.Trading):
         yes = bob.locator(".trade-one button:text-is('Yes, trade')")
         yes.wait_for()
         self.assertTrue(yes.is_enabled())
+        self.shows(dm, "Ann Vell gives: 1 GP", ".dm-trades")
         self.ask(self.seats["ann"], "change", trade=tid, rev=1, sides={"ann": {"items": [], "coins": {"cp": 1}}})
         self.shows(bob, "This trade was changed a moment ago. Look at both sides again.", ".trade-one")
         self.assertTrue(yes.is_disabled())

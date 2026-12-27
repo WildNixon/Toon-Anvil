@@ -87,7 +87,8 @@ const OLD = 12 * 3600 * 1000;     // what came last week is no news
 let read = new Set();
 try { read = new Set(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch { /* none */ }
 async function words() {
-  if (!session.isOpen() || !session.me()) return;
+  // Whoever takes this phone next is not the one it was for.
+  if (!session.isOpen() || !session.me()) { dropKind('word'); return; }
   const all = await forMe().catch(() => []);
   for (const ev of all) {
     if (read.has(ev.id) || Date.now() - new Date(ev.ts).getTime() > OLD) continue;

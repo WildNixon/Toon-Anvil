@@ -510,6 +510,7 @@ class OnThePhone(screens.Table):
         ann.fill(".save-ask input:visible", "4")
         ann.click(".save-ask button:text-is('Send'):visible")
         dm.wait_for_function("() => /passed|saved|made/i.test(document.querySelector('.call-open')?.innerText || '')")
+        self.shows(dm, "Apply to 2", ".call-open")             # both answers are here, not Bob's alone
         self.picture(dm, "4-desk-has-the-answers")
         dm.click(".call-open button:text-matches('^Apply to ')")
         self.came(lambda: [self.disk("characters", w)["hp"]["current"] for w in ("ann", "bob")], [20 - 12, 28 - 6])

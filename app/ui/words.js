@@ -23,7 +23,7 @@ export function write(to = null) {
     const who = el('select', { 'aria-label': 'To' }, list.map(([id, name]) => el('option', { value: id, selected: id === to || null }, name)));
     const says = el('textarea', { rows: '3', maxlength: String(LONG), 'aria-label': 'What you say' });
     const fine = el('p', { class: 'fine' });
-    const say = () => { fine.textContent = session.isDm() ? 'Only they read it.' : who.value === 'dm' ? 'Only you and the DM read it.' : 'Only the two of you read it. The DM sees that you wrote, and to whom.'; };
+    const say = () => { fine.textContent = session.isDm() ? 'Only they read it, and not after the table closes.' : who.value === 'dm' ? 'Only you and the DM read it.' : 'Only the two of you read it, and not after the table closes. The DM sees that you wrote, and to whom.'; };
     who.addEventListener('change', say);
     say();
     const go = el('button', { type: 'button', class: 'act sheet-act', onClick: async () => {

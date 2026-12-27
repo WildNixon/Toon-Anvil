@@ -11,7 +11,7 @@
  * A card never takes the focus: somebody may be typing.
  */
 
-import { el, watch } from '../core/store.js';
+import { captureFields, el, restoreFields, watch } from '../core/store.js';
 import * as sfx from '../core/sfx.js';
 import { art } from './art.js';
 import { drop as without, later, put, stack } from '../core/cards.js';
@@ -51,6 +51,8 @@ export function paint() {
   const key = JSON.stringify([card?.ids, card?.title, card?.text, card?.lines, card?.sign, waiting]);
   if (up?.key === key && up.node.isConnected && !card?.body) return;
   const back = holdFocus();
+  // Another player's answer draws this again, and a total half typed stays.
+  const typed = captureFields(up?.node);
   const more = waiting ? button(`${waiting} ${card ? 'more' : 'waiting'}`, () => {
     if (card) cards = later(cards, card.id);
     asked = true;
@@ -72,6 +74,7 @@ export function paint() {
   up?.node.remove();
   up = { key, node };
   atTheFoot(node);
+  restoreFields(node, typed);
   back();
   giveBack(back);
 }

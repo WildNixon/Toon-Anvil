@@ -1,6 +1,7 @@
 """What comes to a player comes as one card, on whatever screen they are."""
 from __future__ import annotations
 
+import json
 import unittest
 
 from tests.test_evening import FIGHT
@@ -71,6 +72,19 @@ class OnThePhone(AtTheTable):
         kim.wait_for_selector("main .save-ask")
         self.until(kim, "() => !document.querySelector('.card-up .save-ask')")
         self.assertEqual(kim.locator(".save-ask").count(), 1)
+
+    def test_a_total_half_typed_stays_when_another_answers(self):
+        kim = self.open("pack", token=self.kim)
+        self.fight(call={**CALL, "targets": ["p0", "p1"]})
+        box = kim.locator(f"{CARD} input")
+        box.fill("14")
+        kim.evaluate("() => { document.querySelector('.card-up').dataset.old = '1'; }")
+        self.fight(call={**CALL, "targets": ["p0", "p1"], "answers": {"p1": {"total": 9, "nat": 8, "by": "player", "pass": False}}})
+        kim.wait_for_selector(".card-up:not([data-old])")
+        self.assertEqual(box.input_value(), "14")
+        kim.click(f"{CARD} button:text-is('Send')")
+        self.came(lambda: [json.loads(x)["payload"]["total"] for x in (self.sandbox.data / "events.jsonl").read_text(encoding="utf-8").splitlines()
+                           if '"save_rolled"' in x], [14])
 
     def test_a_trade_waits_until_the_turn_is_over(self):
         self.fight(turn=0)
