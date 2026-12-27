@@ -207,6 +207,8 @@ and more of a PDF read. Reload any page that is still open.
   the hero, spells by name, uses and what brings them back. Rules you saved stay.
 
 ### Fixed
+- **A tap on the hero's bar is not lost** when a hit from the DM draws the bar again
+  under the finger.
 - **A total typed for a save is not wiped** when another player answers first. The
   card at the foot of the screen emptied the box, and "Send" then did nothing.
 - **A private word stays with the two people it was between.** Whoever took over a hero

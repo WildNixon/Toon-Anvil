@@ -53,6 +53,9 @@ export function mount(hostEl, dependencies) {
     watch(key, render);
   }
   watch('mode', () => { open = null; });
+  host.addEventListener('pointerdown', () => { clearTimeout(finger); finger = setTimeout(lifted, 700); });
+  // After the click, which comes right behind the finger.
+  for (const up of ['pointerup', 'pointercancel']) document.addEventListener(up, () => { if (finger) { clearTimeout(finger); finger = setTimeout(lifted, 0); } });
   document.addEventListener('pointerdown', (e) => {
     if (open && !host.contains(e.target)) { open = null; render(); }
   });
@@ -82,7 +85,20 @@ const fold = (what, label, ...inside) => el('div', { id: `rb-${what}`, class: 'r
 
 export function refresh() { render(); }
 
-function render() { if (host) keeping(host, paint); }
+// A tap is down and up on the same button. Drawn again in between, by a hit the
+// DM gives, the browser drops the tap: so that waits for the finger, a moment.
+let finger = 0;
+let owed = false;
+function lifted() {
+  clearTimeout(finger);
+  finger = 0;
+  if (owed) render();
+}
+function render() {
+  if (!host) return;
+  owed = Boolean(finger);
+  if (!owed) keeping(host, paint);
+}
 
 function paint() {
   const { character, derived, characters, dataSource, ephemeral } = getState();

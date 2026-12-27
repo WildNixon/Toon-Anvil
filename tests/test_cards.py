@@ -83,8 +83,23 @@ class OnThePhone(AtTheTable):
         kim.wait_for_selector(".card-up:not([data-old])")
         self.assertEqual(box.input_value(), "14")
         kim.click(f"{CARD} button:text-is('Send')")
-        self.came(lambda: [json.loads(x)["payload"]["total"] for x in (self.sandbox.data / "events.jsonl").read_text(encoding="utf-8").splitlines()
+        log = self.sandbox.data / "events.jsonl"               # not there until the first line is
+        self.came(lambda: [json.loads(x)["payload"]["total"] for x in (log.read_text(encoding="utf-8") if log.exists() else "").splitlines()
                            if '"save_rolled"' in x], [14])
+
+    def test_a_tap_on_the_bar_counts_when_it_is_redrawn_under_the_finger(self):
+        kim = self.open("pack", token=self.kim)
+        at = kim.locator(".rb-hp").bounding_box()
+        kim.mouse.move(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2)
+        kim.mouse.down()
+        kim.evaluate("async () => (await import('/ui/ribbon.js')).refresh()")      # as a hit from the DM does
+        kim.mouse.up()
+        kim.locator("#hp-amount").wait_for(timeout=3000)
+        # What was held back is drawn, and a finger that never lifts holds nothing for long.
+        kim.evaluate("() => { document.querySelector('.rb-hp').dataset.old = '1'; }")
+        kim.mouse.down()
+        kim.evaluate("async () => (await import('/ui/ribbon.js')).refresh()")
+        kim.wait_for_selector(".rb-hp:not([data-old])", timeout=3000)
 
     def test_a_trade_waits_until_the_turn_is_over(self):
         self.fight(turn=0)
