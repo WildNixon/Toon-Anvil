@@ -69,6 +69,46 @@ export async function heardOwnRules(dm = null) {
   if (dm && placed.id === dm.id) await placeRules(placed.of).catch(() => {});
 }
 
+/* The counts players may see are read once for a campaign and a seat, and again when somebody says that one
+   moved. A table that counts nothing asks for none. */
+let tally = { key: '', rec: null };
+const tallyKey = (c) => (c ? `${c.id}|${session.me()?.id ?? ''}` : 'none');
+let counted = '';          // the counts in the store, as text
+
+/** The counts of the rules in the store: the shown ones, and over them the DM's secret ones. Null when nothing is counted. */
+async function countsFor(c, rules) {
+  const counting = (rules?.list || []).filter((r) => r.range && r.state.on);
+  if (!counting.length) return null;
+  const key = tallyKey(c);
+  while (counting.some((r) => !r.secret) && tally.key !== key) {
+    const before = tally;
+    // eslint-disable-next-line no-await-in-loop
+    const rec = (await db.get('rule-counts', c.id)) || null;
+    if (tally === before) tally = { key, rec };     // else somebody has told of a newer one meanwhile
+  }
+  const secret = Object.fromEntries(Object.entries(own.dm?.counts || {}).filter(([id]) => rules.get(id)?.secret));
+  return { counts: { ...(tally.key === key ? tally.rec?.counts : null), ...secret } };
+}
+
+/** The counts were saved here (`rec`), or moved on another screen (nothing: they are read again with the rules). */
+export async function heardCounts(rec = null) {
+  tally = { key: rec ? tallyKey(rec) : '', rec };
+  if (rec && placed.id === rec.id) await placeRules(placed.of).catch(() => {});
+}
+
+/** The counts as this screen has them, for whoever is about to change one. */
+export const countsRecord = async (id) => (tally.rec?.id === id && tally.rec) || (await db.get('rule-counts', id))
+  || (await db.add('rule-counts', { id, counts: {} })).record;
+
+/** Put them in the store beside the rules, in one stroke when both moved. */
+function lay(rules, counts) {
+  const said = JSON.stringify(counts);
+  const patch = { ...(getState().tableRules === rules ? {} : { tableRules: rules }), ...(said === counted ? {} : { ruleCounts: counts }) };
+  counted = said;
+  if (Object.keys(patch).length) setState(patch);
+  return rules;
+}
+
 /** Does a change of the rules wait for a fight to end? True as well while nobody has read whether one does. */
 export const rulesWait = () => Boolean(placed.of) && session.isDm()
   && (own.key !== ownKey(placed.of) || Object.keys(own.dm?.wait || {}).length > 0);
@@ -89,20 +129,26 @@ export async function placeRules(c) {
   if (c && c.id === placed.id && c.updatedAt < placed.at) return getState().tableRules;
   const mine = placing += 1;
   const stamp = session.current()?.rules || null;
-  if (!rulesMoved(c)) { setContext({ rules: stamp }); return getState().tableRules; }
+  // The rules are as they were: only a count may have moved.
+  const still = async () => {
+    setContext({ rules: stamp });
+    const counts = await countsFor(c, getState().tableRules);
+    return mine === placing ? lay(getState().tableRules, counts) : getState().tableRules;
+  };
+  if (!rulesMoved(c)) return still();
   // Asked after every wait: word of a newer one can come at any moment, and then it is read again.
   while (hiddenNow(c) === 'not read') await readOwn(c);
   if (mine !== placing) return getState().tableRules;
-  if (!rulesMoved(c)) { setContext({ rules: stamp }); return getState().tableRules; }
+  if (!rulesMoved(c)) return still();
   const hidden = hiddenNow(c);
   const kept = hidden ? own.dm?.hidden : null;
   const secret = Object.keys(kept?.set || {}).length || kept?.own?.length ? { hidden: kept } : null;
   const rules = c?.tableRules || secret ? joinRules(await dataFile(RULE_FILE), c.tableRules, { dm: secret }) : null;
+  const counts = await countsFor(c, rules);
   if (mine !== placing) return getState().tableRules;
   placed = { id: c?.id ?? null, laid: JSON.stringify(c?.tableRules ?? null), hidden, at: c?.updatedAt || '', of: c || null };
   setContext({ rules: stamp });
-  setState({ tableRules: rules });
-  return rules;
+  return lay(rules, counts);
 }
 
 /** The same, and nothing else follows from having asked. */

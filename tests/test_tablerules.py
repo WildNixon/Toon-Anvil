@@ -52,7 +52,7 @@ class TheFile(unittest.TestCase):
         self.assertEqual(sorted(LATER), [f"M-{n:02}" for n in range(1, 53)])
         family = {f["name"]: f["id"] for f in FILE["families"]}
         how = {"runs itself": "self", "press": "press", "tracked": "table"}
-        built = {"M-31"}                         # the party chest: test_v37_trade_screens.py
+        built = {"M-31", "M-36"}                 # the party chest: test_v37_trade_screens.py; a use that comes back with a level: test_trackers.py
         for row, (_, where, goes, packet) in LATER.items():
             mine = [r for r in FILE["rules"] if row in r.get("rows", [])]
             with self.subTest(row):
@@ -140,12 +140,18 @@ class TheFile(unittest.TestCase):
         # What the app did before it had switches, or shows and leaves to the table.
         old = {i for i, r in RULE.items() if r.get("lock") or r.get("switchWaits") or r.get("kept")} | {"opportunity-attacks"}
         built = {i for i, r in RULE.items() if not r.get("waits")}
+        # Points that a player spends are read by their kind, and a ready one that others are made from has no switch to ask for.
+        old |= {i for i, r in RULE.items() if r.get("whose") == "player" or r.get("makes")}
+        self.assertIn("poolsOnSheet(sources.tableRules", code)
         self.assertEqual(sorted(built - old - asked), [], "nothing asks for these: they need `waits`")
         self.assertEqual(sorted(asked - built), [], "the app asks for these: take their `waits` out")
         for i in sorted(asked & built):
             self.assertIn(i, RULE)
         for i in sorted(built - asked):
             for s in RULE[i].get("settings", []):
+                if RULE[i].get("whose") == "player":
+                    self.assertIn(f"state.settings.{s['key']}", code)
+                    continue
                 self.assertTrue(s.get("waits") or RULE[i].get("kept"), f"{i}.{s['key']}: nothing asks for it")
 
     def test_the_sets_name_rules_and_values_that_are_there(self):
@@ -256,9 +262,13 @@ class HowTheyStand(unittest.TestCase):
           const c = await compendia('classes', 'species', 'backgrounds', 'feats', 'equipment'); c.srdEffects = await dataFile('srd-effects.json');
           const was = S.sources({ compendium: c, homebrew: [] });
           const heroes = forgeParty(8, was, 7).map((h, i) => ({ ...(h.character || h), id: 'h' + i }));
-          const all = { seen: 1, set: Object.fromEntries(book.rules.map((r) => [r.id, { on: !r.book.on }])) };
-          console.log(JSON.stringify([heroes.length, ...[null, {}, { seen: 1 }, all].map((laid) => D.whatMoves(heroes, was, { ...was, tableRules: laid && T.joinRules(book, laid) }).length)]))""")
-        self.assertEqual(got, [8, 0, 0, 0, 0])
+          // Points to spend are the one thing a sheet gets by itself: they are looked at alone.
+          const all = { seen: 1, set: Object.fromEntries(book.rules.filter((r) => r.id !== 'luck-points').map((r) => [r.id, { on: !r.book.on }])) };
+          const moves = (laid) => D.whatMoves(heroes, was, { ...was, tableRules: laid && T.joinRules(book, laid) });
+          console.log(JSON.stringify([[heroes.length, ...[null, {}, { seen: 1 }, all].map((laid) => moves(laid).length)],
+            moves({ set: { 'luck-points': { on: true } } }).map((h) => h.moves.map((m) => [m.name, m.was, m.now]))]))""")
+        self.assertEqual(got[0], [8, 0, 0, 0, 0])
+        self.assertEqual(got[1], [[["Action, luck and fate points: the most", None, 3], ["Action, luck and fate points: left", None, 3]]] * 8)
 
 
 @unittest.skipUnless(NODE, "needs node")

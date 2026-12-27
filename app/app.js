@@ -12,7 +12,7 @@ import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onLis
   classNamed, listsHere, notHere, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
 import { setContext, subscribe as onEvent } from './core/events.js';
-import { activeCampaign, heardOwnRules, pickActive, placeRules, rulesMoved } from './core/campaign.js';
+import { activeCampaign, heardCounts, heardOwnRules, pickActive, placeRules, rulesMoved } from './core/campaign.js';
 import { derive } from './core/derive.js';
 import { settleDeathSaves } from './core/engine.js';
 import * as session from './core/session.js';
@@ -194,6 +194,7 @@ async function nameSpells() {
   } catch { /* read again with the next change of the homebrew or the spells */ }
 }
 watch('tableRules', () => { recompute(); });
+watch('ruleCounts', () => { recompute(); });
 // Picked up, levelled, or changed by the DM: the page follows the hero.
 for (const key of ['character', 'homebrew', 'ready']) watch(key, () => wearLook());
 
@@ -919,19 +920,18 @@ function askAgainFor(kind, read = () => db.list(kind)) {
  * campaign, for the stamp of just these rules.
  */
 let rulesDrawn;
+let countsDrawn = null;
 async function readRules() {
   try {
     const c = await pickActive(await again(() => db.list('campaigns')));
-    if (rulesMoved(c) || getState().tableRules !== rulesDrawn) {
-      await session.refresh();
-      await placeRules(c);
-    }
+    if (rulesMoved(c) || getState().tableRules !== rulesDrawn) await session.refresh();
+    await placeRules(c);
   } catch (err) {
     if (!isAnswer(err)) askAgainFor('campaigns');
   }
-  const was = rulesDrawn;
-  rulesDrawn = getState().tableRules;
-  return was !== rulesDrawn;
+  const was = [rulesDrawn, countsDrawn];
+  ({ tableRules: rulesDrawn, ruleCounts: countsDrawn } = getState());
+  return was[0] !== rulesDrawn || was[1] !== countsDrawn;
 }
 
 /** The feed asks one question before it starts, and that can be lost too. */
@@ -1089,11 +1089,25 @@ async function watchTheTable() {
   // record is read again with every campaign, and when the DM comes back to this window from another of theirs.
   const rulesAgain = async () => {
     await heardOwnRules();
+    await heardCounts();
+    const counts = getState().ruleCounts;
     if (!await readRules()) return;
+    // A count of their own that the DM moved is told to whoever plays: what stands at a height may have to be played.
+    if (counts !== getState().ruleCounts && session.isOpen() && !session.isDm() && getState().characterId) {
+      const said = (await import('./ui/counts.js')).movedSays(getState().characterId, counts, getState().ruleCounts);
+      if (said) toast(said);
+    }
     if (HERO_SCREENS.includes(getState().mode)) await renderMode();
     renderWho();
   };
-  live.subscribe(['campaigns', 'rules-dm'], rulesAgain);
+  // A count may fall at a rest or with a new day: the DM's screen lets it. It looks by itself whether there is one.
+  const falls = () => { if (session.isDm() && getState().tableRules?.list.some((r) => r.lowers?.length)) import('./core/falls.js').then((m) => m.letFall(), () => {}); };
+  live.subscribe(['events', 'campaigns'], falls);
+  onEvent((e) => { if (e?.type === 'rest_long' || e?.type === 'day_advanced') falls(); });
+  watch('tableRules', falls);
+  falls();
+  // A count that moved can also bring a height nobody had reached, and its words are in the campaign.
+  live.subscribe(['campaigns', 'rules-dm', 'rule-counts'], rulesAgain);
   window.addEventListener('focus', () => { if (db.mode === 'server' && session.isDm()) rulesAgain(); });
 }
 
@@ -1409,7 +1423,7 @@ async function findRules(seat) {
     const list = await again(() => db.list('campaigns'));
     await seat;                // it brings the stamp of the rules
     await placeRules(await activeCampaign(list));
-    rulesDrawn = getState().tableRules;
+    ({ tableRules: rulesDrawn, ruleCounts: countsDrawn } = getState());
   } catch (err) { if (!isAnswer(err)) askAgainFor('campaigns'); }
 }
 

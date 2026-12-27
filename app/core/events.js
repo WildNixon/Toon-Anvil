@@ -353,7 +353,8 @@ function turnLine({ n, back, approach, stance, result, dc, total }) {
 /** A short human sentence for an event, used when no summary is supplied. */
 export function describe(type, p = {}) {
   switch (type) {
-    case 'rule_changed': case 'rule_step': case 'rule_roll': return ruleLine(type, p, getState().tableRules);
+    case 'rule_changed': case 'rule_step': case 'rule_roll':
+      return ruleLine(type, p, getState().tableRules, (getState().characters || []).find((c) => c.id === p.hero)?.name);
     case 'day_advanced':     return `Day ${p.day} dawns`;
     case 'faction_standing': return `${p.name || 'A faction'}: ${standingWords(p.value)}`;
     case 'region_moved':     return `The party crossed into ${p.regionName || 'a new region'}`;

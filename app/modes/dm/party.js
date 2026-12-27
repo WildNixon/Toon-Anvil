@@ -24,6 +24,7 @@ import {
   CHECK_TYPES, askWords, callLines, chanceOf, closeLine, heroCheck, isCheck, madeIt, newCall, readCalls, takeCheckRolls, tally, usualAbility,
 } from '../../core/checks.js';
 import { tiltWords } from '../../core/tilts.js';
+import { standingAt } from '../../core/trackers.js';
 import { logAll, logOf, query, subscribe as onLogged } from '../../core/events.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
@@ -120,7 +121,7 @@ export function partyPanel(characters, sources, { packs = false, saves: open = t
     const state = r.hp.current <= 0 ? 'down' : frac <= 0.5 ? 'bloodied' : frac < 1 ? 'hurt' : 'unhurt';
     const fill = el('span', { class: `hp-fill is-${state}` });
     fill.style.width = `${Math.max(0, Math.min(100, frac * 100))}%`;
-    const said = [...r.conditions, r.exhaustion ? `exhaustion ${r.exhaustion}` : null].filter(Boolean);
+    const said = [...r.conditions, r.exhaustion ? `exhaustion ${r.exhaustion}` : null, ...standingAt(getState().tableRules, r.id, getState().ruleCounts)].filter(Boolean);
     const who = heroCell(characters[i], r);
     if (said.length) who.append(el('div', { class: 'party-said' }, said.join(', ')));
     main.append(el('tr', {}, who,

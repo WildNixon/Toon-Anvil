@@ -29,6 +29,21 @@ and are left as they are.
   chest says what it holds, and a player who puts in more is told so. You can put in what you like.
 - **A rule of your own that came in from a file counts on the sheets.** What it adds or takes off
   is in the numbers of the heroes it is for, and it stands among their features as "Table rule".
+- **Count anything your table counts.** On Mechanics, "Make a count": stress, a standing with a
+  guild, a doom that comes nearer. You say what it is called, how far it goes, and what happens on
+  the way: words, or a number on attack rolls, damage, Armor Class, saving throws, checks or Speed.
+  You move it with plus and minus, there or on the Screen under Campaign, and it is live on every
+  phone: on Now, Hero, in the encounter room, among the features and in House rules. A height that
+  nobody has reached is never sent to a player, and one that is only words you can keep to
+  yourself. It can fall by itself at a long rest or with each new day. Every step is in the Story.
+  "Renown" is ready to be made from, and other rules that are not built yet offer the same form.
+- **Wear and repair.** Turned on, each weapon, armor and shield can get marks that take from its
+  numbers until they are mended. How many, what they take, and whether a worn out thing still
+  works is yours to set. The marks go along in a trade and into the party chest.
+- **Things that grow.** Give one thing in somebody's pack a few heights with words and effects, and
+  raise it by a deed or when its bearer has the level. It counts while it is in use.
+- **Points that a player spends.** "Action, luck and fate points" can be turned on, and you can make
+  points of your own that come back at a rest, with a new level, or never.
 - **"Leave it out" for a missing spell.** World, Spells: a spell that your homebrew names and that
   your table does without is no longer listed as missing, and holds no feature back. It can be
   asked for again.

@@ -1282,6 +1282,11 @@ RULE_NEVER = {"ability_set", "ability_increase", "spell_dc", "hp_max", "hp_bonus
 # Where one ability may stand for another. Only what is named here: the sheet reads
 # hit points with no scope at all, so a word nobody thought of could reach them.
 RULE_SCOPES = {"unarmored_defense", "attack", "spell_attack", "initiative", "save"}
+# What a count is made of, for a phone to draw it: how it is used, whose it is, who moves it, when a pool comes back.
+RULE_COUNT = {"shape": {"score", "points", "die"}, "on": {"hero", "table", "item"}, "whose": {"dm", "player"},
+              "back": {"short", "long", "level", "never"}}
+RULE_DICE = {"d4", "d6", "d8", "d10", "d12", "d20"}
+RULE_COUNT_MOST = 100
 RULE_REFUSED = ("not saved: a rule of the table cannot change an ability score, a spell save DC "
                 "or the most hit points a hero has.")
 _NO_KEYS = {"__proto__", "constructor", "prototype"}
@@ -1366,6 +1371,24 @@ def _values_seen(values, settings: list) -> dict:
     return {s["key"]: values[s["key"]] for s in settings if s["key"] in values and fits(s, values[s["key"]])}
 
 
+def _count_seen(r: dict) -> dict:
+    """What a rule counts, from closed lists and whole numbers within bounds."""
+    def small(n):
+        return _whole(n, 0, RULE_COUNT_MOST)
+    out = {k: r[k] for k, may in RULE_COUNT.items() if isinstance(r.get(k), str) and r[k] in may}
+    if isinstance(r.get("range"), list) and len(r["range"]) == 2 and all(small(n) for n in r["range"]) and r["range"][0] <= r["range"][1]:
+        out["range"] = list(r["range"])
+    if small(r.get("starts")):
+        out["starts"] = r["starts"]
+    if isinstance(r.get("dice"), list) and (dice := [d for d in r["dice"][:6] if isinstance(d, str) and d in RULE_DICE]):
+        out["dice"] = dice
+    falls = [{"at": x["at"], "by": x["by"]} for x in _dicts(r.get("lowers"))[:4]
+             if isinstance(x.get("at"), str) and x["at"] in ("long", "day") and small(x.get("by"))]
+    if falls:
+        out["lowers"] = falls
+    return out
+
+
 def _own_rule_seen(r: dict, reached) -> dict | None:
     """A rule the DM made, field by field, or None when it is none a player may have."""
     if not isinstance(r.get("id"), str) or not _OWN_RULE.match(r["id"]) or not isinstance(r.get("name"), str) \
@@ -1379,6 +1402,7 @@ def _own_rule_seen(r: dict, reached) -> dict | None:
         out["source"] = {"from": r["source"]["from"]}       # never the file's name or its page
     if isinstance(r.get("hooks"), list):
         out["hooks"] = [h for h in r["hooks"][:40] if isinstance(h, str) and _RULE_WORD.match(h)]
+    out.update(_count_seen(r))
     for key, seen in (("settings", _settings_seen(r.get("settings"))), ("rules", _effects_seen(r.get("rules")))):
         if seen:
             out[key] = seen

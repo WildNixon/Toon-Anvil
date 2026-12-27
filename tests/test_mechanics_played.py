@@ -322,6 +322,52 @@ class ThePack(Played):
         self.assertNotIn("Holds", kim.inner_text(".trade-cols"))
 
 
+class WhatIsCounted(Played):
+    """The counts a DM makes are in tests/test_trackers_played.py. These two are ready."""
+
+    def sheet(self, kim):
+        return kim.evaluate("""async () => { const d = (await import('/core/store.js')).getState().derived;
+            const w = d.attacks.find((a) => a.name === 'Longsword'); return [w?.attackBonus ?? null, w?.damageBonus ?? null, d.ac]; }""")
+
+    def test_wear_and_repair(self):
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "inventory": [
+            {"id": "ls", "name": "Longsword", "kind": "weapon", "category": "Martial Melee Weapons", "damage": "1d8 slashing", "equipped": True, "qty": 1},
+            {"id": "cm", "name": "Chain Mail", "kind": "armor", "category": "Heavy Armor", "ac": "16", "equipped": True, "qty": 1}]})
+        kim = self.open("pack", token=self.kim)
+        kim.wait_for_selector(".item")
+        self.assertEqual(kim.locator(".item-marks").count(), 0)
+        hit, harm, ac = self.sheet(kim)
+        self.change("wear", "Gear and loads", "Turn it on")
+        more = "button[aria-label='Longsword: one mark more']"
+        kim.wait_for_selector(more)
+        for n in (1, 2):
+            kim.evaluate("async () => (await import('/ui/taps.js')).newTap('wear:ls:1')")
+            kim.click(more)
+            self.shows(kim, f"{n} of 3 marks, \u2212{n} to attack rolls", ".item")
+        kim.click("button[aria-label='Chain Mail: one mark more']")
+        self.shows(kim, "1 of 3 marks, \u22121 to Armor Class", ".panel")
+        self.assertEqual(self.sheet(kim), [hit - 2, harm, ac - 1])
+        self.shows(self.mech(), "Kim Ironhand: Armor Class from", ".mech-side")
+        self.change("wear", "Gear and loads", most=2, weapon="both", armor="none", end="broken")
+        self.shows(kim, "2 of 2 marks, of no use until it is mended", ".item")
+        self.assertEqual(self.sheet(kim), [None, None, ac])
+        kim.click("button[aria-label='Longsword: mend one']")
+        self.shows(kim, "1 of 2 marks, \u22121 to attack rolls, \u22121 to damage", ".item")
+        self.assertEqual(self.sheet(kim), [hit - 1, harm - 1, ac])
+        self.change("wear", "Gear and loads", "Turn it off")
+        self.until(kim, "() => !document.querySelector('.item-marks') && !document.querySelector('.item-worn')")
+        self.assertEqual(self.sheet(kim), [hit, harm, ac])
+        self.assertEqual(self.disk("characters", "kim")["inventory"][0]["marks"], {"wear": 1}, "what is on it stays")
+
+    def test_luck_points(self):
+        kim = self.phone()
+        self.change("luck-points", "Minds, souls and standing", "Turn it on", most=2, back="short")
+        self.shows(kim, "Action, luck and fate points", "main")
+        kim.click("main .stone-line:has-text('Action, luck and fate points') button >> nth=0")
+        self.came(lambda: self.disk("characters", "kim").get("resourceState"), {"rule:luck-points": 1})
+        self.shows(kim, "roll once more, or have a foe roll once more", "body")
+
+
 class ZNothingLeftOut(unittest.TestCase):
     """Last in the file, so that every test before it has run."""
 
@@ -329,7 +375,7 @@ class ZNothingLeftOut(unittest.TestCase):
         if len(PLAYED) < 9:
             self.skipTest("only some of this file was run")
         press = {r["id"]: {s["key"] for s in r.get("settings", []) if not s.get("waits")} for r in RULES.values()
-                 if not r.get("waits") and not r.get("kept") and r.get("lock") != "always" and not r.get("switchWaits")}
+                 if not r.get("waits") and not r.get("kept") and not r.get("makes") and r.get("lock") != "always" and not r.get("switchWaits")}
         press = {rid: keys for rid, keys in press.items() if keys or not RULES[rid].get("lock")}
         self.assertEqual(PLAYED, press)
 

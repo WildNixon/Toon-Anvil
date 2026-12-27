@@ -75,6 +75,7 @@ const left = () => !container || container.dataset.rendered !== NAME;
 // The five tabs are the five places of the rail, so the address says which is open.
 // Another window of the DM's may change a rule: the chances on Main and what a hit does go by it.
 watch('tableRules', () => { if (!left()) drawSoon(); });
+watch('ruleCounts', () => { if (!left()) drawSoon(); });
 watch('part', ({ part }) => { if (left() || !isTab(part) || part === mine.tab) return; mine.tab = part; remember(); draw(); });
 
 export async function render(root) {
