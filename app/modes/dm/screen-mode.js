@@ -7,9 +7,11 @@
  *   Talk            the talk, and the people of the scene
  *   Campaign        chapters, counters, factions, house rules, what comes
  *
- * It has two ways to stand. "Set up" shows what the book leaves open, with
- * something to fill it. "Run" shows what is there and nothing that was not
- * kept, and a scene opens on the tab it is played on.
+ * It has two ways to stand, and the switch is beside the title at the top
+ * (app.js). "Set up" shows what the book leaves open, with something to fill
+ * it. "Run" shows what is there and nothing that was not kept, and a scene
+ * opens on the tab it is played on. Main begins with what is left to do in the
+ * one, and with the scene that is played in the other.
  *
  * Nothing here is a second copy: the fight is runner.js, the talk social.js, a
  * day or a clock core/strikes.js, a box read aloud core/adventure.js. What this
@@ -63,9 +65,9 @@ const kept = keepPages();
 const turn = inTurn();
 const EMPTY = sceneOf({ id: '', parts: [] });
 
-// Which tab, and Set up or Run, are this device's: two screens of one DM may differ.
+// Which tab is this device's, as Set up or Run is: two screens of one DM may differ.
 const KEY = 'toonanvil.dmscreen';
-const mine = { tab: 'main', run: false, ...(() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })() };
+const mine = { tab: 'main', ...(() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })() };
 const remember = () => { try { localStorage.setItem(KEY, JSON.stringify(mine)); } catch { /* the next visit starts on Main */ } };
 
 const left = () => !container || container.dataset.rendered !== NAME;
@@ -165,7 +167,7 @@ function stand() {
   // Monsters the DM added stand with the book's.
   const found = { ...read, foes: [...read.foes, ...thingsOf(scene, 'foe').filter((x) => x.record).map((x) => ({ id: x.record, count: 1 }))] };
   const top = scene ? chapterOf(scenes, scene.id) : null;
-  return { ctx, campaign, pages, root, scenes, scene, heroes, found, run: mine.run,
+  return { ctx, campaign, pages, root, scenes, scene, heroes, found, run: getState().run,
     level: heroes.length ? Math.round(heroes.reduce((n, d) => n + d.level, 0) / heroes.length) : 1,
     people: castOf(everybody.filter((p) => !p._error), campaign),
     gaps: scene ? openGaps(scene, read) : [], drafts: scene ? draftsOf(scene) : [], draftsOf,
@@ -191,16 +193,15 @@ async function pickScene(id) {
   forgetThing();
   if (!await save((c) => { c.screen = { ...(c.screen || {}), scene: id }; })) return;
   // While it runs, a scene opens on the tab it is played on. A fight that is on stays in sight.
-  if (mine.run && !fight.started) go(opensOn(page));
+  if (getState().run && !fight.started) go(opensOn(page));
 }
 
-function setRun(on) {
-  mine.run = on;
+watch('run', () => {
+  if (left()) return;
   forgetWriting();
   forgetThing();
-  remember();
   draw();
-}
+});
 
 /* ------------------------------------------------------------------ */
 /* drawing                                                             */
@@ -224,7 +225,7 @@ function paint() {
   const body = el('div', { class: 'scr-body', role: 'region', 'aria-label': TABS[mine.tab] },
     { main: mainTab, combat: combatTab, out: outTab, talk: talkTab, campaign: campaignTab }[mine.tab](S));
   const middle = el('div', { class: 'desk-middle' }, ...[sendNotice(), campaign ? dueStrip(() => ({ campaign, keep: adopt })) : null,
-    !S.scene && campaign && mine.tab === 'main' && !S.run ? noScene(S) : null, body].filter(Boolean));
+    !S.scene && campaign && mine.tab === 'main' ? noScene(S) : null, body].filter(Boolean));
   container.replaceChildren(sceneBar(S), el('div', { class: 'desk' }, middle, deskSide(S, mine.tab, tools)));
   keys.mark(container);
   publish();
@@ -234,7 +235,8 @@ function sceneBar(S) {
   const at = S.scenes.indexOf(S.scene);
   const step = (n, words) => btn(words, () => pickScene(S.scenes[at + n].id), { off: !S.scenes[at + n], name: `${words} scene`, keep: `scr:step:${n}` });
   return el('div', { class: 'scr-bar' },
-    el('div', { class: 'scr-mode', role: 'group', 'aria-label': 'How the screen stands' }, btn('Set up', () => setRun(false), { pressed: !S.run, kind: S.run ? 'ghost small' : 'small', keep: 'scr:setup' }), btn('Run', () => setRun(true), { pressed: S.run, kind: S.run ? 'small' : 'ghost small', keep: 'scr:run' })),
+    el('p', { class: `scr-stands${S.run ? ' is-run' : ''}`, role: 'status' }, el('strong', {}, S.run ? 'Running. ' : 'Setting up. '),
+      !S.scene ? (S.run ? 'There is no scene to run yet.' : 'A scene comes first.') : S.run ? 'Only what you kept is here.' : S.gaps.length ? `${S.gaps.length} still open in this scene.` : 'Nothing is open in this scene.'),
     S.scenes.length ? el('div', { class: 'scr-scene' }, step(-1, 'Before'), el('select', { 'aria-label': 'The scene', 'data-keep': 'scr:scene', onChange: (e) => pickScene(e.target.value) },
       S.scenes.map((p) => el('option', { value: p.id, selected: p === S.scene || null }, `${'\u2003'.repeat(Math.min(Math.max((p.depth || 1) - 1, 0), 3))}${p.name || 'No name'}`))), step(1, 'Next')) : null,
     S.chapter.top && S.chapter.top !== S.scene ? el('span', { class: 'muted fine' }, S.chapter.top.name) : null);

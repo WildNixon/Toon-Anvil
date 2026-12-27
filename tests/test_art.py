@@ -57,12 +57,12 @@ class Pictures(unittest.TestCase):
         from_app = node("""const { CLASSES } = await import('./app/ui/classes.js'); console.log(JSON.stringify(Object.keys(CLASSES)));""")
         self.assertEqual(sorted(from_app), sorted(self.table["class"][2]))
 
-    def test_every_deed_has_a_medal_and_no_two_share_one(self):
+    def test_every_deed_has_a_medal_and_every_medal_a_deed(self):
         src = (ROOT / "app/ui/art.js").read_text()
         medals = dict(re.findall(r"(\w+): '(\w+)'", src[src.index("const DEEDS"):src.index("export const deedArt")]))
         deeds = set(re.findall(r"\bid: '(\w+)'", (ROOT / "app/core/deeds.js").read_text()))
         self.assertEqual(set(medals), deeds)
-        self.assertEqual(sorted(medals.values()), sorted(self.table["deeds"][2]))
+        self.assertEqual(set(medals.values()), set(self.table["deeds"][2]))
 
 
 class Things(unittest.TestCase):

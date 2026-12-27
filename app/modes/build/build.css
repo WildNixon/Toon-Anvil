@@ -99,6 +99,8 @@
 }
 :where([data-seat='player']) .skill-pick .pick-what { font-weight: 400; }
 :where([data-seat='player']) .skill-pick.is-on .pick-what { font-weight: 700; }
+:where([data-seat='player']) .skill-pick.is-shut { cursor: not-allowed; }
+:where([data-seat='player']) .skill-pick.is-shut .pick-what { color: var(--muted); }
 :where([data-seat='player']) .skill-has { font-size: 14px; font-weight: 600; color: var(--ok); }
 :where([data-seat='player']) .skill-pick input { flex: none; width: 20px; height: 20px; margin: 0; }
 :where([data-seat='player']) .skill-pick .act { min-width: 44px; padding-inline: 6px; }

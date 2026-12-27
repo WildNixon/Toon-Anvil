@@ -179,7 +179,7 @@
 .thread-lines li + li { border-top: 1px solid var(--etch); }
 .thread-lines small { display: block; font-family: var(--ui); font-size: 14px; color: var(--muted); }
 .deeds { display: grid; gap: 12px; margin: 6px 0 12px; }
-.deeds li { display: block; padding-left: 14px; border-left: 3px solid var(--gold); line-height: 1.35; }
+.deeds li { display: block; padding-left: 14px; border-left: 5px solid var(--metal, var(--gold)); line-height: 1.35; }
 .deeds strong { display: block; font-family: var(--ui); font-size: 17px; color: var(--accent-text); }
 .deeds small { display: block; font-family: var(--ui); font-size: 14px; color: var(--muted); }
 

@@ -23,6 +23,7 @@ import { CLASSES, classOf, crest, wearClass } from './ui/classes.js';
 import * as audio from './core/audio.js';
 import * as sfx from './core/sfx.js';
 import * as moments from './ui/moments.js';
+import * as deedsDesk from './ui/deeds-desk.js';
 import * as perf from './core/perf.js';
 import { menuOf, partIn, placeOf, screenIn } from './core/places.js';
 import { icon } from './ui/icons.js';
@@ -360,7 +361,8 @@ export async function selectCharacter(id) {
     ...(character?.campaignId ? { campaignId: character.campaignId } : {}) });
   setState({ characterId: id, character });
   recompute();
-  localStorage.setItem('toonanvil.lastCharacter', id);
+  // Who was in hand in a sandbox is gone with it, and must not take the place of who was before.
+  if (!getState().ephemeral) localStorage.setItem('toonanvil.lastCharacter', id);
   await showWhoIsInHand();
   return character;
 }
@@ -706,6 +708,32 @@ function renderSeatPlaque() {
   wearLook();
 }
 
+/**
+ * Set up or Run, beside the title and nowhere else. It is about the DM's one
+ * screen, so a press from any other place opens that screen. It is this
+ * device's: two screens of one DM may differ.
+ */
+const RUN = 'toonanvil.dmrun';
+setState({ run: (() => { try { return (localStorage.getItem(RUN) ?? String(JSON.parse(localStorage.getItem('toonanvil.dmscreen'))?.run)) === 'true'; } catch { return false; } })() });
+function stand(run) {
+  setState({ run });
+  try { localStorage.setItem(RUN, String(run)); } catch { /* it starts in Set up the next time */ }
+  if (getState().mode !== 'dm-screen') go('dm-screen');
+}
+function renderStanding() {
+  const host = $('#standing');
+  const { run } = getState();
+  host.hidden = !session.isDm();
+  document.documentElement.toggleAttribute('data-run', run && !host.hidden);
+  if (!host.firstChild) {
+    host.append(...[[false, 'Set up', 'scr:setup', 'Everything, with what is still open to fill'], [true, 'Run', 'scr:run', 'Only what you play with']]
+      .map(([on, words, keep, title]) => el('button', { type: 'button', title, 'data-keep': keep, onClick: () => stand(on) }, words)));
+  }
+  [...host.children].forEach((b, i) => b.setAttribute('aria-pressed', String(Boolean(i) === run)));
+  deedsDesk.seatChanged();
+}
+watch('run', renderStanding);
+
 let navShows = '';         // what the menu was last built for
 let workshopOpen = false;
 
@@ -729,6 +757,7 @@ function navButton(address, label, { pic = null, cls = '' } = {}) {
  */
 function renderNav() {
   renderSeatPlaque();
+  renderStanding();
   const nav = $('#modes');
   const dm = session.isDm();
   const { mode, part, marks = {} } = getState();
@@ -1290,6 +1319,7 @@ watch('mode', () => { newest = renderMode(); });
 // ui/moments.js. The level-up card used to be wired right here as a
 // one-off; now it is one row in a table the next ceremony can join.
 moments.install();
+deedsDesk.install();
 
 /* ------------------------------------------------------------------ */
 /* boot                                                                */

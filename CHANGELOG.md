@@ -21,6 +21,22 @@ makes, a species, a background, a feat and a whole class of your own in Build,
 and more of a PDF read. Reload any page that is still open.
 
 ### Added
+- **Deeds are given by the DM.** While the DM runs the game, the app notices when a hero
+  earns one and tells the DM, on whatever page they are. Send gives it, "Not this one"
+  turns it down, and until then the player hears nothing. What happens in Set up, or with
+  no DM, earns none.
+- **A deed is announced in full**: the room goes dark, light turns behind the medal, and
+  the name stands in large letters. It says it once, never blocks a tap, and has its own
+  place for a sound.
+- **Five difficulties for deeds**: Easy, Fair, Hard, Heroic and Legendary, each with its
+  own badge of set stones. Eleven new deeds fill the upper steps, from Slayer to Living legend.
+- **Build and the Market stop at the limit.** At the number of class skills, Expertise,
+  cantrips or prepared spells the rest is locked until one is taken back. A spell above
+  the hero's slots, a subclass before its level, a level past 20 or past the DM's grant,
+  and a class twice are locked too. Scores are rolled once, and the starting package is
+  taken once.
+- **"Lift the limits"** in the DM's Setup opens Build again for a house rule.
+- **The hit point flask is on Now** as well as on the Hero's Numbers.
 - **A new app icon**: the anvil and the glowing die. iPhones get an icon of their own size.
 - **Pictures on the player's screens.** Pixel art made for this app: a class emblem, a
   picture for each kind of thing in the pack and at the Market, conditions, spell
@@ -191,6 +207,12 @@ and more of a PDF read. Reload any page that is still open.
   from one that used up its room by thinking.
 
 ### Changed
+- **Set up and Run are one switch beside "Dungeon Master"**, on every page. On Main, Set
+  up shows what is still open and Run shows the scene being played.
+- **Deeds mean what they say.** A critical on a 19 is no natural twenty, a hero made at
+  level five is not Seasoned, the app's own lines do not count as journal entries, and an
+  evening is a day of play. "Called it" is gone.
+- **At a table, coin comes from the DM.** A player can still write down coin that was lost.
 - An empty answer from Ollama is said in words, "The model sent no words back", for
   every job a model on your computer does. It was taken for an answer before. A
   model that used up its room before it wrote a word is said to have done that.
@@ -208,6 +230,11 @@ and more of a PDF read. Reload any page that is still open.
   the hero, spells by name, uses and what brings them back. Rules you saved stay.
 
 ### Fixed
+- **The hit point flask was hidden on phones** whenever the quick button was there, which
+  is always but in a sandbox. So it seemed to vanish when a sandbox was left.
+- **Leaving a sandbox** brings back the hero who was in hand before.
+- **Two quick presses** can no longer buy with the same coin, take two starting packages,
+  or pick one skill too many.
 - **A tap on the hero's bar is not lost** when a hit from the DM draws the bar again
   under the finger.
 - **A total typed for a save is not wiped** when another player answers first. The

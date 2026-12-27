@@ -265,7 +265,7 @@ function stockPanel() {
       el('td', {}, String(n)),
       el('td', {}, el('button', {
         class: `act small ${can ? '' : 'ghost'}`,
-        disabled: !derived || n <= 0 || !step.sells,
+        disabled: !can || n <= 0 || !step.sells,
         title: !step.sells ? 'You are not served here' : n <= 0 ? 'Sold out' : can ? '' : 'Not enough coin',
         'aria-label': `Buy ${item.name} for ${asPrice(price)}`,
         onClick: () => buy(item, price),
@@ -418,11 +418,16 @@ async function pay(item, priceCp) {
   }
 
   const from = shop;
+  let short = false;
   await saveCharacter((c) => {
+    // As the purse is now: a trade may have emptied it since it was looked at.
+    short = toCopper(c.currency || {}) < priceCp;
+    if (short) return c;
     c.currency = subtractCoins(c.currency || {}, priceCp);
     c.inventory = [...(c.inventory || []), bought];
     return c;
   });
+  if (short) { draw(); toast('Not enough coin', 'bad'); return null; }
   toast(`Bought ${bought.name} for ${asPrice(priceCp)}`, 'ok');
   // Stamped with the campaign's day so the Deck's spending chart has a
   // real x-axis - unstamped, every purchase piled up at day zero.
@@ -476,7 +481,11 @@ const sureOf = (item, many, price) => askSheet(`Sell ${many > 1 ? `${many} × ` 
   el('p', {}, `${UNSAID}. You get ${price}, for what it looks to be. It may be worth more.`),
   el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(true) }, 'Sell it')], 'Keep it');
 
-/** Coin that came or went with no shop in it: a reward, a bribe, a bet. */
+/**
+ * Coin that came or went with no shop in it: a reward, a bribe, a bet. At a
+ * table what comes is the DM's to give (Treasure, or a trade), and nobody can
+ * lose more than they have.
+ */
 function adjustPanel() {
   const key = `purse:${getState().characterId}`;         // an amount is meant for one hero
   const amt = el('input', { type: 'number', value: '10', min: '0', 'aria-label': 'How much coin', 'data-keep': key });
@@ -485,19 +494,22 @@ function adjustPanel() {
     coin.append(el('option', { value: c, selected: c === 'gp' }, c.toUpperCase()));
   }
   const by = (way) => () => adjustPurse(way * Math.round(+amt.value * COIN_CP[coin.value]));
-  return el('div', { class: 'purse-adjust' }, el('span', {}, 'Coin from elsewhere'), amt, coin,
-    el('button', { class: 'act ghost small', onClick: by(1) }, 'Gain'),
+  const seated = session.isOpen() && !session.isDm();
+  return el('div', { class: 'purse-adjust' }, el('span', {}, seated ? 'Coin spent elsewhere. What you gain comes from the DM.' : 'Coin from elsewhere'), amt, coin,
+    seated ? null : el('button', { class: 'act ghost small', onClick: by(1) }, 'Gain'),
     el('button', { class: 'act ghost small', onClick: by(-1) }, 'Lose'));
 }
 
 async function adjustPurse(cp) {
   if (!cp) return;
-  const { derived } = getState();
-  const next = Math.max(0, derived.copper + cp);
+  let next = null;
   await saveCharacter((c) => {
-    c.currency = subtractCoins(c.currency || {}, derived.copper - next);
+    const had = toCopper(c.currency || {});
+    next = had + cp;
+    if (next >= 0) c.currency = subtractCoins(c.currency || {}, -cp);
     return c;
   });
+  if (next < 0) { toast('You do not have that much', 'bad'); return; }
   await logAfter('gold_change', stampDay({ delta: cp, total: fromCopper(next) },
     campaign), { campaignId: campaign?.id });
   draw();

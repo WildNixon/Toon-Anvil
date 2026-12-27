@@ -257,7 +257,7 @@ function makeHeld(seat) {
 
   /** On the owner's own computer, what the server would have kept from a player. */
   function openToPlayers(ev) {
-    if (['section_filed', 'clock_effect', 'social_turn'].includes(ev.type)) return false;
+    if (['section_filed', 'clock_effect', 'social_turn', 'play_marked', 'deed_passed'].includes(ev.type)) return false;
     const list = { clock_advanced: 'clocks', faction_standing: 'factions' }[ev.type];
     return !list || some(me.campaign?.[list]).some((x) => x.public
       && x.id === (list === 'clocks' ? ev.payload?.clockId : ev.payload?.factionId));

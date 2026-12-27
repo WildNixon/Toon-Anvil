@@ -71,6 +71,7 @@ export const OWN = {
   talk: { label: 'A talk opens', gain: 0.3 },
   'quest-done': { label: 'A quest is finished', gain: 0.4 },
   'day-turns': { label: 'A new day', gain: 0.32 },
+  deed: { label: 'A deed earned', gain: 0.42, instead: 'level-up' },
   secret: { label: 'A secret or a rumour', gain: 0.3 },
   reaction: { label: 'A reaction is called', gain: 0.34 },
   'turn-done': { label: 'You end your turn', gain: 0.28 },

@@ -10,6 +10,7 @@
  *
  * A thing nobody has named yet: ask core/itemkind.js, never the true record.
  */
+import { TIERS, TIER_NAMES } from '../core/deeds.js';
 import { el } from '../core/store.js';
 import { itemKind } from '../core/itemkind.js';
 
@@ -62,7 +63,14 @@ const COINS = { pp: 'platinum', gp: 'gold', ep: 'electrum', sp: 'silver', cp: 'c
 export const coinArt = (coin) => art('coins', COINS[coin]);
 const PINS = { location: 'place', npc: 'person', faction: 'faction', quest: 'quest', party: 'party' };
 export const pinArt = (kind) => art('pins', PINS[kind] || 'place', 32);
-const DEEDS = { natural_twenty: 'die', natural_one: 'skull', first_blood: 'sword', back_from_the_brink: 'heart', stood_back_up: 'shield',
-  word_kept: 'key', a_new_chapter: 'book', seasoned: 'mountain', legend_in_the_making: 'crown', well_rested: 'moon', first_spell: 'star',
-  spellslinger: 'dragon', took_a_beating: 'chest', called_it: 'coins', quick_draw: 'boot', chronicler: 'scroll', well_met: 'hands', regular: 'campfire' };
-export const deedArt = (id) => art('deeds', DEEDS[id], 64);
+const DEEDS = { natural_twenty: 'die', natural_one: 'skull', first_blood: 'sword', slayer: 'dragon', scourge: 'dragon', twice_blessed: 'die', back_from_the_brink: 'heart',
+  stood_back_up: 'hands', nine_lives: 'heart', took_a_beating: 'shield', carved_from_stone: 'shield', quick_draw: 'boot', first_spell: 'star', spellslinger: 'star', storm_of_spells: 'star', a_new_chapter: 'book',
+  seasoned: 'mountain', legend_in_the_making: 'crown', living_legend: 'crown', well_rested: 'moon', word_kept: 'key', job_done: 'chest', trusted_hand: 'chest', well_met: 'hands',
+  first_bargain: 'coins', chronicler: 'scroll', regular: 'campfire', pillar_of_the_table: 'campfire' };
+export const deedArt = (id, size = 64) => art('deeds', DEEDS[id], size);
+/** How hard a deed is to come by: its word, and as many of five stones set as it is hard. */
+export function deedBadge(tier) {
+  const n = TIERS.indexOf(tier) + 1;
+  return n ? el('span', { class: `deed-badge is-${tier}` },
+    el('span', { class: 'deed-stones', 'aria-hidden': 'true' }, TIERS.map((_, i) => el('i', { class: i < n ? 'is-set' : '' }))), TIER_NAMES[tier]) : null;
+}

@@ -284,6 +284,7 @@ function grantPanel(character) {
 function paintNow(main, character, d) {
   const fighting = session.isOpen() && !session.isDm() && Boolean(liveRecord()?.combatants?.length);
   main.append(grantPanel(character));
+  if (d.hp.max > 0) main.append(el('div', { class: 'panel rivets hero-hp is-now' }, hpFlask(d)));
   if (d.hp.current === 0 && d.hp.max > 0) main.append(el('div', { class: 'panel rivets' }, deathPanel(d)));
   main.append(effectsPanel());
   if (d.concentration || character.concentrationLast) main.append(focusLine(d));
@@ -387,6 +388,7 @@ function figure(k, v, sub, { cls = '', onClick = null } = {}) {
  * Who they are and how they are: the crest and the name, the flask with the
  * numbers a table asks for around it, and beside it everything that moves it.
  */
+const hpFlask = (d) => flask({ id: `play-hp:${getState().characterId}`, title: '', value: d.hp.current, max: d.hp.max, temp: d.hp.temp });
 function heroPanel(d) {
   const ch = getState().character || {};
   const mine = classOf(ch);
@@ -419,7 +421,7 @@ function heroPanel(d) {
   const ac = figure('AC', d.ac, d.acSource, { cls: 'is-ac' });
   ac.prepend(shield());
   const hp = el('div', { class: 'stat hero-hp' }, el('div', { class: 'k' }, 'HP'),
-    flask({ id: `play-hp:${ch.id}`, title: '', value: d.hp.current, max: d.hp.max, temp: d.hp.temp }));
+    hpFlask(d));
   // The maximum in force is a table's rolled number, not the rules' - said
   // out loud, since every other figure on this screen is derived.
   if (!d.hp.derived) hp.append(el('span', { class: 'chip accent' }, 'rolled'));

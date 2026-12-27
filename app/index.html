@@ -156,6 +156,8 @@ document.head.append(l)})})()</script>
 <link rel="modulepreload" href="./core/spellwork.js">
 <link rel="modulepreload" href="./ui/art.js">
 <link rel="modulepreload" href="./core/itemkind.js">
+<link rel="modulepreload" href="./core/deeds.js">
+<link rel="modulepreload" href="./ui/deeds-desk.js">
 </head>
 <body>
 <div id="app">
@@ -163,6 +165,7 @@ document.head.append(l)})})()</script>
     <header class="topbar">
       <div class="brand">Toon<em>Anvil</em></div>
       <button id="seat" class="seat-plaque" type="button"></button>
+      <div id="standing" class="standing" role="group" aria-label="How the DM's screen stands" hidden></div>
       <button id="find" class="find-open" type="button" title="Find anything (Ctrl+K or /)"
         aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K /"><svg viewBox="0 0 24 24" fill="none"
         stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path

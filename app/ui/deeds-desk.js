@@ -1,0 +1,97 @@
+/**
+ * DEEDS, THE DM'S SIDE - who has earned one, and the word that sends it.
+ *
+ * Only what happens while the DM runs the game counts, and nothing is given
+ * out by itself: a deed waits here until the DM sends it. The line that sends
+ * it (`deed_awarded`) is the deed. The player's phone reads that and nothing
+ * else (ui/moments.js), and at a table only a DM may write it.
+ *
+ * Pressing Run or Set up is a line too (`play_marked`), because which of the
+ * DM's screens was open is nothing the record could otherwise say.
+ */
+
+import { el, getState, toast, watch } from '../core/store.js';
+import { log, logAll, subscribe as onEvent, wholeLog } from '../core/events.js';
+import { countInWords, isRunning, owedDeeds } from '../core/deeds.js';
+import * as live from '../core/live.js';
+import * as session from '../core/session.js';
+import * as sfx from '../core/sfx.js';
+import { deedBadge } from './art.js';
+
+let host = null;
+let owed = [];              // { hero, name, deed }
+let folded = false;
+let said = 0;               // how many there were when the DM was last told
+let timer = null;
+let marking = null;
+const busy = new Set();
+
+const on = () => session.isDm() && getState().run;
+const key = (o) => `${o.hero}:${o.deed.id}`;
+
+/** Say in the log that the game runs, or stands. Once: a second screen of the DM's changes nothing. */
+export function markPlay(running) {
+  marking = (marking || Promise.resolve()).then(async () => {
+    if (!session.isDm() || isRunning(await wholeLog()) === running) return;
+    await log('play_marked', { on: running }, { characterId: null });
+  }).catch(() => {});      // offline: the next look tries again
+  return marking;
+}
+
+async function look() {
+  if (!on()) { owed = []; paint(); return; }
+  await markPlay(true);
+  const heroes = getState().characters || [];
+  owed = owedDeeds(await wholeLog(), heroes.map((c) => c.id))
+    .map((o) => ({ ...o, name: heroes.find((c) => c.id === o.hero)?.name || 'A hero' }));
+  if (!on()) owed = [];
+  if (owed.length > said) { folded = false; sfx.play('dm-asks'); }
+  said = owed.length;
+  paint();
+}
+
+const soon = (ms = 700) => { clearTimeout(timer); timer = setTimeout(() => look().catch(() => {}), ms); };
+
+async function settle(list, type) {
+  const now = list.filter((o) => !busy.has(key(o)));
+  if (!now.length) return;
+  now.forEach((o) => busy.add(key(o)));
+  paint();
+  try {
+    await logAll(now.map((o) => [type, { deed: o.deed.id, title: o.deed.title, tier: o.deed.tier }, { characterId: o.hero }]));
+    owed = owed.filter((o) => !now.includes(o));
+    said = owed.length;
+    if (type === 'deed_awarded') toast(now.length === 1 ? `${now[0].name} has it: ${now[0].deed.title}` : `${now.length} deeds sent`, 'ok');
+  } catch (err) { toast(err.message || String(err), 'bad'); }
+  now.forEach((o) => busy.delete(key(o)));
+  paint();
+}
+
+function paint() {
+  host ||= document.body.appendChild(el('section', { id: 'deeds-desk', class: 'deeds-desk', 'aria-label': 'Deeds waiting for your word' }));
+  host.hidden = !owed.length;
+  if (!owed.length) { host.replaceChildren(); return; }
+  const many = owed.length === 1 ? 'A deed waits for your word' : `${owed.length} deeds wait for your word`;
+  const held = document.activeElement?.closest('#deeds-desk') ? document.activeElement.dataset.keep : null;
+  host.replaceChildren(
+    el('div', { class: 'dd-head' }, el('strong', { role: 'status' }, many),
+      el('button', { class: 'act ghost small', 'data-keep': 'deeds:fold', 'aria-expanded': String(!folded), onClick: () => { folded = !folded; paint(); } }, folded ? 'Show' : 'Later')),
+    ...(folded ? [] : [
+      el('ul', {}, owed.map((o) => el('li', {},
+        el('div', { class: 'dd-what' }, el('span', { class: 'dd-who' }, o.name), el('strong', {}, o.deed.title, ' ', deedBadge(o.deed.tier)), el('span', { class: 'muted fine' }, o.deed.line)),
+        el('div', { class: 'btnrow' },
+          el('button', { class: 'act small', 'data-keep': `deeds:send:${key(o)}`, disabled: busy.has(key(o)), 'aria-label': `Send ${o.deed.title} to ${o.name}`, onClick: () => settle([o], 'deed_awarded') }, 'Send'),
+          el('button', { class: 'act ghost small', disabled: busy.has(key(o)), 'aria-label': `Do not give ${o.name} ${o.deed.title}`, onClick: () => settle([o], 'deed_passed') }, 'Not this one'))))),
+      owed.length > 1 ? el('button', { class: 'act ghost small', onClick: () => settle([...owed], 'deed_awarded') }, `Send all ${countInWords(owed.length)}`) : null].filter(Boolean)));
+  if (held) host.querySelector(`[data-keep="${CSS.escape(held)}"]`)?.focus();
+}
+
+/** Called once from boot. It does nothing on a player's screen. */
+export function install() {
+  onEvent((ev) => { if (!ev.type.startsWith('deed_')) soon(); });
+  live.subscribe(['events', 'characters'], () => soon(900));
+  watch('run', () => { if (!getState().run) markPlay(false); soon(0); });
+  soon(1500);
+}
+/** The seat may have changed: called whenever the menu is drawn. */
+export const seatChanged = () => { if (Boolean(on()) !== Boolean(host && !host.hidden)) soon(300); };

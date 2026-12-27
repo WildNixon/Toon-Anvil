@@ -3,7 +3,9 @@
 
 .scr-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-bottom: 10px; }
 .scr-bar .fine { margin: 0; }
-.scr-mode { display: flex; gap: 4px; }
+.scr-stands { margin: 0; color: var(--muted); }
+.scr-stands strong { color: var(--ink); }
+.scr-stands.is-run strong { color: var(--accent-text); }
 .scr-scene { display: flex; gap: 6px; align-items: center; flex: 1 1 320px; min-width: 0; max-width: 640px; }
 .scr-scene select { flex: 1 1 auto; min-width: 0; width: auto; }
 .scr-body { padding-top: 12px; }

@@ -23,9 +23,11 @@
  * audible half only where this device asked for it.
  */
 
-import { el, getState } from '../core/store.js';
-import { scene } from './art.js';
-import { subscribe as onEvent } from '../core/events.js';
+import { el, getState, watch } from '../core/store.js';
+import { deedArt, deedBadge, scene } from './art.js';
+import { subscribe as onEvent, logOf } from '../core/events.js';
+import { TIERS, awardedDeeds, countInWords } from '../core/deeds.js';
+import * as live from '../core/live.js';
 import * as sfx from '../core/sfx.js';
 import { itemKind } from '../core/itemkind.js';
 
@@ -177,6 +179,76 @@ function levelUp(ev) {
   setTimeout(() => wrap.remove(), 7000);
 }
 
+/* ------------------------------------------------------------------ */
+/* a deed, the grandest of them                                        */
+/* ------------------------------------------------------------------ */
+
+const DEED_MS = 8000;
+const TOLD = 'toonanvil.deeds';   // hero -> the deeds this device has seen
+const dm = () => document.documentElement.dataset.seat === 'dm';
+let looking = null;
+
+function told() { try { return JSON.parse(localStorage.getItem(TOLD)) || {}; } catch { return {}; } }
+
+/**
+ * Light behind a medal, the name in the grandest letters, and what it was for.
+ * Nothing in it takes a press: any tap anywhere puts it away and does what it
+ * would have done, because the table does not wait for applause.
+ */
+export function showDeeds(deeds, count = deeds.length) {
+  if (!deeds.length) return null;
+  document.querySelector('.moment-deed')?.remove();
+  const one = deeds.length === 1;
+  const medal = (d, size) => el('div', { class: 'deed-medal' }, deedArt(d.id, size));
+  // The hardest of them sets the light, the letters and how many sparks fly.
+  const tier = TIERS[Math.max(0, ...deeds.map((d) => TIERS.indexOf(d.tier)))];
+  const sparks = Array.from({ length: 12 + 9 * TIERS.indexOf(tier) }, (_, i) => el('i', { style: `--i:${i}` }));
+  const card = el('div', { class: `deed-card${one ? '' : ' is-many'}` },
+    el('div', { class: 'deed-eyebrow' }, one ? 'Deed earned' : `${countInWords(deeds.length)} deeds earned`),
+    ...(one ? [medal(deeds[0], 160), el('div', { class: 'deed-title' }, deeds[0].title), deedBadge(deeds[0].tier), el('div', { class: 'deed-line' }, deeds[0].line)]
+      : [el('ul', {}, deeds.slice(0, 5).map((d, i) => el('li', { style: `--i:${i}` }, medal(d, 64),
+        el('div', {}, el('strong', {}, d.title, ' ', deedBadge(d.tier)), el('span', {}, d.line)))))]),
+    el('div', { class: 'deed-count' }, `${count === 1 ? 'Your first deed' : `${countInWords(count)} deeds to your name`}. They are kept in your Story.`));
+  const wrap = el('div', { class: `moment moment-deed is-${tier}`, role: 'status' },
+    el('div', { class: 'deed-rays', 'aria-hidden': 'true' }), el('div', { class: 'deed-sparks', 'aria-hidden': 'true' }, sparks), card);
+  layer().append(wrap);
+  sfx.play('deed');
+  const away = () => { wrap.remove(); removeEventListener('pointerdown', away, true); };
+  // The tap that rolled the die is not the one that puts it away.
+  setTimeout(() => addEventListener('pointerdown', away, true), 700);
+  setTimeout(away, DEED_MS);
+  return wrap;
+}
+
+/** One thing at a time: a level-up or a card that says "Down" goes first. */
+function whenQuiet(fn, tries = 40) {
+  if (tries && document.querySelector('.levelup-overlay, #moments .moment:not(.moment-deed)')) setTimeout(() => whenQuiet(fn, tries - 1), 400);
+  else fn();
+}
+
+/**
+ * Has the DM sent the hero in hand one that this device has not said? The first
+ * look at a hero only takes note: nobody wants a year of deeds at once.
+ */
+async function lookForDeeds() {
+  const hero = getState().characterId;
+  if (!hero || dm()) return;
+  const earned = awardedDeeds(await logOf(['deed_awarded'], { own: hero }), hero);
+  if (getState().characterId !== hero) return;
+  const all = told();
+  const had = all[hero];
+  const fresh = earned.filter((d) => !had?.includes(d.id));
+  if (had && !fresh.length) return;
+  all[hero] = [...new Set([...(had || []), ...earned.map((d) => d.id)])];
+  try { localStorage.setItem(TOLD, JSON.stringify(all)); } catch { return; }   // else it would be said every time
+  if (had) whenQuiet(() => { if (getState().characterId === hero && !dm()) showDeeds(fresh, earned.length); });
+}
+
+const lookSoon = (ms) => {
+  clearTimeout(looking);
+  looking = setTimeout(() => lookForDeeds().catch(() => {}), ms);   // offline: the next line looks again
+};
+
 /** One subscriber for every moment. Called once from boot. */
 export function install() {
   onEvent((ev) => {
@@ -186,4 +258,9 @@ export function install() {
     if (ev.type === 'level_up') levelUp(ev);
     else if (m.title) show(m);
   });
+  // The DM's word comes with the news, or from this very device where one screen is both.
+  onEvent((ev) => { if (ev.type === 'deed_awarded') lookSoon(300); });
+  live.subscribe(['events'], () => lookSoon(500));
+  watch('characterId', () => lookSoon(600));
+  lookSoon(2500);
 }

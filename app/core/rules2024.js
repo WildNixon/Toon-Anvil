@@ -544,6 +544,23 @@ export function spellBudget(clsDef, classLevel = 1) {
 export const onLists = (s, lists) => (s.classes?.length ? s.classes.some((n) => lists.includes(n)) : Boolean(s.custom));
 
 /**
+ * The highest level at which this hero may prepare the spell: what the slots of
+ * a class that has it on its list reach, counted by that class's own levels.
+ */
+export function spellReach(ch, classesDef, spell, homebrew = []) {
+  return Math.max(0, ...(ch.classes || []).map((entry) => {
+    const def = classesDef.find((c) => c.id === String(entry.class).toLowerCase());
+    if (!spellBudget(def, entry.level)) return 0;
+    const lists = def.id === 'bard' && entry.level >= 10 ? [def.name, 'Cleric', 'Druid', 'Wizard'] : [def.name];
+    if (!(def.custom ? (def.spellList || []).some((s) => s.name === spell.name) : onLists(spell, lists))) return 0;
+    const { as } = castingOf(entry, classesDef, homebrew);
+    if (as === 'warlock') return PACT_SLOTS[Math.min(20, entry.level || 1)].lvl;
+    // One that pays with points of its own has no slots to count by.
+    return as ? spellSlotsFor([entry], classesDef).length : 9;
+  }));
+}
+
+/**
  * What is wrong with a character's chosen spells, if anything: picks a
  * class list never offered, cantrips filed as spells (or the reverse),
  * counts over budget. Pure; ids resolve against the spells compendium.

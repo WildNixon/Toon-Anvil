@@ -35,7 +35,7 @@ const M = {
 };
 
 const OF = {
-  session_start: 'bell', session_end: 'bell', level_up: 'up', feature_gained: 'up',
+  session_start: 'bell', session_end: 'bell', level_up: 'up', deed_awarded: 'crown', feature_gained: 'up',
   rest_short: 'moon', rest_long: 'moon', inspiration_gained: 'spark', inspiration_spent: 'spark',
   encounter_start: 'sword', encounter_end: 'sword', initiative: 'die', roll: 'die', attack: 'sword',
   crit: 'burst', fumble: 'torn', damage_dealt: 'sword', damage_taken: 'drop', healed: 'heart',

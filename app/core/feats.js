@@ -175,21 +175,33 @@ export function skillsDue(ch, classes) {
  * question by itself.
  */
 export function skillLines(ch, derived, classes) {
+  const { n, held, over } = skillRoom(ch, derived, classes);
+  const off = held < n ? n - held : over;
+  const word = off === 1 ? 'skill' : 'skills';
+  return [
+    ...(derived?.choices || []).filter((c) => c.twice).map((c) => ({ key: c.key, text: `${c.twice} is taken twice (${c.name})` })),
+    ...(n && off ? [{ key: 'skills', text: held < n ? `${off} more ${word}` : `${off} class ${word} too many` }] : []),
+  ];
+}
+
+/**
+ * How many class skills there may be and are: { n, held, over, room, from }.
+ * `room` is how many more may be ticked, and Infinity when nobody can count it.
+ * `from` names those to pick from, and is empty when any will do.
+ */
+export function skillRoom(ch, derived, classes) {
   const given = new Set([
     ...(derived?.choices || []).filter((c) => c.ticks).map((c) => c.value),
     ...(derived?.features || []).flatMap((f) => (f.effects || []).filter((e) => e.type === 'proficiency' && e.kind === 'skill'))
       .flatMap((e) => (e.values || []).map((s) => s.toLowerCase()))]);
   const own = new Set((ch.skills || []).map((s) => s.toLowerCase()).filter((s) => s in SKILLS && !given.has(s)));
-  const { n } = skillsDue(ch, classes);
+  const { n, from } = skillsDue(ch, classes);
   // A tick may be the answer that homebrew still waits for, and nobody can
   // count what it says in words only.
   const open = (derived?.choices || []).filter((c) => c.ticks && !c.value && /^brew:/.test(c.key)).length;
-  const off = own.size < n ? n - own.size : (derived?.features || []).some(saysMore) ? 0 : Math.max(0, own.size - n - open);
-  const word = off === 1 ? 'skill' : 'skills';
-  return [
-    ...(derived?.choices || []).filter((c) => c.twice).map((c) => ({ key: c.key, text: `${c.twice} is taken twice (${c.name})` })),
-    ...(n && off ? [{ key: 'skills', text: own.size < n ? `${off} more ${word}` : `${off} class ${word} too many` }] : []),
-  ];
+  const vague = !n || (derived?.features || []).some(saysMore);
+  return { n, held: own.size, over: vague ? 0 : Math.max(0, own.size - n - open),
+    room: vague ? Infinity : Math.max(0, n + open - own.size), from: vague || open ? [] : from };
 }
 
 const isSkill = (e) => (e.type === 'proficiency' && e.kind === 'skill') || (e.type === 'choice' && e.from === 'skills');

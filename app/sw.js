@@ -305,6 +305,7 @@ const SHELL = [
   './version.js',
   './audio/voice-worklet.js',
   './ui/soundtoggle.js',
+  './ui/deeds-desk.js',
   './ui/moments.js',
   './ui/qr.js',
   './ui/vendor/qrcodegen.js',
