@@ -27,7 +27,7 @@ import { bandOf, idOf, isCurrentKey, isWritten, markOf, rulesFor, WRITTEN } from
 import { hashString } from '../core/rng.js';
 import { mainAbilities, traitsOf } from '../sim/closest.js';
 import { inFight, spentBy } from '../sim/ownhero.js';
-import { BARE, bareWords, CASTERS, weaponWords } from '../sim/scales/how-good.js';
+import { BARE, BARE_DOUBT, bareWords, CASTERS, weaponWords } from '../sim/scales/how-good.js';
 import { readRolls } from '../core/tilts.js';
 
 /** The band of the first campaign, and of an answer kept without one. Every other answer brings its own: bandOf(). */
@@ -87,17 +87,19 @@ const isOver = (result) => result.after > bandOf(result) || result.before > band
 /** Is most of it attacks with a weapon that were hardly seen? One that came out strong was seen well enough. */
 const isHardlySeen = (item) => !isOver(item.result) && weaponsOf(item).most;
 
+/** Was it measured beside a hero with no subclass, because no fight shows what the standard one gives? */
+const standsBare = ({ brew, result, campaign }) => !result.own && isWritten(campaign) && BARE.includes(String(brew.class).toLowerCase());
 /**
  * What else is to be known of its answer: that its rules for weapons are hardly
  * seen, and that it stood beside a hero with no subclass. Sentences, or none. The
  * list, the bench, the printed page and the guide all say them, beside thinWords().
  */
 export function cautionsOf(item) {
-  const { brew, result, campaign } = item;
+  const { result } = item;
   const { names } = weaponsOf(item);
   const strong = isOver(result);
   return [names.length && weaponWords(inWords(names), names.length, strong),
-    !result.own && isWritten(campaign) && BARE.includes(String(brew.class).toLowerCase()) && bareWords(result.against, strong)].filter(Boolean);
+    standsBare(item) && bareWords(result.against, strong)].filter(Boolean);
 }
 
 /** Why its answer says little about it, in words, or ''. The list and the bench say the same. */
@@ -283,6 +285,7 @@ export function doubtsOf(item) {
     result.back && 'You went back to your own numbers.',
     changesOf(brew, result).some((c) => c.hand) && 'A number in it is your own.',
     isThin(countsOf(brew, campaign)) && 'Less than half of it was measured, so the change may only make up for what is missing.',
+    result.before > 0 && standsBare(item) && BARE_DOUBT,
     result.before < 0 && weaponsOf(item).names.length && 'What it does to attacks with a weapon is hardly seen here, so the change may only make up for that.',
     isWrongWay(result) && (result.before > 0 ? 'It came out too strong, and this should make it stronger still.' : 'It came out too weak, and this should make it weaker still.'),
     isStillOff(result) && 'It is still not level after the change.',

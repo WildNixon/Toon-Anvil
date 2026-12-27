@@ -257,6 +257,8 @@ function unseen(f, cls, book, campaign, pays) {
   return rules.every((e) => e.type === 'resource') ? 'pool' : 'quiet';
 }
 
+/** In the written campaign the friends are there, and a rule has to say what they get. */
+const WHY_WRITTEN = ['helps others, and no rule of it that these fights play says what they get', 'help others, and no rule of theirs that these fights play says what they get'];
 const WHY = {
   others: ['helps others, and the others in a simulated fight have no sheet', 'help others, and the others in a simulated fight have no sheet'],
   words: ['has no rule yet, only words', 'have no rule yet, only words'],
@@ -292,7 +294,7 @@ export function notJudged(cls, sub, book, campaign = null) {
     return { fights: fights.length, missing: parts.filter((p) => fights.includes(p.f)).length };
   };
   const said = Object.keys(WHY).map((why) => [why, parts.filter((p) => p.why === why).map((p) => p.name)]).filter(([, n]) => n.length)
-    .map(([why, n]) => `${inWords(uniq(n))} ${WHY[why][uniq(n).length > 1 ? 1 : 0]}.`);
+    .map(([why, n]) => `${inWords(uniq(n))} ${(why === 'others' && isWritten(campaign) ? WHY_WRITTEN : WHY[why])[uniq(n).length > 1 ? 1 : 0]}.`);
   if (magic === false) said.unshift('It has magic, and the simulator can cast none of its spells.');
   return { all: features.length, seen: features.length - parts.length, share: features.length ? parts.length / features.length : 1,
     parts: parts.map(({ name, level, why }) => ({ name, level, why })), magic, words: said.join(' '),

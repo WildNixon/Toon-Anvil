@@ -165,6 +165,16 @@ export const EFFECT_TYPES = {
     measured: { trigger: 'reactionTrigger', response: 'response' },
     example: { name: 'Duck!', trigger: 'missed_by_attack', response: { kind: 'other' } },
   },
+  // What only the test fights play (app/sim/friends.js). The sheet of the hero
+  // has nowhere to write what a friend gets, so live.js never counts it.
+  friend_help: {
+    label: 'Help for friends',
+    hint: 'What the hero gives the others: an attack, a bonus, Hit Points. Only "Measure balance" and "Balance all" count it. The sheet shows the words',
+    always: true,
+    fields: { gives: 'helpGives', amount: 'grows', types: 'damageTypes', to: 'helpTo', feet: 'number?', when: 'helpWhen', lasts: 'helpLasts',
+              cost: 'cost', react: 'boolean', once: 'boolean', self: 'boolean', conc: 'boolean' },
+    example: { gives: 'temp', amount: '1d6', to: 1, when: 'bonus' },
+  },
   narrative_only: {
     label: 'Text only',
     hint: 'The default. Renders on the sheet; the engine ignores it.',
@@ -186,6 +196,25 @@ export const SUBSTITUTION_SCOPES = {
   initiative: 'Initiative',
   save: 'Saving throws',
 };
+
+/** What a friend gets, by the word of the rule. `amount`: must it say how much. */
+export const HELP_GIVES = {
+  strike: 'An attack at once', temp: 'Temporary Hit Points', heal: 'Hit Points back',
+  hit: 'A bonus to attack rolls', edge: 'Advantage on attack rolls', damage: 'Extra damage on a hit',
+  ac: 'A bonus to Armor Class', save: 'A bonus to saving throws', sure: 'Advantage on saving throws',
+  roll: 'A bonus to a roll that failed', again: 'A failed saving throw rolled again',
+  foil: "A lower roll for a foe's hit", less: 'Less damage from a blow', half: 'Resistance to damage',
+  ward: 'Disadvantage for whoever attacks them', move: 'A move',
+};
+export const HELP_NEEDS = new Set(['temp', 'heal', 'hit', 'damage', 'ac', 'save', 'roll', 'foil']);
+/** When it happens. The first five take a part of the hero's turn. */
+export const HELP_WHEN = {
+  bonus: 'As a Bonus Action', action: 'As an action', magic: 'As a Magic action', forgo: "In place of one of the hero's attacks",
+  always: 'Always, while the hero is up', hit: 'When the hero hits', turn: "At the start of the hero's turn", initiative: 'When a fight begins',
+  rest: 'After a rest', slot: 'When the hero spends a spell slot', healing: 'When the hero heals somebody', cantrip: 'When the hero casts a cantrip',
+  hurt: 'When a friend is hurt', struck: 'When an attack hits a friend', miss: 'When a friend misses', theirhit: 'When a friend hits', failed: 'When a friend fails a saving throw',
+};
+export const HELP_LASTS = { next: 'For one roll', round: "Until the hero's next turn", fight: 'For the whole fight' };
 
 /* ------------------------------------------------------------------ */
 /* helpers                                                             */
@@ -269,9 +298,25 @@ export function describeEffect(effect) {
       return `On a natural ${(effect.natRange || [1]).join(' or ')}: roll on ${effect.rollTable
         ? `"${effect.rollTable}"` : 'the table of this subclass'}`;
     case 'reaction_option': return `Reaction: ${effect.name}`;
+    case 'friend_help': {
+      const much = Array.isArray(effect.amount) ? effect.amount.map(([l, n], i) => (i ? `${n} from level ${l}` : n)).join(', ') : effect.amount;
+      const who = effect.to === 'all' ? 'every friend near' : Number(effect.to) === 1 || !effect.to ? 'one friend' : `up to ${effect.to} friends`;
+      return `Help for ${who}${effect.self ? ' and the hero' : ''}: ${HELP_GIVES[effect.gives] || effect.gives}${much ? ` (${much})` : ''}${effect.types?.length ? ` (${effect.types.join(', ')})` : ''}. ${HELP_WHEN[effect.when] || effect.when}`
+        + (effect.react ? ', with a Reaction' : '') + (effect.cost ? ` - ${effect.cost.amount} ${effect.cost.resource}` : '');
+    }
     case 'narrative_only':  return 'Text only';
     default: return t.label;
   }
+}
+
+/** What is wrong with "1d6 + cha", or with a number that grows by the level, or null. */
+function amountProblem(said, columns, slot) {
+  if (Array.isArray(said)) {
+    if (!said.length || !said.every((s, i) => Array.isArray(s) && isWhole(s[0], 1, 20) && (!i || s[0] > said[i - 1][0]))) return 'Levels from 1 to 20, the lowest first, such as "1d8, 10: 1d10"';
+    return said.map(([, v]) => amountProblem(String(v), columns, slot)).find(Boolean) || null;
+  }
+  const bare = String(said).replace(/\b\d{0,2}d(?:4|6|8|10|12|20)\b/g, '3').replace(/[a-z_]+/gi, (w) => (isDieColumn(w, columns) || (slot && w === 'slot') ? '3' : w));
+  return formulaProblem(bare, columns) && (/\d*d\d/.test(bare) ? 'Dice such as 1d6, 2d8 or 1d8 + cha' : formulaProblem(bare, columns));
 }
 
 const ABILITY = /^(str|dex|con|int|wis|cha)$/;
@@ -366,6 +411,18 @@ export function effectProblems(effect, columns = []) {
       if (e.natRange && !(e.natRange.length && e.natRange.every((n) => isWhole(n, 1, 20)))) bad('natRange', 'Numbers from 1 to 20, such as 1, 2');
       break;
     case 'reaction_option': need('name', 'Give it a name'); break;
+    case 'friend_help': {
+      if (need('gives', 'Choose what they get') && !Object.hasOwn(HELP_GIVES, e.gives)) bad('gives', 'Choose what they get');
+      if (need('when', 'Choose when it happens') && !Object.hasOwn(HELP_WHEN, e.when)) bad('when', 'Choose when it happens');
+      const much = e.amount !== undefined && e.amount !== null && String(e.amount).trim() !== '';
+      if (HELP_NEEDS.has(e.gives) && !much) bad('amount', 'Say how much, such as 1d6 or pb');
+      else if (much && amountProblem(e.amount, columns, e.when === 'slot')) bad('amount', amountProblem(e.amount, columns, e.when === 'slot'));
+      if (e.to !== undefined && e.to !== 'all' && (Array.isArray(e.to) || String(e.to).trim() === '' || formulaProblem(e.to, columns))) bad('to', 'A number, "all", or a sum such as pb');
+      if (e.feet !== undefined && !(Number(e.feet) > 0) && !Array.isArray(e.feet)) bad('feet', 'A number of feet, such as 30');
+      if (e.lasts && !Object.hasOwn(HELP_LASTS, e.lasts)) bad('lasts', 'Choose how long it lasts');
+      if (e.cost && !(e.cost.amount >= 1 && e.cost.resource)) bad('cost', 'Say how many it costs, 1 or more');
+      break;
+    }
     default: break;
   }
   return out;

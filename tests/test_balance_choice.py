@@ -163,6 +163,20 @@ out.own = [{ castsAs: 'cleric' }, {}].map((more) => b.cautionsOf({ ...item(brew(
         self.assertIn("the change may only make up for that", got["up"]["doubts"])
         self.assertEqual(got["own"], [1, 0])
 
+    def test_a_strong_one_beside_a_hero_with_no_subclass_is_not_cut_by_keep_all(self):
+        got = rules("""
+const cut = { ...written(0.3), after: 0.01, applied: [{ at: { featureIndex: 0, effectIndex: 0, path: 'dice' }, from: '3d8', to: '1d8' }], check: { before: 0.3, after: 0.01 } };
+const up = { ...written(-0.3), after: -0.01, applied: [{ at: { featureIndex: 0, effectIndex: 0, path: 'dice' }, from: '3d8', to: '4d8' }], check: { before: -0.3, after: -0.01 } };
+const edge = f('Cold Edge', { type: 'damage_rider', dice: '3d8', damageType: 'cold', trigger: 'on_hit' });
+const row = (c, result, campaign = W) => { const it = { ...item(brew('q', c, edge)), status: 'done', campaign, result }; return [b.groupOf(it), b.inKeepAll(it), b.doubtsOf(it).join(' ')]; };
+for (const c of ['rogue', 'monk', 'fighter']) out[c] = row(c, cut);
+out.weak = row('rogue', up); out.first = row('rogue', { ...cut, by: null }, null);
+""")
+        why = "It stood beside a hero with no subclass, so nobody can say that it is too strong."
+        self.assertEqual((got["rogue"], got["monk"]), (["change", False, why],) * 2, "it stays in the list, to be taken one by one")
+        self.assertEqual((got["fighter"], got["weak"]), (["change", True, ""],) * 2)
+        self.assertEqual(got["first"][1:], [True, ""], "the first campaign goes on as it did")
+
     def test_whoever_asks_what_is_old_says_which_measure_is_the_standard(self):
         got = rules("out.is = m.STANDARD; out.names = [first, second, undefined, { campaign: 'own-a1', measure: 1 }].map(m.nameOf); out.by = m.namedBy(second);")
         self.assertEqual(got, {"is": "written-1", "names": ["the first test campaign", "the standard test campaign", "the first test campaign", "your own test campaign"],
@@ -429,7 +443,7 @@ class OnTheScreen(balance.Bench):
         self.all_in(page)
         said = self.section(page, "Not judged (2)")
         self.assertIn("Not judged against Cleric (Life Domain), the class you chose", said)
-        self.assertRegex(said, r"Order 1.* help others, and the others in a simulated fight have no sheet")
+        self.assertRegex(said, r"Order 1.* help others, and no rule of theirs that these fights play says what they get")
         self.assertIn("So nothing is said of it: this does not mean that it is weak, or strong.", said)
         self.assertNotRegex(said, r"% (under|over|weaker|stronger)")
         self.fits(page)

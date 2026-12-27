@@ -125,6 +125,7 @@ export function executableSplit(brew, plays = null) {
       .map((t) => [t, NOT_EXECUTED[t]]),
   );
   if (unrun.action_option) reasons.action_option = `no fight shows what they do${plays ? '' : '; only damage to one foe is counted'}`;
+  if (unrun.friend_help) reasons.friend_help = plays ? 'there is no map, so a move given to a friend counts for nothing' : 'no friend is helped in these fights';
   if (plays && unrun.condition_immunity) reasons.condition_immunity = 'no foe in these fights lays that condition on a hero';
   if (unrun.reaction_option) {
     // Per-instance honesty in the same {type: reason} shape the play
@@ -168,7 +169,7 @@ export function stateOf(names, immune = null) {
 }
 
 /** What a rule can give a friend that the written campaign plays (friends.js says what each is). Moving without being struck is not among it: there is no map. */
-export const GIVES = new Set(['strike', 'hit', 'edge', 'damage', 'ac', 'save', 'roll', 'temp', 'heal', 'foil']);
+export const GIVES = new Set(['strike', 'hit', 'edge', 'damage', 'ac', 'save', 'sure', 'roll', 'again', 'temp', 'heal', 'foil', 'less', 'half', 'ward']);
 /** What a spell gives friends for as long as it is held, by its mechanics (Bless, Heroism), or null. */
 export function lendsOfSpell(mech) {
   const more = mech?.upcast?.kind === 'targets' ? mech.upcast.perLevel : 0;
@@ -244,7 +245,9 @@ const whyInert = (e, campaign) => (isWritten(campaign) ? (inert(e, null, campaig
  * not, `why` 'area', 'turn', 'heals' or 'part'.
  */
 export function notWeighed(thing, beside = null, book = null, campaign = null) {
-  const found = (x) => (x?.features || []).flatMap((f) => (f.effects || []).filter((e) => inert(e, book, campaign))
+  // The button of a feature whose help for friends is played says the same thing over again.
+  const again = (f, e) => /^(?:action|reaction)_option$/.test(e.type) && f.effects.some((h) => h.type === 'friend_help' && !inert(h, book, campaign));
+  const found = (x) => (x?.features || []).flatMap((f) => (f.effects || []).filter((e) => inert(e, book, campaign) && !again(f, e))
     .map((e) => ({ name: f.name || e.name, is: inert(e, book, campaign), why: whyInert(e, campaign),
       what: whyInert(e, campaign) === 'heals' ? Object.values(e.byLevel).flat().filter((n) => isHealing(n, book)).map((n) => n.toLowerCase()) : [JSON.stringify(e)] })));
   const theirs = new Set(found(beside).flatMap((r) => r.what));
@@ -252,7 +255,7 @@ export function notWeighed(thing, beside = null, book = null, campaign = null) {
   for (const { name, is, why, what } of found(thing)) {
     if (what.every((w) => theirs.has(w))) continue;
     const had = out.get(name);
-    if (had && had.why !== why) out.set(`${name}|${why}`, { name, more: is === 'more', ...(why ? { why } : {}) });
+    if (had && (had.why || null) !== why) out.set(`${name}|${why}`, { name, more: is === 'more', ...(why ? { why } : {}) });
     else out.set(name, { name, more: is === 'more' && (had?.more ?? true), ...(why ? { why } : {}) });
   }
   return [...out.values()];

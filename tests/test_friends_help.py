@@ -52,6 +52,45 @@ out.dealt = dealt(...fighter(always('damage', 3)));
             self.assertGreater(said, 1, name)
             self.assertLess(abs(really - said) / said, 0.25, f"{name}: really {really}, credited {said}")
 
+    def test_every_other_way_to_help_is_played_and_credited_no_more_than_it_did(self):
+        """What a homebrew feature may say beside those above. Each against the same party without it."""
+        got = rules(PARTY + CREDIT + """
+const f = (when, gives, more = {}) => ({ type: 'friend_help', when, gives, to: 1, ...more });
+const ways = {
+  sure: f('always', 'sure', { to: 'all' }), half: f('always', 'half', { to: 'all' }), ward: f('always', 'ward', { to: 'all' }),
+  hurt: f('hurt', 'less', { amount: 'level + 5', react: true }), halved: f('hurt', 'less', { react: true }), struck: f('struck', 'foil', { amount: '1d8', react: true }),
+  miss: f('miss', 'roll', { amount: '1d10', react: true }), theirhit: f('theirhit', 'damage', { amount: 'level', react: true }), failed: f('failed', 'again', { react: true }),
+  begun: f('initiative', 'temp', { amount: '2 * level', to: 'all' }), rest: f('rest', 'temp', { amount: '3 * level', to: 'all' }),
+};
+const base = many('fighter');
+const total = ([a, b]) => { const h = harm(a, b); const d = dealt(a, b); return [h[0] + d[0], h[1] + d[1]]; };
+for (const [k, e] of Object.entries(ways)) out[k] = total([base, many('fighter', standard('fighter', e))]);
+""")
+        for name, (really, said) in got.items():
+            self.assertGreater(said, 0.02, name)
+            self.assertGreater(really, 0, name)
+            self.assertLess(said, really * 1.35 + 0.3, f"{name}: really {really}, credited {said}")
+
+    def test_help_that_takes_a_part_of_the_turn_or_a_price_is_worth_less_than_help_for_nothing(self):
+        got = rules(PARTY + """
+const f = (when, more = {}) => ({ type: 'friend_help', when, gives: 'temp', amount: 'level', to: 'all', ...more });
+const gift = (...e) => standardWith('fighter', e);
+const standardWith = (c, list) => { const s = standard(c, list[0]); s.features.at(-1).effects = list; return s; };
+const say2 = (list) => score(many('fighter', gift(...list)), many('fighter')).composite;
+out.free = say2([f('turn')]);
+out.magic = say2([f('magic')]);
+out.once = say2([f('bonus', { cost: { resource: 'Song', amount: 1 } }), { type: 'resource', name: 'Song', max: 1, recharge: 'long' }]);
+out.many = say2([f('bonus')]);
+out.none = say2([f('bonus', { cost: { resource: 'No Such Pool', amount: 1 } })]);
+out.slot = [say2([f('slot', { amount: 'slot' })]), score(many('cleric', standardWith('cleric', [f('slot', { amount: '3 * slot' })])), many('cleric')).composite];
+""")
+        self.assertGreater(got["free"], got["magic"])
+        self.assertGreater(got["many"], got["once"])
+        self.assertGreater(got["once"], got["none"])
+        self.assertEqual(got["none"], 0)
+        self.assertEqual(got["slot"][0], 0)       # a fighter has no slots
+        self.assertGreater(got["slot"][1], 0)
+
     def test_what_the_bard_and_the_cleric_are_credited_is_what_their_party_gained(self):
         """They move the most by it. Damage and harm together: a turn spent on friends is one not spent on a foe.
         The bard is credited too little and not too much, for a friend who stays up does more, and nobody counts that."""

@@ -404,9 +404,14 @@ class OnTheScreen(Bench):
         self.assertIn("nothing to measure", cannot)
         self.assertIn("Its class is Tinker", cannot)
         self.assertEqual(self.homebrew(), [], "nothing is saved by the measure")
-        self.press(page, "Keep all 2", LIST)
-        self.told(page, "2 subclasses are saved with the balanced numbers")
-        self.assertEqual(self.homebrew(), ["hot-one", "warm-one"])
+        # The monk stood beside a hero with no subclass: Keep all leaves it, says why, and it can be taken by itself.
+        self.assertIn("Not in Keep all. It stood beside a hero with no subclass, so nobody can say that it is too strong.", said)
+        self.press(page, "Keep all 1", LIST)
+        self.told(page, "One subclass is saved with the balanced numbers")
+        self.assertEqual(self.homebrew(), ["hot-one"])
+        page.click("button[aria-label='Keep: Warm One']")
+        self.told(page, "Warm One is saved with the balanced numbers")
+        self.came(self.homebrew, ["hot-one", "warm-one"])
         [rule] = self.disk("homebrew", "hot-one")["features"][0]["effects"]
         self.assertEqual((rule["base"], rule["ownNumbers"]), (12, {"base": 14}))
         # One by one: the thin one, and back again.
@@ -625,7 +630,7 @@ class OnTheScreen(Bench):
         self.shows(page, "Keep all 1", LIST)
 
     def test_gone_back_or_with_no_server(self):
-        page = self.bench()
+        page = self.bench(books={"Rime Almanac": ALMANAC[:-1] + book_of(sub("Warm One", "fighter", plate(13)))})
         self.library(page)
         self.all_in(page)
         self.cut(page)

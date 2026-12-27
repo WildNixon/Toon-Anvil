@@ -43,9 +43,18 @@ and are left as they are.
   Paladin's aura, the healing of the Life Domain, Bless and Heroism are used in the fights.
   Only what came of it is counted: damage that would not have been done, and harm that would
   have landed. The Bard comes out about 16 points stronger for it and the Cleric about 5, so
-  subclasses of those two are set beside a stronger one. The fights can also play an extra
-  attack, a bonus, temporary hit points or lessened damage for a friend, but the app cannot
-  read such a rule out of your own text yet.
+  subclasses of those two are set beside a stronger one.
+- **Your own subclass can help its friends too.** There is a new kind of rule, "Help for
+  friends": an attack at once, a bonus, Advantage, temporary Hit Points, healing, less damage,
+  and when it happens and what it costs. The app reads it out of the words where they say who
+  gets what, how much and when, and you can write it by hand or change it. Export and import
+  keep it. The sheet does nothing with it: it counts in "Measure balance" and "Balance all"
+  only. The reader misses wordings. On 40 new sentences it read 2 of the 24 that help at first,
+  and after it was mended 23 of the same ones, with no false alarm. The next new text will
+  do worse than that. "Balance all" counts the help but cannot change its numbers yet.
+- **"Keep all" leaves a strong Monk, Rogue or Wizard alone.** No fight shows what the standard
+  subclass of those three gives, so yours stood beside a hero with no subclass and looks
+  strong for that. The row says so, and you can still take the change by itself.
 - **What is guessed in that.** The three friends are all alike. A friend gives up nothing for a
   Reaction spent on the hero's word. How many friends an area reaches is a rule of thumb. That
   the Bard gains so much is accepted. The fold "How good this measure is" says so too.

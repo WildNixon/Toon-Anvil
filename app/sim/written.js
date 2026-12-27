@@ -250,7 +250,7 @@ function fight(F) {
     if (p?.resource) spend(p.resource, p.amount);
     else if (!p && l) {
       const { events, error, ...spent } = useSlot(character, sheet, l);
-      if (!error) { Object.assign(character, spent); hero.sync(sheet); slotSpent = true; }
+      if (!error) { Object.assign(character, spent); hero.sync(sheet); slotSpent = true; for (const h of rules) if (h.when === 'slot' && h.slots[l - 1]) lend({ ...h, amount: h.slots[l - 1] }, alive(foes).length ? weakest() : null); }
     }
   };
 
@@ -265,10 +265,19 @@ function fight(F) {
   const boonsOf = (a, kind) => (a.boons || []).filter((b) => b.gives === kind && (!b.aura || stands()));
   const sumOf = (a, kind, rng) => boonsOf(a, kind).reduce((n, b) => n + throwDice(b.amount, rng), 0);
   const spendBoons = (a, lasts, kinds = null) => { a.boons = a.boons.filter((b) => b.lasts !== lasts || (kinds && !kinds.includes(b.gives))); };
+  /** What the hero does when something befalls a friend: paid for, and the Reaction with it. */
+  const answers = (when, gives) => rules.find((h) => h.when === when && h.gives === gives && stands() && !(h.react && pc.reacted) && payable(h.cost));
+  const answer = (h) => {
+    if (h.cost && !spend(h.cost.resource, h.cost.amount || 1)) return false;
+    if (h.react) { pc.reacted = true; tally.reactions += 1; }
+    bump(cov.effectTypes, `friend:${h.gives}`);
+    bump(cov.features, h.name);
+    return true;
+  };
   /** The die for a roll that failed. By how much it failed nobody is told, so it is thrown at the first failure. */
-  const turnsIt = (a, short, rng) => {
+  const turnsIt = (a, short, rng, when = null) => {
     const b = boonsOf(a, 'roll')[0];
-    if (!b) return false;
+    if (!b) { const h = when && answers(when, 'roll'); return h && answer(h) ? throwDice(h.amount, rng) >= short : false; }
     a.boons = a.boons.filter((x) => x !== b);
     return throwDice(b.amount, rng) >= short;
   };
@@ -280,13 +289,17 @@ function fight(F) {
     const r = d20({ mod: table.hit, advantage: open, disadvantage: weak, rng });
     const plain = r.isCrit || (!r.isFumble && r.total >= f.ac) ? table.damage * (r.isCrit ? 1.6 : 1) : 0;
     let now = plain + (plain ? more : 0);
-    if (a.boons.length) {
+    if (a.boons.length || rules.some((h) => h.when === 'miss' || h.when === 'theirhit')) {
       const own = lendRng();
       let { nat, isCrit } = r;
       if (!open && boonsOf(a, 'edge').length) { nat = weak ? r.faces[0] : Math.max(nat, 1 + Math.floor(own.float() * 20)); isCrit = nat === 20; }
       const total = nat + table.hit + sumOf(a, 'hit', own);
-      const lands = isCrit || (nat !== 1 && (total >= f.ac || turnsIt(a, f.ac - total, own)));
-      now = lands ? table.damage * (isCrit ? 1.6 : 1) + more + sumOf(a, 'damage', own) : 0;
+      const lands = isCrit || (nat !== 1 && (total >= f.ac || turnsIt(a, f.ac - total, own, 'miss')));
+      const adds = lands ? boonsOf(a, 'damage').filter((b) => !b.once || b.used !== round) : [];
+      now = lands ? table.damage * (isCrit ? 1.6 : 1) + more + adds.reduce((n, b) => n + throwDice(b.amount, own), 0) : 0;
+      for (const b of adds) if (b.once) b.used = round;
+      const h = lands && answers('theirhit', 'damage');
+      if (h && answer(h)) now += throwDice(h.amount, own);
       spendBoons(a, 'next', ['hit', 'edge', 'damage']);
     }
     const real = now ? hurt(f, now, 'force', false) : 0;
@@ -306,7 +319,7 @@ function fight(F) {
     // What is held by concentration is reckoned as a condition held so is: it is lost early as often as not.
     const LASTS = h.conc ? 1.6 : turnsLeft();
     const p = foe ? chance(foe.ac - table.hit) : 0.65;
-    const swings = h.lasts === 'next' ? 1 : table.swings * (h.lasts === 'fight' ? LASTS : 1);
+    const swings = h.lasts === 'next' ? 1 : (h.once ? 1 : table.swings) * (h.lasts === 'fight' ? LASTS : 1);
     const rounds = h.lasts === 'fight' ? LASTS : 1;
     const worth = (a) => {
       if (h.gives === 'heal') return a.hp < a.max * 0.5 ? Math.min(a.max - a.hp, m) + (a.hp <= 0 ? table.swings * table.damage * 0.65 : 0) : 0;
@@ -320,6 +333,9 @@ function fight(F) {
       if (h.gives === 'roll') return (1 - (1 - m / 20) ** table.swings) * table.damage;
       if (h.gives === 'ac') return (m / 20) * coming() * rounds;
       if (h.gives === 'save') return (m / 20) * coming() * 0.25 * rounds;
+      if (h.gives === 'sure') return 0.2 * coming() * 0.25 * rounds;
+      if (h.gives === 'half') return 0.5 * coming() * rounds;
+      if (h.gives === 'ward') return 0.3 * coming() * rounds;
       return 0;
     };
     return allies.map((a) => ({ a, worth: worth(a) })).filter((x) => x.worth > 0).sort((x, y) => y.worth - x.worth || x.a.i - y.a.i).slice(0, to);
@@ -386,7 +402,8 @@ function fight(F) {
   };
   const bestAttack = (foe) => sheet.attacks.reduce((a, b) => { const w = worthOf(b, foe); return !a || w > a.worth ? { kind: 'attack', atk: b, worth: w } : a; }, null);
   const dcOf = (a) => (typeof a.save?.dc === 'number' ? a.save.dc : a.saveDc) || 8 + sheet.proficiencyBonus + Math.max(...Object.values(sheet.mods));
-  const actWorth = (a, foe) => harmWorth(a, foe) + lendWorth(a.lends, foe);
+  // What needs concentration is not begun while the hero holds something else.
+  const actWorth = (a, foe) => (conc && a.lends?.some((h) => h.conc) ? 0 : harmWorth(a, foe) + lendWorth(a.lends, foe));
   const harmWorth = (a, foe) => {
     if (a.lends?.length && !a.expectedDamage && !a.conditions) return 0;
     const list = a.aoe ? awake().slice(0, 3) : [foe];
@@ -564,6 +581,7 @@ function fight(F) {
     did.push({ act: a.name, surge });
     bump(cov.features, a.name);
     bump(cov.effectTypes, 'action_option');
+    if (a.lends?.some((h) => h.conc)) { drop(); conc = { key: a.name, held: [], lent: Math.max(0.1, lendWorth(a.lends, foe)) }; }
     for (const h of a.lends || []) lend(h, foe);
     if (a.lends?.length && !a.expectedDamage && !a.conditions) return;
     for (const f of a.aoe ? awake().slice(0, 3) : [foe]) {
@@ -716,9 +734,16 @@ function fight(F) {
   }
 
   /** A Reaction of the hero for a friend who is hurt: how much is left of the harm. */
-  const lessen = (n, part) => {
-    if (!sheet.friends || pc.reacted || !stands() || n <= 0) return n;
-    const re = (sheet.reactions || []).find((x) => forFriend(x) && (!x.damageTypes?.length || x.damageTypes.includes(part.type)) && payable(x.cost));
+  const lessen = (n, part, foe) => {
+    if (!sheet.friends || !stands() || n <= 0) return n;
+    const own = answers('hurt', 'less');
+    if (own && answer(own)) {
+      const left = own.amount ? Math.max(0, n - throwDice(own.amount, lendRng())) : Math.floor(n / 2);
+      if (own.mine && n > left) wound(pc, [{ amount: n - left, type: part.type }], 'shared', foe);
+      return left;
+    }
+    if (pc.reacted) return n;
+    const re = (sheet.reactions || []).find((x) => forFriend(x) && !rules.some((h) => h.when === 'hurt' && h.name === x.from) && (!x.damageTypes?.length || x.damageTypes.includes(part.type)) && payable(x.cost));
     if (!re || (re.cost && !spend(re.cost.resource, re.cost.amount || 1))) return n;
     pc.reacted = true;
     tally.reactions += 1;
@@ -735,7 +760,9 @@ function fight(F) {
     if (who !== pc) {
       const n = parts.reduce((s, p) => s + p.amount, 0);
       bare(who, n);
-      let now = lessen(n, parts[0]);
+      let now = lessen(n, parts[0], foe);
+      const halves = boonsOf(who, 'half');
+      if (halves.length && now) now = Math.floor(now * (1 - parts.reduce((s, p) => s + (halves.some((b) => !b.types?.length || b.types.includes(p.type)) ? p.amount : 0), 0) / n / 2));
       const held = Math.min(who.temp, now);
       who.temp -= held;
       now -= held;
@@ -817,11 +844,13 @@ function fight(F) {
     if (who !== pc) who.turned = false;
     if (helpless(who) && /str|dex/.test(ab)) return false;
     if (total >= dc) return true;
-    if (who === pc || !who.boons.length) return false;
+    if (who === pc || !(who.boons.length || rules.some((h) => h.when === 'failed'))) return false;
     const own = lendRng();
-    const now = total + sumOf(who, 'save', own);
-    spendBoons(who, 'next', ['save']);
-    who.turned = now >= dc || turnsIt(who, dc - now, own);
+    const now = (boonsOf(who, 'sure').length ? Math.max(total, rollSave(who, ab, own)) : total) + sumOf(who, 'save', own);
+    spendBoons(who, 'next', ['save', 'sure']);
+    who.turned = now >= dc || turnsIt(who, dc - now, own, 'failed');
+    const h = !who.turned && answers('failed', 'again');
+    if (h && answer(h)) who.turned = rollSave(who, ab, own) + (now - total) >= dc;
     return who.turned;
   };
   /** A friend whose save came out only through the hero: what the other half of the harm was is kept off. */
@@ -841,7 +870,7 @@ function fight(F) {
   const kept = (who, a, over, rng) => {
     if (!sheet.friends) return false;
     let off = who === pc ? 0 : sumOf(who, 'ac', lendRng());
-    const foil = off <= over && !pc.reacted && stands() && rules.find((h) => h.gives === 'foil' && payable(h.cost));
+    const foil = off <= over && !pc.reacted && stands() && rules.find((h) => h.gives === 'foil' && (who !== pc || h.when !== 'struck') && payable(h.cost));
     if (foil && (!foil.cost || spend(foil.cost.resource, foil.cost.amount || 1))) {
       pc.reacted = true;
       tally.reactions += 1;
@@ -861,7 +890,20 @@ function fight(F) {
     const weak = Boolean(foe.bad?.weak);
     const r = d20({ mod: a.bonus, disadvantage: weak, advantage: Boolean(who.bad?.open), rng });
     if (r.isFumble || !(r.isCrit || r.total >= (who === pc ? sheet.ac : who.ac))) return;
-    if (!r.isCrit && kept(who, a, r.total - (who === pc ? sheet.ac : who.ac), rng)) return;
+    let { total } = r;
+    if (who !== pc && !weak && boonsOf(who, 'ward').length) {
+      // The same blow with Disadvantage. With Advantage too it is one die.
+      const nat = r.advantage ? r.faces[0] : Math.min(r.nat, 1 + Math.floor(lendRng().float() * 20));
+      spendBoons(who, 'next', ['ward']);
+      if (nat === 1 || (nat !== 20 && nat + a.bonus < who.ac)) {
+        const n = a.parts.reduce((t, p) => t + throwDice(p.dice, rng, r.isCrit), 0);
+        tally.kept += Math.min(who.hp, n);
+        bare(who, n);
+        return;
+      }
+      total = nat + a.bonus;
+    }
+    if (!r.isCrit && kept(who, a, total - (who === pc ? sheet.ac : who.ac), rng)) return;
     wound(who, a.parts.map((p) => ({ amount: throwDice(p.dice, rng, r.isCrit), type: p.type })), 'attack', foe);
     if (who.hp > 0) afflict(who, a.states);
     if (who.hp > 0 && a.then) {
@@ -907,6 +949,7 @@ function fight(F) {
   /* ---- the rounds ---- */
   const before = tally.falls;
   for (const h of rules) if (h.when === 'always' && h.gives !== 'foil') for (const { a } of receivers({ ...h, lasts: 'fight' }, null)) a.boons.push({ ...h, lasts: 'fight', aura: true });
+  if (F.rested) happens('rest');
   happens('initiative');
   while (round < MAX_ROUNDS) {
     round += 1;
@@ -981,8 +1024,9 @@ export function runWritten(cfg) {
       let mended = 0;
       const fights = day.steps.filter((s) => s.foes).length;
       let fought = 0;
+      let rested = true;
       day.steps.forEach((step, n) => {
-        if (step.foes) fight({ ...F, togo: 1 - fought++ / fights, party: [pc, ...allies], allies, step, where: `${level}.${d}.${n}` });
+        if (step.foes) { fight({ ...F, rested, togo: 1 - fought++ / fights, party: [pc, ...allies], allies, step, where: `${level}.${d}.${n}` }); rested = false; }
         else if (step.rest === 'short') {
           sheet = hero.sync();
           for (const r of sheet.resources) if (r.gives && r.current > 0) { const got = useRecovery(character, sheet, r.name); if (!got.error) { Object.assign(character, got.patch); hero.sync(sheet); } }
@@ -995,6 +1039,7 @@ export function runWritten(cfg) {
           mended += share;
           for (const a of allies) for (const k of ['hp', 'plain']) a[k] = Math.min(a.max, a[k] + Math.round(a.max * share));
           for (const a of allies) a.boons = [];
+          rested = true;
           shorts += 1;
         }
       });

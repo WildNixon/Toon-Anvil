@@ -17,6 +17,8 @@ export const TARGET = 0.80;
 /** The standard subclass of these does nothing in a fight here, so one of the user's own stands beside a hero without any. */
 export const BARE = Object.freeze(['monk', 'rogue', 'wizard']);
 
+/** Why "Keep all" leaves a strong one of them alone: its strength was measured from nothing. */
+export const BARE_DOUBT = 'It stood beside a hero with no subclass, so nobody can say that it is too strong.';
 /** What a row of such a class says: when it came out strong, and when it did not. */
 export const bareWords = (against, strong = true) => `No fight here shows what ${against} gives. So yours stood beside a hero with no subclass, and ${strong ? 'it may look stronger than it is' : 'this does not say that it is balanced'}.`;
 
@@ -32,7 +34,9 @@ const share = (x) => `${Number((x * 100).toFixed(1))}%`;
 /** What the written campaign does not play, or knows too little of. */
 const MISSING = [
   'There is no map. Pushing a foe, speed, range, sight and cover count for nothing.',
-  'What the standard classes do for their friends is played: healing, Bardic Inspiration, Bless and the like. For your own subclass that is so only where the app has a rule for it. It has none yet for an extra attack or a bonus that a friend gets. Moving a friend counts for nothing.',
+  'What the standard classes do for their friends is played: healing, Bardic Inspiration, Bless and the like. For your own subclass that is so only where a rule of the kind Help for friends says who gets what, how much and when. The app reads such a rule out of the words where it can, and it misses some wordings. Look at the feature, and add the rule by hand where it is missing.',
+  'Moving a friend counts for nothing. Help that hangs on another feature by its name, or on a stance, is not read.',
+  'Balance all cannot change the numbers of help for friends yet. It counts them, and changes other numbers of the subclass.',
   'Three things in that are guesses: the three friends are all alike, a friend gives up nothing for a Reaction spent when the hero says so, and how many friends an area reaches.',
   'Help for friends makes the Bard about 16 points stronger here than without it. That is accepted, and part of what a Bard is measured against.',
   'Of what the foes can do, some is not read: walls, curses, and what comes only to somebody who is held already.',
@@ -40,7 +44,7 @@ const MISSING = [
   'A bonus to armour class does nothing for a hero who wears no armour.',
   'Weapon masteries and feats are left out.',
   'Talking, sneaking and exploring are not judged at all.',
-  'For the Monk, Rogue and Wizard no fight shows what the standard subclass gives. Yours stands beside a hero with no subclass there, and may look stronger than it is.',
+  'For the Monk, Rogue and Wizard no fight shows what the standard subclass gives. Yours stands beside a hero with no subclass there, and may look stronger than it is. Keep all leaves such a one as it is.',
   'When two things in a subclass are too strong at once, the change of numbers often stops half way.',
   'Levels 11 to 20 rest on few adventures, and the magic items a hero finds are a guess.',
   'Nobody has checked yet whether it agrees with what players feel at a table.',

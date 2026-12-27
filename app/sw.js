@@ -152,6 +152,7 @@ const SHELL = [
   './core/shelf.js',
   './homebrew/effects.js',
   './homebrew/ingest.js',
+  './homebrew/friend-words.js',
   './homebrew/mapping.js',
   './homebrew/live.js',
   './homebrew/scraper.js',
