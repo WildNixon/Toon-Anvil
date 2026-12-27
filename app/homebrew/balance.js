@@ -6,7 +6,7 @@
  * A thing to measure is { key, id, name, brew, where, ... }, `brew` as it lies
  * on the bench, and its `status` goes from 'waits' over 'runs' to 'done',
  * 'cannot' (with `why`) or 'failed' (with `why`). 'old' is one that has only an
- * answer of the first campaign, `was`: it is shown by itself, and measured when
+ * answer of the first campaign or of an older measure, `was`: it is shown by itself, and measured when
  * somebody asks for just that. Its `result` is judge()'s:
  * { against, before, after, axes, applied, check, left, by, sibling, own? }, `left` being what no fight weighs in it
  * and `by` the campaign and the measure it came from. An answer of the written
@@ -23,7 +23,7 @@ import { acceptSuggestions, isOn } from './mapping.js';
 import { cap, inWords, ownOf } from '../core/store.js';
 import { fingerprint, numberName, readAt, same, withOwnNumbers, writeAt } from './rules.js';
 import { notWeighed, notWeighedWords } from '../sim/executable.js';
-import { bandOf, idOf, isCurrentKey, isWritten, markOf, rulesFor, WRITTEN } from '../sim/measured.js';
+import { bandOf, byOfKey, idOf, isKeptKey, isOlder, isWritten, markOf, olderMarks, rulesFor, WRITTEN } from '../sim/measured.js';
 import { hashString } from '../core/rng.js';
 import { mainAbilities, traitsOf } from '../sim/closest.js';
 import { inFight, spentBy } from '../sim/ownhero.js';
@@ -177,12 +177,12 @@ export function withOwn(items, homebrew, siblings) {
   });
 }
 /** What its answer is kept under: with the campaign and the measure, so that another of either is another answer. */
-export const answerKey = (item) => `${markOf(item.campaign)}-${item.own ? `${item.key}-${item.own.mark}` : item.key}`;
+export const answerKey = (item, mark = markOf(item.campaign)) => `${mark}-${item.own ? `${item.key}-${item.own.mark}` : item.key}`;
 
 /** What a fight cannot show of one of a class of the user's own, with its reason: sentences, or none. Not judged is not weak. */
 export const notJudgedWords = (own) => [own.notJudged, !own.judged && 'So nothing is said of it: this does not mean that it is weak, or strong.'].filter(Boolean);
 
-/** What was said of an item by the first campaign, in one sentence. Its number is its own: it goes by the band of then, and offers nothing. */
+/** What was said of an item by the measure it had before, in one sentence. Its number is its own: it goes by the band of then, and offers nothing. */
 export function oldWords({ was }) {
   if (was.own) return was.own.line;
   return `Then, against ${was.against}: ${offWords(was.before, was.left)}. Within ${Math.round(bandOf(was) * 100)}% counted as no large difference.`;
@@ -261,7 +261,7 @@ export const isStillOff = (result) => Math.max(Math.abs(result.after), Math.abs(
  *   unjudged  of a class of the user's own, and no fight can play it as itself, or it
  *             is the only subclass, with nothing to be balanced against
  *   cannot, failed, waits
- *   old       it has an answer of the first campaign and none of this one
+ *   old       it has an answer of the first campaign or of an older measure, and none of today's
  */
 export function groupOf(item) {
   if (['cannot', 'failed', 'old'].includes(item.status)) return item.status;
@@ -333,18 +333,29 @@ export const CLOSED = 'closed';
 /**
  * What is still good of the answers a device kept: [[key, result]], each by the
  * mark of its own key. Neither another version of the app nor another campaign
- * throws an answer away; one of an older measure goes, or without any mark.
+ * throws an answer away, and one of an older measure of a written campaign stays
+ * as an old one. What has no mark goes, or a measure of the first campaign from
+ * before its last.
  */
-export const currentRows = (rows) => (Array.isArray(rows) ? rows : []).filter((r) => Array.isArray(r) && r[1] && isCurrentKey(r[0]));
+export const currentRows = (rows) => (Array.isArray(rows) ? rows : []).filter((r) => Array.isArray(r) && r[1] && isKeptKey(r[0]));
 
-/** Keep `result` in this Map. When there is room for `most` only, the oldest of a campaign that is not the chosen one goes first. */
+/** Those of the kept rows that are old for whoever measures in `campaign`, and have no answer of today there. */
+export function oldAnswers(rows, campaign) {
+  const all = new Set(rows.map(([key]) => key));
+  const today = `${markOf(campaign)}-`;
+  return rows.filter(([key]) => { const mark = olderMarks(campaign).find((m) => key.startsWith(`${m}-`)); return mark && !all.has(today + key.slice(mark.length + 1)); });
+}
+
+/** Keep `result` in this Map. When there is room for `most` only, the oldest of an older measure goes first, and then the oldest of a campaign that is not the chosen one. */
 export function keepRow(rows, key, result, most, campaign = null) {
   rows.delete(key);
   rows.set(key, result);
   const mark = `${markOf(campaign)}-`;
+  const past = olderMarks(campaign);
+  const isPast = (k) => past.some((m) => k.startsWith(`${m}-`)) || Boolean(byOfKey(k) && isOlder(byOfKey(k)));
   while (rows.size > most) {
     const old = [...rows.keys()].filter((k) => k !== key);
-    rows.delete(old.find((k) => !k.startsWith(mark)) ?? old[0]);
+    rows.delete(old.find(isPast) ?? old.find((k) => !k.startsWith(mark)) ?? old[0]);
   }
 }
 
@@ -358,8 +369,8 @@ export function keepRow(rows, key, result, most, campaign = null) {
  * DM's own is chosen: the bands between classes are worked out for no DM's own.
  * Its answer says so in `by`.
  *
- * One that has only an answer of the first campaign is not measured by that: it
- * is 'old' until again() is called, or it is added with `anew`. What still
+ * One that has only an answer of the first campaign, or of an older measure of
+ * this one, is not measured by that: it is 'old', with the newest of them, until again() is called, or it is added with `anew`. What still
  * waited after a stop is `put off` meanwhile, until start() or add() asks for it. `each` is how
  * long one takes, in milliseconds, till this run knows better.
  */
@@ -373,7 +384,7 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {}, each: 
   const classOf = (item) => `${markOf(item.campaign)}|${item.own?.mark || String(item.brew.class).toLowerCase()}`;
   const wake = () => { const all = waiting; waiting = []; all.forEach((go) => go()); };
 
-  const before = (item) => (isWritten(item.campaign) ? cache.get(answerKey({ ...item, campaign: null })) : null);
+  const before = (item) => olderMarks(item.campaign).map((mark) => cache.get(answerKey(item, mark))).find(Boolean) || null;
 
   function add(more, chosen = null, anew = false) {
     for (const one of more) {
@@ -451,7 +462,7 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {}, each: 
     items,
     add,
     get running() { return Boolean(lanes); },
-    /** Those of the first campaign are measured in this one, for somebody asked for just that: what was stopped before stays so. */
+    /** Those with an old answer alone are measured now, for somebody asked for just that: what was stopped before stays so. */
     again() {
       if (!lanes) for (const x of items) if (x.status === 'waits') x.putOff = true;
       for (const x of items) if (x.status === 'old') x.status = 'waits';

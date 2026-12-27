@@ -77,6 +77,30 @@ const later = start(); later.add([a, c, own], W); out.later = how(later);
         self.assertEqual(got["kept"], 2, "the old answers stay")
         self.assertEqual(got["later"], [["a", "done"], ["c", "done"], ["o", "done"]])
 
+    def test_an_answer_of_an_older_measure_waits_for_a_press_too(self):
+        got = rules(self.RUN + """
+const older = (x) => b.answerKey(x).replace('m2-', 'm1-'); const at = (campaign, measure) => ({ by: { campaign, measure } });
+const mine = { ...item(brew('n', 'fighter', plate)) };
+cache.set(b.answerKey(a), answer(0.3)); cache.set(older({ ...a, campaign: W }), written(0.07, { ...at(W, 1), band: 0.06, back: true })); cache.set(b.answerKey(c), answer(0.3));
+cache.set(older({ ...own, campaign: W }), written(0.2, { ...at(W, 1), own: { judged: true, line: 'Then beside a Rogue.' } }));
+cache.set(older({ ...mine, campaign: 'own-ab1' }), written(0.2, at('own-ab1', 1)));
+const kept = JSON.stringify([...cache.all]);
+const run = start(); run.add([a, c, own, mine], W); await run.start();
+out.first = [how(run), run.items.map((x) => x.was?.by || null), [...seen]];
+out.words = b.oldWords(run.items[0]);
+out.whole = JSON.stringify([...cache.all].slice(0, 5)) === kept;
+await run.again(); out.again = [how(run), run.items[0].result.back, run.items.map((x) => x.result.by.measure)];
+out.after = JSON.stringify([...cache.all].slice(0, 5)) === kept;
+const dms = start(); dms.add([mine], 'own-ab1'); out.dms = how(dms);
+""")
+        self.assertEqual(got["first"][0], [["a", "old"], ["c", "old"], ["o", "old"], ["n", "done"]])
+        self.assertEqual(got["first"][1], [{"campaign": "written-1", "measure": 1}, FIRST, {"campaign": "written-1", "measure": 1}, None], "the newest of the old ones")
+        self.assertEqual(got["first"][2], [["n", "written-1"]], "what a campaign of the DM's own said is no old answer of the standard one")
+        self.assertEqual(got["words"], "Then, against x: 7% over. Within 6% counted as no large difference.", "by its own band")
+        self.assertEqual((got["whole"], got["after"]), (True, True), "the old answers stay as they were")
+        self.assertEqual(got["again"], [[[k, "done"] for k in ("a", "c", "o", "n")], True, [2, 2, 2, 2]])
+        self.assertEqual(got["dms"], [["n", "old"]])
+
     def test_one_that_is_asked_for_by_name_is_measured(self):
         got = rules(self.RUN + """
 cache.set(b.answerKey(a), answer(0.3));
@@ -117,6 +141,9 @@ out.armour = probe({ type: 'ac_bonus', value: 2 }, 'wizard') === go('wizard', nu
         self.assertIn("71.5%", got["good"]["found"])
         self.assertEqual(got["good"]["lines"][:2], [got["good"]["found"], its["say"]])
         self.assertIn("lie up to 18% apart", got["good"]["lines"][2])
+        self.assertIn(f"gifts to the friends of a hero it finds {round(its['proof']['friends']['biggest'] * 100)}", got["good"]["lines"][1])
+        self.assertTrue(any("says nothing about how well the app reads such help" in x for x in got["good"]["missing"]))
+        self.assertTrue(any(x.startswith("A bonus to saves counts for little here") for x in got["good"]["missing"]))
         self.assertEqual(got["target"], 0.80)
         self.assertEqual(got["bare"], got["played"], "the row of such a class says so, and these are they")
         self.assertEqual((got["push"], got["speed"], got["armour"]), (True, True, True), "what the fold says is not seen is not seen")
@@ -236,6 +263,8 @@ out.level = text(emitHtml({ brew: its, analysis: { ...near, cautions: [g.bareWor
 
 
 OLD_ROW = {"against": "Champion", "before": 0.35, "after": 0.35, "axes": {"dDmg": 0.7, "dSurv": 0}, "check": None, "applied": [], "left": [], "by": FIRST}
+# Made up: an answer of measure 1 of the standard campaign, which no version that went out ever gave.
+OLDER_ROW = {**OLD_ROW, "before": 0.2, "after": 0.2, "axes": {"dDmg": 0.4, "dSurv": 0.1, "dCtl": 0.1}, "band": 0.06, "by": {"campaign": "written-1", "measure": 1}}
 
 
 @unittest.skipUnless(NODE, "node is not installed")
@@ -244,21 +273,21 @@ class OnTheScreen(balance.Bench):
     all_in, done, library, section, homebrew = (getattr(balance.OnTheScreen, k) for k in ("all_in", "done", "library", "section", "homebrew"))
     BOOK = {"Rime Almanac": book_of(sub("Hot One", "fighter", plate(14)), sub("Level One", "fighter", plate(12)), sub("New One", "fighter", plate(13)))}
 
-    def opened(self, books=None, old=(), width=None, **kw):
+    def opened(self, books=None, old=(), width=None, older=(), **kw):
         self.shelf = self.sandbox.dir / "library"
         page = self.bench_(books or self.BOOK, **kw)
         if width:
             page.set_viewport_size({"width": width, "height": 780})
-        if old:
-            self.before(page, old)
+        if old or older:
+            self.before(page, old, older=older)
         return page
 
-    def before(self, page, names, title="Rime Almanac"):
-        """As this device stood with the release before: these were measured in the first campaign."""
-        page.evaluate("""async ([list, row]) => { const b = await import('/homebrew/balance.js'); const { fromBook } = await import('/homebrew/door.js'); const { stage } = await import('/homebrew/rules.js');
-          const rows = list.map((rec) => { const { _from, ...brew } = stage(structuredClone(fromBook(rec)), null); return [b.answerKey({ key: b.keyOf(brew) }), row]; });
+    def before(self, page, names, title="Rime Almanac", older=()):
+        """As this device stood with the release before: these were measured in the first campaign, and `older` in measure 1 of the standard one."""
+        page.evaluate("""async (list) => { const b = await import('/homebrew/balance.js'); const { fromBook } = await import('/homebrew/door.js'); const { stage } = await import('/homebrew/rules.js');
+          const rows = list.map(([rec, row]) => { const { _from, ...brew } = stage(structuredClone(fromBook(rec)), null); const key = b.answerKey({ key: b.keyOf(brew) }); return [row.band ? key.replace('c1m4-', 'cwritten-1m1-') : key, row]; });
           localStorage.setItem('toonanvil.balanced', JSON.stringify({ measure: 4, rows })); }""",
-                      [[x for x in self.books[title] if x["name"] in names], OLD_ROW])
+                      [[x, OLDER_ROW if x["name"] in older else OLD_ROW] for x in self.books[title] if x["name"] in (*names, *older)])
         page.reload()
         page.wait_for_selector(".hb-drop")
 
@@ -299,6 +328,63 @@ class OnTheScreen(balance.Bench):
         self.assertEqual({k: rows[k] for k in kept}, kept, "the old answers are kept as they were")
         self.assertEqual(self.homebrew(), [], "and nothing was saved")
         self.assertEqual(page.crashed, [])
+
+    def test_answers_of_an_older_measure_are_kept_folded_and_named(self):
+        page = self.opened(old=("Hot One",), older=("Level One",), width=360)
+        said = page.inner_text(".hb-old")
+        self.assertIn("Your old answers come from the first test campaign and the standard test campaign, measure 1.", said)
+        self.assertIn("Before, dice made up the fights", said)
+        self.fits(page)
+        was = dict(json.loads(page.evaluate("() => localStorage.getItem('toonanvil.balanced')"))["rows"])
+        jobs = []
+        page.on("worker", lambda w: jobs.append(w.url))
+        self.library(page)
+        page.click("button[aria-label='Balance all in Rime Almanac']")
+        self.shows(page, "Measured: 1 of 1", LIST)
+        self.shows(page, "2 were measured before: 1 in the first test campaign and 1 in the standard test campaign, measure 1. Those were other measures, so do not compare the numbers.", LIST)
+        folds = page.locator(".hb-before details")
+        self.assertEqual([folds.nth(i).locator("summary").inner_text() for i in range(folds.count())], ["Measured in the first test campaign (1)", "Measured in the standard test campaign, measure 1 (1)"])
+        self.assertEqual([folds.nth(i).evaluate("(n) => n.open") for i in range(2)], [False, False], "folded")
+        folds.nth(1).locator("summary").click()
+        self.assertIn("Then, against Champion: 20% over. Within 6% counted as no large difference.", folds.nth(1).inner_text())
+        self.assertIn("Level One", folds.nth(1).inner_text())
+        self.assertNotIn("Hot One", folds.nth(1).inner_text())
+        self.assertEqual(page.locator(".hb-before button:has-text('Keep')").count(), 0)
+        self.fits(page)
+        self.until(page, "() => JSON.parse(localStorage.getItem('toonanvil.balanced')).rows.length === 3")
+        self.press(page, "Measure these 2 again", LIST)
+        self.done(page)
+        self.shows(page, "Measured: 3 of 3", LIST)
+        self.assertEqual(page.locator(".hb-before").count(), 0)
+        self.until(page, "() => JSON.parse(localStorage.getItem('toonanvil.balanced')).rows.length === 5")
+        rows = dict(json.loads(page.evaluate("() => localStorage.getItem('toonanvil.balanced')"))["rows"])
+        self.assertEqual({k: rows[k] for k in was}, was, "both are kept as they were")
+        self.assertEqual(page.crashed, [])
+
+    def test_the_notice_of_a_raise_alone_does_not_speak_of_other_fights(self):
+        page = self.opened(older=("Hot One",), width=360)
+        self.shows(page, "Balance is measured in a new way.", ".hb-old")
+        said = page.inner_text(".hb-old")
+        for words in ("The adventures are the same, and what counts in them is worked out anew.", "more than 5 points", "it had to be more than 6 points", "do not compare an old number with a new one",
+                      "Your old answers come from the standard test campaign, measure 1.", "What to do: nothing"):
+            self.assertIn(words, said)
+        self.assertNotIn("dice made up the fights", said)
+        self.fits(page)
+        self.press(page, "I have read it")
+        page.wait_for_selector(".hb-old", state="detached")
+
+    def test_a_saved_one_that_an_older_measure_of_the_same_fights_balanced(self):
+        guard = json.loads(json.dumps(GUARD))
+        guard.update(balancedBy={"campaign": "written-1", "measure": 1})
+        guard["features"][0]["effects"][0].update(base=12, ownNumbers={"base": 14})
+        self.keep("homebrew", guard)
+        page = self.opened()
+        self.shows(page, "This one still has a number that the old measure changed: Storm Guard. It stays as it is until you keep another.", ".hb-old")
+        said = page.inner_text(".hb-old")
+        self.assertIn("The adventures are the same", said)
+        self.assertNotIn("dice made up the fights", said)
+        self.assertNotIn("wrong way round", said)
+        self.assertEqual(self.disk("homebrew", "storm-guard"), guard, "nothing is moved unasked")
 
     def test_the_notice_goes_when_nothing_old_is_left(self):
         page = self.opened(old=("Hot One", "Level One"))

@@ -80,14 +80,34 @@ export const markOf = (campaign) => markOfBy(byOf(campaign));
 /** The mark of an answer by what it says of itself. One that says nothing is of the first campaign. */
 export const markOfBy = (by) => { const { campaign, measure } = by || MEASURED_BY; return `c${campaign}m${measure}`; };
 
-/** Does this key of a kept answer begin with a mark that is still in use? One without a mark, or of an older measure, does not. */
-export function isCurrentKey(key) {
+/** The campaign and the measure in the key of a kept answer, or null: one without a mark, or of a campaign nobody knows here. */
+export function byOfKey(key) {
   const [, id, measure] = /^c(.+?)m(\d+)-/.exec(String(key)) || [];
-  return Boolean(id) && rulesFor(id === String(CAMPAIGN) ? CAMPAIGN : id)?.measure === Number(measure);
+  const campaign = id === String(CAMPAIGN) ? CAMPAIGN : id;
+  return id && rulesFor(campaign) ? { campaign, measure: Number(measure) } : null;
+}
+/** Is this of a measure that its campaign had before the one of today? */
+export const isOlder = (by) => by.measure < rulesFor(by.campaign).measure;
+/**
+ * Is an answer under this key kept? One of today's measure is, and one of an older
+ * measure of a written campaign as well: it is shown as old, and nobody has to
+ * measure it again. Of the first campaign only its last measure is.
+ */
+export function isKeptKey(key) {
+  const by = byOfKey(key);
+  return Boolean(by) && (isOlder(by) ? isWritten(by.campaign) && by.measure > 0 : by.measure === rulesFor(by.campaign).measure);
+}
+/** The marks under which an older answer than one of this campaign may be kept, the newest first. The first campaign is older than any other, and has none. */
+export function olderMarks(campaign) {
+  if (!isWritten(campaign)) return [];
+  const { campaign: id, measure } = byOf(campaign);
+  return [...Array.from({ length: measure - 1 }, (_, i) => markOfBy({ campaign: id, measure: measure - 1 - i })), markOf(null)];
 }
 
 /** What the screen calls the campaign of an answer, by its `by`. One that says nothing is of the first. */
 export const nameOf = (by) => { const id = by?.campaign ?? CAMPAIGN; return id === CAMPAIGN ? 'the first test campaign' : id === WRITTEN ? 'the standard test campaign' : 'your own test campaign'; };
+/** The same of an answer that may be of an older measure, which it says then. */
+export const oldNameOf = (by) => `${nameOf(by)}${by && isOlder(by) ? `, measure ${by.measure}` : ''}`;
 /** The same with its id and its measure, for a page that is kept and read later. */
 export const namedBy = (by) => `${nameOf(by)} (${by?.campaign ?? CAMPAIGN}, measure ${by?.measure ?? MEASURE_VERSION})`;
 

@@ -26,11 +26,16 @@ and are left as they are.
   guide all go by it and say so. One notice in the Workshop tells it once.
 - **Old answers are kept, and kept apart.** What was measured before stands folded at the
   end of the list, marked with its test campaign. It is never part of "Keep all", and it is
-  measured again only when you press the button beside it.
+  measured again only when you press the button beside it. The same will hold when the standard
+  measure itself changes one day: its older answers stay, folded by themselves, with the
+  number of their measure and what counted as level then. When there is no more room for
+  answers on a device, the oldest of these go first.
 - **The app says how good its measure is.** A fold beside the numbers says what was found
   when faults were planted on purpose: 71.5% of the biggest ones, where the target was 80%,
-  so the target was missed. It also lists what no fight shows, such as a push, or moving a
-  friend.
+  so the target was missed. Of large gifts to the hero's friends it finds 90.2% and of small
+  ones 59.8%, all but a bonus to saves, which it never finds. Those gifts were given to it as
+  rules: how well the app reads them out of a page is another matter. The fold also lists what
+  no fight shows, such as a push, or moving a friend.
 - **A weapon gift on a spellcaster is not called balanced.** A spellcaster casts spells in
   these fights, so extra weapon damage is hardly seen. The list, the bench, the printed page
   and the play guide say so, and when that is most of a subclass it stands under "Too little
@@ -67,7 +72,10 @@ and are left as they are.
 - **A class of your own beside a standard one.** Where one standard class is clearly the
   closest, more than 11% is a word about the class. Elsewhere it is 18%.
 - For whoever reads the numbers: the standard test campaign is now measure 2. No version that
-  went out had measure 1.
+  went out had measure 1. The whole proof was played again for this, and `tools/scales.mjs`
+  has a row for gifts to friends, with its bar written down before the row was played. It no
+  longer ends with "Every bar is met" when that holds only with weapon gifts on spellcasters
+  counted apart (87.2%): it says that the bar is missed.
 
 ## [3.15.1] - 2026-12-27
 

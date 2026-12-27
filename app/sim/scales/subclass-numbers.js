@@ -89,6 +89,7 @@ export default {
           }
         },
         "misses": [
+          "the biggest faults found, over everything that was planted: 64.2%, and the bar is at least 80%",
           "the biggest faults found: 75.6%, and the bar is at least 80%",
           "sizes in the right order: 79.4%, and the bar is at least 85%"
         ]
@@ -360,6 +361,86 @@ export default {
         "nothing": 0,
         "nothingOf": 360,
         "word": 0.035,
+        "friends": {
+          "of": 396,
+          "biggest": 0.902,
+          "middle": 0.864,
+          "smallest": 0.598,
+          "byKind": {
+            "strike": 1,
+            "edge": 0.917,
+            "hit": 1,
+            "dmg": 1,
+            "ac": 1,
+            "save": 0,
+            "temp": 1,
+            "heal": 1,
+            "less": 1,
+            "half": 1,
+            "foil": 1
+          },
+          "size": {
+            "strike": [
+              0.136,
+              0.27,
+              0.399
+            ],
+            "edge": [
+              0.046,
+              0.09,
+              0.124
+            ],
+            "hit": [
+              0.05,
+              0.089,
+              0.144
+            ],
+            "dmg": [
+              0.06,
+              0.174,
+              0.337
+            ],
+            "ac": [
+              0.055,
+              0.101,
+              0.201
+            ],
+            "save": [
+              0.007,
+              0.021,
+              0.038
+            ],
+            "temp": [
+              0.076,
+              0.168,
+              0.296
+            ],
+            "heal": [
+              0.044,
+              0.077,
+              0.121
+            ],
+            "less": [
+              0.09,
+              0.207,
+              0.359
+            ],
+            "half": [
+              0.038,
+              0.209,
+              0.349
+            ],
+            "foil": [
+              0.117,
+              0.223,
+              0.414
+            ]
+          },
+          "wrong": 0,
+          "order": 1,
+          "nothing": 0,
+          "nothingOf": 180
+        },
         "between": {
           "pairs": 66,
           "comparisons": 132,
@@ -379,9 +460,11 @@ export default {
             "byChance": 0.018
           }
         },
-        "misses": []
+        "misses": [
+          "the biggest faults found, over everything that was planted: 71.5%, and the bar is at least 80%"
+        ]
       },
-      "say": "Of 100 clear faults planted in standard subclasses it finds 72, and of 100 small ones 12. It misses more than half, even of the largest: a bonus to hit (39 of 100), a bonus to damage (47 of 100), a bonus to saves (6 of 100), a penalty to hit (42 of 100), a penalty to damage (42 of 100). A gift to the weapons of a caster it hardly sees: 3 of 100. Without those it finds 87. Within 5 points no large difference was seen, which is not the same as none.",
+      "say": "Of 100 clear faults planted in standard subclasses it finds 72, and of 100 small ones 12. It misses more than half, even of the largest: a bonus to hit (39 of 100), a bonus to damage (47 of 100), a bonus to saves (6 of 100), a penalty to hit (42 of 100), a penalty to damage (42 of 100). A gift to the weapons of a caster it hardly sees: 3 of 100. Without those it finds 87. Of 100 large gifts to the friends of a hero it finds 90, and of 100 small ones 60. What friends get that it misses more than half of the time, however large: a bonus to saves. Within 5 points no large difference was seen, which is not the same as none.",
       "probe": {
         "sorcerer": {
           "hits": 0.961108970985455,
@@ -641,5 +724,5 @@ export default {
       }
     }
   },
-  "mark": "lby2bw"
+  "mark": "l4shdx"
 };

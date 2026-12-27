@@ -2,7 +2,7 @@
  * The scales of the balance: makes their numbers, and says when they are stale.
  *
  *   node tools/scales.mjs [subclass]            plays a probe and holds it to the file: some seconds
- *   node tools/scales.mjs subclass --proof      plays the whole proof and prints it: about a quarter of an hour
+ *   node tools/scales.mjs subclass --proof      plays the whole proof and prints it: 25 minutes with two jobs
  *   node tools/scales.mjs subclass --write      the same, and writes app/sim/scales/subclass-numbers.js
  *        --campaign written-1    only this campaign; the other one stays as it is in the file
  *        --jobs 2                so many at once

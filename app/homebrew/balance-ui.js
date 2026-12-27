@@ -13,10 +13,10 @@
 import { compendia, dataFile } from '../core/db.js';
 import { cap, el, inWords, selfPainting, repaint, toast } from '../core/store.js';
 import { isDm } from '../core/session.js';
-import { idOf, isWritten, markOf, MEASURE_VERSION, nameOf, rulesFor, STANDARD } from '../sim/measured.js';
+import { bandOf, idOf, isWritten, markOf, MEASURE_VERSION, nameOf, oldNameOf, rulesFor, STANDARD } from '../sim/measured.js';
 import { howGood } from '../sim/scales/how-good.js';
 import { afterPress } from './correct.js';
-import { answerKey, cautionsOf, changesOf, currentRows, doubtsOf, groupOf, inKeepAll, keepRow, makeRun, mostly, newBooks, notJudgedWords, offWords, oldWords, seenWords, thinWords, useSpells } from './balance.js';
+import { answerKey, cautionsOf, changesOf, currentRows, doubtsOf, groupOf, inKeepAll, keepRow, makeRun, mostly, newBooks, notJudgedWords, offWords, oldAnswers, oldWords, seenWords, thinWords, useSpells } from './balance.js';
 import { lanesHere, openLanes } from './balance-lanes.js';
 import { notWeighedWords } from '../sim/executable.js';
 import { isOldBalance } from './rules.js';
@@ -138,7 +138,7 @@ function changed(step) {
 
 /**
  * Measure these: `items` as balance.js has them. While one run is on, they join
- * it. One with only an answer of the first campaign is shown with that, and is
+ * it. One with only an answer of an older measure is shown with that, and is
  * measured only when somebody pressed for just that: `again`.
  */
 async function begin(title, get, again = false) {
@@ -180,8 +180,14 @@ export const balanceButton = (title, get) => el('button', { type: 'button', clas
 const MARK = markOf(STANDARD);
 /** What was answered of the notice. What was said about the measure before it counts for nothing here: this is another change. */
 const toldOf = () => { const seen = recall(OLD); return seen?.mark === MARK ? seen : null; };
-/** An answer of the first campaign is kept here, so somebody has seen its numbers, and the same rules have none of the standard one yet. */
-const hasOldAnswers = () => { const all = cache.all(); const old = `${markOf(null)}-`; return [...all.keys()].some((key) => key.startsWith(old) && !all.has(`${MARK}-${key.slice(old.length)}`)); };
+/** The old answers kept here: somebody has seen their numbers, and the same rules have none of today's measure yet. */
+const oldRows = () => oldAnswers([...cache.all()], STANDARD).map(([, result]) => result);
+/** What they were measured in: [{ name, items }], and each is named once. `resultOf` finds the answer in one of these. */
+function byMeasure(items, resultOf = (x) => x) {
+  const all = new Map();
+  for (const x of items) { const name = oldNameOf(resultOf(x).by); all.set(name, [...(all.get(name) || []), x]); }
+  return [...all].map(([name, its]) => ({ name, items: its }));
+}
 
 /**
  * One notice for all of it, in the library, until it is answered: the measure is
@@ -194,13 +200,20 @@ export function oldNotice(homebrew, get) {
   if (!isDm()) return null;
   const told = toldOf();
   const old = homebrew.filter((b) => b && !b._error && b.features && !told?.ids?.includes(b.id) && !hushed.has(b.id) && !inHand(b.id) && isOldBalance(b, STANDARD));
-  if (!old.length && (told || read || !hasOldAnswers())) return null;
+  const rows = oldRows();
+  if (!old.length && (told || read || !rows.length)) return null;
+  // Of the first campaign, or balanced by it: other fights. Else only what counts in them is another.
+  const fromFirst = rows.some((r) => !isWritten(r.by?.campaign)) || old.some((b) => !isWritten(b.balancedBy?.campaign));
+  const from = byMeasure(rows).map((x) => x.name);
+  const bands = [...new Set(rows.map((r) => Math.round(bandOf(r) * 100)))].filter((n) => n !== Math.round(rulesFor(STANDARD).band * 100));
   const one = old.length === 1;
   const wrong = old.filter((b) => (b.balancedBy?.campaign ?? 1) === 1 && (b.balancedBy?.measure || 0) < MEASURE_VERSION);
   const names = (list) => el('strong', {}, inWords(list.map((b) => b.name || b.id)));
   return el('div', { class: 'hb-old', role: 'group', 'aria-label': 'Balance is measured in a new way' },
     el('p', {}, el('strong', {}, 'Balance is measured in a new way.')),
-    el('p', {}, `Every subclass now plays the same written adventures, and a difference counts when it is more than ${points(STANDARD)}. Before, dice made up the fights, and it had to be more than ${points(null)}. So do not compare an old number with a new one.`),
+    el('p', {}, fromFirst ? `Every subclass now plays the same written adventures, and a difference counts when it is more than ${points(STANDARD)}. Before, dice made up the fights, and it had to be more than ${points(null)}. So do not compare an old number with a new one.`
+      : `The adventures are the same, and what counts in them is worked out anew. A difference counts when it is more than ${points(STANDARD)}.${bands.length ? ` Before, it had to be more than ${inWords(bands.map(String))} points.` : ''} So do not compare an old number with a new one.`),
+    from.some((name) => name !== nameOf(null)) ? el('p', {}, `Your old answers come from ${inWords(from)}.`) : null,
     old.length ? el('p', {}, `${one ? 'This one still has a number' : `These ${old.length} still have numbers`} that the old measure changed: `, names(old), `. ${one ? 'It stays as it is' : 'They stay as they are'} until you keep another.`) : null,
     wrong.length ? el('p', { class: 'muted fine' }, wrong.length < old.length ? 'For ' : '', wrong.length < old.length ? names(wrong) : null,
       `${wrong.length < old.length ? ' it' : 'It'} also counted toughness the wrong way round and took any button for strength.`) : null,
@@ -362,21 +375,23 @@ const section = (id, title, items, open = false) => (items.length ? el('details'
   el('summary', {}, `${title} (${items.length})`), items.map(row)) : null);
 
 /**
- * Those with an answer of the first campaign alone, by themselves: another
- * measure, another band, and never in one list with the others. The button is
- * the only thing that measures them.
+ * Those with an old answer alone, by themselves: another measure, another
+ * band, and never in one list with the others, nor two measures in one fold.
+ * The button is the only thing that measures them.
  */
 function oldPart(old) {
   if (!old.length) return [];
   const one = old.length === 1;
+  const from = byMeasure(old, (x) => x.was);
   return [el('div', { class: 'hb-before' },
-    el('p', {}, `${one ? 'One was' : `${old.length} were`} measured before, in ${nameOf(null)}. That was another measure, so do not compare the numbers. ${one ? 'It is' : 'They are'} not measured again until you press.`),
+    el('p', {}, from.length > 1 ? `${old.length} were measured before: ${inWords(from.map((x) => `${x.items.length} in ${x.name}`))}. Those were other measures, so do not compare the numbers. They are not measured again until you press.`
+      : `${one ? 'One was' : `${old.length} were`} measured before, in ${from[0].name}. That was another measure, so do not compare the numbers. ${one ? 'It is' : 'They are'} not measured again until you press.`),
     el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act small', disabled: Boolean(keeping), onClick: () => { run.again(); } }, one ? 'Measure it again' : `Measure these ${old.length} again`)),
     el('p', { class: 'muted fine' }, howLong(old.length)),
-    el('details', { 'data-keep': 'balance:old' }, el('summary', {}, `Measured in ${nameOf(null)} (${old.length})`), old.map((item) => el('div', { class: 'hb-row', 'data-old': item.key },
+    from.map(({ name, items }) => el('details', { 'data-keep': `balance:old:${name}` }, el('summary', {}, `Measured in ${name} (${items.length})`), items.map((item) => el('div', { class: 'hb-row', 'data-old': item.key },
       el('div', { class: 'hb-info' }, el('strong', {}, item.name || 'No name'), el('span', { class: 'chip' }, item.brew?.class || item.brew?._otherClass || 'class not known'),
         el('span', { class: 'chip warn' }, 'Old measure'), el('p', { class: 'fine' }, oldWords(item))),
-      small('Open', item, () => app.open(item))))))];
+      small('Open', item, () => app.open(item)))))))];
 }
 
 /** How good the measure is, and what it does not see. `keep` is the name its fold is remembered by. */

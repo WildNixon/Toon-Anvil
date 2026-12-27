@@ -71,6 +71,24 @@ const one = new Map([['cwritten-1m2-a', 1], ['cwritten-1m2-b', 1]]); b.keepRow(o
         self.assertEqual(got["odd"], ["c1m4-b", "cwritten-1m2-a", "cwritten-1m2-b", "c1m4-c"])
         self.assertEqual(got["last"], ["cwritten-1m2-b", "c1m4-a"], "what was measured just now is not what goes")
 
+    def test_an_older_measure_of_the_written_campaign_is_kept(self):
+        """Made up: no version that went out had measure 1. From the next raise on this is what a device holds."""
+        got = rules("""
+const row = (k) => [k, answer(0)];
+out.kept = b.currentRows(['cwritten-1m1-a-b-9', 'cwritten-1m2-a-b-9', 'cwritten-1m3-a-b-9', 'cown-ab1m1-a-b-9', 'c1m3-a-b-9', 'cwritten-0m1-a'].map(row)).map(([k]) => k);
+const all = new Map([['cown-ab1m2-a', 1], ['cwritten-1m2-a', 2], ['cwritten-1m1-a', 3], ['cwritten-1m1-b', 4]]);
+const now = (key, chosen, most) => { const c = new Map(all); b.keepRow(c, key, 9, most, chosen); return [...c.keys()]; };
+out.full = now('cwritten-1m2-c', W, 4); out.fuller = now('cwritten-1m2-c', W, 2); out.first = now('c1m4-c', null, 4);
+out.old = b.oldAnswers([...all.keys(), 'c1m4-a', 'c1m4-c'].map((k) => [k, written(0)]), W).map(([k]) => k);
+out.names = [first, second, { campaign: W, measure: 1 }, undefined].map(m.oldNameOf);
+""")
+        self.assertEqual(got["kept"], ["cwritten-1m1-a-b-9", "cwritten-1m2-a-b-9", "cown-ab1m1-a-b-9"])
+        self.assertEqual(got["full"], ["cown-ab1m2-a", "cwritten-1m2-a", "cwritten-1m1-b", "cwritten-1m2-c"], "the oldest of an older measure goes first")
+        self.assertEqual(got["fuller"], ["cwritten-1m2-a", "cwritten-1m2-c"], "and then what is of another campaign")
+        self.assertEqual(got["first"], ["cown-ab1m2-a", "cwritten-1m2-a", "cwritten-1m1-b", "c1m4-c"])
+        self.assertEqual(got["old"], ["cwritten-1m1-b", "c1m4-c"], "one with an answer of today is no news")
+        self.assertEqual(got["names"], ["the first test campaign", "the standard test campaign", "the standard test campaign, measure 1", "the first test campaign"])
+
     def test_what_was_balanced_says_the_campaign_and_never_its_name(self):
         got = rules("""
 const { campaignOf } = await import(app + 'sim/owncampaign.js'); const monsters = await read('compendium/monsters.json');
