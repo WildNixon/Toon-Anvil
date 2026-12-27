@@ -35,24 +35,38 @@ RULE = re.compile(
     r"\bspell slots?\b|\bspell save\b|\bprerequisite|\battunement\b|\bhit point maximum\b|\bability score\b|\b\d(?:st|nd|rd|th)[- ]level\b", re.I)
 # Whom advice on the running of a game speaks to, and of: the table, and no place in the world.
 TABLE = re.compile(r"\b(?:DMs?|GMs?|Dungeon Masters?|Game Masters?|campaigns?|(?:the|your) players)\b")
+# "The Coast" of the publisher's name, and the dungeons of the game's own, are no places. Each such name counts as one word.
+HOUSE = re.compile(r"\bwizards of the coast\b|\bdungeons?\s*(?:&|and)\s*dragons\b|\bdungeon masters?\b", re.I)
 WORD = re.compile(r"[^\W\d_]{2,}")
 
 
 # What is about the book itself, and tells of nothing.
-ABOUT_IT = re.compile(r"^(?:table of )?contents$|^credits?\b|^(?:open game )?licen[sc]e\b|^(?:about|the) (?:the |this )?(?:authors?|artists?|publishers?|book)$|^index$|^legal\b", re.I)
+ABOUT_IT = re.compile(r"^(?:table of )?contents$|^(?:backer )?credits?\b|^(?:open game )?licen[sc]e\b|^(?:about|the) (?:the |this )?(?:authors?|artists?|publishers?|book)$|^index$|^legal\b", re.I)
+# The same deep in a book, where "The Book" or "Contents" may be of a room.
+ABOUT_DEEP = re.compile(r"^(?:backer )?credits?$|^(?:open game )?licen[sc]es?$|^about (?:the |this )?(?:authors?|artists?|publishers?|book)$|^legal (?:notices?|information|text)$", re.I)
+# Whom the words belong to. One such word may stand in any story, and a notice is full of them.
+LEGAL = re.compile(r"\btrade ?marks?(?:ed)?\b|\bcopyright(?:s|ed)?\b|\u00a9|\ball rights reserved\b|\bopen game (?:licen[sc]e|content)\b|\bproduct identity\b|\bcommunity content\b|\bfan content policy\b|"
+                   r"\bunder (?:the|an?|this) [^.]{0,50}\b(?:licen[sc]e|agreement)\b", re.I)
 FRONT = re.compile(r"^(?:introduction|foreword|preface|inspiration|acknowledge?ments?|(?:design|designer'?s) notes|(?:creator |author )?bios?|bibliography|the authors)\b", re.I)
 NUMBERED = re.compile(r"^(?:[A-Z]{0,2}\d{1,3}[a-z]?[.:)]|(?:area|room|location) [A-Z]?\d)", re.I)
+SHORT = 20                                            # words: less is a line of a list, and no place
 LEAST, SURE, LONG, PARTS = 200, 300, 1000, 3          # words in a book and in a chapter, and titles: less is a paragraph that speaks of a room
 
 
 def _count(s):
-    text = f"{s['title']} {s['text']}"
+    text = HOUSE.sub("Name", f"{s['title']} {s['text']}")
     return [len(WORD.findall(text)), len(ROOM.findall(text)), len(THEM.findall(text)), len(RULE.findall(text)), 1, len(TABLE.findall(text)), len(THERE.findall(text))]
 
 
 def _plain(title):
     """"Shopkeeper: Orla Reed" -> "shopkeeper"."""
     return re.sub(r"[\W\d_]+", " ", title.split(":")[0]).strip().lower()
+
+
+def about_itself(s, top=False):
+    """Is this chapter about the book: its credits, its licence, its trade marks?"""
+    n = len(LEGAL.findall(s["text"]))
+    return bool((ABOUT_IT if top else ABOUT_DEEP).match(s["title"].strip(" :"))) or n > 1 and 100 * n >= len(WORD.findall(s["text"]))
 
 
 def _sum(counts):
@@ -87,11 +101,23 @@ def numbered(tree, pages):
                 run.append(x)
         if len(run) < 5 or told(_count(s), 8) != "places":
             continue
+        # What one place says: all up to the next, and of the last one only its own paragraph. A list of rumours or of steps has numbers too, and a sentence or two to each.
+        at_all = [(i, k, para) for i, p in enumerate(s["parts"]) for k, para in enumerate(p["text"].split("\n\n") if p["kind"] == "text" else (None,))]
+        begins = [next(n for n, x in enumerate(at_all) if x[:2] == y[:2]) for y in run]
+        mine = [at_all[a:b] for a, b in zip(begins, [*begins[1:], begins[-1] + 1])]
+        said = [" ".join(x[2] or "" for x in one) for one in mine]
+        of_a_place = [len(WORD.findall(x)) >= SHORT and (bool(ROOM.search(x)) or m[0].rstrip().endswith(":")) for x, (_, _, m) in zip(said, run)]
+        if 4 * sum(of_a_place) < 3 * len(run):
+            continue
+        # Where each of the others is one paragraph, what follows the last is of the chapter.
+        after = at_all[begins[-1] + 1][:2] if begins[-1] + 1 < len(at_all) and 4 * sum(len(x) == 1 for x in mine[:-1]) >= 3 * len(mine[:-1]) else None
         starts, now, page = {(i, k): m for i, k, m in run}, s, s["page"]
         parts, s["parts"], s["text"] = s["parts"], [], ""
         for i, p in enumerate(parts):
-            for k, para in enumerate(p["text"].split("\n\n")) if p["kind"] == "text" else ((None, None),):
+            for k, para in enumerate(p["text"].split("\n\n")) if p["kind"] == "text" else ((0, None),):
                 m = starts.get((i, k))
+                if after == (i, k):
+                    now = s
                 if m:
                     page = next((n for n in range(page, s["lastPage"] + 1) if re.search(rf"^\W*{m[1]}[.)]\s*{re.escape(m[2][:12])}", pages.get(n, ""), re.M)), page)
                     now = {**s, "id": f"{s['id']}/{m[1]}-{re.sub(r'[^a-z0-9]+', '-', m[2].lower()).strip('-')}", "parent": s["id"], "depth": s["depth"] + 1,
@@ -162,11 +188,17 @@ def places(tree, catalogue=False):
             left = [s for s in left if s not in like]
     # Chapters of creatures belong to the creatures, whatever caves they live in.
     dens = {i for i, n in beasts.items() if n > 4 and 3 * n > sums[i][4]}
+    itself = {s["id"] for s in tree if about_itself(s, s["parent"] is None)}
     top, keep = kids.get(None, []), {}
 
     def take(s, parent=None, depth=0):
         """Keep it with all under it, but for a chapter of rules."""
-        if judged[s["id"]] == "rules" and sums[s["id"]][0] >= 150 or not parent and ABOUT_IT.match(s["title"]) or s["id"] in dens and judged[s["id"]] != "places":
+        if judged[s["id"]] == "rules" and sums[s["id"]][0] >= 150 or s["id"] in dens and judged[s["id"]] != "places":
+            return
+        if s["id"] in itself:
+            for k in kids.get(s["id"], ()) if parent or not ABOUT_IT.match(s["title"]) else ():     # what a notice, set larger, happens to stand over
+                if judged[k["id"]] == "places":
+                    take(k, parent, depth)
             return
         keep[s["id"]] = {**s, "parent": parent, "depth": depth}
         for k in kids.get(s["id"], ()):
@@ -197,7 +229,7 @@ def places(tree, catalogue=False):
         """In a book that is something else: only what is sure. Small chapters are judged with those beside them."""
         run = []
         for s in [*mine, None]:
-            if s and (judged[s["id"]] == "places" and (sums[s["id"]][0] < SURE or sure([s])) or run and sums[s["id"]][0] < 60 and not kids.get(s["id"])):
+            if s and s["id"] not in itself and (judged[s["id"]] == "places" and (sums[s["id"]][0] < SURE or sure([s])) or run and sums[s["id"]][0] < 60 and not kids.get(s["id"])):
                 run.append(s)
                 continue
             while run and judged[run[-1]["id"]] != "places" and not NUMBERED.match(run[-1]["title"]):

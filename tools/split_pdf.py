@@ -76,7 +76,7 @@ INBOX = ROOT / "inbox"
 
 # One more with every change to what comes out. A book read by an older one is
 # read again when it is opened (shelf.refresh).
-VERSION = 10
+VERSION = 11
 NUMBERS = re.compile(r"\barmor class\b.*\bhit points\b.*\bspeed\b.*\bstr\b.*\bdex\b.*\bcha\b", re.I | re.S)
 SLOTS = re.compile(r"^\W*(?:\d+|at will|one|two|three|four)\s*(?:spell )?slots?\W*$", re.I)
 
@@ -1969,8 +1969,8 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
     # What the words alone make of a chapter that tells of places is no find: "if the characters fail a DC 12 check" is of the room it stands in.
     if book["sections"]:
         told = pdf_layout._flat(" ".join(x["title"] + " " + x["text"] for x in book["sections"]))
-        # "Downtime" and "Travel" stand in every adventure, over what comes of it there. A rule of the book's own says that it is one.
-        if "rule" in things and book["adventure"]:
+        # "Downtime" and "Travel" stand in every book of places, over what comes of it there. A rule of the book's own says that it is one, and is in both lists.
+        if "rule" in things:
             things["rule"] = [r for r in things["rule"] if r["record"]["sort"] != "subject" or pdf_layout._flat(r["text"])[:60] not in told]
         buckets = {k: left for k, rows in buckets.items() if (left := [b for b in rows if ((start := pdf_layout._flat(b["text"])[:60]) not in told or not start
                                                                         or k == "monster" and NUMBERS.search(b["text"]))])}
@@ -1981,7 +1981,11 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None, ti
     for kind, items in () if game else (("monster", _creatures(book["monsters"], chapters["monsters"]) if chapters else book["monsters"]),):
         by_words = buckets.get(kind, [])
         printed = len(items) + sum(len(m.get("also") or ()) for m in items)
-        if items and printed >= len(by_words):
+        # Those of an adventure have a place in it, which knows them by their id. They all stay, and what only the words give is added to them.
+        if items and book["adventure"]:
+            by_words = [b for b in by_words if "|" not in b["title"]]           # "KIND: | HITS" is a row of a table
+            buckets[kind] = sorted(items + [b for b in by_words if not _is_one_of(b, items)], key=lambda m: m.get("page") or 0)
+        elif items and printed >= len(by_words):
             buckets[kind] = items
         elif items and kind == "monster" and printed >= 0.6 * len(by_words):
             # Most were found by their looks, with their numbers. Of the others only those that are none of these.

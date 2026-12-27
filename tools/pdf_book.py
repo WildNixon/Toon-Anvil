@@ -503,6 +503,28 @@ def _a_catalogue(titles, boxes, text, things):
     return things > 5 and things > 2 * (places + boxes) and to_them < 0.005 * len(text.split())
 
 
+# A cover, a list of contents or a chapter's own title is no name of a book, and neither is what a layout program calls its file: "A4", "Layout 1".
+NO_NAME = re.compile(r"^(?:(?:on |about )?the cover|(?:front |back )?cover(?: page| art| image)?|title page|chapter|part|beginning|page \d+|map)$", re.I)
+OF_A_PROGRAM = re.compile(r"\b(?:a[3-6]|(?:us )?letter|legal|tabloid|half letter|layout|page|pages|spreads?|print|screen|web|final|draft|version|copy|template|portrait|landscape|bleed|untitled|document|"
+                          r"adobe|indesign|illustrator|photoshop|affinity|publisher|scribus|canva|powerpoint|word|google docs|homebrewery|gm ?binder|indd|pdf|x|in|inch(?:es)?|mm|cm)\b", re.I)
+
+
+def _names_a_book(title):
+    t = re.sub(r"\s+", " ", title or "").strip(" .:-_")
+    return len(re.findall(r"[^\W\d_]", OF_A_PROGRAM.sub("", t))) > 2 and not (
+        NO_NAME.match(t) or pdf_places.ABOUT_IT.match(t) or pdf_places.FRONT.match(t))
+
+
+def name_of(title, meta, secs, name):
+    """What the book is called: the large title of its first page, what the PDF says, a title of its next pages that is as large as any, or the name of its file."""
+    most = max((s["size"] for s in secs if s["title"]), default=0)
+    largest = next((s["title"] for s in secs if s["title"] and s["page"] <= 5 and s["size"] >= most - 0.1 and len(s["title"].split()) > 1 and _names_a_book(s["title"]) and not any(x.match(s["title"]) for x in (PART, STORY, TOP))), "")
+    # "123456789-The-Reed-Lands": the number is of the place it was fetched from.
+    clean = re.sub(r"^(?:\d{5,}[\s_-]+)+", "", name)
+    clean = shown(re.sub(r"[_\s]+" if " " in clean else r"[_-]+", " ", clean).strip())
+    return next((t for t in (title, meta, largest) if _names_a_book(t)), clean[:1].upper() + clean[1:])
+
+
 def read_book(doc, document: str) -> dict:
     straighten(doc)
     lines = doc.lines
@@ -588,7 +610,7 @@ def read_book(doc, document: str) -> dict:
     adventure = like and not catalogue and (made_for or not places["rules"]) or places["mostly"] and places["story"] and (made_for or kinds["read"] > 1)
     # An adventure is a tree from its first page to its last. Of any other book the chapters are kept that tell of places.
     held = tree if adventure else places["sections"]
-    return {"title": title or doc.meta or titles[0] if titles else doc.name, "levels": _levels(opening), "lede": lede, "sections": held,
+    return {"title": name_of(title, doc.meta, secs, doc.name), "levels": _levels(opening), "lede": lede, "sections": held,
             "monsters": monsters, "items": items, "maps": maps, "readAloud": sum(p["kind"] == "read" for s in held for p in s["parts"]),
             "sidebars": sum(p["kind"] == "sidebar" for s in held for p in s["parts"]),
             "adventure": adventure, "mostly": adventure or places["mostly"], "catalogue": catalogue}
