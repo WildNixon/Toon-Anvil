@@ -754,6 +754,19 @@ class OnTheScreen(Bench):
         self.all_in(page)
         self.assertEqual(jobs, [])
 
+    def test_what_was_measured_is_kept_when_the_page_goes_at_once(self):
+        """It was written a fifth of a second after the last answer, and every answer began that anew: a page that
+        was left in time had nothing. So test_it_goes_on_elsewhere... was red now and then, on a busy machine."""
+        many = book_of(*[sub(f"Number {i}", ("fighter", "monk", "rogue")[i % 3], plate(12)) for i in range(6)])
+        page = self.bench(books={"Rime Almanac": many}, slow=2)
+        self.library(page)
+        # Left the moment the last one is there: asked in the page itself, for a word from here takes too long.
+        page.evaluate("""() => { window.first = true; new MutationObserver((_, me) => { if (!/Measured: 6 of 6/.test(document.querySelector('.hb-balance')?.innerText || '')) return;
+          me.disconnect(); location.reload(); }).observe(document.body, { childList: true, subtree: true, characterData: true }); }""")
+        page.click("button[aria-label='Balance all in Rime Almanac']")
+        page.wait_for_function("() => !window.first && document.querySelector('.hb-drop')", timeout=60000)
+        self.assertEqual(page.evaluate("() => (JSON.parse(localStorage.getItem('toonanvil.balanced'))?.rows || []).length"), 6)
+
     def test_with_no_workers_it_runs_on_the_page(self):
         page = self.bench()
         page.evaluate("() => { window.Worker = class { constructor() { throw new Error('none here'); } }; }")

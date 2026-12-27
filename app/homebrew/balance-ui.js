@@ -67,9 +67,16 @@ const cache = {
     const all = this.all();
     keepRow(all, key, result, MOST, chosen);
     clearTimeout(writing);
-    writing = setTimeout(() => remember(KEPT, { measure: MEASURE_VERSION, rows: [...all] }), 200);
+    writing = setTimeout(() => this.write(), 200);
+  },
+  /** What waits to be written, now: every answer puts it off, and a page that is left has no later. */
+  write() {
+    clearTimeout(writing);
+    if (writing) remember(KEPT, { measure: MEASURE_VERSION, rows: [...this.all()] });
+    writing = 0;
   },
 };
+globalThis.addEventListener?.('pagehide', () => cache.write());
 
 let always = null;
 const isAlways = () => (always ??= recall(ALWAYS) === true);
