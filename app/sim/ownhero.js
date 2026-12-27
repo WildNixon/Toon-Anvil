@@ -13,7 +13,9 @@ import { derive } from '../core/derive.js';
 import { ABILITIES, atSteps } from '../core/rules2024.js';
 import { inWords } from '../core/store.js';
 import { COMMON, mainAbilities, traitsOf, TWICE } from './closest.js';
+import { canAfford } from './engine.js';
 import { castable, EXECUTABLE, FELT, inert, leansInWritten, reactionVerdict, stopsState } from './executable.js';
+import { heroOf } from './hero.js';
 import { isWritten } from './measured.js';
 
 const uniq = (list) => [...new Set(list)];
@@ -138,7 +140,11 @@ export function inFight(e, spent, book, campaign = null) {
   return EXECUTABLE.has(e.type) || FELT.has(e.type) || (e.type === 'proficiency' && e.kind === 'save');
 }
 const withRules = (f) => (f.effects || []).filter((e) => e.type !== 'narrative_only');
-export const spentBy = (features, campaign = null) => new Set(features.flatMap(withRules).filter((e) => e.cost?.resource && inert(e, null, campaign) !== 'all').map((e) => String(e.cost.resource).toLowerCase()));
+/** The pools that something weighed is paid from. In the written campaign spells may have one of their own. */
+export const spentBy = (features, book, campaign = null) => new Set(features.flatMap(withRules)
+  .flatMap((e) => [e.cost?.resource && inert(e, null, campaign) !== 'all' && e.cost.resource, ownPool(e, book, campaign)]).filter(Boolean).map((name) => String(name).toLowerCase()));
+/** The pool these spells are cast from, when the written campaign casts one of them. */
+const ownPool = (e, book, campaign) => (isWritten(campaign) && e.type === 'always_prepared_spells' && e.pool && inFight(e, new Set(), book, campaign) ? e.pool : null);
 
 /**
  * The features of a subclass of which a fight weighs nothing, though they may
@@ -148,7 +154,7 @@ export const spentBy = (features, campaign = null) => new Set(features.flatMap(w
  */
 export function unweighed(brew, beside, book, campaign = null) {
   const features = brew.features || [];
-  const spent = spentBy(features, campaign);
+  const spent = spentBy(features, book, campaign);
   const same = new Set((beside?.features || []).map((f) => `${f.name}|${f.text || ''}`));
   return features.filter((f) => !COMMON.test(f.name || '') && !same.has(`${f.name}|${f.text || ''}`) && !isAside(f) && !withRules(f).some((e) => inFight(e, spent, book, campaign)))
     .map((f) => ({ name: f.name, more: false, ...(withRules(f).length ? {} : { why: 'words' }) }));
@@ -203,15 +209,46 @@ const isAside = (f) => {
 export const strikesInWords = (thing) => (thing?.features || []).some((f) => TWICE.test(f.text || '')
   && !/^((two|three) )?extra attacks?\b/i.test(f.name || '') && !(f.effects || []).some((e) => e.type === 'extra_attacks'));
 
+/**
+ * Can this hero ever pay for a rule? One with a price nobody can pay does nothing
+ * in any fight: a spell without a slot, a blow from a pool that is not there. It is
+ * asked of the hero as the written campaign plays them, at level 20, where they
+ * have the most. For the first campaign everything is paid, as it always was there.
+ */
+function payer(cls, sub, book, campaign) {
+  if (!isWritten(campaign) || !campaign.hero) return () => true;
+  const custom = cls.custom !== false;
+  if (custom && !priorityOf(cls, sub)) return () => true;      // nobody can play it: whyNoClass() of balance.js says so
+  const hero = heroOf({ ...book, campaign, classId: cls.id, subclassId: sub?.id || null,
+    sources: custom ? { ...withClass(book.sources, cls), homebrew: sub ? [sub] : [] } : { ...book.sources, homebrew: [] } });
+  const sheet = hero.to(20);
+  const magic = sheet.spellcasting;
+  const points = hero.own?.points;
+  const top = Math.max((magic?.slots || []).length, magic?.pact?.lvl || 0);
+  const has = (resource, amount) => canAfford(sheet, { resource, amount });
+  const casts = (e, name) => {
+    const level = book.spells.find((s) => s.name.toLowerCase() === String(name).toLowerCase())?.level;
+    if (level === 0 || e.atWill) return true;
+    if (e.pool && e.pool !== points?.pool) return has(e.pool, 1);
+    return points ? points.cost(level) <= points.most && has(points.pool, points.cost(level)) : level <= top;
+  };
+  return (e) => {
+    if (e.type !== 'always_prepared_spells') return canAfford(sheet, e.cost);
+    return Boolean(magic) && Object.values(e.byLevel || {}).flat().some((n) => playable(n, book, campaign) && casts(e, n));
+  };
+}
+
 /** Why a fight shows nothing of this feature, or null when it shows something. */
-function unseen(f, cls, book, campaign) {
+function unseen(f, cls, book, campaign, pays) {
   if (/^((two|three) )?extra attacks?\b/i.test(f.name)) return null;
   // What it may wear and wield is on it from the start: kitOf().
   if (f.level <= 3 && (f.effects || []).some((e) => e.type === 'proficiency' && /^(armor|weapon)$/.test(e.kind))) return null;
   const effects = (f.effects || []).flatMap((e) => (e.type !== 'choice' ? [e]
     : [e, ...(e.from === 'class options' ? cls.options?.[e.list] || [] : e.options || []).flatMap((o) => o.effects || []),
       ...(e.from === 'spells' ? cls.spellList || [] : []).map((s) => ({ type: 'always_prepared_spells', byLevel: { 1: [s.name] } }))]));
-  if (effects.some((e) => shows(e, book, campaign))) return null;
+  const shown = effects.filter((e) => shows(e, book, campaign));
+  if (shown.some(pays)) return null;
+  if (shown.length) return 'unpaid';
   if (FOR_OTHERS.test(f.text || '')) return 'others';
   const rules = effects.filter((e) => e.type !== 'narrative_only');
   if (!rules.length) return 'words';
@@ -222,6 +259,7 @@ const WHY = {
   others: ['helps others, and the others in a simulated fight have no sheet', 'help others, and the others in a simulated fight have no sheet'],
   words: ['has no rule yet, only words', 'have no rule yet, only words'],
   pool: ['is only a pool, and nothing measured spends it', 'are only pools, and nothing measured spends them'],
+  unpaid: ['has a price this hero can never pay: no slot, no points or no pool for it', 'have a price this hero can never pay: no slot, no points or no pool for it'],
   quiet: ['has a rule no fight shows, such as a skill', 'have rules no fight shows, such as a skill'],
 };
 
@@ -231,7 +269,7 @@ const WHY = {
  *
  * @returns {{ all, seen, share, parts, magic, words, hero, own }}
  *   share  of its features, what is NOT in the measure, 0 to 1
- *   parts  [{ name, level, why }], why 'others', 'words', 'pool' or 'quiet'
+ *   parts  [{ name, level, why }], why 'others', 'words', 'pool', 'unpaid' or 'quiet'
  *   hero, own  { fights, missing } of all of it, and of the subclass by itself:
  *          features that have a part in a fight, and how many of them it never shows
  *   magic  false when it has magic and not one spell of it can be cast here
@@ -241,10 +279,11 @@ export function notJudged(cls, sub, book, campaign = null) {
   const features = [...(cls.features || []), ...(sub?.features || [])].filter((f) => !COMMON.test(f.name || '') || /extra attack/i.test(f.name));
   const magic = magicPlayed(cls, sub, book, campaign);
   // A pool counts when something in the measure is paid from it.
-  const spent = new Set(features.flatMap((f) => f.effects || []).flatMap((e) => [shows(e, book, campaign) && e.cost?.resource, e.usesPool]));
+  const spent = new Set(features.flatMap((f) => f.effects || []).flatMap((e) => [shows(e, book, campaign) && e.cost?.resource, e.usesPool, ownPool(e, book, campaign)]));
+  const pays = payer(cls, sub, book, campaign);
   if (magic) spent.add(cls.casting?.points?.pool);
   const paid = (f) => (f.effects || []).every((e) => e.type !== 'resource' || spent.has(e.name));
-  const parts = features.map((f) => ({ f, why: unseen(f, cls, book, campaign) })).filter(({ f, why }) => why && !(why === 'pool' && paid(f)))
+  const parts = features.map((f) => ({ f, why: unseen(f, cls, book, campaign, pays) })).filter(({ f, why }) => why && !(why === 'pool' && paid(f)))
     .map(({ f, why }) => ({ f, name: f.name, level: f.level, why }));
   const count = (of) => {
     const fights = of.filter((f) => !isAside(f));

@@ -46,7 +46,7 @@ export const useSpells = (known) => { book = { ...known, notCast: known.notCast 
 /** Of how many features the measure knows something: { all, mapped, counted }. */
 export function countsOf(brew, campaign = null) {
   const { features } = acceptSuggestions(brew);
-  const spent = spentBy(features, campaign);
+  const spent = spentBy(features, book, campaign);
   return { all: features.length, mapped: features.filter((f) => mapped(f).length).length,
     counted: features.filter((f) => mapped(f).some((e) => inFight(e, spent, book, campaign))).length };
 }

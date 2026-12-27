@@ -91,6 +91,8 @@ const seedsFrom = (from, n) => Array.from({ length: n }, (_, i) => from + i);
  *   little    more than half of what has a part in a fight is missing. The
  *             standard hero is no excuse: of a Thief 18 in 19 are
  *   subclass  half of the subclass by itself is missing, or all of it
+ *   unseen    only in the written campaign, and only after it was played: every fight went just as for the
+ *             class without it. measureOwn() says that, not this
  * A hero with 12 of 15 features missing measured 81 % weaker than a Wizard, and
  * that was the 12.
  */
@@ -114,8 +116,21 @@ export function judging(cls, sub, closestId, book, campaign = null) {
   const pressed = both(cls, sub).features.filter((f) => (f.effects || []).some((e) => inert(e, null, campaign) === 'all')
     && !f.effects.some((e) => shows(e, book, campaign) && inert(e, null, campaign) !== 'all') && !mine.parts.some((p) => p.name === f.name)).length;
   return { judged: !why.length, why, share: mine.share, all: mine.all, seen: mine.seen - pressed, own: mine.own,
-    theirShare: theirs.share, theirAll: theirs.all, theirSeen: theirs.seen, parts: mine.parts, words: mine.words, left };
+    theirShare: theirs.share, theirAll: theirs.all, theirSeen: theirs.seen, parts: mine.parts,
+    words: isWritten(campaign) ? [...why.map((w) => WHY[w](mine)), mine.words].filter(Boolean).join(' ') : mine.words, left };
 }
+
+/** Each reason not to judge, in a sentence. The first campaign has none of these, for its answers are kept as they were. */
+const WHY = {
+  magic: () => '',      // notJudged() says it
+  pool: () => '',       // and this too
+  others: () => 'A quarter of its features or more are for others.',
+  strikes: () => 'Its second attack is only in words, so half of its blows would be missing.',
+  little: () => 'More than half of what this hero has for a fight is not in the measure.',
+  subclass: ({ own }) => (own.missing < own.fights ? 'Half of the subclass by itself or more is not in the measure.' : 'Nothing of the subclass by itself is in the measure.'),
+  unseen: () => 'It played every fight just as its class does without it, so no rule of it was ever used.',
+};
+const same = (a, b) => ['hits', 'hurt', 'helps'].every((k) => a[k] === b[k]);
 
 const middle = (list) => each(list, (k) => {
   const at = list.map((m) => m[k]).sort((x, y) => x - y);
@@ -178,17 +193,28 @@ export async function measureOwn(cfg) {
   const { closest, against } = besideOf(cls, sources);
   const sees = judging(cls, sub, closest.id, book, campaign);
   const told = { closest, against, judging: sees };
+  const nothing = (judged, level) => { const it = { ...told, judging: judged, level, mine: null, whole: null, class: null, itself: null, tune: null }; return { ...it, words: wordsFor(cls, it) }; };
   // No campaign is played for a hero the simulator cannot play as itself.
-  if (!sees.judged) {
-    const nothing = { ...told, level: cfg.level || null, mine: null, whole: null, class: null, itself: null, tune: null };
-    return { ...nothing, words: wordsFor(cls, nothing) };
-  }
+  if (!sees.judged) return nothing(sees, cfg.level || null);
   const play = (more, from = 0) => measure({ monsters, spells, mechanics, maxLevel, campaign, ...more }, seedsFrom(from, seeds), pause);
   let { level } = cfg;
   if (!level) {
-    const by = subs.filter((s) => judging(cls, s, closest.id, book, campaign).judged).map((s) => s.id);
-    const first = await levelAt(0, by, { ...cfg, subs }, against);
-    level = { by, a: first.level, b: null, c: null, bare: first.bare, mine: first.mine, agree: agree(Object.values(first.mine), first.level, within),
+    let by = subs.filter((s) => judging(cls, s, closest.id, book, campaign).judged).map((s) => s.id);
+    let first = await levelAt(0, by, { ...cfg, subs }, against);
+    // One that does nothing in any fight is no part of the level: two of those would drag down a third that works.
+    // Only the written campaign asks, for the answers of the first are kept.
+    let idle = null;
+    if (isWritten(campaign) && by.length > 1) {
+      const without = await play({ sources: { ...withClass(sources, cls), homebrew: [] }, classId: cls.id, subclassId: null });
+      const works = by.filter((id) => !same(first.mine[id], without));
+      if (works.length < by.length) {
+        idle = without;
+        const mine = Object.fromEntries(works.map((id) => [id, first.mine[id]]));
+        first = works.length > 1 ? { mine, level: middle(Object.values(mine)), bare: null } : await levelAt(0, works, { ...cfg, subs }, against);
+        by = works;
+      }
+    }
+    level = { by, a: first.level, b: null, c: null, bare: first.bare, mine: first.mine, agree: agree(Object.values(first.mine), first.level, within), ...(idle ? { idle } : {}),
       theirs: await play({ sources: { ...sources, homebrew: [] }, classId: against.classId, subclassId: against.subclassId }),
       ...(isWritten(campaign) ? { mark: markOf(campaign) } : {}) };
   }
@@ -196,6 +222,9 @@ export async function measureOwn(cfg) {
   const rulesOf = (s) => JSON.stringify((s?.features || []).map((f) => f.effects || []));
   const asWritten = rulesOf(subs.find((s) => s.id === sub.id)) === rulesOf(sub);
   const mine = (asWritten && level.mine[sub.id]) || await play({ sources: { ...withClass(sources, cls), homebrew: [sub] }, classId: cls.id, subclassId: sub.id });
+  // With one subclass or none that does something, the level is the class without any.
+  const without = level.idle || (isWritten(campaign) && level.by.length < 2 ? level.a : null);
+  if (without && same(mine, without)) return nothing({ ...sees, judged: false, why: ['unseen'], words: [WHY.unseen(), sees.words].filter(Boolean).join(' ') }, level);
   const part = (m, to, band, left) => {
     const { axes, composite } = score(m, to);
     const word = wordOf(composite, left, band);

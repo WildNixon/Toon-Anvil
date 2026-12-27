@@ -152,6 +152,100 @@ out.seven = [undefined, 0.05].map((band) => b.groupOf({ ...item(three[0]), statu
         self.assertEqual(got["seven"], ["level", "off"])
 
 
+# A strong back and no magic. Nobody has the pool "Grit".
+HAULER = """
+const hauler = { id: 'hauler', kind: 'class', custom: true, name: 'Hauler', primaryAbility: 'Strength', hitDie: 10, savingThrows: ['str', 'con'], armorTraining: 'Light and Medium armor',
+  weaponProficiencies: 'Simple and Martial weapons', subclasses: [], spellList: [], casting: null, features: [f(1, 'Heave', 'More.', { type: 'damage_rider', dice: '1d4', trigger: 'on_hit' }), f(5, 'Extra Attack', 'You attack twice.')] };
+const of = (id, ...features) => ({ id, class: 'hauler', name: id, features });
+const fire = spellsAt({ 3: ['Burning Hands'], 5: ['Fireball'] });
+const blow = (more) => ({ type: 'action_option', name: 'Slam', action: 'bonus', expectedDamage: 20, save: { ability: 'dex', dc: 'spell' }, ...more });
+const embers = of('embers', f(3, 'Embers', 'Fire.', fire)); const slam = (id) => of(id, f(3, 'Slam', 'A blow.', blow({ cost: { resource: 'Grit', amount: 1 } })));
+const works = of('works', f(3, 'Works', 'More.', { type: 'damage_rider', dice: '2d6', trigger: 'on_hit' }));
+const all = async (cls, list, campaign = W) => { b.useSpells(magic); let sibling = null; const got = {}; for (const s of list) { const { sibling: next, ...result } = await judge(s, { own: { cls, subs: list }, campaign, sibling }); sibling = next;
+  got[s.id] = { group: b.groupOf({ ...item(s), status: 'done', campaign, result }), applied: result.applied.length, before: result.before, said: result.own.notJudged, keep: b.inKeepAll({ ...item(s), status: 'done', campaign, result }) }; }
+  return { got, level: sibling }; };
+"""
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class WhatIsNeverPlayed(unittest.TestCase):
+    """A rule nobody can pay for does nothing in a fight, and that is not "balanced already"."""
+
+    def test_spells_without_a_slot_and_a_blow_without_its_pool_are_not_level(self):
+        got = rules(HAULER + """
+const trio = await all(hauler, [embers, slam('slam'), works]);
+out.groups = Object.fromEntries(Object.entries(trio.got).map(([k, x]) => [k, x.group])); out.works = [trio.got.works.applied, trio.got.works.keep]; out.by = trio.level.by;
+out.said = [trio.got.embers.said, trio.got.slam.said];
+out.none = Object.values((await all(hauler, ['x', 'y', 'z'].map(slam))).got).map((x) => x.group);
+""")
+        self.assertEqual(got["groups"], {"embers": "unjudged", "slam": "unjudged", "works": "unjudged"}, "one that works, alone, has nothing to be balanced against")
+        self.assertEqual(got["works"], [0, False], "it was cut to the level of two that do nothing, and offered to Keep all")
+        self.assertEqual(got["by"], ["works"])
+        self.assertIn("Embers has a price this hero can never pay", got["said"][0])
+        self.assertIn("Slam has a price this hero can never pay", got["said"][1])
+        self.assertEqual(got["none"], ["unjudged"] * 3)
+
+    def test_the_level_of_a_class_is_made_of_those_that_do_something(self):
+        got = rules(HAULER + """
+const pair = [of('one', f(3, 'One', 'More.', { type: 'damage_rider', dice: '2d6', trigger: 'on_hit' })), of('two', f(3, 'Two', 'More.', { type: 'damage_rider', dice: '2d6', trigger: 'on_hit' }))];
+const { got: x, level } = await all(hauler, [...pair, embers, slam('slam')]);
+out.groups = Object.values(x).map((y) => y.group); out.by = level.by; out.off = x.one.before;
+""")
+        self.assertEqual(got, {"groups": ["level", "level", "unjudged", "unjudged"], "by": ["one", "two"], "off": 0})
+
+    def test_who_can_pay_is_judged(self):
+        got = rules(HAULER + """
+const grit = f(3, 'Grit', 'You have Grit.', { type: 'resource', name: 'Grit', max: 'classLevel', recharge: 'long' }); const none = f(3, 'Grit', 'You have Grit.', { type: 'resource', name: 'Grit', max: '0', recharge: 'long' });
+const ask = (cls, s) => judging(cls, s, 'fighter', magic, campaign).judged;
+const caster = (casting, more = {}) => ({ ...hauler, id: 'hauler', casting, ...more });
+out.pool = [ask(hauler, of('a', grit, slam('q').features[0])), ask(hauler, of('a', none, slam('q').features[0]))];
+out.slots = ask(caster({ castsAs: 'paladin', ability: 'cha', points: null }, { spellList: [{ name: 'Cure Wounds', level: 1 }] }), embers);
+out.will = ask(hauler, of('a', f(3, 'Spark', 'Fire.', spellsAt({ 3: ['Fire Bolt'] })))); out.free = ask(hauler, of('a', f(3, 'Spark', 'Fire.', { ...fire, atWill: true })));
+""")
+        self.assertEqual(got, {"pool": [True, False], "slots": True, "will": True, "free": True})
+
+    def test_what_plays_every_fight_as_the_bare_class_is_not_judged(self):
+        """The rule can be paid for and is of a kind that is played, and yet no fight of this hero ever uses it."""
+        got = rules(HAULER + """
+const plain = (id) => of(id, f(3, 'Plain Eye', 'You score a Critical Hit on a 20.', { type: 'crit_range', range: 20 }));
+const { got: x, level } = await all(hauler, [plain('plain'), works, { ...works, id: 'also', name: 'also' }]);
+out.groups = Object.values(x).map((y) => y.group); out.said = x.plain.said; out.by = level.by;
+const two = await all(hauler, [plain('plain'), works]); out.two = Object.values(two.got).map((y) => y.group); out.one = (await all(hauler, [plain('plain')])).got.plain.said;
+""")
+        self.assertEqual(got["groups"], ["unjudged", "level", "level"])
+        self.assertEqual(got["by"], ["works", "also"])
+        self.assertEqual(got["two"], ["unjudged"] * 2)
+        for said in (got["said"], got["one"]):
+            self.assertIn("no rule of it was ever used", said)
+
+    def test_spells_paid_from_a_pool_of_their_own_are_in_the_measure(self):
+        got = rules(HAULER + """
+const soot = of('soot', f(3, 'Soot', 'You have Soot.', { type: 'resource', name: 'Soot', max: 'classLevel', recharge: 'long' }), f(3, 'Embers', 'Fire.', { ...fire, pool: 'Soot' }));
+const run = playFitted({ ...book, sources: { ...withClass(book.sources, hauler), homebrew: [soot] }, classId: 'hauler', subclassId: 'soot', seed: 1, campaign });
+out.cast = run.coverage.spells.Fireball > 0;
+const j = judging(hauler, soot, 'fighter', magic, campaign); out.judged = [j.judged, j.words]; b.useSpells(magic); out.counts = b.countsOf(item(soot).brew, W).counted;
+out.left = own.unweighed(soot, null, magic, campaign);
+""")
+        self.assertEqual(got, {"cast": True, "judged": [True, ""], "counts": 2, "left": []})
+
+    def test_whoever_is_not_judged_hears_why(self):
+        got = rules(HAULER + """
+const grants = (name) => of('a', f(3, name, 'Fire.', { ...fire, atWill: true }));
+out.named = (await judge(grants('Spellcasting'), { own: { cls: hauler, subs: [] }, campaign: W })).own.notJudged; out.other = judging(hauler, grants('Bookish'), 'fighter', magic, campaign).judged;
+const twice = { ...hauler, features: [hauler.features[0], f(5, 'Two Hands', 'You can attack twice instead of once.')] };
+out.twice = (await judge(works, { own: { cls: twice, subs: [] }, campaign: W })).own.notJudged;
+""")
+        self.assertIn("Nothing of the subclass by itself is in the measure.", got["named"])
+        self.assertTrue(got["other"])
+        self.assertIn("Its second attack is only in words", got["twice"])
+
+    def test_the_first_campaign_says_what_it_said(self):
+        got = rules(HAULER + """
+const x = await all(hauler, [embers, slam('slam'), works], null); out.groups = Object.values(x.got).map((y) => y.group); out.hash = m5(x);
+""")
+        self.assertEqual(got, {"groups": FIRST_NEVER[0], "hash": FIRST_NEVER[1]}, "its kept answers stand, this fault with them")
+
+
 @unittest.skipUnless(NODE, "node is not installed")
 class TheRun(unittest.TestCase):
     def test_an_old_answer_is_told_apart_and_stays(self):
@@ -174,6 +268,8 @@ out.mine = other.items.map((x) => [x.id, x.result.by.campaign]);
 
 
 PINNED_FIRST = ["4a96c76978cf7418f3b249c0f3ee61ed", "4e0d58602fa2515f58b0070d736dd0c6"]
+# The three that never fire, in the first campaign, taken from commit ee2edf1.
+FIRST_NEVER = [["level", "level", "off"], "599df71d3827a7aa6b319468c8a71981"]
 PINNED_WRITTEN = ["10219ddf6c1f4f3e911941f8afe58e3f", "1328e6a21cdb19f209740021927b4c5f"]
 
 if __name__ == "__main__":
