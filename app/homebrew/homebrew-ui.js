@@ -171,7 +171,8 @@ let dropListing = null;
 let dropFilter = '';
 let openDocs = new Set();
 // Per-document selection of extracted subclass groups, so a reader can
-// combine what the splitter guessed apart.
+// combine what the splitter guessed apart. By their ids: in the list of a new
+// reading another one may stand at the same place.
 const selectedSubs = new Map();
 let examples = null;
 
@@ -195,11 +196,25 @@ async function loadDrop() {
   try {
     examples = (await (await fetch(`${serverBase()}/api/examples`)).json()).files || [];
   } catch { examples = []; }
+  untickLost();
   draw();
   if (dropListing.documents && !dropListing.error) {
     libraryRead(dropListing.documents.map((d) => ({ ...d, found: d.contents })), dropListing.justSplit);
   }
   watchReading();
+}
+
+/** A tick stays on its subclass. One that the new list does not have is taken off, and said. */
+const idOfSub = (s) => s.id || s.name;
+function untickLost() {
+  for (const doc of dropListing.documents || []) {
+    const ticks = selectedSubs.get(doc.document);
+    if (!ticks) continue;
+    const here = new Set((doc.subclasses || []).map(idOfSub));
+    const lost = [...ticks].filter(([id]) => !here.has(id));
+    for (const [id] of lost) ticks.delete(id);
+    if (lost.length) toast(`The book was read again. ${inWords(lost.map(([, name]) => name))} ${lost.length === 1 ? 'is' : 'are'} not in its new list, and ${lost.length === 1 ? 'is' : 'are'} no longer ticked.`, 'warn');
+  }
 }
 
 /** A thick book of the inbox is read beside the page: the list follows it. */
@@ -226,15 +241,22 @@ function watchReading() {
 const ROW = 'display:flex;gap:9px;align-items:center;padding:6px 0;'
           + 'border-bottom:1px solid var(--etch)';
 
+/** The books this page has asked to be read again, by hash. A redraw does not forget them. */
+const rereading = new Set();
+
 /** `as`: what a person tells the reader, or nothing. */
 function againButton(words, hash, as) {
-  return el('button', { type: 'button', class: as ? 'act small' : 'act ghost small', onClick: async (e) => {
-    e.target.disabled = true;
-    e.target.textContent = 'Reading it...';
-    const got = await readAgain(hash, as);
-    if (got.error) toast(got.error, 'warn');
+  const busy = rereading.has(hash);
+  return el('button', { type: 'button', class: as ? 'act small' : 'act ghost small', disabled: busy, onClick: async () => {
+    if (rereading.has(hash)) return;
+    rereading.add(hash);
+    draw();
+    try {
+      const got = await readAgain(hash, as);
+      if (got.error) toast(got.say || got.error, 'warn');
+    } finally { rereading.delete(hash); }
     await loadDrop();
-  } }, words);
+  } }, busy ? 'Reading it...' : words);
 }
 
 /**
@@ -345,7 +367,7 @@ function dropPanel() {
       head.append(el('span', { class: 'chip' }, open ? '−' : '+'));
       head.append(el('span', { style: 'flex:1;font-size:13px' }, doc.document));
       head.append(el('span', { class: 'muted', style: 'font-size:11px' },
-        doc.why === 'twin' ? 'Here already, under another name' : doc.why === 'game' ? 'For another game' : (kindWords(doc.contents) || 'Nothing found in it') + (doc.stale ? ', read by an older reader' : '')));
+        doc.why === 'twin' ? 'Here already, under another name' : doc.why === 'game' ? 'For another game' : (kindWords(doc.contents) || 'Nothing found in it') + (doc.stale || doc.gone ? ', read by an older reader' : '')));
       if (doc.subclasses?.length) head.append(balanceButton(doc.document, () => itemsOfBook(doc.document)));
       panel.append(head);
 
@@ -361,6 +383,7 @@ function dropPanel() {
           box.append(el('p', { style: 'font-size:13px' }, 'Read by an older reader. Read it again.'));
           if (doc.hash) box.append(againButton('Read it again', doc.hash));
         }
+        if (doc.gone) box.append(el('p', { style: 'font-size:13px' }, 'Read by an older reader. Its PDF is no longer here, so what it gave stays as it is. Drop the PDF again to have it read anew.'));
         if (answer) {
           box.append(el('p', { style: 'font-size:13px' }, doc.say));
           if (doc.hash) box.append(againButton(answer, doc.hash, as));
@@ -377,7 +400,7 @@ function dropPanel() {
         // split across several rows - or a row has swept up features that
         // belong elsewhere - you need to be able to say so yourself rather
         // than accept whatever the splitter decided.
-        const selected = selectedSubs.get(doc.document) || new Set();
+        const selected = selectedSubs.get(doc.document) || new Map();
         selectedSubs.set(doc.document, selected);
 
         subs.slice(0, 80).forEach((s) => {
@@ -386,11 +409,11 @@ function dropPanel() {
           const tick = el('input', {
             type: 'checkbox', style: 'width:16px;height:16px;flex:none',
             onChange: (e) => {
-              if (e.target.checked) selected.add(idx); else selected.delete(idx);
+              if (e.target.checked) selected.set(idOfSub(s), s.name); else selected.delete(idOfSub(s));
               draw();
             },
           });
-          tick.checked = selected.has(idx);
+          tick.checked = selected.has(idOfSub(s));
           row.append(tick);
           row.append(el('span', { class: 'chip' }, s.class ? classNamed(s.class) : '?'));
           row.append(el('span', { style: 'flex:1;font-size:13px' }, s.name));
@@ -415,7 +438,7 @@ function dropPanel() {
         });
 
         if (selected.size) {
-          const chosen = [...selected].sort((a, b) => a - b);
+          const chosen = doc.subclasses.flatMap((s, i) => (selected.has(idOfSub(s)) ? [i] : []));
           const bar = el('div', {
             class: 'panel',
             style: 'margin-top:10px;padding:12px;background:rgba(184,74,22,.12)',
@@ -469,6 +492,7 @@ function dropPanel() {
               : isOrigin({ kind }) ? 'Open the review of one, look it over and save it: Build then has it, marked "(homebrew)". You can read them here too.' : 'Build cannot use these yet. You can read them here.'));
           if (kind === 'spell') box.append(...allSpellsRow(doc, rows.length));
           for (const [i, r] of rows.entries()) {
+            const nth = rows.slice(0, i).filter((x) => x.title === r.title && x.page === r.page).length;
             const row = el('div', { style: ROW });
             row.append(el('span', { class: 'chip' }, kind === 'unclassified' ? 'other' : kind.replace(/_/g, ' ')));
             row.append(el('span', { style: 'flex:1;font-size:13px' }, r.title));
@@ -476,7 +500,7 @@ function dropPanel() {
               `${r.chars} chars · p${r.page ?? '?'}`));
             if (isOrigin({ kind })) {
               row.append(el('button', { class: 'act small', 'aria-label': `Open the review of ${r.title}`,
-                onClick: () => openRow(kind, `/library/extracted/${doc.document}/${kind}.json`, i, doc.document, r.title) }, 'Open the review'));
+                onClick: () => openRow(kind, `/library/extracted/${doc.document}/${kind}.json`, i, doc.document, r.title, `p${r.page} ${nth}`) }, 'Open the review'));
             }
             if (TO_READ.has(kind)) {
               row.append(el('button', { class: 'act small', 'aria-label': `Read ${r.title}`, 'aria-expanded': 'false',
@@ -491,7 +515,7 @@ function dropPanel() {
                 url: `/library/extracted/${doc.document}/${kind}.json`,
               }),
             }, 'Parse'));
-            if (kind === 'spell') row.append(el('button', { class: 'act ghost small', 'aria-label': `Open ${r.title} in the spell maker`, onClick: () => spellToMaker(doc.document, i) }, 'Open in the spell maker'));
+            if (kind === 'spell') row.append(el('button', { class: 'act ghost small', 'aria-label': `Open ${r.title} in the spell maker`, onClick: () => spellToMaker(doc.document, i, r.title) }, 'Open in the spell maker'));
             box.append(row);
           }
         }
@@ -534,9 +558,12 @@ async function spellsOfBook(document) {
 }
 
 /** One spell of a book in the maker of World, "Spells": the form is filled from the reader's own record, and how it works is to be said there. */
-async function spellToMaker(document, index) {
+async function spellToMaker(document, index, name) {
   try {
-    const { parsed, block } = (await spellsOfBook(document))[index] || {};
+    const found = await spellsOfBook(document);
+    let block;
+    try { block = theOne(found.map((x) => x.block), index, name); } catch (err) { toast(err.message, 'warn'); return; }
+    const { parsed } = found[index];
     if (!parsed?.record) { toast(`${block?.title || 'It'} could not be read as a spell${parsed?.missing?.length ? `: ${parsed.missing.join(', ')} not found` : ''}.`, 'warn'); return; }
     (await import('../modes/dm/shared.js')).openInWorld('spells', { name: parsed.record.name, from: 'record', record: parsed.record, missing: parsed.missing || [] });
   } catch { toast(await noAnswer('It could not be read. Try it again.'), 'bad'); }
@@ -641,7 +668,17 @@ async function ingestDropFile(f) {
 
       const store = { monster: 'custom-monsters', magic_item: 'custom-items',
         spell: 'custom-spells' }[f.contentKind];
-      await db.put(store, parsed.record);
+      // One that is here already may have words and rules of the DM's own.
+      const { made, record: had } = await db.add(store, { ...parsed.record });
+      if (!made) {
+        const now = Object.keys(parsed.record).every((k) => k === 'updatedAt' || same(parsed.record[k] ?? null, had[k] ?? null));
+        if (now) { toast(`${parsed.record.name} is here already, just as the book has it.`, 'ok'); return; }
+        if (!window.confirm(`"${had.name || parsed.record.name}" is here already, and not as the book has it. Put the book's words over it?\n\nWhat was changed in its words is lost. Its rules stay.`)) {
+          toast(`${had.name || parsed.record.name} stays as it was.`);
+          return;
+        }
+        await changeRecord(store, had, (is) => ({ ...is, ...parsed.record, ...(is.effects?.length ? { effects: is.effects } : {}) }));
+      }
       await readOwn();
       const pct = Math.round(parsed.coverage * 100);
       toast(`Saved ${parsed.record.name} — ${pct}% of its fields parsed`
@@ -1715,8 +1752,9 @@ function stageOrigin(from, make, focus = 'h3') {
 const panelOf = (o) => [...container.querySelectorAll('.hb-origin')].find((n) => n.dataset.brew === o._uid);
 
 /** One of a PDF book, by its words there. */
-async function openRow(kind, url, at, book, name) {
-  const from = `${url} ${at}`;
+async function openRow(kind, url, at, book, name, place) {
+  // By what it is, and not by where it stands: after a new reading another one may stand there.
+  const from = `${url} ${name} ${place}`;
   if (origins.some((o) => o._from === from)) { stageOrigin(from); return; }
   try {
     const res = await fetch(`${serverBase()}${url}`, { headers: authHeaders() });

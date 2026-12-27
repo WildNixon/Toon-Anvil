@@ -276,6 +276,128 @@ class FromAPage(Origins):
         self.assertEqual(page.crashed, [])
 
 
+class AnOldList(Origins):
+    """The list on the screen is of an older reading, and the book has been read again since."""
+
+    def shelf(self, page, now):
+        """The library stands in for the server's. `now`: the rows of each list, the flags of the book, and what "Read it again" answers."""
+        subs = lambda: [{"id": s["id"], "name": s["name"], "class": "paladin", "nameSource": "title", "features": 1, "pages": [1, 2]} for s in now.get("subclasses", [])]     # noqa: E731
+        lists = lambda: {k: [{"title": r["title"], "chars": 9, "page": r["page"]} for r in now[k]] for k in ("spell", "magic_item", "feat") if k in now}                       # noqa: E731
+        page.route("**/api/library*", lambda r: r.fulfill(json={"inbox": [], "inboxDir": "inbox", "accepts": [], "corpus": [], "reading": now.get("reading", []), "documents": [
+            {"document": "rain", "hash": "ab12", "stale": now.get("stale", False), "gone": now.get("gone", False), "contents": {}, "subclasses": subs(), "other": lists()}]}))
+        page.route("**/library/extracted/rain/*.json", lambda r: r.fulfill(json=now[r.request.url.rsplit("/", 1)[1][:-5]]))
+        self.press(page, "Open library")
+        page.click(".hb-library span:text-is('rain')")
+
+    def again(self, page, now, **then):
+        page.route("**/api/shelf/retry", lambda r: (now.update(stale=False, **then), r.fulfill(json={"ok": True, "say": "Found it."})))
+        page.click(".hb-library button:text-is('Read it again')")
+        page.wait_for_selector(".hb-library button:text-is('Read it again')", state="detached")
+
+    def spell(self, name, page):
+        return {"title": name, "page": page, "text": f"{name}\n2nd-level evocation\nCasting Time: 1 action\nRange: 60 feet\nComponents: V, S\nDuration: 1 minute\nIt is warm."}
+
+    def test_the_spell_maker_opens_no_other_spell(self):
+        page = self.open("dm-setup", role="dm")
+        kiln, slate = self.spell("Kiln Breath", 2), self.spell("Slate Rain", 3)
+        now = {"spell": [kiln, slate]}
+        self.shelf(page, now)
+        now["spell"] = [self.spell("Reed Lantern", 1), kiln, slate]
+        page.click("button[aria-label='Open Kiln Breath in the spell maker']")
+        self.told(page, "The book was read again, and its list is new. Choose it there.")
+        self.assertEqual(page.locator("main [data-rendered='dm-world']").count(), 0)
+        page.wait_for_selector("button[aria-label='Open Reed Lantern in the spell maker']")
+        page.click("button[aria-label='Open Kiln Breath in the spell maker']")
+        page.wait_for_selector("main [data-rendered='dm-world']")
+        self.until(page, "() => [...document.querySelectorAll('main input')].some((i) => i.value === 'Kiln Breath')")
+
+    def test_ticks_stay_on_what_was_ticked(self):
+        page = self.open("dm-setup", role="dm")
+        sub = lambda n: {"id": f"oath-of-the-{n.lower()}", "name": f"Oath of the {n}", "kind": "subclass", "class": "paladin", "pages": [1, 2],                              # noqa: E731
+                         "features": [{"id": n.lower(), "name": f"{n} Step", "level": 3, "text": "You step."}]}
+        now = {"stale": True, "subclasses": [sub("Kiln"), sub("Slate"), sub("Mud")]}
+        self.shelf(page, now)
+        for n in range(3):
+            page.locator(".hb-library input[type=checkbox]").nth(n).check()
+        page.fill("input[data-keep=merge-name]", "Two Kilns")
+        self.again(page, now, subclasses=[sub("Weir"), sub("Kiln"), sub("Slate")])
+        self.told(page, "The book was read again. Oath of the Mud is not in its new list, and is no longer ticked.")
+        self.shows(page, "2 selected: Oath of the Kiln + Oath of the Slate", ".hb-library")
+        self.assertEqual(page.input_value("input[data-keep=merge-name]"), "Two Kilns")
+        self.assertEqual([b.is_checked() for b in page.locator(".hb-library input[type=checkbox]").all()], [False, True, True])
+        page.click("button:text-is('Combine 2 into one')")
+        page.wait_for_selector(".hb-review")
+        self.shows(page, "Oath of the Kiln, Oath of the Slate", ".hb-review")
+        self.assertEqual(page.locator(".hb-review").get_by_text("Weir").count(), 0)
+
+    def test_a_reading_that_failed_is_told_in_plain_words(self):
+        page = self.open("dm-setup", role="dm")
+        now = {"stale": True, "feat": [{"title": "Fog Hand", "page": 1, "text": "Fog."}]}
+        self.shelf(page, now)
+        page.route("**/api/shelf/retry", lambda r: r.fulfill(json={"ok": True, "error": "PdfminerException: No /Root object!", "say": "This PDF is damaged and could not be read."}))
+        page.click(".hb-library button:text-is('Read it again')")
+        self.told(page, "This PDF is damaged and could not be read.")
+        self.assertEqual([s for s in page.evaluate("() => window.said") if "Exception" in s], [])
+
+    def test_a_book_whose_pdf_is_gone_says_so(self):
+        page = self.open("dm-setup", role="dm")
+        self.shelf(page, {"gone": True, "feat": [{"title": "Fog Hand", "page": 1, "text": "Fog."}]})
+        self.shows(page, "Read by an older reader. Its PDF is no longer here, so what it gave stays as it is. Drop the PDF again to have it read anew.", ".hb-library")
+        self.assertEqual(page.locator(".hb-library button:text-is('Read it again')").count(), 0)
+
+    def test_the_button_says_that_the_book_is_being_read(self):
+        page = self.open("dm-setup", role="dm")
+        now, held = {"stale": True, "feat": [{"title": "Fog Hand", "page": 1, "text": "Fog."}]}, []
+        self.shelf(page, now)
+        page.route("**/api/shelf/retry", lambda r: held.append(r))
+        page.click(".hb-library button:text-is('Read it again')")
+        self.came(lambda: len(held), 1)
+        page.fill("input[data-keep=drop-filter]", "o")
+        self.assertEqual(page.locator(".hb-library button:text-is('Read it again')").count(), 0)
+        self.assertTrue(page.locator(".hb-library button:text-is('Reading it...')").is_disabled())
+        now["stale"] = False
+        held[0].fulfill(json={"ok": True, "say": "Found it."})
+        page.wait_for_selector(".hb-library button:text-is('Reading it...')", state="detached")
+
+    def test_an_open_review_does_not_stand_in_for_another(self):
+        page = self.open("dm-setup", role="dm")
+        row = lambda n, at: {"title": n, "page": at, "text": f"{n}\nYou gain the following benefits.\nDry. You stay dry."}                                               # noqa: E731
+        now = {"stale": True, "feat": [row("Mud Eye", 2), row("Rain Foot", 3)]}
+        self.shelf(page, now)
+        page.click("button[aria-label='Open the review of Mud Eye']")
+        self.origin(page, "Mud Eye").get_by_label("Name", exact=True).fill("My Own Name")
+        page.locator(".hb-origin").get_by_label("Name", exact=True).blur()
+        self.again(page, now, feat=[row("Barrel Born", 1), row("Mud Eye", 2), row("Rain Foot", 3)])
+        page.click("button[aria-label='Open the review of Barrel Born']")
+        page.wait_for_selector(".hb-origin h3:text-is('Barrel Born')")
+        self.assertEqual(page.locator(".hb-origin h3").all_text_contents(), ["My Own Name", "Barrel Born"])
+        # Its own row still opens the one that is open.
+        page.click("button[aria-label='Open the review of Mud Eye']")
+        page.wait_for_timeout(300)
+        self.assertEqual(page.locator(".hb-origin").count(), 2)
+
+    def test_a_kept_item_is_not_written_over_unasked(self):
+        page = self.open("dm-setup", role="dm")
+        text = "Cloak of the Quiet Gate\nWondrous item, rare\n\nThe cloak hides you at a gate."
+        self.shelf(page, {"magic_item": [{"title": "Cloak of the Quiet Gate", "page": 1, "text": text}]})
+        rid = "cloak-of-the-quiet-gate"
+        page.click(".hb-library button:text-is('Parse')")
+        self.told(page, "Saved Cloak of the Quiet Gate")
+        page.click(".hb-library button:text-is('Parse')")
+        self.told(page, "Cloak of the Quiet Gate is here already, just as the book has it.")
+        rules = [{"type": "ac_bonus", "value": 1}]
+        self.keep("custom-items", {**self.disk("custom-items", rid), "text": "What I wrote.", "effects": rules})
+        page.evaluate("() => { window.confirm = (words) => { window.asked = words; return false; }; }")
+        page.click(".hb-library button:text-is('Parse')")
+        self.told(page, "Cloak of the Quiet Gate stays as it was.")
+        self.assertIn('"Cloak of the Quiet Gate" is here already', page.evaluate("() => window.asked"))
+        self.assertEqual((self.disk("custom-items", rid)["text"], self.disk("custom-items", rid)["effects"]), ("What I wrote.", rules))
+        page.evaluate("() => { window.confirm = () => true; }")
+        page.click(".hb-library button:text-is('Parse')")
+        self.came(lambda: "hides you" in self.disk("custom-items", rid)["text"], True)
+        self.assertEqual(self.disk("custom-items", rid)["effects"], rules)
+
+
 class ByHand(Origins):
     def test_it_asks_what_it_is(self):
         page = self.bench()
