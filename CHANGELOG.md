@@ -15,6 +15,10 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.15.1] - 2026-12-27
+
+What an outside look at 3.15.0 found. Reload any page that is still open.
+
 ### Fixed
 - **Nothing is lost on a phone that has not heard of the hit.** A healing potion, a long or a
   short rest, new temporary hit points, a death save, and Heal, Death save and Clear conditions
