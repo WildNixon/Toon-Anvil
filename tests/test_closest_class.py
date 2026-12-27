@@ -222,11 +222,21 @@ out.whole = Math.abs(x.whole.composite - x.class.composite); out.itself = [x.its
 out.gap = x.class.composite; out.tune = [x.tune, y.tune]; out.words = x.words;
 """)
         self.assertEqual((got["judged"], got["by"]), (True, ["brass", "lead"]))
-        self.assertLess(got["gap"], -0.2, "it is a weak class")
+        self.assertLess(got["gap"], -0.05, "it is a weaker class")
         self.assertEqual((got["whole"], got["itself"]), (0, [0, "level"]), "all of the gap is the class's")
         self.assertEqual(got["tune"], [None, None])
         self.assertTrue(got["words"]["line"].startswith("Measured against Wizard (Evoker), the closest standard class: "), got["words"])
         self.assertTrue(any("The class Tinker by itself" in p for p in got["words"]["parts"]))
+
+    def test_a_button_that_does_nothing_is_worth_nothing_in_a_class_of_your_own_too(self):
+        got = rules(self.SHORT + """
+const wink = [f(1, 'Wink', 'You wink.', { type: 'action_option', name: 'Wink', action: 'bonus', cost: { resource: 'Winks', amount: 1 }, conditions: ['charmed'] }, { type: 'resource', name: 'Winks', max: '1', recharge: 'short' }),
+  f(1, 'Warmth', 'You heal.', spellsAt({ 1: ['Cure Wounds'] }))];
+const [a, b] = [sub('brass', '1d4'), sub('lead', '1d4', wink)];
+const x = await measureOwn({ ...how, sub: b, subs: [a, b] });
+out.itself = x.itself.composite; out.same = JSON.stringify(x.level.mine.brass) === JSON.stringify(x.level.mine.lead); out.left = x.itself.left.map((l) => l.name);
+""")
+        self.assertEqual(got, {"itself": 0, "same": True, "left": ["Wink", "Warmth"]})
 
     def test_the_balance_brings_one_to_the_level_of_its_class(self):
         got = rules(self.SHORT + """
@@ -306,12 +316,12 @@ out.said = await line({ basedOn: 'fighter' }); out.far = await line({ basedOn: '
 
     def test_an_average_does_not_hide_what_is_far_apart(self):
         got = rules("""
-const part = (dDmg, dSurv, dCtl) => classWords('Blade', { composite: (dDmg + dSurv + dCtl) / 3, axes: { dDmg, dSurv, dCtl }, band: CLASS_BAND, verdict: 'level' }, 'Rogue (Thief)');
-out.even = part(0.1, -0.1, 0); out.odd = part(-0.52, 0.5, -0.1);
+const part = (dDmg, dSurv) => classWords('Blade', { composite: (dDmg + dSurv) / 2, axes: { dDmg, dSurv }, band: CLASS_BAND, verdict: 'level' }, 'Rogue (Thief)');
+out.even = part(0.1, -0.1); out.odd = part(-0.92, 0.9);
 """)
         self.assertIn("nothing out of the way", got["even"])
         self.assertNotIn("nothing out of the way", got["odd"])
-        self.assertIn("damage 52% weaker", got["odd"])
+        self.assertIn("damage 92% weaker", got["odd"])
 
     def test_what_the_simulator_cannot_play_is_neither_weak_nor_strong(self):
         got = rules("""

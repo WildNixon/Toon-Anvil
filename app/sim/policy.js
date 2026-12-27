@@ -92,7 +92,7 @@ function pickTarget(living) {
 }
 
 /** Damage riders that always apply (e.g. Apotheosis while active). */
-function riderDice(derived) {
+export function riderDice(derived) {
   return (derived.damageRiders || [])
     .filter((r) => r.trigger === 'unarmed_hit' || r.trigger === 'on_hit')
     .map((r) => ({ dice: r.dice, type: r.damageType, source: r._from?.name }));
@@ -245,7 +245,8 @@ function bestFeatureAction(ctx, serious, economy) {
     // better. (Bonus actions are additive and never scored against anything.)
     return {
       kind: 'feature', action,
-      score: bestAttackScore(derived) * 0.9,
+      // The balance knows what one is worth, and says so (fitted.js).
+      score: action.worth ?? bestAttackScore(derived) * 0.9,
     };
   }
   return null;
@@ -285,7 +286,7 @@ export function chooseReaction(derived, event) {
 
 export function shouldShortRest(derived, encountersSinceRest) {
   const hpFrac = derived.hp.current / Math.max(1, derived.hp.max);
-  const shortResources = derived.resources.filter((r) => r.recharge === 'short');
+  const shortResources = derived.resources.filter((r) => r.recharge === 'short' && !r.quiet);
   // Pact slots are a short-rest pool like any other.
   const pact = derived.spellcasting?.pact;
   const depleted = shortResources.some((r) => r.current / Math.max(1, r.max) < 0.34)
