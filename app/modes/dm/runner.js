@@ -169,7 +169,7 @@ function noteTurn() {
   lastActiveId = id;
   if (state.started && state.round > lastRound && (lastRound > 0 || state.round === 1)) {
     showMoment(roundMoment(state.round));
-    sfx.play('round');
+    sfx.play(state.round === 1 ? 'fight-starts' : 'round');
   }
   lastRound = state.started ? state.round : 0;
 }
@@ -981,7 +981,9 @@ export function fightReport() {
 /** Over: write down how it went, then clear it here and on every phone. */
 export function endFight() {
   if (state.started) {
-    log('encounter_end', fightReport(), { characterId: null }).catch(() => {
+    const report = fightReport();
+    if (report.outcome === 'won') sfx.play('fight-won');
+    log('encounter_end', report, { characterId: null }).catch(() => {
       toast('How the fight ended could not be saved to the Story', 'bad');
     });
     // Rounds pass after a fight too, and nobody counts them any more.
@@ -1708,6 +1710,7 @@ export function takeWords(events, now = Date.now()) {
     }
   }
   if (calls.map((c) => c.key).join() !== reactions.map((c) => c.key).join()) changed = true;
+  if (calls.some((c) => !reactions.some((r) => r.key === c.key))) sfx.play('reaction');
   reactions = calls;
   return changed;
 }

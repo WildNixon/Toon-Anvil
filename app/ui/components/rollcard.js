@@ -17,6 +17,7 @@
  */
 
 import { el, sign } from '../../core/store.js';
+import { art } from '../art.js';
 
 const MAX_CARDS = 4;
 const CARD_MS = 9000;
@@ -134,8 +135,8 @@ function fill(card, model) {
   parts.push(row);
 
   // The state a glance must read even with animation off.
-  if (model.crit) parts.push(el('div', { class: 'rc-flag' }, 'Critical!'));
-  if (model.fumble) parts.push(el('div', { class: 'rc-flag' }, 'Fumble'));
+  if (model.crit) parts.push(el('div', { class: 'rc-flag' }, art('rolls', 'natural-20', 64), 'Critical!'));
+  if (model.fumble) parts.push(el('div', { class: 'rc-flag' }, art('rolls', 'natural-1', 64), 'Fumble'));
   if (verdict) parts.push(el('div', { class: `rc-flag ${model.verdict.passed ? 'is-passed' : 'is-failed'}` }, verdict));
   if (model.natural) parts.push(el('div', { class: 'rc-extra' }, `Natural ${model.natural}`));
   for (const line of model.lines || []) parts.push(el('div', { class: 'rc-extra' }, line));

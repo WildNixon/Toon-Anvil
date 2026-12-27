@@ -12,6 +12,7 @@
  */
 
 import { el, md } from '../core/store.js';
+import * as sfx from '../core/sfx.js';
 import { db } from '../core/db.js';
 import { hasPicture, partsOf } from '../core/pages.js';
 import { mapView, pictureOf } from './map.js';
@@ -112,7 +113,7 @@ function tellQuietly(page) {
 }
 
 /** Put a page up, or say quietly that it is there to somebody who is busy. */
-export const bring = (page) => { if (busy()) tellQuietly(page); else openHandout(page); };
+export const bring = (page) => { if (busy()) tellQuietly(page); else { sfx.play('page'); openHandout(page); } };
 
 /** Is this page open here, full screen? */
 export const isOpen = (id) => open?.id === id;

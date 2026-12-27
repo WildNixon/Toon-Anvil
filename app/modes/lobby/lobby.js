@@ -408,11 +408,15 @@ function hostCard(status) {
 
 const lineOf = (c) => (c?.classes || []).map((k) => `${classNamed(k.class)} ${k.level}`).join(' / ');
 
+let seated = null;          // how many players there were at the last look
+
 /** Who is here, what they have picked, and who is still deciding. */
 function rosterCard(status, isDm) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'In the lobby'));
   const players = (status.profiles || []).filter((p) => p.role === 'player');
+  if (isDm && seated !== null && players.length > seated) sfx.play('joined');
+  seated = players.length;
   const chars = getState().characters || [];
 
   if (!players.length) {

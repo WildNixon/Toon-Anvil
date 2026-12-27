@@ -10,7 +10,7 @@
  * gitignored secrets.json and only says that there is one.
  */
 
-import { el, inWords, ownOf, toast, getState } from '../../core/store.js';
+import { el, inWords, ownOf, toast, getState, refs } from '../../core/store.js';
 import {
   compendium, db, getDataSource, serverBase, setDataSource,
 } from '../../core/db.js';
@@ -20,7 +20,7 @@ import {
 } from '../../core/transfer.js';
 import {
   capabilities, forget, spendSummary,
-  BEDS, playBed, stopBed, nowPlaying,
+  bedsHere, playBed, stopBed, nowPlaying,
 } from '../../core/providers.js';
 import {
   catalogueSection, serviceSections, spendSection,
@@ -529,6 +529,21 @@ function volumeRow(says) {
     el('label', { for: 'volume', style: 'margin:0' }, 'Volume'), slider, figure, note);
 }
 
+let ownList = null;         // its rows keep what is typed while the page is drawn again
+function ownSounds() {
+  const box = el('details', { class: 'own-sounds', style: 'margin-top:16px', open: Boolean(ownList?.open) }, el('summary', {}, 'Your own sounds'));
+  const fill = async () => {
+    ownList ||= { open: false, node: null };
+    ownList.open = box.open;
+    if (!box.open || box.children.length > 1) return;
+    try { ownList.node ||= (await import('./sounds.js')).ownSounds(); } catch { toast('The list could not be read. Try again.', 'bad'); return; }
+    box.append(ownList.node);
+  };
+  box.addEventListener('toggle', fill);
+  if (box.open) fill();
+  return box;
+}
+
 function ambiencePanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Ambience'));
@@ -548,7 +563,7 @@ function ambiencePanel() {
 
   const row = el('div', { class: 'btnrow' });
   const current = nowPlaying();
-  for (const [id, bed] of Object.entries(BEDS)) {
+  for (const [id, bed] of Object.entries(bedsHere())) {
     row.append(el('button', {
       class: `act ${current === id ? '' : 'ghost'} small`,
       onClick: () => {
@@ -569,5 +584,7 @@ function ambiencePanel() {
       onClick: () => { stopBed(); draw(); },
     }, 'Stop'));
   }
+  // Each costs the DM money and goes to every phone, so it is the DM's.
+  if (refs.seat() === 'dm') panel.append(ownSounds());
   return panel;
 }

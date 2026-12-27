@@ -49,6 +49,7 @@
 
 :where([data-seat='player']) .hero-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; }
 :where([data-seat='player']) .hero-crest .crest { display: block; }
+:where([data-seat='player']) .hero-crest .pixel-art { display: block; width: 96px; height: 96px; }
 :where([data-seat='player']) .hero-initial {
   display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%;
   background: var(--accent); color: var(--on-accent); box-shadow: inset 0 0 0 3px var(--accent), inset 0 0 0 5px var(--on-accent);
@@ -147,6 +148,7 @@
 @media (max-width: 480px) {
   :where([data-seat='player']) .hero-head { gap: 4px 10px; }
   :where([data-seat='player']) .hero-crest .crest { width: 60px; height: 60px; }
+  :where([data-seat='player']) .hero-crest .pixel-art { width: 64px; height: 64px; }
   :where([data-seat='player']) .hero-initial { width: 58px; height: 58px; }
   :where([data-seat='player']) .panel.hero h3 { font-size: calc(28px * var(--heading-scale)); }
   :where([data-seat='player']) .hero-inspired button { min-width: 58px; padding: 4px 2px; }
@@ -431,3 +433,5 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
 .rest-over legend { font-weight: 700; padding: 0; }
 .rest-over label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .rest-over input { flex: none; width: 22px; height: 22px; margin: 0; }
+:where([data-seat='player']) .hero-inspired:not(.is-lit) .pixel-art { filter: grayscale(1); opacity: .45; }
+:where([data-seat='player']) .spell-name > summary > .pixel-art { vertical-align: middle; margin-right: 8px; }

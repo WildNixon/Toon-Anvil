@@ -909,6 +909,7 @@ async function watchTheTable() {
     // closes it or leaves it themselves has given the token up by now.
     if (session.token()) sayIfClosed();
     seat = seatNow();
+    sfx.packAgain();
     // A seat can see heroes that a stranger at the door could not.
     const heroes = await listTogether('characters').catch(() => null);
     if (heroes) setState({ characters: heroes });

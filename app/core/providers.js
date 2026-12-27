@@ -21,6 +21,7 @@
 
 import * as audio from './audio.js';
 import { authHeaders, serverBase } from './db.js';
+import * as sfx from './sfx.js';
 import { refs } from './store.js';
 
 /* ------------------------------------------------------------------ */
@@ -198,10 +199,11 @@ const same = (a, b) => JSON.stringify(terms(a) || null) === JSON.stringify(terms
  * server, which refuses when they are not the ones of that moment. The DM is
  * asked when `always`, or when the terms are not those `shown` beside the button.
  *
- * `letters` is how long the words are, for a job whose price goes by that. `ask`
+ * `letters` is how long the words are, for a job whose price goes by that, and
+ * `seconds` how long a sound is to be. `ask`
  * is another way to ask than the browser's own box, which cuts long words short.
  */
-export async function onTerms(job, send, { how = null, shown = null, words = '', always = false, letters = 0, ask: asking = null } = {}) {
+export async function onTerms(job, send, { how = null, shown = null, words = '', always = false, letters = 0, seconds = 0, ask: asking = null } = {}) {
   let ask = always;
   for (let i = 0; i < 4; i += 1) {
     const before = cached;
@@ -211,9 +213,9 @@ export async function onTerms(job, send, { how = null, shown = null, words = '',
     // The same answer again is the same object, so that no screen is drawn for nothing.
     if (JSON.stringify(before) === JSON.stringify(caps)) cached = before;
     let deal = dealFor(caps, job, how);
-    if (deal?.paid && letters) {
+    if (deal?.paid && (letters || seconds)) {
       try {
-        const res = await fetch(`${serverBase()}/api/providers?letters=${letters}`, { headers: authHeaders() });
+        const res = await fetch(`${serverBase()}/api/providers?${letters ? `letters=${letters}` : `seconds=${seconds}`}`, { headers: authHeaders() });
         deal = dealFor(await res.json(), job, how);
       } catch { deal = null; }
       if (!deal) return { ok: false, reason: 'The app did not give a price, so nothing was sent.' };
@@ -309,11 +311,11 @@ export async function searchSounds({ query, limit = 8, capability = null, agreed
 }
 
 /** Generate a sound effect from a description. */
-export async function generateSound({ prompt, seconds = 4, capability = null, agreed = undefined } = {}) {
+export async function generateSound({ prompt, seconds = 4, influence = undefined, loop = undefined, capability = null, agreed = undefined } = {}) {
   if (!prompt || !String(prompt).trim()) {
     return { ok: false, reason: 'nothing to make a sound of' };
   }
-  return call('/api/sfx/generate', { prompt, seconds, capability, agreed }, { timeout: 130000 });
+  return call('/api/sfx/generate', { prompt, seconds, influence, loop, capability, agreed }, { timeout: 130000 });
 }
 
 /* ------------------------------------------------------------------ */
@@ -336,11 +338,20 @@ export const BEDS = {
   sea: { label: 'Sea', gain: 0.22 },
 };
 
+/** Beds the browser does not make: there when the DM has a recording (tools/soundpack.py). */
+export const OWN_BEDS = {
+  forest: { label: 'Forest' }, 'forest-night': { label: 'Forest at night' }, swamp: { label: 'Swamp' }, town: { label: 'Town' },
+  underground: { label: 'Underground' }, desert: { label: 'Desert' }, snow: { label: 'Snow' }, graveyard: { label: 'Graveyard' },
+  'other-plane': { label: 'Another plane' }, battle: { label: 'Battle' },
+};
+/** The beds there are to choose from here, as { id: { label } }. */
+export const bedsHere = () => ({ ...BEDS, ...Object.fromEntries(Object.entries(OWN_BEDS).filter(([id]) => sfx.own(id))) });
+
 let playing = null;
 
 /** `ready` in the answer says later whether it really plays: { ok, reason }. */
 export function playBed(id, { volume = 1 } = {}) {
-  const bed = BEDS[id];
+  const bed = BEDS[id] || (sfx.own(id) && OWN_BEDS[id]);
   if (!bed) return { ok: false, reason: `no bed called "${id}"` };
   stopBed();
   // The core owns the context and the master gain. A bed tap is its own
@@ -350,16 +361,24 @@ export function playBed(id, { volume = 1 } = {}) {
   if (!ctx) return { ok: false, reason: 'this browser has no Web Audio' };
   const mine = { id, stop: null };
   playing = mine;
-  const ready = import('./beds.js').then((beds) => {
+  const made = () => import('./beds.js').then((beds) => {
     // Stopped or changed while it was fetched: only the last one asked for plays.
     if (playing === mine) mine.stop = beds.startBed(ctx, audio.master(), id, { gain: bed.gain * volume });
     return { ok: true };
-  }).catch(() => {
+  });
+  // A recording of the DM's own comes first, and one that is broken leaves the made one.
+  const recorded = () => import('./ownbeds.js').then((beds) => beds.loadBed(ctx, id)).then((buf) => {
+    if (playing === mine) mine.stop = buf.start(audio.master(), volume);
+    return { ok: true };
+  });
+  const ready = (sfx.own(id) ? recorded().catch((err) => { if (!BEDS[id]) throw err; return made(); }) : made()).catch(() => {
     if (playing === mine) playing = null;
     return { ok: false, reason: `${bed.label} could not be played. Try again.` };
   });
   return { ok: true, id, label: bed.label, ready };
 }
+
+const LAND_BEDS = { forest: 'forest', swamp: 'swamp', desert: 'desert', arctic: 'snow', urban: 'town', grave: 'graveyard', planar: 'other-plane' };
 
 export function stopBed() {
   const was = playing;
@@ -374,11 +393,12 @@ export function nowPlaying() { return playing?.id || null; }
  * weather is the input (core/weather.js: precip, wind, terrain). OFFERED,
  * never auto-played - the Stage shows one chip and the DM decides.
  */
-export function bedForSky(sky) {
+export function bedForSky(sky, has = sfx.own) {
   if (!sky) return null;
   if (['downpour', 'rain', 'drizzle'].includes(sky.precip)) return 'rain';
   if (sky.wind === 'gale') return 'wind';
   if (sky.terrain === 'coast') return 'sea';
-  if (sky.terrain === 'underdark' || sky.terrain === 'cave') return 'cave';
-  return null;
+  if (sky.terrain === 'underdark' || sky.terrain === 'cave') return has('underground') && sky.terrain === 'underdark' ? 'underground' : 'cave';
+  const own = sky.precip === 'snow' ? 'snow' : LAND_BEDS[sky.terrain];
+  return own && has(own) ? own : null;
 }

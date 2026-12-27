@@ -36,6 +36,7 @@ import { tradesOf } from '../../ui/trade.js';
 import { actionSheet, tabs, askSheet } from '../../ui/kit.js';
 import { abilityShape, bars, draw as chart, flask, gems } from '../../ui/charts/index.js';
 import { classOf, crest, otherClasses } from '../../ui/classes.js';
+import { art, conditionArt, itemArt, scene } from '../../ui/art.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { newTap, oneAtATime, secondTap } from '../../ui/taps.js';
 import { armed, onArmed, rollModeBar, takeRollMode } from './rollmode.js';
@@ -201,7 +202,7 @@ function paint() {
   redrawRail = null;
   effectsAt = null;
   if (!character || !derived) {
-    container.append(el('div', { class: 'empty' },
+    container.append(el('div', { class: 'empty' }, scene('empty', 'no-hero'),
       'No character selected. Build one first.'));
     container.append(el('div', { class: 'btnrow' },
       el('button', { class: 'act', onClick: () => go('build') }, 'Go to Build')));
@@ -327,7 +328,7 @@ function paintSpells(main, d) {
   const asked = choicesPanel({ choices: d.choices.filter((c) => SPELL_PICK.test(c.key)) });
   if (asked) main.append(asked);
   if (d.spellcasting) main.append(spellPanel(d));
-  else if (!asked) main.append(el('div', { class: 'empty' }, 'No spells here: this hero gets by without them.'));
+  else if (!asked) main.append(el('div', { class: 'empty' }, scene('empty', 'no-spells'), 'No spells here: this hero gets by without them.'));
 }
 
 /* ------------------------------------------------------------------ */
@@ -393,7 +394,7 @@ function heroPanel(d) {
 
   const inspired = Boolean(ch.inspiration);
   panel.append(el('div', { class: 'hero-head' },
-    el('div', { class: 'hero-crest' }, mine ? crest(mine, { size: 78 })
+    el('div', { class: 'hero-crest' }, mine ? art('class', mine, 64) || crest(mine, { size: 78 })
       : el('span', { class: 'hero-initial', 'aria-hidden': 'true' }, (d.name || '?').trim().charAt(0))),
     el('div', { class: 'hero-who' },
       // A long word is set smaller before it is broken.
@@ -407,7 +408,7 @@ function heroPanel(d) {
       el('button', {
         type: 'button', title: 'Heroic Inspiration', 'data-keep': 'inspire',
         onClick: () => inspire(!inspired),
-      }, spark(), el('span', {}, inspired ? 'Use it' : 'Gain it')),
+      }, art('rolls', 'inspiration', 32) || spark(), el('span', {}, inspired ? 'Use it' : 'Gain it')),
       el('small', { 'aria-hidden': 'true' }, 'Inspiration'))));
 
   // At 0 HP the sheet's job changes: the death-save pips ARE the moment.
@@ -569,13 +570,13 @@ function conditionsFold(d) {
   const fold = el('details', { class: 'fold', 'data-keep': 'fold:conditions', 'data-opened': 'false' });
   fold.append(el('summary', {}, 'Conditions',
     el('span', { class: 'fold-said' }, on.length
-      ? on.map((c) => el('span', { class: 'chip bad' }, from(c).length ? `${c}, from ${inWords(from(c))}` : c)) : 'none')));
+      ? on.map((c) => el('span', { class: 'chip bad' }, conditionArt(c), from(c).length ? `${c}, from ${inWords(from(c))}` : c)) : 'none')));
   fold.append(el('div', { class: 'tired' }, el('span', {}, 'Exhaustion'),
     stepper(d.exhaustion, 6, 'exhaustion', (step) => tire(step))));
   fold.append(el('div', { class: 'btnrow' }, CONDITIONS.filter((c) => !isExhaustion(c)).map((c) => el('button', {
     type: 'button', class: `chip${on.includes(c) ? ' bad' : ''}`,
     'aria-pressed': String(on.includes(c)), onClick: () => toggleCondition(c),
-  }, from(c).length ? `${c}, from ${inWords(from(c))}` : c))));
+  }, conditionArt(c), from(c).length ? `${c}, from ${inWords(from(c))}` : c))));
   return fold;
 }
 
@@ -733,7 +734,7 @@ function askRest(kind, d) {
       }
     };
     if (pools.length) paint();
-    return [...(pools.length
+    return [scene('moments', long ? 'long-rest' : 'short-rest'), ...(pools.length
       ? [el('p', {}, `Hit dice: how many do you spend? You are ${d.hp.max - d.hp.current} hit points down.`), rows, said] : []),
       fades(),
       el('button', { type: 'button', class: 'act sheet-act', onClick: () => done({ dice: pick, over: [...over] }) },
@@ -1801,7 +1802,7 @@ async function setToggle(key, value) {
 /** What a spell does, written in only when somebody opens it. */
 function spellName(s) {
   const box = el('details', { class: 'spell-name', 'data-keep': `spell:${s.id}`, 'data-opened': 'false' });
-  box.append(el('summary', {}, el('strong', {}, s.name),
+  box.append(el('summary', {}, art('schools', String(s.school || '').toLowerCase()), el('strong', {}, s.name),
     el('small', {}, [s.level === 0 ? 'Cantrip' : `Level ${s.level}`, s.school?.toLowerCase(),
       s.concentration ? 'concentration' : '', s.ritual ? 'ritual' : ''].filter(Boolean).join(', '))));
   box.addEventListener('toggle', () => {
@@ -2019,7 +2020,7 @@ function inventoryPanel(d) {
     el('div', {}, el('small', {}, 'Attuned'), el('strong', {}, `${d.attuned} of ${d.attunementLimit}`))));
 
   if (getState().characterId) panel.append(tradesOf(getState().characterId));
-  if (!d.inventory.length) panel.append(el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.'));
+  if (!d.inventory.length) panel.append(el('div', { class: 'art-none' }, scene('empty', 'empty-pack'), el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.')));
   // The books say what each thing is, and what a magic one is made on.
   if (!books && d.inventory.length) {
     readBooks().then((b) => { if (b && panel.isConnected) draw(); });
@@ -2027,7 +2028,7 @@ function inventoryPanel(d) {
   for (const it of d.inventory) {
     const n = it.qty || 1;
     const could = books && unmade(it, books);
-    panel.append(el('div', { class: `item${it.equipped ? ' is-on' : ''}` },
+    panel.append(el('div', { class: `item${it.equipped ? ' is-on' : ''}` }, itemArt(it),
       el('div', { class: 'item-name' }, el('strong', {}, it.name), n > 1 ? ` x${n}` : '',
         it.weight ? el('small', {}, String(it.weight).replace(/^([\d./ ]+)$/, '$1 lb')) : null,
         it.bonus && it.attunement && !it.attuned ? el('small', {}, `+${it.bonus} once attuned`) : null,

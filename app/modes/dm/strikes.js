@@ -111,7 +111,7 @@ export async function dayTurned(campaign, struck, keep, { jumped = false } = {})
   // One moment per clock that struck: only the ones that came to full on THIS
   // tick are handed back.
   for (const s of struck) showMoment(strikeMoment(s.clock.label));
-  if (struck.length) sfx.play('clock-strike');
+  sfx.play(struck.length ? 'clock-strike' : 'day-turns');
   const named = dayWords(calendarOf(campaign), day);
   toast(struck.length ? `${named}: ${struck.map((s) => s.clock.label).join(', ')}` : `${named} dawns`, struck.length ? 'warn' : 'ok');
   await logAfter('day_advanced', jumped ? { day, jumped: true } : { day }, here);

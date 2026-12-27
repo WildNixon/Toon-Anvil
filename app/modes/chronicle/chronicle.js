@@ -21,6 +21,7 @@ import {
   openThreads, summarise, bySession, wholeLog, EVENT_TYPES, CATEGORIES, log,
 } from '../../core/events.js';
 import { fromCopper } from '../../core/rules2024.js';
+import { deedArt, scene } from '../../ui/art.js';
 import { earnedDeeds, dateInWords, countInWords } from '../../core/deeds.js';
 import { activeCampaign } from '../../core/campaign.js';
 import { inRange, nightsOf } from '../../core/chartdata.js';
@@ -237,7 +238,7 @@ function deedsPanel() {
       'Deeds come from what actually happened: a first kill, a natural '
       + 'twenty, a promise kept, a long rest taken. Play, and they arrive.'));
   } else {
-    panel.append(el('ul', { class: 'deeds' }, earned.map((d) => el('li', {},
+    panel.append(el('ul', { class: 'deeds' }, earned.map((d) => el('li', {}, deedArt(d.id),
       el('strong', {}, d.title), ' ',
       el('span', {}, d.line), ' ',
       el('small', {}, `earned ${dateInWords(d.earnedAt)}`)))));
@@ -398,7 +399,7 @@ function timelinePanel({ hero, story, part }) {
   shown = shown.slice(-page).reverse();
 
   if (!shown.length) {
-    panel.append(el('p', { class: 'muted' }, 'Nothing logged yet.'));
+    panel.append(el('div', { class: 'art-none' }, scene('empty', 'no-record'), el('p', { class: 'muted' }, 'Nothing logged yet.')));
     return panel;
   }
 

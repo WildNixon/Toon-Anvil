@@ -7,6 +7,7 @@
  */
 
 import { getState, el, keeping, toast } from '../../core/store.js';
+import { scene } from '../../ui/art.js';
 import { changeRecord, db, notSaved } from '../../core/db.js';
 import { endedByDm, shownQuests } from '../../core/quests.js';
 import { log, logOf, openThreads, questKey, EVENT_TYPES, READERS } from '../../core/events.js';
@@ -485,7 +486,7 @@ function npcPanel() {
   const panel = el('div', { class: 'panel rivets', 'data-people': '' });
   panel.append(el('span', { class: 'lvl' }, 'People'));
   if (!list.length) {
-    panel.append(el('p', { class: 'muted' }, 'Nobody yet. Tap "Met someone" when you do.'));
+    panel.append(el('div', { class: 'art-none' }, scene('empty', 'nobody-met'), el('p', { class: 'muted' }, 'Nobody yet. Tap "Met someone" when you do.')));
     return panel;
   }
   panel.append(el('h3', {}, list.length === 1 ? '1 person you know' : `${list.length} people you know`));

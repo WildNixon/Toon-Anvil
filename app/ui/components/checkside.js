@@ -363,7 +363,7 @@ function answeredLine(c) {
 export function knock() {
   if (calls.some((c) => !answered(c) && !buzzed.has(c.call) && !kept.has(keyOf(c)))) {
     buzz([90, 60, 90]);
-    sfx.play('dice');
+    sfx.play('dm-asks');
   }
   for (const c of calls) buzzed.add(c.call);
 }

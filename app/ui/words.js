@@ -4,6 +4,7 @@
  */
 
 import { el, getState, toast } from '../core/store.js';
+import { scene } from './art.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { LONG, forMe, namesOf, people, send } from '../core/words.js';
@@ -47,7 +48,7 @@ export function wordsPanel() {
     if (!all) return;
     const heroes = getState().characters || [];
     list.replaceChildren(...(all.length ? all.slice(-4).reverse().map((e) => el('li', {}, el('strong', {}, `${namesOf(e, heroes).from}: `), e.payload.text))
-      : [el('li', { class: 'muted fine' }, 'No words for you yet.')]));
+      : [el('li', { class: 'muted fine art-none' }, scene('empty', 'no-words'), 'No words for you yet.')]));
   };
   fill();
   fills.add({ box, fill });

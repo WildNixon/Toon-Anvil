@@ -614,7 +614,7 @@ def _providers(fresh: bool = False) -> dict:
     return providers
 
 
-def describe(*, fresh: bool = False, letters: int = 0) -> dict:
+def describe(*, fresh: bool = False, letters: int = 0, seconds: float = 4.0) -> dict:
     """What is configured. Reports presence only - never a key's value.
 
     `fresh` forces the two local probes to actually run instead of reading a
@@ -623,7 +623,7 @@ def describe(*, fresh: bool = False, letters: int = 0) -> dict:
     whether Ollama is running is a better trade than a stall.
 
     `letters` is how long the DM's own words are that are to be sent (in UTF-8),
-    so that `willDo` can give the price of those.
+    so that `willDo` can give the price of those; `seconds` is how long a sound is.
     """
     providers = _providers(fresh)
     # The catalogue rides along, with every cost worked out per provider, so
@@ -668,7 +668,7 @@ def describe(*, fresh: bool = False, letters: int = 0) -> dict:
                  if c.get("status") == "built" and not c.get("internal")},
         # Who would do each job this moment, Automatic worked out, and at what
         # price. A page shows this, and hands it back as what was agreed to.
-        "willDo": {c["id"]: {how: plan(c["id"], how) for how in ("find", "make")} if c.get("kind") == "sfx"
+        "willDo": {c["id"]: {how: plan(c["id"], how, seconds=seconds) for how in ("find", "make")} if c.get("kind") == "sfx"
                    else plan(c["id"], "image" if c.get("kind") == "image" else "text", letters=letters)
                    for c in caps if c.get("status") == "built" and not c.get("internal")},
         "recapAway": recap_away(),
@@ -1384,12 +1384,15 @@ def search_sounds(query: str, limit: int = 8) -> dict:
         return {"ok": False, "error": _why("freesound", exc)}
 
 
-def generate_sound(prompt: str, now: dict, seconds: float = 4.0) -> dict:
+def generate_sound(prompt: str, now: dict, seconds: float = 4.0, influence: float | None = None,
+                   loop: bool = False) -> dict:
     """ElevenLabs sound-effect generation, behind the user's own key."""
     key, model = key_for("ELEVENLABS_API_KEY") or "", now["model"]
     try:
         body = json.dumps({"text": prompt,
-                           "duration_seconds": max(0.5, min(22.0, float(seconds))),
+                           "duration_seconds": max(0.5, min(30.0, float(seconds))),
+                           **({"prompt_influence": max(0.0, min(1.0, influence))} if influence is not None else {}),
+                           **({"loop": True} if loop else {}),
                            **({"model_id": model} if model else {})}
                           ).encode("utf-8")
         req = urllib.request.Request(

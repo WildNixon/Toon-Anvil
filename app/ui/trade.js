@@ -8,6 +8,7 @@
  */
 
 import { el, getState, inWords, setState, sources, toast } from '../core/store.js';
+import { itemArt } from './art.js';
 import { db } from '../core/db.js';
 import { derive } from '../core/derive.js';
 import { fromCopper } from '../core/rules2024.js';
@@ -248,7 +249,7 @@ function picker(id, bag, name, had, changed) {
       if (n) n.hidden = !tick.checked;
       changed();
     } });
-    box.append(el('div', { class: 'trade-thing' }, el('label', {}, tick, el('span', {}, it.name || 'Something', has > 1 ? ` x${has}` : '',
+    box.append(el('div', { class: 'trade-thing' }, el('label', {}, tick, itemArt(it), el('span', {}, it.name || 'Something', has > 1 ? ` x${has}` : '',
       lost ? el('small', {}, ' Not there any more. Untick it to take it out.') : null,
       isVeiled(it) || it.veiled ? el('small', {}, ` ${UNSAID}.`) : null,
       worn ? el('small', {}, ` ${worn[0].toUpperCase()}${worn.slice(1)}. It arrives neither worn nor attuned.`) : null,

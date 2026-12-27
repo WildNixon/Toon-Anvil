@@ -354,6 +354,9 @@ Settings, and remembered on that device only. Nothing plays from a frame,
 nothing plays before you ask, and every moment also shows on screen for the
 devices that stay quiet.
 
+The DM can put their own in place of them: Settings, Ambience, "Your own sounds".
+Those files stay in `data/sounds` on the DM's computer and reach the phones from there.
+
 ### What a key buys, before you commit one
 
 Settings lists every capability a connector unlocks, what it would cost per

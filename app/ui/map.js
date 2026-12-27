@@ -18,6 +18,7 @@
  */
 
 import { el, linked, md, plainLinks, whenTyped, giveBack, bothWordings, settle } from '../core/store.js';
+import { pinArt } from './art.js';
 import { db } from '../core/db.js';
 import { castOf, mapIsShown, trailTo } from '../core/campaign.js';
 import { isShownPage } from '../core/pages.js';
@@ -408,7 +409,7 @@ export function mapView(host, {
         },
         onKeydown: editable ? (e) => nudge(e, pin, btn) : null,
         onBlur: editable ? setDown : null,
-      }, PIN_GLYPH[pin.kind] || '◆');
+      }, pinArt(pin.kind) || PIN_GLYPH[pin.kind] || '◆');
       layer.append(btn);
     }
   }

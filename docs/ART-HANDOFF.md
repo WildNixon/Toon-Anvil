@@ -1,5 +1,7 @@
 # Art handoff: Retro Diffusion in the player's screens
 
+> **Status, 27 December 2026: put in.** `app/assets/art` holds the pictures, `app/ui/art.js` draws them, and `docs/art-sources.json` keeps how each was asked for. Species outside the free rules, and the new app icon, were left out.
+
 For whoever makes the art and whoever puts it in. Written against 3.14.0. This is a list of places, not a change: no art has been made and no screen has been touched.
 
 The art is **fixed art that ships with the app**. It is made once, by us, checked by eye, and saved as files. No player or DM draws anything at the table, no key is needed to see it, and it works offline.

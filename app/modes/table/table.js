@@ -41,6 +41,7 @@ import {
   LIVE_KINDS, refreshLive, liveMap, liveRecord, liveCampaign, turnBanner,
   fightPanel, dicePanel, refreshFeeds, fightIsOn, lookAt, liveMaps, tableMapId, fightAsks, talkPanel,
 } from '../../ui/components/liveside.js';
+import { conditionArt, landScene, scene } from '../../ui/art.js';
 
 export const title = 'Table';
 
@@ -194,7 +195,7 @@ function worldPanel() {
   const region = currentRegion(campaign);
   const sky = region && weatherFor(skies, { seed: campaign.seed, day: campaign.day, region });
   const [date, known] = todayWords(campaign);
-  const box = el('div', { class: 'world' });
+  const box = el('div', { class: 'world' }, landScene(region?.terrain));
   box.append(el('div', { class: 'world-where' },
     el('strong', { class: 'world-place' }, region?.name || campaign.name),
     el('span', {}, `${date}${sky ? `. ${sky.summary}` : ''}`), known ? el('span', { class: 'world-known' }, known) : null,
@@ -249,7 +250,7 @@ function heroesPanel() {
 
   const box = el('section', { class: 'party-heroes', 'aria-label': 'The party' });
   if (!party.length) {
-    box.append(el('div', { class: 'panel rivets' }, el('h3', {}, 'No heroes yet'),
+    box.append(el('div', { class: 'panel rivets' }, scene('empty', 'no-party'), el('h3', {}, 'No heroes yet'),
       el('p', { class: 'muted' }, 'Each one appears here as its player picks it.')));
     return box;
   }
@@ -290,7 +291,7 @@ function heroCard(character, { own, up }) {
   el('footer', {},
     el('span', { class: 'hero-ac' }, 'AC ', el('strong', {}, String(d.ac))),
     player ? el('span', { class: 'hero-player' }, own ? 'You' : player.name) : null),
-  state.length ? el('ul', { class: 'hero-state' }, state.map((s) => el('li', {}, s))) : null);
+  state.length ? el('ul', { class: 'hero-state' }, state.map((s) => el('li', {}, conditionArt(s), s))) : null);
   if (player?.colour) card.querySelector('.hero-player').style.setProperty('--seat', player.colour);
   return card;
 }

@@ -36,6 +36,7 @@ import {
 import { weatherFor } from '../../core/weather.js';
 import { dataFile } from '../../core/db.js';
 import * as live from '../../core/live.js';
+import { ART, coinArt, itemArt, landScene, scene } from '../../ui/art.js';
 
 export const title = 'Market';
 
@@ -103,6 +104,9 @@ const onShow = () => JSON.stringify([kept.map((s) => [s.id, s.name]),
 function draw() {
   container.innerHTML = '';
   container.append(purseBar());
+  // One wide picture at a time: with a stall open, the stall is where you are.
+  const land = campaign && !(shop && ART.shops[2].includes(shop.type)) && landScene(currentRegion(campaign)?.terrain);
+  if (land) container.append(land);
   container.append(whereabouts());
   const open = keptPanel();
   if (open) container.append(open);
@@ -123,7 +127,7 @@ function coins(currency, copper) {
   const list = held.length && toCopper(currency) === copper ? held
     : fromCopper(copper).split(', ').map((t) => { const [n, c] = t.split(' '); return [c.toLowerCase(), Number(n)]; });
   return el('span', { class: 'coins' }, list.map(([c, n], i) => [
-    i ? ' ' : null, el('span', { class: 'coin', 'data-coin': c }, `${n.toLocaleString()} ${c.toUpperCase()}`)]).flat());
+    i ? ' ' : null, el('span', { class: 'coin', 'data-coin': c }, coinArt(c), `${n.toLocaleString()} ${c.toUpperCase()}`)]).flat());
 }
 
 /** Always in sight: it stays under the bars at the top while you browse. */
@@ -177,7 +181,7 @@ const keeps = (s) => [s.vendor && `${s.vendor} at the counter`, SETTLEMENT[s.siz
 function noShop() {
   const alone = !session.isOpen();
   return el('div', { class: 'panel rivets accent' }, el('span', { class: 'lvl accent' }, 'Market'),
-    el('h3', {}, 'No shop is open'),
+    scene('empty', 'no-shop'), el('h3', {}, 'No shop is open'),
     el('p', { class: 'muted' }, alone ? 'Shops are made at the DM\'s desk. You play alone, so that is you as well.'
       : 'The DM opens the shops. The next one shows here by itself.'),
     alone ? el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: toTheDesk }, 'Open a shop as the DM')) : null);
@@ -219,6 +223,8 @@ function stockPanel() {
 
   const panel = el('div', { class: 'panel rivets accent stall' });
   panel.append(el('div', { class: 'awning', 'aria-hidden': 'true' }));
+  const front = scene('shops', shop.type);
+  if (front) panel.append(front);
   panel.append(el('div', { class: 'stall-sign' },
     el('h3', {}, shop.name), el('p', {}, keeps(shop) || TRADE[shop.type] || ''),
     next ? el('p', { class: 'stall-cart' }, `Goods come in every ${tradeOf(shop).every} days, next ${next}.`) : null));
@@ -251,7 +257,7 @@ function stockPanel() {
     if (withinPurse && within && !(can && n > 0)) continue;
     const short = derived && !can && n > 0 ? shortBy(price - derived.copper) : '';
     body.append(el('tr', { class: n <= 0 ? 'is-gone' : can ? '' : 'is-dear' },
-      el('td', {}, item.name, item.reserve ? el('small', {}, 'From under the counter') : null,
+      el('td', {}, itemArt(item), item.name, item.reserve ? el('small', {}, 'From under the counter') : null,
         n <= 0 && next ? el('small', { 'data-back': comesBack(item) }, whenBack(item, next)) : null,
         n > 0 && boughtUp(demand) ? el('small', { class: 'dearer' }, boughtUp(demand)) : null),
       el('td', {}, [KINDS[item.kind] || item.kind, item.rarity].filter(Boolean).join(', ')),

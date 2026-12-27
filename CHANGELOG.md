@@ -21,6 +21,23 @@ makes, a species, a background, a feat and a whole class of your own in Build,
 and more of a PDF read. Reload any page that is still open.
 
 ### Added
+- **Pictures on the player's screens.** Pixel art made for this app: a class emblem, a
+  picture for each kind of thing in the pack and at the Market, conditions, spell
+  schools, medals for deeds, the land the party is in, the four shops, the coins, the
+  cards, the moments, and a scene where a page is still empty. They work offline and
+  need no key. A thing nobody has named is drawn by the name the player reads. The DM's
+  desk stays plain.
+- **Two faces for each species** in Build, side by side, and a token for the background.
+- **Your own sounds.** In Settings, under Ambience, the DM can hear each sound the app
+  plays, have a new one made with an ElevenLabs key, keep it, or go back to the free
+  one. The price stands on the button. Files put in `data/sounds` by hand count too.
+  Every phone at the table plays them, and the free one plays where one is missing or
+  broken. They are never part of this repository.
+- **24 new places for a sound**, silent until the DM has one: a letter, coins, a
+  trade offered, a condition, a fight won and more. Only the device it is about plays it,
+  and none says how a check went.
+- **Ten more beds for the Ambience**, such as a forest, a town and a battle, when the DM
+  has a recording. Ambience offers the one that fits today's land.
 - **A check reaches a player on any screen.** Reading the pack or the Story, a phone
   says "The DM asks for a check" at the foot, and one press goes to it.
 - **"Call it" beside every check of a scene** on the DM's Screen. It fills "A check" at
@@ -254,6 +271,8 @@ and more of a PDF read. Reload any page that is still open.
   sold at the old price.** The Market says "It is not as it was. Look again."
 
 ### Not yet
+- **"Something for everybody" sounds only on the DM's computer** when a fight is won or a
+  quest is finished. Phones hear the start of a fight, not its end.
 - How much of a homebrew subclass the app carries out, rule by rule, is worked out
   and tested, and no screen shows it yet.
 - Balance all and "Measure" count the spells of the rules only. A spell you made

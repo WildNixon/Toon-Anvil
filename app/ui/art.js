@@ -1,0 +1,68 @@
+/**
+ * The fixed pixel art of the player's screens. It ships with the app: nobody
+ * at the table draws it, and it needs no key and no network.
+ *
+ * art(set, name, size) gives a picture, or null when there is none of that
+ * name: a class of the table's own or an unknown thing then looks as it did.
+ * It is null at the DM's desk as well, which has no decoration by design.
+ * `size` is the wished width in CSS px, brought to a whole multiple of what was
+ * drawn, because anything between blurs. A word always stands beside it.
+ *
+ * A thing nobody has named yet: ask core/itemkind.js, never the true record.
+ */
+import { el } from '../core/store.js';
+import { itemKind } from '../core/itemkind.js';
+
+const words = (s) => s.split(' ');
+/** set -> [width, height, the names]. tests/test_art.py holds it to the files. */
+export const ART = {
+  class: [32, 32, words('barbarian bard cleric druid fighter monk paladin ranger rogue sorcerer warlock wizard')],
+  items: [32, 32, words('amulet armor-heavy armor-light armor-medium arrows axe book bottle bow cloak clothes crossbow dagger greatsword hammer instrument lantern pack potion rations ring rod rope scroll shield sling spear staff sword tools trinket wand')],
+  moments: [112, 56, words('back-up down level-up long-rest session-begins short-rest')],
+  lands: [176, 48, words('arctic coast desert forest graveyard mountain planes swamp town underground')],
+  empty: [80, 60, words('empty-pack no-hero no-party no-record no-shop no-spells no-words nobody-met')],
+  shops: [176, 48, words('alchemist arcane general smith')],
+  first: [176, 96, words('hero-door waiting welcome')],
+  conditions: [32, 32, words('blinded charmed deafened exhaustion frightened grappled incapacitated invisible paralyzed petrified poisoned prone restrained stunned unconscious')],
+  schools: [32, 32, words('abjuration conjuration divination enchantment evocation illusion necromancy transmutation')],
+  deeds: [32, 32, words('book boot campfire chest coins crown die dragon hands heart key moon mountain scroll shield skull star sword')],
+  cards: [32, 32, words('check item letter level note save talk trade turn word')],
+  species: [48, 48, words('dragonborn dwarf elf gnome goliath halfling human orc tiefling').flatMap((s) => [`${s}-female`, `${s}-male`])],
+  backgrounds: [32, 32, words('acolyte criminal sage soldier')],
+  coins: [16, 16, words('copper electrum gold platinum silver')],
+  rolls: [32, 32, words('inspiration natural-1 natural-20')],
+  pins: [16, 16, words('faction party person place quest')],
+};
+
+const atTheDesk = () => document.documentElement.dataset.seat === 'dm';
+
+export function art(set, name, size = 0) {
+  const [w, h, names] = ART[set] || [];
+  if (!names?.includes(name) || atTheDesk()) return null;
+  const times = Math.max(1, Math.round((size || w) / w));
+  return el('img', { class: 'pixel-art', src: `./assets/art/${set}/${name}.png`, width: w * times, height: h * times,
+    alt: '', 'aria-hidden': 'true', decoding: 'async', draggable: 'false' });
+}
+
+/** A wide one, cut at both ends where the screen is narrower than it. */
+export function scene(set, name) {
+  const [w] = ART[set] || [];
+  const picture = art(set, name, w * 2);
+  return picture && el('div', { class: `art-scene is-${set}`, 'aria-hidden': 'true' }, picture);
+}
+
+export const itemArt = (item, size = 32) => art('items', itemKind(item), size);
+/** "Exhaustion 2" is exhaustion. */
+export const conditionArt = (name) => art('conditions', String(name).toLowerCase().replace(/[^a-z].*$/, ''));
+
+// The app's own words for a land, a coin and a pin, and the picture of each.
+const LANDS = { underdark: 'underground', cave: 'underground', urban: 'town', grave: 'graveyard', planar: 'planes' };
+export const landScene = (terrain) => scene('lands', LANDS[terrain] || terrain);
+const COINS = { pp: 'platinum', gp: 'gold', ep: 'electrum', sp: 'silver', cp: 'copper' };
+export const coinArt = (coin) => art('coins', COINS[coin]);
+const PINS = { location: 'place', npc: 'person', faction: 'faction', quest: 'quest', party: 'party' };
+export const pinArt = (kind) => art('pins', PINS[kind] || 'place', 32);
+const DEEDS = { natural_twenty: 'die', natural_one: 'skull', first_blood: 'sword', back_from_the_brink: 'heart', stood_back_up: 'shield',
+  word_kept: 'key', a_new_chapter: 'book', seasoned: 'mountain', legend_in_the_making: 'crown', well_rested: 'moon', first_spell: 'star',
+  spellslinger: 'dragon', took_a_beating: 'chest', called_it: 'coins', quick_draw: 'boot', chronicler: 'scroll', well_met: 'hands', regular: 'campfire' };
+export const deedArt = (id) => art('deeds', DEEDS[id], 64);

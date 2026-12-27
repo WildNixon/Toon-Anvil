@@ -6,6 +6,8 @@
  */
 
 import { el, getState, sign, toast, watch } from '../core/store.js';
+import * as sfx from '../core/sfx.js';
+import { itemArt } from './art.js';
 import { go } from '../app.js';
 import { listTogether } from '../core/db.js';
 import * as live from '../core/live.js';
@@ -97,14 +99,26 @@ async function words() {
 }
 
 /** Somebody else changed the hero in hand. What came into the pack is said, and healing. */
+/** What the DM or another player did to this hero, for the ear. One sound, the weightiest. */
+function heard(was, now) {
+  const more = (key, name) => { const had = new Set((was[key] || []).map(name)); return (now[key] || []).some((x) => !had.has(name(x))); };
+  const id = (now.hp?.current ?? 1) <= 0 && (was.hp?.current ?? 1) > 0 ? null
+    : was.concentration && !now.concentration ? 'focus-lost'
+      : more('conditions', (c) => String(c)) ? 'condition'
+        : !was.inspiration && now.inspiration ? 'inspired'
+          : more('effects', (e) => e?.id) ? 'blessing' : null;
+  if (id) sfx.play(id);
+}
+
 export function heroMoved(was, now) {
   if (!player() || !was || was.id !== now.id || !heroIds().includes(now.id)) return;
   const healed = (Number(now.hp?.current) || 0) - (Number(was.hp?.current) || 0);
   if (healed > 0 && was.hp?.max === now.hp?.max) toast(`${now.name || 'You'}: ${sign(healed)} hit points`, 'ok');
+  heard(was, now);
   const had = new Set((was.inventory || []).map((i) => i?.id));
   for (const it of now.inventory || []) {
     if (!it?.id || had.has(it.id)) continue;
-    offer({ id: `item:${it.id}`, kind: 'item', title: `New in your pack: ${it.name || 'something'}`, seen: () => getState().mode === 'pack',
+    offer({ id: `item:${it.id}`, kind: 'item', art: () => itemArt(it), title: `New in your pack: ${it.name || 'something'}`, seen: () => getState().mode === 'pack',
       yes: { label: 'Look', run: () => go('pack') } });
   }
 }

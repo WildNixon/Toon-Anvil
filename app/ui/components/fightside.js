@@ -201,7 +201,7 @@ export function savePanels(fight, redraw) {
   const owed = owing(fight);
   if (owed.length && !wasAsked) {
     buzz([90, 60, 90]);
-    sfx.play('dice');
+    sfx.play('dm-asks');
   }
   wasAsked = owed.length > 0;
   const rows = (fight.combatants || []).filter(isMine).filter((c) => call.targets.includes(c.id));

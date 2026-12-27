@@ -14,6 +14,7 @@
  */
 
 import { deckDay, dueStrip, somethingDue } from './days.js';
+import * as sfx from '../../core/sfx.js';
 import { getState, el, toast, keeping } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import { go } from '../../app.js';
@@ -35,7 +36,7 @@ import { partyPanel } from './party.js';
 import { hiddenPanel } from './hidden.js';
 import { diceRail } from '../../ui/components/dicerail.js';
 import { doneStrip } from '../../ui/components/liveside.js';
-import { BEDS, playBed, stopBed, nowPlaying, bedForSky } from '../../core/providers.js';
+import { bedsHere, playBed, stopBed, nowPlaying, bedForSky } from '../../core/providers.js';
 import { heroTag } from '../../ui/classes.js';
 import { soundButton } from '../../ui/soundtoggle.js';
 import { soundboard } from './soundboard.js';
@@ -404,6 +405,8 @@ function ambiencePanel() {
   const row = el('div', { class: 'btnrow' });
   // The DM's speaker first: effects for this machine, beds after it.
   row.append(soundButton());
+  const before = Object.keys(bedsHere()).length;
+  sfx.pack().then(() => { if (panel.isConnected && Object.keys(bedsHere()).length !== before) draw(); });
   const current = nowPlaying();
   const play = (id) => {
     const failed = ({ ok, reason }) => { if (!ok) { toast(reason, 'bad'); draw(); } };
@@ -411,7 +414,7 @@ function ambiencePanel() {
     if (said.ready) said.ready.then(failed); else failed(said);
     draw();
   };
-  for (const [id, bed] of Object.entries(BEDS)) {
+  for (const [id, bed] of Object.entries(bedsHere())) {
     row.append(el('button', {
       class: `act small${current === id ? '' : ' ghost'}`,
       'aria-pressed': String(current === id),
@@ -438,7 +441,7 @@ function ambiencePanel() {
           class: 'act small ghost',
           title: sky?.summary || 'The bed that fits today in the Deck',
           onClick: () => play(fit),
-        }, `${BEDS[fit].label} for today's sky`)));
+        }, `${bedsHere()[fit].label} for today's sky`)));
     }
   }
   panel.append(soundboard(() => { if (elsewhere) elsewhere(); else if (box?.isConnected) keeping(box, draw); }));

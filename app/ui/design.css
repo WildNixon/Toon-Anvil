@@ -1808,3 +1808,24 @@ body.sandbox #view { padding-bottom: 86px; }
   }
   .hpbar .fill { forced-color-adjust: none; background: Highlight !important; }
 }
+
+/* ------------------------------------------------------------------ */
+/* pixel art: pictures on the player's screens (ui/art.js)             */
+/* ------------------------------------------------------------------ */
+
+/* Never between two whole sizes: it is given its own width, and what is
+   narrower than a scene cuts it at both ends in place of shrinking it. */
+.pixel-art { flex: none; image-rendering: pixelated; max-width: none; user-select: none; -webkit-user-drag: none; }
+.art-scene { display: flex; justify-content: center; overflow: hidden; max-width: 100%; border-radius: 6px; }
+.art-scene > .pixel-art { display: block; }
+.art-scene:is(.is-lands, .is-shops, .is-first, .is-moments) { width: fit-content; margin: 0 auto 12px; }
+.empty > .art-scene, .art-none > .art-scene { width: fit-content; margin: 0 auto 10px; }
+.art-none { text-align: center; }
+.wordmark { display: block; margin: 0 auto 10px; max-width: 100%; }
+.chip > .pixel-art, .hero-state .pixel-art { vertical-align: middle; margin: -2px 4px -2px -4px; }
+.handout-notice > .pixel-art { align-self: flex-start; }
+.rc-flag > .pixel-art { display: block; margin: 0 auto 2px; }
+.map-pin > .pixel-art { display: block; }
+.own-sound > summary { padding: 6px 0; }
+/* A low window, or one the keyboard has halved, is for the boxes to fill in. */
+@media (max-height: 740px) { .welcome-card > .art-scene { display: none; } }

@@ -7,10 +7,13 @@
  *   body      () => a node, in place of the text: a save brings its own buttons.
  *   seen      () => true while the same thing stands on the screen anyway
  *   look      a class of its own, for its style
+ *   art       () => a picture of its own, in place of the seal of its kind
  * A card never takes the focus: somebody may be typing.
  */
 
 import { el, watch } from '../core/store.js';
+import * as sfx from '../core/sfx.js';
+import { art } from './art.js';
 import { drop as without, later, put, stack } from '../core/cards.js';
 import { atTheFoot, giveBack, holdFocus } from './kit.js';
 
@@ -22,7 +25,15 @@ let up = null;                  // { key, node }
 /** Who knows whether it is their turn. */
 export const askTurn = (fn) => { myTurn = fn; };
 
-export function offer(card) { cards = put(cards, card); paint(); }
+// What a card sounds like, where the DM has a sound of their own for it. A save
+// and a check have been asked for aloud by then.
+const STING = { letter: 'letter', note: 'letter', word: 'letter', item: 'item', trade: 'offer', talk: 'talk' };
+export function offer(card) {
+  const fresh = !has(card.id) && !card.seen?.();
+  cards = put(cards, card);
+  if (fresh && STING[card.kind]) sfx.play(STING[card.kind]);
+  paint();
+}
 export function drop(id) {
   if (!cards.some((c) => c.id === id)) return;
   cards = without(cards, id);
@@ -51,6 +62,7 @@ export function paint() {
   // What it opens first: a sheet gives the focus back to where it came from.
   const run = (what) => () => { const { ids } = card; what?.run?.(); done(ids); };
   const node = el('div', { class: `handout-notice card-up${card ? '' : ' is-number'} ${card?.look || ''}`, role: 'status', 'data-kind': card?.kind || '' },
+    !card ? null : (card.ids.length < 2 && card.art?.()) || art('cards', card.kind),
     !card ? null : card.body ? card.body(() => paint()) : el('span', {}, card.title, card.lines ? el('ul', {}, card.lines.slice(-4).map((l) => el('li', {}, l))) : card.text ? el('small', {}, card.text) : null),
     !card ? null : card.yes ? button(card.yes.label, run(card.yes)) : null,
     !card ? null : card.no ? button(card.no.label, run(card.no), 'ghost') : null,
