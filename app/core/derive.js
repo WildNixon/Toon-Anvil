@@ -16,7 +16,7 @@
 
 import {
   ABILITIES, SKILLS, abilityMod, proficiencyBonus, spellSlotsFor,
-  PACT_SLOTS, toCopper, carryCapacity, encumbrance, exhaustionPenalty,
+  PACT_SLOTS, toCopper, carryCapacity, encumbrance, loadStep, exhaustionPenalty,
   ATTUNEMENT_LIMIT, classFormula, castingOf, CASTING_ABILITY, spellBudget, atSteps, slug, spellName,
   SIZES, isExhaustion, exhaustionSlows, pounds, ABILITY_NAMES,
 } from './rules2024.js';
@@ -231,10 +231,20 @@ export function derive(character, sources = {}) {
     for (const mode of Object.keys(speeds)) speeds[mode] = 0;
     speeds[e.mode] = (Number(e.value) || 0) + forATime;
   }
+  // The table may let a heavy pack slow a hero before it stops them.
+  const carried = (ch.inventory || []).reduce(
+    (n, i) => n + pounds(i.weight) * (i.qty || 1), 0,
+  );
+  const carriesAs = SIZES[Math.min(SIZES.length - 1, SIZES.indexOf(speciesSize(ch, sources))
+    + totalOf(byType('carry_size')))];
+  const bySteps = settingsOf(sources.tableRules, 'carrying-by-steps');
+  const steps = bySteps?.on ? bySteps : null;
+  const load = steps && loadStep(carryCapacity(scores.str, carriesAs), carried, steps);
   const slowed = [
     { n: exhaustionSlows(exhaustion), why: 'exhaustion' },
     { n: armorWorn && scores.str < strengthNeeded(armorWorn) ? 10 : 0,
       why: `${armorWorn?.name} needs Str ${strengthNeeded(armorWorn)}` },
+    ...(load ? [{ n: load.n, why: 'Carrying by steps', rule: 'carrying-by-steps', harder: Boolean(load.heavy && steps.harder) }] : []),
   ].filter((x) => x.n);
   for (const mode of Object.keys(speeds)) {
     speeds[mode] = condition.stop.length ? 0
@@ -264,7 +274,8 @@ export function derive(character, sources = {}) {
     return { advantage: tilt.up.length > 0, disadvantage: tilt.down.length > 0, tilt,
       dice: dice.filter((x) => x.keys.some((k) => keys.includes(k))).map(({ from, dice: die, less }) => ({ from, dice: die, less })) };
   };
-  const badArmour = (ability) => (hampers(ability) ? NO_ARMOUR : []);
+  const heavy = load?.heavy && steps.harder ? ['str', 'dex', 'con'] : [];
+  const badArmour = (ability) => [...(hampers(ability) ? NO_ARMOUR : []), ...(heavy.includes(ability) ? ['a heavy load'] : [])];
   const onAttack = (ability, kind, reach, whose = '') => lean(['attack', `attack:${kind}`, `attack:${reach}`,
     `attack:${reach}:${kind}`, `attack:spell:${whose}`],
     condition.attacksUp, [...badArmour(ability), ...condition.attacks]);
@@ -511,7 +522,7 @@ export function derive(character, sources = {}) {
     .filter((e) => e.weapons === weapons).map((e) => e.value));
   let attacksPerAction = extra(undefined);
   for (const f of features) {
-    if (/^((Two|Three) )?Extra Attacks?\b/i.test(f.name)) {
+    if (f.origin !== 'Table rule' && /^((Two|Three) )?Extra Attacks?\b/i.test(f.name)) {
       const m = /(twice|three times|four times)/i.exec(f.text || '');
       const n = m ? ({ twice: 2, 'three times': 3, 'four times': 4 })[m[1].toLowerCase()] : 2;
       attacksPerAction = Math.max(attacksPerAction, n);
@@ -665,11 +676,6 @@ export function derive(character, sources = {}) {
   choices.push(...feats.choices, ...grown.choices);
 
   /* ---- 11. inventory ------------------------------------------------- */
-  const carried = (ch.inventory || []).reduce(
-    (n, i) => n + pounds(i.weight) * (i.qty || 1), 0,
-  );
-  const carriesAs = SIZES[Math.min(SIZES.length - 1, SIZES.indexOf(speciesSize(ch, sources))
-    + totalOf(byType('carry_size')))];
   const attuned = (ch.inventory || []).filter((i) => i.attuned);
 
   /* ---- 12. small rules the sheet asks about --------------------------- */
@@ -772,7 +778,7 @@ export function derive(character, sources = {}) {
     copper: toCopper(ch.currency || {}),
     carried: Math.round(carried * 100) / 100,
     capacity: carryCapacity(scores.str, carriesAs),
-    encumbrance: encumbrance(scores.str, carried, carriesAs),
+    encumbrance: encumbrance(scores.str, carried, carriesAs, steps),
     attuned: attuned.length,
     attunementLimit: Math.max(settingsOf(sources.tableRules, 'attunement')?.limit ?? ATTUNEMENT_LIMIT, ...byType('attunement').map((e) => e.value)),
     itemEffects,
@@ -1282,7 +1288,8 @@ function collectFeatures(ch, sources, worn = []) {
   for (const w of worn) {
     if (w.counted) out.push({ id: `item:${w.key}`, name: w.name, origin: 'Item', level: 1, effects: w.effects, text: '' });
   }
-  for (const r of rulesOnSheet(sources.tableRules, ch.id, sources.ruleCounts)) push(r, 'Table rule', 1);
+  // `bundled`: the words of a table's rule are read for no training, as the bundled books' are not.
+  for (const r of rulesOnSheet(sources.tableRules, ch.id, sources.ruleCounts)) push(r, 'Table rule', 1, { bundled: true });
 
   // A Fighting Style works the same however it was come by, and once.
   const styles = new Set();

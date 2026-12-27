@@ -120,15 +120,17 @@ const unsaid = (s) => s.items.filter((i) => i.veiled)
 const sideLine = (s, verb) => el('p', { class: 'trade-side' }, el('strong', {}, `${verb}: `), sideSays(s),
   s.worth && s.items.length ? el('small', {}, ` (worth ${fromCopper(s.worth)})`) : null, unsaid(s));
 
-/** Who would be slowed by it: ["Bob: encumbered"]. The things are looked at as they are now. */
+/** Who would be slowed by it: ["Bob would be encumbered."]. The things are looked at as they are now. */
 export function slowed(sides, bags) {
   let after;
   try { [after] = swapHere(sides, bags, 'look'); } catch { return []; }
-  const steps = ['unencumbered', 'encumbered', 'heavily encumbered', 'over capacity'];
+  // Where the table counts a load by steps, the words for it are others.
+  const steps = [['unencumbered'], ['encumbered', 'slowed'], ['heavily encumbered', 'heavily slowed'], ['over capacity']];
+  const height = (word) => steps.findIndex((s) => s.includes(word));
   return sides.flatMap((s, i) => {
     if (s.hero === CHEST || !bags[i]?.classes) return [];
     const [was, now] = [bags[i], after[i]].map((h) => derive(h, sources()).encumbrance);
-    return steps.indexOf(now) > steps.indexOf(was) ? [`${s.name} would be ${now}.`] : [];
+    return height(now) > height(was) ? [`${s.name} would be ${now}.`] : [];
   });
 }
 

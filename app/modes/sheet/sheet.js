@@ -18,7 +18,7 @@ import {
   keeps, suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue,
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
-import { readRolls, tiltWords } from '../../core/tilts.js';
+import { readRolls, slowedSays, tiltWords } from '../../core/tilts.js';
 import { bringing } from '../../core/given.js';
 import {
   ABILITIES, ABILITY_NAMES, columnsOf, fromCopper, CONDITIONS, isExhaustion, subclassAt,
@@ -487,8 +487,8 @@ function heroPanel(d) {
     hands.append(el('p', { class: 'hero-note is-bad' },
       `Exhaustion ${d.exhaustion}: ${d.d20Penalty} on every d20 roll, speed ${-5 * d.exhaustion} feet`));
   }
-  for (const { n, why } of d.slowed.filter((x) => x.why !== 'exhaustion')) {
-    hands.append(el('p', { class: 'hero-note is-bad' }, `${why}: speed ${-n} feet`));
+  for (const x of d.slowed.filter((s) => s.why !== 'exhaustion')) {
+    hands.append(el('p', { class: 'hero-note is-bad' }, slowedSays(x)));
   }
   if (d.untrained.length) {
     hands.append(el('p', { class: 'hero-note is-bad' }, `Not trained in ${d.untrained.join(' or ')}: `
@@ -2055,7 +2055,7 @@ function featuresPanel(d) {
     panel.append(el('details', { class: 'feature', 'data-keep': `feature:${f.level}:${f.name}`, 'data-opened': 'false',
       // Some of them are for others: a paladin's aura, a stunning strike.
       onToggle: (e) => { const at = e.currentTarget; if (at.open) needEffects().then((m) => m.giveAt(at, f.name, fightNow(), () => useFeature(f.name, m.costOf(f.name, getState().derived))), () => {}); } },
-      el('summary', {}, el('span', { class: 'feature-level' }, `Level ${f.level}`),
+      el('summary', {}, el('span', { class: 'feature-level' }, f.origin === 'Table rule' ? 'Table' : `Level ${f.level}`),
         el('strong', {}, f.name),
         counted ? el('span', { class: 'feature-counted' }, 'counted') : null),
       el('div', { class: 'feature-text', html: md(f.text || '') })));

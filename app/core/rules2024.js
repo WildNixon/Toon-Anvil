@@ -244,9 +244,25 @@ export function pounds(weight) {
   return m ? Number(m[1] || 0) + Number(m[2]) / (Number(m[3]) || 1) : parseFloat(weight) || 0;
 }
 
-export function encumbrance(strScore, pounds, size = 'Medium') {
+/** The parts of the most a hero can carry, as the rule "Carrying by steps" names them. */
+const PARTS = { quarter: 1 / 4, third: 1 / 3, half: 1 / 2, twothirds: 2 / 3, threequarters: 3 / 4 };
+
+/**
+ * The step a load is over, by the settings of the rule "Carrying by steps":
+ * { word, n, heavy }, or null. On the line is not over it. The heavier step
+ * takes the place of the lighter one.
+ */
+export function loadStep(most, pounds, steps) {
+  const over = (part) => pounds > most * PARTS[part] + 1e-6;
+  if (over(steps.second)) return { word: 'heavily slowed', n: steps.secondBy, heavy: true };
+  return over(steps.first) ? { word: 'slowed', n: steps.firstBy, heavy: false } : null;
+}
+
+/** How heavy a load is, in words. `steps` are the settings of "Carrying by steps", where that rule is on. */
+export function encumbrance(strScore, pounds, size = 'Medium', steps = null) {
   const str = Number(strScore || 10) * (SIZE_CARRIES[size] ?? 1);
   if (pounds > str * 15) return 'over capacity';
+  if (steps) return loadStep(str * 15, pounds, steps)?.word || 'unencumbered';
   if (pounds > str * 10) return 'heavily encumbered';
   if (pounds > str * 5) return 'encumbered';
   return 'unencumbered';

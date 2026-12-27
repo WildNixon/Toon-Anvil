@@ -62,6 +62,14 @@ class TheLayer(unittest.TestCase):
           return ['abilities', 'mods', 'hp', 'saveDcs', 'spellcasting', 'saves', 'attacks'].every((k) => same(was[k], now[k])); }}))""")
         self.assertEqual(got, [True] * 8)
 
+    def test_its_words_and_its_name_teach_nothing(self):
+        """The words of a homebrew feature are read for training, and a name for a second attack. A rule's are not."""
+        one = {**MARSH, "name": "Extra Attack", "says": "All gain proficiency with martial weapons, heavy armor and shields."}
+        laid, own = on(one)
+        got = ask(SHEETS + f"""const gear = [{{ id: 'p', name: 'Plate Armor', kind: 'armor', category: 'Heavy Armor', ac: '18', qty: 1, equipped: true }}];
+          say(party.map((h) => [bare, by(lay({laid}, {own}))].map((s) => derive({{ ...h, inventory: gear }}, s))).every(([a, b]) => same([a.untrained, a.attacksPerAction], [b.untrained, b.attacksPerAction])))""")
+        self.assertTrue(got)
+
     def test_whom_it_is_for_is_obeyed_and_the_page_says_the_same(self):
         got = ask(SHEETS + f"""const own = [{json.dumps(MARSH)}]; const heroes = party.slice(0, 3); const walk = (rules) => heroes.map((h) => derive(h, by(rules)).speeds.walk - derive(h, bare).speeds.walk);
           const go = (more) => {{ const rules = lay({{ 'own-marsh1': {{ on: true, ...more }} }}, own); return [walk(rules), D.whatMoves(heroes, bare, by(rules)).map((m) => [m.hero.id, m.moves.find((x) => x.name === 'Speed')]).map(([id, x]) => [id, x.now - x.was])]; }};

@@ -21,6 +21,10 @@ and are left as they are.
   find all the rules about both.
 - **How many items a hero may attune to is yours to set**, from 1 to 10, on Mechanics. Nothing is
   taken off anybody: who has more keeps them, and the page and the pack say so.
+- **Carrying by steps can be turned on.** From a third of the most they can carry a hero is 10 feet
+  slower, from two thirds 20, with Disadvantage on Strength, Dexterity and Constitution. Each of
+  these is yours to change. The page says whom it slows before you press, and the set "Gritty"
+  brings it along.
 - **A rule of your own that came in from a file counts on the sheets.** What it adds or takes off
   is in the numbers of the heroes it is for, and it stands among their features as "Table rule".
 - **"Leave it out" for a missing spell.** World, Spells: a spell that your homebrew names and that

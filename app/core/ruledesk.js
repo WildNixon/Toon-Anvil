@@ -165,11 +165,14 @@ export function heroesHere(heroes, inFight = []) {
 }
 
 // Not a number of its own: the features and the pack are where the numbers come from, and are not compared.
-const NOT_LEAVES = new Set(['id', 'name', 'features', 'inventory', 'itemEffects', 'unmappedFeatures', 'text', 'effects', '_from', 'options']);
+const NOT_LEAVES = new Set(['id', 'name', 'features', 'inventory', 'itemEffects', 'unmappedFeatures', 'text', 'effects', '_from', 'options',
+  // Why a number is what it is. The number itself is compared.
+  'slowed', 'tilt', 'initiativeTilt']);
 const NAMES = { ac: 'Armor Class', 'hp.max': 'Most hit points', initiative: 'Initiative', attunementLimit: 'Items they may attune to',
   passivePerception: 'Passive Perception', capacity: 'The most they can carry', d20Penalty: 'Every d20 test', attacksPerAction: 'Attacks in an action',
   'speeds.walk': 'Speed', 'speeds.fly': 'Flying Speed', 'speeds.swim': 'Swimming Speed', 'speeds.climb': 'Climbing Speed',
-  'speeds.burrow': 'Burrowing Speed', proficiencyBonus: 'Proficiency bonus' };
+  'speeds.burrow': 'Burrowing Speed', proficiencyBonus: 'Proficiency bonus', encumbrance: 'The load', initiativeAdvantage: 'Initiative: Advantage',
+  initiativeDisadvantage: 'Initiative: Disadvantage' };
 const ABILITY = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
 const FIELD = { mod: '', bonus: 'bonus', advantage: 'Advantage', disadvantage: 'Disadvantage', attackBonus: 'to hit', damageBonus: 'damage',
   damage: 'damage dice', saveDc: 'save DC', max: 'the most', dice: 'dice', fails: 'fails by itself' };
@@ -216,6 +219,9 @@ function wholeSheet(hero, sources) {
   return { out, names };
 }
 
+/** A page shows the first few: the great numbers of a sheet, then the others, then what is yes or no. */
+const rank = (m) => (typeof (m.now ?? m.was) === 'boolean' ? 2 : NAMES[m.path] ? 0 : 1);
+
 /**
  * What would move. Each hero is worked out twice, with the sources as they are
  * and as they would be, and EVERY number and word of the two sheets is
@@ -229,7 +235,8 @@ export function whatMoves(heroes, was, will) {
     const [a, b] = [wholeSheet(hero, was), wholeSheet(hero, will)];
     const moves = [...new Set([...a.out.keys(), ...b.out.keys()])].filter((k) => a.out.get(k) !== b.out.get(k))
       .map((path) => ({ path, name: leafSays(path, { ...a.names, ...b.names }), was: a.out.get(path) ?? null, now: b.out.get(path) ?? null,
-        ...(UNIT.test(path) ? { feet: true } : {}) }));
+        ...(UNIT.test(path) ? { feet: true } : {}) }))
+      .sort((x, y) => rank(x) - rank(y));
     return moves.length ? [{ hero: { id: hero.id, name: hero.name }, moves }] : [];
   });
 }

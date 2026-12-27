@@ -265,6 +265,40 @@ class ThePack(Played):
         self.assertNotIn("Nothing is taken off", kim.inner_text(".pack-top"))
 
 
+    def test_carrying_by_steps(self):
+        # Strength 16: 240 pounds is the most, a third is 80 and two thirds are 160.
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "inventory": [
+            {"id": "ls", "name": "Longsword", "kind": "weapon", "category": "Martial Melee Weapons", "damage": "1d8 slashing", "equipped": True, "qty": 1, "weight": "3 lb."},
+            {"id": "an", "name": "Anvil", "kind": "gear", "qty": 1, "weight": "100 lb."}]})
+        kim = self.phone(MID)
+        self.shows(kim, "Speed", "main")
+        self.assertEqual(kim.inner_text("main .is-speed .v"), "30")
+        page = self.mech()
+        page.click(".mech-tabs button:text-is('All rules')")
+        self.rule(page, "carrying-by-steps", "Gear and loads")
+        self.shows(page, "Kim Ironhand: Speed from 30 ft to 20 ft; The load from encumbered to slowed", ".mech-dry")
+        self.change("carrying-by-steps", "Gear and loads", "Turn it on")
+        self.shows(kim, "Carrying by steps: speed -10 feet", "main")
+        self.assertEqual(kim.inner_text("main .is-speed .v"), "20")
+        kim.click("button:text-is('House rules at this table (1)')")
+        self.shows(kim, "Lay something down and your Speed is back.", ".house")
+        kim.click(".action-sheet button:text-is('Close')")
+        self.change("carrying-by-steps", "Gear and loads", first="quarter", firstBy=5, second="half", secondBy=10)
+        self.shows(kim, "Carrying by steps: speed -5 feet", "main")
+        rec = self.disk("characters", "kim")
+        rec["inventory"][1]["weight"] = "125 lb."
+        self.put("/api/characters/kim?changed=inventory", rec, token=self.dm)
+        self.shows(kim, "Carrying by steps: speed -10 feet, and disadvantage on Strength, Dexterity and Constitution rolls", "main")
+        self.assertTrue(self.attack(kim)["disadvantage"])
+        self.shows(kim, "a heavy load", "#rollcards")
+        self.change("carrying-by-steps", "Gear and loads", harder=False)
+        self.until(kim, "() => { const t = document.querySelector('main').innerText; return t.includes('speed -10 feet') && !t.includes('feet, and disadvantage'); }")
+        kim = self.open("pack", token=self.kim)
+        self.shows(kim, "Heavily slowed", ".pack-top")
+        self.change("carrying-by-steps", "Gear and loads", "Turn it off")
+        self.shows(kim, "Heavily encumbered", ".pack-top")
+
+
 class ZNothingLeftOut(unittest.TestCase):
     """Last in the file, so that every test before it has run."""
 
