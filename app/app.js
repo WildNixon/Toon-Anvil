@@ -154,10 +154,11 @@ function visibleModes() {
  * that landed beside it. It changes the hero it is given. One that cannot be
  * done throws, and its message is what the player reads. "No slot left" is an
  * answer and not a fault, so the caller gets null and stops there.
+ * `how` is what saveCharacter takes besides, such as `sure`.
  */
-export async function saveWorked(work) {
+export async function saveWorked(work, how) {
   try {
-    return await saveCharacter((c) => { work(c, derive(c, sources())); return c; });
+    return await saveCharacter((c) => { work(c, derive(c, sources())); return c; }, how);
   } catch (err) {
     if (err.told) return null;
     throw err;

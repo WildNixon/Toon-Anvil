@@ -779,10 +779,13 @@ let rules = null;          // the sources derive() needs, from the last draw
 export function followHeroes(characters, sources) {
   saved = new Set((characters || []).map((ch) => ch.id));
   rules = sources;
-  for (const c of state.combatants) {
-    const ch = c.kind === 'pc' && (characters || []).find((x) => x.id === c.characterId);
-    if (ch) Object.assign(c, heroNumbers(ch, derive(ch, sources)));
-  }
+  for (const c of state.combatants) Object.assign(c, savedNumbers(c, characters, sources));
+}
+
+/** What a hero's record says of their row, or nothing for anybody else. */
+export function savedNumbers(c, characters, sources) {
+  const ch = c.kind === 'pc' && (characters || []).find((x) => x.id === c.characterId);
+  return ch ? heroNumbers(ch, derive(ch, sources)) : {};
 }
 
 export const isLinked = (c) => c.kind === 'pc' && saved.has(c.characterId);

@@ -28,7 +28,7 @@ import { icon } from '../../ui/icons.js';
 import { tabs } from '../../ui/kit.js';
 import { openHp } from '../../ui/ribbon.js';
 import {
-  dicePanel, doneStrip, fightAsks, fightPanel, isMyTurn, liveCampaign, liveRecord, talkPanel, turnBanner,
+  dicePanel, doneStrip, fightAsItIs, fightAsks, fightPanel, isMyTurn, liveCampaign, liveRecord, talkPanel, turnBanner,
 } from '../../ui/components/liveside.js';
 import { betweenTurns, leftPanel } from '../../ui/components/fightside.js';
 import { rollModeBar } from '../sheet/rollmode.js';
@@ -171,21 +171,24 @@ async function readEnd(fight, redraw, tries = 4) {
 }
 
 /** Nobody fights: how the last one went, and the way back to where they were. */
-function quiet({ d, rest }, redraw) {
+function quiet({ d, character, restButtons }, redraw) {
   if (last && !last.asked) { last.asked = true; readEnd(last, redraw); }
   const [title, picture] = last ? ENDS[report?.of === last ? report.outcome : ''] || ['The fight is over.', 'short-rest'] : ['Nobody is fighting.', 'short-rest'];
   const back = cameFrom();
+  const [short, , left] = d && last ? restButtons(character.id, 'act ghost') : [];
   const rounds = report?.of === last ? report?.rounds : last?.round;
   return el('div', { class: 'room is-quiet' }, el('section', { class: 'room-end panel rivets', role: 'status' }, scene('moments', picture),
     el('h3', {}, title),
     el('p', {}, !last ? 'When the DM starts a fight, this room opens by itself.' : [rounds ? `It took ${rounds} ${rounds === 1 ? 'round' : 'rounds'}.` : '',
       d ? ` You have ${d.hp.current} of ${d.hp.max} hit points.` : ''].join('').trim()),
     el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act', onClick: () => go(back || 'now') }, NAMES[back] ? `Back to ${NAMES[back]}` : 'Back to Now'),
-      d && last ? el('button', { type: 'button', class: 'act ghost', onClick: () => rest('short') }, 'Short rest') : null)));
+      short || null), left || null));
 }
 
 /** Called by the sheet for every drawing. `parts` are its own panels. */
 export function room({ redraw, ...parts }) {
+  // The hero in hand may be somebody else's, for a seat that has none. Nobody plays that one here.
+  if (parts.d && !session.mayEdit(parts.character)) parts.d = null;
   const fight = liveRecord();
   const { d } = parts;
   if (!fight?.started) return quiet(parts, redraw);
@@ -200,7 +203,7 @@ export function room({ redraw, ...parts }) {
   else if (isMyTurn()) wants.append(leftPanel(fight, redraw) || '');
   wants.append(...betweenTurns(fight, redraw), talkPanel(redraw) || '');
 
-  const box = el('div', { class: `room${isMyTurn() ? ' is-mine' : ''}${mine.length ? '' : ' is-watching'}` }, stage(fight, redraw));
+  const box = el('div', { class: `room${isMyTurn() ? ' is-mine' : ''}${mine.length ? '' : ' is-watching'}` }, stage(fightAsItIs(), redraw));
   if (!mine.length) box.append(el('p', { class: 'room-watch' }, 'You are watching this one. The DM can bring your hero in at any time.'));
   // Two columns on a wide screen. On a phone they are not there, and the parts stand in the order of the style sheet.
   const main = el('div', { class: 'room-col' }, wants);
@@ -215,6 +218,6 @@ export function room({ redraw, ...parts }) {
   const wide = window.matchMedia('(min-width: 981px)').matches;
   const done = doneStrip(fight.round || 0, fight.fightId);
   side.append(el('section', { class: 'room-side', 'aria-label': 'The table' }, fold('Everyone in the fight', fightPanel(redraw), wide),
-    fold('Dice at the table', dicePanel(), wide), done || ''));
+    fold('Dice at the table', dicePanel(), wide), ...parts.houseRulesLine(), done || ''));
   return box;
 }

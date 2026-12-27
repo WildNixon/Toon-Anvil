@@ -207,7 +207,7 @@ function paint() {
   effectsAt = null;
   // Who only watches has the fight all the same.
   if (room) {
-    container.append(room({ d: character && derived, character, redraw: draw, actBar, spendPanel, hpFlask, deathPanel, focusLine, effectsPanel, keptFailures, conditionsFold, checkParts, inspire, rest }));
+    container.append(room({ d: character && derived, character, redraw: draw, actBar, spendPanel, hpFlask, deathPanel, focusLine, effectsPanel, keptFailures, conditionsFold, checkParts, inspire, restButtons, houseRulesLine }));
     redrawRail = draw;
     return;
   }
@@ -711,7 +711,7 @@ export async function giveTemp(n) {
   const saved = await saveWorked((c) => {
     had = c.hp?.temp || 0;
     Object.assign(c, gainTemp(c, n));
-  });
+  }, { sure: ['hp'] });
   if (saved) {
     toast(had >= n ? `You keep the ${had} you have: temporary hit points do not add up`
       : `${n} temporary hit points`, 'ok');
@@ -821,6 +821,10 @@ function goneInAnHour(d) {
   return /\b(rounds?|minutes?|1 hour)\b/i.test(lasts || '');
 }
 
+/** What a rest gives back. A phone that is behind shows some of it as there already, so the server is asked about each. */
+const RESTED = ['hp', 'hitDice', 'slotState', 'madeSlots', 'pactUsed', 'resourceState', 'exhaustion', 'conditions', 'deathSaves',
+  'concentration', 'toggles', 'inspiration'];
+
 async function rest(kind) {
   const { derived } = getState();
   const most = kind === 'short' ? restRule()?.shortRests || 0 : 0;
@@ -854,7 +858,7 @@ async function rest(kind) {
       c.inspiration = true;
       res.events.push({ type: 'inspiration_gained', payload: {} });
     }
-  });
+  }, { sure: RESTED });
   if (!saved) return;
   for (const ev of res.events) await log(ev.type, ev.payload);
   toast((res.rolled?.length ? `${kind === 'long' ? 'Long' : 'Short'} rest taken: ${res.rolled.map((x) => x.face).join(' + ')} on the dice, ${res.healed} hit points back`
@@ -961,7 +965,7 @@ function deathPanel(d) {
 
 async function rollDeathSave() {
   const res = acts.rollDeathSave(getState().derived, undefined, takeRollMode(), settingsOf(getState().tableRules, 'dying'));
-  const change = (edit) => saveWorked((c) => Object.assign(c, edit(c)));
+  const change = (edit) => saveWorked((c) => Object.assign(c, edit(c)), { sure: ['hp'] });
   const { twenty } = acts.deathEdge(getState().derived);
   let added = 0;           // the circles that this save filled in, which may be fewer than it says
   tellTable('save', 'Death save', res.roll, null, null, tiltWords(acts.deathTilt(getState().derived)), deathAfterAll(res, change), { dc: res.dc,
@@ -973,7 +977,7 @@ async function rollDeathSave() {
     counted = out.counted;
     added = counted ? (out.hero.deathSaves.failures || 0) - (c.deathSaves?.failures || 0) : 0;
     return out.hero;
-  });
+  }, { sure: ['hp'] });
   if (counted) for (const ev of res.events) await log(ev.type, ev.payload);
   else toast('Already back up: that death save does not count', 'ok');
   draw();

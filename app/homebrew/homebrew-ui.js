@@ -405,7 +405,8 @@ function dropPanel() {
 
         subs.slice(0, 80).forEach((s) => {
           const idx = (doc.subclasses || []).indexOf(s);
-          const row = el('div', { style: ROW });
+          // On a phone the button goes under the name, and not over the edge.
+          const row = el('div', { style: `${ROW};flex-wrap:wrap` });
           const tick = el('input', {
             type: 'checkbox', style: 'width:16px;height:16px;flex:none',
             onChange: (e) => {
@@ -416,7 +417,7 @@ function dropPanel() {
           tick.checked = selected.has(idOfSub(s));
           row.append(tick);
           row.append(el('span', { class: 'chip' }, s.class ? classNamed(s.class) : '?'));
-          row.append(el('span', { style: 'flex:1;font-size:13px' }, s.name));
+          row.append(el('span', { style: 'flex:1 1 9em;font-size:13px' }, s.name));
           // Say whether the document named this or we guessed, because the
           // two deserve very different amounts of trust.
           const named = s.nameSource && s.nameSource !== 'inferred';
@@ -428,7 +429,7 @@ function dropPanel() {
           row.append(el('span', { class: 'muted', style: 'font-size:11px' },
             `${s.features} feat · p${(s.pages || []).join('-')}`));
           row.append(el('button', {
-            class: 'act small',
+            class: 'act small', style: 'margin-left:auto',
             onClick: () => ingestDropFile({
               name: s.name, kind: 'subclass', index: idx,
               url: `/library/extracted/${doc.document}/subclasses.json`,

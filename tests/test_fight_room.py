@@ -165,6 +165,24 @@ class InTheRoom(Room):
         self.until(page, "() => !document.querySelector('.card-up')")
         self.picture(page, "room-save")
 
+    def test_the_order_shows_the_heroes_as_they_are(self):
+        """A hit on a hero does not send the fight again: their hit points are in the hero, not in the fight."""
+        kim, bo = self.phone("now"), self.phone("now", token=self.bo)
+        self.fight()
+        for page in (kim, bo):
+            self.in_room(page)
+        full = self.disk("characters", "kim")
+        for hp, down in ((9, 0), (0, 1), (5, 0)):
+            now = {**full, "hp": {**full["hp"], "current": hp}, "conditions": ["Prone"] if hp == 9 else []}
+            self.assertEqual(self.put("/api/characters/kim?changed=hp,conditions", now, token=self.dm).status, 200)
+            for page in (kim, bo):
+                self.shows(page, f"{hp}/28", "[data-keep='room:p0']")
+                self.assertEqual(page.locator(".room-one.is-down").count(), down)
+                self.assertEqual(page.locator("[data-keep='room:p0'] .room-conds").count(), int(hp == 9))
+        bo.click("[data-keep='room:p0']")
+        self.shows(bo, "5/28 hit points", ".room-closer")
+        self.assertEqual(self.disk("encounters", "current")["combatants"][0]["hp"], 28, "the fight itself still says what it said")
+
     def test_down_puts_the_death_saves_first(self):
         hero = self.disk("characters", "kim")
         self.keep("characters", {**hero, "hp": {**hero["hp"], "current": 0}})
@@ -208,6 +226,40 @@ class InTheRoom(Room):
         self.assertEqual(self.put("/api/custom-spells/tin-lance", lance, token=self.dm).status, 200)
         self.shows(page, "Tin Lance", ".room .act-bar")
         self.assertEqual(page.crashed, [])
+
+    def test_house_rules_and_the_rests_that_are_left(self):
+        self.keep("campaigns", {"id": "c", "name": "The Salt Road", "active": True, "day": 1, "tableRules": {"v": 1, "seen": 2, "set": {"rests": {"settings": {"shortRests": 1}}}, "own": []}})
+        self.keep("characters", {**self.disk("characters", "kim"), "campaignId": "c"})
+        self.post("/api/events", [{"id": "r1", "ts": "2026-03-01T12:00:00Z", "type": "rest_short", "cat": "rest", "v": 2, "characterId": "kim", "campaignId": "c", "payload": {}}], token=self.kim)
+        page = self.phone("now")
+        self.fight()
+        self.in_room(page)
+        self.until(page, "() => !document.querySelector('.moment-fight')")
+        page.click(".room .house-rules:has-text('House rules at this table (1)')")
+        self.shows(page, "House rules at this table", ".action-sheet")
+        page.keyboard.press("Escape")
+        self.assertEqual(page.evaluate("() => document.documentElement.scrollWidth - innerWidth"), 0)
+        self.over()
+        self.shows(page, "The table allows 1 short rest a day. You have taken it.", ".room")
+        self.assertTrue(page.locator(".room button:text-is('Short rest')").is_disabled())
+        self.assertEqual(page.locator(".room button:text-is('Long rest')").count(), 0)
+
+    def test_who_has_no_hero_watches_and_plays_nobody_else_s(self):
+        cy = self.seat("Cy")
+        self.keep("characters", {**self.disk("characters", "kim"), "inspiration": True})
+        page = self.phone("table", token=cy, size=(1366, 768))
+        page.evaluate("async () => { const { getState, setState } = await import('/core/store.js'); setState({ character: getState().characters.find((c) => c.id === 'kim'), characterId: 'kim' }); }")
+        self.fight()
+        self.press(page, "Watch the fight", MOMENT)
+        self.in_room(page)
+        self.shows(page, "You are watching this one.", "main")
+        self.shows(page, "Everyone in the fight", "main")
+        for what in (".room-do", ".room-you", ".room-dying"):
+            self.assertEqual(page.locator(what).count(), 0, what)
+        self.over()
+        self.shows(page, "The fight is won!", "main")
+        self.assertNotIn("You have", page.inner_text("main"))
+        self.assertEqual(page.locator(".room button:text-is('Short rest')").count(), 0)
 
     def test_a_laptop_has_it_side_by_side(self):
         page = self.phone("now", size=(1366, 768))

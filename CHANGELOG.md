@@ -40,6 +40,34 @@ and are left as they are.
   does not mean weak.
 - **"How long it takes"** goes by what this device took the last time.
 
+## [3.15.1] - 2026-12-27
+
+What an outside look at 3.15.0 found. Reload any page that is still open.
+
+### Fixed
+- **Nothing is lost on a phone that has not heard of the hit.** A healing potion, a long or a
+  short rest, new temporary hit points, a death save, and Heal, Death save and Clear conditions
+  in Combat are worked out on the hero as they are now, also where the screen still shows them
+  at full. A potion used to be gone and to heal nothing.
+- **The library goes on working in another folder.** After the installer brought the books of an
+  older copy along, or after the folder of the app was moved, the list of books still named the
+  old place: books were read again there, filing one failed, and once the old folder was deleted
+  each book was called gone. A library that is in that state mends itself.
+- **Your own sounds work in the copy that is downloaded.** A file they need was missing from the
+  ZIP, and each page that opened wrote a fault in the app's window.
+- **The turn order of a fight shows the heroes as they are.** On the players' screens it kept the
+  hit points and conditions of the last turn: somebody who was down stood there at full.
+- **No deed is earned after the DM has left.** A DM's page that closes while the game runs now ends
+  the running, and one that opens in Set up does so too. A second screen of the DM's keeps the
+  game going.
+- **The encounter room and the Hero page say the same.** After the fight the room's short rest is shut
+  when the table's limit is used up, and says so. The house rules are in the room too. Who has no
+  hero of their own is no longer offered another player's attacks.
+- **Small ones.** "Analyse" beside a book's subclass is no longer cut off on a phone. The World book
+  without a campaign no longer says "null", and the DM's Story has no empty panel then. The switch
+  for recaps in Settings stands under its heading. A human hero from before 3.12 is asked which of
+  the class skills is the Human one, and is not told to take one back.
+
 ## [3.15.0] - 2026-12-27
 
 Checks: a skill, a tool or a saving throw outside a fight, from "what are my

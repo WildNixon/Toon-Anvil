@@ -135,7 +135,7 @@ async function castOnce(spell, how, screen) {
     if (one && (said !== 'nobody' || done.owed)) await fx.finish(one, said || await fx.choose(one, done.level));
     // False Life: the caster's own, and they do not add up.
     const lasts = !one && spell.range === 'Self' && planSpell(spell, mech, getState().derived)?.kind === 'temp' && done.rolled?.sum;
-    if (lasts) await saveWorked((c) => { Object.assign(c, gainTemp(c, lasts)); });
+    if (lasts) await saveWorked((c) => { Object.assign(c, gainTemp(c, lasts)); }, { sure: ['hp'] });
     const to = whom?.to || (heals && one && said?.to);
     if (to && done.rolled?.sum > 0) await heal(to, done.rolled.sum, spell.name);
     return true;

@@ -131,8 +131,8 @@ const drunk = (name) => /^(potion|elixir|philter)\b/i.test(name);
 const back = (spec) => (spec.regain === 'all' ? `All back at ${spec.when}` : `${spec.regain} back at ${spec.when}`);
 
 /** A save the server refused has been said already. Anything else is a fault. */
-async function save(patch) {
-  try { return await saveCharacter(patch); } catch (err) {
+async function save(patch, how) {
+  try { return await saveCharacter(patch, how); } catch (err) {
     if (err.told) return null;
     throw err;
   }
@@ -221,7 +221,7 @@ async function useUp(it) {
     day = dayOf(campaign, c);
     res = drink(c, it.id, { maxHp: getState().derived?.hp?.max ?? c.hp?.max });
     return res.character;
-  });
+  }, { sure: ['hp'] });
   if (!saved || !res?.ok) return;
   await tell(itemUsedEvent(saved, it, day, res));
   // Healing is healing however it came: the charts and the deeds read this line.

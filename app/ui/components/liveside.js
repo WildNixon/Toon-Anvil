@@ -208,6 +208,12 @@ export const liveCampaign = () => campaign;
 export const liveMap = () => mapRecord;
 /** The redacted encounter itself, for screens that need its combatants. */
 export const liveRecord = () => record;
+/**
+ * The same with each hero as they are saved. A hit on a hero is saved in the
+ * hero and does not send the fight again, so the fight itself is behind.
+ */
+export const fightAsItIs = () => (runner && record ? { ...record, combatants: (record.combatants || [])
+  .map((c) => ({ ...c, ...runner.savedNumbers(c, getState().characters, sources()) })) } : record);
 /** Is there a fight worth showing at all? */
 export const fightIsOn = () => !!(record?.started
   || (record?.combatants || []).length);

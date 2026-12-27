@@ -7,11 +7,12 @@
  * else (ui/moments.js), and at a table only a DM may write it.
  *
  * Pressing Run or Set up is a line too (`play_marked`), because which of the
- * DM's screens was open is nothing the record could otherwise say.
+ * DM's screens was open is nothing the record could otherwise say. A DM's page
+ * that closes says so too: a game with no DM there is not running.
  */
 
 import { el, getState, toast, watch } from '../core/store.js';
-import { log, logAll, subscribe as onEvent, wholeLog } from '../core/events.js';
+import { log, logAll, logOf, subscribe as onEvent, wholeLog } from '../core/events.js';
 import { countInWords, isRunning, owedDeeds } from '../core/deeds.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
@@ -24,22 +25,39 @@ let folded = false;
 let said = 0;               // how many there were when the DM was last told
 let timer = null;
 let marking = null;
+let running = false;         // what this page last said, or found said already
+let arrived = false;         // whether this page has looked at what the last one left
 const busy = new Set();
 
 const on = () => session.isDm() && getState().run;
 const key = (o) => `${o.hero}:${o.deed.id}`;
 
 /** Say in the log that the game runs, or stands. Once: a second screen of the DM's changes nothing. */
-export function markPlay(running) {
+export function markPlay(now) {
   marking = (marking || Promise.resolve()).then(async () => {
-    if (!session.isDm() || isRunning(await wholeLog()) === running) return;
-    await log('play_marked', { on: running }, { characterId: null });
+    if (!session.isDm()) return;
+    if (isRunning(await logOf(['play_marked'])) !== now) await log('play_marked', { on: now }, { characterId: null });
+    running = now;
   }).catch(() => {});      // offline: the next look tries again
   return marking;
 }
 
+/** The DM's page is closing. Said at once, for nothing can be waited for now. Another of theirs that runs the game says it goes on. */
+function leaving() {
+  if (!on() || !running) return;
+  running = false;
+  log('play_marked', { on: false }, { characterId: null }).catch(() => {});
+}
+
 async function look() {
-  if (!on()) { owed = []; paint(); return; }
+  if (!on()) {
+    owed = [];
+    paint();
+    // The last page may have had no time to say that it closed. Once, or two screens would go on contradicting each other.
+    if (session.isDm() && !arrived) { arrived = true; await markPlay(false); }
+    return;
+  }
+  arrived = true;
   await markPlay(true);
   const heroes = getState().characters || [];
   owed = owedDeeds(await wholeLog(), heroes.map((c) => c.id))
@@ -90,7 +108,11 @@ function paint() {
 export function install() {
   onEvent((ev) => { if (!ev.type.startsWith('deed_')) soon(); });
   live.subscribe(['events', 'characters'], () => soon(900));
+  // What another screen of the DM's said beside the Story comes as a page that is not there, and on the stream it has no name at all.
+  live.subscribe(['pages'], ({ changes, gap }) => { if (gap || changes.some((c) => !c.id || c.id === 'suggested')) soon(900); });
   watch('run', () => { if (!getState().run) markPlay(false); soon(0); });
+  window.addEventListener('pagehide', leaving);
+  window.addEventListener('pageshow', (e) => { if (e.persisted) soon(0); });
   soon(1500);
 }
 /** The seat may have changed: called whenever the menu is drawn. */

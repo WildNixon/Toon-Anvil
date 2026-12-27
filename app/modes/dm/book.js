@@ -312,7 +312,7 @@ function listPanel() {
       shown = ROWS;
       paint();
     },
-  }), adder(), campaign ? notesInOut() : null, found);
+  }), adder(), ...(campaign ? [notesInOut()] : []), found);
   paint();
   return panel;
 }

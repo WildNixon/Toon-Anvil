@@ -113,7 +113,7 @@ function paint() {
     if (asked) box.append(asked);
     box.append(headlinePanel(events, part));
     if (campaign || events.length) box.append(tradesPanel({ campaign, redraw: () => {} }));
-    box.append(timelinePanel(() => ({ campaign, log: all.filter((e) => !isAside(e)) })));
+    if (campaign) box.append(timelinePanel(() => ({ campaign, log: all.filter((e) => !isAside(e)) })));
     if (!events.length) return;   // nothing to chart, chase or search yet
     box.append(chartsRow(all));
     box.append(el('div', { class: 'story-body' }, threadsPanel(events), feedPanel(events)));
