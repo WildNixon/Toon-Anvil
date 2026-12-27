@@ -337,7 +337,8 @@ out.words = await go(weak([{ id: 'w', name: 'Reed Heart', level: 3, text: 'You g
 const t = await import(app + 'sim/tune.js'); const m = await import(app + 'sim/measured.js'); const b = await import(app + 'homebrew/balance.js'); const v = await import(app + 'sim/vectors.js');
 const s = t.score({ stDpr: 12, fallRate: 0.25, wipeRate: 1, cpa: 9 }, { stDpr: 10, fallRate: 0.5, wipeRate: 0, cpa: 0 });
 console.log(JSON.stringify({ fall: t.FALL_SCALE, band: [t.HOW.band, b.BAND], by: [m.CAMPAIGN, m.MEASURE_VERSION, v.MEASURE_VERSION], s, key: b.answerKey({ key: 'k' }), axes: v.AXES }));""")
-        self.assertEqual((bars["version"], bars["fallRateScale"], [bars["balanceBand"]] * 2), (3, got["fall"], got["band"]))
+        self.assertEqual((bars["version"], bars["fallRateScale"], [0.10, 0.10]), (3, got["fall"], got["band"]))
+        self.assertNotIn("balanceBand", bars, "a band stands in app/sim/scales/subclass-numbers.js alone")
         self.assertEqual([bars["campaign"], bars["measure"], bars["measure"]], got["by"])
         self.assertFalse({"wipeRateScale", "controlScale"} & set(bars))
         self.assertAlmostEqual(got["s"]["composite"], 0.6)

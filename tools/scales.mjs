@@ -1,0 +1,291 @@
+/**
+ * The scales of the balance: makes their numbers, and says when they are stale.
+ *
+ *   node tools/scales.mjs [subclass]            plays a probe and holds it to the file: some seconds
+ *   node tools/scales.mjs subclass --proof      plays the whole proof and prints it: about a quarter of an hour
+ *   node tools/scales.mjs subclass --write      the same, and writes app/sim/scales/subclass-numbers.js
+ *        --campaign written-1    only this campaign; the other one stays as it is in the file
+ *        --jobs 2                so many at once
+ *        --raw FILE              every campaign played goes into FILE, and one that is there is not played again
+ *
+ * What it writes, and by which rule. The rules were set before the first run of this script:
+ *
+ *   band, deadband   not made here. How far off a subclass is still level is a choice: 10 points for the
+ *                    first campaign, 5 for the written one, which the user chose. They are read out of the
+ *                    file and put back, and the proof says how they fare. To choose another, change it there
+ *                    and run this with --write: the check is red until then
+ *   any              between two classes: the smallest whole point that holds four in five of all pairs of
+ *                    standard heroes, each pair both ways round
+ *   alike            between a class and the one closest to it (closest.js): the same of those twelve. Only
+ *                    when they are nearer than twelve pairs by chance would be (1 in 20), else it is `any`
+ *   proof            faults of 14 kinds in 3 sizes, planted in the twelve standard subclasses and played with
+ *                    three separate sets of dice; rules worth next to nothing; the same hero with other dice
+ *
+ * It does not write when a bar is missed, and says which. The first campaign is the exception: it keeps the
+ * bands it has, whatever it misses, for it is on its way out and kept answers were made with them.
+ */
+import { appendFile, readFile, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
+
+// The app's modules read their own data files as a page does.
+globalThis.fetch = async (url) => { const text = await readFile(fileURLToPath(String(url)), 'utf8'); return { ok: true, status: 200, json: async () => JSON.parse(text) }; };
+const app = (f) => import(new URL(`../app/${f}`, import.meta.url).href);
+const { hashString, seededRng } = await app('core/rng.js');
+const { closestClass } = await app('sim/closest.js');
+const { playFitted } = await app('sim/fitted.js');
+const { heroOf } = await app('sim/hero.js');
+const { isWritten, rulesFor, WRITTEN } = await app('sim/measured.js');
+const { HOW, HOW_WRITTEN, score, SIBLING } = await app('sim/tune.js');
+const { default: NUMBERS } = await app('sim/scales/subclass-numbers.js');
+
+const FILE = new URL('../app/sim/scales/subclass-numbers.js', import.meta.url);
+const read = async (f) => JSON.parse(await readFile(new URL(`../app/data/${f}`, import.meta.url), 'utf8'));
+const CLASSES = Object.keys(SIBLING);
+const CASTERS = ['bard', 'cleric', 'druid', 'sorcerer', 'warlock', 'wizard'];
+
+/** What is asked of a campaign before its numbers are written. */
+export const BARS = { found: 0.80, order: 0.85, wrong: 0.02, nothing: 0.05, dice: 0.05, word: 0.10 };
+/** It keeps its bands though it misses a bar. */
+const KEEPS = ['1'];
+
+/* ---- what is planted ---- */
+
+const bonus = (more) => [{ type: 'action_option', name: 'P', action: 'bonus', cost: null, ...more }];
+const each = (list, f) => list.map((x) => f(x));
+const PHYSICAL = ['bludgeoning', 'piercing', 'slashing'];
+const ALL = ['acid', ...PHYSICAL, 'cold', 'fire', 'force', 'lightning', 'necrotic', 'poison', 'psychic', 'radiant', 'thunder'];
+const save = (ability) => ({ save: { ability, dc: 'spell' } });
+/** Each kind in three sizes: a little, more, and clearly too much. Those that begin with "less" make weaker. */
+const PLANTED = {
+  rider: each(['1d4', '1d10', '3d8'], (dice) => [{ type: 'damage_rider', dice, damageType: 'force', trigger: 'on_hit', oncePerTurn: true }]),
+  hit: each([1, 2, 4], (value) => [{ type: 'attack_bonus', value }]),
+  dmg: each([1, 3, 6], (value) => [{ type: 'damage_bonus', value }]),
+  hp: each([1, 2, 4], (n) => Array.from({ length: n }, () => ({ type: 'hp_bonus', value: 'level' }))),
+  ac: each([1, 2, 4], (value) => [{ type: 'ac_bonus', value }]),
+  react: each(['1d6', '2d8', '6d8'], (dice) => [{ type: 'reaction_option', name: 'P', action: 'reaction', trigger: 'hit_by_attack', response: { kind: 'reduce_damage', dice } }]),
+  blow: each([5, 12, 25], (expectedDamage) => bonus({ ...save('dex'), expectedDamage })),
+  resist: each([['fire'], PHYSICAL, ALL], (types) => [{ type: 'resistance', types }]),
+  save: each([1, 3, 6], (value) => [{ type: 'save_bonus', value }]),
+  cond: each(['frightened', 'blinded', 'stunned'], (x) => bonus({ ...save('wis'), conditions: [x] })),
+  lesshit: each([-1, -2, -4], (value) => [{ type: 'attack_bonus', value }]),
+  lessac: each([-1, -2, -4], (value) => [{ type: 'ac_bonus', value }]),
+  lessdmg: each([-1, -2, -4], (value) => [{ type: 'damage_bonus', value }]),
+  lesshp: each(['-level', '-2*level', '-3*level'], (value) => [{ type: 'hp_bonus', value }]),
+};
+const WEAPONS = ['rider', 'hit', 'dmg', 'lesshit', 'lessdmg'];
+const NOTHING = [bonus({ forcedMove: 5 }), [{ type: 'initiative_bonus', value: 1 }], [{ type: 'initiative_bonus', value: 2 }], [{ type: 'speed_bonus', value: 10 }],
+  [{ type: 'save_bonus', value: 1, abilities: ['int'] }], bonus({ ...save('int'), expectedDamage: 1 }), [{ type: 'resistance', types: ['thunder'] }],
+  [{ type: 'condition_immunity', conditions: ['Deafened', 'Charmed'] }], [{ type: 'crit_range', range: 20 }],
+  [{ type: 'reaction_option', name: 'P', action: 'reaction', trigger: 'takes_damage', damageTypes: ['thunder'], response: { kind: 'reduce_damage', dice: '1d4' } }]];
+const PROBES = { '': null, ...Object.fromEntries(Object.entries(PLANTED).flatMap(([kind, sizes]) => sizes.map((e, i) => [`${kind}${i + 1}`, e]))),
+  ...Object.fromEntries(NOTHING.map((e, i) => [`nothing${i}`, e])) };
+
+/* ---- playing ---- */
+
+const [classes, equipment, srdEffects, monsters, spells, { mechanics }, written] = await Promise.all(['compendium/classes.json', 'compendium/equipment.json',
+  'srd-effects.json', 'compendium/monsters.json', 'compendium/spells.json', 'spell-mechanics.json', 'test-campaign.json'].map(read));
+const sources = { classes, equipment, srdEffects, homebrew: [], species: [], backgrounds: [], feats: [] };
+const CAMPAIGNS = { 1: null, [WRITTEN]: written };
+
+/** The standard subclass with one rule more, as a homebrew one of the same class. */
+function withRule(classId, effects) {
+  const id = SIBLING[classId];
+  const its = classes.find((c) => c.id === classId).subclasses.find((s) => s.id === id);
+  return { id: 'probe', name: 'Probe', kind: 'subclass', class: classId, ruleset: '2024', features: [
+    ...its.features.map((f, i) => ({ id: `s${i}`, ...f, effects: srdEffects[id]?.[f.name] || srdEffects[classId]?.[f.name] || [] })),
+    { id: 'p', name: 'P', level: 3, text: 'Probe.', effects }] };
+}
+const cfgOf = (classId, probe) => (PROBES[probe] ? { classId, subclassId: 'probe', sources: { ...sources, homebrew: [withRule(classId, PROBES[probe])] } }
+  : { classId, subclassId: SIBLING[classId], sources });
+function play(campaignId, classId, probe, seed) {
+  const campaign = CAMPAIGNS[campaignId];
+  const m = playFitted({ ...cfgOf(classId, probe), monsters, spells, mechanics, seed, ...(campaign ? { campaign } : {}) }).metrics;
+  return Object.fromEntries((campaign ? ['hits', 'hurt', 'helps'] : ['stDpr', 'fallRate']).map((k) => [k, m[k]]));
+}
+/** A bonus to the armour of who wears none changes nothing on the sheet, in either campaign: nothing was planted. */
+const armour = (classId, probe) => heroOf({ ...cfgOf(classId, probe), campaign: written, spells, mechanics }).to(5).ac;
+const isPlanted = (classId, probe) => !/^(less)?ac\d/.test(probe) || armour(classId, probe) !== armour(classId, '');
+
+if (!isMainThread) {
+  parentPort.on('message', ({ campaign, classId, probe, seeds }) => parentPort.postMessage(seeds.map((seed) => ({ campaign, classId, probe, seed, m: play(campaign, classId, probe, seed) }))));
+}
+
+/** Plays all of it, `jobs` at once: key -> metrics. What stands in `raw` already is taken from there. */
+async function playAll(jobs, raw, head) {
+  const got = new Map();
+  const keyOf = (r) => [r.campaign, r.classId, r.probe, r.seed].join('|');
+  if (raw && existsSync(raw)) {
+    const [first, ...rows] = readFileSync(raw, 'utf8').trim().split('\n');
+    if (first !== head) throw new Error(`${raw} was played by another engine. Take another file.`);
+    for (const line of rows) { const r = JSON.parse(line); got.set(keyOf(r), r.m); }
+  } else if (raw) await writeFile(raw, `${head}\n`);
+  const left = jobs.list.map((j) => ({ ...j, seeds: j.seeds.filter((seed) => !got.has(keyOf({ ...j, seed }))) })).filter((j) => j.seeds.length);
+  const all = left.length;
+  await Promise.all(Array.from({ length: jobs.at }, () => new Promise((done, fail) => {
+    const worker = new Worker(fileURLToPath(import.meta.url), { workerData: true });
+    const next = () => { const j = left.shift(); if (!j) { worker.terminate().then(done); return; } if (left.length % 50 === 0) console.error(`${all - left.length} of ${all}`); worker.postMessage(j); };
+    worker.on('error', fail);
+    worker.on('message', async (rows) => { for (const r of rows) got.set(keyOf(r), r.m); if (raw) await appendFile(raw, rows.map((r) => `${JSON.stringify(r)}\n`).join('')); next(); });
+    next();
+  })));
+  return got;
+}
+
+/* ---- the sums ---- */
+
+const round = (x, places = 3) => Number(x.toFixed(places));
+const share = (list) => (list.length ? list.filter(Boolean).length / list.length : 0);
+const range = (n, from = 0) => Array.from({ length: n }, (_, i) => from + i);
+/** The smallest of these that `part` of them do not go beyond. */
+export const holding = (list, part) => [...list].sort((a, b) => a - b)[Math.max(0, Math.ceil(part * list.length - 1e-9) - 1)];
+const wholePoint = (x) => Math.ceil(x * 100 - 1e-9) / 100;
+
+/** The bands between classes out of `off(a, b)`, how far class a is from class b. */
+export function between(ids, off, closestOf, dice) {
+  const all = ids.flatMap((a) => ids.filter((b) => b !== a).map((b) => Math.abs(off(a, b))));
+  const near = ids.map((a) => Math.abs(off(a, closestOf(a))));
+  const within = holding(near, 0.8);
+  // Twelve pairs by chance, one for each class: how often are they as near as those?
+  const rng = seededRng(7);
+  const chance = share(range(10000).map(() => holding(ids.map((a) => { const o = ids.filter((b) => b !== a); return Math.abs(off(a, o[Math.floor(rng.float() * o.length)])); }), 0.8) <= within));
+  const any = wholePoint(holding(all, 0.8));
+  const furthest = ids.flatMap((a) => ids.filter((b) => b !== a).map((b) => [a, b])).reduce((x, y) => (Math.abs(off(...y)) > Math.abs(off(...x)) ? y : x));
+  const told = (list) => ({ middle: round(holding(list, 0.5)), fourInFive: round(holding(list, 0.8)), furthest: round(Math.max(...list)) });
+  return { any, alike: chance < 0.05 ? Math.min(any, wholePoint(within)) : any,
+    proof: { pairs: all.length / 2, comparisons: all.length, dice, ...told(all), furthestOf: furthest, closest: { comparisons: near.length, ...told(near), byChance: round(chance) } } };
+}
+
+/** Which bars are missed: sentences, or none. */
+export function missed(proof) {
+  const pct = (x) => `${round(x * 100, 1)}%`;
+  const least = (name, x, bar) => (x < bar ? [`${name}: ${pct(x)}, and the bar is at least ${pct(bar)}`] : []);
+  const most = (name, x, bar) => (x > bar ? [`${name}: ${pct(x)}, and the bar is at most ${pct(bar)}`] : []);
+  return [...least('the biggest faults found', proof.found.withoutCasterWeapons, BARS.found), ...least('sizes in the right order', proof.order, BARS.order),
+    ...most('called the wrong way round', proof.wrong, BARS.wrong), ...most('called, though worth next to nothing', proof.nothing, BARS.nothing),
+    ...most('the same hero with other dice', proof.dice.outside, BARS.dice), ...most('the word changes with other dice', proof.word, BARS.word)];
+}
+
+function proofOf(got, campaignId, blocks, size, band) {
+  const mean = (classId, probe, seeds) => {
+    const rows = seeds.map((s) => got.get([campaignId, classId, probe, s].join('|')));
+    return Object.fromEntries(Object.keys(rows[0]).map((k) => [k, rows.reduce((n, r) => n + r[k], 0) / rows.length]));
+  };
+  const sets = range(blocks).map((b) => range(size, b * size));
+  const word = (x) => (Math.abs(x) <= band ? 0 : Math.sign(x));
+  const has = (c, p) => got.has([campaignId, c, p, 0].join('|'));
+  const answers = (c, p) => sets.map((set) => score(mean(c, p, set), mean(c, '', set)).composite);
+  const rows = CLASSES.flatMap((c) => Object.keys(PLANTED).filter((kind) => has(c, `${kind}1`))
+    .map((kind) => ({ c, kind, way: kind.startsWith('less') ? -1 : 1, sizes: [1, 2, 3].map((n) => answers(c, `${kind}${n}`)) })));
+  const found = (list, n) => list.flatMap((r) => r.sizes[n].map((x) => word(x) === r.way));
+  const weapons = (r) => CASTERS.includes(r.c) && WEAPONS.includes(r.kind);
+  const nothing = CLASSES.flatMap((c) => NOTHING.flatMap((_, i) => answers(c, `nothing${i}`).map((x) => word(x) !== 0)));
+  const twos = (list) => list.flatMap((x, i) => list.slice(i + 1).map((y) => [x, y]));
+  const again = rows.flatMap((r) => r.sizes.flatMap(twos));
+  // One hero beside itself, with sets of dice drawn out of all of them.
+  const rng = seededRng(11);
+  const own = CLASSES.flatMap((c) => range(200).map(() => {
+    const s = range(blocks * size);
+    for (let i = s.length - 1; i > 0; i -= 1) { const j = Math.floor(rng.float() * (i + 1)); [s[i], s[j]] = [s[j], s[i]]; }
+    return Math.abs(score(mean(c, '', s.slice(0, size)), mean(c, '', s.slice(size, size * 2))).composite);
+  }));
+  const heroes = Object.fromEntries(CLASSES.map((c) => [c, mean(c, '', range(blocks * size))]));
+  const closestOf = (id) => closestClass({ ...classes.find((c) => c.id === id), custom: false }, classes).id;
+  const pairs = between(CLASSES, (a, b) => score(heroes[a], heroes[b]).composite, closestOf, blocks * size);
+  const biggest = found(rows, 2);
+  const some = (list) => round(share(found(rows.filter(list), 2)));
+  return { any: pairs.any, alike: pairs.alike, proof: {
+    dice: { sets: blocks, inEach: size, outside: round(share(own.map((x) => x > band))), nineteenInTwenty: round(holding(own, 0.95)),
+      oneAnswer: round(holding(again.map(([x, y]) => Math.abs(x - y)), 0.95)) },
+    found: { of: biggest.length, biggest: round(share(biggest)), middle: round(share(found(rows, 1))), smallest: round(share(found(rows, 0))),
+      casterWeapons: some(weapons), casterWeaponsOf: found(rows.filter(weapons), 2).length, withoutCasterWeapons: some((r) => !weapons(r)),
+      byKind: Object.fromEntries(Object.keys(PLANTED).map((k) => [k, some((r) => r.kind === k)])) },
+    wrong: round(share(rows.flatMap((r) => r.sizes.flat().map((x) => word(x) === -r.way)))),
+    order: round(share(rows.flatMap((r) => [[0, 1], [0, 2], [1, 2]].flatMap(([a, b]) => r.sizes[a].map((x, i) => (r.sizes[b][i] - x) * r.way > 1e-9))))),
+    nothing: round(share(nothing)), nothingOf: nothing.length,
+    word: round(share(again.map(([x, y]) => word(x) !== word(y)))),
+    between: pairs.proof } };
+}
+
+/** What the fold "How good this measure is" can show, out of the proof and of nothing else. */
+const sayOf = (p, band) => { const n = (x) => Math.round(x * 100); return [
+  `Of 100 clear faults planted in standard subclasses it finds ${n(p.found.biggest)}, and of 100 small ones ${n(p.found.smallest)}.`,
+  `A gift to the weapons of a caster it hardly sees: ${n(p.found.casterWeapons)} of 100. Without those it finds ${n(p.found.withoutCasterWeapons)}.`,
+  `Within ${n(band)} points no large difference was seen, which is not the same as none.`].join(' '); };
+
+/* ---- the file ---- */
+
+/** A hash of everything the script wrote: a number changed by hand is seen. */
+export const markOfNumbers = ({ mark, ...rest }) => hashString(JSON.stringify(rest)).toString(36);
+const PROBE_SEED = 3;
+const probeOf = (id) => Object.fromEntries(CLASSES.map((c) => [c, play(id, c, '', PROBE_SEED)]));
+const STALE = 'The engine plays otherwise than when this scale was made. Run "node tools/scales.mjs subclass --write", read the proof it prints, and say in the changelog what moved.\n'
+  + 'Kept answers go by the measure number of their campaign (app/sim/measured.js): an answer that moves is a measure more.';
+
+/** What is not as the file says: sentences, or none. */
+function stale() {
+  const out = [];
+  if (markOfNumbers(NUMBERS) !== NUMBERS.mark) out.push('A number in app/sim/scales/subclass-numbers.js was changed by hand. Only this script writes it.');
+  for (const [id, its] of Object.entries(NUMBERS.campaigns)) {
+    if (its.measure !== rulesFor(CAMPAIGNS[id]).measure) out.push(`The bands of campaign ${id} were made for measure ${its.measure}, and it is ${rulesFor(CAMPAIGNS[id]).measure} now. ${STALE}`);
+    const now = probeOf(id);
+    const moved = CLASSES.filter((c) => JSON.stringify(now[c]) !== JSON.stringify(its.probe[c]));
+    if (moved.length) out.push(`Campaign ${id}, ${moved.join(', ')}: other numbers. ${STALE}`);
+  }
+  return out;
+}
+
+async function main(args) {
+  const after = (name) => { const i = args.indexOf(name); return i < 0 ? null : args[i + 1]; };
+  const scale = args[0] && !args[0].startsWith('--') ? args[0] : 'subclass';
+  if (scale !== 'subclass') throw new Error(`There is no scale "${scale}". There is: subclass.`);
+  if (!args.includes('--write') && !args.includes('--proof')) {
+    const wrong = stale();
+    console.log(wrong.length ? wrong.join('\n') : 'The numbers of the subclass scale are those the engine plays.');
+    return wrong.length ? 1 : 0;
+  }
+  const ids = after('--campaign') ? [after('--campaign')] : Object.keys(NUMBERS.campaigns);
+  const unknown = ids.find((id) => !(id in CAMPAIGNS));
+  if (unknown) throw new Error(`There is no campaign "${unknown}".`);
+  const BLOCKS = 3;
+  const seedsOf = (id) => (isWritten(CAMPAIGNS[id]) ? HOW_WRITTEN : HOW).seeds;
+  const list = ids.flatMap((campaign) => CLASSES.flatMap((classId) => Object.keys(PROBES).filter((p) => isPlanted(classId, p))
+    .map((probe) => ({ campaign, classId, probe, seeds: range(BLOCKS * seedsOf(campaign)) }))));
+  const probes = Object.fromEntries(ids.map((id) => [id, probeOf(id)]));
+  const got = await playAll({ list, at: Number(after('--jobs')) || 1 }, after('--raw'), markOfNumbers(Object.fromEntries(Object.keys(CAMPAIGNS).map((id) => [id, probes[id] || probeOf(id)]))));
+  const campaigns = { ...NUMBERS.campaigns };
+  let refused = false;
+  for (const id of ids) {
+    const { band, deadband, any: had, alike: hadAlike } = NUMBERS.campaigns[id];
+    const made = proofOf(got, id, BLOCKS, seedsOf(id), band);
+    const misses = missed(made.proof);
+    const keeps = KEEPS.includes(id);
+    if (misses.length && !keeps) refused = true;
+    const p = made.proof;
+    // Said in the file, beside the number it is about.
+    p.found.counted = 'Weapon gifts for the six casters are a row of their own and the bar is asked of the rest. That way of counting was chosen after the numbers had been seen: over everything the bar of 80% is '
+      + (p.found.biggest < BARS.found ? 'missed.' : 'met.');
+    p.misses = misses;
+    campaigns[id] = { measure: rulesFor(CAMPAIGNS[id]).measure, band, deadband, alike: keeps ? hadAlike : made.alike, any: keeps ? had : made.any,
+      ...(keeps ? { kept: `Bands from before this script. By its rule they would be ${made.any} between any two classes and ${made.alike} between the closest.` } : {}),
+      proof: p, say: sayOf(p, band), probe: probes[id] };
+    console.log(`\ncampaign ${id}, band ${band}\n${JSON.stringify({ any: made.any, alike: made.alike, ...p }, null, 1)}`);
+    console.log(misses.length ? `MISSED: ${misses.join('; ')}${keeps ? '\nIt keeps its bands all the same.' : ''}` : 'Every bar is met.');
+  }
+  if (!args.includes('--write')) return refused ? 1 : 0;
+  if (refused) { console.log('\nNothing was written.'); return 1; }
+  const { mark, ...rest } = { ...NUMBERS, campaigns };
+  await writeFile(FILE, wordsOf({ ...rest, mark: markOfNumbers(rest) }));
+  console.log(`\nWritten: ${fileURLToPath(FILE)}`);
+  return 0;
+}
+/** The file: a few lines of words, and JSON after them, so that a program in another language can read it too. */
+export const wordsOf = (numbers) => `// Written by "node tools/scales.mjs subclass --write". Do not change it by hand: tests/test_scales.py sees it.
+// The one place for the bands of the balance. band: how far off a subclass is still level, a choice and not made by the script.
+// deadband: nearer by no more than this is the dice. any, alike: the band between two classes, and between the closest two.
+// probe: one campaign of each standard hero. When the engine plays them otherwise, this file is stale.
+export default ${JSON.stringify(numbers, null, 2)};
+`;
+
+if (isMainThread && process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

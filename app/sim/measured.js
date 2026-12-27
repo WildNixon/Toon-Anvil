@@ -9,6 +9,8 @@
  * mark: the pinned hashes in tests/test_written_campaign.py turn red.
  */
 
+import NUMBERS from './scales/subclass-numbers.js';
+
 /** 1: one hero with three plain allies, levels 1 to 20 (campaign.js). */
 export const CAMPAIGN = 1;
 
@@ -29,14 +31,19 @@ export const MEASURE_VERSION = 4;
 export const WRITTEN = 'written-1';
 
 /**
- * Each campaign with a measure number of its own, how far off is still level,
- * and how much nearer is more than the dice. MEASURE_VERSION is that of the first
+ * Each campaign with a measure number of its own. Its bands stand in one place
+ * alone, scales/subclass-numbers.js, which tools/scales.mjs writes: `band`, how
+ * far off is still level; `deadband`, how much nearer is more than the dice;
+ * `any` and `alike`, the band between two classes and between the closest two.
+ * A band that moves changes words and which change is offered, so it is a
+ * measure more once answers are kept. MEASURE_VERSION is that of the first
  * campaign only: the store of answers, the notice and the "plays like" vectors go by it.
  */
 const CAMPAIGNS = new Map([
-  [CAMPAIGN, { measure: MEASURE_VERSION, band: 0.10, deadband: 0.02 }],
-  [WRITTEN, { measure: 1, band: 0.05, deadband: 0.005 }],
+  [CAMPAIGN, { measure: MEASURE_VERSION, ...bandsOf(CAMPAIGN) }],
+  [WRITTEN, { measure: 1, ...bandsOf(WRITTEN) }],
 ]);
+function bandsOf(id) { const { band, deadband, any, alike } = NUMBERS.campaigns[id]; return { band, deadband, any, alike }; }
 /** A campaign of the DM's own (owncampaign.js): 'own' and a fingerprint, and never its name. It is played and read as the written one is. */
 const OWN = /^own-[a-z0-9]+$/;
 
@@ -44,7 +51,7 @@ const OWN = /^own-[a-z0-9]+$/;
 export const idOf = (campaign) => campaign?.id ?? (campaign || CAMPAIGN);
 /** Is it played by written.js? */
 export const isWritten = (campaign) => idOf(campaign) !== CAMPAIGN;
-/** { measure, band, deadband } of a campaign, or null when none of that id is known. */
+/** { measure, band, deadband, any, alike } of a campaign, or null when none of that id is known. */
 export const rulesFor = (campaign) => CAMPAIGNS.get(idOf(campaign)) || (OWN.test(idOf(campaign)) ? CAMPAIGNS.get(WRITTEN) : null);
 
 /** What an answer, and a subclass balanced by it, carries. */

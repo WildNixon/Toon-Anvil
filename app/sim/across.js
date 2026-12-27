@@ -34,20 +34,20 @@ import { inWords } from '../core/store.js';
 import { closestClass } from './closest.js';
 import { inert, notWeighed, notWeighedWords, ruled } from './executable.js';
 import { playFitted } from './fitted.js';
+import { CAMPAIGN, rulesFor } from './measured.js';
 import { notJudged, shows, strikesInWords, withClass } from './ownhero.js';
 import { score, SIBLING, wordOf } from './tune.js';
 
 /** The same as between two subclasses of one class: that is what is compared. */
-export const SUBCLASS_BAND = 0.10;
+export const SUBCLASS_BAND = rulesFor(CAMPAIGN).band;
 /**
- * Between two classes 10 % says nothing. The twelve SRD heroes by this measure
- * (measured.js: 4), 24 campaigns each, every pair both ways round: of the 132
- * comparisons 33 lie within 10 %. Half lie within 24 %, four in five within
- * 45 %, and the furthest are 102 % apart. The class closest to a standard one by
- * closest.js is no nearer than any other: 2 to 73 %, half of them within 26 %.
- * So there is one band for all, and not a narrower one for those that are alike.
+ * Between two classes 10 % says nothing: four in five pairs of the twelve SRD
+ * heroes lie within this one. How the pairs lie is in the proof beside it
+ * (scales/subclass-numbers.js). In this first campaign the class closest to a
+ * standard one by closest.js is no nearer than any other, so there is one band
+ * for all, and not a narrower one for those that are alike.
  */
-export const CLASS_BAND = 0.45;
+export const CLASS_BAND = rulesFor(CAMPAIGN).any;
 
 const KEYS = ['stDpr', 'dpr', 'fallRate', 'wipeRate', 'cpa', 'downRate'];
 const each = (fn) => Object.fromEntries(KEYS.map((k) => [k, fn(k)]));

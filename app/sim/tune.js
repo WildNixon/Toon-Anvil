@@ -227,10 +227,11 @@ async function measure(cfg, seeds, pause = null) {
 export async function tune(cfg) {
   const {
     brew, sources, monsters, spells, mechanics,
-    band = 0.10, seeds = 10, maxRounds = 6, deadband = 0.02, check = 0,
+    seeds = 10, maxRounds = 6, check = 0,
     maxLevel = 20, onProgress = () => {}, measured = null, pause = null, campaign = null, stride = false,
   } = cfg;
   const by = byOf(campaign);
+  const { band = rulesFor(campaign).band, deadband = rulesFor(campaign).deadband } = cfg;
 
   const classId = String(brew.class || '').toLowerCase();
   // `against` names what a subclass of your own class is measured against, the
