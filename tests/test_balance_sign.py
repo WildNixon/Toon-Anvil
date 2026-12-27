@@ -361,7 +361,7 @@ class TheNotice(Bench):
     def setUp(self):
         super().setUp()
         for brew in (balanced("reed-guard", "Reed Guard"), balanced("moss-guard", "Moss Guard", {"campaign": 1, "measure": 3}),
-                     balanced("dawn-guard", "Dawn Guard", {"campaign": "written-1", "measure": 1}), balanced("plain-guard", "Plain Guard", hand=True)):
+                     balanced("dawn-guard", "Dawn Guard", {"campaign": "written-1", "measure": 2}), balanced("plain-guard", "Plain Guard", hand=True)):
             self.keep("homebrew", brew)
         self.was = self.all_of()
 
@@ -460,7 +460,7 @@ class TheNotice(Bench):
         self.press(page, "Measure + auto-balance")
         self.shows(page, "These are not in use yet", ".hb-review")
         self.press(page, "Keep this version")
-        self.came(lambda: self.disk("homebrew", "hot-guard").get("balancedBy"), {"campaign": "written-1", "measure": 1})
+        self.came(lambda: self.disk("homebrew", "hot-guard").get("balancedBy"), {"campaign": "written-1", "measure": 2})
         page.wait_for_selector(".hb-review", state="detached")
         self.assertEqual(page.locator(self.OLD).count(), 0)
         row = page.locator(".hb-row[data-brew='hot-guard']")

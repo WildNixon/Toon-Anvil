@@ -300,9 +300,10 @@ class OnTheScreen(balance.Bench):
         self.shows(page, "Your homebrew", "main")
         self.assertEqual(page.locator(".hb-old").count(), 0)
 
-    def test_a_weapon_gift_on_a_cleric_is_called_balanced_nowhere(self):
+    def test_a_weapon_gift_on_a_wizard_is_called_balanced_nowhere(self):
+        """It was a cleric. Since measure 2 the Life Domain helps its friends in a fight, so a cleric no longer stands beside a hero with no subclass."""
         edge = {"id": "edge", "level": 3, "name": "Cold Edge", "mappingStatus": "unmapped", "effects": [], "text": "When you hit a creature with a weapon attack, the target takes an extra 3d8 cold damage."}
-        page = self.opened({"Rime Almanac": book_of(sub("Rime Priest", "cleric", edge))}, real=True, width=360)
+        page = self.opened({"Rime Almanac": book_of(sub("Rime Priest", "wizard", edge))}, real=True, width=360)
         self.library(page)
         self.all_in(page)
         hardly = "Cold Edge changes attacks with a weapon, and that is hardly seen here"

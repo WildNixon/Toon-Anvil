@@ -33,7 +33,7 @@ const share = (x) => `${Number((x * 100).toFixed(1))}%`;
 const MISSING = [
   'There is no map. Pushing a foe, speed, range, sight and cover count for nothing.',
   'What the standard classes do for their friends is played: healing, Bardic Inspiration, Bless and the like. For your own subclass that is so only where the app has a rule for it. It has none yet for an extra attack or a bonus that a friend gets. Moving a friend counts for nothing.',
-  'Three things in that are guesses: the three friends are all alike, a friend gives up nothing for a Reaction spent on the hero\'s word, and how many friends an area reaches.',
+  'Three things in that are guesses: the three friends are all alike, a friend gives up nothing for a Reaction spent when the hero says so, and how many friends an area reaches.',
   'Help for friends makes the Bard about 16 points stronger here than without it. That is accepted, and part of what a Bard is measured against.',
   'Of what the foes can do, some is not read: walls, curses, and what comes only to somebody who is held already.',
   'A spellcaster in these fights casts spells. Gifts to a weapon are hardly seen there.',
