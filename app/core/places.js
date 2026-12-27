@@ -17,6 +17,8 @@ const PLAYER = [
   // Alone there is no party. The fight tracker of one who plays alone has its place.
   P('combat', 'Combat', ['combat', 'Combat']),
 ];
+/** While the DM's fight is on, the place of Now is the encounter room. Now keeps its address. */
+const FIGHT = { ...P('now', 'Fight', ['fight', 'Fight']), pic: 'combat' };
 const DM = [
   P('main', 'Main', ['dm-screen/main', 'Main']),
   P('combat', 'Combat', ['dm-screen/combat', 'Combat']),
@@ -38,7 +40,7 @@ export const partIn = (address) => String(address || '').split('/')[1] || null;
  */
 export function menuOf(seat, ids) {
   const has = (address) => ids.includes(screenIn(address));
-  const places = (seat === 'dm' ? DM : PLAYER)
+  const places = (seat === 'dm' ? DM : has('fight') ? [FIGHT, ...PLAYER.slice(1)] : PLAYER)
     .map((p) => ({ ...p, parts: p.parts.filter(([a]) => has(a)).map(([address, label]) => ({ address, label })) }))
     .filter((p) => p.parts.length);
   return { places, more: (seat === 'dm' ? WORKSHOP : BEHIND).filter(has) };
@@ -48,6 +50,7 @@ export function menuOf(seat, ids) {
 export function placeOf(places, mode, part = null) {
   const at = (p) => p.parts.some(({ address }) => screenIn(address) === mode && (!partIn(address) || partIn(address) === part));
   // The Stage has no button of its own any more. Its fight is the one on Combat.
+  if (mode === 'now' || mode === 'fight') return places.find((p) => p.id === 'now') || null;
   if (mode === 'dm-stage') return places.find((p) => p.id === 'combat') || null;
   return places.find(at) || null;
 }

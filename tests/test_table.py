@@ -431,7 +431,8 @@ class RedactEvents(WithTable):
             "campaign_founded", "section_filed", "price_changed", "quest_state",
             "clock_effect", "note_shown", "traded", "item_known",
             "social_turn", "social_end", "rumour_heard",
-            "rule_changed", "rule_step", "rule_roll"})
+            "rule_changed", "rule_step", "rule_roll",
+            "play_marked", "deed_passed", "deed_awarded"})
 
 
 if __name__ == "__main__":

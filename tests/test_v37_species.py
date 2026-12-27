@@ -72,7 +72,7 @@ class SpeciesSkills(Screens):
         page.wait_for_selector(ELF)
         self.assertEqual(self.offered(page, ELF), ["insight", "perception", "survival"])
         self.came(lambda: self.ticked(page, ELF), ["Insight (already ticked)", "Perception (already ticked)"])
-        self.assertEqual(self.row(page, "Survival"), (False, False, False))
+        self.assertEqual(self.row(page, "Survival"), (False, True, False))     # both class skills are chosen
         self.came(lambda: self.kim().get("choices"), {})
         page.select_option("[data-choice=species] select", "orc")
         self.until(page, "(s) => !document.querySelector(s)", ELF)

@@ -57,8 +57,9 @@ import {
 
 export const title = 'Hero';
 
-const SCREENS = ['now', 'sheet', 'pack'];
+const SCREENS = ['now', 'sheet', 'pack', 'fight'];
 let screen = 'sheet';
+let room = null;            // who lays the parts out, in the encounter room (modes/fight/room.js)
 
 let container = null;
 let unsubscribe = null;
@@ -120,8 +121,9 @@ export const render = (root) => renderAs(root, 'sheet');
 /** Is one of the three still on the page? */
 const shown = () => SCREENS.includes(container?.dataset.rendered);
 
-export async function renderAs(root, which) {
+export async function renderAs(root, which, own = null) {
   screen = which;
+  room = own;
   container = root;
   // The sheet is up already, and the hero in hand may be newer than it. The
   // side panels are read below, and a mark or a wound does not wait for them.
@@ -203,6 +205,12 @@ function paint() {
   container.innerHTML = '';
   redrawRail = null;
   effectsAt = null;
+  // Who only watches has the fight all the same.
+  if (room) {
+    container.append(room({ d: character && derived, character, redraw: draw, actBar, spendPanel, hpFlask, deathPanel, focusLine, effectsPanel, conditionsFold, checkParts, inspire, rest }));
+    redrawRail = draw;
+    return;
+  }
   if (!character || !derived) {
     container.append(el('div', { class: 'empty' }, scene('empty', 'no-hero'),
       'No character selected. Build one first.'));
@@ -300,7 +308,9 @@ function restButtons(heroId, look = 'act ghost') {
 /** Your turn and the fight are in the rail. This is the rest: what a hero can do now, and what is on them. */
 function paintNow(main, character, d) {
   const fighting = session.isOpen() && !session.isDm() && Boolean(liveRecord()?.combatants?.length);
+  if (fighting && liveRecord().started) main.append(el('button', { type: 'button', class: 'act to-room', onClick: () => go('fight') }, 'To the encounter room'));
   main.append(grantPanel(character));
+  if (d.hp.max > 0) main.append(el('div', { class: 'panel rivets hero-hp is-now' }, hpFlask(d)));
   if (d.hp.current === 0 && d.hp.max > 0) main.append(el('div', { class: 'panel rivets' }, deathPanel(d)));
   main.append(effectsPanel(), keptFailures(d));
   if (d.concentration || character.concentrationLast) main.append(focusLine(d));
@@ -411,6 +421,7 @@ function figure(k, v, sub, { cls = '', onClick = null } = {}) {
  * Who they are and how they are: the crest and the name, the flask with the
  * numbers a table asks for around it, and beside it everything that moves it.
  */
+const hpFlask = (d) => flask({ id: `play-hp:${getState().characterId}`, title: '', value: d.hp.current, max: d.hp.max, temp: d.hp.temp });
 function heroPanel(d) {
   const ch = getState().character || {};
   const mine = classOf(ch);
@@ -443,7 +454,7 @@ function heroPanel(d) {
   const ac = figure('AC', d.ac, d.acSource, { cls: 'is-ac' });
   ac.prepend(shield());
   const hp = el('div', { class: 'stat hero-hp' }, el('div', { class: 'k' }, 'HP'),
-    flask({ id: `play-hp:${ch.id}`, title: '', value: d.hp.current, max: d.hp.max, temp: d.hp.temp }));
+    hpFlask(d));
   // The maximum in force is a table's rolled number, not the rules' - said
   // out loud, since every other figure on this screen is derived.
   if (!d.hp.derived) hp.append(el('span', { class: 'chip accent' }, 'rolled'));

@@ -22,6 +22,33 @@ more of a PDF read, and the rules a table plays by, on a page of their own. Not
 released yet. Reload any page that is still open.
 
 ### Added
+- **The encounter room.** When the DM rolls initiative, "A fight begins!" fills each
+  phone in the fight, names both sides, says when you go, and opens one room with
+  everything in it: the turn order with whoever is up first, your hit points, what you
+  have used this turn, attacks and spells, what you can spend, potions and wands, checks
+  and saves, a reaction, and the save the DM asks for. On a laptop it stands side by side.
+- **The room comes and goes with the fight.** "Now" in the menu is "Fight" while it lasts.
+  At the end it says how it went and leads back to where you were. Who is writing, building
+  a hero or trying things in a sandbox stays there and gets a button. Who joins later gets
+  a card, and who is not in the fight may watch.
+- **Deeds are given by the DM.** While the DM runs the game, the app notices when a hero
+  earns one and tells the DM, on whatever page they are. Send gives it, "Not this one"
+  turns it down, and until then the player hears nothing. What happens in Set up, or with
+  no DM, earns none.
+- **A deed is announced in full**: the room goes dark, light turns behind the medal, and
+  the name stands in large letters. It says it once, never blocks a tap, and has its own
+  place for a sound.
+- **Five difficulties for deeds**: Easy, Fair, Hard, Heroic and Legendary, each with its
+  own badge of set stones. Eleven new deeds fill the upper steps, from Slayer to Living legend.
+- **Build and the Market stop at the limit.** At the number of class skills, Expertise,
+  cantrips or prepared spells the rest is locked until one is taken back. A spell above
+  the hero's slots, a subclass before its level, a level past 20 or past the DM's grant,
+  and a class twice are locked too. Scores are rolled once and
+  the six then change places as you like, and the starting package is
+  taken once.
+- **"Lift the limits"** in the DM's Setup opens Build again for a house rule.
+- **The hit point flask is on Now** as well as on the Hero's Numbers.
+- **A new app icon**: the anvil and the glowing die. iPhones get an icon of their own size.
 - **Pictures on the player's screens.** Pixel art made for this app: a class emblem, a
   picture for each kind of thing in the pack and at the Market, conditions, spell
   schools, medals for deeds, the land the party is in, the four shops, the coins, the
@@ -261,6 +288,12 @@ released yet. Reload any page that is still open.
   Screen the chances and "How the fight goes" count a natural 20 or 1 and a critical
   hit as this table plays them, "Rules at a glance" lists what differs from the book,
   and a save for a great blow waits beside every tab.
+- **Set up and Run are one switch beside "Dungeon Master"**, on every page. On Main, Set
+  up shows what is still open and Run shows the scene being played.
+- **Deeds mean what they say.** A critical on a 19 is no natural twenty, a hero made at
+  level five is not Seasoned, the app's own lines do not count as journal entries, and an
+  evening is a day of play. "Called it" is gone.
+- **At a table, coin comes from the DM.** A player can still write down coin that was lost.
 - An empty answer from Ollama is said in words, "The model sent no words back", for
   every job a model on your computer does. It was taken for an answer before. A
   model that used up its room before it wrote a word is said to have done that.
@@ -328,6 +361,11 @@ released yet. Reload any page that is still open.
   rule the book has not does at its usual setting, such as flanking at +2.
 - **A rule hidden while Find is open** takes its old lines out of the search at once, on
   the owner's own computer too.
+- **The hit point flask was hidden on phones** whenever the quick button was there, which
+  is always but in a sandbox. So it seemed to vanish when a sandbox was left.
+- **Leaving a sandbox** brings back the hero who was in hand before.
+- **Two quick presses** can no longer buy with the same coin, take two starting packages,
+  or pick one skill too many.
 - **A tap on the hero's bar is not lost** when a hit from the DM draws the bar again
   under the finger.
 - **A total typed for a save is not wiped** when another player answers first. The

@@ -275,7 +275,7 @@ function makeHeld(seat) {
 
   /** On the owner's own computer, what the server would have kept from a player. */
   function openToPlayers(ev) {
-    if (['section_filed', 'clock_effect', 'social_turn'].includes(ev.type)) return false;
+    if (['section_filed', 'clock_effect', 'social_turn', 'play_marked', 'deed_passed'].includes(ev.type)) return false;
     // A line of a rule goes with the rule: one that is secret now takes its old lines with it.
     const named = [ev.rule, ev.payload?.rule].filter((r) => r !== undefined && r !== null);
     const known = (r) => Boolean(getState().tableRules?.get(r) && !getState().tableRules.get(r).secret);

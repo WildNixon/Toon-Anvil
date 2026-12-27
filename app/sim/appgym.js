@@ -6935,12 +6935,23 @@ export const SUITES = [
           const slinger = deeds.earnedDeeds(casts(25)).find((d) => d.id === 'spellslinger');
           c.ok(!!slinger, 'twenty-five is');
           c.eq(slinger?.earnedAt, at(24), 'stamped at the twenty-fifth cast');
-          // Sessions come from the seat-wide list, not the character's.
-          const five = Array.from({ length: 5 }, (_, i) => ev('session_start', {}, i));
-          c.ok(deeds.earnedDeeds([], { sessions: five }).some((d) => d.id === 'regular'),
-            'five session starts make a regular');
-          c.ok(!deeds.earnedDeeds(five).some((d) => d.id === 'regular'),
-            'but only through the seat-wide list the caller passes');
+          // An evening is a day something happened to this hero.
+          const nights = (days) => Array.from({ length: 5 }, (_, i) => ({ ...ev('roll', { nat: 9 }, i), ts: `2026-08-${days ? 10 + i : 10}T19:0${i}:00.000Z` }));
+          c.ok(!deeds.earnedDeeds(nights(false)).length, 'five rolls in one evening are one evening');
+          c.ok(deeds.earnedDeeds(nights(true)).some((d) => d.id === 'regular'), 'on five days they make a regular');
+          // Only what happens while the DM runs the game, and only on the DM's word.
+          const mark = (on) => ev('play_marked', { on });
+          const mine = (e) => ({ ...e, characterId: 'k' });
+          const rest = mine(ev('rest_long'));
+          c.eq(deeds.owedDeeds([rest], ['k']).length, 0, 'a rest before the game runs earns nothing');
+          c.eq(deeds.owedDeeds([mark(true), mark(false), rest], ['k']).length, 0, 'nor one after it stands');
+          const run = [mark(true), rest];
+          c.eq(deeds.owedDeeds(run, ['k'])[0]?.deed.id, 'well_rested', 'one while it runs waits for the DM');
+          c.eq(deeds.awardedDeeds(run, 'k').length, 0, 'and the player has nothing yet');
+          const sent = [...run, mine(ev('deed_awarded', { deed: 'well_rested' }))];
+          c.eq(deeds.awardedDeeds([...sent, sent.at(-1)], 'k').length, 1, 'sent twice it is one deed');
+          c.eq(deeds.owedDeeds(sent, ['k']).length, 0, 'and it waits no longer');
+          c.eq(deeds.owedDeeds([...run, mine(ev('deed_passed', { deed: 'well_rested' }))], ['k']).length, 0, 'one turned down is not asked again');
           // Every deed in the table has a title, a line and an earn function.
           for (const d of deeds.DEEDS) {
             c.ok(typeof d.title === 'string' && typeof d.line === 'string'
@@ -9368,6 +9379,10 @@ export const SUITES = [
           c.eq(names(dm), 'Main,Combat,Out of combat,Talk,Campaign', 'the DM has five');
           const atTable = menuOf('player', ['now', 'sheet', 'pack', 'shop', 'table', 'chronicle', 'rp', 'settings', 'lobby']);
           c.eq(names(atTable), 'Now,Hero,Pack,Story,Party', 'a player at a table has five');
+          const inFight = menuOf('player', ['now', 'fight', 'sheet', 'pack', 'shop', 'table', 'chronicle', 'rp', 'settings', 'lobby']);
+          c.eq(names(inFight), 'Fight,Hero,Pack,Story,Party', 'in a fight the first of them is the encounter room');
+          c.eq(inFight.places[0].parts[0].address, 'fight', 'and it goes there');
+          for (const id of ['now', 'fight']) for (const m of [atTable, inFight]) c.eq(placeOf(m.places, id)?.id, 'now', `${id} is in the first place, fight or none`);
           c.ok(!atTable.more.includes('build'), 'Build stays hidden while the forge is closed');
           const alone = menuOf('player', ['now', 'sheet', 'pack', 'build', 'combat', 'shop', 'chronicle', 'rp', 'settings', 'lobby']);
           c.eq(names(alone), 'Now,Hero,Pack,Story,Combat', 'and one who plays alone has five');

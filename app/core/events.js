@@ -32,6 +32,8 @@ export const EVENT_TYPES = {
   session_end:        { cat: 'session',     label: 'Session ended' },
   session_answer:     { cat: 'session',     label: 'Said whether they come' },
   level_up:           { cat: 'progression', label: 'Levelled up' },
+  // The DM's word that a hero has a deed (ui/deeds-desk.js).
+  deed_awarded:       { cat: 'progression', label: 'Earned a deed', notable: true },
   feature_gained:     { cat: 'progression', label: 'Gained a feature' },
   rest_short:         { cat: 'progression', label: 'Short rest' },
   rest_long:          { cat: 'progression', label: 'Long rest' },
@@ -133,6 +135,9 @@ export const EVENT_TYPES = {
   campaign_founded:   { cat: 'world', label: 'A campaign began', notable: true },
   section_filed:      { cat: 'world', label: 'Filed from a book' },
   price_changed:      { cat: 'world', label: 'Prices turned' },
+  // The DM's alone, in no feed: that the game runs or stands, and a deed that was not given.
+  play_marked:        { cat: 'world', label: 'The DM began or stopped running the game' },
+  deed_passed:        { cat: 'world', label: 'A deed was not given' },
   // Written with the quest's id and never its name: see _quest_line in
   // tools/table.py, which gives the name to whoever may see the quest.
   quest_state:        { cat: 'world', label: 'A quest changed', notable: true },
@@ -392,6 +397,7 @@ export function describe(type, p = {}) {
     case 'choice_made': return p.what || 'Made a choice';
     case 'location_visited': return `Visited ${p.name}`;
     case 'quest_step':  return `${p.quest || 'A quest'}: ${p.step || 'a step further'}`;
+    case 'deed_awarded': return `Earned a deed: ${p.title || 'one with no name'}`;
     case 'quest_complete': return `Finished: ${p.quest || 'a quest'}${p.how ? ` - ${p.how}` : ''}`;
     case 'quest_state': return { rumour: 'A quest is a rumour', open: 'A quest is open', done: 'A quest is done',
       failed: 'A quest has failed' }[p.state] || 'A quest changed';
@@ -696,6 +702,8 @@ function damage(events, type, whose) {
 }
 
 /** Did somebody play here? What the DM writes about the world is no evening, nor is a move of a talk. */
+/** What the DM's own screens write down for themselves. No Story shows it. */
+export const isAside = (e) => e.type === 'play_marked' || e.type === 'deed_passed';
 export const isPlay = (e) => e.cat !== 'world' && e.cat !== 'social' && e.type !== 'session_end';
 /** Steps of a talk. They are read there, and are no moment of a campaign. */
 const UNCOUNTED = ['social_turn', 'social_move', 'check_called', 'check_answered', 'check_closed'];

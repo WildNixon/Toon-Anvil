@@ -287,7 +287,7 @@ class CountedLines(Base):
     HIDDEN = (world(1, "quest_state", questId="q", state="done"), world(2, "clock_effect", clockId="c1"),
               world(3, "clock_advanced", clockId="c1"), world(4, "faction_standing", factionId="f1"),
               world(5, "section_filed", name="x"), {**world(6, "traded"), "characterId": "bo"},
-              world(7, "social_turn", text="x"))
+              world(7, "social_turn", text="x"), world(8, "play_marked", on=True), world(9, "deed_passed", deed="slayer"))
 
     RULES = tuple(world(n, kind, rule="own-aaaa") for n, kind in ((10, "rule_changed"), (11, "rule_step"), (12, "rule_roll")))
 

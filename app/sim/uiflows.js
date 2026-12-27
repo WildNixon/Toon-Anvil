@@ -439,8 +439,9 @@ export const FLOWS = [
       const rollNow = await waitFor(() => button(doc, 'Roll 4d6 drop lowest'));
       c.ok(!!rollNow, 'choosing to roll reveals the roll control');
 
-      const scores = () => [...doc.querySelectorAll('main input[type=number]')]
-        .slice(1, 7).map((i) => i.value).join(',');
+      // Typed boxes before the roll, the six rolled numbers to choose from after it.
+      const scores = () => [...doc.querySelectorAll('main [aria-label$=" score"], main [aria-label$=" assigned value"]')]
+        .map((i) => i.value).join(',');
       const before = scores();
       rollNow?.click();
       const after = await waitForChange(scores, before, { timeout: 6000 });
@@ -1817,9 +1818,9 @@ export const FLOWS = [
 
   {
     id: 'deeds_on_the_chronicle',
-    title: 'The Chronicle lists deeds the record earned, in words',
-    why: 'By now this frame has rested, rolled and levelled, so the deeds '
-       + 'panel has something to say - and every word of it must be a word: '
+    title: 'The Chronicle lists the deeds the DM gave, in words',
+    why: 'A deed is there when the DM has sent it and not before, '
+       + 'and every word of the panel must be a word: '
        + 'the phone gym counts digits, and a panel of dates would spend the '
        + 'budget for nothing.',
     async run(c, { doc }) {
@@ -1830,6 +1831,8 @@ export const FLOWS = [
       c.ok(await goToMode(doc, 'Play', 'Proficiency'), 'the sheet opens');
       button(doc, 'Long rest')?.click();
       await waitUntilSettled(doc);
+      const events = await doc.defaultView.eval("import('/core/events.js')");
+      await events.log('deed_awarded', { deed: 'well_rested', title: 'Well rested', tier: 'easy' });
       c.ok(await goToMode(doc, 'Chronicle', 'recorded events'), 'the Chronicle opens');
       const panel = [...doc.querySelectorAll('main .panel')]
         .find((p) => p.querySelector('.lvl')?.textContent.trim() === 'Deeds');
@@ -1838,11 +1841,11 @@ export const FLOWS = [
       const text = panel.textContent.replace(/\s+/g, ' ');
       c.ok(!/[0-9]/.test(text), 'and not one digit in it', text.slice(0, 120));
       c.ok(/earned/.test(text), 'it says how many were earned, in words');
-      // A long rest was taken earlier in this frame (play_damage_and_rest).
-      c.ok(/Well rested/.test(text), 'the long rest just taken earned Well rested');
+      c.ok(/Well rested/.test(text), 'the one the DM sent is there');
+      c.ok(/Easy/.test(text), 'with how hard it is');
       c.ok(/earned the /.test(text), 'each deed is dated, in words');
-      c.ok(/First blood is yours when the DM credits/.test(text),
-        'and the fine print says how a table earns First blood');
+      c.ok(/A foe is yours when the DM credits/.test(text),
+        'and the fine print says whose a foe is');
     },
   },
 

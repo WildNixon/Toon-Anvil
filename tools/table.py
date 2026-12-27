@@ -2775,7 +2775,8 @@ def hidden_map(rid, profile: dict | None) -> bool:
 # people whose story it is.
 # Why a standing moved is the DM's to tell: the clock may be a secret one.
 # What a talk's turn came to, with its DC, is the DM's too.
-_WORLD_ONLY = {"section_filed", "clock_effect", "social_turn"}
+# When the game ran, and a deed the DM did not give, are the DM's own notes.
+_WORLD_ONLY = {"section_filed", "clock_effect", "social_turn", "play_marked", "deed_passed"}
 _WORLD_GATED = {"clock_advanced": "clocks", "faction_standing": "factions"}
 
 # What the DM alone may author. Named HERE rather than read from the event's
@@ -2787,6 +2788,7 @@ WORLD_TYPES = {
     "campaign_founded", "section_filed", "price_changed", "quest_state",
     "clock_effect", "note_shown", "traded", "item_known",
     "social_turn", "social_end", "rumour_heard", *RULE_LINES,
+    "play_marked", "deed_passed", "deed_awarded",
 }
 
 

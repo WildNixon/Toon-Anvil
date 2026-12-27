@@ -64,7 +64,7 @@ All 17 already play today. Same name, new file, no other change to the screens. 
 | `spell-cast` | A spell is cast | Phone | Glass | 0.9 s | Quick swirl of energy gathering then releasing with a soft glassy burst, airy |
 | `rest-long` | A long rest | Phone | Door | 2.2 s | Campfire settling to embers, night crickets, one distant early morning bird |
 
-### B. New places: 24 sounds
+### B. New places: 25 sounds
 
 Silent today, or borrowing the dice sound. Best first.
 
@@ -94,6 +94,7 @@ Silent today, or borrowing the dice sound. Best first.
 | B22 | `turn-done` | You end your turn | Phone | 0.4 s | One wooden game piece set down softly on a board | `turn_done` in `ui/components/liveside.js` |
 | B23 | `joined` | A player sits down at the table | DM | 0.8 s | Wooden chair pulled up to a table, mug set down | `modes/lobby/lobby.js` |
 | B24 | `page` | "Show it to them": the DM shows a handout or a place | Phone | 0.8 s | Old map unrolled on a table, thick paper, brief | `ui/handout.js` |
+| B25 | `deed` | The DM sends a deed (the free `level-up` plays without one) | Phone | 3.0 s | A medal struck on an anvil, then a bright brass flourish rising and ringing out | `showDeeds()` in `ui/moments.js` |
 
 ### C. Loops for the DM's Ambience: 16 beds
 
@@ -157,7 +158,7 @@ Add to the end of every short prompt: *single sound effect, dry close recording,
 | Set | Sounds | Tries | About |
 |---|---|---|---|
 | A | 17 | 4 each, 2 s | 2.3 minutes, $0.30 |
-| B | 24 | 4 each, 2 s | 3.2 minutes, $0.40 |
+| B | 25 | 4 each, 2 s | 3.2 minutes, $0.40 |
 | C | 16 | 3 each, 25 s | 20 minutes, $2.40 |
 | D | 27 | 4 each, 2 s | 3.6 minutes, $0.45 |
 

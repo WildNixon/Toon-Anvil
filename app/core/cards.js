@@ -12,6 +12,8 @@ export const KINDS = {
   save: { now: true },
   check: { now: true },
   turn: { now: true },
+  // Behind a save: the save is in that fight.
+  fight: { now: true, second: true },
   trade: {},
   letter: {},
   note: { together: (n) => `${n} things from the DM` },
@@ -21,6 +23,7 @@ export const KINDS = {
   word: { together: (n) => `${n} words for you` },
 };
 export const isUrgent = (card) => KINDS[card.kind]?.now === true;
+const rank = (card) => (!isUrgent(card) ? 0 : KINDS[card.kind].second ? 1 : 2);
 
 /** Put a card in, or its newer self in its place. */
 export function put(cards, card) {
@@ -41,7 +44,7 @@ export function later(cards, id) {
  * number: then what was put off, or held back, comes up all the same.
  */
 export function stack(cards, { myTurn = false, asked = false } = {}) {
-  const order = [...cards].sort((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)) || (a.late || 0) - (b.late || 0));
+  const order = [...cards].sort((a, b) => rank(b) - rank(a) || (a.late || 0) - (b.late || 0));
   const may = order.filter((c) => asked || isUrgent(c) && !c.late || !myTurn && !c.late);
   const first = may[0];
   if (!first) return { up: null, waiting: cards.length };

@@ -6,7 +6,7 @@
 import { el, getState, repaint, selfPainting, sign, toast } from '../../core/store.js';
 import { compendium } from '../../core/db.js';
 import { ABILITIES, ABILITY_NAMES, SKILLS } from '../../core/rules2024.js';
-import { PACE, askWords, duels, forecast, forecastWords, hardness, oddsOf, oddsWords, usualDc } from '../../core/screen.js';
+import { PACE, TABS, askWords, duels, forecast, forecastWords, hardness, oddsOf, oddsWords, opensOn, usualDc } from '../../core/screen.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart, lines } from '../../ui/charts/index.js';
 import { statTile } from '../../ui/kit.js';
@@ -19,6 +19,7 @@ import { stateSays, valueSays } from '../../core/tablerules.js';
 import { deckDay } from './days.js';
 import { thingsBox } from './screen-things.js';
 import { box, btn, fine, fold, gapList, keptLines, ownLine, chance, percent, pick } from './screen-parts.js';
+import { prose } from '../../ui/prose.js';
 
 /* ------------------------------------------------------------------ */
 /* the fight in numbers                                                */
@@ -153,11 +154,28 @@ function rulesPanel() {
 
 const share = (side) => { const max = side.reduce((n, x) => n + x.max, 0); return max ? percent(side.reduce((n, x) => n + Math.max(0, x.hp), 0) / max) : 'None'; };
 
+/** While the DM sets up: what is still open in this scene, and where it is filled. */
+function leftToDo(S) {
+  const open = Object.keys(TABS).map((id) => [id, S.gaps.filter((g) => g.tab === id).length]).filter(([, n]) => n);
+  return box('Still to do', open.length ? fine(`The book leaves ${S.gaps.length === 1 ? 'one thing' : `${S.gaps.length} things`} open in this scene. Fill them, or leave them out.`)
+    : fine('This scene is ready. Press Run at the top to play it.'),
+  el('div', { class: 'btnrow' }, open.map(([id, n], i) => btn(`${TABS[id]}: ${n} open`, () => S.go(id), { kind: i ? 'ghost small' : 'small', keep: `scr:todo:${id}` })),
+    btn('Fill them at once', () => S.go('campaign'), { off: !open.length, keep: 'scr:todo:all' })));
+}
+
+/** While it runs: the scene that is played, its words to read aloud, and its own tab. */
+function playedNow(S) {
+  const { aloud } = S.found;
+  const at = opensOn(S.scene);
+  return box('Playing now', el('h3', {}, S.scene.name || 'No name'), aloud.map((p) => el('div', { class: 'scr-aloud' }, ...prose(p.text))),
+    at === 'main' ? null : el('div', { class: 'btnrow' }, btn(`Go to ${TABS[at]}`, () => S.go(at), { kind: 'small', keep: 'scr:play' })));
+}
+
 export function mainTab(S) {
   const { on, us, them } = sidesOf(S);
   const up = us.filter((h) => h.hp > 0).length;
   const spells = S.heroes.map((d) => [d.name, slotsLeft(d)]).filter(([, w]) => w);
-  return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' },
+  return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, S.scene ? (S.run ? playedNow(S) : leftToDo(S)) : null,
     el('div', { class: 'scr-tiles' },
       statTile('Party', share(us), us.length ? `${up} of ${us.length} standing` : 'No heroes yet'),
       on ? statTile('Foes', share(them), `${them.filter((f) => f.hp > 0).length} of ${them.length} standing`) : statTile('Fight', them.length ? hardness(them.map((f) => ({ stat: f.stat })), S.heroes.map((d) => d.level)).word : 'None', them.length ? `${them.length} foes in this scene` : 'in this scene'),

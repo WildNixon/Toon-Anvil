@@ -453,8 +453,10 @@ class OneSlotATurn(Casting):
         self.answer(page, "Not now")
         self.assertEqual((self.kim()["slotState"], len(self.spells())), ({"3": 1}, 1))
         # The slot given back was a slip, so this turn has had none.
+        page.click(".room-do .tab:has-text('Powers')")
         page.locator("main .stone-line", has_text="Level 3").locator(".stone-back").click()
         page.wait_for_selector(".left-slot", state="detached")
+        page.click(".room-do .tab:has-text('Act')")
         page.click(".act-bar button:has-text('Magic Missile')")
         page.click(f"{SHEET} button:has-text('Level 2')")
         self.shows(page, "Spell slot: used on Magic Missile", ".left-bar")

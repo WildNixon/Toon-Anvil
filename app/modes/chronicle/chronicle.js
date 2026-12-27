@@ -18,11 +18,11 @@ import { namesOf } from '../../core/words.js';
 import { classNamed, getState, el, keeping, md, toast } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
-  openThreads, summarise, bySession, wholeLog, EVENT_TYPES, CATEGORIES, log,
+  openThreads, summarise, bySession, wholeLog, isAside, EVENT_TYPES, CATEGORIES, log,
 } from '../../core/events.js';
 import { fromCopper } from '../../core/rules2024.js';
-import { deedArt, scene } from '../../ui/art.js';
-import { earnedDeeds, dateInWords, countInWords } from '../../core/deeds.js';
+import { deedArt, deedBadge, scene } from '../../ui/art.js';
+import { awardedDeeds, dateInWords, countInWords } from '../../core/deeds.js';
 import { activeCampaign } from '../../core/campaign.js';
 import { inRange, nightsOf } from '../../core/chartdata.js';
 import { classOf, crest, heroTag } from '../../ui/classes.js';
@@ -47,7 +47,6 @@ let unsubscribe = null;
 let events = [];
 // Session starts the whole seat can see - the DM marks them, so they do not
 // carry this character's id and the scoped query above would miss them.
-let sessions = [];
 let whole = [];
 let campaign = null;
 let quests = [];         // the DM's, as this seat may read them
@@ -109,9 +108,9 @@ async function reload() {
   const { characterId } = getState();
   [whole, campaign] = await Promise.all([
     wholeLog({ own: session.isDm() ? null : characterId }), activeCampaign().catch(() => null), readNotes({ first: true })]);
+  whole = whole.filter((e) => !isAside(e));
   quests = await shownQuests(campaign).catch(() => quests);
   events = characterId ? whole.filter((e) => e.characterId === characterId) : whole;
-  sessions = whole.filter((e) => e.type === 'session_start');
   draw();
 }
 
@@ -226,7 +225,7 @@ function recapPanel({ hero, story, ranges, range, part }) {
  * purpose - the phone gym counts the digits on a screen).
  */
 function deedsPanel() {
-  const earned = earnedDeeds(events, { sessions });
+  const earned = awardedDeeds(events, getState().characterId);
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Deeds'));
   panel.append(el('h3', {}, earned.length
@@ -235,16 +234,16 @@ function deedsPanel() {
 
   if (!earned.length) {
     panel.append(el('p', { class: 'muted' },
-      'Deeds come from what actually happened: a first kill, a natural '
-      + 'twenty, a promise kept, a long rest taken. Play, and they arrive.'));
+      'Deeds come from what actually happened: a first foe down, a natural '
+      + 'twenty, a promise kept, a long rest taken. Play, and your DM sends them.'));
   } else {
-    panel.append(el('ul', { class: 'deeds' }, earned.map((d) => el('li', {}, deedArt(d.id),
-      el('strong', {}, d.title), ' ',
+    panel.append(el('ul', { class: 'deeds' }, earned.map((d) => el('li', { class: `is-${d.tier}` }, deedArt(d.id),
+      el('strong', {}, d.title, ' ', deedBadge(d.tier)), ' ',
       el('span', {}, d.line), ' ',
       el('small', {}, `earned ${dateInWords(d.earnedAt)}`)))));
   }
   panel.append(el('p', { class: 'welcome-fine' },
-    'At a table, First blood is yours when the DM credits your hero with the last blow.'));
+    'What you do while your DM runs the game can earn a deed. Your DM gives the word. A foe is yours when the DM credits your hero with the last blow.'));
   return panel;
 }
 

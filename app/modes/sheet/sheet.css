@@ -116,6 +116,11 @@
 :where([data-seat='player']) .hero-hp .is-one .flask-number strong { font-size: 46px; }
 :where([data-seat='player']) .hero-hp .flask-state { justify-content: center; }
 :where([data-seat='player']) .hero-hp .chart-numbers { display: none; }
+/* On Now it lies beside its number, so that what you can do is not pushed down. */
+:where([data-seat='player']) .panel.hero-hp.is-now { padding-block: 10px; }
+:where([data-seat='player']) .hero-hp.is-now .flask-row.is-one .flask { flex-direction: row; gap: 14px; }
+:where([data-seat='player']) .hero-hp.is-now .is-one .flask-glass { width: 58px; }
+:where([data-seat='player']) .hero-hp.is-now .is-one .flask-number strong { font-size: 34px; }
 
 :where([data-seat='player']) .hero-hands { min-width: 0; }
 :where([data-seat='player']) .hero-adjust { display: grid; grid-template-columns: 76px 1.4fr 1fr 1fr; gap: 8px; margin-top: 4px; }

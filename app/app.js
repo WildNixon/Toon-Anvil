@@ -23,6 +23,7 @@ import { CLASSES, classOf, crest, wearClass } from './ui/classes.js';
 import * as audio from './core/audio.js';
 import * as sfx from './core/sfx.js';
 import * as moments from './ui/moments.js';
+import * as deedsDesk from './ui/deeds-desk.js';
 import * as perf from './core/perf.js';
 import { menuOf, partIn, placeOf, screenIn } from './core/places.js';
 import { icon } from './ui/icons.js';
@@ -47,6 +48,10 @@ const MODES = [
   { id: 'now',       label: 'Now',       shell: 'player',
     blurb: 'What you can do this moment: your turn, a talk, or the place you are in.',
     load: () => import('./modes/now/now.js') },
+  // In the menu only while the DM's fight is on, in the place of Now (core/places.js).
+  { id: 'fight',     label: 'Fight',     shell: 'player', tableOnly: true,
+    blurb: 'The encounter room: whose turn it is, how you are, and everything you can do.',
+    load: () => import('./modes/fight/fight.js') },
   { id: 'sheet',     label: 'Hero',      shell: 'player',
     blurb: 'Your character: every number to roll, every spell, and what your class can do.',
     load: () => import('./modes/sheet/sheet.js') },
@@ -366,7 +371,8 @@ export async function selectCharacter(id) {
     ...(character?.campaignId ? { campaignId: character.campaignId } : {}) });
   setState({ characterId: id, character });
   recompute();
-  localStorage.setItem('toonanvil.lastCharacter', id);
+  // Who was in hand in a sandbox is gone with it, and must not take the place of who was before.
+  if (!getState().ephemeral) localStorage.setItem('toonanvil.lastCharacter', id);
   await showWhoIsInHand();
   return character;
 }
@@ -712,6 +718,32 @@ function renderSeatPlaque() {
   wearLook();
 }
 
+/**
+ * Set up or Run, beside the title and nowhere else. It is about the DM's one
+ * screen, so a press from any other place opens that screen. It is this
+ * device's: two screens of one DM may differ.
+ */
+const RUN = 'toonanvil.dmrun';
+setState({ run: (() => { try { return (localStorage.getItem(RUN) ?? String(JSON.parse(localStorage.getItem('toonanvil.dmscreen'))?.run)) === 'true'; } catch { return false; } })() });
+function stand(run) {
+  setState({ run });
+  try { localStorage.setItem(RUN, String(run)); } catch { /* it starts in Set up the next time */ }
+  if (getState().mode !== 'dm-screen') go('dm-screen');
+}
+function renderStanding() {
+  const host = $('#standing');
+  const { run } = getState();
+  host.hidden = !session.isDm();
+  document.documentElement.toggleAttribute('data-run', run && !host.hidden);
+  if (!host.firstChild) {
+    host.append(...[[false, 'Set up', 'scr:setup', 'Everything, with what is still open to fill'], [true, 'Run', 'scr:run', 'Only what you play with']]
+      .map(([on, words, keep, title]) => el('button', { type: 'button', title, 'data-keep': keep, onClick: () => stand(on) }, words)));
+  }
+  [...host.children].forEach((b, i) => b.setAttribute('aria-pressed', String(Boolean(i) === run)));
+  deedsDesk.seatChanged();
+}
+watch('run', renderStanding);
+
 let navShows = '';         // what the menu was last built for
 let workshopOpen = false;
 
@@ -735,16 +767,17 @@ function navButton(address, label, { pic = null, cls = '' } = {}) {
  */
 function renderNav() {
   renderSeatPlaque();
+  renderStanding();
   const nav = $('#modes');
   const dm = session.isDm();
   const { mode, part, marks = {} } = getState();
-  const ids = visibleModes().map((m) => m.id);
+  const ids = visibleModes().map((m) => m.id).filter((id) => id !== 'fight' || getState().fight);
   const { places, more } = menuOf(dm ? 'dm' : 'player', ids);
   const shows = JSON.stringify([dm, places, more]);
   if (shows !== navShows) {
     navShows = shows;
     nav.replaceChildren(...places.map((p) => {
-      const b = navButton(p.parts[0].address, p.label, { pic: p.id, cls: 'place' });
+      const b = navButton(p.parts[0].address, p.label, { pic: p.pic || p.id, cls: 'place' });
       b.dataset.place = p.id;
       b.dataset.modes = p.parts.map((x) => x.address).join(' ');
       return b;
@@ -799,6 +832,7 @@ document.addEventListener('keydown', (e) => {
 });
 watch('part', () => renderNav());
 watch('marks', () => renderNav());
+watch('fight', () => renderNav());
 
 // The corner readout became the hero ribbon (ui/ribbon.js), mounted at boot.
 // This stays as the one call site the rest of the shell knows about.
@@ -821,7 +855,7 @@ async function mountRibbon() {
     // A ribbon heal repaints only the modes that display vitals; anything
     // else keeps its half-typed state.
     rerenderVitals: () => {
-      if (['now', 'sheet', 'combat', 'table'].includes(getState().mode)) renderMode();
+      if (['now', 'fight', 'sheet', 'combat', 'table'].includes(getState().mode)) renderMode();
     },
     rerenderMode: () => renderMode(),
   });
@@ -846,7 +880,7 @@ function ownHeroes(characters) {
     ? characters.filter((c) => session.mayEdit(c)) : [];
 }
 
-const HERO_SCREENS = ['now', 'sheet', 'pack', 'build', 'combat', 'shop', 'table'];
+const HERO_SCREENS = ['now', 'fight', 'sheet', 'pack', 'build', 'combat', 'shop', 'table'];
 
 /** "No" and "that file is damaged" are answers: asking again changes nothing. */
 const isAnswer = (err) => Boolean(err?.refused || err?.damaged);
@@ -995,7 +1029,7 @@ async function watchTheTable() {
       // Build's locks read them, so the visible mode repaints. Rare events;
       // nothing worth protecting is typed on those screens.
       // Another hero in hand is every hero screen's business.
-      else if ((handed ? [...HERO_SCREENS, 'rp'] : ['now', 'sheet', 'pack', 'build']).includes(getState().mode)) await renderMode();
+      else if ((handed ? [...HERO_SCREENS, 'rp'] : ['now', 'fight', 'sheet', 'pack', 'build']).includes(getState().mode)) await renderMode();
       // And it can be the table opening or closing around a browser that
       // never joined - the gate appears and disappears live.
       await mountGates();
@@ -1336,6 +1370,7 @@ watch('mode', () => { newest = renderMode(); });
 // ui/moments.js. The level-up card used to be wired right here as a
 // one-off; now it is one row in a table the next ceremony can join.
 moments.install();
+deedsDesk.install();
 
 /* ------------------------------------------------------------------ */
 /* boot                                                                */
@@ -1346,7 +1381,7 @@ const started = () => window.__toonStarted?.();
 
 // The texts of the spells are a sixth of what a start downloads, and only these
 // screens show them. The others open without.
-for (const m of MODES.filter(({ id }) => ['now', 'sheet', 'build', 'dm-setup'].includes(id))) {
+for (const m of MODES.filter(({ id }) => ['now', 'fight', 'sheet', 'build', 'dm-setup'].includes(id))) {
   const { load } = m;
   m.load = () => Promise.all([load(), withSpells()]).then(([mod]) => mod);
 }

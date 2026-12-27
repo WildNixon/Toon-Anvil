@@ -128,7 +128,7 @@ class Night:
 
     def sit_down(self):
         host = self.browser.new_page()
-        host.goto(self.base + "/icons/icon.svg")
+        host.goto(self.base + "/icons/anvil-32.png")
 
         def call(*args):
             return host.evaluate(CALL, [*args, None][:4])
@@ -174,7 +174,7 @@ class Night:
     def open(self, token, mode, **context):
         page = self.browser.new_context(**context).new_page()
         page.on("pageerror", lambda e: self.errors.append(str(e)))
-        page.goto(self.base + "/icons/icon.svg")
+        page.goto(self.base + "/icons/anvil-32.png")
         page.evaluate("(t) => localStorage.setItem('toonanvil.token', t)", token)
         page.goto(f"{self.base}/#{mode}")
         page.wait_for_selector("main button")

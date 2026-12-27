@@ -650,6 +650,16 @@ nav.modes .workshop button { display: grid; text-align: left; min-height: 44px; 
   padding: 7px 12px; cursor: pointer;
   background: transparent; color: var(--chrome-gold);
 }
+/* Set up or Run, beside the title: how the DM's screen stands. */
+.standing { display: flex; flex: none; border: 1px solid var(--chrome-line); border-radius: var(--btn-radius); overflow: hidden; }
+.standing[hidden] { display: none; }
+.standing button {
+  font-family: var(--ui); font-size: 15px; font-weight: 700; line-height: 1.2; white-space: nowrap;
+  padding: 7px 12px; border: 0; cursor: pointer; background: var(--chrome-well); color: var(--chrome-dim);
+}
+.standing button:hover { background: var(--chrome-hover); color: var(--chrome-ink); }
+.standing button[aria-pressed='true'] { background: var(--nav-current); color: var(--nav-ink); }
+:root[data-seat='dm'][data-run] .standing button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
 :root[data-seat='dm'] .seat-plaque { color: var(--chrome-ink); }
 .seat-plaque[aria-disabled='true'] { cursor: default; border-style: dashed; }
 .seat-plaque:not([aria-disabled='true']):hover { background: var(--chrome-hover); }
@@ -1344,7 +1354,6 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
     width: 52px; height: 52px; padding: 0; border-radius: 50%; box-shadow: 0 3px 12px rgba(0, 0, 0, .3);
   }
   body:has(.card-up) #quick { bottom: calc(24px + var(--foot) + var(--notice, 0px)); }
-  body:has(#quick) .hero-hp { display: none; }     /* it is at the top, where it is changed */
   body:has(#quick) .end-turn { width: calc(100% - 44px); }     /* the button does not cover it */
   body:has(#quick) #view { padding-bottom: 76px; }
 }
@@ -1561,6 +1570,7 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
 @media (max-width: 720px) {
   .topbar { gap: 8px; padding: 4px 10px; }
   .brand { font-size: 19px; }
+  :root[data-seat='dm'] .brand { display: none; }     /* the title, the switch and Find need the room */
 
   .ribbon { gap: 7px; }
   .rb-ac { padding: 3px 6px; }
@@ -1584,7 +1594,7 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
 
   /* Fingers, not cursors, in both seats. Text stays exactly what it was -
      the − and + are load-bearing strings. */
-  button.act, button.act.small, .tabs .tab, nav.modes button, .seat-plaque, .find-open,
+  button.act, button.act.small, .tabs .tab, nav.modes button, .seat-plaque, .standing button, .find-open,
   button.chip, button.rb-ac, .rail-fold > summary, button.switch,
   :root[data-seat='dm'] :is(button.act, button.act.small) { min-height: 44px; }
   .rail-fold > summary { display: flex; align-items: center; gap: 6px; }
@@ -1722,6 +1732,70 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
 @keyframes candle { from { opacity: .55; } to { opacity: 1; } }
 .moment-strike .moment-card { border-color: var(--warn); }
 .moment-strike .moment-title { color: var(--warn); }
+
+/* How hard a deed is to come by: a word, and stones set in a row. The word
+   and the stones say it; the metal is only its colour. */
+.deed-badge { display: inline-flex; align-items: center; gap: 7px; vertical-align: middle; padding: 2px 9px; border-radius: 4px; white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, .45); background: var(--metal); color: #fff; font: 700 13px/1.4 var(--ui); letter-spacing: .02em; }
+.is-easy { --metal: #85491f; --shine: 233, 160, 96; }
+.is-fair { --metal: #4d5b68; --shine: 205, 220, 235; }
+.is-hard { --metal: #855c00; --shine: 255, 205, 96; }
+.is-heroic { --metal: #5a379f; --shine: 186, 146, 255; }
+.is-legendary { --metal: #a11d1d; --shine: 255, 120, 84; }
+.deed-badge.is-legendary { background: linear-gradient(100deg, #7d1230, #a8260f); border-color: #ffd873; }
+.deed-stones { display: inline-flex; gap: 4px; }
+.deed-stones i { width: 6px; height: 6px; transform: rotate(45deg); border: 1px solid rgba(255, 255, 255, .7); }
+.deed-stones .is-set { background: #fff; }
+
+/* The DM's word on them, at the foot of any of the DM's pages. */
+.deeds-desk { position: fixed; z-index: 180; left: calc(var(--side) + 14px); bottom: calc(var(--foot) + 14px); width: min(400px, calc(100vw - var(--side) - 28px));
+  max-height: 60vh; overflow-y: auto; box-sizing: border-box; padding: 12px 14px; background: var(--panel); color: var(--ink);
+  border: 1px solid var(--line); border-left: 5px solid var(--gold); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, .3); font-family: var(--ui); }
+.deeds-desk[hidden] { display: none; }
+.dd-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.deeds-desk ul { list-style: none; margin: 8px 0; padding: 0; }
+.deeds-desk li { padding: 10px 0; border-top: 1px solid var(--etch); }
+.dd-what > * { display: block; }
+.dd-what .deed-badge { display: inline-flex; }
+.dd-who { font-size: 14px; color: var(--muted); }
+.deeds-desk .btnrow { margin-top: 8px; }
+@media (pointer: coarse) { .deeds-desk button { min-height: 44px; } }
+
+/* A deed: the room goes dark, light turns behind the medal, and the medal
+   drops in and swings. All of it is decoration: the words stand from the
+   first frame, and a press goes straight through to what lies beneath. */
+.moment-deed { overflow: hidden; background: radial-gradient(ellipse at 50% 42%, rgba(18, 12, 6, .72), rgba(8, 6, 4, .9)); color: #fff;
+  animation: deed-dark .35s ease-out, deed-dark .6s ease-in 7.4s reverse forwards; }
+.deed-rays { position: absolute; left: 50%; top: 42%; width: 170vmax; height: 170vmax; margin: -85vmax 0 0 -85vmax; opacity: .5;
+  background: repeating-conic-gradient(rgba(var(--shine), .36) 0 7deg, transparent 7deg 20deg);
+  -webkit-mask: radial-gradient(circle, #000 4%, transparent 46%); mask: radial-gradient(circle, #000 4%, transparent 46%);
+  animation: deed-turn 40s linear infinite; }
+.deed-card { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); width: min(92vw, 560px); text-align: center; }
+.deed-eyebrow { font: 700 17px/1.2 var(--ui); color: #ffd873; }
+.deed-medal { display: inline-block; filter: drop-shadow(0 0 26px rgba(var(--shine), .8)); }
+.deed-card:not(.is-many) .deed-medal { margin: 14px 0 6px; transform-origin: 50% 0; animation: deed-drop 1.1s cubic-bezier(.2, .9, .3, 1.2) both; }
+.deed-title { font-family: var(--heading-face); font-weight: var(--heading-weight); line-height: 1.05; color: #ffe9b0;
+  font-size: calc(clamp(38px, 10vw, 68px) * var(--heading-scale)); text-shadow: 0 2px 0 #5a3207, 0 0 34px rgba(var(--shine), .7);
+  animation: deed-word .6s ease-out .35s both; }
+.deed-card > .deed-badge { margin-top: 12px; font-size: 17px; padding: 5px 14px; gap: 10px; }
+.deed-card > .deed-badge i { width: 9px; height: 9px; }
+.moment-deed.is-heroic .deed-rays { opacity: .75; }
+.moment-deed.is-legendary .deed-rays { opacity: .95; animation-duration: 22s; }
+.deed-line { margin-top: 10px; font-size: 21px; line-height: 1.3; }
+.deed-count { margin-top: 18px; font: 500 15px/1.4 var(--ui); color: #e8dcc4; }
+.deed-card ul { list-style: none; margin: 16px auto 0; padding: 0; display: grid; gap: 12px; max-width: 400px; text-align: left; }
+.deed-card li { display: flex; align-items: center; gap: 14px; animation: deed-word .5s ease-out both; animation-delay: calc(var(--i) * 160ms); }
+.deed-card li strong { display: block; font-family: var(--heading-face); font-size: 25px; line-height: 1.1; color: #ffe9b0; }
+.deed-sparks { position: absolute; left: 50%; top: 40%; }
+.deed-sparks i { position: absolute; width: 8px; height: 8px; background: rgb(var(--shine)); opacity: 0; --a: calc(var(--i) * 137.5deg);
+  animation: deed-spark 1.5s ease-out .3s both; }
+.deed-sparks i:nth-child(3n) { background: #fff; width: 5px; height: 5px; animation-delay: .5s; }
+.deed-sparks i:nth-child(3n + 1) { background: #e0592f; animation-delay: .4s; }
+@keyframes deed-dark { from { opacity: 0; } to { opacity: 1; } }
+@keyframes deed-turn { to { transform: rotate(360deg); } }
+@keyframes deed-drop { 0% { transform: translateY(-60vh) rotate(-24deg); } 45% { transform: rotate(13deg); } 65% { transform: rotate(-8deg); } 82% { transform: rotate(4deg); } 100% { transform: none; } }
+@keyframes deed-word { from { transform: scale(1.5); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes deed-spark { 0% { transform: rotate(var(--a)) translateX(30px); opacity: 1; } 100% { transform: rotate(var(--a)) translateX(min(44vw, 320px)); opacity: 0; } }
 
 /* Progression: each gained feature rises on its own beat; a long rest is a
    chapter break in the second colour. */
