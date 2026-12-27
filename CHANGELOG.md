@@ -158,8 +158,8 @@ What a player does reaches the fight. Reload any page that is still open.
   an older reader", and in the opened book stands "Read by an older reader. Read it
   again." with a button. A book of up to 12 pages is read again by itself when the
   library is opened, and a longer one when something of it is opened; that takes as long
-  as the first time. It needs the PDF: where that is gone, the book keeps what it had.
-  What you saved out of a book stays as it is.
+  as the first time. It needs the PDF: where that is gone, the library says so and the
+  book keeps what it had. What you saved out of a book stays as it is.
 - **No word of a PDF is lost in silence.** What no list has stands under "other
   parts", and the answer names the pages that could not be read, a scan with a web
   site's line on every page among them.
@@ -282,7 +282,15 @@ What a player does reaches the fight. Reload any page that is still open.
   levels of a companion are no subclass.
 - **An old list opens no wrong entry.** A book that was read again while its list still
   stood on the page could open, or save, the entry that had moved to that place. The page
-  now says that the list is new.
+  now says that the list is new, also under "Open in the spell maker". Ticks for
+  "Combine" stay on the subclasses that were ticked, and an open review never stands in
+  for another entry.
+- **"Parse" writes nothing over unasked.** A monster, an item or a spell of a book that
+  is kept already is only replaced after a question, and its rules stay.
+- **A book that fails when it is read again** says why in plain words. What it gave stays.
+- **A line on who holds the rights takes no room away.** A map credit, a notice on the
+  first page or a thief's "trademark" cost a book its rooms. A key to a map with a short
+  line to each room is cut into its places, and a list of steps is not.
 - **A book of rules is no adventure** for having parts and a page of hooks, and loses
   nothing over it. Features by level that belong to something else are no subclass; the
   answer says how many there are and where. What is printed twice is filed once.

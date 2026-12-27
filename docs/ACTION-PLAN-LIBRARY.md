@@ -268,6 +268,9 @@ After the mending of that review (version 11) the 19 books give 2401 of 2806 as 
 On the 93 open books the six creatures are back with their rooms, one row of a table is no creature any more, two rules on general subjects are only parts, and
 43 of 5926 parts are gone: credits, notices, lists of backers and one page on conventions. The 18 books were not read again.
 
+A second review of version 11 found more (LIB-106). After its mending, version 12, the 19 books give 2401 of 2806 with 496 such entries, the 24 books 668 of 1018 with 3,
+and the 18 books 863 of 1786 with 561: name by name nothing was lost and nothing was gained. The faults stood on made pages only.
+
 Where the 76 came from, by kind:
 
 | Kind, in the 24 books | After the last round | Now | Of |
@@ -330,7 +333,7 @@ so the columns do not add up by themselves.
 - Two features of one name in one subclass are made one only when their text is the same as well. Before, a second one under
   the same name was dropped, though it said something else.
 
-The reader's version was 9 for this count and is 11 now (LIB-100 to LIB-104). A book that an older version read is read again when it is opened, a thin one by itself,
+The reader's version was 9 for this count and is 12 now (LIB-100 to LIB-104, LIB-106). A book that an older version read is read again when it is opened, a thin one by itself,
 and the library says "Read by an older reader. Read it again." (LIB-105). What did not get worse: the 51 kinds of `test_pdf_kinds`; 181 of 181 subclasses of the class book with class
 and page right; 53 of 53 spells of the two spell books; 29 of 29 of `split_pdf.py --selftest`. The PDF tests are 451.
 
@@ -351,7 +354,9 @@ and page right; 53 of 53 spells of the two spell books; 29 of 29 of `split_pdf.p
 | LIB-34 | A book moved to a part that has another of its name overwrites that PDF | It gets a "(2)", as an upload does | **fixed**: `test_big_books` "moved_to_another_part". A PDF lost that way before does not come back |
 | LIB-35 | Who asks first uses up the news of a book, so another screen of the DM never hears | Each tab hears of it once | **fixed**: `test_pdf_import` "any_screen", `test_balance` "each_tab" |
 | LIB-36 | Two servers on one folder fail each other's uploads and lose books from the list | One at a time changes the list | **fixed** on Linux: `test_big_books` "two_servers". The Windows half is not run. The same book sent to both at once is still read twice |
-| LIB-105 | A longer book that an older reader read shows its old list, and nothing says so; opened by its place in that list, another entry may come | The library says it and offers to read the book again; an entry that moved is never opened or saved for another | **fixed**: `test_own_origins` "older_reader", red before. A book whose PDF is gone keeps what it had, and is not named |
+| LIB-105 | A longer book that an older reader read shows its old list, and nothing says so; opened by its place in that list, another entry may come | The library says it and offers to read the book again; an entry that moved is never opened or saved for another | **fixed**: `test_own_origins` "older_reader", red before. A book whose PDF is gone keeps what it had, and the library says so (LIB-107) |
+| LIB-106 | A map credit or a notice on the first page takes rooms out of the places; a key to a map with short lines is not cut, and a list of steps is; "License to Kiln" is no name of a book; choices for a class of one's own become a subclass; one chapter of places takes the rules out of a book of rules; a creature told again in plain words is there twice | A chapter is about the book when a good part of its words is; over a place stands a name, and no order and no sentence; what one chooses from is no run of features | **fixed**: `test_pdf_places` (`ANoticeAmongThePlaces`, `NumberedLists`, `WhatTheSecondReviewFound`), red before. Version 12 |
+| LIB-107 | After a new reading "Open in the spell maker" opens another spell, ticks for "Combine" stand on other subclasses, an open review hides another entry, a failed reading speaks in the program's words, a missing PDF is not named, and "Parse" overwrites what the DM changed | Each of these goes by what a thing is and not by its place; nothing kept is replaced unasked | **fixed**: `test_own_origins` (`AnOldList`), `test_pdf_things` (`OverHttp`), red before |
 
 ## What the library asks of the rules themselves
 
