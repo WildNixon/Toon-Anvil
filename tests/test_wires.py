@@ -40,7 +40,7 @@ class OwnSpells(Caster):
         self.shows(page, "Prepared 2 of")
         self.assertEqual(page.locator("text=off-list").count(), 0)
         page.evaluate("() => { location.hash = 'sheet'; }")
-        page.wait_for_selector("#hp-amount")
+        page.wait_for_selector(".hero-vitals")
         page.click("button:text-is('Spells')")
         row = page.locator(".spell", has_text="Zap Bolt")
         row.locator("summary").click()
@@ -75,7 +75,7 @@ class OwnSpells(Caster):
             return route.continue_()
         page.route("**/api/custom-spells*", drop)
         go = lambda where, wait: (page.evaluate("(h) => { location.hash = h; }", where), page.wait_for_selector(wait))  # noqa: E731
-        go("sheet", "#hp-amount")
+        go("sheet", ".hero-vitals")
         page.click("button:text-is('Spells')")
         page.wait_for_selector(".spell:has-text('Zap Bolt')")
         lose[0] = 99                                        # and here it stays lost
@@ -367,5 +367,7 @@ class Setup(Screens):
 
     def test_settings_names_every_dm_screen(self):
         page = self.open("settings", role="dm")
-        names = page.evaluate("async () => (await import('/app.js')).MODES.filter((m) => m.shell === 'dm').map((m) => m.label).join(', ')")
-        self.shows(page, names, "main")
+        names = page.evaluate("async () => (await import('/app.js')).MODES.filter((m) => m.shell === 'dm').map((m) => m.label)")
+        page.click("#moved > summary")
+        said = page.inner_text("#moved")
+        self.assertEqual([n for n in names if n not in said], ["Screen"], "the one they stand on now")

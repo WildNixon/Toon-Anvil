@@ -47,21 +47,16 @@ import { dmSay } from './timeline.js';
 import { readSuggested, suggestedPanel } from './suggested.js';
 import { state as fight, pull, tokensStayOn } from './runner.js';
 import { fillClock, turnDay as passDay } from '../../core/strikes.js';
-import { aThing, byTheBook, daysOf, isAside, isDone, jobFacts, land, manyOf, plainRow } from '../../core/crafting.js';
-import { derive } from '../../core/derive.js';
-import { craftsOf } from '../../core/feats.js';
-import { slug } from '../../core/rules2024.js';
-import { carry } from '../shop/stock.js';
+import { aThing, daysOf, isAside, isDone } from '../../core/crafting.js';
 import { tiesOf } from '../../core/ties.js';
 import { calendarPanel } from './calendar.js';
 import { deckDay, dueStrip, once, readEvents, repaintDays } from './days.js';
-import { finishThem, strikePart, strikesSaved } from './strikes.js';
+import { dayNow, heldTo, landMade, makers } from './landing.js';
+import { clockSet, dayTurned, finishThem, strikePart } from './strikes.js';
 import { lookAtReady, readyList } from './reveal.js';
 import { lookButton } from './look.js';
 import { answering, ripplesOf } from '../../core/ripples.js';
 import { standingStep, standingWords } from '../../core/regard.js';
-import * as sfx from '../../core/sfx.js';
-import { show as showMoment, strikeMoment } from '../../ui/moments.js';
 
 export const title = 'Deck';
 
@@ -302,18 +297,7 @@ async function setClock(id, filled) {
   let did = null;
   await amend((now) => { did = fillClock(now, id, filled); });
   if (!did) return false;
-  const { clock: c, struck: strikes } = did;
-  sfx.play('clock-tick');
-  if (strikes) {
-    // The id, not the label. The event log is read by every seat, and "the
-    // ritual completes" is the whole spoiler. The MOMENT names the clock,
-    // because it is drawn on this screen and nowhere else.
-    showMoment(strikeMoment(c.label));
-    sfx.play('clock-strike');
-    await logAfter('clock_advanced', { clockId: c.id, public: !!c.public, filled, size: c.size, struck: true },
-      { campaignId: campaign.id });
-    await strikesSaved(campaign, [did], adopt);
-  }
+  await clockSet(campaign, did, adopt);
   return moved();
 }
 
@@ -327,120 +311,21 @@ async function moved() {
 /** One day on, or straight to a day. False when it was not saved. */
 async function turnDay(field = null, to = null) {
   let struck = [];
-  let day = 0;
   if (!await amendAndDraw((c) => {
     // The day carries the clocks with it: pressure that only moves when
     // somebody remembers is not pressure.
     struck = passDay(c, to);
-    day = c.day;
   }, field)) return;
   const drawn = campaign;
-  const here = { campaignId: campaign.id };
-  // One moment per clock that struck: advanceDayClocks hands back only the
-  // ones that came to full on THIS tick.
-  for (const s of struck) showMoment(strikeMoment(s.clock.label));
-  if (struck.length) sfx.play('clock-strike');
-  toast(struck.length ? `${deckDay(campaign, day)}: ${struck.map((s) => s.clock.label).join(', ')}` : `${deckDay(campaign, day)} dawns`,
-    struck.length ? 'warn' : 'ok');
-  await logAfter('day_advanced', to === null ? { day } : { day, jumped: true }, here);
-  for (const { clock: s } of struck) {
-    // eslint-disable-next-line no-await-in-loop
-    await logAfter('clock_advanced', { clockId: s.id, public: !!s.public,
-      filled: s.filled, size: s.size, struck: true, day }, here);
-  }
-  await strikesSaved(campaign, struck, adopt);
-  const landed = await landMade();
+  const landed = await dayTurned(campaign, struck, adopt, { jumped: to !== null });
   // The day is on the screen already. A strike changes the campaign once more.
   if (campaign === drawn && !landed) await hearLog(); else await moved();
-}
-
-/** The day of this campaign, as core/crafting.js counts by it. */
-const dayNow = (c) => ({ campaignId: c.id, day: Number(c.day) || 1 });
-/** The heroes who make something in this campaign. */
-const makers = (heroes, c) => (heroes || []).filter((h) => h.making && h.making.campaignId === c.id);
-
-/**
- * The day has turned: what is finished goes into its maker's pack, and the DM
- * is told. True when something landed. One that could not be saved is said by
- * name: the button on that hero's sheet is still there.
- */
-async function landMade(only = null) {
-  const here = campaign;
-  const now = dayNow(here);
-  // Read now, not from the screen: a job begun a moment ago is in no list here yet.
-  const heroes = await db.list('characters').catch(() => null);
-  const due = makers(heroes, here).filter((h) => isDone(h.making, now) && (!only || (h.id === only.hero && h.making.id === only.job)));
-  let any = false;
-  for (const hero of due) {
-    const job = hero.making;
-    const name = hero.name || 'Unnamed';
-    // `making` is the player's own field to write. Only a job the book has is
-    // landed by itself; another waits for the DM's word, on the line beside the day.
-    const book = heldTo(hero);
-    if (!book.made && !only) continue;
-    const row = bookRow(job, book.made);
-    let got = null;
-    try {
-      // Worked out again on the record as it is if somebody saved in between: a
-      // press on the sheet in the same second finds no job here, and lands nothing.
-      // eslint-disable-next-line no-await-in-loop
-      await changeRecord('characters', hero, (c) => {
-        // This runs again when the save was refused: what the first try landed never reached the disk.
-        got = null;
-        // Another job by now is another question: it is not landed on this answer.
-        if (JSON.stringify(c.making) !== JSON.stringify(job)) return c;
-        const res = land(c, now, row);
-        got = res.landed;
-        return res.hero;
-      });
-    } catch {
-      toast(`${name}'s ${job.name} could not be put in their pack. The button on their sheet is still there`, 'warn');
-      continue;
-    }
-    if (!got) continue;
-    any = true;
-    // eslint-disable-next-line no-await-in-loop
-    await logAfter('making_done', { ...jobFacts(job), day: now.day }, { characterId: hero.id, campaignId: here.id });
-    toast(`${name} has finished ${aThing(job.name, got.qty || 1)}. It is in their pack.`, 'ok');
-  }
-  if (any) setState({ characters: await db.list('characters').catch(() => getState().characters) });
-  return any;
-}
-
-/**
- * Is this hero's job one the book has: this tool makes it, they are proficient
- * with the tool, and it paid the materials and takes the days the book says?
- * { made } or { why } (core/crafting.js byTheBook).
- */
-function heldTo(hero) {
-  const job = hero.making;
-  const { equipment } = getState().compendium || {};
-  let able = false;
-  try {
-    able = derive(hero, sources()).tools.some((t) => slug(t.name) === slug(String(job?.tool || '')));
-  } catch { /* a hero that cannot be worked out is proficient with nothing */ }
-  return byTheBook(job, craftsOf(String(job?.tool || ''), equipment), able);
-}
-
-/**
- * What goes into the pack for a job: the thing as the price list has it, in the
- * book's number, and nothing a browser wrote into the job's `item` but its id.
- * A thing the book does not make with that tool is found by its name. One that
- * is in no list at all is its name and no more.
- */
-function bookRow(job, made = null) {
-  const { equipment } = getState().compendium || {};
-  for (const [list, kind] of [['weapons', 'weapon'], ['armor', 'armor'], ['gear', 'gear']]) {
-    const thing = (equipment?.[list] || []).find((x) => (made ? x.id === made.id : x.name === job.item?.name || x.name === job.name));
-    if (thing) return { ...carry({ ...thing, kind }), qty: made ? manyOf(made) : 1 };
-  }
-  return plainRow(job);
 }
 
 /** The DM lets a job stand that the book does not have, or drops it. */
 async function settleJob(hero, job, allow) {
   if (allow) {
-    if (await landMade({ hero: hero.id, job: job.id })) await moved();
+    if (await landMade(campaign, { hero: hero.id, job: job.id })) await moved();
     return;
   }
   try {

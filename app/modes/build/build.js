@@ -23,6 +23,7 @@ import { saveCharacter, selectCharacter, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { carry } from '../shop/stock.js';
 import { CLASSES, classOf, crest, otherClasses } from '../../ui/classes.js';
+import { art, scene } from '../../ui/art.js';
 import {
   asCopy, blankHero, clashFor, readFile, tidyHero,
 } from '../../core/transfer.js';
@@ -57,7 +58,7 @@ function paint() {
 
   container.append(rosterPanel(mine, active));
   if (!active) {
-    container.append(el('div', { class: 'empty' },
+    container.append(el('div', { class: 'empty' }, scene('empty', 'no-hero'),
       owned === null
         ? 'Create a character above, or import one, to start building.'
         : 'No character of yours is selected. Claim one at the table, or '
@@ -214,7 +215,7 @@ function equipmentPanel(ch, compendium) {
       ch.startingEquipment === 'skipped'
         ? 'Kept the 15 GP stake. The Market is open whenever you are.'
         : `Took option ${ch.startingEquipment.toUpperCase()}. `
-          + 'Armour arrived equipped; the rest is in your inventory on Play.'));
+          + 'Armour arrived equipped; the rest is in your Pack.'));
   } else {
     panel.append(el('p', { class: 'fine' },
       'One package, once - taking it replaces the 15 GP stake with the '
@@ -323,7 +324,7 @@ function spellsPanel(ch, compendium) {
     const given = el('div', { class: 'panel rivets' }, el('h3', {}, 'Spellbook'),
       el('p', {}, [...granted].sort().join(', ')),
       el('p', { class: 'fine' }, `From ${[...new Set(getState().derived.grantedSpells.map((s) => s.from))].join(' and ')}. `
-        + 'Cast them on Play, under Spells. Those of a feat are picked above, under Feats.'));
+        + 'Cast them on Now, or on Hero under Spells. Those of a feat are picked above, under Feats.'));
     given.dataset.choice = 'spells';
     return given;
   }
@@ -661,7 +662,7 @@ function galleryPanel(ch, compendium) {
           return c;
         });
       },
-    }, look ? crest(look.id, { size: 56 }) : null,
+    }, look ? art('class', look.id, 64) || crest(look.id, { size: 56 }) : null,
     el('span', { class: 'gallery-name' }, marked(cls).name),
     look && !cls.custom ? el('span', { class: 'gallery-voice' }, look.voice) : null,
     el('span', { class: 'gallery-facts' }, goodAt(cls, rows[at]?.level || 1).map(([a, b]) => el('span', {}, el('b', {}, a), ` ${b}`))),
@@ -700,11 +701,15 @@ function identityPanel(ch, compendium, homebrew) {
     lists.species.map(marked), ch.species,
     (v) => update((c) => pickSpecies(c, v, getState().derived)), empty('species'),
   ), 'species'));
+  // Two faces of one people, and neither is "the" hero.
+  const faces = ['female', 'male'].map((x) => art('species', `${ch.species}-${x}`, 96)).filter(Boolean);
 
   grid.append(field('Background', picker(
     lists.backgrounds.map(marked), ch.background,
     (v) => update((c) => pickBackground(c, v, listsHere())), empty('background'),
   ), 'background'));
+  const token = art('backgrounds', ch.background, 64);
+  if (faces.length || token) grid.append(el('div', { class: 'who-art', 'aria-hidden': 'true' }, faces, token));
 
   // What the species or class asks for. It decides resistances and spells,
   // so an unmade one says so rather than looking finished.

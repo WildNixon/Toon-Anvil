@@ -493,7 +493,7 @@ const shockLines = (redraw) => runner.shocksWaiting().map((x) => el('div', { cla
     el('button', { class: 'act ghost small', type: 'button', onClick: () => { runner.dropShock(x.id); redraw(); } }, 'Not this time'))));
 
 /** Who still plays by the rules as they were. The app tells it and stops nobody. */
-function phoneLines({ characters }) {
+export function phoneLines({ characters }) {
   const who = runner.phonesBehind().filter((id) => (characters || []).some((x) => x.id === id)).map((id) => heroCalled(id, characters));
   if (!who.length) return [];
   const one = who.length === 1;

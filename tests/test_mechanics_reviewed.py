@@ -349,7 +349,7 @@ class OldCampaign(Played):
         page.click(".mech-options label:has-text('Each side once')")
         self.foot(page, "Change when this fight ends")
         page.wait_for_selector(".mech-wait")
-        # Only the Stage is there to do it.
+        # Only the Screen is there to do it.
         page.close()
         self.heard_all(dm)
         dm.evaluate("async () => (await import('/modes/dm/runner.js')).endFight()")

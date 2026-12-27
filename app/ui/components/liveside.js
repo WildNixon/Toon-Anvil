@@ -353,14 +353,10 @@ export function clockStrip() {
 /**
  * The rail: the whole live table, folded, for the side of a sheet.
  *
- * Returns elements in DOM order. The CALLER must append them AFTER its own
- * content - the gym reads the first `main input[type=number]` as the damage
- * field and uses "Adjust HP" to know the sheet is loaded, so nothing may
- * come before the character. On a phone the fight belongs at the top when
- * it is your turn, and that reordering is done in CSS with `order`, never
- * by moving these ahead in the document.
+ * Returns elements in the order of the document. `now`: for the Now screen,
+ * where the place they are in stands open while nobody fights.
  */
-export function railPanels(redraw, { act = null } = {}) {
+export function railPanels(redraw, { act = null, now = false } = {}) {
   const out = [];
   // The table panels exist only when there is a table. Solo play still gets
   // the rail for its own roll history: that panel needs no server, and the
@@ -389,7 +385,7 @@ export function railPanels(redraw, { act = null } = {}) {
     const said = talkPanel(redraw);
     if (said) out.push(said);
     const world = worldStrip();
-    if (world) out.push(fold('The world', world, false));
+    if (world) out.push(fold('The world', world, now && !fightIsOn()));
     if (fightIsOn()) {
       out.push(fold('The fight', fightPanel(redraw), true));
       out.push(fold('Dice', dicePanel(), true));

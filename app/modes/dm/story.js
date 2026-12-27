@@ -145,6 +145,10 @@ function storyLine(ev) {
     const f = find('factions', p.factionId);
     if (f) return `${f.name}: ${standingWords(p.value)}`;
   }
+  if (ev.type === 'word') {
+    const to = p.to === 'dm' ? 'you' : p.to === 'party' ? 'everybody' : heroName(p.to, p);
+    return `${ev.characterId ? `${heroName(ev.characterId, p)} wrote` : 'You wrote'} to ${to}${p.closed ? '. It is for them alone' : `: ${p.text}`}`;
+  }
   if (ev.type === 'note_shown') {
     return `Told ${ev.for === 'party' ? 'everybody' : inWords([].concat(ev.for || []).map((id) => heroName(id, p)))}: ${p.name || 'a note'}`;
   }

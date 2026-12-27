@@ -246,15 +246,17 @@ class TheRollIsKept(Fight):
                 return route.abort()
             return route.fallback()
         kim.route("**/api/events*", door)
-        kim.click(".save-ask button:text-matches('^Roll it')")
-        self.shows(kim, "It has not reached the DM yet", ".save-ask")
-        total = kim.inner_text(".save-ask p strong")
-        self.assertEqual(kim.locator(".save-ask button:text-matches('^Roll it')").count(), 0)
+        kim.click(".save-ask button:text-matches('^Roll it'):visible")
+        self.shows(kim, "It has not reached the DM yet", ".card-up .save-ask")
+        total = kim.inner_text(".card-up .save-ask p strong")
+        self.assertEqual(kim.locator(".save-ask button:text-matches('^Roll it'):visible").count(), 0)
         kim.reload()                                                 # what a player tries first
-        self.shows(kim, "It has not reached the DM yet", ".save-ask")
-        self.assertEqual(kim.inner_text(".save-ask p strong"), total)
+        self.shows(kim, "It has not reached the DM yet", ".card-up .save-ask")
+        self.assertEqual(kim.inner_text(".card-up .save-ask p strong"), total)
         lost["on"] = False
-        self.press(kim, "Send it again", ".save-ask")
+        self.press(kim, "Send it again", ".card-up .save-ask")
+        kim.wait_for_selector(".card-up .save-ask", state="detached")
+        kim.click("#modes [data-place='now']")
         self.shows(kim, f"save: {total}", ".save-said")
         self.came(lambda: [str(e["payload"]["total"]) for e in self.story("save_rolled")], [total])
         self.assertEqual(len([e for e in self.story("roll") if e.get("characterId") == "kim"]), 1)
@@ -262,7 +264,7 @@ class TheRollIsKept(Fight):
 
     def test_a_twenty_on_a_save_is_no_critical(self):
         self.fight(self.dm_page, ("Ogre", 1))
-        kim = self.open("sheet", token=self.kim)
+        kim = self.open("now", token=self.kim)
         self.ask(failed=())
         kim.wait_for_selector(".save-ask button:text-matches('^Roll it')")
         kim.evaluate("async () => { (await import('/core/rng.js')).defaultRng.die = () => 20; }")

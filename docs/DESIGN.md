@@ -10,7 +10,7 @@ The art is ours. It takes its feeling from tabletop fantasy: heraldry, spellbook
 |---|---|---|
 | Shell, ribbon, screen heading (`app.js`, `ui/ribbon.js`) | the seat, then the active hero's class | `data-seat`, `data-class` on `<html>` |
 | Play, Build, Combat, Roleplay, Market, Chronicle, Party | the class | `ui/class-themes.css` |
-| Stage, Deck, World, World book, Story, Mechanics, Setup | the desk | `data-seat='dm'` in `ui/design.css` |
+| Stage, Screen, Deck, World, World book, Story, Mechanics, Setup | the desk | `data-seat='dm'` in `ui/design.css` |
 | Lobby, Settings, welcome, join gate | whichever seat is open; plain house style with no hero | the same two attributes |
 | Charts (`ui/charts/`) | the tokens of the page they sit on | CSS variables, never a colour in code |
 
@@ -44,6 +44,10 @@ Rules:
 - In a party list each hero keeps their own crest and colour, whoever is looking.
 - Pattern sits behind the page, never behind text in a panel, and never moves.
 - Settings has a switch, "Wear my class colours", on by default. Off gives the house style.
+
+### Pictures
+
+Pixel art is for pictures: a class emblem, a thing in the pack, the land, a deed's medal, a page with nothing on it yet. Line drawings stay the only thing on controls. `ui/art.js` is the one door: it draws at a whole multiple of the drawn size, hides the picture from screen readers because a word always stands beside it, and gives nothing at the DM's desk. On Now, no picture stands above the buttons a player needs on their turn. A thing nobody has named is drawn by the name the player reads (`core/itemkind.js`).
 
 ## The DM: a working desk
 

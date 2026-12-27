@@ -133,7 +133,7 @@ function sheetParts() {
     el('div', { class: 'prep-head' }, el('h3', {}, 'The prep sheet'),
       lines.length ? el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'prep:end', onClick: () => end(sheet.id) }, 'That session is over') : null),
     el('p', { class: 'muted fine' }, 'Fill in what helps you and leave the rest. Only you can read it. '
-      + 'At the table one tap on the Stage opens it.'),
+      + 'At the table one tap in Combat opens it.'),
     el('div', { class: 'prep-steps' }, STEPS.map((step) => stepPanel(step, lines.filter((l) => l.step === step.id)))),
     old.length ? el('details', { class: 'desk-fold', 'data-keep': 'prep:old', 'data-opened': 'false' }, el('summary', {}, 'Older sheets'), old.map(oldSheet)) : null,
     el('p', { class: 'muted fine' }, 'The eight steps are Sly Flourish\'s, from Return of the Lazy Dungeon Master, in our own words.'),
@@ -182,7 +182,7 @@ function lineRow(step, line) {
   let body;
   if (line.fight) {
     body = el('div', {}, el('strong', {}, fight?.name || line.text), el('p', { class: 'muted fine' }, fight
-      ? 'A prepared fight. On the Stage, one tap sends it in.' : 'This fight is not prepared any more.'));
+      ? 'A prepared fight. In Combat, one tap sends it in.' : 'This fight is not prepared any more.'));
   } else {
     field = el('textarea', { rows: '1', 'data-keep': key, 'aria-label': `${step.name}: line` }, line.text);
     whenTyped(field, async (typed, was) => {

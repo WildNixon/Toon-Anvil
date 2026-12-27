@@ -241,7 +241,7 @@ function topPart(rules) {
       small('What changed', () => open('history'), { 'aria-pressed': String(view.at === 'history') })),
     fight ? el('div', { class: 'strip mech-fight' },
       el('span', { class: 'grow' }, `A fight is on: round ${fight.round}${fight.who ? `, ${fight.who}'s turn` : ''}.`),
-      small('Back to the fight', () => go('dm-stage'))) : null,
+      small('Back to the fight', () => go('dm-screen/combat'))) : null,
     behind.length ? el('div', { class: 'strip mech-behind' }, el('span', { class: 'grow' }, behindSays())) : null);
 }
 
@@ -454,10 +454,10 @@ function laterPart(r) {
 
 /** A switch the app had before this page. It stays where it is, and is shown here too. */
 function keptPart(r) {
-  const [words, to] = { giving: ['Set it on the Stage', 'dm-stage'], trading: ['Set it on the Stage', 'dm-stage'],
+  const [words, to] = { giving: ['Set it on the Screen', 'dm-screen'], trading: ['Set it on the Screen', 'dm-screen'],
     haggling: ['Open the shops', 'dm-world'] }[r.kept] || [];
   return part('Where it is set', says(r.keptSays), ...r.settings.map((s) => says(`${s.says}: ${valueSays(s, s.now)}.`)),
-    r.kept === 'haggling' ? null : says('It is under "The table" on the Stage, while a table is open.', 'fine muted'),
+    r.kept === 'haggling' ? null : says('It is under "The table", beside every tab of the Screen, while a table is open.', 'fine muted'),
     to ? button(words, () => (r.kept === 'haggling' ? openAt(to, { tab: 'shops' }) : go(to))) : null);
 }
 

@@ -1,4 +1,4 @@
-For Toon Anvil 3.12, with the checks: what stands under "Unreleased" in the changelog.
+For Toon Anvil 3.14, with the checks: what stands under "Unreleased" in the changelog.
 
 # One evening to try it out
 
@@ -13,13 +13,13 @@ It needs a clone of the repository. The ZIP has no `docs/` and no `tools/tried.p
 ## The day before
 
 1. Take the newest code, start the app and reload every page that is still open.
-2. On the Stage, open "A talk". Press **New talk**, pick who and what it is about,
+2. On the tab Talk, open "A talk". Press **New talk**, pick who and what it is about,
    press **Get it ready**. Make a second one the same way, and under "More" tick
    **One roll decides**.
 3. World, "The drawer". Under "Make a thing" pick what it is, what it does and
    its quirk. Press **Put it in the drawer**.
 4. Think of a fight with something in it that asks for a save, and of a hero who can
-   heal. If the fight is prepared on Prep, the Stage shows **To the fight** beside it.
+   heal. If the fight is prepared on Prep, the tab Main shows **To the fight** beside it.
 5. Print the note sheet below. Copy `docs/playtest/TEMPLATE.md` if you want to type.
 
 ## Step 1. Everybody in (10 minutes)
@@ -65,18 +65,18 @@ player who knows before that, or who learns of a curse from it.
 
 ## Step 4. A check, on every phone (20 minutes)
 
-On the Stage, in "The party", open "A check". Three times:
+Beside every tab of your screen, in "The party", open "A check". Three times:
 
 1. The whole party sneaks. Pick Stealth, choose a DC, tick **As a group**, leave
    **Tell them the DC** off, press **Ask their phones**. Each phone shows **The DM asks**;
-   they press **Roll it**, or type what real dice came to and press **Send**. For a hero
+   the card says it wherever they are, and on Now they press **Roll it**, or type what real dice came to and press **Send**. For a hero
    nobody plays, type the total and press **Count it**. Read the line that says whether
    the group passes, then **Finish the check**. A total of 15 or more offers
    **They are hidden, with** that number: take it once.
 2. One hero alone, with a DC you do tell and with help. Choose the skill first and
    say it aloud: help is for one skill and lies unused at another. A player whose
-   hero is proficient in it presses **Help another hero**, under the skills of their
-   sheet, and has to pick that same skill there. At your screen, under **Who tries**,
+   hero is proficient in it presses **Help another hero**, under the skills on
+   Hero, and has to pick that same skill there. At your screen, under **Who tries**,
    press the names of all the others off. Tick **Tell them the DC**, press **Ask their
    phones**. The one who was helped sees "with advantage" on **Roll it**.
 3. One you ask for aloud. Press the names on again first. **Watch for it**, and they roll on their sheets as always.

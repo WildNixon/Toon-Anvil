@@ -10,7 +10,7 @@
  * gitignored secrets.json and only says that there is one.
  */
 
-import { el, inWords, ownOf, toast, getState } from '../../core/store.js';
+import { el, inWords, ownOf, toast, getState, refs } from '../../core/store.js';
 import {
   compendium, db, getDataSource, serverBase, setDataSource,
 } from '../../core/db.js';
@@ -20,7 +20,7 @@ import {
 } from '../../core/transfer.js';
 import {
   capabilities, forget, spendSummary,
-  BEDS, playBed, stopBed, nowPlaying,
+  bedsHere, playBed, stopBed, nowPlaying,
 } from '../../core/providers.js';
 import {
   catalogueSection, serviceSections, spendSection,
@@ -79,6 +79,7 @@ function drawAll() {
   container.append(storagePanel());
   container.append(backupPanel());
   container.append(appearancePanel());
+  container.append(movedPanel());
   container.append(seatPanel());
   container.append(rulesPanel());
   container.append(connectorPanel());
@@ -86,6 +87,15 @@ function drawAll() {
 }
 
 /* ------------------------------------------------------------------ */
+
+/** The menu changed in 3.14, and people know the old one by heart. */
+function movedPanel() {
+  const moves = session.isDm()
+    ? [['The Stage', 'Combat'], ['The Deck', 'Campaign, second part'], ['Prep, World, World book, Story, Setup, Lobby', 'Workshop, at the foot of the rail'], ['The rules your table plays by', 'Mechanics, in the Workshop']]
+    : [['Play', 'Now for your turn, Hero for your numbers'], ['Inventory and Market', 'Pack'], ['Chronicle and Roleplay', 'Story'], ['Build, Lobby and Settings', "behind your hero's name, at the top"]];
+  return el('details', { class: 'panel rivets', id: 'moved' }, el('summary', {}, 'Where did the old screens go?'),
+    el('ul', {}, moves.map(([was, now]) => el('li', {}, el('strong', {}, `${was}: `), `${now}.`))));
+}
 
 function appearancePanel() {
   const panel = el('div', { class: 'panel rivets' });
@@ -396,7 +406,7 @@ function seatPanel() {
   const dm = session.isDm();
   panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
     `This device is ${dm ? "in the DM's seat: the whole app is the "
-      + "captain's screens - Stage, Deck, Prep, World, World book, Story, Mechanics, Setup"
+      + "captain's screens - Stage, Screen, Deck, Prep, World, World book, Story, Mechanics, Setup"
       : "in a player's seat: the whole app is about playing"}. `
     + 'The plaque in the top bar switches it too. At a real table the '
     + 'server decides what you may change, whatever the menu shows.'));
@@ -531,6 +541,21 @@ function volumeRow(says) {
     el('label', { for: 'volume', style: 'margin:0' }, 'Volume'), slider, figure, note);
 }
 
+let ownList = null;         // its rows keep what is typed while the page is drawn again
+function ownSounds() {
+  const box = el('details', { class: 'own-sounds', style: 'margin-top:16px', open: Boolean(ownList?.open) }, el('summary', {}, 'Your own sounds'));
+  const fill = async () => {
+    ownList ||= { open: false, node: null };
+    ownList.open = box.open;
+    if (!box.open || box.children.length > 1) return;
+    try { ownList.node ||= (await import('./sounds.js')).ownSounds(); } catch { toast('The list could not be read. Try again.', 'bad'); return; }
+    box.append(ownList.node);
+  };
+  box.addEventListener('toggle', fill);
+  if (box.open) fill();
+  return box;
+}
+
 function ambiencePanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Ambience'));
@@ -550,7 +575,7 @@ function ambiencePanel() {
 
   const row = el('div', { class: 'btnrow' });
   const current = nowPlaying();
-  for (const [id, bed] of Object.entries(BEDS)) {
+  for (const [id, bed] of Object.entries(bedsHere())) {
     row.append(el('button', {
       class: `act ${current === id ? '' : 'ghost'} small`,
       onClick: () => {
@@ -571,5 +596,7 @@ function ambiencePanel() {
       onClick: () => { stopBed(); draw(); },
     }, 'Stop'));
   }
+  // Each costs the DM money and goes to every phone, so it is the DM's.
+  if (refs.seat() === 'dm') panel.append(ownSounds());
   return panel;
 }

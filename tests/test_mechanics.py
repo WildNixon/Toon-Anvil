@@ -210,7 +210,7 @@ class ThePage(Desk):
     def test_what_cannot_be_pressed_says_why(self):
         page = self.open(rich=False)
         for rid, family, words in (("hit-points", "The base of the game", "This cannot be switched off"), ("minions", "Monsters", "there is nothing to switch"),
-                                   ("trading", "The table", "It is under \"The table\" on the Stage"), ("attunement", "Gear and loads", "Changing this is not built yet")):
+                                   ("trading", "The table", "It is under \"The table\", beside every tab of the Screen"), ("attunement", "Gear and loads", "Changing this is not built yet")):
             with self.subTest(rid):
                 if page.locator(".mech-row[data-rule]").count():
                     page.evaluate("() => document.querySelectorAll('.mech-family[open] > summary').forEach((s) => s.click())")
@@ -434,7 +434,8 @@ class OnAPhone(Desk):
         page = self.open()
         self.assertLessEqual(self.wide(page), 0)
         page.click(".mech-family > summary:has(.mech-name:text-is('Fighting'))")
-        page.locator(".mech-row[data-rule='flanking']").scroll_into_view_if_needed()
+        # Clear of the menu at the foot, or the press itself would scroll first.
+        page.locator(".mech-row[data-rule='flanking']").evaluate("(n) => n.scrollIntoView({ block: 'center' })")
         at = page.evaluate("() => window.scrollY")
         page.click(".mech-row[data-rule='flanking']")
         self.assertFalse(page.locator(".mech-list").is_visible())

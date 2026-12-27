@@ -1,5 +1,25 @@
 # Roadmap
 
+## 3.14: a desk for the DM, a phone for the player
+
+**Built and released as 3.14.0.** Five places on each, one stack of cards for everything
+that comes to a player, words to one person, a quick button, and a right side of the desk
+with what waits for the DM on every tab. Planned in `docs/ACTION-PLAN-UI.md`.
+
+**Not in it:** a level-up in steps. Another branch builds that, so it is not built twice.
+A card for an ability check waits for "Call for a check", which is on its way too.
+**Next:** one evening with real phones, before anything is moved again.
+
+## 3.13: one screen for the evening
+
+- **The Screen**: five tabs for any campaign, Set up and Run. What the book leaves
+  open is offered by the app or drafted by a model on the DM's computer.
+- **Monsters, magic items, maps and sounds** have a place in each scene, and a key in
+  Settings can make them.
+- **The wiring** is read out of the code: `python tools/wiring.py` writes
+  [WIRING.html](WIRING.html). What is coming, and where it joins, stands there too.
+- Not tried yet: a real key at Retro Diffusion, and a whole evening on real books.
+
 ## 3.12: social scenes
 
 **Built and released as 3.12.0.** A talk with Interest and Patience, objections, six

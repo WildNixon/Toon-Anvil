@@ -1,0 +1,124 @@
+"""What comes to a player comes as one card, on whatever screen they are."""
+from __future__ import annotations
+
+import json
+import unittest
+
+from tests.test_evening import FIGHT
+import tests.test_handouts as handouts
+import tests.test_words as words
+
+setUpModule, tearDownModule = handouts.setUpModule, handouts.tearDownModule
+
+CARD = ".card-up"
+CALL = {"id": "call-1", "ability": "dex", "dc": 13, "targets": ["p0"], "answers": {}, "label": "Dexterity save"}
+
+
+class AtTheTable(handouts.Screens):
+    def setUp(self):
+        super().setUp()
+        self.keep("characters", words.hero("bo", "Bo Reed"))
+        self.host()
+        self.kim, self.bo = self.seat("Kim", "kim"), self.seat("Bo", "bo")
+
+
+class Rules(AtTheTable):
+    def test_which_one_is_up(self):
+        page = self.open("table", token=self.kim)
+        got = page.evaluate("""async () => {
+          const c = await import('/core/cards.js');
+          const of = (...k) => k.reduce((all, [id, kind]) => c.put(all, { id, kind, title: id }), []);
+          const say = (cards, how) => { const s = c.stack(cards, how); return [s.up?.id || null, s.waiting]; };
+          const two = of(['t', 'trade'], ['s', 'save']);
+          const words = c.stack(of(['a', 'word'], ['b', 'word'], ['t', 'trade']));
+          return { urgent: say(two), turn: say(of(['t', 'trade']), { myTurn: true }), turnSave: say(two, { myTurn: true }),
+            asked: say(of(['t', 'trade']), { myTurn: true, asked: true }), later: say(c.later(two, 's')), all: say(c.later(of(['t', 'trade']), 't')),
+            one: [words.up.title, words.up.ids, words.waiting], same: c.put(two, { id: 't', kind: 'trade', title: 'new' }).length, none: say([]) };
+        }""")
+        self.assertEqual(got, {"urgent": ["s", 1], "turn": [None, 1], "turnSave": ["s", 1], "asked": ["t", 0], "later": ["t", 1],
+                               "all": [None, 1], "one": ["2 words for you", ["a", "b"], 1], "same": 2, "none": [None, 0]})
+
+
+class OnThePhone(AtTheTable):
+    def fight(self, **more):
+        self.keep("encounters", {**FIGHT, "combatants": [
+            {"id": "p0", "name": "Kim Ironhand", "side": "ally", "kind": "pc", "characterId": "kim", "ac": 15, "hp": 28, "hpMax": 28, "init": 18, "conditions": []},
+            {"id": "p1", "name": "Bo Reed", "side": "ally", "kind": "pc", "characterId": "bo", "ac": 15, "hp": 28, "hpMax": 28, "init": 12, "conditions": []}], "turn": 1, **more})
+        # Only a save over the wire is told to a phone that is open.
+        res = self.request("PUT", "/api/encounters/current", {**self.disk("encounters", "current"), "name": "Now"}, token=self.dm)
+        self.assertEqual(res.status, 200, res.body)
+
+    def test_a_word_goes_to_one_phone_and_is_answered(self):
+        kim, bo = self.open("pack", token=self.kim), self.open("table", token=self.bo)
+        self.press(kim, "Later", CARD) if kim.locator(CARD).count() else None
+        bo.click("[data-words] button:has-text('Write a word')")
+        bo.get_by_label("To", exact=True).select_option(label="Kim Ironhand")
+        bo.get_by_label("What you say").fill("Watch the baker")
+        bo.click("button:text-is('Send it')")
+        self.shows(kim, "Watch the baker", CARD)
+        self.press(kim, "Answer", CARD)
+        self.assertEqual(kim.get_by_label("To", exact=True).evaluate("n => n.selectedOptions[0].textContent"), "Bo Reed")
+        kim.get_by_label("What you say").fill("I will")
+        kim.click("button:text-is('Send it')")
+        self.shows(bo, "I will", CARD)
+        self.shows(bo, "I will", ".words-list")
+        self.assertEqual(bo.locator(CARD).inner_text().count("Watch the baker"), 0)
+
+    def test_a_save_comes_up_on_the_pack_and_not_twice_on_now(self):
+        kim = self.open("pack", token=self.kim)
+        self.fight(call=CALL)
+        kim.wait_for_selector(f"{CARD} .save-ask")
+        kim.click("#modes [data-place='now']")
+        kim.wait_for_selector("main .save-ask")
+        self.until(kim, "() => !document.querySelector('.card-up .save-ask')")
+        self.assertEqual(kim.locator(".save-ask").count(), 1)
+
+    def test_a_total_half_typed_stays_when_another_answers(self):
+        kim = self.open("pack", token=self.kim)
+        self.fight(call={**CALL, "targets": ["p0", "p1"]})
+        box = kim.locator(f"{CARD} input")
+        box.fill("14")
+        kim.evaluate("() => { document.querySelector('.card-up').dataset.old = '1'; }")
+        self.fight(call={**CALL, "targets": ["p0", "p1"], "answers": {"p1": {"total": 9, "nat": 8, "by": "player", "pass": False}}})
+        kim.wait_for_selector(".card-up:not([data-old])")
+        self.assertEqual(box.input_value(), "14")
+        kim.click(f"{CARD} button:text-is('Send')")
+        log = self.sandbox.data / "events.jsonl"               # not there until the first line is
+        self.came(lambda: [json.loads(x)["payload"]["total"] for x in (log.read_text(encoding="utf-8") if log.exists() else "").splitlines()
+                           if '"save_rolled"' in x], [14])
+
+    def test_a_tap_on_the_bar_counts_when_it_is_redrawn_under_the_finger(self):
+        kim = self.open("pack", token=self.kim)
+        at = kim.locator(".rb-hp").bounding_box()
+        kim.mouse.move(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2)
+        kim.mouse.down()
+        kim.evaluate("async () => (await import('/ui/ribbon.js')).refresh()")      # as a hit from the DM does
+        kim.mouse.up()
+        kim.locator("#hp-amount").wait_for(timeout=3000)
+        # What was held back is drawn, and a finger that never lifts holds nothing for long.
+        kim.evaluate("() => { document.querySelector('.rb-hp').dataset.old = '1'; }")
+        kim.mouse.down()
+        kim.evaluate("async () => (await import('/ui/ribbon.js')).refresh()")
+        kim.wait_for_selector(".rb-hp:not([data-old])", timeout=3000)
+
+    def test_a_trade_waits_until_the_turn_is_over(self):
+        self.fight(turn=0)
+        kim = self.open("pack", token=self.kim)
+        kim.wait_for_function("async () => Boolean((await import('/ui/cards-live.js')))")
+        kim.wait_for_timeout(600)
+        kim.evaluate("async () => (await import('/ui/cards.js')).offer({ id: 'x', kind: 'trade', title: 'A trade' })")
+        self.shows(kim, "1 waiting", CARD)
+        self.assertEqual(kim.locator(CARD).get_by_text("A trade").count(), 0)
+        kim.click(f"{CARD} .card-more")
+        self.shows(kim, "A trade", CARD)
+
+    def test_a_level_the_dm_grants(self):
+        kim = self.open("pack", token=self.kim)
+        self.post("/api/table/grant", {"characterId": "kim", "level": 4}, token=self.dm)
+        self.shows(kim, "can reach level 4", CARD)
+        self.press(kim, "Level up now", CARD)
+        self.until(kim, "() => location.hash.startsWith('#build')")
+
+
+if __name__ == "__main__":
+    unittest.main()

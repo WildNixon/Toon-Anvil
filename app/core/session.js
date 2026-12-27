@@ -256,6 +256,14 @@ export async function setGiving(open) {
 }
 export const givingOpen = () => cached?.giving !== false;
 
+/** DM only: may players send each other words that only the two of them read? */
+export async function setWords(open) {
+  const out = await api('/api/table/words', { method: 'POST', body: JSON.stringify({ open }) });
+  await refresh();
+  return out;
+}
+export const wordsOpen = () => cached?.words !== false;
+
 /** DM only. characterId 'party' grants every player's character at once. */
 export async function grant({ characterId, toLevel = null, revoke = false }) {
   const out = await api('/api/table/grant', {
@@ -269,7 +277,7 @@ export async function grant({ characterId, toLevel = null, revoke = false }) {
  * Which modes exist for whom - one pure rule, testable as a table.
  *
  * Two shells. The seat picks one, whole: the DM's app is the captain's
- * screens (Stage, Deck, Prep, World, World book, Story, Setup) and nothing else; the player's
+ * screens (Stage, Screen, Deck, Prep, World, World book, Story, Setup) and nothing else; the player's
  * app is about what they control - Build only while the forge is open or a
  * grant is waiting, the solo Combat tracker never while a table runs the
  * real fight. Settings' gear serves both. The seat plaque in the top bar is

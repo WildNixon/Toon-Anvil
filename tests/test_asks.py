@@ -392,7 +392,7 @@ class TheDesk(Table):
         dm = self.desk()
         dm.evaluate(FALLS, MID)
         self.fight(dm, ("Zombie", 1), ("Ogre", 1))
-        ann = self.open("sheet", token=self.ann)
+        ann = self.open("now", token=self.ann)
         first = self.cast("Fireball", {**BALL, "damage": [{"amount": 13, "type": "fire"}, {"amount": 9, "type": "cold"}]})
         second = self.cast("Hold Person", HOLD)
         self.shows(dm, "Kim Ironhand cast Fireball: DEX save DC 13", ".cast-call")
@@ -414,8 +414,8 @@ class TheDesk(Table):
         self.assertIn("Fireball", ann.inner_text(".save-ask"))
         self.assertNotIn("13", ann.inner_text(".save-ask"))
         self.shows(dm, "13 fire and 9 cold", ".call-open")
-        ann.fill(".save-ask input", "4")
-        ann.click(".save-ask button:text-is('Send')")
+        ann.fill(".save-ask input:visible", "4")
+        ann.click(".save-ask button:text-is('Send'):visible")
         self.shows(dm, "4, real dice: failed", ".call-open")
         shoot(dm, "cast-asked", ".call-open")
         # The zombie rolls 11 - 2: it fails, falls, and does not stay up on 11 + 3 against 27.
@@ -877,7 +877,7 @@ class FromTheSheet(Table):
         kim = self.open("sheet", token=self.kim)
         kim.set_viewport_size({"width": 390, "height": 844})
         kim.evaluate(FALLS, MID)                                 # each d6 a 4: 32 fire
-        ann = self.open("sheet", token=self.ann)
+        ann = self.open("now", token=self.ann)
         kim.click("main .tabs button:text-is('Spells')")
         self.tap(kim, "Fireball")
         self.shows(kim, "The DM is asked: DEX save DC 14")

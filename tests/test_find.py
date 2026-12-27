@@ -174,7 +174,7 @@ class Finding(Screens):
                 ("owlbear", "dm-world", ".statblock h3", "Owlbear"),              # from World itself
                 ("grappled", "dm-world", ".rule-row[open] summary", "Grappled"),
                 ("rolled 30", "dm-story", ".feed-row.is-found", "Rolled 30"),
-                ("ironhand", "dm-stage", "main", "Kim Ironhand"),
+                ("ironhand", "dm-screen", "main", "Kim Ironhand"),
                 ("drowned chapel", "dm-deck", "main", "The sky")):
             with self.subTest(words_):
                 self.find(page, words_)
@@ -337,7 +337,7 @@ class Finding(Screens):
         for route, answer in held:
             route.fulfill(response=answer)
         page.unroute("**/api/npcs")
-        self.until(page, "async () => (await import('/core/store.js')).getState().mode === 'sheet'")
+        self.until(page, "async () => (await import('/core/store.js')).getState().mode === 'now'")
         self.nothing_of_the_dms(page)
 
     def test_one_player_after_another_on_the_same_screen(self):

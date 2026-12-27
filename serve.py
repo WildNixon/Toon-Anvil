@@ -515,7 +515,8 @@ def restore_events(events: list[dict]) -> int:
     Compared whole rather than by id, because ids start again at e1 every time
     a page loads and two different nights share them."""
     def key(ev: dict) -> str:
-        return json.dumps(ev, sort_keys=True, ensure_ascii=False)
+        # A word between two players has no text in a backup, and is the same line.
+        return json.dumps(table.closed_word(ev), sort_keys=True, ensure_ascii=False)
 
     DATA.mkdir(parents=True, exist_ok=True)
     with _write_lock:
@@ -3139,6 +3140,13 @@ class Handler(SimpleHTTPRequestHandler):
                 bump("table", None, self._client())
                 return self._send_json(out, 200 if out.get("ok") else 409)
 
+            if action == "words":
+                if not self._dm_token(mod, "only the DM says whether players write to each other"):
+                    return None
+                out = mod.set_words(payload.get("open") is not False)
+                bump("table", None, self._client())
+                return self._send_json(out, 200 if out.get("ok") else 409)
+
             if action == "trading":
                 if not self._dm_token(mod, "only the DM says how heroes trade"):
                     return None
@@ -3245,6 +3253,24 @@ class Handler(SimpleHTTPRequestHandler):
         # The browser never receives a key: it posts here, and this process
         # calls the provider using whatever the USER configured in their
         # environment or secrets.json. No key ships with this project.
+        if parsed.path in ("/api/sounds/keep", "/api/sounds/drop"):
+            payload = self._read_json()
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            allowed, err = self._dm_or_solo("only the DM changes the sounds")
+            if not allowed:
+                return self._send_json(*err)
+            tools_on_path()
+            import soundpack                               # noqa: PLC0415
+            try:
+                wrong = soundpack.keep(DATA / "sounds", payload.get("name"), payload.get("audio"), payload.get("about")) \
+                    if parsed.path.endswith("keep") else soundpack.drop(DATA / "sounds", payload.get("name"))
+            except OSError as err:
+                return self._send_json({"error": f"Not saved: {err.strerror or err}. The sound that was there still plays."}, 507)
+            if wrong:
+                return self._send_json({"error": wrong}, 400)
+            return self._send_json({"ok": True, "sounds": soundpack.listing(DATA / "sounds", whole=True)})
+
         if parsed.path.startswith("/api/llm") or parsed.path.startswith("/api/image") \
                 or parsed.path.startswith("/api/sfx"):
             payload = self._read_json()
@@ -3307,7 +3333,7 @@ class Handler(SimpleHTTPRequestHandler):
             # call becomes a hundred dollars.
             # A recap comes back as long as it went, so it may have more.
             max_tokens = int(_clamp(payload.get("maxTokens"), 1, 6000 if cap_id == connectors.RECAP else 2000, 400))
-            seconds = _clamp(payload.get("seconds"), 0.5, 22, 4)
+            seconds = _clamp(payload.get("seconds"), 0.5, 30, 4)
 
             # Who does it NOW. A page can be hours old, and the choice made on
             # another device since: words and money go only to the service and
@@ -3328,7 +3354,7 @@ class Handler(SimpleHTTPRequestHandler):
 
             prices = connectors.catalogue().get("prices", {})
             free = not now["paid"] or now["service"] == "freesound" \
-                or (now["service"] == "openrouter" and cap_id == "connector_test")
+                or (now["service"] in connectors.FREE_TRY and how == "text" and cap_id == "connector_test")
             hold = None
             if not free:
                 hold, refusal = spend.reserve(now["cents"], connectors.most_cents(
@@ -3346,7 +3372,9 @@ class Handler(SimpleHTTPRequestHandler):
                 elif how == "find":
                     out = connectors.search_sounds(prompt, limit=int(_clamp(payload.get("limit"), 1, 50, 8)))
                 else:
-                    out = connectors.generate_sound(prompt, now, seconds=seconds)
+                    out = connectors.generate_sound(
+                        prompt, now, seconds=seconds, loop=payload.get("loop") is True,
+                        influence=_clamp(payload["influence"], 0, 1, 0.3) if "influence" in payload else None)
 
                 # Record what it actually cost. Every provider already tells us,
                 # and the app used to throw it away - so the ledger's figures are
@@ -3496,13 +3524,16 @@ class Handler(SimpleHTTPRequestHandler):
                         return self._send_json(*refused)
                     if not events:
                         return self._send_json({"ok": True, "written": 0, "rev": _rev})
+                # In the shape it is kept in, before it is held against what is there:
+                # a second sending is known by its words.
+                events = [mod.plain_word(mod.plain_ask(mod.plain_suggestion(mod.plain_answer(ev))), who) for ev in events]
                 if any(ev.get("type") in mod.CHECKS for ev in events):
                     events, refused = self._checks(mod, events, who)
                     if refused:
                         return self._send_json(*refused)
                     if not events:
                         return self._send_json({"ok": True, "written": 0, "rev": _rev})
-                events = mod.stamp_events([mod.plain_ask(mod.plain_suggestion(mod.plain_answer(ev))) for ev in events], who, idle)
+                events = mod.stamp_events(events, who, idle)
             for ev in events:
                 ev.setdefault("ts", now_iso())
             append_events(events)
@@ -3690,7 +3721,8 @@ class Handler(SimpleHTTPRequestHandler):
         body = path.read_bytes()
         ctype = self.FILE_TYPES.get(path.suffix.lower(), otherwise)
         self.send_response(200)
-        self.send_header("Content-Type", f"{ctype}; charset=utf-8")
+        self.send_header("Content-Type", ctype if ctype.startswith("audio/") else f"{ctype}; charset=utf-8")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -4138,6 +4170,22 @@ class Handler(SimpleHTTPRequestHandler):
                     out["lanHint"] = False
             return self._send_json(out)
 
+        if parts[:2] == ["api", "sounds"] and len(parts) in (2, 3):
+            # The DM's own sounds. Everybody with a seat hears them, and only
+            # the DM reads how they were made.
+            me = self._viewer()
+            if me is not None and me.get("role") == "unseated":
+                return self._send_json({"error": "join the table first"}, 401)
+            tools_on_path()
+            import soundpack                               # noqa: PLC0415
+            if len(parts) == 2:
+                return self._send_json({"sounds": soundpack.listing(
+                    DATA / "sounds", whole=me is None or me.get("role") == "dm")})
+            path = soundpack.find(DATA / "sounds", parts[2].removesuffix(".mp3")) if parts[2].endswith(".mp3") else None
+            if path is None:
+                return self._send_json({"error": "not found"}, 404)
+            return self._send_file(path, "audio/mpeg")
+
         if parts == ["api", "providers"]:
             # Reports only WHETHER each connector is configured - never a key's
             # value, so this is safe for the browser to hold and display.
@@ -4152,7 +4200,8 @@ class Handler(SimpleHTTPRequestHandler):
                 asked = parse_qs(urlparse(self.path).query)
                 fresh = asked.get("fresh", ["0"])[0]
                 said = connectors.describe(fresh=fresh not in ("0", "", "false"),
-                                           letters=int(_clamp(asked.get("letters", ["0"])[0], 0, 10**7, 0)))
+                                           letters=int(_clamp(asked.get("letters", ["0"])[0], 0, 10**7, 0)),
+                                           seconds=_clamp(asked.get("seconds", ["4"])[0], 0.5, 30, 4))
                 why = self._no_keys(writing=False)
                 # Whether THIS reader may add a key, and if not, why.
                 said["keys"] = {"mayChange": why is None, "why": why}
@@ -4363,7 +4412,9 @@ class Handler(SimpleHTTPRequestHandler):
                               if ev.get("type") in mod.HAS_READERS
                               and mod.line_key(ev, ev) in changed else ev
                               for ev in events] if changed else events
-                return mod.redact_events(events, me)
+                events = mod.redact_events(events, me)
+                # Who looks as a player is the DM, and a word is for the player.
+                return [mod.closed_word(ev) for ev in events] if self._as else events
 
             def chosen(ev: dict) -> bool:
                 if mod and ev.get("type") in mod.ASIDES and not types and own != "*":

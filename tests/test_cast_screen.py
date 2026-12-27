@@ -440,6 +440,7 @@ class OneSlotATurn(Casting):
     def test_the_bar_says_it_the_second_asks_and_one_back_forgets(self):
         self.caster("wizard", 5, ["fireball", "magic-missile"])
         page = self.book(self.table(), tab=None)
+        page.click("#modes [data-place='now']")
         self.shows(page, "Used", ".left-bar")
         self.assertEqual(page.locator(".left-slot").count(), 0)
         page.click(".act-bar button:has-text('Fireball')")

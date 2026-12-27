@@ -225,7 +225,7 @@ class Screens(Browser):
 
     def inventory(self):
         page = self.open()
-        self.press(page, "Inventory")
+        page.click("#modes [data-place='pack']")
         page.wait_for_selector(".item:has-text('Rope')")
         return page
 
@@ -301,8 +301,8 @@ class AWand(Screens):
         other = self.inventory()
         self.row(other, WAND_ROW, f"{back} of 7 charges")
         page.reload()
-        page.wait_for_selector("main [data-rendered='sheet'] button:visible")
-        self.press(page, "Inventory")
+        page.wait_for_selector("main [data-rendered='pack'] button:visible")
+        page.click("#modes [data-place='pack']")
         self.row(page, WAND_ROW, f"{back} of 7 charges")
         # A use after the dawn writes what is left, on the new day.
         page.click("button[aria-label='Use Wand of Magic Missiles']")
@@ -348,8 +348,8 @@ class AWand(Screens):
         self.came(lambda: self.carried("wand")["charges"], {"left": 0, "day": 12, "campaign": "c"})
         self.keep("campaigns", {**CAMPAIGN, "day": 13})
         page.reload()
-        page.wait_for_selector("main [data-rendered='sheet'] button:visible")
-        self.press(page, "Inventory")
+        page.wait_for_selector("main [data-rendered='pack'] button:visible")
+        page.click("#modes [data-place='pack']")
         self.assertGreaterEqual(self.charges(page), 2)
         self.assertEqual(self.carried("wand")["charges"], {"left": 0, "day": 12, "campaign": "c"})
         self.assertEqual(page.crashed, [])
@@ -377,8 +377,8 @@ class AWand(Screens):
         self.assertEqual(self.carried("wand")["charges"], spent)
         page.unroute("**/api/campaigns")
         page.reload()
-        page.wait_for_selector("main [data-rendered='sheet'] button:visible")
-        self.press(page, "Inventory")
+        page.wait_for_selector("main [data-rendered='pack'] button:visible")
+        page.click("#modes [data-place='pack']")
         self.row(page, WAND_ROW, "No charges until dawn")
         self.assertEqual(self.carried("wand")["charges"], spent)
         self.assertEqual(page.crashed, [])
@@ -405,9 +405,9 @@ class AWand(Screens):
         page = self.page(last="kim")
         lost = [True]
         page.route("**/api/campaigns", lambda r: r.abort() if lost[0] else r.continue_())
-        page.goto(f"{self.base}/#sheet")
-        page.wait_for_selector("main [data-rendered='sheet'] button:visible")
-        self.press(page, "Inventory")
+        page.goto(f"{self.base}/#pack")
+        page.wait_for_selector("main [data-rendered='pack'] button:visible")
+        page.click("#modes [data-place='pack']")
         page.click("button[aria-label='Drink Potion of Healing']")
         self.shows(page, "The campaign could not be read")
         self.assertEqual((self.carried("pot")["qty"], self.story()), (2, []))
@@ -448,7 +448,7 @@ class APotion(Screens):
     def test_it_never_heals_past_full(self):
         self.pack([POTION], hp=27)
         page = self.open()
-        self.press(page, "Inventory")
+        page.click("#modes [data-place='pack']")
         page.click("button[aria-label='Drink Potion of Healing']")
         self.came(lambda: self.disk("characters", "kim")["hp"]["current"], 28)
         self.came(lambda: [p["healed"] for p in self.story()], [1])
@@ -471,10 +471,10 @@ class WithNoCampaign(Screens):
         self.pack([{**WAND, "charges": {"left": 0, "day": 0}}, ROPE], hp=28)
         page = self.inventory()
         self.row(page, WAND_ROW, "No charges until dawn")
-        self.press(page, "Overview")
+        page.click("#modes [data-place='hero']")
         self.press(page, "Long rest")
         self.came(lambda: self.disk("characters", "kim").get("restDay"), 1)
-        self.press(page, "Inventory")
+        page.click("#modes [data-place='pack']")
         self.assertGreaterEqual(self.charges(page), 2)
         self.assertEqual(page.crashed, [])
 

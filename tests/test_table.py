@@ -304,7 +304,8 @@ class Redactors(WithTable):
                 "encounterTemplates": [{"id": "t1", "name": "SECRET"}],
                 "clocks": [{"id": "k1", "label": "Harvest", "public": True},
                            {"id": "k2", "label": "The ritual completes", "public": False}],
-                "timbres": {"monster:orc": {"pitch": -2}}}
+                "timbres": {"monster:orc": {"pitch": -2}},
+                "screen": {"root": "SECRET", "road": {"to": "SECRET"}}}
     MAP = {"id": "m", "image": "x.png",
            "pins": [{"id": "p1", "label": "Inn", "revealed": True, "note": "SECRET"},
                     {"id": "p2", "label": "Ambush", "revealed": False}]}
@@ -346,6 +347,7 @@ class Redactors(WithTable):
         self.assertNotIn("SECRET", text)
         self.assertNotIn("ritual", text)
         self.assertNotIn("timbres", out)
+        self.assertNotIn("screen", out)
         self.assertNotIn("encounterTemplates", out)
         self.assertEqual([f["name"] for f in out["factions"]], ["Wardens"])
         self.assertEqual([c["id"] for c in out["clocks"]], ["k1"])

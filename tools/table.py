@@ -223,7 +223,7 @@ def normalise_code(raw: str) -> str:
 
 def _stays(data: dict) -> dict:
     """What the DM has set for the players once, for this evening and the next."""
-    return {"trading": trading_way(data), **({"giving": False} if data.get("giving") is False else {})}
+    return {"trading": trading_way(data), **{k: False for k in ("giving", "words") if data.get(k) is False}}
 
 
 def session_now(data: dict) -> str | None:
@@ -442,6 +442,7 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
         # disappears off these two fields.
         "forgeOpen": bool(data.get("forgeOpen")),
         "giving": data.get("giving") is not False,
+        "words": data.get("words") is not False,
         "trading": trading_way(data),
         # Public, like forgeOpen: every seat's lobby watches this to know
         # when to stop waiting. It is not a secret and it is not a permission.
@@ -589,6 +590,18 @@ def set_giving(open_: bool) -> dict:
         return {"ok": True, "giving": data["giving"]}
 
 
+def set_words(open_: bool) -> dict:
+    """May players send each other words that only the two of them read?
+    A word to the DM, and one from the DM, always goes."""
+    with _lock:
+        data = read()
+        if not data.get("open"):
+            return {"ok": False, "error": "no table is open"}
+        data["words"] = bool(open_)
+        _write(data)
+        return {"ok": True, "words": data["words"]}
+
+
 def trading_way(data: dict) -> str:
     """How heroes trade at this table: "approve", "free" or "off"."""
     return data["trading"] if data.get("trading") in ("free", "off") else "approve"
@@ -673,9 +686,9 @@ SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "preps", "shops", "enc
                 "trades", "chests", "drawer", "scenes", "rules-dm", "rule-counts", "custom-monsters", "custom-items", "custom-spells"}
 
 # Words that no hero has for an id. In a trade the chest and the DM go by
-# ":chest" and ":dm" (trading.py), which cannot be an id at all; these two are
-# kept free as well, for whoever reads the bare word.
-NO_HERO = {"chest", "dm"}
+# ":chest" and ":dm" (trading.py), which cannot be an id at all; these are
+# kept free as well, for whoever reads the bare word. A word to "party" is for all.
+NO_HERO = {"chest", "dm", "party"}
 
 
 # --------------------------------------------------------------------------
@@ -890,7 +903,7 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
     # start of a turn: a recharge is rolled there.
     # Which casts the DM has asked a save for says that a foe was asked, and
     # `casts` says which of them failed it.
-    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck")}
+    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck", "early")}
     heroes = {c.get("id") for c in record.get("combatants") or []
               if isinstance(c, dict) and c.get("kind") == "pc"}
     if isinstance(record.get("call"), dict):
@@ -1733,6 +1746,9 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     # here for the same reason prepared encounters do: the campaign is
     # read-open to seated players, so a field that stays must be stripped.
     out.pop("timbres", None)
+    # The DM's one screen: which scene is on, the road ahead, the house rules
+    # as they are being tried. app/core/screen.js says what is in it.
+    out.pop("screen", None)
     # Threads the DM will not make quests of. A thread's key is its words.
     out.pop("questsLeft", None)
     # What a change of standing suggests for the factions tied to it. It names
@@ -3119,7 +3135,14 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             if who != "party" and not (isinstance(who, list) and who and all(isinstance(h, str) for h in who)):
                 return "that does not say who was told"
             continue
+        if ev.get("type") == WORD:
+            why = _refuse_word(ev, profile)
+            if why:
+                return why
+            continue
         kind = ev.get("type")
+        if isinstance(kind, str) and kind.strip().lower() == WORD:
+            return "that is no word the table knows"        # "Word" would go to everybody
         if isinstance(kind, str) and kind not in CHECKS and kind.strip().lower() in CHECKS:
             # "Check_Answered", "check_answered ": no screen reads it as a check, and
             # no rule of a check was asked about it. It is not a line of any kind.
@@ -3393,6 +3416,92 @@ def plain_suggestion(ev: dict) -> dict:
 
 
 # --------------------------------------------------------------------------
+# a word to one person
+# --------------------------------------------------------------------------
+#
+# "word" goes from a hero (characterId), or from the DM when it has none, to
+# `to`: a hero, "dm", or "party" when the DM says it. The two of them read it.
+# The DM is told that one player wrote to another, and to whom, and never what:
+# also not in a backup, and not while looking as that player. A third player is
+# told nothing, and neither is the feed: for_some and event_is_there below.
+WORD = "word"
+WORD_LONG = 300
+
+
+def _seat_keys(data: dict, seat) -> list[str]:
+    """What only this seat has: its token, unreadable. Its name comes round again,
+    on the next evening or once enough others have left; a token never does."""
+    return [hashlib.sha256(f"word|{token}".encode()).hexdigest()[:32]
+            for token, t in (data.get("tokens") or {}).items() if t.get("profileId") == seat]
+
+
+def word_for(ev: dict, profile: dict | None, seen: dict | None = None) -> bool:
+    """The seats that wrote it and got it read it, as the server wrote them down
+    then. Never whoever has the hero by now: a hero goes to another player, and a
+    word was to a person. One without seats is from before they were kept."""
+    if profile is None or profile.get("role") == "dm":
+        return True
+    seen = {} if seen is None else seen
+    if "seat" not in seen:
+        seen["seat"] = set(_seat_keys(read(), profile.get("id")))
+    seats = ev.get("seats")
+    return isinstance(seats, list) and any(isinstance(s, str) and s in seen["seat"] for s in seats)
+
+
+def _no_seats(ev: dict) -> dict:
+    return {k: v for k, v in ev.items() if k not in ("seats", "wrote")}
+
+
+def closed_word(ev: dict) -> dict:
+    """A word between two players, for whoever is neither of them. Whose seats
+    they were goes to nobody."""
+    line = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
+    if ev.get("type") == WORD:
+        ev = _no_seats(ev)
+    if ev.get("type") != WORD or not ev.get("characterId") or line.get("to") == "dm":
+        return ev
+    return {**ev, "summary": "A word between two players, for them alone", "payload": {"to": line.get("to"), "closed": True}}
+
+
+def _refuse_word(ev: dict, profile: dict | None) -> str | None:
+    line, hero = ev.get("payload"), ev.get("characterId")
+    if profile is None:
+        return "a word goes to somebody at the table, and no table is open"
+    if not isinstance(line, dict) or not isinstance(line.get("text"), str) or not line["text"].strip():
+        return "write something first"
+    if len(line["text"]) > WORD_LONG:
+        return f"that is too long: {WORD_LONG} letters is the most"
+    data, to = read(), line.get("to")
+    # Of players only: a word to a hero in the DM's hand would be closed to the DM.
+    held = {h for p in (data.get("profiles") or {}).values() if p.get("role") != "dm" for h in p.get("characterIds") or []}
+    if profile.get("role") == "dm":
+        return None if not hero and isinstance(to, str) and (to == "party" or to in held) else "that hero has no player at the table"
+    if not isinstance(hero, str) or hero not in (profile.get("characterIds") or []):
+        return "only the player of that hero can speak for them"
+    if to == "dm":
+        return None
+    if not isinstance(to, str) or to not in held or to == hero:
+        return "that hero has no player at the table"
+    return "the DM has turned words between players off" if data.get("words") is False else None
+
+
+def plain_word(ev: dict, profile: dict | None = None) -> dict:
+    """The line with what is known here and nothing else a browser put in it,
+    and with the seats that may read it (word_for)."""
+    if ev.get("type") != WORD:
+        return ev
+    data, to = read(), ev["payload"]["to"]
+    by = _seat_keys(data, profile["id"]) if profile and profile.get("role") != "dm" else []
+    seats = by + [key for p in (data.get("profiles") or {}).values()
+                  if p.get("role") != "dm" and p["id"] != (profile or {}).get("id")
+                  and (to == "party" or to in (p.get("characterIds") or []))
+                  for key in _seat_keys(data, p["id"])]
+    out = {k: ev[k] for k in ("id", "ts", "type", "characterId", "v") if isinstance(ev.get(k), (str, int))}
+    said = ev["payload"]["text"].strip()
+    return {**out, "cat": "journal", "summary": said, "payload": {"to": to, "text": said}, "seats": seats, "wrote": by}
+
+
+# --------------------------------------------------------------------------
 # a check the DM asks for
 # --------------------------------------------------------------------------
 #
@@ -3542,7 +3651,7 @@ def _check_heard(ev: dict) -> dict:
 
 def for_some(ev: dict) -> bool:
     """Is this a line that some readers have and others do not hear of?"""
-    return ev.get("type") in _WORLD_ONLY or ev.get("type") in _WORLD_GATED or ev.get("type") in ("quest_state", "traded") \
+    return ev.get("type") == WORD or ev.get("type") in _WORLD_ONLY or ev.get("type") in _WORLD_GATED or ev.get("type") in ("quest_state", "traded") \
         or of_a_rule(ev)
 
 
@@ -3564,6 +3673,8 @@ def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
             return False
     if kind in _WORLD_ONLY:
         return False
+    if kind == WORD:
+        return word_for(ev, profile, seen)
     if kind == "traded":              # what two heroes gave each other is theirs to tell
         return ev.get("characterId") in (profile.get("characterIds") or [])
     if kind == "quest_state":
@@ -3612,7 +3723,7 @@ def redact_events(events: list, profile: dict | None) -> list:
     if not isinstance(events, list):
         return events
     if profile is None or profile.get("role") == "dm":
-        return events
+        return [closed_word(ev) if isinstance(ev, dict) else ev for ev in events]
 
     out = []
     seen: dict = {}
@@ -3626,6 +3737,11 @@ def redact_events(events: list, profile: dict | None) -> list:
             continue
         if kind in RULE_LINES:
             out.append(_rule_heard(ev))
+            continue
+        if kind == WORD:                # whose seats they were goes to nobody
+            by = ev.get("wrote")
+            mine = isinstance(by, list) and any(isinstance(k, str) and k in seen["seat"] for k in by)
+            out.append({**_no_seats(ev), "wrote": mine})
             continue
         if kind == "quest_state":
             out.append(_quest_line(ev, profile, seen["quests"]))

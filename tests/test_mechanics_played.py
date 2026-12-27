@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import unittest
 
+from tests._harness import hurt
 from tests.test_items import data
 from tests.test_link import hero
 from tests.test_mechanics import Desk
@@ -83,8 +84,7 @@ class Played(Table):
 
     def hit(self, kim, n):
         kim.evaluate("async () => (await import('/ui/taps.js')).newTap('hp:kim:damage')")
-        kim.fill("main #hp-amount", str(n))
-        kim.click("main button:text-is('Damage')")
+        hurt(kim, n)
 
 
 class InTheFight(Played):
@@ -168,7 +168,7 @@ class InTheFight(Played):
         dm = self.desk()
         self.fight(dm, ("Goblin Warrior", 1))
         self.ask(dm, dc="30")
-        kim.click(".save-ask button:text-matches('^Roll it')")
+        kim.click(".save-ask button:text-matches('^Roll it'):visible")
         self.came(lambda: next((a["pass"] for a in ((self.shared().get("call") or {}).get("answers") or {}).values() if a.get("nat") == 20), None), True)
         PLAYED["natural-rolls"].add("saves")
 
@@ -184,7 +184,7 @@ class InTheFight(Played):
         self.press(dm, "Ask for the save")
         self.ask(dm, ability=None)
         self.shows(kim, "Constitution save", ".save-ask")
-        kim.click(".save-ask button:text-matches('^Roll it')")
+        kim.click(".save-ask button:text-matches('^Roll it'):visible")
         self.came(lambda: [a["pass"] for a in ((self.shared().get("call") or {}).get("answers") or {}).values()], [False])
 
 
@@ -197,8 +197,7 @@ class TheRest(Played):
         self.came(lambda: self.disk("characters", "kim").get("exhaustion"), 1)
         kim.click("main button:text-matches('^Death save')")
         self.came(lambda: self.disk("characters", "kim").get("deathSaves"), {"successes": 0, "failures": 1, "keep": "long"})
-        kim.fill("main #hp-amount", "9")
-        kim.click("main button:text-is('Heal')")
+        hurt(kim, 9, "Heal")
         self.shows(kim, "1 failed death save still counts, until a long rest.", "main")
         self.assertEqual(self.disk("characters", "kim")["deathSaves"]["failures"], 1)
 

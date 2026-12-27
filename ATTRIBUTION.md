@@ -177,3 +177,13 @@ and the gym refuses a sting whose file is not in it. 17 files,
 | `clock-strike.mp3` | impact-sounds / `impactBell_heavy_002.ogg` | 0.70s | 6,103 B |
 | `spell-cast.mp3` | interface-sounds / `glass_004.ogg` | 0.69s | 6,103 B |
 | `rest-long.mp3` | rpg-audio / `doorClose_1.ogg` | 0.67s | 5,894 B |
+
+## Pixel art (`app/assets/art`, `app/assets/logo`)
+
+Made for this project with [Retro Diffusion](https://retrodiffusion.ai/) by its
+owner, then cut and cleaned. Under the
+[terms of 22 December 2026](https://retrodiffusion.ai/terms), read on 27 December
+2026, whoever makes a picture owns it, and no credit is asked. The terms do not
+allow these pictures to be used to train an AI model, and that goes for a copy
+of this repository too. `docs/art-sources.json` keeps the style, the seed and
+the words of each.

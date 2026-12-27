@@ -66,7 +66,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.12.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.14.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 3.0 is the one that is ready for a table. Heroes follow the 2024 rules from
 level 1 to 20, every class has its own look, and the DM has a chart board. Bad
@@ -88,9 +88,9 @@ the connectors — is in the changelog, one dated entry per epic.
 | **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance (one, or all of a book at once), play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
 | **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour. |
 | **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. |
-| **Play** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. A thing the DM has not said the truth of is only its look. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. A card for the talk that is on. |
+| **Now and Hero** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. A thing the DM has not said the truth of is only its look. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. A card for the talk that is on. |
 | **Combat** | Encounters, initiative order, adding your character, SRD monsters, or custom combatants. |
-| **Market** | Shops the DM has opened, and generated stock at SRD prices with per-shop variance. Every thing says what it is and does. Goods that were sold come in again as the days pass, more often in a city than in a hamlet, and what the party buys up gets dearer for a while. A hero haggles by Persuasion, Intimidation or Deception, as far as the DM allows. A shop that likes the party charges less and shows what it keeps under the counter, and good custom can raise its regard by one step. |
+| **Market** | The shops the DM has opened, at SRD prices with per-shop variance. Only the DM makes a shop. Every thing says what it is and does. Goods that were sold come in again as the days pass, more often in a city than in a hamlet, and what the party buys up gets dearer for a while. A hero haggles by Persuasion, Intimidation or Deception, as far as the DM allows. A shop that likes the party charges less and shows what it keeps under the counter, and good custom can raise its regard by one step. |
 | **Roleplay** | Structured beats — promises, secrets, quests, choices, people met — recorded through an in-app form. |
 | **Chronicle** | Event log with export to Markdown, printable HTML and raw JSON, open-thread tracking, and Deeds - achievements earned only from the record, dated in words, never teased. |
 | **DM** | Seven tools: live encounter runner, party dashboard, treasure, improv generators, XP budgeter, bestiary, rules reference. All offline. Also: an adventure's PDF opened as pages, monsters, items and people; effects for anybody in a fight; and a say in every trade, with a log; and a talk with somebody, turn by turn. |
@@ -187,9 +187,9 @@ bundled as woff2, no CDN. `docs/DESIGN.md` is the guide the screens are built to
 **Two apps, one world.** The seat picks the whole app, and the **seat
 plaque** in the top bar says which at all times. Solo,
 clicking the plaque flips the app; at a table it is a lock, because the
-table decides. The Hero app is Play, Party, Roleplay, Market, Chronicle —
-plus Build when the forge is open or a level-up waits — with the **hero
-ribbon** following you everywhere: name, HP bar with quick damage/heal, AC,
+table decides. The Hero app has five places at the foot of a phone: **Now**, **Hero**,
+**Pack**, **Story** and **Party**. Build stands behind the hero's name when the
+forge is open or a level-up waits. The **hero ribbon** follows you everywhere: name, HP bar with quick damage/heal, AC,
 conditions, character switcher, its damage the same engine rule as the
 sheet's. The DM app is the captain's screens and nothing else.
 
@@ -280,13 +280,14 @@ then step 3.
 
 ## Running a session
 
-The **DM app** is eight screens, built to stay open at the table, all of it
+The **DM app** is nine screens, built to stay open at the table, all of it
 working with no network. **Find** (Ctrl K or /) searches all of it from any
 screen, and **See it as a player** shows what one player has on their phone.
 
 | Screen | What it shows |
 |---|---|
 | **Stage** | The cockpit: the fight holds the middle (one initiative list, party and monsters together, resistances applied by the engine, **ally/foe sides**, concentration that actually asks for the save), and one foldable rail beside it carries the **battle board** (tokens on the campaign map, dragged by the DM and watched by the players), party vitals, the **dice rail**, the **prepared-encounter drawer**, one-tap ambience, and a **voice changer** - hold to speak through a pitch shifter, saved per monster and NPC, all on the DM's own machine. Under the fight stands **a talk**. Plus the DM's levers: the forge, per-character and party-wide level-up grants, assigning characters. |
+| **Screen** | A whole evening on one screen, for any campaign, in five tabs. **Main** has the numbers: how the party stands, how the fight would go, who hits whom, what a check's chances are, and the rules at a glance. **Combat** has the fight and the foes of the scene. **Out of combat** has the words to read aloud, checks, traps, the road, treasure, a map and a sound. **Talk** has the talk and the people of the scene. **Campaign** has the chapters, clocks, counters and house rules. All of it is read out of the adventure you brought in. **Set up** shows what the book leaves open, with something to fill it, from the app or from a model on your computer. **Run** shows only what you kept. |
 | **Deck** | The campaign as a control panel. The in-game **day** and its **weather** (computed from the campaign's seed — deterministic, so every screen derives the same sky and any day is recomputable), **clocks** (pressure that fills a segment at a time — tie one to the calendar and every day advances it; public ones show on the players' strip, secret ones are stripped by the server), the **interactive map** (drop the setting's image; pan, zoom, pin locations, factions, quests and the party; reveal pins one by one), **factions** with standings set on the chart and named from Hostile to Revered, public toggles and SECRET agendas plus a standing-over-days chart; when one moves, the Deck asks whether those tied to it move too, and only the DM is asked, and the **economy**: a price per region, set on its chart, that the players' Market actually charges — change it and their open screens re-price, live. The **chart board** holds the charts of the campaign: the DM chooses what each one asks, and which the players can see. Also ingests a setting document: split by headings, file each section as a region, faction, NPC or lore with one click. |
 | **World** | The prep: bestiary, encounter builder, treasure hoards, shops for the party, the **drawer** of things you made, improv generators, rules reference — behind sub-tabs, each with its own search. Nothing here redraws off the live feed, so a half-typed search survives a player's die roll. |
 | **Prep** | The next session: a sheet of eight short steps that opens beside the fight on the Stage, a recap drafted from what players may know, and the date, with who is coming. |
@@ -331,8 +332,8 @@ it, and choose which service and model does each job.
 
 | | |
 |---|---|
-| **Writing** | Ollama (local, no key), OpenRouter, Anthropic, or any OpenAI-compatible endpoint. Used for improvisation — NPC dialogue, room description — always as a draft you edit, never as a rules answer. |
-| **Pictures** | A local Stable Diffusion endpoint, OpenRouter or OpenAI. A paid picture is made only when the DM has chosen that service for the job, with its price and the words it sends shown first. |
+| **Writing** | Ollama (local, no key), OpenRouter, Anthropic, or any OpenAI-compatible endpoint. Used for improvisation — NPC dialogue, room description, a monster, magic item or map for a scene — always as a draft you edit, never as a rules answer. |
+| **Pictures** | A local Stable Diffusion endpoint, OpenRouter, OpenAI, or Retro Diffusion for pixel art. A paid picture is made only when the DM has chosen that service for the job, with its price and the words it sends shown first. |
 | **Sound** | Ambient beds synthesised in the browser (no key, no network, nothing to licence), Freesound search with attribution carried through, and ElevenLabs sound-effect generation. |
 
 **The keys are yours.** No key ships with this project. Paste yours in Settings
@@ -354,6 +355,9 @@ the session beginning - are seventeen CC0 recordings bundled with the app
 Settings, and remembered on that device only. Nothing plays from a frame,
 nothing plays before you ask, and every moment also shows on screen for the
 devices that stay quiet.
+
+The DM can put their own in place of them: Settings, Ambience, "Your own sounds".
+Those files stay in `data/sounds` on the DM's computer and reach the phones from there.
 
 ### What a key buys, before you commit one
 
@@ -534,11 +538,13 @@ no heroes, and cannot write or delete until the DM opens a table. Playing
 alone from a second device as well? Start with `python run.py --solo-lan`,
 only on a network you trust.
 
-A player's menu is about playing: Play, Party, Roleplay, Market, Chronicle —
-no DM screen, no homebrew analyser, no solo Combat tracker (the DM's runner
-IS the fight), and Build only when the forge or a grant opens it. The DM
-sees nine screens and the gear: Stage, Deck and Prep for the session, World,
-World book, Story, Mechanics and Setup for the campaign, and the Lobby. That is navigation,
+A player's menu is about playing: Now, Hero, Pack, Story, Party — no DM screen,
+no homebrew analyser, no solo Combat tracker (the DM's runner IS the fight), and
+Build only when the forge or a grant opens it. The DM has five places too: Main,
+Combat, Out of combat, Talk and Campaign, all on one screen, and a **Workshop** for
+what is done between sessions. The DM sees ten screens: Screen, Stage, Deck, Prep, World, World book, Story, Mechanics, Setup and Lobby.
+The Stage has no button any more; its fight is on Combat, and its old address still
+opens. That is navigation,
 not security: what stops a player changing the fight is the server refusing
 the write.
 

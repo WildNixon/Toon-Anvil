@@ -13,6 +13,8 @@ import { listTogether } from '../../core/db.js';
 import { hasPicture, partsOf } from '../../core/pages.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
+import { offer } from '../../ui/cards.js';
+import { go } from '../../app.js';
 import { hearRecap } from './recap.js';
 
 let known = null;                 // what this seat could read when last asked
@@ -54,8 +56,11 @@ async function look(say = true, hand = true) {
   for (const id of pages) if (!viewer?.isOpen(id)) fresh.add(id);
   live.wake('notes');             // the Party screen marks it
   if ([...pages].every((id) => up.includes(id))) return;
-  toast(getState().mode === 'table' ? 'The DM has something for you, in Notes from the DM.'
-    : 'The DM has something for you. It is on Party, in Notes from the DM.');
+  if (getState().mode === 'table') { toast('The DM has something for you, in Notes from the DM.'); return; }
+  for (const id of pages) {
+    offer({ id: `note:${id}`, kind: 'note', title: 'The DM has something for you.', text: 'It is on Party, in Notes from the DM.',
+      seen: () => !fresh.has(id), yes: { label: 'Read it', run: () => go('table') } });
+  }
 }
 
 export function listen() {

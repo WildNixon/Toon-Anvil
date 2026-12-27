@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 import tests.test_words as words
+from tests._harness import hurt
 from tests.own_class_pages import KELP, STOKER, TINKER
 from tests.test_items import NODE
 from tests.test_own_class import BRASS, KIM, kim, record, run, shielded
@@ -233,8 +234,7 @@ class OnTheScreens(Origins):
         self.shows(page, "This hero's class, stoker, is not among the rules here.", ".not-here")
         self.assertEqual(self.derived(page, "[d.hp.current, d.hp.max]"), [80, 95])
         for button, want in (("Damage", 75), ("Heal", 80)):
-            page.locator("main input[type=number]").first.fill("5")
-            page.locator(f"main button:text-is('{button}')").first.click()
+            hurt(page, 5, button)
             self.came(lambda: self.kim()["hp"]["current"], want)
         self.assertEqual(self.kim()["hp"]["max"], 95)
         self.assertEqual(page.crashed, [])

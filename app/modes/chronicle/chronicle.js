@@ -14,12 +14,14 @@
  * transcript and handing them a list of hooks.
  */
 
+import { namesOf } from '../../core/words.js';
 import { classNamed, getState, el, keeping, md, toast } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
   openThreads, summarise, bySession, wholeLog, EVENT_TYPES, CATEGORIES, log,
 } from '../../core/events.js';
 import { fromCopper } from '../../core/rules2024.js';
+import { deedArt, scene } from '../../ui/art.js';
 import { earnedDeeds, dateInWords, countInWords } from '../../core/deeds.js';
 import { activeCampaign } from '../../core/campaign.js';
 import { inRange, nightsOf } from '../../core/chartdata.js';
@@ -236,7 +238,7 @@ function deedsPanel() {
       'Deeds come from what actually happened: a first kill, a natural '
       + 'twenty, a promise kept, a long rest taken. Play, and they arrive.'));
   } else {
-    panel.append(el('ul', { class: 'deeds' }, earned.map((d) => el('li', {},
+    panel.append(el('ul', { class: 'deeds' }, earned.map((d) => el('li', {}, deedArt(d.id),
       el('strong', {}, d.title), ' ',
       el('span', {}, d.line), ' ',
       el('small', {}, `earned ${dateInWords(d.earnedAt)}`)))));
@@ -349,9 +351,14 @@ function handoutsPanel() {
 /* ------------------------------------------------------------------ */
 
 const clock = (ts) => (ts ? new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+/** Who wrote it, and to whom. */
+function wordLine(ev) {
+  const { from, to } = namesOf(ev, getState().characters || []);
+  return ev.payload?.closed ? `${from} wrote to ${to}. It is for them alone` : `${from} to ${to}: ${ev.payload?.text || ''}`;
+}
 /** A roll's own summary only says that dice were rolled. */
 const say = (ev) => (ev.type === 'roll' && ev.payload?.total !== undefined
-  ? `${ev.payload.label || 'Rolled'}: ${ev.payload.total}` : ev.summary || EVENT_TYPES[ev.type]?.label || ev.type);
+  ? `${ev.payload.label || 'Rolled'}: ${ev.payload.total}` : ev.type === 'word' ? wordLine(ev) : ev.summary || EVENT_TYPES[ev.type]?.label || ev.type);
 const LOUD = new Set(['level_up', 'encounter_start', 'encounter_end']);
 const isNotable = (ev) => Boolean(EVENT_TYPES[ev.type]?.notable);
 
@@ -392,7 +399,7 @@ function timelinePanel({ hero, story, part }) {
   shown = shown.slice(-page).reverse();
 
   if (!shown.length) {
-    panel.append(el('p', { class: 'muted' }, 'Nothing logged yet.'));
+    panel.append(el('div', { class: 'art-none' }, scene('empty', 'no-record'), el('p', { class: 'muted' }, 'Nothing logged yet.')));
     return panel;
   }
 
@@ -466,7 +473,9 @@ function rollsRow(rolls, hero, people) {
 /* ------------------------------------------------------------------ */
 
 /** What goes to the DM: not the lines only their writer may read. */
-const forTheDm = () => events.filter((e) => e.for !== 'me');
+// A word between two players is not the DM's to read, in a file either.
+const between = (e) => e.type === 'word' && Boolean(e.characterId) && e.payload?.to !== 'dm';
+const forTheDm = () => events.filter((e) => e.for !== 'me' && !between(e));
 
 function buildMarkdown() {
   const { character, derived } = getState();
@@ -563,7 +572,7 @@ function exportAs(format) {
   const { character } = getState();
   const given = forTheDm();
   const kept = events.length - given.length;
-  if (kept) toast(`${kept === 1 ? '1 line only you can read is' : `${kept} lines only you can read are`} not in it.`, 'info');
+  if (kept) toast(`${kept === 1 ? '1 line the DM may not read is' : `${kept} lines the DM may not read are`} not in it.`, 'info');
   saveRecord(format, {
     title: character?.name || 'Chronicle',
     name: `${character?.name || 'character'}-chronicle`,

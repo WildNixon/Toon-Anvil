@@ -12,6 +12,7 @@ import json
 import unittest
 
 import tests.test_link as link
+from tests._harness import hp_box, hurt
 from tests.test_link import Browser, hero
 
 SILENT = "Not saved: the server is not answering. Try again."
@@ -206,7 +207,7 @@ class Refused(Screens):
 
     def test_play_keeps_the_amount(self):
         page = self.open("sheet")
-        page.fill("#hp-amount", "9")
+        hp_box(page).fill("9")
         self.cut(page)
         self.press(page, "Damage")
         self.told(page, SILENT)
@@ -492,7 +493,7 @@ class Doors(Screens):
         page.route("**/api/changes?since=0*", once)
         page.route("**/api/characters", read)
         page.goto(f"{self.base}/#sheet")
-        page.wait_for_selector("#hp-amount")
+        page.wait_for_selector(".hero-vitals")
         # The count first, or a hit between the two is never heard of.
         self.assertEqual(asked[:3], ["count", "count", "heroes"])
 

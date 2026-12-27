@@ -1,6 +1,7 @@
 /**
  * "Call it": a check the DM reads in a book, put into the fold "A check" of
- * the Stage with one press.
+ * the party's panel with one press. That panel is on the Stage and beside every
+ * tab of the Screen.
  *
  * It fills the fold and asks nobody. The DM looks at who tries and how likely
  * it is, and asks then. Only on the DM's own screens: a player is never drawn
@@ -35,7 +36,7 @@ export function callIt(ask, dc) {
     return false;
   }
   // By the address, as a link would: this file is read where there is no window too.
-  if (getState().mode !== 'dm-stage') globalThis.location.hash = '#dm-stage';
+  if (!['dm-stage', 'dm-screen'].includes(getState().mode)) globalThis.location.hash = '#dm-screen';
   return true;
 }
 

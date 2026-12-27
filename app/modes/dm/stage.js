@@ -14,6 +14,7 @@
  */
 
 import { deckDay, dueStrip, somethingDue } from './days.js';
+import * as sfx from '../../core/sfx.js';
 import { getState, el, toast, keeping } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import { go } from '../../app.js';
@@ -26,7 +27,7 @@ import { openBoard } from './board.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
 import {
   runnerPanel, followHeroes, onFightMoved, publish, state as fight, addMonsters, setTokenPosition, standsOn,
-  sendTrouble, onSendTrouble, ritualsHeard, ritualSeen, lain,
+  sendTrouble, onSendTrouble, ritualsHeard, ritualSeen, lain, hearCasts, hearSeenTo,
 } from './runner.js';
 import * as desk from './fightdesk.js';
 import { mapView } from '../../ui/map.js';
@@ -35,7 +36,7 @@ import { partyPanel } from './party.js';
 import { hiddenPanel } from './hidden.js';
 import { diceRail } from '../../ui/components/dicerail.js';
 import { doneStrip } from '../../ui/components/liveside.js';
-import { BEDS, playBed, stopBed, nowPlaying, bedForSky } from '../../core/providers.js';
+import { bedsHere, playBed, stopBed, nowPlaying, bedForSky } from '../../core/providers.js';
 import { heroTag } from '../../ui/classes.js';
 import { soundButton } from '../../ui/soundtoggle.js';
 import { soundboard } from './soundboard.js';
@@ -45,6 +46,7 @@ import * as speak from '../../core/speak.js';
 import { hasQuests, stageQuests } from './quests.js';
 import { hasPrep, stagePrep } from './tonight.js';
 import { socialPanel } from './social.js';
+import * as live from '../../core/live.js';
 
 let box = null;
 let ctx = null;
@@ -57,6 +59,7 @@ let leversOpen = false;   // forge, grants and seats, on this screen
 
 export function render(root, context, activeCamp = null, extra = {}) {
   box = root;
+  elsewhere = null;
   ctx = context;
   campaign = activeCamp;
   npcs = extra.npcs || [];
@@ -97,10 +100,24 @@ function fold(title, panel, open = true) {
 }
 
 /**
+ * On the DM's other screens a cast is still heard: a fight takes those of the
+ * last minutes with it. One ear, whichever of the Stage and the Screen was first.
+ */
+let ears = null;
+export function hearElsewhere(container) {
+  ears ||= live.subscribe(['events', 'encounters'], (news) => {
+    if (['dm-stage', 'dm-screen'].includes(container.dataset.rendered)) return;
+    const about = (kind) => news.gap || news.changes.some((c) => c.kind === kind);
+    if (about('events')) hearCasts();
+    if (about('encounters')) hearSeenTo();
+  });
+}
+
+/**
  * Said for as long as it is true, not once in a toast: the DM looks up from
  * the dice eventually, and the screen has to still be saying it.
  */
-function sendNotice() {
+export function sendNotice() {
   const host = el('div', { 'data-send': '', role: 'alert' });
   paintSendNotice(host);
   return host;
@@ -115,14 +132,24 @@ function paintSendNotice(host) {
 }
 
 onSendTrouble(() => {
-  const host = box?.querySelector('[data-send]');
-  if (host) paintSendNotice(host);
+  document.querySelectorAll('[data-send]').forEach(paintSendNotice);
 });
 
 // Another window's fight took the place of this one's: show it.
 onFightMoved(() => { if (box?.isConnected) draw(); });
 
-function draw() { keeping(box, paint); }
+// The DM's one screen has the Stage's tools at its side, and draws itself.
+let elsewhere = null;
+function draw() { if (elsewhere) elsewhere(); else if (box) keeping(box, paint); }
+
+/** The table's levers, prepared fights, the beds and the voices, for the side of the DM's one screen. */
+export function deskTools({ ctx: context, campaign: camp, npcs: people, redraw, onCampaign: change }) {
+  [box, ctx, campaign, npcs, onCampaign, elsewhere] = [null, context, camp, people, change, redraw];
+  const table = tableStrip();
+  // What is about the players stands with the players.
+  table.querySelector('.table-levers')?.append(el('div', { class: 'btnrow' }, ...[lookButton(), chartsButton()].filter(Boolean)));
+  return { table, ambience: ambiencePanel(), voice: voicePanel(), prepared: camp ? () => preparedPanel() : null };
+}
 
 function paint() {
   box.innerHTML = '';
@@ -148,7 +175,7 @@ function paint() {
   const main = el('div', { class: 'cockpit-main' });
   const rail = el('div', { class: 'cockpit-rail' });
 
-  main.append(...ritualNotes(), runnerPanel({
+  main.append(...ritualNotes(draw), runnerPanel({
     characters: getState().characters || [],
     sources: ctx.sources(), monsters: ctx.monsters, redraw: draw, desk,
   }));
@@ -199,13 +226,13 @@ function paint() {
  * so it is said until it is pressed away. No clock moves by it: what the time
  * costs is the DM's to say.
  */
-function ritualNotes() {
+export function ritualNotes(redraw) {
   return ritualsHeard().map(({ id, characterId, spell, minutes }) => {
     const who = (getState().characters || []).find((x) => x.id === characterId)?.name || 'A player';
     return el('div', { class: 'strip ritual-note', role: 'status' },
       el('span', { class: 'grow' }, `${who} casts ${spell} as a Ritual. ${minutes} minutes pass.`),
       el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Put away the note about ${spell}`,
-        onClick: () => { ritualSeen(id); draw(); } }, 'Put it away'));
+        onClick: () => { ritualSeen(id); redraw(); } }, 'Put it away'));
   });
 }
 
@@ -326,12 +353,12 @@ const saveTemplates = (make) => onCampaign((c) => {
  * Deliberately no grid, no fog, no measurement - tokens on a picture is
  * the couch sweet spot; a VTT is out of scope.
  */
-function boardPanel() {
+export function boardPanel(camp = campaign) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Board'));
   const host = el('div', {});
   panel.append(host);
-  db.get('maps', campaign.mapId).then((rec) => {
+  db.get('maps', camp.mapId).then((rec) => {
     if (!rec) {
       host.append(el('p', { class: 'muted fine' },
         'The campaign has no map on the Deck yet.'));
@@ -347,8 +374,8 @@ function boardPanel() {
     }));
     mapView(host, {
       record: rec,
-      viewKey: `stage:${campaign.mapId}`,
-      campaign,
+      viewKey: `stage:${camp.mapId}`,
+      campaign: camp,
       editable: false,
       tokens,
       tokensEditable: true,
@@ -378,6 +405,8 @@ function ambiencePanel() {
   const row = el('div', { class: 'btnrow' });
   // The DM's speaker first: effects for this machine, beds after it.
   row.append(soundButton());
+  const before = Object.keys(bedsHere()).length;
+  sfx.pack().then(() => { if (panel.isConnected && Object.keys(bedsHere()).length !== before) draw(); });
   const current = nowPlaying();
   const play = (id) => {
     const failed = ({ ok, reason }) => { if (!ok) { toast(reason, 'bad'); draw(); } };
@@ -385,7 +414,7 @@ function ambiencePanel() {
     if (said.ready) said.ready.then(failed); else failed(said);
     draw();
   };
-  for (const [id, bed] of Object.entries(BEDS)) {
+  for (const [id, bed] of Object.entries(bedsHere())) {
     row.append(el('button', {
       class: `act small${current === id ? '' : ' ghost'}`,
       'aria-pressed': String(current === id),
@@ -412,10 +441,10 @@ function ambiencePanel() {
           class: 'act small ghost',
           title: sky?.summary || 'The bed that fits today in the Deck',
           onClick: () => play(fit),
-        }, `${BEDS[fit].label} for today's sky`)));
+        }, `${bedsHere()[fit].label} for today's sky`)));
     }
   }
-  panel.append(soundboard(() => { if (box?.isConnected) keeping(box, draw); }));
+  panel.append(soundboard(() => { if (elsewhere) elsewhere(); else if (box?.isConnected) keeping(box, draw); }));
   panel.append(el('p', { class: 'muted fine' },
     'Plays on this machine\'s speakers only.'));
   return panel;
@@ -723,6 +752,16 @@ function tableStrip() {
       if (!out.ok) toast(out.error || 'That did not change. Try again.', 'bad');
       ctx.redraw();
     } }, giving ? 'Turn it off' : 'Turn it on')));
+
+  const words = session.wordsOpen();
+  panel.append(el('div', { class: 'desk-row' },
+    el('span', { class: 'chip' }, words ? 'Words between players: on' : 'Words between players: off'),
+    el('span', { class: 'muted fine grow' }, words ? 'They can write to each other. You see that they did, and to whom, and not what. The text stands in the log file on this computer, and stays there.' : 'They can still write to you, and you to them.'),
+    el('button', { class: 'act ghost small', 'data-keep': 'table:words', 'aria-label': words ? 'Turn off words between players' : 'Turn on words between players', onClick: async () => {
+      const out = await session.setWords(!words);
+      if (!out.ok) toast(out.error || 'That did not change. Try again.', 'bad');
+      ctx.redraw();
+    } }, words ? 'Turn it off' : 'Turn it on')));
 
   // One row per profile ------------------------------------------------
   for (const prof of status.profiles || []) {

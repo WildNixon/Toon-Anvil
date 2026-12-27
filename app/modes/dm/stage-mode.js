@@ -18,7 +18,7 @@ import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { activeCampaign, changeCampaign, castOf } from '../../core/campaign.js';
 import { moveLore } from '../../core/pages.js';
-import { recover, hearCasts, hearFight, hearSeenTo, hearTable } from './runner.js';
+import { recover, hearFight, hearTable } from './runner.js';
 import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
 import * as stage from './stage.js';
@@ -33,7 +33,6 @@ export const title = 'Stage';
 
 let container = null;
 let unsubscribe = null;
-let ears = null;          // on the other screens: a fight takes the casts of the last minutes with it
 let campaign = null;
 let npcs = [];
 let lateQuests = false;   // they came after the first draw, so they stand last in the rail
@@ -72,12 +71,7 @@ export async function render(root) {
     moveLore(campaign).then((now) => { if (campaign === before) campaign = now; }, () => {});
   }
 
-  ears ||= live.subscribe(['events', 'encounters'], (news) => {
-    if (container.dataset.rendered === 'dm-stage') return;
-    const about = (kind) => news.gap || news.changes.some((c) => c.kind === kind);
-    if (about('events')) hearCasts();
-    if (about('encounters')) hearSeenTo();
-  });
+  stage.hearElsewhere(container);
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'events', 'encounters',
     'homebrew', 'npcs', 'scenes', 'pages', ...DM_CUSTOM],

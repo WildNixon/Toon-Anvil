@@ -348,8 +348,11 @@ const strength = (n) => (Math.abs(n) <= 2 ? 'a little' : Math.abs(n) >= 5 ? 'dee
 
 const view = { open: false, opening: null, form: null, ending: null, goOn: null, gates: new Set(), drafts: new Map(), edits: new Map(), tokens: new Map(), said: null, short: '' };
 
-/** The whole of it, for stage.js. It draws itself again. */
-export function socialPanel({ campaign } = {}) {
+let alone = false;        // on a tab of its own it stands open until the DM folds it
+
+/** The whole of it, for stage.js and the Screen. It draws itself again. */
+export function socialPanel({ campaign, open = false } = {}) {
+  alone = open;
   home = homeOf(campaign);
   // The Stage's own copy may be from before the last end.
   if (campaign?.id === home && !(camp?.id === home && String(camp.updatedAt || '') > String(campaign.updatedAt || ''))) camp = campaign;
@@ -368,9 +371,9 @@ function paint() {
   ];
   if (live.length) return [el('section', { class: 'panel talk-panel is-on', 'aria-label': 'A talk' }, ...top.filter(Boolean), ...troubles(live[0].id), ...onNow(live[0]), ...broken.map(damaged))];
   const ready = ours().filter((s) => s.state === 'ready');
-  const open = Boolean(late.length || view.form || view.opening || view.open);
+  const open = Boolean(late.length || view.form || view.opening || view.open || (alone && !view.shut));
   return [el('details', { class: 'panel desk-fold talk-panel', open, 'data-keep': 'fold:talk', 'data-opened': String(open),
-    onToggle: (e) => { view.open = e.target.open; } },
+    onToggle: (e) => { view.open = e.target.open; view.shut = !e.target.open; } },
     el('summary', {}, `A talk${ready.length ? ` (${ready.length} ready)` : ''}`),
     ...top.filter(Boolean),
     ...ready.map(readyRow), ...broken.map(damaged),
@@ -427,6 +430,15 @@ const blankForm = () => ({ made: newScene({ campaignId: home, title: '', cast: [
 const formOf = (s) => ({ made: s, isNew: false, title: s.title || '', cast: [...s.cast], after: s.after || '',
   objections: s.objections.length ? s.objections.map((o) => ({ ...o, picked: true })) : [blankObjection()],
   interest: s.interest ?? 2, patience: s.patience ?? 3, flat: s.flat === true, simple: s.simple === true, showInterest: s.showInterest === true, name: '', want: '' });
+
+/** For the DM's one screen: a new talk with these people, its form open. False while a talk is on. */
+export function readyTalkWith(cast) {
+  if (liveOnes().length) return false;
+  view.form = { ...blankForm(), cast: cast.slice(0, 3) };
+  paintTalks();
+  document.querySelector('.talk-form h4')?.focus();
+  return true;
+}
 
 function form(f) {
   const set = (patch) => { Object.assign(f, patch); paintTalks(); };

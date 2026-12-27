@@ -333,9 +333,9 @@ class ItemRulesOnTwoScreens(Bench):
         page.wait_for_selector("main button:visible")
         page.evaluate("async (r) => { await (await import('/core/db.js')).db.put('custom-items', r); }",
                       {**self.SASH, "effects": [*self.SASH["effects"], {"type": "save_bonus", "value": 1}, self.STRONG]})
-        if page.inner_text("#seat") != "Dungeon Master":
-            page.click("#seat")
-            page.wait_for_selector("#seat:text-is('Dungeon Master')")
+        if page.text_content("#seat").strip() != "Dungeon Master":
+            page.evaluate("() => document.querySelector('#seat').click()")          # it is in the fold of who plays
+            page.wait_for_function("() => document.querySelector('#seat').textContent.trim() === 'Dungeon Master'")
         page.evaluate("() => { location.hash = '#dm-world'; }")
         page.wait_for_timeout(300)
         page.evaluate("() => { location.hash = '#dm-setup'; }")

@@ -1,0 +1,72 @@
+/**
+ * The right side of the DM's desk, the same on every tab: what waits for the
+ * DM, what they looked up, the party with what they notice, the dice, and the
+ * tools that are used now and then, folded.
+ *
+ * Nothing here is a second copy. The fight's own questions are fightdesk.js, a
+ * trade is ui/trade.js, the table's levers and the voices are stage.js.
+ */
+
+import { el, getState } from '../../core/store.js';
+import * as session from '../../core/session.js';
+import { card, shows, trades } from '../../ui/trade.js';
+import { besidePlace } from '../../ui/beside.js';
+import { diceRail } from '../../ui/components/dicerail.js';
+import { doneStrip } from '../../ui/components/liveside.js';
+import { callShown, castsWaiting, hitsWaiting, lain, shocksWaiting, state as fight } from './runner.js';
+import * as desk from './fightdesk.js';
+import { partyPanel } from './party.js';
+import { hiddenPanel } from './hidden.js';
+import { readyList } from './reveal.js';
+import { suggestedPanel } from './suggested.js';
+import { deskTools } from './stage.js';
+import { fold } from './screen-parts.js';
+import { wordsPanel } from '../../ui/words.js';
+
+/** Everything somebody waits for an answer to. On Combat the fight's own stand with the fight. */
+function waiting(S, tab) {
+  const host = el('section', { class: 'desk-waits', 'aria-label': 'Waiting for you' });
+  const many = el('span', { class: 'chip warn' });
+  const list = el('div', { class: 'desk-waits-list' });
+  const none = el('p', { class: 'muted fine' }, 'Nobody waits for you.');
+  host.append(el('h2', { class: 'desk-side-name' }, 'Waiting for you ', many), list, none);
+  const asked = castsWaiting().length + hitsWaiting().length + shocksWaiting().length + (callShown() ? 1 : 0);
+  if (tab !== 'combat' && asked) {
+    list.append(...desk.top({ characters: getState().characters || [], sources: S.ctx.sources(), monsters: S.ctx.monsters, redraw: S.redraw }));
+  }
+  // Nobody waits for it, and it is told once: above the order on Combat, or in what top() says.
+  else if (tab !== 'combat') list.append(...desk.phoneLines({ characters: getState().characters || [] }));
+  const said = suggestedPanel({ campaign: S.campaign, redraw: S.redraw });
+  if (said) list.append(said);
+  const offers = el('div', { class: 'desk-trades' });
+  list.append(offers);
+  shows(offers, () => {
+    const open = session.isOpen() ? trades().filter((t) => t.state === 'waiting') : [];
+    offers.replaceChildren(...open.map((t) => card(t)));
+    const n = open.length + (tab === 'combat' ? 0 : asked) + (said ? 1 : 0);
+    many.textContent = String(n);
+    many.hidden = !n;
+    none.hidden = Boolean(n);
+  });
+  return host;
+}
+
+/** The Stage's tools, made once for each drawing: Combat has one of them, the side the rest. */
+export const toolsFor = (S, onCampaign) => deskTools({ ctx: S.ctx, campaign: S.campaign, npcs: S.people, redraw: S.redraw, onCampaign });
+
+export function deskSide(S, tab, tools) {
+  const heroes = getState().characters || [];
+  return el('aside', { class: 'desk-side', 'aria-label': 'Beside the work' },
+    waiting(S, tab),
+    besidePlace(),
+    session.isOpen() && fight.started ? doneStrip(fight.round || 0, fight.fightId) : null,
+    // Who hides, and what each foe makes of it.
+    hiddenPanel(heroes, { foes: fight.combatants, statOf: (c) => (c.kind === 'pc' ? null : desk.statOf(c, S.ctx.monsters)), laid: lain, redraw: S.redraw }),
+    el('div', { class: 'desk-party' }, partyPanel(heroes, S.ctx.sources(), { packs: true, saves: false })),
+    session.isOpen() ? fold('dice', 'Dice', diceRail(heroes), true) : null,
+    session.isOpen() ? fold('words', 'Words', wordsPanel(), true) : null,
+    tools.table,
+    S.campaign ? readyList(S.campaign) : null,
+    fold('ambience', 'Ambience', tools.ambience),
+    fold('voice', 'Voice', tools.voice));
+}

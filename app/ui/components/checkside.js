@@ -132,8 +132,17 @@ const ASKS_AGAIN = (c) => c.kind === 'table' || (c.kind === 'events' && c.id ===
  * any news after a read that failed. With no table, or in the DM's seat, there
  * is nothing. When it cannot be read the last answer stays.
  */
-export async function readChecks(news = null) {
-  if (!session.isOpen() || session.isDm()) { calls = []; unread = true; return; }
+let latest = null;
+export function readChecks(news = null) {
+  const mine = readNow(news);
+  latest = mine;
+  return mine;
+}
+let toldOf = () => {};
+/** Who shows on the other screens that a check waits: called after each read. */
+export const onChecks = (fn) => { toldOf = fn; };
+async function readNow(news) {
+  if (!session.isOpen() || session.isDm()) { calls = []; unread = true; toldOf(); return; }
   listen();
   if (!unread && news && !news.gap && news.changes?.length && !news.changes.some(ASKS_AGAIN)) return;
   reads += 1;
@@ -141,7 +150,8 @@ export async function readChecks(news = null) {
   try {
     const owned = [...(session.ownedCharacterIds() || [])];
     const lines = owned.length ? await logOf(CHECK_TYPES) : [];
-    if (mine !== reads) return;
+    // A newer read is on its way. Who asked for this one draws when that is there.
+    if (mine !== reads) { await latest; return; }
     // A call belongs to the table that was open when the server wrote it down.
     calls = readCalls(lines, { heroes: owned, since: session.current()?.createdAt || null }).filter((c) => !c.closed);
     unread = false;
@@ -159,6 +169,7 @@ export async function readChecks(news = null) {
   for (const [key, k] of kept) {
     if (!k.sent && !tried.has(k.id) && !sending.has(key)) { tried.add(k.id); push(key); }
   }
+  toldOf();
 }
 
 /**
@@ -351,6 +362,15 @@ function answeredLine(c) {
     `${whose(c, ', ')}${askWords(c.ask, sources().equipment)}: ${total}, ${how}.`);
 }
 
+/** The phone buzzes for the asking, once for each call, on whatever screen it is. */
+export function knock() {
+  if (calls.some((c) => !answered(c) && !buzzed.has(c.call) && !kept.has(keyOf(c)))) {
+    buzz([90, 60, 90]);
+    sfx.play('dm-asks');
+  }
+  for (const c of calls) buzzed.add(c.call);
+}
+
 /**
  * What a check asks of this seat: a card for each hero who owes an answer, and
  * a line for each who gave one, until the DM closes the check. The buzz is for
@@ -360,12 +380,7 @@ export function checkPanels(redraw) {
   drawAgain = redraw;
   drawnFor = here();
   if (!session.isOpen() || session.isDm()) return [];
-  const owed = calls.filter((c) => !answered(c));
-  if (owed.some((c) => !buzzed.has(c.call) && !kept.has(keyOf(c)))) {
-    buzz([90, 60, 90]);
-    sfx.play('dice');
-  }
-  for (const c of calls) buzzed.add(c.call);
+  knock();
   if (held && !calls.some((c) => keyOf(c) === held)) held = null;
   giveFocus();
   return calls.map((c) => (answered(c) ? answeredLine(c) : askCard(c, redraw)));

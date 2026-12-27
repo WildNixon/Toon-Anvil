@@ -32,11 +32,11 @@ class Together(Asked):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), **BOTH})
 
     def phone(self, token, who="kim"):
-        page = self.opened("sheet", token, "player")
+        page = self.opened("now", token, "player")
         if who != "kim":
             page.evaluate("(who) => localStorage.setItem('toonanvil.lastCharacter', who)", who)
             page.reload()
-            page.wait_for_selector("main [data-rendered='sheet'] button:visible")
+            page.wait_for_selector("main button:visible")
             page.sent.clear()
         return page
 

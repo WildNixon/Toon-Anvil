@@ -28,6 +28,21 @@ function shrink(src) {
   });
 }
 
+/** What came back, no bigger than it has to be. Pixel art is small already and stays as it is. */
+async function small(src) {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  return img.naturalWidth <= EDGE && img.naturalHeight <= EDGE && src.length < 200000 ? src : shrink(src);
+}
+
+/** A picture for another job than a face. The DM always reads the words first. { ok, image } or { ok, reason }. */
+export async function drawFor(job, prompt, { full = false } = {}) {
+  const r = await onTerms(job, (agreed) => generateImage({ capability: job, prompt, agreed }), { words: prompt, always: true });
+  if (!r.ok) return r;
+  try { return { ok: true, image: full ? r.image : await small(r.image) }; } catch { return { ok: false, reason: 'What came back is not a picture.' }; }
+}
+
 const running = new Map();   // the words -> the picture on its way: asked for twice is still one
 
 /**

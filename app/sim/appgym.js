@@ -6268,7 +6268,8 @@ export const SUITES = [
           // module actually asks for it by name.
           const SOURCES = ['/modes/dm/panels.js', '/modes/settings/settings.js',
             '/modes/sheet/sheet.js', '/modes/dm/deck.js',
-            '/core/portraits.js', '/core/providers.js', '/modes/dm/soundboard.js', '/modes/dm/prep.js', '/modes/dm/social.js'];
+            '/core/portraits.js', '/core/providers.js', '/modes/dm/soundboard.js', '/modes/dm/prep.js', '/modes/dm/social.js',
+            '/modes/dm/screen-model.js', '/modes/dm/screen-things.js'];
           const src = (await Promise.all(SOURCES.map((u) => fetch(u)
             .then((r) => (r.ok ? r.text() : '')).catch(() => '')))).join(' ');
           for (const cap of cat.filter((x) => x.status === 'built')) {
@@ -6297,8 +6298,11 @@ export const SUITES = [
           const real = window.fetch;
           const was = localStorage.getItem('toonanvil.token');
           const keys = [];
+          const { refs } = await import('/core/store.js');
+          const seated = refs.seat;
           try {
             localStorage.setItem('toonanvil.token', 'gym-seat');
+            refs.seat = () => 'dm';
             window.fetch = async (url, o) => {
               keys.push(o?.headers?.['X-Toon-Token']);
               return new Response('{}', { status: 200 });
@@ -6307,8 +6311,14 @@ export const SUITES = [
             await providers.generateImage({ prompt: 'a door' });
             await providers.searchSounds({ query: 'rain' });
             await providers.generateSound({ prompt: 'a bell' });
+            for (const seat of ['player', 'alone']) {
+              refs.seat = () => seat;
+              const made = await providers.generateText({ prompt: 'hello' });
+              c.eq([made.ok, keys.length], [false, 4], `and from the seat "${seat}" nothing is asked for`);
+            }
           } finally {
             window.fetch = real;
+            refs.seat = seated;
             if (was) localStorage.setItem('toonanvil.token', was); else localStorage.removeItem('toonanvil.token');
           }
           c.eq(keys, Array(4).fill('gym-seat'), 'every call says which seat it comes from');
@@ -9277,11 +9287,12 @@ export const SUITES = [
           c.feature('seat', 'nav', 'shell', 'grants', 'lobby');
           // A miniature MODES table carrying every flag the rule reads.
           const MODES = [
-            { id: 'sheet', shell: 'player' }, { id: 'build', shell: 'player' },
+            { id: 'now', shell: 'player' }, { id: 'sheet', shell: 'player' },
+            { id: 'pack', shell: 'player' }, { id: 'build', shell: 'player' },
             { id: 'combat', shell: 'player', soloOnly: true },
             { id: 'shop', shell: 'player' },
             { id: 'table', shell: 'player', tableOnly: true },
-            { id: 'dm-stage', shell: 'dm' }, { id: 'dm-deck', shell: 'dm' },
+            { id: 'dm-screen', shell: 'dm' }, { id: 'dm-stage', shell: 'dm' }, { id: 'dm-deck', shell: 'dm' },
             { id: 'dm-prep', shell: 'dm' }, { id: 'dm-world', shell: 'dm' }, { id: 'dm-book', shell: 'dm' },
             { id: 'dm-story', shell: 'dm' },
             { id: 'dm-setup', shell: 'dm' },
@@ -9295,7 +9306,7 @@ export const SUITES = [
           // which is deliberate: the boot mode falls back to the FIRST
           // visible mode, and a lobby earlier in the list would silently
           // move the DM's home screen.
-          const DM_SHELL = 'dm-stage,dm-deck,dm-prep,dm-world,dm-book,dm-story,dm-setup,'
+          const DM_SHELL = 'dm-screen,dm-stage,dm-deck,dm-prep,dm-world,dm-book,dm-story,dm-setup,'
             + 'settings,lobby';
 
           // The claim worth pinning: the DM's app is the SAME app solo and
@@ -9327,7 +9338,7 @@ export const SUITES = [
 
           c.eq(ids({ tableOpen: false, seat: 'player',
             forgeOpen: false, hasGrant: false }).join(','),
-          'sheet,build,combat,shop,settings,lobby',
+          'now,sheet,pack,build,combat,shop,settings,lobby',
           'solo player seat keeps Build and Combat - no DM to gate them');
 
           // The lobby is in BOTH shells and survives every gate, because
@@ -9343,6 +9354,30 @@ export const SUITES = [
             c.ok(ids(args).includes('lobby'),
               `the lobby survives ${JSON.stringify(args)}`);
           }
+        },
+      },
+      {
+        id: 'five_places',
+        title: 'Five places for each seat, and every old address still in one of them',
+        async run(c) {
+          c.feature('nav', 'shell');
+          const { menuOf, placeOf } = await import('../core/places.js');
+          const names = (menu) => menu.places.map((p) => p.label).join(',');
+          const dmIds = ['dm-screen', 'dm-stage', 'dm-deck', 'dm-prep', 'dm-world', 'dm-book', 'dm-story', 'dm-setup', 'settings', 'lobby'];
+          const dm = menuOf('dm', dmIds);
+          c.eq(names(dm), 'Main,Combat,Out of combat,Talk,Campaign', 'the DM has five');
+          const atTable = menuOf('player', ['now', 'sheet', 'pack', 'shop', 'table', 'chronicle', 'rp', 'settings', 'lobby']);
+          c.eq(names(atTable), 'Now,Hero,Pack,Story,Party', 'a player at a table has five');
+          c.ok(!atTable.more.includes('build'), 'Build stays hidden while the forge is closed');
+          const alone = menuOf('player', ['now', 'sheet', 'pack', 'build', 'combat', 'shop', 'chronicle', 'rp', 'settings', 'lobby']);
+          c.eq(names(alone), 'Now,Hero,Pack,Story,Combat', 'and one who plays alone has five');
+          c.ok(alone.more.includes('build'), 'with Build behind the name');
+          for (const id of dmIds.filter((x) => x !== 'settings')) c.ok(placeOf(dm.places, id, 'main') || dm.more.includes(id), `${id} can be reached`);
+          c.eq(placeOf(dm.places, 'dm-stage')?.id, 'combat', 'the old Stage counts as Combat');
+          c.eq(placeOf(dm.places, 'dm-screen', 'talk')?.id, 'talk', 'a part of a screen has its own place');
+          c.eq(placeOf(atTable.places, 'shop')?.id, 'pack', 'the Market is in Pack');
+          c.eq(placeOf(atTable.places, 'rp')?.id, 'story', 'Roleplay is in Story');
+          c.eq(placeOf(atTable.places, 'settings'), null, 'and Settings is in none');
         },
       },
             {

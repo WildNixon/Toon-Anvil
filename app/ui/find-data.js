@@ -14,7 +14,7 @@
 import { classNamed, getState, plainLinks, refs, sources, watch } from '../core/store.js';
 import { compendium, compendiumWithCustom, db } from '../core/db.js';
 import { CAMPAIGN_KEY, castOf, listMaps, mapIsShown } from '../core/campaign.js';
-import { CATEGORIES, describe, EVENT_TYPES, forCampaign, wholeLog } from '../core/events.js';
+import { CATEGORIES, describe, EVENT_TYPES, forCampaign, OF_A_RULE, wholeLog } from '../core/events.js';
 import { isShownPage, keepPages, pagesOf, partsOf, shownTo } from '../core/pages.js';
 import { QUICK_FOES } from '../core/fight.js';
 import { asSeen, STATES, stepsOf } from '../core/quests.js';
@@ -22,6 +22,7 @@ import { lineOf as lineOfEvent } from '../core/timeline.js';
 import { derive } from '../core/derive.js';
 import { standingWords } from '../core/regard.js';
 import { isVeiled } from '../core/veil.js';
+import { shownRules, stateSays, valueSays } from '../core/tablerules.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { makeFinder } from './find-index.js';
@@ -30,7 +31,7 @@ import { makeFinder } from './find-index.js';
 export const GROUPS = {
   people: 'People', pages: 'Pages', places: 'Regions', factions: 'Factions', maps: 'Maps and pins',
   fights: 'Prepared fights', heroes: 'Heroes', monsters: 'Monsters', spells: 'Spells',
-  items: 'Magic items', rules: 'Rules', events: 'What happened',
+  items: 'Magic items', house: 'Rules of this table', rules: 'Rules', events: 'What happened',
 };
 const PAGE = { lore: 'Lore', place: 'Place', quest: 'Quest', handout: 'Handout', event: 'On the timeline', recap: 'Recap' };
 const CUSTOM = { 'custom-monsters': 'monsters', 'custom-items': 'items', 'custom-spells': 'spells' };
@@ -64,6 +65,7 @@ export function openFinds(changed) {
     if (mine.seat !== seatNow()) { forgetFinds(); changed({ gone: true }); } else mine.read(news);
   });
   const stopOwn = session.onOwnChange(() => { if (mine.seat !== seatNow()) { forgetFinds(); changed({ gone: true }); } });
+  const stopRules = watch('tableRules', () => { if (mine.seat === seatNow()) mine.house(); });
   const stopHeroes = watch('characters', () => { if (mine.seat === seatNow()) mine.heroes(); });
   return {
     finder: mine.finder,
@@ -78,6 +80,7 @@ export function openFinds(changed) {
       stop();
       stopOwn();
       stopHeroes();
+      stopRules();
       mine.told.delete(changed);
       if (held === mine && !mine.told.size && !session.isDm()) forgetFinds();
       if (held?.seat !== seatNow()) forgetFinds();
@@ -202,6 +205,22 @@ function makeHeld(seat) {
       record: { hero: c, own: !dm && (session.isOpen() ? session.mayEdit(c) : c.id === own) } })));
   }
 
+  /**
+   * The rules the table plays by. A player finds what the DM plays in another way
+   * and has shown, which is what their own page "House rules" has: shownRules().
+   */
+  function drawHouse() {
+    const rules = getState().tableRules;
+    if (!rules) { put('house', []); return; }
+    const page = dm ? { id: 'all', name: 'Mechanics', about: 'Every rule of this table, and what a change would do' }
+      : { id: 'all', name: 'House rules at this table', about: 'What your DM plays in another way than the book' };
+    const family = new Map(rules.families.map((f) => [f.id, f.name]));
+    put('house', [{ ...page, record: { page: page.about } }, ...(dm ? rules.list : shownRules(rules)).map((r) => ({
+      id: r.id, name: r.state.on || dm ? r.name : r.offName || r.name, about: `${family.get(r.family) || 'Rule'}, ${stateSays(r).toLowerCase()}`, hidden: dm && r.secret,
+      text: () => words(r.says, r.also || [], r.settings.filter((s) => dm || !s.dm).map((s) => `${s.says}: ${valueSays(s, s.now)}`)), record: r }))]);
+  }
+  me.house = drawHouse;
+
   const spellLine = (s) => `${s.level ? `Level ${s.level}` : 'Cantrip'}, ${s.school || 'spell'}`;
   const spellEntry = (s) => ({ id: s.id, name: s.name, about: spellLine(s), text: s.text, record: s });
   const itemEntry = (i) => ({ id: i.id, name: said(i.name) || 'No name', about: [i.rarity, i.kind].filter(Boolean).join(' '),
@@ -258,6 +277,10 @@ function makeHeld(seat) {
   /** On the owner's own computer, what the server would have kept from a player. */
   function openToPlayers(ev) {
     if (['section_filed', 'clock_effect', 'social_turn'].includes(ev.type)) return false;
+    // A line of a rule goes with the rule: one that is secret now takes its old lines with it.
+    const named = [ev.rule, ev.payload?.rule].filter((r) => r !== undefined && r !== null);
+    const known = (r) => Boolean(getState().tableRules?.get(r) && !getState().tableRules.get(r).secret);
+    if ((named.length || OF_A_RULE.includes(ev.type)) && !(named.length && named.every(known))) return false;
     const list = { clock_advanced: 'clocks', faction_standing: 'factions' }[ev.type];
     return !list || some(me.campaign?.[list]).some((x) => x.public
       && x.id === (list === 'clocks' ? ev.payload?.clockId : ev.payload?.factionId));
@@ -340,6 +363,7 @@ function makeHeld(seat) {
   me.start = () => {
     hideLog();
     drawHeroes();
+    drawHouse();
     const first = !begun;
     begun = true;
     // The Deck has just read them all.

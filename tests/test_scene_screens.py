@@ -149,7 +149,7 @@ class Evening(Screens):
         return dm
 
     def phone(self, width=360):
-        page = self.open("sheet", token=self.kim)
+        page = self.open("now", token=self.kim)
         page.set_viewport_size({"width": width, "height": 780})
         return page
 
@@ -398,7 +398,7 @@ class ThePhone(Evening):
         self.assertFalse(page.evaluate("() => document.querySelector('.talk-card').open"))
         above = page.evaluate("() => document.querySelector('.on-deck').getBoundingClientRect().top < document.querySelector('.talk-card').getBoundingClientRect().top")
         self.assertTrue(above)
-        self.assertTrue(page.evaluate("() => document.querySelector('.talk-card').getBoundingClientRect().top < document.querySelector('#hp-amount').getBoundingClientRect().top"))
+        self.assertTrue(page.evaluate("() => document.querySelector('.talk-card').getBoundingClientRect().top < document.querySelector('.act-bar').getBoundingClientRect().top"))
         page.click(".talk-card > summary")
         page.click(".talk-card .talk-pick:has-text('Deceive')")
         page.evaluate("() => document.querySelectorAll('.talk-card details').forEach((d) => { d.open = true; })")

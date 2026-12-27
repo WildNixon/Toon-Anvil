@@ -308,7 +308,7 @@ class OnTheSheet(Making):
         self.shows(page, "Making 20 Arrows, 0 of 1 day", MAKING)
         self.shows(page, "Every long rest counts as a day of work, until you put it aside.", MAKING)
         self.assertEqual((self.kim()["making"]["campaignId"], self.kim()["making"]["since"]), (None, 0))
-        self.press(page, "Overview")
+        self.press(page, "Numbers")
         self.press(page, "Long rest")
         self.came(lambda: self.kim().get("restDay"), 1)
         # Nothing lands by itself: nobody turned a day.

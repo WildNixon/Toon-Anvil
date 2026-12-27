@@ -436,7 +436,7 @@ class AnEvening(crew.Fight):
         """Steps 2 and 4.2 of the script, pressed in its order."""
         self.keep("characters", {**self.disk("characters", "ann"), "background": "acolyte"})      # Insight, and Religion
         dm = self.dm_page = self.desk()
-        ann, kim = self.open("sheet", token=self.ann), self.open("sheet", token=self.kim)
+        ann, kim = self.open("now", token=self.ann), self.open("now", token=self.kim)
         dm.click(".talk-panel > summary")
         self.press(dm, "Open it", ".talk-panel")
         self.press(dm, "Open it", ".talk-ask")
@@ -456,6 +456,7 @@ class AnEvening(crew.Fight):
         self.shows(ann, "The DM used it.", ".talk-card")
         self.assertEqual(self.disk("scenes", scenes.TALK["id"])["turns"][-1]["token"]["text"], "I asked the ferryman")
 
+        ann.click("#modes [data-place='hero']")
         ann.click(".help-out")
         ann.wait_for_selector(".action-sheet select")
         ann.select_option(".action-sheet select", label="Religion")
@@ -475,7 +476,7 @@ class AnEvening(crew.Fight):
 
     def test_what_it_counts_is_what_was_played(self):
         dm = self.dm_page = self.desk()
-        ann, kim = self.open("sheet", token=self.ann), self.open("sheet", token=self.kim)
+        ann, kim = self.open("now", token=self.ann), self.open("now", token=self.kim)
         self.talk(dm, ann)
         self.thing()
         self.check(dm, ann, kim)
@@ -485,6 +486,7 @@ class AnEvening(crew.Fight):
         ann.click(".react-bar button:text-is('Reaction!')")
         self.press(dm, "They react", ".react-call")
         ann.evaluate(scenes.FALLS, 0.99)
+        ann.click("#modes [data-place='hero']")
         ann.click(".attack button.act")
         dm.wait_for_selector(".hit-call")
         dm.click(".hit-call button:has-text('Ogre')")
@@ -496,7 +498,7 @@ class AnEvening(crew.Fight):
         dm.click(".call-form button:text-matches('^Ask')")
         kim.fill("[data-keep^='save-total:']", "3")
         kim.click(".save-hand button:text-is('Send')")
-        ann.click("button:text-matches('^Roll it')")
+        ann.click(".card-up button:text-matches('^Roll it')")
         self.came(lambda: len(self.story("save_rolled")), 2)
         self.shows(dm, "Apply to 2", ".call-open")
         dm.click(crew.APPLY)
