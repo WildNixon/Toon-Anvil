@@ -752,7 +752,7 @@ function tableStrip() {
   const words = session.wordsOpen();
   panel.append(el('div', { class: 'desk-row' },
     el('span', { class: 'chip' }, words ? 'Words between players: on' : 'Words between players: off'),
-    el('span', { class: 'muted fine grow' }, words ? 'They can write to each other. You see that they did, and to whom, and not what.' : 'They can still write to you, and you to them.'),
+    el('span', { class: 'muted fine grow' }, words ? 'They can write to each other. You see that they did, and to whom, and not what. The text stands in the log file on this computer, and stays there.' : 'They can still write to you, and you to them.'),
     el('button', { class: 'act ghost small', 'data-keep': 'table:words', 'aria-label': words ? 'Turn off words between players' : 'Turn on words between players', onClick: async () => {
       const out = await session.setWords(!words);
       if (!out.ok) toast(out.error || 'That did not change. Try again.', 'bad');

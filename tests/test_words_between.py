@@ -118,6 +118,33 @@ class Words(Table):
         for kind in ("Word", "word ", " WORD"):
             self.assertEqual(self.word("ann", "bob", type=kind).status, 403, kind)
 
+    def test_a_name_that_comes_round_again_is_another_person(self):
+        self.word("ann", "bob")
+        bob = self.seats["bob"]
+        self.send("/api/table/leave", {}, bob)
+        # As when two hundred others have left since, and the name is free.
+        path = self.sandbox.data / "table.json"
+        path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "left": []}), encoding="utf-8")
+        code = self.get("/api/table", token=self.dm).body.get("code") or json.loads(path.read_text(encoding="utf-8"))["code"]
+        seat = self.join(code, "Bob")
+        self.assertEqual(seat["profile"]["id"], "p-bob")
+        self.post("/api/table/claim", {"characterId": "bob"}, token=seat["token"])
+        self.assertNotIn(SECRET, json.dumps(self.get("/api/events", token=seat["token"]).body))
+
+    def test_a_word_to_everybody_is_for_that_evening(self):
+        self.word("dm", "party", "A bell rings")
+        self.assertEqual([e["wrote"] for e in self.log("bob")], [False])
+        self.send("/api/table/close", {}, self.dm)
+        seat = self.join(self.open_table()["code"], "Bob")["token"]
+        self.post("/api/table/claim", {"characterId": "bob"}, token=seat)
+        self.assertNotIn("A bell rings", json.dumps(self.get("/api/events", token=seat).body))
+
+    def test_who_wrote_it_is_told_and_no_token_stands_in_the_log(self):
+        self.word("ann", "bob")
+        self.assertEqual([[e["wrote"] for e in self.log(w)] for w in ("ann", "bob")], [[True], [False]])
+        text = (self.sandbox.data / "events.jsonl").read_text(encoding="utf-8")
+        self.assertFalse([t for t in self.seats.values() if t in text])
+
     def test_a_player_cannot_name_the_seats(self):
         self.word("ann", "bob", seats=["x|p-cid"])
         kept = json.loads((self.sandbox.data / "events.jsonl").read_text(encoding="utf-8").splitlines()[-1])

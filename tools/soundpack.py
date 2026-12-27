@@ -27,7 +27,7 @@ def names() -> set[str]:
 def _told(folder: Path) -> dict:
     """What the list says. A list nobody can read is no reason for silence."""
     try:
-        said = json.loads((folder / "sounds.json").read_text(encoding="utf-8"))
+        said = json.loads((folder / "sounds.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, RecursionError):
         return {}
     return {k: v for k, v in said.items() if isinstance(v, dict)} if isinstance(said, dict) else {}
@@ -38,11 +38,19 @@ def _number(value, low: float, high: float):
     return value if good else None
 
 
+def _ours(folder: Path, name: str) -> bool:
+    """A file that lies here, and not a link to one that lies elsewhere."""
+    path = folder / f"{name}.mp3"
+    return path.is_file() and not path.is_symlink() and path.resolve().parent == folder.resolve()
+
+
 def listing(folder: Path, *, whole: bool = False) -> dict:
     """{name: {v, volume, start, length}}. `whole` adds how each was made: for the DM."""
     told, out = _told(folder), {}
     for name in sorted(names()):
         try:
+            if not _ours(folder, name):
+                continue
             at = (folder / f"{name}.mp3").stat()
         except OSError:
             continue
@@ -55,20 +63,43 @@ def listing(folder: Path, *, whole: bool = False) -> dict:
 
 
 def find(folder: Path, name: str) -> Path | None:
-    return folder / f"{name}.mp3" if name in names() and (folder / f"{name}.mp3").is_file() else None
+    return folder / f"{name}.mp3" if name in names() and _ours(folder, name) else None
 
 
-def _write(path: Path, body: bytes) -> None:
-    part = path.with_name(f".{path.name}.{os.getpid()}.part")
-    part.write_bytes(body)
-    os.replace(part, path)
+def _save(folder: Path, told: dict, name: str = "", body: bytes = b"") -> None:
+    """The list, and a sound with it. All of it is on the disk before anything
+    that is there moves: a full disk takes nothing away."""
+    new = {"sounds.json": json.dumps(told, indent=1, ensure_ascii=False).encode("utf-8")}
+    if name:
+        new = {f"{name}.mp3": body, **new}
+    parts = {file: folder / f".{file}.{os.getpid()}.part" for file in new}
+    try:
+        for file, part in parts.items():
+            part.write_bytes(new[file])
+        for file, part in parts.items():
+            if file != "sounds.json" or not _readable(folder):
+                _put_away(folder, file)
+            os.replace(part, folder / file)
+    finally:
+        for part in parts.values():
+            part.unlink(missing_ok=True)
 
 
-def _put_away(folder: Path, name: str) -> None:
-    here = folder / f"{name}.mp3"
+def _readable(folder: Path) -> bool:
+    """Is the list one that _told could read? If not, it is set aside and not written over."""
+    try:
+        return isinstance(json.loads((folder / "sounds.json").read_text(encoding="utf-8-sig")), dict)
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError, RecursionError):
+        return False
+
+
+def _put_away(folder: Path, file: str) -> None:
+    here = folder / file
     if here.is_file():
         (folder / "old").mkdir(parents=True, exist_ok=True)
-        os.replace(here, folder / "old" / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**6:06d}.mp3")
+        os.replace(here, folder / "old" / f"{here.stem}-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**6:06d}{here.suffix}")
 
 
 def is_mp3(body: bytes) -> bool:
@@ -96,10 +127,7 @@ def keep(folder: Path, name, audio, about) -> str | None:
             row[key] = number
     with _lock:
         folder.mkdir(parents=True, exist_ok=True)
-        told = _told(folder)
-        _put_away(folder, name)
-        _write(folder / f"{name}.mp3", body)
-        _write(folder / "sounds.json", json.dumps({**told, name: row}, indent=1, ensure_ascii=False).encode("utf-8"))
+        _save(folder, {**_told(folder), name: row}, name, body)
     return None
 
 
@@ -108,8 +136,8 @@ def drop(folder: Path, name) -> str | None:
     if not isinstance(name, str) or name not in names():
         return "The app has no sound of that name."
     with _lock:
-        _put_away(folder, name)
         told = _told(folder)
         if told.pop(name, None) is not None:
-            _write(folder / "sounds.json", json.dumps(told, indent=1, ensure_ascii=False).encode("utf-8"))
+            _save(folder, told)
+        _put_away(folder, f"{name}.mp3")
     return None

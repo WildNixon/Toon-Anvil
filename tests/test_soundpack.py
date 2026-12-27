@@ -5,9 +5,11 @@ import re
 import subprocess
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import mock
 
 import tests.test_words as words
+from tools import soundpack
 from tests._harness import LiveServer
 from tests.test_v36_keys import Kept, connectors
 from tests.test_words import Screens
@@ -37,6 +39,7 @@ class TheFolder(LiveServer):
         self.assertEqual((row["prompt"], row["volume"], row["start"], row["length"], "colour" in row), ("wax", 0.5, 0.1, 0.7, False))
         got = self.get("/api/sounds/letter.mp3")
         self.assertEqual((got.status, got.headers["Content-Type"], got.raw), (200, "audio/mpeg", MP3))
+        self.assertEqual(got.headers["X-Content-Type-Options"], "nosniff")
         self.keep(audio=url(OTHER))
         self.assertEqual(self.get("/api/sounds/letter.mp3").raw, OTHER)
         self.assertNotEqual(self.get("/api/sounds").body["sounds"]["letter"]["v"], row["v"])
@@ -77,6 +80,41 @@ class TheFolder(LiveServer):
             (self.folder() / "sounds.json").write_text(text)
             row = self.get("/api/sounds").body["sounds"]["letter"]
             self.assertEqual((row["volume"], row["start"], row["length"]), (1, 0, None))
+
+
+    def test_a_list_edited_by_hand_loses_nothing(self):
+        self.keep(name="item")
+        path = self.folder() / "sounds.json"
+        path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+        self.assertEqual(set(self.keep().body["sounds"]), {"item", "letter"})
+        self.assertIn("item", json.loads(path.read_text(encoding="utf-8")))
+        path.write_text("{ broken")
+        self.assertEqual(self.keep().status, 200)
+        self.assertIn("{ broken", [p.read_text() for p in (self.folder() / "old").glob("sounds-*.json")])
+
+    def test_a_full_disk_takes_nothing_away(self):
+        with TemporaryDirectory() as at:
+            folder = Path(at)
+            self.assertIsNone(soundpack.keep(folder, "letter", url(), {}))
+            was, write = sorted(p.name for p in folder.iterdir()), Path.write_bytes
+
+            def full(path, body):
+                write(path, body[:10])
+                raise OSError(28, "No space left on device")
+            with mock.patch.object(Path, "write_bytes", full), self.assertRaises(OSError):
+                soundpack.keep(folder, "letter", url(OTHER), {})
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), was)
+            self.assertEqual((folder / "letter.mp3").read_bytes(), MP3)
+
+    def test_a_link_goes_nowhere(self):
+        self.folder().mkdir()
+        (self.sandbox.data / "secret.txt").write_text("tokens")
+        try:
+            (self.folder() / "letter.mp3").symlink_to(self.sandbox.data / "secret.txt")
+        except OSError:
+            self.skipTest("no links on this computer")
+        self.assertEqual(self.get("/api/sounds").body["sounds"], {})
+        self.assertEqual(self.get("/api/sounds/letter.mp3").status, 404)
 
 
 class TheRepo(unittest.TestCase):

@@ -23,9 +23,9 @@ export function namesOf(ev, characters) {
 
 /** The words for this seat that it did not write itself, oldest first. */
 export async function forMe() {
-  const mine = session.me()?.characterIds || [];
   const all = (await logOf(['word'])).filter((e) => !e.payload?.closed);
-  return all.filter((e) => (session.isDm() ? e.payload?.to === 'dm' : !mine.includes(e.characterId) && (mine.includes(e.payload?.to) || e.payload?.to === 'party')));
+  // The server gives a player the words of their own seat alone, and says which they wrote.
+  return all.filter((e) => (session.isDm() ? e.payload?.to === 'dm' : !e.wrote));
 }
 
 /** Whom this seat can write to: [[id, name]]. */

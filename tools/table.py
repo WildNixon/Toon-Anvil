@@ -2845,9 +2845,11 @@ WORD = "word"
 WORD_LONG = 300
 
 
-def _seat_key(data: dict, seat) -> str:
-    """One person's seat of one evening. The next evening gives out the same names."""
-    return f"{data.get('createdAt')}|{seat}"
+def _seat_keys(data: dict, seat) -> list[str]:
+    """What only this seat has: its token, unreadable. Its name comes round again,
+    on the next evening or once enough others have left; a token never does."""
+    return [hashlib.sha256(f"word|{token}".encode()).hexdigest()[:32]
+            for token, t in (data.get("tokens") or {}).items() if t.get("profileId") == seat]
 
 
 def word_for(ev: dict, profile: dict | None, seen: dict | None = None) -> bool:
@@ -2856,21 +2858,23 @@ def word_for(ev: dict, profile: dict | None, seen: dict | None = None) -> bool:
     word was to a person. One without seats is from before they were kept."""
     if profile is None or profile.get("role") == "dm":
         return True
-    line, seats = ev.get("payload"), ev.get("seats")
-    if not ev.get("characterId") and isinstance(line, dict) and line.get("to") == "party":
-        return bool(profile.get("characterIds"))
     seen = {} if seen is None else seen
     if "seat" not in seen:
-        seen["seat"] = _seat_key(read(), profile.get("id"))
-    return isinstance(seats, list) and seen["seat"] in seats
+        seen["seat"] = set(_seat_keys(read(), profile.get("id")))
+    seats = ev.get("seats")
+    return isinstance(seats, list) and any(isinstance(s, str) and s in seen["seat"] for s in seats)
+
+
+def _no_seats(ev: dict) -> dict:
+    return {k: v for k, v in ev.items() if k not in ("seats", "wrote")}
 
 
 def closed_word(ev: dict) -> dict:
     """A word between two players, for whoever is neither of them. Whose seats
     they were goes to nobody."""
     line = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
-    if ev.get("type") == WORD and "seats" in ev:
-        ev = {k: v for k, v in ev.items() if k != "seats"}
+    if ev.get("type") == WORD:
+        ev = _no_seats(ev)
     if ev.get("type") != WORD or not ev.get("characterId") or line.get("to") == "dm":
         return ev
     return {**ev, "summary": "A word between two players, for them alone", "payload": {"to": line.get("to"), "closed": True}}
@@ -2904,11 +2908,14 @@ def plain_word(ev: dict, profile: dict | None = None) -> dict:
     if ev.get("type") != WORD:
         return ev
     data, to = read(), ev["payload"]["to"]
-    seats = [_seat_key(data, p["id"]) for p in (data.get("profiles") or {}).values()
-             if p.get("role") != "dm" and (p["id"] == (profile or {}).get("id") or to in (p.get("characterIds") or []))]
+    by = _seat_keys(data, profile["id"]) if profile and profile.get("role") != "dm" else []
+    seats = by + [key for p in (data.get("profiles") or {}).values()
+                  if p.get("role") != "dm" and p["id"] != (profile or {}).get("id")
+                  and (to == "party" or to in (p.get("characterIds") or []))
+                  for key in _seat_keys(data, p["id"])]
     out = {k: ev[k] for k in ("id", "ts", "type", "characterId", "v") if isinstance(ev.get(k), (str, int))}
     said = ev["payload"]["text"].strip()
-    return {**out, "cat": "journal", "summary": said, "payload": {"to": to, "text": said}, "seats": seats}
+    return {**out, "cat": "journal", "summary": said, "payload": {"to": to, "text": said}, "seats": seats, "wrote": by}
 
 
 # --------------------------------------------------------------------------
@@ -3136,7 +3143,9 @@ def redact_events(events: list, profile: dict | None) -> list:
         if not event_is_there(ev, profile, seen):
             continue
         if kind == WORD:                # whose seats they were goes to nobody
-            out.append({k: v for k, v in ev.items() if k != "seats"})
+            by = ev.get("wrote")
+            mine = isinstance(by, list) and any(isinstance(k, str) and k in seen["seat"] for k in by)
+            out.append({**_no_seats(ev), "wrote": mine})
             continue
         if kind == "quest_state":
             out.append(_quest_line(ev, profile, seen["quests"]))

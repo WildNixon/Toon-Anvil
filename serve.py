@@ -3250,8 +3250,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json(*err)
             tools_on_path()
             import soundpack                               # noqa: PLC0415
-            wrong = soundpack.keep(DATA / "sounds", payload.get("name"), payload.get("audio"), payload.get("about")) \
-                if parsed.path.endswith("keep") else soundpack.drop(DATA / "sounds", payload.get("name"))
+            try:
+                wrong = soundpack.keep(DATA / "sounds", payload.get("name"), payload.get("audio"), payload.get("about")) \
+                    if parsed.path.endswith("keep") else soundpack.drop(DATA / "sounds", payload.get("name"))
+            except OSError as err:
+                return self._send_json({"error": f"Not saved: {err.strerror or err}. The sound that was there still plays."}, 507)
             if wrong:
                 return self._send_json({"error": wrong}, 400)
             return self._send_json({"ok": True, "sounds": soundpack.listing(DATA / "sounds", whole=True)})
@@ -3707,6 +3710,7 @@ class Handler(SimpleHTTPRequestHandler):
         ctype = self.FILE_TYPES.get(path.suffix.lower(), otherwise)
         self.send_response(200)
         self.send_header("Content-Type", ctype if ctype.startswith("audio/") else f"{ctype}; charset=utf-8")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
