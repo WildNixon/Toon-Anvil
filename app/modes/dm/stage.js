@@ -390,7 +390,7 @@ export function boardPanel(camp = campaign) {
   });
   panel.append(el('p', { class: 'muted fine' },
     'Drag the circles. Fighters not on this map yet wait in the row at the '
-    + 'bottom. Players see the ones you have placed.'));
+    + 'bottom. Players see the ones you have placed, and the foes among them only once you roll initiative.'));
   return panel;
 }
 

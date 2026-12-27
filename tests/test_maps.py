@@ -82,7 +82,7 @@ class WhichMaps(Seated):
     def test_the_campaign_and_the_fight_do_not_name_it(self):
         self.file()
         self.keep("campaigns", "c", {**CAMPAIGN, "mapId": "map-crypt-of-vex"})
-        self.keep("encounters", "current", {"id": "current", "combatants": [
+        self.keep("encounters", "current", {"id": "current", "started": True, "combatants": [
             {"id": "c1", "kind": "pc", "name": "Ann", "x": .3, "y": .4, "mapId": "map-crypt-of-vex"},
             {"id": "c2", "kind": "monster", "name": "Rat", "x": .1, "y": .2, "mapId": "map-c"},
             {"id": "c3", "kind": "monster", "name": "Bat", "x": .5, "y": .6}]})

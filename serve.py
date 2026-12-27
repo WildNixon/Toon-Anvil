@@ -671,11 +671,12 @@ def change_together(mod, who: dict | None, ident: str, records: dict, lines: lis
     if told and mod is not None:
         idle = time.time() - EVENT_LOG.stat().st_mtime if EVENT_LOG.exists() else 0
         told = mod.stamp_events(told, who or {"role": "dm"}, idle)
+    was = fight_kept() if ("encounters", "current") in records else None
     texts = together.run(DATA, ident, (who or {}).get("id") or "here", files, told, answer, append_events)
     for (kind, rid) in records:
         keep_copy(kind, rid, texts[f"{kind}/{rid}"], time.time(), every=COPY_EVERY)
         # Nobody's own echo: also the screen that asked has to read them anew.
-        bump(kind, rid, None)
+        bump(kind, rid, None, unseen=table.unsaid_fight(kind, was, records[(kind, rid)]))
     if told:
         # As in POST /api/events: lines that only some may read wake only them.
         some = mod is not None and all(mod.for_some(ev) for ev in told)
@@ -1996,6 +1997,12 @@ class Handler(SimpleHTTPRequestHandler):
         if there and ours and there != ours:
             raise together.Refused("That hero is in another campaign.", 403)
 
+    @staticmethod
+    def _known(rows: dict, fight) -> dict:
+        """These, by the id of their row, without whom no player may know of yet."""
+        early = [c.get("id") for c in table.unmet(fight)]
+        return {rid: x for rid, x in rows.items() if rid not in early}
+
     def _heal(self, ask, mod, who, dm, fight, heroes, _ident):
         """Hit points from one hero to others, or to an ally of the DM's who has
         no sheet: a spell, a potion, a paladin's hands. Paid for by the page
@@ -2017,6 +2024,8 @@ class Handler(SimpleHTTPRequestHandler):
         if not isinstance(to, list) or not 1 <= len(to) <= 20 or any(not isinstance(t, dict) for t in to):
             raise Refused("Say who gets it.", 400)
         with_what = str(ask.get("name") or "")[:60]
+        if not dm:
+            rows = self._known(rows, fight)
         now, lines, got, after = dict(unread), [], [], fight
         for t in to:
             hid, rid = t.get("hero"), t.get("row")
@@ -2067,7 +2076,12 @@ class Handler(SimpleHTTPRequestHandler):
             ask = {**ask, "level": clock["level"]}    # a casting has the slot it was cast with
         entry, spec = giving.build(ask, dm, giver, _brew_kept)
         source = {"name": "the DM", "dm": True}
-        if by is not None and not giver and dm and by in rows:
+        known = self._known(rows, fight) if who else rows
+        if not dm:
+            rows = known
+        if by is not None and not giver and dm and by in rows and by not in known:
+            pass          # it stands on the hero's sheet: before the start nobody is named there
+        elif by is not None and not giver and dm and by in rows:
             source = {"name": str(rows[by].get("name") or "somebody")[:60], "row": by}
         elif by is not None and not giver:
             raise Refused("That hero is not here.", 404)
@@ -2198,7 +2212,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "effect_ended", hero, one, why="used" if used else "hand")], fight, fight, who)
             return records, lines, {"ok": True, "name": one["name"]}
         lain = (fight or {}).get("effects") or {}
-        if isinstance(rid, str) and rid in lain and who:
+        if isinstance(rid, str) and rid in lain and who and (dm or rid in self._known(lain, fight)):
             if not dm:
                 raise Refused("Only the DM can take that off.", 403)
             _, one = giving.take_off(lain[rid], eid)
@@ -2786,7 +2800,8 @@ class Handler(SimpleHTTPRequestHandler):
                 elif key not in mod._given and key != (old or {}).get("id"):
                     mod.just_given(payload)
         rev = bump(parts[1], rid, self._client(), unseen=parts[1] == "scenes" and not (live or _live_talk(parts[1], payload))
-                   or parts[1] == "rule-counts" and told == table.redact_rule_counts(payload, self.UNSEATED))
+                   or parts[1] == "rule-counts" and told == table.redact_rule_counts(payload, self.UNSEATED)
+                   or table.unsaid_fight(parts[1], before, payload))
         if parts[1] == "characters":
             # A grant is a promise to reach a level; once the character is
             # there, the promise is kept and the gate closes again. Whoever
@@ -2864,7 +2879,7 @@ class Handler(SimpleHTTPRequestHandler):
             # Authorless: every screen has to read it again, the asker's too.
             return self._send_json({"ok": True, "id": rid, "updatedAt": rec["updatedAt"],
                                     "rev": bump(kind, rid, None, unseen=kind == "scenes" and not (
-                                        _live_talk(kind, was) or _live_talk(kind, rec)))})
+                                        _live_talk(kind, was) or _live_talk(kind, rec)) or table.unsaid_fight(kind, was, rec))})
 
         if parsed.path == "/api/quit":
             # Stopping is something the app can ASK for, so that closing it
@@ -3119,7 +3134,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if fight.exists():
                         was = fight_kept()
                         patiently(fight.unlink)
-                        bump("encounters", "current", self._client())
+                        bump("encounters", "current", self._client(), unseen=table.unsaid_fight("encounters", was, None))
                         settle_effects(mod, who, None, was)
                 bump("table", None, self._client())
                 return self._send_json(out)
@@ -3721,7 +3736,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._settle_after(parts[1], rid, plain_json(text), None, self._viewer())
         return self._send_json({"ok": True, "deleted": rid,
                                 "rev": bump(parts[1], rid, self._client(),
-                                            unseen=parts[1] == "scenes" and not _live_talk(parts[1], gone))})
+                                            unseen=parts[1] == "scenes" and not _live_talk(parts[1], gone)
+                                            or table.unsaid_fight(parts[1], gone, None))})
 
     # ---- the change stream ----------------------------------------------
     #

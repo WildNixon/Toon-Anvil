@@ -293,7 +293,7 @@ class MayWrite(WithTable):
 
 
 class Redactors(WithTable):
-    ENCOUNTER = {"id": "e", "combatants": [
+    ENCOUNTER = {"id": "e", "started": True, "combatants": [
         {"id": "c1", "kind": "pc", "name": "Kim", "hp": 4, "hpMax": 20},
         {"id": "c2", "kind": "monster", "name": "Ogre", "hp": 29, "hpMax": 59, "temp": 5},
     ]}
@@ -334,7 +334,7 @@ class Redactors(WithTable):
     def test_what_a_foe_shrugs_off_is_for_the_players_to_find_out(self):
         defences = {"resistances": ["cold"], "immunities": ["poison"], "vulnerabilities": ["fire"]}
         for show in (False, True):
-            fight = {"showMonsterHp": show, "combatants": [
+            fight = {"started": True, "showMonsterHp": show, "combatants": [
                 dict(c, **defences) for c in self.ENCOUNTER["combatants"]]}
             hero, foe = table.redact_encounter(fight, KIM)["combatants"]
             self.assertEqual([k for k in defences if k in foe], [])
