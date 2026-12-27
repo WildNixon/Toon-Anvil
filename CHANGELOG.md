@@ -15,11 +15,13 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.15.0] - 2026-12-27
+
 Checks: a skill, a tool or a saving throw outside a fight, from "what are my
 chances" to the DM asking every phone at once. The 2024 rules. Spells the DM
 makes, a species, a background, a feat and a whole class of your own in Build,
-more of a PDF read, and the rules a table plays by, on a page of their own. Not
-released yet. Reload any page that is still open.
+more of a PDF read, and the rules a table plays by, on a page of their own. Reload
+any page that is still open.
 
 ### Added
 - **The encounter room.** When the DM rolls initiative, "A fight begins!" fills each
