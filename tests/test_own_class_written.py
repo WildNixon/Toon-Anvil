@@ -118,18 +118,18 @@ out.mark = [a.sibling.mark, gold.sibling.mark, first.sibling.mark ?? null]; out.
 out.gold = [gold.before, gold.after, gold.applied.length, Math.abs(gold.check.after) < Math.abs(gold.check.before)];
 out.groups = [a, gold].map((result, i) => b.groupOf({ ...item(three[i * 2]), status: 'done', campaign: W, result }));
 // The level of a class is of one campaign, and of one measure of it.
-const level = (s) => ({ own: how, sibling: s }); const old = { ...a.sibling, mark: 'cwritten-1m0' };
+const level = (s) => ({ own: how, sibling: s }); const old = { ...a.sibling, mark: 'cwritten-1m1' };
 out.crossed = [await refused(() => judge(three[1], level(a.sibling))), await refused(() => judge(three[1], { ...level(first.sibling), campaign: W })), await refused(() => judge(three[1], { ...level(old), campaign: W }))];
 out.again = [await refused(() => judge(three[1], level(first.sibling))), await refused(() => judge(three[1], { ...level(a.sibling), campaign: campaign }))];
 out.mine = await refused(() => judge(three[0], { own: how, campaign: { ...campaign, id: 'own-ab1' } }));
 out.pins = [m5(first), m5(await judge(three[2], { own: how })), m5(a), m5(gold)];
 """)
-        written, first = {"campaign": "written-1", "measure": 1}, {"campaign": 1, "measure": 4}
+        written, first = {"campaign": "written-1", "measure": 2}, {"campaign": 1, "measure": 4}
         self.assertEqual((got["by"], got["band"]), ([written, written, first], [0.05, 0.05, None]))
         self.assertEqual(got["axes"], ["dDmg", "dSurv", "dCtl"])
-        self.assertEqual(got["mark"], ["cwritten-1m1", "cwritten-1m1", None])
+        self.assertEqual(got["mark"], ["cwritten-1m2", "cwritten-1m2", None])
         self.assertEqual(got["level"], 0)
-        self.assertIn("standard classes lie up to 19% apart", got["words"])
+        self.assertIn("standard classes lie up to 18% apart", got["words"])
         self.assertIn("help for its friends", got["words"])
         self.assertNotIn("but not in", got["words"], "nine in ten level pairs of standard classes have a part further apart than that")
         self.assertIn("up to 45% apart", got["first"])
@@ -265,14 +265,15 @@ out.mine = other.items.map((x) => [x.id, x.result.by.campaign]);
 """)
         self.assertEqual(got["unasked"], 2, "what has an answer of the first is measured again only when somebody pressed for that")
         self.assertEqual(got["calls"][:4], [["a", 1, None], ["b", 1, "level in 1"], ["a", "written-1", None], ["b", "written-1", "level in written-1"]])
-        self.assertEqual((got["marks"], got["kept"], got["whole"]), (["c1m4"] * 2 + ["cwritten-1m1"] * 2, 4, True))
+        self.assertEqual((got["marks"], got["kept"], got["whole"]), (["c1m4"] * 2 + ["cwritten-1m2"] * 2, 4, True))
         self.assertEqual(got["mine"], [["a", "written-1"], ["b", "written-1"], ["f", "own-ab1"]])
 
 
 PINNED_FIRST = ["4a96c76978cf7418f3b249c0f3ee61ed", "4e0d58602fa2515f58b0070d736dd0c6"]
 # The three that never fire, in the first campaign, taken from commit ee2edf1.
 FIRST_NEVER = [["level", "level", "off"], "599df71d3827a7aa6b319468c8a71981"]
-PINNED_WRITTEN = ["10219ddf6c1f4f3e911941f8afe58e3f", "1328e6a21cdb19f209740021927b4c5f"]
+# Moved with measure 2: see PINNED_WRITTEN in test_written_campaign.py. The sentence about the class has 18% now for 19%.
+PINNED_WRITTEN = ["b8e5d432dc909ac88cffcefb81b25712", "0e85e05f881091ecaab29d94dc4d2f97"]
 
 if __name__ == "__main__":
     unittest.main()

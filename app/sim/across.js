@@ -36,7 +36,7 @@
  */
 
 import { inWords } from '../core/store.js';
-import { closestClass } from './closest.js';
+import { closestClass, TIE } from './closest.js';
 import { inert, notWeighed, notWeighedWords, ruled } from './executable.js';
 import { playFitted } from './fitted.js';
 import { CAMPAIGN, isWritten, markOf, rulesFor } from './measured.js';
@@ -48,12 +48,22 @@ export const SUBCLASS_BAND = rulesFor(CAMPAIGN).band;
 /**
  * Between two classes 10 % says nothing: four in five pairs of the twelve SRD
  * heroes lie within this one. How the pairs lie is in the proof beside it
- * (scales/subclass-numbers.js). In neither campaign is the class closest to a
- * standard one by closest.js nearer than pairs by chance are, so there is one
- * band for all, and not a narrower one for those that are alike. This is the
- * first campaign's; rulesFor() has those of the other.
+ * (scales/subclass-numbers.js). A standard class and the one closest to it by
+ * closest.js are nearer to each other than pairs by chance are in the written
+ * campaign, since its measure 2, so there is a narrower band for a class whose
+ * closest one is clear: apartOf(). In the first campaign they are not, and both
+ * bands are the same. This is the first one's; rulesFor() has those of the other.
  */
 export const CLASS_BAND = rulesFor(CAMPAIGN).any;
+
+/** Is the class it stands beside the one most like it, and no other nearly as much? One the DM chose may be another. */
+const isNearest = (closest) => closest.sure === 'clear' && !closest.runnersUp.some((r) => closest.like - r.like < TIE);
+/** How far apart a class and the one beside it may be and it is still nothing out of the way: { apart, nearest }. */
+export function apartOf(closest, campaign = null) {
+  const { any, alike } = rulesFor(campaign);
+  const nearest = alike < any && isNearest(closest);
+  return { apart: nearest ? alike : any, nearest };
+}
 
 /** The last three are measures of the written campaign, and no answer of the first has them. */
 const KEYS = ['stDpr', 'dpr', 'fallRate', 'wipeRate', 'cpa', 'downRate', 'hits', 'hurt', 'helps'];
@@ -187,10 +197,11 @@ async function levelAt(from, by, { cls, subs, sources, monsters, spells, mechani
 export async function measureOwn(cfg) {
   const { cls, sub, sources, monsters, spells, mechanics, seeds = 6, maxLevel = 20, pause = null, campaign = null } = cfg;
   const book = { sources, spells, mechanics, notCast: campaign?.notCast?.spells };
-  const { band: within, any: apart } = rulesFor(campaign);
+  const { band: within } = rulesFor(campaign);
   if (cfg.level && (cfg.level.mark || markOf(null)) !== markOf(campaign)) throw new Error(OTHER);
   const subs = (cfg.subs || []).some((s) => s.id === sub.id) ? cfg.subs : [...(cfg.subs || []), sub];
   const { closest, against } = besideOf(cls, sources);
+  const { apart, nearest } = apartOf(closest, campaign);
   const sees = judging(cls, sub, closest.id, book, campaign);
   const told = { closest, against, judging: sees };
   const nothing = (judged, level) => { const it = { ...told, judging: judged, level, mine: null, whole: null, class: null, itself: null, tune: null }; return { ...it, words: wordsFor(cls, it) }; };
@@ -240,7 +251,7 @@ export async function measureOwn(cfg) {
   const tunes = !itself.hold && itself.verdict !== 'level';
   // The second set of dice is only for a change, and most need none.
   if (tunes && !level.b) level = { ...level, b: (await levelAt(1000, level.by, { ...cfg, subs }, against)).level };
-  const out = { ...told, level, mine, itself, whole, class: part(level.a, level.bare || level.theirs, apart, sees.left.class),
+  const out = { ...told, level, mine, itself, whole, class: { ...part(level.a, level.bare || level.theirs, apart, sees.left.class), ...(nearest ? { nearest } : {}) },
     tune: tunes ? { left: itself.left, against: `the level of ${cls.name}`, measured: { mine, sibling: level.a, siblingB: level.b, siblingC: level.c || null },
       levelAt: async (set) => (await levelAt(set[0], level.by, { ...cfg, subs, seeds: set.length }, against)).level } : null };
   return { ...out, words: wordsFor(cls, out) };
@@ -263,7 +274,8 @@ export function classWords(name, own, beside) {
   const written = 'dCtl' in own.axes;
   const parts = AXES.filter(([k]) => k in own.axes);
   const each1 = parts.map(([k, word]) => `${word} ${off(own.axes[k])}`).join(', ');
-  const usual = `Four in five pairs of standard classes lie up to ${pct(own.band)} apart by this measure`;
+  const usual = own.nearest ? `Four in five standard classes lie no more than ${pct(own.band)} from the one most like them by this measure`
+    : `Four in five pairs of standard classes lie up to ${pct(own.band)} apart by this measure`;
   const apart = parts.filter(([k]) => !written && Math.abs(own.axes[k]) > own.band).map(([, word]) => word);
   const then = own.verdict === 'atleast' ? 'Something in the class is not weighed, so nobody can call it weak for that.' : own.verdict !== 'level' ? `${usual}, so look at the class. No subclass is changed for it.`
     : apart.length ? `${usual}, and on the average it is within that, but not in ${inWords(apart)}: look there in the class.`

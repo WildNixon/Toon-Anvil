@@ -28,17 +28,37 @@ and are left as they are.
   end of the list, marked with its test campaign. It is never part of "Keep all", and it is
   measured again only when you press the button beside it.
 - **The app says how good its measure is.** A fold beside the numbers says what was found
-  when faults were planted on purpose: 71.7% of the biggest ones, where the target was 80%,
-  so the target was missed. It also lists what no fight shows, such as a push, or an extra
-  attack for a friend.
+  when faults were planted on purpose: 71.5% of the biggest ones, where the target was 80%,
+  so the target was missed. It also lists what no fight shows, such as a push, or moving a
+  friend.
 - **A weapon gift on a spellcaster is not called balanced.** A spellcaster casts spells in
   these fights, so extra weapon damage is hardly seen. The list, the bench, the printed page
   and the play guide say so, and when that is most of a subclass it stands under "Too little
-  was measured to say". A Monk, Rogue, Cleric, Bard or Wizard that comes out level also
+  was measured to say". A Monk, Rogue or Wizard that comes out level also
   hears that it stood beside a hero with no subclass.
 - **"Not judged" says why,** in the list, on the bench and on the printed page, and that it
   does not mean weak.
 - **"How long it takes"** goes by what this device took the last time.
+- **Help for friends is played in the test campaign.** Bardic Inspiration, Cutting Words, a
+  Paladin's aura, the healing of the Life Domain, Bless and Heroism are used in the fights.
+  Only what came of it is counted: damage that would not have been done, and harm that would
+  have landed. The Bard comes out about 16 points stronger for it and the Cleric about 5, so
+  subclasses of those two are set beside a stronger one. The fights can also play an extra
+  attack, a bonus, temporary hit points or lessened damage for a friend, but the app cannot
+  read such a rule out of your own text yet.
+- **What is guessed in that.** The three friends are all alike. A friend gives up nothing for a
+  Reaction spent on the hero's word. How many friends an area reaches is a rule of thumb. That
+  the Bard gains so much is accepted. The fold "How good this measure is" says so too.
+- **Foes do more of what their page says.** Their Bonus Actions that ask for a save are played,
+  and so are gazes and spells that do no harm but take a turn. A hero is asked for about twice
+  as many saves. Walls, curses and what comes only to somebody who is held are still left out.
+- **A hero carries what the subclass trains them with,** at each level where it is better than
+  what they had. Training with medium armour was worth nothing to a Wizard, a Druid, a Bard or
+  a Warlock. Now it is worth 4 to 7 points.
+- **A class of your own beside a standard one.** Where one standard class is clearly the
+  closest, more than 11% is a word about the class. Elsewhere it is 18%.
+- For whoever reads the numbers: the standard test campaign is now measure 2. No version that
+  went out had measure 1.
 
 ## [3.15.1] - 2026-12-27
 

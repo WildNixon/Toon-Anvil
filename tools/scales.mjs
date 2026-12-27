@@ -86,6 +86,7 @@ const NOTHING = [bonus({ forcedMove: 5 }), [{ type: 'initiative_bonus', value: 1
 /** A price in a pool that comes with it. */
 const pool = { type: 'resource', name: 'P', max: 'classLevel', recharge: 'long' };
 const reaction = (response) => [{ type: 'reaction_option', name: 'R', action: 'reaction', trigger: 'hit_by_attack', response }];
+const friend = (more) => [{ type: 'friend_help', ...more }];
 const fire = { type: 'always_prepared_spells', byLevel: { 5: ['Fireball'] } };
 /**
  * What the engine plays for a homebrew subclass alone, and nothing above plants: class -> name -> rules. Only for the
@@ -95,7 +96,13 @@ const ONLY = {
   fighter: { sure: bonus({ expectedDamage: 25 }), area: bonus({ ...save('dex'), expectedDamage: 15, aoe: true }), whole: bonus({ ...save('dex'), action: 'action', expectedDamage: 60 }),
     paid: [pool, ...bonus({ ...save('dex'), expectedDamage: 25, cost: { resource: 'P', amount: 1 } })],
     halve: reaction({ kind: 'reduce_damage', halve: true }), shrug: reaction({ kind: 'reduce_damage', resist: true }), back: reaction({ kind: 'counterattack' }),
-    steady: [{ type: 'advantage_rule', mode: 'advantage', on: 'Dexterity saving throws' }], calm: [{ type: 'condition_immunity', conditions: ['Frightened', 'Prone', 'Poisoned'] }] },
+    steady: [{ type: 'advantage_rule', mode: 'advantage', on: 'Dexterity saving throws' }], calm: [{ type: 'condition_immunity', conditions: ['Frightened', 'Prone', 'Poisoned'] }],
+    // For friends, one of each way it is played (friends.js).
+    ward: friend({ when: 'always', gives: 'ac', amount: 2, to: 'all' }), vow: friend({ when: 'always', gives: 'save', amount: 6, to: 'all' }), cheer: friend({ when: 'hit', gives: 'hit', amount: '1d4' }),
+    order: bonus({ helps: { gives: 'strike', to: 1 } }), instead: bonus({ action: 'action', helps: { gives: 'strike', to: 1, amount: '1d8', forgo: true } }), gift: friend({ when: 'turn', gives: 'temp', amount: 'level', to: 1 }),
+    mend: friend({ when: 'turn', gives: 'heal', amount: '1d6', to: 1 }), luck: friend({ when: 'turn', gives: 'roll', amount: '1d6', to: 1 }), foil: friend({ when: 'always', gives: 'foil', amount: '1d6' }),
+    spare: [{ type: 'reaction_option', name: 'R', action: 'reaction', trigger: 'ally_damaged', response: { kind: 'reduce_damage', dice: '2d8' } }] },
+  bard: { arms: [{ type: 'proficiency', kind: 'weapon', values: ['martial'] }, { type: 'ability_substitution', with: 'cha', replace: 'str', scope: ['attack'] }, { type: 'extra_attacks', value: 2 }], mail: [{ type: 'proficiency', kind: 'armor', values: ['medium'] }] },
   monk: { fists: [{ type: 'damage_rider', dice: '3d8', damageType: 'force', trigger: 'unarmed_hit' }] },
   cleric: { free: [{ ...fire, atWill: true }], pool: [pool, { ...fire, pool: 'P' }] },
   sorcerer: { cantrip: [{ type: 'spell_damage', cantripsOf: 'Sorcerer', value: 'cha' }] },

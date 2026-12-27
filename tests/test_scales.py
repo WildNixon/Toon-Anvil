@@ -16,7 +16,8 @@ from tests.test_items import NODE, ROOT, ask
 KINDS = {"rider": "a die on every hit", "hit": "a bonus to hit", "dmg": "a bonus to damage", "hp": "more hit points", "ac": "a bonus to armour class", "react": "a reaction that lowers damage",
          "blow": "a blow with the bonus action", "resist": "resistances", "save": "a bonus to saves", "cond": "conditions", "lesshit": "a penalty to hit", "lessac": "a penalty to armour class",
          "lessdmg": "a penalty to damage", "lesshp": "fewer hit points"}
-MORE = ["sure", "area", "whole", "paid", "halve", "back", "shrug", "fists", "steady", "calm", "free", "pool", "cantrip"]
+MORE = ["sure", "area", "whole", "paid", "halve", "back", "shrug", "fists", "steady", "calm", "free", "pool", "cantrip",
+        "ward", "vow", "cheer", "order", "instead", "gift", "mend", "luck", "foil", "spare", "arms", "mail"]
 
 NUMBERS = ROOT / "app" / "sim" / "scales" / "subclass-numbers.js"
 TOOL = "tools/scales.mjs"
@@ -116,9 +117,18 @@ out.first = [m.rulesFor(null), t.HOW.band, a.SUBCLASS_BAND, a.CLASS_BAND]; out.w
         self.assertLess(0, its["any"] - told["fourInFive"] + 0.0006)
         self.assertLess(its["any"] - told["fourInFive"], 0.0106, "the next whole point")
         self.assertLessEqual(its["alike"], its["any"])
-        # across.js takes `any` for every pair. Is this red, then let it use `alike` where the closest class is a clear one, before the narrower band stands in the file.
-        for one in numbers()["campaigns"].values():
-            self.assertEqual(one["alike"], one["any"], "a narrower band is in the file and no answer goes by it")
+        # This held `alike` to `any` while no answer went by it. Since measure 2 the closest are nearer than by chance, and across.js goes by it.
+        self.assertEqual(numbers()["campaigns"]["1"]["alike"], numbers()["campaigns"]["1"]["any"], "the first campaign keeps the one band its answers were made with")
+        got = rules("""
+const { apartOf } = await import(app + 'sim/across.js');
+const closest = (sure, next) => ({ sure, like: 0.9, runnersUp: [{ like: next }] });
+const all = [closest('clear', 0.5), closest('clear', 0.9), closest('clear', 0.95), closest('tie', 0.89), closest('far', 0.2), closest('unknown', 0.2)];
+out.written = all.map((x) => apartOf(x, m.WRITTEN).apart); out.first = all.map((x) => apartOf(x).apart);
+const { classWords } = await import(app + 'sim/across.js'); const its = { composite: 0.15, axes: { dDmg: 0.15, dSurv: 0.15, dCtl: 0.15 }, band: 0.11, verdict: 'strong', nearest: true }; out.words = classWords('Lamp', its, 'Rogue');
+""")
+        self.assertEqual(got["written"], [its["alike"]] + [its["any"]] * 5, "only where one class is clearly the closest, and not where the DM chose another")
+        self.assertIn("Four in five standard classes lie no more than 11% from the one most like them by this measure, so look at the class.", got["words"])
+        self.assertEqual(set(got["first"]), {numbers()["campaigns"]["1"]["any"]})
         self.assertEqual(its["alike"] < its["any"], told["closest"]["byChance"] < 0.05 and told["closest"]["fourInFive"] < told["fourInFive"])
 
     def test_what_is_missed_is_in_the_file(self):
@@ -234,11 +244,11 @@ console.log(JSON.stringify(out));""", 120)
         change = self.swapped("sim/written.js", "hurt(f, a.expectedDamage,", "hurt(f, 2 * a.expectedDamage,")
         code, said = self.in_a_copy(change, "subclass", "--write", "--campaign", "written-1")
         self.assertEqual(code, 1)
-        self.assertIn("is still measure 1", said)
+        self.assertIn("is still measure 2", said)
         self.assertNotIn("--same-measure", said, "the app measures in it, so answers of it are kept")
         code, said = self.in_a_copy(change, "subclass", "--write", "--campaign", "written-1", "--same-measure")
         self.assertEqual(code, 1, "and there is no way round")
-        self.assertIn("is still measure 1", said)
+        self.assertIn("is still measure 2", said)
         self.assertIn("nothing was written", said)
         code, said = self.in_a_copy(self.swapped("sim/campaign.js", "encounters: 8 }", "encounters: 7 }"), "subclass", "--write", "--campaign", "1", "--same-measure")
         self.assertEqual(code, 1)

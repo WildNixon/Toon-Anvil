@@ -30,6 +30,15 @@ export const MEASURE_VERSION = 4;
 /** The written campaign (written.js, data/test-campaign.json), by its id. A change that moves any answer of it is a new id, or a measure more. */
 export const WRITTEN = 'written-1';
 
+/**
+ * Its measure. No version of the app that went out had measure 1.
+ *   1  friends gained nothing but healing and conditions, half of what foes do was not read, and
+ *      nobody carried the arms and armour a subclass trains them with
+ *   2  help for friends is played, and only what came of it is counted (friends.js); foes are read in
+ *      full (foes.js); what a hero is trained with is carried where it is better (hero.js)
+ */
+const WRITTEN_MEASURE = 2;
+
 /** The one the app measures in: the list, the bench, the printed page and the guide. The first is kept for the answers it gave. */
 export const STANDARD = WRITTEN;
 
@@ -37,15 +46,15 @@ export const STANDARD = WRITTEN;
  * Each campaign with a measure number of its own. Its bands stand in one place
  * alone, scales/subclass-numbers.js, which tools/scales.mjs writes: `band`, how
  * far off is still level; `deadband`, how much nearer is more than the dice;
- * `any` and `alike`, the band between two classes and between the closest two (no answer
- * goes by `alike` yet, and tests/test_scales.py holds it to `any`).
+ * `any` and `alike`, the band between two classes and between a class and the one
+ * that is clearly closest to it (apartOf() in across.js).
  * A band that moves changes words and which change is offered, so it is a
  * measure more once answers are kept. MEASURE_VERSION is that of the first
  * campaign only: the store of answers, the notice and the "plays like" vectors go by it.
  */
 const CAMPAIGNS = new Map([
   [CAMPAIGN, { measure: MEASURE_VERSION, ...bandsOf(CAMPAIGN) }],
-  [WRITTEN, { measure: 1, ...bandsOf(WRITTEN) }],
+  [WRITTEN, { measure: WRITTEN_MEASURE, ...bandsOf(WRITTEN) }],
 ]);
 function bandsOf(id) { const { band, deadband, any, alike } = NUMBERS.campaigns[id]; return { band, deadband, any, alike }; }
 /** A campaign of the DM's own (owncampaign.js): 'own' and a fingerprint, and never its name. It is played and read as the written one is. */
@@ -66,7 +75,7 @@ export function byOf(campaign) {
   if (!rules) throw new Error('This test campaign has no known id, so its answers could not be told from others.');
   return { campaign: idOf(campaign), measure: rules.measure };
 }
-/** The same in one word, for a key: c1m4, cwritten-1m1. */
+/** The same in one word, for a key: c1m4, cwritten-1m2. */
 export const markOf = (campaign) => markOfBy(byOf(campaign));
 /** The mark of an answer by what it says of itself. One that says nothing is of the first campaign. */
 export const markOfBy = (by) => { const { campaign, measure } = by || MEASURED_BY; return `c${campaign}m${measure}`; };

@@ -15,7 +15,7 @@ import NUMBERS from './subclass-numbers.js';
 export const TARGET = 0.80;
 
 /** The standard subclass of these does nothing in a fight here, so one of the user's own stands beside a hero without any. */
-export const BARE = Object.freeze(['monk', 'rogue', 'cleric', 'bard', 'wizard']);
+export const BARE = Object.freeze(['monk', 'rogue', 'wizard']);
 
 /** What a row of such a class says: when it came out strong, and when it did not. */
 export const bareWords = (against, strong = true) => `No fight here shows what ${against} gives. So yours stood beside a hero with no subclass, and ${strong ? 'it may look stronger than it is' : 'this does not say that it is balanced'}.`;
@@ -32,12 +32,15 @@ const share = (x) => `${Number((x * 100).toFixed(1))}%`;
 /** What the written campaign does not play, or knows too little of. */
 const MISSING = [
   'There is no map. Pushing a foe, speed, range, sight and cover count for nothing.',
-  'What a subclass does for its friends counts only when it heals them or keeps a foe from acting well. Extra attacks, bonuses or movement for friends count for nothing.',
+  'What the standard classes do for their friends is played: healing, Bardic Inspiration, Bless and the like. For your own subclass that is so only where the app has a rule for it. It has none yet for an extra attack or a bonus that a friend gets. Moving a friend counts for nothing.',
+  'Three things in that are guesses: the three friends are all alike, a friend gives up nothing for a Reaction spent on the hero\'s word, and how many friends an area reaches.',
+  'Help for friends makes the Bard about 16 points stronger here than without it. That is accepted, and part of what a Bard is measured against.',
+  'Of what the foes can do, some is not read: walls, curses, and what comes only to somebody who is held already.',
   'A spellcaster in these fights casts spells. Gifts to a weapon are hardly seen there.',
   'A bonus to armour class does nothing for a hero who wears no armour.',
   'Weapon masteries and feats are left out.',
   'Talking, sneaking and exploring are not judged at all.',
-  'For the Monk, Rogue, Cleric, Bard and Wizard no fight shows what the standard subclass gives. Yours stands beside a hero with no subclass there, and may look stronger than it is.',
+  'For the Monk, Rogue and Wizard no fight shows what the standard subclass gives. Yours stands beside a hero with no subclass there, and may look stronger than it is.',
   'When two things in a subclass are too strong at once, the change of numbers often stops half way.',
   'Levels 11 to 20 rest on few adventures, and the magic items a hero finds are a guess.',
   'Nobody has checked yet whether it agrees with what players feel at a table.',
@@ -45,9 +48,9 @@ const MISSING = [
 
 /** { found, lines: [], missing: [] }: `found` is the first line, and says whether the target was met. */
 export function howGood(campaign = null) {
-  const { proof, say, any } = NUMBERS.campaigns[isWritten(campaign) ? WRITTEN : idOf(campaign)];
+  const { proof, say, any, alike } = NUMBERS.campaigns[isWritten(campaign) ? WRITTEN : idOf(campaign)];
   const { biggest } = proof.found;
   const found = `We planted faults in the standard subclasses on purpose. It found ${share(biggest)} of the biggest ones. The target was ${share(TARGET)}, so the target was ${biggest < TARGET ? 'missed' : 'met'}.`;
-  return { found, lines: [found, say, `A class of your own is compared with the closest standard class. Four in five pairs of standard classes lie up to ${share(any)} apart, so there only more than that is a word about the class. How many faults it finds in classes of your own was not measured.`],
+  return { found, lines: [found, say, `A class of your own is compared with the closest standard class. Four in five pairs of standard classes lie up to ${share(any)} apart, so there only more than that is a word about the class.${alike < any ? ` Where one of them is clearly the closest, ${share(alike)} is enough.` : ''} How many faults it finds in classes of your own was not measured.`],
     missing: isWritten(campaign) ? MISSING : [] };
 }

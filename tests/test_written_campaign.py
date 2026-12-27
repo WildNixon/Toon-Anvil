@@ -256,7 +256,9 @@ const strong = { ac_formula: { base: 18, ability: 'dex' }, ac_bonus: { value: 4,
   condition_immunity: { conditions: ['Frightened', 'Prone', 'Poisoned'] }, action_option: { action: 'bonus', conditions: ['frightened'] }, reaction_option: { trigger: 'takes_damage', response: { kind: 'reduce_damage', halve: true } }, always_prepared_spells: { byLevel: { 3: ['Hold Person', 'Healing Word'] } }, damage_rider: { trigger: 'on_hit', dice: '3d6', damageType: 'force' } };
 const more = { sneak: { type: 'advantage_rule', mode: 'advantage', on: 'Stealth checks' }, focus: { type: 'advantage_rule', mode: 'advantage', on: 'concentration' }, first: { type: 'advantage_rule', mode: 'advantage', on: 'Initiative' }, blows: { type: 'advantage_rule', mode: 'advantage', on: 'attack rolls' },
   charm: { type: 'condition_immunity', conditions: ['Charmed'] }, push: { type: 'action_option', action: 'bonus', forcedMove: 15 }, area: { type: 'action_option', action: 'bonus', expectedDamage: 12, aoe: true },
-  charms: { type: 'action_option', action: 'bonus', conditions: ['charmed'] }, stone: { type: 'always_prepared_spells', byLevel: { 3: ['Meld into Stone'] } }, spells: { type: 'spell_damage', cantripsOf: 'Wizard', value: 5 }, none: { type: 'spell_damage', value: 5 } };
+  charms: { type: 'action_option', action: 'bonus', conditions: ['charmed'] }, stone: { type: 'always_prepared_spells', byLevel: { 3: ['Meld into Stone'] } }, spells: { type: 'spell_damage', cantripsOf: 'Wizard', value: 5 }, none: { type: 'spell_damage', value: 5 },
+  friend: { type: 'friend_help', when: 'always', gives: 'ac', amount: 4, to: 'all' }, led: { type: 'friend_help', when: 'always', gives: 'move', amount: 1 }, order: { type: 'action_option', action: 'bonus', helps: { gives: 'strike', to: 1 } },
+  shield: { type: 'reaction_option', trigger: 'ally_damaged', response: { kind: 'reduce_damage', dice: '2d8' } }, bless: { type: 'always_prepared_spells', byLevel: { 3: ['Bless'] } } };
 const play = (k, e) => { const r = playFitted({ classId: k, subclassId: 'probe', seed: 0, ...rest, sources: { ...sources, homebrew: [brew(k, ...e)] }, campaign, maxLevel: 12 }).metrics; return JSON.stringify([r.hits, r.hurt, r.helps]); };
 const plain = { fighter: play('fighter', []), wizard: play('wizard', []), bard: play('bard', []) };
 const book = { spells, mechanics: m.mechanics, notCast: campaign.notCast.spells };
@@ -265,7 +267,7 @@ for (const type of Object.keys(EFFECT_TYPES)) if (type !== 'resource') out[type]
 for (const [k, e] of Object.entries(more)) out[k] = probe(e);
 """)
         self.assertEqual({k: v for k, v in got.items() if v[0] != v[1]}, {}, "[it moved a fight, it is said to]")
-        self.assertEqual([k for k in ("condition_immunity", "advantage_rule", "area", "blows") if not got[k][0]], [], "the first campaign weighs none of these")
+        self.assertEqual([k for k in ("condition_immunity", "advantage_rule", "area", "blows", "friend", "order", "shield", "bless") if not got[k][0]], [], "the first campaign weighs none of these")
 
 # One foe of our own beside the party at one level, for one rule at a time.
 OWN = """
@@ -518,29 +520,28 @@ PINNED = {
     "ranger": ["1fcc7f236788fbc40b6567d5adea51a4", "2cf98981a87e23ce60578f698b61247b"],
     "bard": ["44d27cff97e1c5009baf9c5a8f5285b7", "960906419d169957ebd8bba89d67d90b"],
 }
-# The written one: all twelve standard heroes, all levels. Nobody has kept an answer of it yet, so its mark
-# stays what it was when an answer is mended. From the first kept answer on, that is no longer so.
-# Moved since 76cb5d8: cleric, druid, paladin, bard and warlock, for a foe that was seen to use Legendary
-# Resistance is not aimed at with conditions again; the paladin also weighs a smite against the spell of its
-# action; the ranger reckons what a mark is worth before it lets it go for another spell.
+# The written one: all twelve standard heroes, all levels, measure 2. All twelve moved against measure 1, for the foes
+# are read in full now; the bard, the cleric and the paladin help their friends as well, and who heals is no longer
+# struck more for it. No version of the app that went out had measure 1, so no answer of it is kept by anybody.
 PINNED_WRITTEN = {
-    "sorcerer": "0a5db0929fd69470925a70059f4d3707",
-    "monk": "ffe623c917c3abf80900809d8914b6d1",
-    "fighter": "91ec3f39420414a3ad25b24285505cb6",
-    "barbarian": "4390b0a69ad442d6fd69069413708ab0",
-    "rogue": "d29002c280fe477843cc9a57db068a41",
-    "cleric": "c2986400a7719aa94e8d4d754874df6a",
-    "druid": "a268519f02121e02b0c2fea0443ffed4",
-    "paladin": "48c31805d52352ebdfe541a29bf26a82",
-    "ranger": "fe7e8353056788c784817f322e6d22e5",
-    "bard": "f6943e4d110af070958382bc3531894d",
-    "warlock": "c950745ad5ac90807f830400d4e14100",
-    "wizard": "a4e88f2b265660147b0e2607df5eda2a",
+    "sorcerer": "4c7b2ce5799c7aca19a50559a1ca0c99",
+    "monk": "10b517f8d33d18d453c41c2cf991251b",
+    "fighter": "6998428ec7b79e2e572b400512972338",
+    "barbarian": "baac40c0f8e6f2f281c04a028a53abb9",
+    "rogue": "051418c6b33d503d10f0a273b0ecfa71",
+    "cleric": "bdcac1589bd6e045929d9d6bc076db41",
+    "druid": "006ccfad76bfb210b77cc0a359735ebf",
+    "paladin": "05803d1498686290ac85b24a06c2e7b5",
+    "ranger": "f84a07f6437affae2bc82f99fad4fdc4",
+    "bard": "14f6c52d6f178ee56d4b3a2652ff6d55",
+    "warlock": "b2d28f5a2332dde7350b3c7da9590c26",
+    "wizard": "adc2f520cfe34de11e037b043ad84ba7",
 }
 
+# Moved with measure 2, as the twelve above.
 # Whole answers of judge() in the written campaign, the first with its search and its check: a fighter's and a druid's.
-PINNED_ANSWER = "ad93f6ddb8af46373e182eeac4cc400a"
-PINNED_MAGIC = "ad320d8811a6468ffdc6485a3acf5abd"
+PINNED_ANSWER = "f939ddd566bc2eb63d07a2d66d9e2023"
+PINNED_MAGIC = "5d355312b9ded5feef9cb407ad84b22b"
 
 if __name__ == "__main__":
     unittest.main()

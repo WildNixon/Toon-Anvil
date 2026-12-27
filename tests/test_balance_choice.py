@@ -19,7 +19,7 @@ from tests.test_v36_homebrew import GUARD
 from tests.test_words import setUpModule, tearDownModule  # noqa: F401
 
 FIRST = {"campaign": 1, "measure": 4}
-WRITTEN = {"campaign": "written-1", "measure": 1}
+WRITTEN = {"campaign": "written-1", "measure": 2}
 
 
 def rules(script, timeout=240):
@@ -114,9 +114,9 @@ out.armour = probe({ type: 'ac_bonus', value: 2 }, 'wizard') === go('wizard', nu
 """)
         its = numbers()["campaigns"]["written-1"]
         self.assertEqual(got["good"]["found"], f"We planted faults in the standard subclasses on purpose. It found {its['proof']['found']['biggest'] * 100:.1f}% of the biggest ones. The target was 80%, so the target was missed.")
-        self.assertIn("71.7%", got["good"]["found"])
+        self.assertIn("71.5%", got["good"]["found"])
         self.assertEqual(got["good"]["lines"][:2], [got["good"]["found"], its["say"]])
-        self.assertIn("19%", got["good"]["lines"][2])
+        self.assertIn("lie up to 18% apart", got["good"]["lines"][2])
         self.assertEqual(got["target"], 0.80)
         self.assertEqual(got["bare"], got["played"], "the row of such a class says so, and these are they")
         self.assertEqual((got["push"], got["speed"], got["armour"]), (True, True, True), "what the fold says is not seen is not seen")
@@ -145,9 +145,9 @@ out.own = [{ castsAs: 'cleric' }, {}].map((more) => b.cautionsOf({ ...item(brew(
         for cls in ("cleric", "wizard", "druid", "sorcerer", "warlock"):
             self.assertEqual(got[cls]["group"], "thin", (cls, got[cls]))
             self.assertIn("Cold Edge changes attacks with a weapon, and that is hardly seen here: a spellcaster casts spells in these fights. This does not say that it is balanced.", got[cls]["says"])
-        for cls in ("cleric", "wizard"):
-            self.assertIn("stood beside a hero with no subclass, and this does not say that it is balanced.", got[cls]["says"])
-        self.assertNotIn("no subclass", got["druid"]["says"])
+        self.assertIn("stood beside a hero with no subclass, and this does not say that it is balanced.", got["wizard"]["says"])
+        for cls in ("cleric", "druid"):      # what the Life Domain does for its friends is played since measure 2
+            self.assertNotIn("no subclass", got[cls]["says"])
         self.assertEqual((got["fighter"]["group"], got["fighter"]["says"]), ("level", ""))
         self.assertEqual((got["half"]["group"], got["few"]["group"]), ("level", "thin"), "when that is most of what it has")
         self.assertIn("Cold Edge changes attacks", got["half"]["says"])
@@ -166,7 +166,7 @@ out.own = [{ castsAs: 'cleric' }, {}].map((more) => b.cautionsOf({ ...item(brew(
     def test_whoever_asks_what_is_old_says_which_measure_is_the_standard(self):
         got = rules("out.is = m.STANDARD; out.names = [first, second, undefined, { campaign: 'own-a1', measure: 1 }].map(m.nameOf); out.by = m.namedBy(second);")
         self.assertEqual(got, {"is": "written-1", "names": ["the first test campaign", "the standard test campaign", "the first test campaign", "your own test campaign"],
-                               "by": "the standard test campaign (written-1, measure 1)"})
+                               "by": "the standard test campaign (written-1, measure 2)"})
         calls = [(p.name, c) for p in sorted((ROOT / "app/homebrew").glob("*.js")) for c in re.findall(r"(?<!function )isOldBalance\(([^)]*)\)", p.read_text(encoding="utf-8"))]
         self.assertGreaterEqual(len(calls), 5)
         for name, args in calls:
@@ -209,7 +209,7 @@ const near = { ...analysis, composite: 0.02, inBand: true, word: 'level' };
 out.level = text(emitHtml({ brew: its, analysis: { ...near, cautions: [g.bareWords('Open Hand', false)] } })); out.sure = text(emitHtml({ brew: its, analysis: { ...near, cautions: [] } }));
 """)
         over = got["over"]
-        for words in ("in the standard test campaign, from level 1 to 20", "outside the &plusmn;5% band", "Help for friends +3%", "it may look stronger than it is", "the standard test campaign (written-1, measure 1)",
+        for words in ("in the standard test campaign, from level 1 to 20", "outside the &plusmn;5% band", "Help for friends +3%", "it may look stronger than it is", "the standard test campaign (written-1, measure 2)",
                       "How good this measure is", got["good"]["found"], *got["good"]["missing"]):
             self.assertIn(words, over)
         for words in ("Not judged", "Reed Call helps others.", "this does not mean that it is weak, or strong", got["good"]["found"]):
@@ -397,7 +397,7 @@ class OnTheScreen(balance.Bench):
         self.assertTrue(over, said)
         self.assertRegex(page.locator(f"{LIST} [data-balanced]", has_text="Warm One").inner_text(), "it may look stronger than it is")
         listed = page.inner_text(LIST)
-        for words in ("the harm it keeps off its friends", "Within 5 points no large difference was seen", "71.7%", "The target was 80%, so the target was missed", "There is no map."):
+        for words in ("the harm it keeps off its friends", "Within 5 points no large difference was seen", "71.5%", "The target was 80%, so the target was missed", "There is no map."):
             self.assertIn(words, listed)
         self.fits(page)
         page.click("button[aria-label='Open: Cold One']")
@@ -407,12 +407,12 @@ class OnTheScreen(balance.Bench):
         for words in (f"+{over[1]}%", "Outside the band", "against Champion · the standard test campaign, with 12 sets of dice", "help for its friends"):
             self.assertIn(words, bench)
         page.locator(".hb-review .hb-howgood summary").click()
-        self.shows(page, "It found 71.7% of the biggest ones.", ".hb-review")
+        self.shows(page, "It found 71.5% of the biggest ones.", ".hb-review")
         self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), 360)
         with page.expect_download() as got:
             self.press(page, "Subclass page (HTML)", ".hb-review")
         html = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", Path(got.value.path()).read_text(encoding="utf-8")))
-        for words in (f"Composite +{over[1]}%", "outside the &plusmn;5% band", "in the standard test campaign", "Against Champion, the SRD subclass for your class", f"Composite +{over[1]}%, which is outside the ±5% band", "It found 71.7% of the biggest ones."):
+        for words in (f"Composite +{over[1]}%", "outside the &plusmn;5% band", "in the standard test campaign", "Against Champion, the SRD subclass for your class", f"Composite +{over[1]}%, which is outside the ±5% band", "It found 71.5% of the biggest ones."):
             self.assertIn(words, html)
         self.assertNotIn("test campaign 1", html)
         self.assertEqual(page.crashed, [])
@@ -449,7 +449,7 @@ class OnTheScreen(balance.Bench):
         self.library(page)
         page.click("button[aria-label='Balance all in Rime Almanac']")
         self.shows(page, "This takes less than a minute.", ".hb-before")
-        page.evaluate("() => localStorage.setItem('toonanvil.balanceEach', JSON.stringify({ mark: 'cwritten-1m1', ms: 600000 }))")
+        page.evaluate("() => localStorage.setItem('toonanvil.balanceEach', JSON.stringify({ mark: 'cwritten-1m2', ms: 600000 }))")
         page.reload()
         page.wait_for_selector(".hb-drop")
         self.library(page)
