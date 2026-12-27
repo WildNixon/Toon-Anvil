@@ -217,6 +217,8 @@ function makeEvent(type, payload, opts) {
     summary: opts.summary || describe(type, payload),
     tags: opts.tags || [],
     ...(opts.for ? { for: opts.for } : {}),
+    // Who is lined up that no player has met. The server says if this line tells of one: stamp_events().
+    ...(db.mode === 'server' && context.unmet?.().length ? { unmet: context.unmet() } : {}),
     ...(context.rules && RULE_STAMPED.includes(type) ? { rules: context.rules } : {}),
     payload,
   };

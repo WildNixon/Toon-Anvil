@@ -146,6 +146,11 @@ const lastBands = new Map();
 const lastHp = new Map();     // what each bar showed, so a change can rise off it
 let sweepId = null;
 
+/** Who no player may know of yet: unmet() in tools/table.py, which has the last word. */
+const unmet = () => (state.started ? [] : state.combatants.filter((c) => c.kind !== 'pc' || c.side === 'enemy')
+  .map((c) => ({ name: c.name, kind: c.kind, characterId: c.characterId || null })));
+setContext({ unmet });
+
 /**
  * The fight's mood, as one attribute on the root. Transient by
  * construction: it is re-derived from state.started on every reset, adopt

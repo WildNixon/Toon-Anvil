@@ -710,9 +710,17 @@ def settle_effects(mod, who: dict | None, fight: dict | None, was: dict | None =
     (`ours`). Called under _write_lock after that change is saved. It only
     compares, so one that fails is made good by the next.
     Returns what changed, as {(kind, id)}."""
-    changed, now, lines = giving.settle_all(heroes_seen(), fight, was, day, timed, played_alone())
-    records = {("characters", hid): hero for hid, hero in changed.items()}
-    if ours and fight and now != fight:
+    heroes, known, kept = heroes_seen(), {}, fight
+    if ours and fight:
+        # Until the start a sheet names nobody its player has not met; from then on it does.
+        early = [c.get("id") for c in table.unmet(fight)]
+        if early:
+            known, fight = giving.unnamed(heroes, fight, early)
+        elif giving.running(fight) and "givers" in fight:
+            known, fight = giving.named(heroes, fight)
+    changed, now, lines = giving.settle_all({**heroes, **known}, fight, was, day, timed, played_alone())
+    records = {("characters", hid): hero for hid, hero in {**known, **changed}.items()}
+    if ours and fight and now != kept:
         records[("encounters", "current")] = now
     if records:
         try:
@@ -1933,6 +1941,9 @@ class Handler(SimpleHTTPRequestHandler):
                 fight = fight_kept() if seated else self._own_fight(payload.get("fight"))
                 work = {"give": self._lay, "heal": self._heal}.get(do, self._lift)
                 records, lines, answer = work(payload, mod, who, dm, fight, heroes_seen(), ident)
+                if not seated:
+                    # That one screen's line-up. stamp_events makes a mark of it.
+                    lines = [{**ln, "unmet": table.unmet(fight)} for ln in lines]
                 change_together(mod, who, ident, records, lines, answer)
         except together.Refused as no:
             return self._send_json({"error": no.words, **no.more}, no.status)
@@ -2060,6 +2071,10 @@ class Handler(SimpleHTTPRequestHandler):
         rows, was = {c["id"]: c for c in (fight or {}).get("combatants") or []
                      if isinstance(c, dict) and isinstance(c.get("id"), str)}, fight
         unread, heroes = heroes, {h: rec for h, rec in heroes.items() if rec is not giving.UNREAD}
+        early = [r for r in rows if r not in self._known(rows, fight)] if who else []
+        if early and fight.get("givers"):
+            met, fight = giving.named(heroes, fight)      # to be compared by who gave it; put away again below
+            heroes.update(met)
         by = ask.get("by")
         giver = heroes.get(by) if isinstance(by, str) else None
         if giver and not dm and by not in (who.get("characterIds") or []):
@@ -2075,13 +2090,10 @@ class Handler(SimpleHTTPRequestHandler):
         if clock.get("level"):
             ask = {**ask, "level": clock["level"]}    # a casting has the slot it was cast with
         entry, spec = giving.build(ask, dm, giver, _brew_kept)
-        source = {"name": "the DM", "dm": True}
-        known = self._known(rows, fight) if who else rows
+        source = giving.NOBODY
         if not dm:
-            rows = known
-        if by is not None and not giver and dm and by in rows and by not in known:
-            pass          # it stands on the hero's sheet: before the start nobody is named there
-        elif by is not None and not giver and dm and by in rows:
+            rows = self._known(rows, fight)
+        if by is not None and not giver and dm and by in rows:
             source = {"name": str(rows[by].get("name") or "somebody")[:60], "row": by}
         elif by is not None and not giver:
             raise Refused("That hero is not here.", 404)
@@ -2140,7 +2152,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return {"day": day} if isinstance(day, int) and not isinstance(day, bool) else {}
             return {}
 
-        now, lines = dict(unread), []
+        now, lines = {**unread, **heroes}, []
         if giver and entry.get("hold"):
             clock = clock or giving.new_clock({**giver, "concentrationId": entry["hold"]["id"]}, entry.get("level"))
             if clock:
@@ -2173,12 +2185,16 @@ class Handler(SimpleHTTPRequestHandler):
             one = {**day_of(heroes[hid]), **entry, "id": f"{ident}-{i}"}
             now[hid] = giving.lay_on_hero({**now[hid], "id": hid}, one, fight)
             if hid != by:
-                lines.append(giving.line("effect_gained", {"id": hid}, one))
+                lines.append(giving.line("effect_gained", {"id": hid}, {**one, "from": giving.NOBODY} if source.get("row") in early else one))
         if feet or gone:
             lain = dict(lain)
             for i, rid in enumerate(feet):
                 lain[rid] = giving.lay_on_row(lain.get(rid), {**day_of({}), **entry, "id": f"{ident}-r{i}"}, fight, rid)
             fight = giving.stop_rows({**fight, "effects": lain}) if fight and who else fight
+        if early:                     # it stands on the hero's sheet: before the start nobody is named there
+            veiled, fight = giving.unnamed(now, fight, early)
+            now = {h: unread[h] if rec == unread[h] else rec for h, rec in {**now, **veiled}.items()}
+            fight = was if fight == was else fight
         names = [str(heroes[h].get("name") or "somebody") for h in heads] \
             + [str(rows[r].get("name") or "somebody") for r in feet]
         if giver:
@@ -2765,6 +2781,10 @@ class Handler(SimpleHTTPRequestHandler):
                 if rows:
                     payload["effects"] = rows
                     payload = giving.stop_rows(payload)
+                if "restore" not in query:     # who laid what, before the start: giving.unnamed()
+                    payload.pop("givers", None)
+                    if isinstance((before or {}).get("givers"), dict):
+                        payload["givers"] = before["givers"]
             if parts[1] == "characters" and player:
                 giving.clock_from_page(payload, before)
                 giving.owed_from_page(payload, before)

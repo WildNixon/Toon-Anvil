@@ -20,7 +20,9 @@ and are left as they are.
   phone gets the heroes who are in it and nobody else: no foe, no helper, no number, no name, no
   place on the map, and no sign that something was added. What you do to a foe before the start
   stays out of the players' Story, and an effect a foe lays on a hero before the start says it is
-  from the DM. With the roll everybody arrives on every phone at once, with "A fight begins!".
+  from the DM; with the roll it says who, and ends by that foe's own turn and concentration.
+  That holds for what you did before you opened the table, too.
+  With the roll everybody arrives on every phone at once, with "A fight begins!".
   The next fight is hidden again. Your own screens show all of it, and say so beside the line-up.
   Rolling your own initiative before the start works as before, and so does a save you ask for.
   A helper shows from the start of the fight: before it, nothing says for certain that one is on

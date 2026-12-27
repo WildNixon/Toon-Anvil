@@ -209,6 +209,128 @@ class AtTheDoors(Seated):
         self.assertNotIn(b"Zorg", raw)
         self.assertNotIn(b'"c2"', raw)
 
+    def hexed(self, time, row="c2", **more):
+        return self.post("/api/give", {"act": f"act-dm-{len(str(time))}-hex", "do": "give", "by": row, "to": [{"hero": "ann"}],
+                                       "own": {"name": "Hex", "says": "", "rules": []}, "time": time, **more}, token=self.dm)
+
+    def on_ann(self, token=None):
+        return self.get("/api/characters/ann", token=token or self.ann).body["effects"]
+
+    def test_what_it_laid_ends_by_its_own_turn_once_the_fight_runs(self):
+        self.sandbox.write_record("characters", "ann", {"id": "ann", "name": "Ann", "hp": {"current": 5, "max": 20}, "effects": []})
+        rows = hero("c1", "ann", "Ann"), foe("c2", "Zorg 1"), foe("c3", "Zorg 2")
+        self.line_up(*rows)
+        self.assertEqual(self.hexed({"turn": "end", "of": "giver"}).status, 200)
+        self.assertEqual(self.on_ann()[0]["from"], {"name": "the DM", "dm": True})
+        rev, _ = self.news(self.ann, 0)
+        self.line_up(*rows, edit=8)               # a save of the page, which does not know who
+        for path in (AT, "/api/encounters", "/api/characters/ann", "/api/events"):
+            self.assertIsNone(TELLS.search(self.get(path, token=self.ann).raw.decode().replace("updatedAt", "")), path)
+        self.line_up(*rows, started=True, round=1, fightId="f-1")
+        for token in (self.ann, self.dm):
+            one, = self.on_ann(token)
+            self.assertEqual(one["from"], {"name": "Zorg 1", "row": "c2"})
+            self.assertEqual((one["ends"]["of"], one["ends"]["round"], one["ends"]["when"]), ("c2", 1, "end"))
+        self.assertNotIn("givers", self.get(AT, token=self.dm).body)
+        self.line_up(*rows, started=True, round=1, turn=1, fightId="f-1")
+        self.assertNotIn("over", self.on_ann()[0])
+        self.line_up(*rows, started=True, round=1, turn=2, fightId="f-1")
+        self.assertEqual([e.get("over") for e in self.on_ann()], [{"why": "time"}])
+
+    def test_two_foes_lay_the_same_and_one_lays_it_twice(self):
+        for who in ("ann", "bo"):
+            self.sandbox.write_record("characters", who, {"id": who, "name": who.title(), "hp": {"current": 5, "max": 20}, "effects": []})
+        rows = hero("c1", "ann", "Ann"), hero("c4", "bo", "Bo"), foe("c2", "Zorg 1"), foe("c3", "Zorg 2")
+        self.line_up(*rows)
+        self.assertEqual(self.hexed({}, act="act-on-bo", to=[{"hero": "bo"}]).status, 200)
+        bo = self.get("/api/characters/bo", token=self.dm).body
+        for n, row in enumerate(("c2", "c3", "c2")):
+            self.assertEqual(self.hexed({"turn": "end", "of": "giver"}, row, act=f"act-hex-{n}").status, 200)
+        self.assertEqual([e["from"]["name"] for e in self.on_ann()], ["the DM"] * 2)
+        self.assertEqual(self.get("/api/characters/bo", token=self.dm).body, bo, "nobody else's sheet is written")
+        self.line_up(*rows, started=True, round=1, fightId="f-1")
+        self.assertEqual(sorted(e["from"]["row"] for e in self.on_ann()), ["c2", "c3"])
+
+    def test_what_a_foe_holds_by_a_spell_ends_when_they_let_go_of_it(self):
+        self.sandbox.write_record("characters", "ann", {"id": "ann", "name": "Ann", "hp": {"current": 5, "max": 20}, "effects": []})
+        ann, held = hero("c1", "ann", "Ann"), {"concentrating": "Bane", "concentrationId": "k-1"}
+        self.line_up(ann, foe("c2", "Zorg 1", **held))
+        res = self.post("/api/give", {"act": "act-bane", "do": "give", "by": "c2", "to": [{"hero": "ann"}], "key": "bane"}, token=self.dm)
+        self.assertEqual(res.status, 200, res.raw)
+        self.assertNotIn("hold", self.on_ann()[0])
+        self.line_up(ann, foe("c2", "Zorg 1", **held), started=True, round=1, fightId="f-1")
+        self.assertEqual(self.on_ann()[0]["hold"]["by"], "c2")
+        self.line_up(ann, foe("c2", "Zorg 1"), started=True, round=1, fightId="f-1")
+        self.assertEqual(self.on_ann(), [])
+
+    def test_who_was_taken_out_before_the_start_is_not_named_by_it(self):
+        self.sandbox.write_record("characters", "ann", {"id": "ann", "name": "Ann", "hp": {"current": 5, "max": 20}, "effects": []})
+        rows = hero("c1", "ann", "Ann"), foe("c3", "Quill")
+        self.line_up(*rows, foe("c2", "Zorg 1"))
+        self.assertEqual(self.hexed({"turn": "end", "of": "giver"}).status, 200)
+        self.line_up(*rows, started=True, round=1, fightId="f-1")
+        self.assertEqual([e["from"] for e in self.on_ann()], [{"name": "the DM", "dm": True}])
+
+    def test_who_gave_it_is_the_servers_to_keep_and_nobody_elses_to_read(self):
+        given = {"x": {"from": {"name": "Zorg 1", "row": "c2"}}}
+        self.line_up(hero("c1", "ann", "Ann"), foe("c2", "Zorg 1"), givers=given)
+        self.assertNotIn("givers", self.get(AT, token=self.dm).body, "no page writes it")
+        for started in (False, True):
+            self.assertNotIn("givers", table.redact_encounter(lined(hero("c1", "ann", "Ann"), started=started, givers=given), ANN))
+
+    def closed(self):
+        """What the one screen without a table does before it opens one."""
+        self.assertEqual(self.post("/api/table/close", {}, token=self.dm).status, 200)
+
+    def test_a_line_from_before_the_table_opened_names_nobody(self):
+        self.closed()
+        page = [{"name": "Zorg 1", "kind": "monster", "characterId": None}, {"name": "Bo", "kind": "pc", "characterId": "bo"}]
+        for n, (kind, who, said, unmet) in enumerate((
+                ("damage_dealt", None, {"target": "Zorg 1", "amount": 4}, page), ("kill", "ann", {"name": "Zorg 1"}, page),
+                ("damage_taken", "ann", {"target": "Ann", "amount": 4}, page), ("damage_taken", "bo", {"target": "Bo", "amount": 4}, page),
+                ("npc_met", "ann", {"name": "Zorg 1"}, page), ("damage_dealt", None, {"target": "Ogre", "amount": 4}, []))):
+            res = self.post("/api/events", {"id": f"e-{n}", "type": kind, "characterId": who, "payload": said, "unmet": unmet})
+            self.assertEqual(res.status, 200, res.raw)
+        self.assertEqual([e["id"] for e in self.get("/api/events").body if e.get("unmet")], ["e-0", "e-1"])
+        self.assertEqual({e.get("unmet") for e in self.get("/api/events").body}, {None, True}, "the names are not kept")
+        self.open()
+        self.assertEqual([e["id"] for e in self.get("/api/events", token=self.ann).body], ["e-2", "e-3", "e-4", "e-5"])
+        self.assertEqual(len(self.get("/api/events", token=self.dm).body), 6)
+
+    def test_a_line_up_the_server_holds_counts_with_no_table_too(self):
+        self.closed()
+        self.sandbox.write_record("encounters", "current", lined(hero("c1", "ann", "Ann"), foe("c2", "Zorg 1")))
+        self.post("/api/events", {"id": "e-1", "type": "damage_dealt", "characterId": None, "payload": {"target": "Zorg 1", "amount": 4}})
+        self.open()
+        self.assertEqual(self.get("/api/events", token=self.ann).body, [])
+
+    def test_what_a_foe_laid_before_the_table_opened_does_not_say_who(self):
+        self.sandbox.write_record("characters", "ann", {"id": "ann", "name": "Ann", "hp": {"current": 5, "max": 20}, "effects": []})
+        self.closed()
+        rows = hero("c1", "ann", "Ann"), foe("c2", "Zorg 1")
+        self.assertEqual(self.hexed({"turn": "end", "of": "giver"}, fight=lined(*rows)).status, 200)
+        self.assertEqual(self.on_ann(self.dm)[0]["from"], {"name": "Zorg 1", "row": "c2"}, "whoever plays alone is told")
+        self.open()
+        self.line_up(*rows)
+        for path in ("/api/characters/ann", "/api/characters", "/api/events"):
+            self.assertNotIn(b"Zorg", self.get(path, token=self.ann).raw, path)
+        self.line_up(*rows, started=True, round=1, fightId="f-1")
+        self.assertEqual(self.on_ann()[0]["from"], {"name": "Zorg 1", "row": "c2"})
+
+    def test_the_foe_on_the_page_counts_before_its_save_has_arrived(self):
+        page = [{"name": "Zorg 9", "kind": "monster"}]
+        for n, token in enumerate((self.dm, self.ann)):
+            self.post("/api/events", {"id": f"e-{n}", "type": "damage_dealt", "characterId": "ann", "unmet": page,
+                                      "payload": {"target": "Zorg 9", "amount": 1}}, token=token)
+        self.assertEqual([(e["id"], e.get("unmet")) for e in self.get("/api/events", token=self.dm).body], [("e-0", True), ("e-1", None)])
+
+    def test_a_hero_on_the_other_side_goes_on_hearing_of_themselves(self):
+        self.line_up(hero("c1", "ann", "Ann", side="enemy"), hero("c3", "bo", "Bo"), foe("c2", "Zorg 1"))
+        for n, (who, said) in enumerate((("ann", {"target": "Ann", "amount": 3}), ("bo", {"target": "Ann", "amount": 3}),
+                                         ("ann", {"target": "Ann", "amount": 3, "from": "Zorg 1"}))):
+            self.post("/api/events", {"id": f"e-{n}", "type": "damage_taken", "characterId": who, "payload": said}, token=self.dm)
+        self.assertEqual([e["id"] for e in self.get("/api/events", token=self.ann).body], ["e-0"])
+
 
 class OnTheScreens(AtTheTable):
     WAITS = "The DM has not rolled initiative yet"
@@ -273,6 +395,20 @@ class OnTheScreens(AtTheTable):
         kim.wait_for_timeout(900)
         for page in (kim, bo):
             self.assertNotIn("Zorg", page.locator("body").inner_text())
+
+    def test_a_foe_hit_before_the_table_opened_is_not_in_the_story_of_a_phone(self):
+        self.assertEqual(self.request("POST", "/api/table/close", {}, token=self.dm).status, 200)
+        desk = self.open("dm-stage", role="dm", token=None)
+        desk.get_by_label("Monster name").wait_for()
+        said = desk.evaluate("""async () => {
+          const [r, ev] = await Promise.all([import('/modes/dm/runner.js'), import('/core/events.js')]);
+          r.addCustom({ name: 'Zorg 1', hp: 9, ac: 12 });
+          await ev.log('damage_dealt', { target: 'Zorg 1', amount: 4 }, { characterId: null });
+          r.rollInitiative();
+          await ev.log('damage_dealt', { target: 'Zorg 1', amount: 5 }, { characterId: null });
+          return (await ev.query({ type: 'damage_dealt' })).map((e) => [e.payload.amount, e.unmet ?? null]);
+        }""")
+        self.assertEqual(said, [[4, True], [5, None]])
 
     def test_looking_as_a_player_shows_what_the_player_sees(self):
         self.line_up(foe("c1", "Zorg 1"), hero("c2", "kim", "Kim Ironhand"))

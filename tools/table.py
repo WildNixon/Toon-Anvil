@@ -975,7 +975,7 @@ def redact_encounter(record: dict, profile: dict | None) -> dict | None:
     # start of a turn: a recharge is rolled there.
     # Which casts the DM has asked a save for says that a foe was asked, and
     # `casts` says which of them failed it.
-    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck", "early")}
+    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck", "early", "givers")}
     heroes = {c.get("id") for c in record.get("combatants") or []
               if isinstance(c, dict) and c.get("kind") == "pc"}
     if isinstance(record.get("call"), dict):
@@ -2928,13 +2928,22 @@ def stamp_events(events: list, profile: dict | None, idle: float) -> list:
     A player's own word for any of the three is replaced. The DM's campaign
     and fight are kept when given: they may be preparing another world, and
     their fight starts a moment before the shared record says so.
+
+    `unmet` comes as the rows of the DM's page that no player may know of, and
+    is kept as a mark on a line that tells of one: event_is_there(). With no
+    table too, for the log is read on phones once there is one.
     """
+    try:
+        fight = read_record(ROOT / "data" / "encounters" / "current.json")
+    except (OSError, ValueError):
+        fight = None
+    lined = unmet(fight)
     if profile is None:
-        return events
+        return [_marked(ev, lined) for ev in events]
     with _lock:
         data = read()
         if not data.get("open"):
-            return events
+            return [_marked(ev, lined) for ev in events]
         # Closing up the morning after ends last night; it is not a new one.
         closing = all(e.get("type") == "session_end" for e in events)
         if not data.get("sessionId") or ((idle > SESSION_GAP or data.get("sessionOver")) and not closing):
@@ -2944,13 +2953,7 @@ def stamp_events(events: list, profile: dict | None, idle: float) -> list:
         elif idle > SESSION_GAP:
             data["sessionOver"] = True      # that was last night's end, a moment ago
             _write(data)
-    fight = None
-    try:
-        current = ROOT / "data" / "encounters" / "current.json"
-        fight = read_record(current)
-        fight_id = fight.get("fightId") if fight.get("started") else None
-    except (OSError, ValueError, AttributeError):
-        fight_id = None
+    fight_id = fight.get("fightId") if isinstance(fight, dict) and fight.get("started") else None
     dm = profile.get("role") == "dm"
     campaign = data.get("campaignId")
     out = []
@@ -2959,12 +2962,17 @@ def stamp_events(events: list, profile: dict | None, idle: float) -> list:
         if campaign and not (dm and ev.get("campaignId")):
             ev["campaignId"] = campaign
         ev["fightId"] = (dm and ev.get("fightId")) or fight_id
-        # Before the start a line may name somebody no player has met. It stays the DM's.
-        ev.pop("unmet", None)
-        if dm and not ev["fightId"] and _tells_of(ev, unmet(fight)):
-            ev["unmet"] = True
-        out.append(ev)
+        out.append(_marked(ev, lined) if dm else {k: v for k, v in ev.items() if k != "unmet"})
     return out
+
+
+def _marked(ev: dict, lined: list) -> dict:
+    """Before the start a line may name somebody no player has met. It stays the DM's."""
+    ev = dict(ev)
+    page = _dicts(ev.pop("unmet", None))
+    if not ev.get("fightId") and _tells_of(ev, [*lined, *page]):
+        ev["unmet"] = True
+    return ev
 
 
 # What a fight writes about whoever has no sheet. Without a hero and before the
@@ -2981,7 +2989,9 @@ def _tells_of(ev: dict, rows: list) -> bool:
         return False
     if kind in _FIGHT_LINES and not ev.get("characterId"):
         return True
-    names = {c["name"] for c in rows if isinstance(c.get("name"), str)}
+    # A hero on the foes' side is known to their own player, whose line this is.
+    names = {c["name"] for c in rows if isinstance(c.get("name"), str)
+             and not (c.get("kind") == "pc" and c.get("characterId") and c["characterId"] == ev.get("characterId"))}
     said = ev.get("payload")
     said = [x for v in said.values() for x in (v if isinstance(v, list) else [v])] if isinstance(said, dict) else []
     return any(isinstance(x, str) and x in names for x in said)
