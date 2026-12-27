@@ -15,6 +15,10 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.15.2] - 2026-12-27
+
+Reload any page that is still open.
+
 ### Changed
 - **Players do not see the foes until you roll initiative.** While a fight is only lined up, a
   phone gets the heroes who are in it and nobody else: no foe, no helper, no number, no name, no
@@ -25,6 +29,14 @@ and are left as they are.
   Rolling your own initiative before the start works as before, and so does a save you ask for.
   A helper shows from the start of the fight: before it, nothing says for certain that one is on
   the heroes' side.
+
+### Not yet
+- What you do to a lined-up foe **before you open the table** can still be read in the players'
+  Story. Open the table first, then line up.
+- An effect a foe lays on a hero before the start does not end by that foe's turn or
+  concentration. End it by hand.
+- What you do before the start to a hero who is lined up on the foes' side is not told in that
+  player's Story.
 
 ## [3.15.1] - 2026-12-27
 
