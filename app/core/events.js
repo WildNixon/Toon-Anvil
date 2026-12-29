@@ -263,6 +263,14 @@ export async function log(type, payload = {}, opts = {}) {
   return ev;
 }
 
+/** For this device alone: the server wrote this line itself, as part of what was asked of it. */
+export function heard(type, payload, opts) {
+  const ev = makeEvent(type, payload, opts);
+  for (const fn of subscribers) {
+    try { fn(ev); } catch (err) { console.error('[events] subscriber threw', err); }
+  }
+}
+
 /**
  * Append several events at once: all of them are kept, or none. `lines` are
  * [[type, payload, opts]], each as log() takes them. A call for a check is

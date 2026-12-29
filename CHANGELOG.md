@@ -16,6 +16,9 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **The Armor Class of a foe is yours to tell.** Players no longer get it: the fight on their phones
+  says "AC ?", and that the DM says if it hits. "Enemy AC: hidden", beside "Enemy HP: hidden",
+  turns it on and off, also while the fight runs. A hero's own is there as before.
 - **Mechanics: magic items have a family of their own**, and 52 more rules stand in the list. They
   are not built yet and say so, with what a table can do for now. "Poison" and "disease" each
   find all the rules about both.
@@ -61,6 +64,9 @@ and are left as they are.
   the letters, the sounds, the pictures and the code.
 
 ### Fixed
+- **The last one of a thing is sold once.** Two phones could both buy it. Now the coin goes, the
+  thing comes and the shop writes it down in one go, or none of it happens: who is too late keeps
+  the coin and reads that it is sold. When the answer is lost, press again: it is bought once.
 - **A stranger behind a tunnel or a proxy is no longer taken for the DM.** A tunnel on your computer
   looked like you, so whoever had its address could open a table or read everything. What comes
   through one is now refused, with one sentence that says why. Your own wifi and this computer go on

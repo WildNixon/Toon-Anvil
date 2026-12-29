@@ -10,12 +10,13 @@
 
 import { getState, el, inTurn, keeping, sign, toast } from '../../core/store.js';
 import { db } from '../../core/db.js';
-import { log, logAfter, logOf } from '../../core/events.js';
+import { heard, log, logAfter, logOf } from '../../core/events.js';
 import { fmt } from '../../core/dice.js';
 import { tiltWords } from '../../core/tilts.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { offerDice } from '../sheet/extras.js';
 import { COIN_CP, fromCopper, subtractCoins, toCopper } from '../../core/rules2024.js';
+import { readHeroes } from '../../core/hand.js';
 import { saveCharacter, go } from '../../app.js';
 import { isVeiled, UNSAID } from '../../core/veil.js';
 import { askSheet } from '../../ui/kit.js';
@@ -396,10 +397,41 @@ async function notForSale(at, item, priceCp) {
   return getState().derived.copper < priceCp ? 'Not enough coin' : null;
 }
 
+/** A purchase that was asked and never answered. The same press asks it again under the same name. */
+let unsure = null;
+
+/**
+ * The server does it: coin, thing and the shop's line in one go, or none of
+ * it. So two who press at the same moment do not both have the last one.
+ */
+async function askShop({ ask, ev }) {
+  let why = null;
+  try {
+    await db.buy(ask);
+    unsure = null;
+  } catch (err) {
+    if (err.status && err.status < 500) unsure = null;
+    why = `${err.message || err}${unsure ? ' However often you press, it is bought once.' : ''}`;
+  }
+  await readHeroes().catch(() => {});
+  // The answer was lost, and the pack has it.
+  if (unsure && getState().characters?.some((c) => c.inventory?.some((i) => i.id === ask.act))) { unsure = null; why = null; }
+  if (why) toast(why, 'bad');
+  else {
+    toast(`Bought ${ask.thing.name} for ${asPrice(ask.priceCp)}`, 'ok');
+    heard(ev.type, ev.payload, { characterId: ev.characterId, campaignId: campaign?.id });
+  }
+  await readShops();
+  draw();
+  return null;
+}
+
 async function pay(item, priceCp) {
   const { derived, characterId } = getState();
   if (!derived) return toast('Select a character first', 'bad');
   const at = shop.id;
+  const press = JSON.stringify([characterId, at, item.key, priceCp]);
+  if (unsure?.press === press) return askShop(unsure);
   const refused = async () => {
     const why = await notForSale(at, item, priceCp);
     if (why) { draw(); toast(why, 'bad'); }
@@ -418,6 +450,14 @@ async function pay(item, priceCp) {
   }
 
   const from = shop;
+  // Stamped with the campaign's day so the Deck's spending chart has a
+  // real x-axis - unstamped, every purchase piled up at day zero.
+  const ev = purchaseEvent({ shop: from, row: item, name: bought.name, priceCp, characterId }, campaign);
+  if (db.mode === 'server') {
+    const { good, regionId, price } = ev.payload;
+    unsure = { press, ev, ask: { act: bought.id, hero: characterId, shop: at, key: item.key, priceCp, thing: bought, said: { good, regionId, price } } };
+    return askShop(unsure);
+  }
   let short = false;
   await saveCharacter((c) => {
     // As the purse is now: a trade may have emptied it since it was looked at.
@@ -429,9 +469,6 @@ async function pay(item, priceCp) {
   });
   if (short) { draw(); toast('Not enough coin', 'bad'); return null; }
   toast(`Bought ${bought.name} for ${asPrice(priceCp)}`, 'ok');
-  // Stamped with the campaign's day so the Deck's spending chart has a
-  // real x-axis - unstamped, every purchase piled up at day zero.
-  const ev = purchaseEvent({ shop: from, row: item, name: bought.name, priceCp, characterId }, campaign);
   await logAfter(ev.type, ev.payload, { characterId: ev.characterId, campaignId: campaign?.id });
   await readShops();
   draw();

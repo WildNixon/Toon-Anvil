@@ -593,6 +593,12 @@ class ServerAdapter {
   /** Lay an effect on somebody, take it off or use it up. The server decides, and asked twice with one `act` it does it once. */
   give(ask) { return again(() => this.#json('/api/give', { method: 'POST', body: JSON.stringify(ask), wait: 12000 }), [500, 1500]); }
 
+  /** Buy one thing: coin, thing and the shop's line at once, or none of it. Asked twice with one `act` it is bought once. */
+  buy(ask) {
+    const body = JSON.stringify(ask);
+    return again(() => this.#json('/api/buy', { method: 'POST', body, wait: 12000, keepalive: body.length < 15000 }), [500, 1500]);
+  }
+
   async appendEvents(events) {
     const body = JSON.stringify(events);
     // keepalive: closing the page must not take a line of the Story with it.

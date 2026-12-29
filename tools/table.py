@@ -940,7 +940,7 @@ def unsaid_fight(kind: str, was, now) -> bool:
 @reads_links
 def redact_encounter(record: dict, profile: dict | None) -> dict | None:
     """Only the heroes until the DM rolls initiative (_lined_up). From then on:
-    strip monster hit points unless the DM chose to show them.
+    strip monster hit points and Armor Class unless the DM chose to show them.
 
     Done HERE rather than in the renderer, for the same reason the permission
     table is enforced on the server: hiding a number in the UI leaves it in the
@@ -958,6 +958,14 @@ def redact_encounter(record: dict, profile: dict | None) -> dict | None:
         return record
     if not record.get("started"):
         return _lined_up(record, profile)
+    own = profile.get("characterIds") or []
+
+    def armour(c):
+        # Which stat block it is says the number as well. A fight from before
+        # there was a switch has no word on it, and that is a no.
+        foe = c.get("kind") != "pc" or c.get("side") == "enemy" and c.get("characterId") not in own
+        return () if record.get("showMonsterAc") is True or not foe else ("ac", "monsterId")
+
     def secret(c):
         # A hero's defences are on the hero's own sheet. A foe's are for the
         # players to find out, and so are the saves it owes: the DC of one is
@@ -995,7 +1003,7 @@ def redact_encounter(record: dict, profile: dict | None) -> dict | None:
         import giving                                          # noqa: PLC0415
         record["effects"] = giving.for_players(record["effects"])
     record["combatants"] = [
-        {k: v for k, v in c.items() if k not in secret(c) + place(c)} if isinstance(c, dict) else c
+        {k: v for k, v in c.items() if k not in secret(c) + armour(c) + place(c)} if isinstance(c, dict) else c
         for c in record.get("combatants") or []]
     if record.get("showMonsterHp"):
         return record
@@ -3983,6 +3991,9 @@ def _heard(events: list, profile: dict, seen: dict) -> list:
             ev = _cast_heard(ev)
         if kind in CHECKS:
             ev = _check_heard(ev)
+        if kind == "attack" and isinstance(ev.get("payload"), dict):
+            # Whether it hit is said aloud. What it had to reach is the DM's.
+            ev = dict(ev, payload={k: v for k, v in ev["payload"].items() if k != "ac"})
 
         out.append(ev)
     return out

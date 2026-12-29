@@ -21,8 +21,9 @@ finding may become here:
 3. **One fight, written by the DM.** A phone never writes the fight. A player
    speaks through the Story (an event), and the DM's screen takes it in. The
    server enforces this, and it stays.
-4. **What a player may not know is not sent.** A foe's hit points, its saves
-   and what it has left are taken out by the server, not hidden by a screen.
+4. **What a player may not know is not sent.** A foe's hit points and
+   Armor Class (each has a switch), its saves and what it has left are taken
+   out by the server, not hidden by a screen.
 
 ## What there was in 3.6
 

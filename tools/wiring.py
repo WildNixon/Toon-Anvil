@@ -366,7 +366,7 @@ def server() -> dict[str, dict]:
         if isinstance(n, ast.If) and "'/api/llm'" in ast.unparse(n.test):
             for w in sorted({w for w in words_of(n) if re.fullmatch(r"/api/(llm|image|sfx/\w+)", w)}):
                 add(w, "POST", n)
-    for door, mod in (("/api/give", "giving"), ("/api/trade", "trading")):
+    for door, mod in (("/api/give", "giving"), ("/api/trade", "trading"), ("/api/buy", "buying")):
         doors[door]["modules"].add(mod)
     return doors
 
