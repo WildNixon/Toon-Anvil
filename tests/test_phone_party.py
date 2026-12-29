@@ -316,8 +316,9 @@ class ForAFriend(Party):
     def test_the_last_roll_stands_on_its_door(self):
         page = self.table()
         self.shows(page, "No rolls yet", "[data-door='dice']")
-        self.request("POST", "/api/events", {"type": "roll", "characterId": "bo", "summary": "Stealth check 17",
-                                              "payload": {"label": "Stealth check", "total": 17, "natural": 15}}, token=self.bo)
+        res = self.request("POST", "/api/events", {"type": "roll", "characterId": "bo", "summary": "Stealth check 17",
+                                                    "payload": {"label": "Stealth check", "total": 17, "natural": 15}}, token=self.bo)
+        self.assertEqual(res.status, 200, res.body)
         self.shows(page, "Last: Bo Reed, a 17", "[data-door='dice']")
         self.door(page, "dice")
         self.shows(page, "17", ".frame.is-party-dice")

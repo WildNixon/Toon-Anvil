@@ -529,6 +529,7 @@ class AtTheTable(Screens):
         kim.click("[data-door='notes']")
         bo.click("[data-door='notes']")
         bo.wait_for_selector(".dm-notes")
+        self.shows(bo, "No words for you yet.", "main")        # the page is whole
         before = bo.inner_text("main")
         kim.click(".dm-notes summary")
 
