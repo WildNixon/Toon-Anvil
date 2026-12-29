@@ -1,5 +1,5 @@
 /**
- * Closing the table for tonight, from the Lobby or from Setup: the end goes in
+ * Closing the table for tonight, from the Lobby, from Setup or from the DM's screen: the end goes in
  * the Story, what was not used goes on the next prep sheet, and the recap is
  * offered while it is fresh.
  */
@@ -7,10 +7,10 @@
 import { el, toast } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import { log } from '../../core/events.js';
-import { refreshChrome } from '../../app.js';
+import { refreshChrome, runScreen } from '../../app.js';
 
-// What was carried over when the table was closed just now, in words. Null is
-// that no session was closed, and false that the prep sheet was not ended.
+// The session that was closed just now: { campaign, left }. `left` is what was
+// carried over, in words, or false when the prep sheet was not ended.
 let ended = null;
 let ending = null;       // { left }: the sheet is ended, for a table that would not close yet
 let endSaid = false;     // the end of tonight is in the Story already
@@ -33,25 +33,46 @@ export async function closeForTonight(campaign, via) {
   }
   const out = await session.closeTable();
   if (!out.ok) { toast(out.error || 'The table is still open. Try again.', 'bad'); return false; }
-  ended = started && campaign ? ending?.left ?? false : null;
+  const left = started && campaign ? ending?.left ?? false : null;
+  // A table closed without a session says nothing of the one before it.
+  if (started) ended = campaign ? { campaign: campaign.id, left } : null;
   ending = null;
   endSaid = false;
+  // Nothing is played any more, so the DM's screen shows again what is open to fill.
+  runScreen(false);
   await refreshChrome().catch(() => {});
-  if (ended === false) toast('The table is closed. Your prep sheet was not ended.', 'warn');
-  else toast(`The table is closed${ended ? `. ${ended} carried over to the next prep sheet` : ''}`, 'ok');
+  if (left === false) toast('The table is closed. Your prep sheet was not ended.', 'warn');
+  else toast(`The table is closed${left ? `. ${left} carried over to the next prep sheet` : ''}`, 'ok');
   return true;
 }
 
-/** After a session: what is on the next sheet already, and the recap. Null when none was closed. */
-export function endedPanel(redraw) {
-  if (ended === null) return null;
+/** The same, asked first: a press away from the Lobby takes everybody's seat. */
+export async function askAndClose(campaign, via) {
+  if (!window.confirm('Close the table? Every player is disconnected '
+    + 'and every join token stops working.')) return false;
+  return closeForTonight(campaign, via);
+}
+
+/** Was a session of this campaign closed here just now, with nobody having written its recap or said "Not now"? */
+export function recapWaits(campaign) {
+  // The next session began, here or on another screen: that evening is over.
+  if (session.isOpen() && session.started()) ended = null;
+  return Boolean(ended) && ended.campaign === campaign?.id;
+}
+
+export async function writeRecap() {
+  ended = null;
+  const [{ openRecap }] = await Promise.all([import('../dm/shared.js'), session.setLocalRole('dm')]);
+  openRecap();
+}
+
+/** After a session: what is on the next sheet already, and the recap. Null when none of this campaign was closed. */
+export function endedPanel(campaign, redraw) {
+  if (!recapWaits(campaign)) return null;
+  const { left } = ended;
   return el('div', { class: 'panel rivets', role: 'status' }, el('h3', {}, 'That was tonight'),
-    ended ? el('p', {}, `${ended} carried over to the next prep sheet.`) : null,
-    ended === false ? el('p', {}, 'Your prep sheet was not ended, so nothing is carried over yet. Press "That session is over" on Prep.') : null,
-    el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: async () => {
-      ended = null;
-      const [{ openRecap }] = await Promise.all([import('../dm/shared.js'), session.setLocalRole('dm')]);
-      openRecap();
-    } }, 'Write the recap'),
+    left ? el('p', {}, `${left} carried over to the next prep sheet.`) : null,
+    left === false ? el('p', {}, 'Your prep sheet was not ended, so nothing is carried over yet. Press "That session is over" on Prep.') : null,
+    el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: writeRecap }, 'Write the recap'),
     el('button', { class: 'act ghost', onClick: () => { ended = null; redraw(); } }, 'Not now')));
 }

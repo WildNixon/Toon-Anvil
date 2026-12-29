@@ -6,6 +6,8 @@
  *   1 to 5   the five tabs          N   next turn
  *   D  damage    H  heal    C  conditions    E  give an effect     for the row that is picked
  *   S  call for a save              arrows up and down   pick a row
+ *
+ * Space, the next thing, is the row's own key: ui/life-row.js.
  */
 
 import { TABS } from '../../core/screen.js';
@@ -40,7 +42,7 @@ export function mark(box) {
   }
 }
 
-const typing = (n) => Boolean(n?.isContentEditable || n?.matches?.('textarea, select, input:not([type=checkbox], [type=radio], [type=button])'));
+export const typing = (n) => Boolean(n?.isContentEditable || n?.matches?.('textarea, select, input:not([type=checkbox], [type=radio], [type=button])'));
 
 /** `box()` is the desk while it is on the screen, or null. `go` opens a tab. */
 export function listen(box, go) {

@@ -97,7 +97,8 @@ export function inCents(cents) {
  */
 export async function spendSummary() {
   try {
-    const res = await fetch(`${serverBase()}/api/spend`);
+    // With the seat: the limits are the DM's own to know.
+    const res = await fetch(`${serverBase()}/api/spend`, { headers: authHeaders() });
     if (!res.ok) throw new Error(String(res.status));
     return await res.json();
   } catch {
@@ -133,7 +134,8 @@ async function call(path, body, { timeout = 60000 } = {}) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      return { ok: false, reason: data.error || `server said ${res.status}`, status: res.status, askAgain: data.askAgain };
+      return { ok: false, reason: data.error || `server said ${res.status}`, status: res.status, askAgain: data.askAgain,
+        askTwice: data.askTwice, cents: data.cents };
     }
     return { ok: true, ...data };
   } catch (err) {
@@ -167,10 +169,17 @@ export const chooseFor = (job, service = null, model = null) => change({ job, se
 /** May a service outside this computer smooth recaps? Off until the DM says so. */
 export const letRecapsAway = (on) => change({ recapAway: on });
 
+/** Put another model behind a rung. `service` null puts back the one it came with. */
+export const chooseRung = (rung, service = null, model = null) => change({ rung, service, model });
+
 /** The models that can do a job at a service: { ok, models } or { ok, reason }. */
-export async function modelsFor(job, service) {
+export const modelsFor = (job, service) => listOf({ job, service });
+/** The same for a rung. */
+export const modelsOnRung = (rung, service) => listOf({ rung, service });
+
+async function listOf(asked) {
   try {
-    const res = await fetch(`${serverBase()}/api/models?${new URLSearchParams({ job, service })}`, { headers: authHeaders() });
+    const res = await fetch(`${serverBase()}/api/models?${new URLSearchParams(asked)}`, { headers: authHeaders() });
     const data = await res.json();
     return res.ok ? data : { ok: false, reason: data.error || `server said ${res.status}` };
   } catch { return { ok: false, reason: 'The app did not answer.' }; }
@@ -184,6 +193,12 @@ export function dealFor(caps, job, how = null) {
 
 /** "OpenRouter (Ink: Quill One)" */
 export const dealName = (deal) => `${deal.label}${deal.name ? ` (${deal.name})` : ''}`;
+
+/** Whoever is sent to by the order of the lists and not by a choice is said so,
+ * and so is a company that keeps what is sent. '' when there is neither. */
+export const dealNotes = (deal) => [
+  deal?.automatic && 'Nobody was chosen for this, so it is Automatic: a service with a key comes before the model on this computer. You can choose in Settings.',
+  deal?.paid && deal.keptDays && `The company keeps what is sent for up to ${deal.keptDays} days.`].filter(Boolean).join(' ');
 
 /** How long words are to the server: in UTF-8. */
 export const lettersIn = (words) => new TextEncoder().encode(words).length;
@@ -202,8 +217,12 @@ const same = (a, b) => JSON.stringify(terms(a) || null) === JSON.stringify(terms
  * `letters` is how long the words are, for a job whose price goes by that, and
  * `seconds` how long a sound is to be. `ask`
  * is another way to ask than the browser's own box, which cuts long words short.
+ *
+ * `rung` is another rung for this one press: `send` hands the same one to
+ * generateText. A press dearer than the DM's limit for one is asked about a
+ * second time, when the server says so.
  */
-export async function onTerms(job, send, { how = null, shown = null, words = '', always = false, letters = 0, seconds = 0, ask: asking = null } = {}) {
+export async function onTerms(job, send, { how = null, shown = null, words = '', always = false, letters = 0, seconds = 0, rung = null, ask: asking = null } = {}) {
   let ask = always;
   for (let i = 0; i < 4; i += 1) {
     const before = cached;
@@ -213,21 +232,28 @@ export async function onTerms(job, send, { how = null, shown = null, words = '',
     // The same answer again is the same object, so that no screen is drawn for nothing.
     if (JSON.stringify(before) === JSON.stringify(caps)) cached = before;
     let deal = dealFor(caps, job, how);
-    if (deal?.paid && (letters || seconds)) {
+    if (rung || (deal?.paid && (letters || seconds))) {
       try {
-        const res = await fetch(`${serverBase()}/api/providers?${letters ? `letters=${letters}` : `seconds=${seconds}`}`, { headers: authHeaders() });
-        deal = dealFor(await res.json(), job, how);
+        const query = new URLSearchParams({ ...(letters ? { letters } : {}), ...(seconds ? { seconds } : {}), ...(rung ? { rung } : {}) });
+        const res = await fetch(`${serverBase()}/api/providers?${query}`, { headers: authHeaders() });
+        const said = await res.json();
+        deal = dealFor(said, job, how);
+        if (rung && said.willDo?.[job]?.refusal) return { ok: false, reason: said.willDo[job].refusal };
       } catch { deal = null; }
       if (!deal) return { ok: false, reason: 'The app did not give a price, so nothing was sent.' };
     }
     if (deal?.paid && (ask || !same(deal, shown))) {
       const yes = asking ? await asking(deal)
-        : window.confirm(`These words go to ${dealName(deal)}:\n\n${words}\n\nIt costs: ${inCents(deal.cents)}. Send them?`);
+        : window.confirm(`These words go to ${dealName(deal)}:\n\n${words}\n\nIt costs: ${inCents(deal.cents)}.${dealNotes(deal) ? `\n\n${dealNotes(deal)}\n\n` : ' '}Send them?`);
       if (!yes) {
         return { ok: false, reason: 'Nothing was sent.' };
       }
     }
-    const r = await send(terms(deal));
+    let r = await send(terms(deal));
+    if (r.askTwice) {
+      if (!window.confirm(`${r.reason}\n\nSend it all the same?`)) return { ok: false, reason: 'Nothing was sent.' };
+      r = await send({ ...terms(deal), twice: { cents: r.cents ?? null } });
+    }
     if (!r.askAgain) return { ...r, deal };
     ask = true;
   }
@@ -262,7 +288,7 @@ export async function tryKey(service) {
  */
 export async function generateText({
   prompt, system = null, provider = null, maxTokens = 400, temperature = 0.9,
-  capability = null, agreed = undefined,
+  capability = null, agreed = undefined, rung = undefined,
 } = {}) {
   if (!prompt || !String(prompt).trim()) {
     return { ok: false, reason: 'nothing to write about' };
@@ -274,7 +300,7 @@ export async function generateText({
   // nothing of the user's. Naming one that is not in the catalogue is refused
   // by the server, because otherwise a typo would pick the privacy policy.
   return call('/api/llm', {
-    prompt, system, provider, maxTokens, temperature, capability, agreed,
+    prompt, system, provider, maxTokens, temperature, capability, agreed, rung,
   }, { timeout: 130000 });     // longer than the server waits: an answer is paid for
 }
 

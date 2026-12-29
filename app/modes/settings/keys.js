@@ -222,16 +222,34 @@ export function whyNoKeys(ctx) {
 
 /* ---- the cap ---- */
 
-async function setCap(ctx, remove = false) {
-  const field = fields.get('cap');
+/** What each amount is called in secrets.json, and what is said when it is set or taken away. */
+const AMOUNTS = {
+  cap: { name: CAP, saved: 'The cap is saved', gone: 'There is no cap now' },
+  evening: { name: 'TOON_ANVIL_EVENING_CENTS', saved: 'The limit is saved', gone: 'The limit is as it came' },
+  press: { name: 'TOON_ANVIL_PRESS_CENTS', saved: 'The limit is saved', gone: 'The limit is as it came' },
+};
+
+async function setAmount(which, ctx, remove = false) {
+  const field = fields.get(which);
+  const { name, saved, gone } = AMOUNTS[which];
   const dollars = Number(String(field?.value || '').trim().replace(/^\$/, '').replace(',', '.'));
   if (!remove && !(dollars > 0)) { toast('Type an amount in dollars, such as 5', 'warn'); field?.focus(); return; }
-  await once('cap', ctx.redraw, async () => {
-    const r = remove ? await removeKey(CAP) : await saveKey(CAP, Math.round(dollars * 10000) / 100);
-    if (r.ok) drop('cap');
+  await once(which, ctx.redraw, async () => {
+    const r = remove ? await removeKey(name) : await saveKey(name, Math.round(dollars * 10000) / 100);
+    if (r.ok) drop(which);
     await ctx.recheck();
-    toast(r.ok ? (remove ? 'There is no cap now' : 'The cap is saved') : `Not saved. ${r.reason}`, r.ok ? 'ok' : 'bad');
+    toast(r.ok ? (remove ? gone : saved) : `Not saved. ${r.reason}`, r.ok ? 'ok' : 'bad');
   });
+}
+
+/** The field and the buttons for one amount in dollars. `un` takes it away again. */
+export function amountField(which, ctx, { label, example, set, un = '' }) {
+  const field = held(which, () => el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off',
+    placeholder: example, 'aria-label': `${label} in dollars`, 'data-act': `${which}-field`, style: 'flex:0 1 110px;min-width:0',
+    onKeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); setAmount(which, ctx); } } }));
+  return el('div', { class: 'btnrow', style: 'margin-top:8px;align-items:center' }, el('span', {}, '$'), field,
+    button(which, set, () => setAmount(which, ctx), false),
+    un ? button(`un${which}`, un, () => setAmount(which, ctx, true)) : null);
 }
 
 /** A limit on what the app may spend, beside what it has spent. */
@@ -246,12 +264,8 @@ export function capBox(ctx) {
       + `It counts everything this app has ever spent${spent.calls ? `, ${money(spent.cents)} so far` : ''}.`, ''));
   if (spent.budgetOutside) box.append(p('It is set on this computer outside the app, so it is changed there.'));
   else if (!whyNoKeys(ctx)) {
-    const field = held('cap', () => el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off',
-      placeholder: '5.00', 'aria-label': 'Spending cap in dollars', 'data-act': 'cap-field', style: 'flex:0 1 110px;min-width:0',
-      onKeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); setCap(ctx); } } }));
-    box.append(el('div', { class: 'btnrow', style: 'margin-top:8px;align-items:center' }, el('span', {}, '$'), field,
-      button('cap', spent.budgetCents ? 'Change the cap' : 'Set a cap', () => setCap(ctx), false),
-      spent.budgetCents ? button('uncap', 'Remove the cap', () => setCap(ctx, true)) : null));
+    box.append(amountField('cap', ctx, { label: 'Spending cap', example: '5.00',
+      set: spent.budgetCents ? 'Change the cap' : 'Set a cap', un: spent.budgetCents ? 'Remove the cap' : '' }));
   }
   return box;
 }

@@ -20,8 +20,10 @@ import { hiddenPanel } from './hidden.js';
 import { readyList } from './reveal.js';
 import { suggestedPanel } from './suggested.js';
 import { deskTools } from './stage.js';
-import { fold } from './screen-parts.js';
+import { btn, fine, fold } from './screen-parts.js';
 import { wordsPanel } from '../../ui/words.js';
+import { startSession } from '../lobby/begin.js';
+import { askAndClose } from '../lobby/close.js';
 
 /** Everything somebody waits for an answer to. On Combat the fight's own stand with the fight. */
 function waiting(S, tab) {
@@ -51,6 +53,15 @@ function waiting(S, tab) {
   return host;
 }
 
+/** The evening itself, on Main: it begins and ends here as it does in the Lobby. */
+function tonight(S) {
+  if (!S.campaign) return null;
+  const on = session.isOpen() && session.started();
+  return el('section', { class: 'desk-tonight', 'aria-label': 'Tonight' }, el('h2', { class: 'desk-side-name' }, 'Tonight'),
+    on ? btn('Close the table', () => S.act(() => askAndClose(S.campaign, 'screen')), { keep: 'scr:close' }) : btn('Start the session', () => S.act(() => startSession('screen')), { keep: 'scr:start' }),
+    fine(on ? 'What was not used goes on the next prep sheet, and you can write the recap.' : session.isOpen() ? 'Everybody leaves the Lobby with you.' : 'It opens the table too. The code for the players is in the Lobby.'));
+}
+
 /** The Stage's tools, made once for each drawing: Combat has one of them, the side the rest. */
 export const toolsFor = (S, onCampaign) => deskTools({ ctx: S.ctx, campaign: S.campaign, npcs: S.people, redraw: S.redraw, onCampaign });
 
@@ -58,6 +69,7 @@ export function deskSide(S, tab, tools) {
   const heroes = getState().characters || [];
   return el('aside', { class: 'desk-side', 'aria-label': 'Beside the work' },
     waiting(S, tab),
+    tab === 'main' ? tonight(S) : null,
     besidePlace(),
     session.isOpen() && fight.started ? doneStrip(fight.round || 0, fight.fightId) : null,
     // Who hides, and what each foe makes of it.

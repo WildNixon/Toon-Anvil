@@ -807,3 +807,50 @@
   .talk-host .talk-tags .act, .talk-clock .act { min-width: 44px; }
   .talk-panel .desk-fold > summary, .talk-panel > summary { min-height: 44px; }
 }
+
+/* ---------- the life of the campaign: one row under the bar (ui/life-row.js) ---------- */
+
+.life {
+  position: relative; display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 18px;
+  background: var(--panel); color: var(--ink); border-bottom: 1px solid var(--line); font-family: var(--ui); font-size: 15px; white-space: nowrap;
+}
+.life[hidden] { display: none; }
+.life[data-waits] > * { visibility: hidden; }
+.life-who { position: relative; flex: 0 1 auto; min-width: 90px; max-width: 240px; }
+.life-camp {
+  display: flex; align-items: center; gap: 7px; max-width: 100%; min-height: 32px; padding: 3px 8px; margin-left: -8px;
+  border: 1px solid transparent; border-radius: var(--btn-radius); background: none; color: inherit; font: 700 16px/1.2 var(--ui); cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.life-camp::after { content: ''; flex: none; border: 5px solid transparent; border-top-color: currentColor; margin-top: 5px; }
+.life-camp:hover, .life-camp[aria-expanded='true'] { background: var(--etch); }
+.life-steps { display: flex; flex: none; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.life-steps li > * { display: block; padding: 4px 9px; border: 0; border-radius: 4px; background: none; color: var(--muted); font: 500 14px/1.3 var(--ui); }
+.life-steps button { min-height: 26px; cursor: pointer; color: var(--ok); }
+.life-steps button:hover { background: var(--etch); }
+.life-steps .is-now > * { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.life-next { flex: 1 1 0; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+button.act.life-go { flex: none; min-height: 32px; padding: 4px 12px; margin: 0; }
+.life-go kbd { margin-left: 5px; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; font: 500 13px/1.3 var(--ui); }
+.life-list {
+  position: absolute; z-index: 60; top: calc(100% + 4px); left: -8px; display: grid; gap: 2px; min-width: 240px; max-width: 360px; max-height: 60vh; overflow-y: auto; padding: 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 28px rgba(0, 0, 0, .3);
+}
+.life-list p { margin: 6px 10px 2px; color: var(--muted); font-size: 14px; }
+.life-list button {
+  min-height: 32px; padding: 6px 10px; border: 0; border-radius: 4px; background: none; color: inherit; font: 500 15px/1.3 var(--ui);
+  text-align: left; white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+}
+.life-list button:hover:not(:disabled) { background: var(--etch); }
+.life-list button:disabled { color: var(--muted); cursor: default; }
+
+/* Between a laptop and a phone the steps are the one it is at, and on a phone the button is what counts. */
+@media (max-width: 1180px) { .life-steps li:not(.is-now) { display: none; } }
+@media (max-width: 980px) { .life { gap: 8px; padding: 0 10px; } .life-go kbd { display: none; } }
+@media (max-width: 720px) {
+  .life { height: 48px; }
+  .life-next { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .life-who { flex: 1 1 0; min-width: 0; }
+  .life-camp, .life-list button { min-height: 44px; }
+}
+@media (hover: none) { .life-go kbd { display: none; } }

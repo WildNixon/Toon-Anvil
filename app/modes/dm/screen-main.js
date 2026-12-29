@@ -10,7 +10,8 @@ import { PACE, TABS, askWords, duels, forecast, forecastWords, hardness, oddsOf,
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart, lines } from '../../ui/charts/index.js';
 import { statTile } from '../../ui/kit.js';
-import { addMonsters, bringToFight, runnerPanel, state as fight } from './runner.js';
+import { heroesFor } from '../../core/reveal.js';
+import { addCharacter, addMonsters, bringToFight, runnerPanel, startFight, state as fight, turn } from './runner.js';
 import * as desk from './fightdesk.js';
 import { boardPanel, ritualNotes } from './stage.js';
 import { stagePrep, hasPrep } from './tonight.js';
@@ -18,6 +19,7 @@ import { chartHeroes, openAt, openMonster } from './shared.js';
 import { stateSays, valueSays } from '../../core/tablerules.js';
 import { deckDay } from './days.js';
 import { thingsBox } from './screen-things.js';
+import { fillWith } from './screen-campaign.js';
 import { box, btn, fine, fold, gapList, keptLines, ownLine, chance, percent, pick } from './screen-parts.js';
 import { prose } from '../../ui/prose.js';
 
@@ -160,7 +162,7 @@ function leftToDo(S) {
   return box('Still to do', open.length ? fine(`The book leaves ${S.gaps.length === 1 ? 'one thing' : `${S.gaps.length} things`} open in this scene. Fill them, or leave them out.`)
     : fine('This scene is ready. Press Run at the top to play it.'),
   el('div', { class: 'btnrow' }, open.map(([id, n], i) => btn(`${TABS[id]}: ${n} open`, () => S.go(id), { kind: i ? 'ghost small' : 'small', keep: `scr:todo:${id}` })),
-    btn('Fill them at once', () => S.go('campaign'), { off: !open.length, keep: 'scr:todo:all' })));
+    btn('Fill them at once', () => fillWith(S, [S.scene]), { off: !open.length, keep: 'scr:todo:all' })));
 }
 
 /** While it runs: the scene that is played, its words to read aloud, and its own tab. */
@@ -202,13 +204,38 @@ function slotsLeft(d) {
 
 const counts = new Map();       // scene and foe -> how many, when the DM changed it
 
+const foeKey = (S, f) => `${S.scene.id}:${f.id}`;
+const foeCount = (S, f) => counts.get(foeKey(S, f)) ?? (f.named ? 0 : f.count);
+const foesChosen = (S) => foesHere(S).map((f) => ({ ...f, n: foeCount(S, f) })).filter((f) => f.n);
+/** Those of them of whose kind none is in the fight yet. */
+export const foesWaiting = (S) => (S.scene ? foesChosen(S).filter((f) => !fight.combatants.some((c) => c.monsterId === f.m.id)) : []);
+
+/** Put the foes of the scene in the fight, as many as the DM said. `heroes` come in with them. */
+async function foesIn(S, chosen = foesChosen(S), heroes = []) {
+  if (!chosen.length) { toast('Say how many of them', 'warn'); return; }
+  if (await bringToFight(() => { heroes.filter((ch) => !fight.combatants.some((c) => c.characterId === ch.id)).forEach((ch) => addCharacter(ch, S.ctx.sources())); chosen.forEach((f) => addMonsters(f.m, f.n)); })) toast(`In the fight: ${chosen.map((f) => `${f.n} ${f.m.name}`).join(', ')}`, 'ok');
+}
+
+/** What the row at the top (ui/life-row.js) does with the fight, all of it on Combat. */
+export const fightHands = (S) => ({
+  foes: async () => {
+    S.go('combat');
+    // At a table only who came. Without one, everybody of this campaign.
+    const here = new Set(heroesFor(S.campaign).filter((h) => h.here).map((h) => h.id));
+    await S.act(() => foesIn(S, foesWaiting(S), (getState().characters || []).filter((c) => here.has(c.id))));
+  },
+  fight: async () => { S.go('combat'); await startFight(); S.redraw(); },
+  // The step is on the screen at once. What it ended on a hero is saved after it.
+  turn: async () => { const step = turn(1); S.redraw(); await step; S.redraw(); },
+});
+
 function sceneFoes(S) {
   const foes = foesHere(S);
   if (!foes.length) return null;
-  const key = (f) => `${S.scene.id}:${f.id}`;
-  const count = (f) => counts.get(key(f)) ?? (f.named ? 0 : f.count);
+  const key = (f) => foeKey(S, f);
+  const count = (f) => foeCount(S, f);
   const set = (f, n) => { counts.set(key(f), Math.max(0, Math.min(20, n))); S.redraw(); };
-  const chosen = foes.map((f) => ({ ...f, n: count(f) })).filter((f) => f.n);
+  const chosen = foesChosen(S);
   const { xp, word } = hardness(chosen.map((f) => ({ stat: f.m, count: f.n })), S.heroes.map((d) => d.level));
   return box('Foes of this scene', foes.map((f) => el('div', { class: 'desk-row' },
     el('div', { class: 'stepper' }, btn('-', () => set(f, count(f) - 1), { name: `One fewer: ${f.m.name}`, keep: `scr:foe-:${f.id}` }), el('strong', { class: 'num' }, String(count(f))),
@@ -216,10 +243,7 @@ function sceneFoes(S) {
     el('button', { type: 'button', class: 'book-link grow', title: 'Read the stat block', onClick: () => openMonster(f.id) }, f.m.name),
     el('span', { class: 'muted fine' }, `CR ${f.m.crText ?? f.m.cr ?? '?'}${f.named ? '. Only named here' : ''}`))),
   S.heroes.length && chosen.length ? fine(`${word} for this party, ${xp.toLocaleString()} XP.`) : null,
-  btn('Put them in the fight', () => S.act(async () => {
-    if (!chosen.length) { toast('Say how many of them', 'warn'); return; }
-    if (await bringToFight(() => chosen.forEach((f) => addMonsters(f.m, f.n)))) toast(`In the fight: ${chosen.map((f) => `${f.n} ${f.m.name}`).join(', ')}`, 'ok');
-  }), { kind: 'small', keep: 'scr:foes' }));
+  btn('Put them in the fight', () => S.act(() => foesIn(S)), { kind: 'small', keep: 'scr:foes' }));
 }
 
 const said = (name, list) => (list.length ? el('div', {}, el('h4', { class: 'eyebrow' }, name), list.map((t) => el('p', { class: 'scr-said' }, t))) : null);

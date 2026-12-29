@@ -727,9 +727,13 @@ function renderSeatPlaque() {
  */
 const RUN = 'toonanvil.dmrun';
 setState({ run: (() => { try { return (localStorage.getItem(RUN) ?? String(JSON.parse(localStorage.getItem('toonanvil.dmscreen'))?.run)) === 'true'; } catch { return false; } })() });
-function stand(run) {
+/** Starting a session turns it to Run, and closing the table to Set up (modes/lobby). */
+export function runScreen(run) {
   setState({ run });
   try { localStorage.setItem(RUN, String(run)); } catch { /* it starts in Set up the next time */ }
+}
+function stand(run) {
+  runScreen(run);
   if (getState().mode !== 'dm-screen') go('dm-screen');
 }
 function renderStanding() {
@@ -745,6 +749,23 @@ function renderStanding() {
   deedsDesk.seatChanged();
 }
 watch('run', renderStanding);
+
+/**
+ * Where the campaign stands and the one thing to do next: a row under the bar on
+ * the DM's five places. Neither the row nor its file comes to a player's page.
+ */
+let lifeRow = null;
+function renderLife(shown) {
+  let host = $('#life');
+  if (host) host.hidden = !shown;
+  if (!shown) return;
+  if (!host) {
+    host = el('div', { id: 'life', class: 'life', role: 'region', 'aria-label': 'Where the campaign stands' });
+    $('.topbar').after(host);
+  }
+  lifeRow ||= again(() => import('./ui/life-row.js'));
+  lifeRow.then((m) => m.show(host), () => { lifeRow = null; });
+}
 
 let navShows = '';         // what the menu was last built for
 let workshopOpen = false;
@@ -797,6 +818,7 @@ function renderNav() {
     nav.append(navButton('settings', 'Settings', { pic: 'settings', cls: 'place is-quiet gearbtn' }));
   }
   const here = placeOf(places, mode, part);
+  renderLife(dm && Boolean(here));
   for (const b of nav.querySelectorAll('[data-place]')) {
     b.setAttribute('aria-current', String(b.dataset.place === here?.id));
     const n = marks[b.dataset.place];

@@ -13,6 +13,7 @@ import { getState, watch, el, keeping } from '../core/store.js';
 import { savesDue } from '../core/engine.js';
 import { isPhone } from './layers.js';
 import { icon } from './icons.js';
+import { logo } from './logo.js';
 import { soundButton } from './soundtoggle.js';
 import { classOf, crest, otherClasses } from './classes.js';
 
@@ -115,7 +116,7 @@ function paint() {
   const mine = character && classOf(character);
   // Pictures only: the line under the name already says every class.
   host.append(opens('menu', { class: 'rb-who', id: 'who', title: 'Your heroes, and the rest of the app' },
-    mine ? crest(mine, { size: 32 }) : icon('hero', 28),
+    mine ? crest(mine, { size: 32 }) : isPhone() ? logo('mark', { 'aria-hidden': 'true' }) : icon('hero', 28),
     el('span', { class: 'rb-name' }, el('strong', {}, character ? character.name || 'Unnamed' : 'No character',
       ...(character ? otherClasses(character).map((id) => crest(id, { size: 18 })) : [])),
     el('span', { class: 'rb-line' }, character ? `${deps.describeClasses(character)} · ${src}` : `Storage: ${src}`)),

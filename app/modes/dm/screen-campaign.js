@@ -105,18 +105,21 @@ function comingBox(S) {
 /* ------------------------------------------------------------------ */
 
 /** Keep the app's line for each gap of these scenes that is open and has no draft. */
-async function fillWith(S, scenes) {
+export async function fillWith(S, scenes) {
   let n = 0;
+  let waiting = 0;
   await S.act(async () => {
     for (const page of scenes) {
       const waits = new Set(S.draftsOf(page).map((d) => d.id));
-      const gaps = openGaps(page).filter((g) => !waits.has(g.id));
+      const open = openGaps(page);
+      const gaps = open.filter((g) => !waits.has(g.id));
+      waiting += open.length - gaps.length;
       // One after the other: each is a save of its own page.
       // eslint-disable-next-line no-await-in-loop
       if (gaps.length) { await S.write(page, (now) => gaps.reduce((p, g) => keepLine(p, { ...g, text: offerFor(g, { level: S.level }), by: 'app' }), now)); n += gaps.length; }
     }
   });
-  toast(n ? `${n} line${n === 1 ? '' : 's'} filled in. Change what does not fit.` : 'Nothing was open', n ? 'ok' : 'info');
+  toast(n ? `${n} line${n === 1 ? '' : 's'} filled in. Change what does not fit.` : waiting ? 'What is open has a draft. Read it, and keep it or throw it away.' : 'Nothing was open', n ? 'ok' : 'info');
 }
 
 /** Ask the model for the open gaps of these scenes, a few at a time. What it writes waits for the DM. */

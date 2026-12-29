@@ -347,6 +347,13 @@ standard failure modes at once — a key sitting in `localStorage` where any
 injected script can read it, and provider CORS refusing a browser-origin
 request.
 
+**Five sizes of model.** Settings, Helpers, has five rungs: Here, Quick, Steady,
+Deep and Deepest. Each written job names its rung. On Automatic the first service
+on it that has a key does the work: Anthropic first, then OpenAI. The model on
+this computer comes last, and does it when there is no key. You can put another
+model behind a rung, or choose one for a single job. If you want a job to stay
+with Ollama although you have a key, choose Ollama for it there.
+
 The cheapest thing to add is a local model: install Ollama, pull a model, and
 the writing assistant works with no key and no cost.
 
@@ -394,6 +401,10 @@ most of it was inferred. OpenRouter reports the true cost and that is what is
 recorded. Set a cap in Settings (or `TOON_ANVIL_BUDGET_CENTS`) and the server
 refuses a paid call that may not fit under it, or whose price nobody gives. A
 call that costs more than its price said can still go over.
+
+Two smaller limits are there from the start: one dollar for an evening (the
+last twelve hours, whether or not the table was open), and 25 cents for one press,
+above which the app asks you a second time. Both can be changed in Settings.
 
 Four of these jobs are built: a voice for an NPC, a smoother recap, a portrait,
 and a sound for the moment. The others are marked as not built yet.

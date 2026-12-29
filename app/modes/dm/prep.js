@@ -21,7 +21,7 @@ import { allPages, changePart, changePage, keepPages, newId, pagesOf, partsOf, r
 import { STEPS, addLine, changeLine, linesOf, lookAtHeroes, newLine, putBack, removeLine, sheetsOf } from '../../core/prep.js';
 import { draftNight, keepRecap, nightsFor, opensNow, showRecap } from '../../core/recap.js';
 import { HOURS, fieldsOf, hoursOf, momentOf, zoneHere } from '../../core/nextsession.js';
-import { capabilities, dealFor, dealName, forget, generateText, inCents, lettersIn, onTerms } from '../../core/providers.js';
+import { capabilities, dealFor, dealName, dealNotes, forget, generateText, inCents, lettersIn, onTerms } from '../../core/providers.js';
 import { heroTag } from '../../ui/classes.js';
 import { grow, linkable } from '../../ui/links.js';
 import { bestBlow, titleOf } from '../chronicle/recap.js';
@@ -399,7 +399,7 @@ function recapPanel() {
     panel.append(el('div', { class: 'recap-offer recap-ask', role: 'group', tabindex: '-1', 'aria-label': 'Send these words?' },
       el('p', {}, el('strong', {}, `These words go to ${dealName(ask.deal)}`)),
       el('p', { class: 'recap-words', tabindex: '0', role: 'region', 'aria-label': 'The words that are sent', style: 'max-height:40vh;overflow:auto' }, ask.text),
-      el('p', { class: 'muted fine' }, `It costs: ${inCents(ask.deal.cents)}. The company may keep a copy for a while.`),
+      el('p', { class: 'muted fine' }, `It costs: ${inCents(ask.deal.cents)}. ${dealNotes(ask.deal) || 'The company may keep a copy for a while.'}`),
       el('div', { class: 'btnrow' },
         el('button', { type: 'button', class: 'act small', 'data-keep': 'recap:send', onClick: () => ask.answer(true) }, 'Send them'),
         el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'recap:hold', onClick: () => ask.answer(false) }, 'Do not send'))));

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Toon Anvil">
+<title>Toon Anvil</title>
+<g fill="#141a21" stroke="#141a21" stroke-width="4" stroke-linejoin="round">
+  <path id="mark-dm-plume" d="M30 13C27 5 35 1 44 2C55 3 62 11 61 23C58 18.5 55 16.5 52 16.5C54 20 54 23 52 27L44 12Z"/>
+  <path id="mark-dm-helm" d="M20 34V22C20 13.5 26 8 34 8S48 13.5 48 22V34Z"/>
+  <path id="mark-dm-anvil" d="M2 36H62V44H54C48 44 45 46 45 48.5C45 51 47 52 50 52H54V60.5H41C41 57.5 38 56 34 56S27 57.5 27 60.5H14V52H18C21 52 23 51 23 48.5C23 46 20 45 16 44.5C9 43.5 4 41 2 36Z"/>
+</g>
+<use href="#mark-dm-plume" fill="#cc454b"/>
+<g stroke="#141a21" stroke-width="3" stroke-linejoin="round" paint-order="stroke">
+  <use href="#mark-dm-helm" fill="#7b92ab"/>
+  <path fill="#c3cdd8" stroke-width="1.6" d="M32 7.5H36V16H49.5V20.5H18.5V16H32Z"/>
+</g>
+<path fill="#141a21" d="M24 20.5H44V25C44 28 42 30 39 30H29C26 30 24 28 24 25Z"/>
+<path fill="#c3cdd8" d="M28 23.5C28 21.5 32 21.5 32 23.5V26.5C32 28.5 28 28.5 28 26.5ZM36 23.5C36 21.5 40 21.5 40 23.5V26.5C40 28.5 36 28.5 36 26.5Z"/>
+<use href="#mark-dm-anvil" fill="#c3cdd8"/>
+</svg>

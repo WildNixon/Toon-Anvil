@@ -17,7 +17,7 @@ import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { activeCampaign, changeCampaign, castOf } from '../../core/campaign.js';
-import { moveLore } from '../../core/pages.js';
+import { keepPages, moveLore } from '../../core/pages.js';
 import { recover, hearFight, hearTable } from './runner.js';
 import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
@@ -28,6 +28,7 @@ import { readEvents } from './days.js';
 import { lookAtReady } from './reveal.js';
 import { readTalks } from './social.js';
 import { DM_CUSTOM, dmData, makeCtx } from './shared.js';
+import * as life from '../../ui/life-row.js';
 
 export const title = 'Stage';
 
@@ -35,6 +36,10 @@ let container = null;
 let unsubscribe = null;
 let campaign = null;
 let npcs = [];
+const kept = keepPages();   // the pages, only for the row at the top
+let pagesRead = false;
+/** The row says what is next by these. Before the pages are here it would say that there is no scene. */
+const tellRow = () => { if (pagesRead && container.dataset.rendered === 'dm-stage') life.tell({ campaign, pages: kept.all() }); };
 let lateQuests = false;   // they came after the first draw, so they stand last in the rail
 const AROUND_MS = 150;    // what a small world needs, and nobody sees
 
@@ -60,6 +65,8 @@ export async function render(root) {
   await Promise.race([around, new Promise((done) => { setTimeout(done, AROUND_MS); })]);
   drawn = true;
   draw();
+  // All of the pages, which can be many: asked for only when the fight stands.
+  kept.read().then(() => { pagesRead = true; tellRow(); }, () => {});
   lookAtReady();
   if (!whole) {
     lateQuests = true;
@@ -91,6 +98,7 @@ export async function render(root) {
       else if (!left()) refreshFeeds(container);
       return;
     }
+    if (news.gap || news.changes.some((c) => c.kind === 'pages')) kept.read(news).then(tellRow, () => {});
     // A talk, or what a phone says into one, which comes as `pages` with no id:
     // the panel of the talk alone. Pages are saved every few seconds while
     // somebody writes in one, and nothing else here shows them.
@@ -130,6 +138,7 @@ function paint() {
   container.innerHTML = '';
   const box = el('div', {});
   container.append(box);
+  tellRow();
   stage.render(box, makeCtx({ redraw: draw }), campaign, {
     npcs,
     lateQuests,

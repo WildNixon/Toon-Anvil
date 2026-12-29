@@ -148,7 +148,6 @@
   /* Historic name. It used to be the ledger voice; numbers and labels are in
      the sans now, and only --code is monospaced. */
   --mono: var(--ui);
-  --brand-face: 'Cinzel', Georgia, serif;
   --heading-face: 'Cinzel', 'Alegreya', Georgia, serif;
   --heading-weight: 700;
   --heading-scale: 1;         /* evens out faces that run small or large */
@@ -170,7 +169,7 @@
 
 /* Stone and slate, one oxblood action, steel blue for the rest. No pattern,
    no frames, no heading face: the strip of stitched leather under the top bar
-   is the only ornament, and the wordmark keeps its own face. */
+   is the only ornament. */
 :root[data-seat='dm'] {
   --l-bg: #e0e3e6;
   --l-panel: #fbfcfc;
@@ -603,8 +602,14 @@ code { font-family: var(--code); font-size: .9em; }
   padding: 9px 18px;
   display: flex; align-items: center; gap: 18px;
 }
-.brand { font-family: var(--brand-face); font-weight: 700; font-size: 21px; letter-spacing: .01em; }
-.brand em { font-style: normal; color: var(--chrome-gold); }
+/* The logo (ui/logo.js). It has its own dark outline, so it stands on any bar.
+   The player's dress is gold, the DM's steel. docs/DESIGN.md has the rules. */
+.logo { flex: none; width: auto; height: 36px; aspect-ratio: 210 / 40; background: url('../assets/logo/words-player.svg') center / contain no-repeat; }
+:root[data-seat='dm'] .logo { background-image: url('../assets/logo/words-dm.svg'); }
+.logo.is-mark { height: 30px; aspect-ratio: 1; background-image: url('../assets/logo/mark-player.svg'); }
+.logo.is-stacked { height: 118px; aspect-ratio: 185 / 120; margin: 0 auto 16px; background-image: url('../assets/logo/stacked-player.svg'); }
+.welcome-card > .logo.is-words { margin: 0 auto 14px; }
+.logo.is-page { display: none; margin: 0 auto 14px; }
 
 /* The menu: five places. In the bar on a wide screen, at the foot of a phone,
    and down the left side of the DM's desk (see "the menu, seat by seat"). */
@@ -1551,6 +1556,7 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
   /* The name of the app, the seat and Find are behind the hero's name. */
   :root[data-seat='player'] .topbar { display: contents; }
   :root[data-seat='player'] :is(.brand, #seat, #find) { display: none; }
+  :root[data-seat='player'] .logo.is-page { display: block; }
   :root[data-seat='player'] .ribbon { padding: 4px 10px; min-height: 56px; }
   .rb-who { flex: 1; }
   .rb-spacer { display: none; }
@@ -1570,8 +1576,9 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
 
 @media (max-width: 720px) {
   .topbar { gap: 8px; padding: 4px 10px; }
-  .brand { font-size: 19px; }
-  :root[data-seat='dm'] .brand { display: none; }     /* the title, the switch and Find need the room */
+  /* The title, the switch and Find need the room of the words. */
+  :root[data-seat='dm'] .brand { height: 32px; aspect-ratio: 1; background-image: url('../assets/logo/mark-dm.svg'); }
+  .logo.is-page { display: block; }
 
   .ribbon { gap: 7px; }
   .rb-ac { padding: 3px 6px; }
@@ -1608,6 +1615,9 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
   button.clock-seg::after { content: ''; position: absolute; inset: -10px -3px; }
 }
 
+
+/* Under the width of the phones most people carry, even the mark is too much. */
+@media (max-width: 379px) { :root[data-seat='dm'] .brand { display: none; } }
 
 @media (max-width: 400px) {
   /* Chrome slims so play keeps the pixels on a 375px phone. #who stays -
@@ -1897,7 +1907,6 @@ body.sandbox #view { padding-bottom: 86px; }
 .art-scene:is(.is-lands, .is-shops, .is-first, .is-moments) { width: fit-content; margin: 0 auto 12px; }
 .empty > .art-scene, .art-none > .art-scene { width: fit-content; margin: 0 auto 10px; }
 .art-none { text-align: center; }
-.wordmark { display: block; margin: 0 auto 10px; max-width: 100%; }
 .chip > .pixel-art, .hero-state .pixel-art { vertical-align: middle; margin: -2px 4px -2px -4px; }
 .handout-notice > .pixel-art { align-self: flex-start; }
 .rc-flag > .pixel-art { display: block; margin: 0 auto 2px; }

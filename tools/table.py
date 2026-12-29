@@ -451,13 +451,17 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
         # The NAME is already player-visible through redact_campaign; the
         # rest of the campaign record never rides the table status.
         "campaignId": data.get("campaignId"),
-        "campaignName": data.get("campaignName"),
+        # As it is called now: it may have another name since the table opened.
+        "campaignName": _campaign_name(data.get("campaignId")) or data.get("campaignName"),
         # Which rules this table plays by, for a phone to say which it has. None: as the app plays.
         # The screens play by the campaign that is marked, also when the table was opened with another.
         "rules": _shown(data.get("open") and campaign_marked() or data.get("campaignId"))[1],
         "grants": visible_grants,
         # For the DM, who is told when a recap opens (app/core/recap.js).
         **({"sessionId": session_now(data)} if me and me.get("role") == "dm" else {}),
+        # With no table open, the session that goes on if the same campaign is
+        # opened again now. Whoever is not at this computer reads no such status.
+        **({"sessionId": (_evening(data) or {}).get("sessionId")} if not data.get("open") else {}),
         "me": me,
         "profiles": [
             {"id": p["id"], "name": p["name"], "role": p["role"],
@@ -1567,15 +1571,25 @@ def campaign_marked() -> str | None:
 ODDS = ("hidden", "words", "numbers")
 
 
+def _campaign_name(cid) -> str | None:
+    try:
+        path = ROOT / "data" / "campaigns" / f"{cid}.json"
+        return (_file_kept(path, _camp_kept) or (None,) * 3)[2] if isinstance(cid, str) and _LINK_ID.match(cid) else None
+    except (OSError, Damaged):
+        return None
+
+
 def _camp_kept(c) -> tuple:
-    """(is it the one being played, how much of the odds it lets out). One that
+    """(is it the one being played, how much of the odds it lets out, its name). One that
     never chose, or holds what no such setting can, has the numbers, as on every screen."""
     if not isinstance(c, dict):
-        return False, "numbers"
+        return False, "numbers", None
+    name = c.get("name")
+    name = name.strip()[:80] or None if isinstance(name, str) else None
     at = c
     for key in ("tableRules", "set", "odds", "settings", "show"):
         at = at.get(key) if isinstance(at, dict) else None
-    return bool(c.get("active")), at if isinstance(at, str) and at in ODDS else "numbers"
+    return bool(c.get("active")), at if isinstance(at, str) and at in ODDS else "numbers", name
 
 
 def odds_shown() -> str:
@@ -1584,7 +1598,7 @@ def odds_shown() -> str:
     least = "numbers"
     for path in sorted((ROOT / "data" / "campaigns").glob("*.json")):
         try:
-            active, show = _file_kept(path, _camp_kept) or (False, "numbers")
+            active, show, _ = _file_kept(path, _camp_kept) or (False, "numbers", None)
         except (OSError, Damaged):
             active, show = False, "hidden"
         if active:
@@ -1896,6 +1910,10 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     # The DM's one screen: which scene is on, the road ahead, the house rules
     # as they are being tried. app/core/screen.js says what is in it.
     out.pop("screen", None)
+    # Where the campaign stands on the DM's word, and which sections of a book
+    # were filed as what: app/core/life.js says what is in them.
+    out.pop("life", None)
+    out.pop("filed", None)
     # Threads the DM will not make quests of. A thread's key is its words.
     out.pop("questsLeft", None)
     # What a change of standing suggests for the factions tied to it. It names

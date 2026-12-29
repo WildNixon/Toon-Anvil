@@ -115,7 +115,7 @@ rather than loaded from a CDN so the app works fully offline.
 | Alegreya | Juan Pablo del Peral / Huerta Tipográfica | reading text for players |
 | Alegreya Sans | Juan Pablo del Peral / Huerta Tipográfica | labels, controls and tables; everything on the DM's desk |
 | IBM Plex Mono | IBM | join codes and addresses |
-| Cinzel | Natanael Gama | the wordmark, the house style, cleric, fighter, paladin |
+| Cinzel | Natanael Gama | the house style, cleric, fighter, paladin |
 | Almendra | Ana Sanfelippo | bard, ranger |
 | Grenze Gotisch | Renata Polastri / Omnibus-Type | warlock |
 | IM Fell English SC | Igino Marini | wizard |
@@ -178,7 +178,12 @@ and the gym refuses a sting whose file is not in it. 17 files,
 | `spell-cast.mp3` | interface-sounds / `glass_004.ogg` | 0.69s | 6,103 B |
 | `rest-long.mp3` | rpg-audio / `doorClose_1.ogg` | 0.67s | 5,894 B |
 
-## Pixel art (`app/assets/art`, `app/assets/logo`, `app/icons`)
+## The logo (`app/assets/logo`, `app/icons`)
+
+Drawn for this project as plain shapes, letters included. No font and no
+outside picture is in it.
+
+## Pixel art (`app/assets/art`)
 
 Made for this project with [Retro Diffusion](https://retrodiffusion.ai/) by its
 owner, then cut and cleaned. Under the

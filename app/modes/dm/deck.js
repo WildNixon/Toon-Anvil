@@ -37,7 +37,9 @@ import {
 } from '../../core/shelf.js';
 import { bookLink, dmTables, chartHeroes, wantedOnDeck } from './shared.js';
 import { linkable } from '../../ui/links.js';
-import { addPage, allPages } from '../../core/pages.js';
+import { addPage, allPages, pagesOf } from '../../core/pages.js';
+import { broughtIn, filedOf, keepFiled, sectionId } from '../../core/life.js';
+import * as life from '../../ui/life-row.js';
 import { MOST_KEPT, keepText, mustFind } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
 import { letGo, lostWords } from './lost-words.js';
@@ -72,7 +74,10 @@ let viewing = null;      // the one looked at, or null: the one on the table
 let events = [];         // the log as this seat reads it, read before a draw
 let encounter = null;    // the fight, for the one chart that shows it
 // Setting-ingest review state: sections awaiting the DM's filing.
-let ingest = null;   // { source, sections: [{ title, body, filedAs }] }
+let ingest = null;   // { of, source, sections: [{ title, body, filedAs, ref }] }, `of` the campaign it is filed into
+/** The bench, in its own campaign. In another one it is put by, and stands again when the DM comes back. */
+const bench = () => (ingest && ingest.of === campaign?.id ? ingest : null);
+let pagesHere = [];  // the pages as the Deck last read them, for what came in out of a book
 // GET /api/shelf result; null means "fetch on next draw". The Deck reads it
 // lazily so an offline solo Deck still renders everything else.
 let shelfListing = null;
@@ -109,10 +114,11 @@ export async function render(root) {
   if (want?.map) viewing = want.map;
   // All of it at once, and the pages one time for everybody on this screen.
   const pages = allPages();
-  [tables] = await Promise.all([dmTables(), refresh(), readQuests(true, pages), readEvents(true, pages), lookAtReady(pages)]);
+  [tables, pagesHere] = await Promise.all([dmTables(), pages.catch(() => pagesHere), refresh(), readQuests(true, pages), readEvents(true, pages), lookAtReady(pages)]);
   if (want?.pin) openPin(`deck:${want.map}`, want.pin);
   if (want?.adventure) openReview({ ...want.adventure, campaign, redraw: deckDraw });
   draw();
+  if (want?.book) await openBook(want.book.slug, want.book.name);
   if (want?.map && mapRecord?.id === want.map) showMap(want.pin);
   if (boardWanted()) showBoard();
 
@@ -169,10 +175,18 @@ async function refresh() {
 function draw() { keeping(container, paint); }
 const deckDraw = () => { if (container?.dataset.rendered === 'dm-deck') draw(); };
 
+/** Something came in out of a book, or went again: what offered to open it has had its answer. */
+async function cameIn() {
+  shelfListing = null;
+  freshSlug = null;
+  [pagesHere] = await Promise.all([allPages().catch(() => pagesHere), refresh()]);
+}
+
 function paint() {
   container.innerHTML = '';
+  life.tell({ campaign, pages: pagesHere });
   if (reviewing()) {
-    container.append(reviewPanel({ campaign, after: async () => { shelfListing = null; await refresh(); } }));
+    container.append(reviewPanel({ campaign, after: cameIn }));
     return;
   }
   const fresh = freshAdventure();
@@ -192,8 +206,8 @@ function paint() {
   // A review in progress is THE current work - it jumps to the top rather
   // than living six panels down where nobody found it. A fresh book-founded
   // campaign that has not been ingested yet gets a one-line nudge instead.
-  if (ingest) container.append(ingestPanel());
-  else if (campaign.sourceSlug && !(campaign.regions || []).length) {
+  if (bench()) container.append(ingestPanel());
+  else if (campaign.sourceSlug && !broughtIn(campaign, pagesOf(pagesHere, campaign))) {
     container.append(bookNudge());
   }
   // What moves during play stands above what is prepared between two nights.
@@ -203,7 +217,7 @@ function paint() {
   container.append(calendarPanel(desk));
   container.append(el('div', { 'data-board': '' }, theBoard()));
   container.append(mapPanel());
-  container.append(el('div', { class: 'desk-pair' }, ...(ingest ? [] : [ingestPanel()]), campaignPanel()));
+  container.append(el('div', { class: 'desk-pair' }, ...(bench() ? [] : [ingestPanel()]), campaignPanel()));
 }
 
 /* ------------------------------------------------------------------ */
@@ -1120,7 +1134,7 @@ function ingestPanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Ingest a setting'));
 
-  if (!ingest) {
+  if (!bench()) {
     panel.append(el('p', { class: 'muted fine' },
       'Drop a setting document (.md, .txt - or a whole .pdf book) or paste '
       + 'its text. A PDF is filed on the shelf and split server-side; text '
@@ -1179,6 +1193,9 @@ function ingestPanel() {
     if (s.filedAs) {
       head.append(el('span', { class: 'chip ok' }, `filed as ${s.filedAs}`));
       if (s.ref) head.append(bookLink(...s.ref, 'Open in the World book'));
+      // Filed as the wrong thing, or deleted since. Until it is filed again, the list keeps what it was.
+      head.append(el('button', { class: 'act ghost small', title: 'Choose again what it is. What was made of it before stays as it is.',
+        'aria-label': `File it again: ${s.title}`, onClick: () => { s.filedAs = null; s.cut = false; draw(); } }, 'File it again'));
     } else {
       for (const [kind, act] of [
         ['region', fileAsRegion], ['faction', fileAsFaction],
@@ -1227,7 +1244,7 @@ const booksToBegin = () => [...deckBooks(shelfListing), ...onShelf().filter((b) 
 async function openBook(slug, name, adventure = null) {
   if (adventure === null && !shelfListing) shelfListing = await listShelf();
   const found = adventure ?? adventureOf(slug);
-  if (found && found.category !== 'settings') { await openReview({ book: slug, name, campaign, redraw: deckDraw }); window.scrollTo(0, 0); return; }
+  if (found && found.category !== 'settings') { await openReview({ book: found.document || slug, name, campaign, redraw: deckDraw }); window.scrollTo(0, 0); return; }
   await ingestFromShelf(slug, name);
 }
 
@@ -1241,16 +1258,22 @@ function freshAdventure() {
     el('button', { class: 'act small', onClick: () => { freshSlug = null; openBook(b.document || b.slug, b.name, true); } }, 'Open this adventure'));
 }
 
+/** What was filed out of this book before stands as filed, also after the page was loaded again. */
+function withFiled(book, sections) {
+  const filed = filedOf(campaign, book);
+  return sections.map((s) => { const was = filed.get(sectionId(s)); return was ? { ...s, filedAs: was.as, ref: was.ref } : s; });
+}
+
 async function ingestFromShelf(slug, name) {
   const got = await getSections(slug);
-  const rows = (got.sections || [])
+  const rows = withFiled(name, (got.sections || [])
     .filter((s) => s.title && s.body)
-    .map((s) => ({ title: s.title, body: s.body, filedAs: null }));
+    .map((s) => ({ title: s.title, body: s.body, filedAs: null })));
   if (!rows.length) {
     toast('No prose sections came out of that book', 'warn');
     return;
   }
-  ingest = { source: name, sections: rows };
+  ingest = { of: campaign?.id, source: name, sections: rows };
   draw();
 }
 
@@ -1364,7 +1387,7 @@ function splitText(text, filename) {
       toast('No headed sections found - is there any # or Title-cased structure?', 'warn');
       return;
     }
-    ingest = { source: filename, sections };
+    ingest = { of: campaign?.id, source: filename, sections: withFiled(filename, sections) };
     draw();
   } catch (err) {
     toast(`Could not split that: ${err.message}`, 'bad');
@@ -1375,12 +1398,17 @@ function splitText(text, filename) {
 async function fileIt(s, kind, act) {
   if (s.filing) return;
   s.filing = true;
+  const { of, source } = ingest;
   try {
     const kept = keepText(s.body);
     s.ref = await act(s, kept.text);
     s.cut = kind !== 'lore' && kept.cut;
     s.filedAs = kind;
     if (s.cut) toast(cutLine(s), 'warn');
+    // It is filed whatever becomes of this: only the list would not know it the next time.
+    // The DM may have gone to another campaign meanwhile, and that one has nothing of it.
+    if (campaign?.id === of) await amend((c) => keepFiled(c, { book: source, id: sectionId(s), as: kind, ref: s.ref }))
+      .catch(() => toast(`${s.title} is filed, but this list will not show that the next time`, 'warn'));
   } catch (err) { toast(err.message || String(err), 'bad'); }
   s.filing = false;
   draw();
@@ -1519,7 +1547,7 @@ function campaignStartBlock({ hero = false } = {}) {
         // Straight into the review rows: founding from a book IS the
         // setup flow - here. The Lobby deliberately does not do this.
         await openBook(book.document || book.slug, book.name);
-        if (!ingest && !reviewing()) draw();
+        if (!bench() && !reviewing()) draw();
       } else {
         draw();
       }

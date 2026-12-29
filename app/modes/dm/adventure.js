@@ -15,6 +15,10 @@ import { sheetPrompt, showSheet } from '../../ui/kit.js';
 import { prose } from '../../ui/prose.js';
 import { cleanTitle, foundCampaign } from './founding.js';
 import { openInBook } from './shared.js';
+import { changeCampaign } from '../../core/campaign.js';
+import { allPages } from '../../core/pages.js';
+import { openGaps, scenesIn, screenOf } from '../../core/screen.js';
+import { go as openPlace, runScreen } from '../../app.js';
 
 let open = null;     // { book, name, review, held, error, into, title, row, busy, done }
 let draws = () => {};
@@ -169,6 +173,18 @@ async function back(root, campaign) {
 }
 export { back as takeItBack };
 
+/** To the Screen, at the first scene of this adventure that wants something, with what the book leaves open. Set up shows that, and Run does not. */
+async function seeOpen({ root, campaign }) {
+  try {
+    const scene = scenesIn(await allPages(), root.id).scenes.find((p) => openGaps(p).length)?.id || null;
+    const at = screenOf(campaign);
+    if (at.root !== root.id || (scene && at.scene !== scene)) await changeCampaign(campaign, (c) => { c.screen = { ...(c.screen || {}), root: root.id, scene }; });
+  } catch (err) { toast(err.message || String(err), 'bad'); return; }
+  open = null;
+  runScreen(false);
+  openPlace('dm-screen/main');
+}
+
 /** The whole review, or null when none is open. `after(campaign)` once something was saved. */
 export function reviewPanel({ campaign, after }) {
   if (!open) return null;
@@ -188,7 +204,9 @@ export function reviewPanel({ campaign, after }) {
       .filter(([c]) => c).map((x) => n(...x)).join(', ');
     panel.append(el('p', { role: 'status' }, got ? `In ${done.campaign.name} now: ${got}.` : `All of it was in ${done.campaign.name} already.`,
       ' Only you can see any of it until you show it.'),
-    el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act', onClick: () => { open = null; openInBook('pages', done.root.id); } }, 'Open it in the World book'),
+    el('p', {}, 'Next, the Screen lists what the book leaves open, scene by scene, and can fill it for you.'),
+    el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act', 'data-keep': 'adv-open', onClick: () => seeOpen(done) }, 'See what is open'),
+      el('button', { type: 'button', class: 'act ghost', onClick: () => { open = null; openInBook('pages', done.root.id); } }, 'Open it in the World book'),
       el('button', { type: 'button', class: 'act ghost', onClick: async () => {
         try { if (await back(done.root, done.campaign) !== null) { open = null; await after(done.campaign); draws(); } } catch (err) { toast(err.message || String(err), 'bad'); }
       } }, 'Take it all back'), leave('Back to the Deck')));

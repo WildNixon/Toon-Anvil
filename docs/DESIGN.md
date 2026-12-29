@@ -16,6 +16,18 @@ The art is ours. It takes its feeling from tabletop fantasy: heraldry, spellbook
 
 Nothing here changes a rule, a record or a permission. The one new record is the campaign's **chart board**, below.
 
+## The logo
+
+An anvil in a helmet with a red plume, and the words Toon Anvil. The small files are in `app/assets/logo`; `design.css` (`.logo`) picks one, and `ui/logo.js` puts it on a page.
+
+- **Two dresses.** Gold and cream for a player, steel for the DM's desk. The seat decides, never the class: the logo is the same on all twelve bars. Its own dark outline holds it on light and dark, so it gets no plate, shadow or glow.
+- **Three shapes.** The words on one line for a bar or the head of a page, stacked for a title page, the mark alone where words do not fit.
+- **Clear space.** A quarter of its height on every side; in a bar, at least 8px.
+- **Smallest size.** With words 28px high, the mark alone 16px. Never stretched, turned or recoloured.
+- **Where.** The bar at the top, for the DM and for a player on a wide screen. On a player's phone that bar is the hero's, and the logo must not push it: there it stands on welcome, the join gate, the Lobby and Settings, and the mark takes the place of the figure while there is no hero. On the DM's phone the mark alone is in the bar.
+- **The name.** It is a picture called "Toon Anvil" for a screen reader, except where the name stands beside it.
+- **Icons.** `tools/make_icons.py` makes every icon and the Windows shortcut's from `docs/logo-mark.png`, on cream for phones.
+
 ## Players: twelve classes
 
 A class is told apart by **six things at once**, so colour is never the only one: palette, crest, page pattern, panel frame, heading face, and one line of voice.
@@ -51,7 +63,7 @@ Pixel art is for pictures: a class emblem, a thing in the pack, the land, a deed
 
 ## The DM: a working desk
 
-Calm, dense and exact. Neutral stone and slate surfaces, one oxblood accent for the main action, steel blue for links and second actions. No parchment texture, no corner ornaments, no swallow-tail labels. The brand wordmark keeps its face; every heading below it is in the sans. A short line of tooled leather along the top bar is the only decoration.
+Calm, dense and exact. Neutral stone and slate surfaces, one oxblood accent for the main action, steel blue for links and second actions. No parchment texture, no corner ornaments, no swallow-tail labels. The logo wears steel here; every heading below it is in the sans. A short line of tooled leather along the top bar is the only decoration.
 
 - Panel headings are plain sentences in 17 to 18 px. Tables use lining figures that line up.
 - What needs the DM now comes first; reference folds away.

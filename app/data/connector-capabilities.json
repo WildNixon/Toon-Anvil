@@ -13,6 +13,7 @@
   },
   "pricesAsOf": "2026-12",
   "priceNote": "Published list prices, per million tokens, in US cents. They move, and this file does not move with them - treat every figure as 'roughly', and check your provider. The ledger's measured figures are the honest ones.",
+  "_priceRows": "`cacheReadPerMTok` and `cacheWritePerMTok` price words the service has remembered. `over` holds the prices of a call that sends more than `tokens`. `keptDays` is how long the company keeps what is sent to that model.",
   "prices": {
     "ollama": {
       "inPerMTok": 0,
@@ -105,19 +106,27 @@
       "models": {
         "claude-fable-5-2": {
           "inPerMTok": 800,
-          "outPerMTok": 4000
+          "outPerMTok": 4000,
+          "cacheReadPerMTok": 20,
+          "cacheWritePerMTok": 1000,
+          "keptDays": 30
         },
         "claude-fable-5-1": {
           "inPerMTok": 1000,
-          "outPerMTok": 5000
+          "outPerMTok": 5000,
+          "keptDays": 30
         },
         "claude-fable-5": {
           "inPerMTok": 1000,
-          "outPerMTok": 5000
+          "outPerMTok": 5000,
+          "keptDays": 30
         },
         "claude-opus-5-6": {
           "inPerMTok": 400,
-          "outPerMTok": 2000
+          "outPerMTok": 2000,
+          "cacheReadPerMTok": 20,
+          "cacheWritePerMTok": 500,
+          "keptDays": 30
         },
         "claude-opus-5-5": {
           "inPerMTok": 400,
@@ -141,7 +150,9 @@
         },
         "claude-sonnet-5-6": {
           "inPerMTok": 200,
-          "outPerMTok": 1000
+          "outPerMTok": 1000,
+          "cacheReadPerMTok": 10,
+          "cacheWritePerMTok": 250
         },
         "claude-sonnet-5-5": {
           "inPerMTok": 200,
@@ -157,7 +168,16 @@
         },
         "claude-haiku-5-5": {
           "inPerMTok": 10,
-          "outPerMTok": 50
+          "outPerMTok": 50,
+          "cacheReadPerMTok": 1,
+          "cacheWritePerMTok": 12.5,
+          "over": {
+            "tokens": 100000,
+            "inPerMTok": 50,
+            "outPerMTok": 250,
+            "cacheReadPerMTok": 5,
+            "cacheWritePerMTok": 62.5
+          }
         },
         "claude-haiku-4-5": {
           "inPerMTok": 100,
@@ -239,6 +259,115 @@
       "note": "A flat price for each style, for one picture of 256 by 256."
     }
   },
+  "_rungs": "Which model does which work. A rung is a list in order: the first service that has a key does it, and the model on this computer comes last, for whoever has no key. A capability names its `rung`, and how hard the model is to think in `effort` (low, medium or high). The DM may put another model behind a rung in Settings. Work with the DM's own words in it (`contentClass` user) stays on the rung `here` whatever it names. `est` is one typical press, for the price beside the rung.",
+  "rungs": [
+    {
+      "id": "here",
+      "name": "Here",
+      "for": "Any work, when nothing may leave this computer. It is slower and plainer.",
+      "try": [
+        {
+          "service": "ollama"
+        }
+      ],
+      "est": {
+        "inTokens": 1000,
+        "outTokens": 300
+      }
+    },
+    {
+      "id": "quick",
+      "name": "Quick",
+      "for": "In the middle of play: a line for a person, a name, a rule in plain words.",
+      "try": [
+        {
+          "service": "anthropic",
+          "model": "claude-haiku-5-5",
+          "name": "Claude Haiku 5.5"
+        },
+        {
+          "service": "openai",
+          "model": "gpt-4o-mini"
+        },
+        {
+          "service": "ollama"
+        }
+      ],
+      "est": {
+        "inTokens": 1000,
+        "outTokens": 300
+      }
+    },
+    {
+      "id": "steady",
+      "name": "Steady",
+      "for": "Preparing: filling what is open, ideas for a scene, the recap.",
+      "try": [
+        {
+          "service": "anthropic",
+          "model": "claude-sonnet-5-6",
+          "name": "Claude Sonnet 5.6"
+        },
+        {
+          "service": "openai",
+          "model": "gpt-6.1-terra"
+        },
+        {
+          "service": "ollama"
+        }
+      ],
+      "est": {
+        "inTokens": 8000,
+        "outTokens": 1200
+      }
+    },
+    {
+      "id": "deep",
+      "name": "Deep",
+      "for": "Hard reading: a messy text, a whole chapter checked.",
+      "try": [
+        {
+          "service": "anthropic",
+          "model": "claude-opus-5-6",
+          "name": "Claude Opus 5.6"
+        },
+        {
+          "service": "openai",
+          "model": "gpt-6.2-sol"
+        },
+        {
+          "service": "ollama"
+        }
+      ],
+      "est": {
+        "inTokens": 75000,
+        "outTokens": 1000
+      }
+    },
+    {
+      "id": "deepest",
+      "name": "Deepest",
+      "for": "The whole campaign at once, a few times in its life. One answer can take minutes.",
+      "try": [
+        {
+          "service": "anthropic",
+          "model": "claude-fable-5-2",
+          "name": "Claude Fable 5.2"
+        },
+        {
+          "service": "openai",
+          "model": "gpt-6.3-astra"
+        },
+        {
+          "service": "ollama"
+        }
+      ],
+      "est": {
+        "inTokens": 120000,
+        "outTokens": 2000
+      }
+    }
+  ],
   "capabilities": [
     {
       "id": "npc_voice",
@@ -247,6 +376,8 @@
       "kind": "llm",
       "status": "built",
       "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
       "providers": [
         "ollama",
         "openai",
@@ -267,6 +398,8 @@
       "kind": "llm",
       "status": "planned",
       "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
       "providers": [
         "ollama",
         "openai",
@@ -286,6 +419,8 @@
       "kind": "llm",
       "status": "built",
       "contentClass": "user",
+      "rung": "steady",
+      "effort": "low",
       "providers": [
         "ollama",
         "openai",
@@ -306,6 +441,8 @@
       "kind": "llm",
       "status": "built",
       "contentClass": "user",
+      "rung": "quick",
+      "effort": "low",
       "providers": [
         "ollama"
       ],
@@ -323,6 +460,8 @@
       "kind": "llm",
       "status": "built",
       "contentClass": "user",
+      "rung": "steady",
+      "effort": "low",
       "providers": [
         "ollama"
       ],
@@ -340,6 +479,8 @@
       "kind": "llm",
       "status": "built",
       "contentClass": "none",
+      "rung": "steady",
+      "effort": "low",
       "providers": [
         "ollama",
         "openai",
@@ -360,6 +501,8 @@
       "kind": "llm",
       "status": "planned",
       "contentClass": "user",
+      "rung": "steady",
+      "effort": "low",
       "providers": [
         "ollama"
       ],
@@ -377,6 +520,8 @@
       "kind": "llm",
       "status": "planned",
       "contentClass": "user",
+      "rung": "steady",
+      "effort": "low",
       "providers": [
         "ollama"
       ],
@@ -394,6 +539,8 @@
       "kind": "llm",
       "status": "planned",
       "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
       "providers": [
         "ollama",
         "openai",
@@ -488,6 +635,8 @@
       "status": "built",
       "internal": true,
       "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
       "providers": [
         "ollama",
         "openai",

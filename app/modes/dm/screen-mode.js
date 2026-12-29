@@ -43,9 +43,9 @@ import { readTalks } from './social.js';
 import { dayTurned } from './strikes.js';
 import { DM_CUSTOM, dmData, makeCtx } from './shared.js';
 import { btn, forgetWriting } from './screen-parts.js';
-import { combatTab, mainTab } from './screen-main.js';
+import { combatTab, fightHands, foesWaiting, mainTab } from './screen-main.js';
 import { noScene, outTab, talkTab } from './screen-scene.js';
-import { campaignTab } from './screen-campaign.js';
+import { campaignTab, fillWith } from './screen-campaign.js';
 import { lookForModel } from './screen-model.js';
 import { forgetThing } from './screen-things.js';
 import { thingsOf } from '../../core/scene-things.js';
@@ -53,6 +53,8 @@ import { deskSide, toolsFor } from './side.js';
 import * as keys from './desk-keys.js';
 import * as rowMenu from './row-menu.js';
 import { readSuggested } from './suggested.js';
+import { endedPanel } from '../lobby/close.js';
+import * as life from '../../ui/life-row.js';
 
 export const title = 'Screen';
 const NAME = 'dm-screen';
@@ -227,11 +229,17 @@ function paint() {
   S.prepared = tools.prepared;
   const body = el('div', { class: 'scr-body', role: 'region', 'aria-label': TABS[mine.tab] },
     { main: mainTab, combat: combatTab, out: outTab, talk: talkTab, campaign: campaignTab }[mine.tab](S));
-  const middle = el('div', { class: 'desk-middle' }, ...[sendNotice(), campaign ? dueStrip(() => ({ campaign, keep: adopt })) : null,
+  const middle = el('div', { class: 'desk-middle' }, ...[mine.tab === 'main' ? endedPanel(campaign, draw) : null, sendNotice(), campaign ? dueStrip(() => ({ campaign, keep: adopt })) : null,
     !S.scene && campaign && mine.tab === 'main' ? noScene(S) : null, body].filter(Boolean));
   container.replaceChildren(sceneBar(S), el('div', { class: 'desk' }, middle, deskSide(S, mine.tab, tools)));
   keys.mark(container);
   publish();
+  // The row at the top says what is next by what stands here.
+  life.tell({ campaign, pages: kept.all(), scene: S.scene?.id, foes: foesWaiting(S).length, hands: { ...fightHands(S), scene: pickScene,
+    fill: async (id) => {
+      if (id !== S.scene?.id) await pickScene(id);
+      await fillWith(stand(), [kept.get(id)].filter(Boolean));
+    } } });
 }
 
 function sceneBar(S) {

@@ -17,7 +17,7 @@ import { db } from '../../core/db.js';
 import * as session from '../../core/session.js';
 import { activeCampaign, changeCampaign } from '../../core/campaign.js';
 import { go, refreshChrome } from '../../app.js';
-import { closeForTonight, endedPanel } from '../lobby/close.js';
+import { askAndClose, endedPanel } from '../lobby/close.js';
 import { forgeParty, RECIPES } from '../../core/pregen.js';
 
 let ctx = null;
@@ -26,7 +26,7 @@ let hb = null;       // the homebrew workshop, which owns its own part of the sc
 export async function render(root, context) {
   ctx = context;
   root.innerHTML = '';
-  root.append(...[endedPanel(ctx.redraw), checklist()].filter(Boolean));
+  root.append(...[endedPanel(ctx.campaign, ctx.redraw), checklist()].filter(Boolean));
   const bench = el('div', {});
   root.append(workshopHead(), bench);
   hb ||= await import('../../homebrew/homebrew-ui.js');
@@ -107,9 +107,7 @@ function checklist() {
   panel.append(el('div', { class: 'btnrow' }, el('button', {
     class: 'act ghost small',
     onClick: async () => {
-      if (!window.confirm('Close the table? Every player is disconnected '
-        + 'and every join token stops working.')) return;
-      if (await closeForTonight(await activeCampaign().catch(() => null), 'setup')) ctx.redraw();
+      if (await askAndClose(await activeCampaign().catch(() => null), 'setup')) ctx.redraw();
     },
   }, 'Close the table')));
   return panel;

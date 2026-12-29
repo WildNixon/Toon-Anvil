@@ -14,7 +14,6 @@ const AT_ONCE = 20;
 const LOCAL = ['ollama', 'sd-local'];
 const NO_MODELS = ['sd-local', 'freesound'];
 const AUTOMATIC = {
-  llm: 'Automatic: this computer first, then Anthropic or OpenAI if they have a key',
   image: 'Automatic: only this computer',
   sfx: 'Automatic: find at Freesound, make at ElevenLabs',
 };
@@ -23,14 +22,17 @@ const USE = { llm: 'a use', image: 'a picture', sfx: 'a sound' };
 const RECAP = 'session_recap';
 let picking = null;        // { job, service, rows, error }: a list that is open
 
+const keptLine = (days) => `The company keeps what is sent for up to ${days} days`;
 const per = (cents, kind) => (cents === null || cents === undefined || cents === 0 ? inCents(cents) : `${inCents(cents)} ${USE[kind]}`);
 
-async function openList(job, service, ctx) {
+/** Open the list of a service. `cap` is a job, or a rung of helpers.js with a `list` of its own. */
+export async function openList(cap, service, ctx) {
+  const job = cap.id;
   drop('find-model');
   const mine = { job, service, rows: null, error: '' };
   picking = mine;
   ctx.redraw();
-  const got = await modelsFor(job, service);
+  const got = await (cap.list ? cap.list(service) : modelsFor(job, service));
   if (picking !== mine) return;                 // another was opened meanwhile
   if (got.ok) mine.rows = got.models; else mine.error = got.reason;
   ctx.redraw();
@@ -39,10 +41,12 @@ async function openList(job, service, ctx) {
 function close(ctx) { picking = null; drop('find-model'); ctx.redraw(); }
 /** Settings is opened anew: no list stands open. */
 export function forgetList() { picking = null; }
+/** The list that stands open for this job or rung, or null. */
+export const listFor = (id) => (picking?.job === id ? picking : null);
 
-async function choose(cap, service, model, ctx) {
+export async function choose(cap, service, model, ctx) {
   await once(`job:${cap.id}`, ctx.redraw, async () => {
-    const r = await chooseFor(cap.id, service, model);
+    const r = await (cap.save ? cap.save(service, model) : chooseFor(cap.id, service, model));
     if (r.ok) { picking = null; drop('find-model'); }
     await ctx.recheck();
     toast(r.ok ? `Saved: ${cap.title}` : `Not saved. ${r.reason}`, r.ok ? 'ok' : 'bad');
@@ -55,7 +59,7 @@ export function matching(rows, typed) {
   return rows.filter((m) => { const t = `${m.name} ${m.id}`.toLowerCase(); return words.every((w) => t.includes(w)); });
 }
 
-function modelList(cap, ctx) {
+export function modelList(cap, ctx) {
   const { service, rows, error } = picking;
   const label = ctx.caps.providers[service]?.label || service;
   const box = el('div', { class: 'model-list', style: 'margin-top:8px;padding-left:12px;border-left:3px solid var(--etch)' });
@@ -84,7 +88,8 @@ function modelList(cap, ctx) {
       type: 'button', class: 'act ghost small model-row', 'data-act': `model:${m.id}`, disabled: isBusy(),
       style: 'display:flex;gap:10px;width:100%;text-align:left;justify-content:space-between;align-items:center;margin:0 0 6px;white-space:normal',
       onClick: () => choose(cap, service, m.id, ctx),
-    }, el('span', { style: 'min-width:0;overflow-wrap:anywhere' }, m.name),
+    }, el('span', { style: 'min-width:0;overflow-wrap:anywhere' }, m.name,
+      m.keptDays ? el('span', { class: 'muted', style: 'display:block;font-size:13px' }, keptLine(m.keptDays)) : null),
     service === 'openrouter' && cap.kind === 'image' ? null
       : el('span', { class: 'muted', style: 'flex:0 0 auto;max-width:45%;text-align:right' }, per(m.cents, cap.kind)))));
     count.textContent = !hits.length ? 'No model is called that.'
@@ -118,11 +123,19 @@ function recapSwitch(cap, chosen, ctx) {
     + 'train on them. What Anthropic and OpenAI do with them is in their own terms. Turned off, only a model on this computer may do it.')];
 }
 
+/** Who does a job when nobody was chosen for it. */
+function automatic(cap, caps) {
+  if (cap.contentClass === 'user') return 'Automatic: this computer';
+  if (cap.kind !== 'llm') return AUTOMATIC[cap.kind];
+  const rung = caps.rungs?.find((r) => r.id === cap.rung);
+  return `Automatic: ${rung ? `${rung.name}${rung.service ? `, ${rung.modelName}` : ''}` : 'see Helpers above'}`;
+}
+
 /** One job, and who does it. */
 export function jobRow(cap, ctx) {
   const { caps } = ctx;
   const chosen = caps.jobs?.[cap.id] || null;
-  const list = picking?.job === cap.id ? picking : null;
+  const list = listFor(cap.id);
   const now = list?.service || chosen?.service || 'auto';
   const row = el('div', { class: 'job-row', 'data-card': `job-${cap.id}`, tabindex: '-1', style: 'padding:12px 0;border-bottom:1px solid var(--etch)' });
   row.append(el('strong', {}, cap.title));
@@ -137,7 +150,7 @@ export function jobRow(cap, ctx) {
     return row;
   }
   const pick = el('select', { 'data-act': `job:${cap.id}`, 'aria-label': `Done by, for: ${cap.title}`, disabled: isBusy(), style: 'flex:1 1 200px;min-width:0' },
-    el('option', { value: 'auto' }, cap.contentClass === 'user' ? 'Automatic: this computer' : AUTOMATIC[cap.kind]),
+    el('option', { value: 'auto' }, automatic(cap, caps)),
     ...[...new Set([...cap.providers, now])].filter((id) => id !== 'auto').map((id) => {
       // A chosen service whose key is gone stays in the list: it is still the choice.
       const no = !LOCAL.includes(id) && !caps.providers[id]?.configured;
@@ -147,7 +160,7 @@ export function jobRow(cap, ctx) {
   pick.addEventListener('change', () => {
     const id = pick.value;
     if (id === 'auto') { picking = null; choose(cap, null, null, ctx); } else if (NO_MODELS.includes(id)) choose(cap, id, null, ctx);
-    else openList(cap.id, id, ctx);
+    else openList(cap, id, ctx);
   });
   if (cap.id === RECAP) row.append(...recapSwitch(cap, chosen, ctx));
   row.append(el('div', { class: 'btnrow', style: 'margin-top:8px;align-items:center' }, el('span', {}, 'Done by'), pick));
@@ -175,8 +188,10 @@ export function jobRow(cap, ctx) {
       row.append(el('div', { class: 'btnrow', style: 'margin-top:8px;align-items:center' },
         el('span', { class: 'job-model', style: 'flex:1 1 180px;min-width:0;overflow-wrap:anywhere;font-size:14px' }, `${chosen.name || chosen.model}, ${per(chosen.cents, cap.kind)}`),
         gone ? null : el('button', { type: 'button', class: 'act ghost small', 'data-act': `list:${cap.id}`, disabled: isBusy(),
-          onClick: () => openList(cap.id, chosen.service, ctx) }, 'Change the model')));
+          onClick: () => openList(cap, chosen.service, ctx) }, 'Change the model')));
     }
   }
+  const days = caps.willDo?.[cap.id]?.keptDays;
+  if (days) row.append(el('p', { style: 'font-size:14px;margin:6px 0 0;color:var(--accent-text)' }, `${keptLine(days)}.`));
   return row;
 }

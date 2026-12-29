@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 185 120" role="img" aria-label="Toon Anvil">
+<title>Toon Anvil</title>
+<g transform="translate(49.8) scale(1.25)">
+<g fill="#24140d" stroke="#24140d" stroke-width="4" stroke-linejoin="round">
+  <path id="stacked-plume" d="M30 13C27 5 35 1 44 2C55 3 62 11 61 23C58 18.5 55 16.5 52 16.5C54 20 54 23 52 27L44 12Z"/>
+  <path id="stacked-helm" d="M20 34V22C20 13.5 26 8 34 8S48 13.5 48 22V34Z"/>
+  <path id="stacked-anvil" d="M2 36H62V44H54C48 44 45 46 45 48.5C45 51 47 52 50 52H54V60.5H41C41 57.5 38 56 34 56S27 57.5 27 60.5H14V52H18C21 52 23 51 23 48.5C23 46 20 45 16 44.5C9 43.5 4 41 2 36Z"/>
+</g>
+<use href="#stacked-plume" fill="#d8452b"/>
+<g stroke="#24140d" stroke-width="3" stroke-linejoin="round" paint-order="stroke">
+  <use href="#stacked-helm" fill="#eda63a"/>
+  <path fill="#f3e0bd" stroke-width="1.6" d="M32 7.5H36V16H49.5V20.5H18.5V16H32Z"/>
+</g>
+<path fill="#24140d" d="M24 20.5H44V25C44 28 42 30 39 30H29C26 30 24 28 24 25Z"/>
+<path fill="#f3e0bd" d="M28 23.5C28 21.5 32 21.5 32 23.5V26.5C32 28.5 28 28.5 28 26.5ZM36 23.5C36 21.5 40 21.5 40 23.5V26.5C40 28.5 36 28.5 36 26.5Z"/>
+<use href="#stacked-anvil" fill="#f3e0bd"/>
+</g>
+<g transform="translate(4 88) scale(1.1)">
+<defs>
+  <path id="stacked-T" d="M0 0H21V7H14V20L16.5 24H4.5L7 20V7C3.5 7 .8 4.5 0 0Z"/>
+  <path id="stacked-o" d="M9 6.5C14.6 6.5 18 10 18 15.5S14.6 24.5 9 24.5 0 21 0 15.5 3.4 6.5 9 6.5ZM9 12C7 12 6.3 13.4 6.3 15.5S7 19 9 19 11.7 17.6 11.7 15.5 11 12 9 12Z"/>
+  <path id="stacked-n" d="M0 7H7V9C8.3 7.3 10 6.5 12 6.5C16.5 6.5 18.5 9 18.5 12.5V21L19.5 24H11.5V14.5C11.5 12.8 10.8 12.2 9.5 12.2C8 12.2 7 13 7 14.5V21L8 24H0L.5 21V11Z"/>
+  <path id="stacked-A" d="M7.5 0H15.5L22 20L23 24H14.5L15 21L14.5 19H8.5L8 21L8.5 24H0L1 20ZM11.5 7L9.7 14H13.3Z"/>
+  <path id="stacked-v" d="M0 7H7.5L9 15.5L10.5 7H18L12.5 24H5.5Z"/>
+  <path id="stacked-i" d="M0 7H7V21L7.5 24H-.5L0 21Z"/>
+  <path id="stacked-l" d="M0 0H7V21L8 24H-.5L0 21Z"/>
+  <path id="stacked-dot" d="M3.5 -4L7.3 -.2L3.5 3.6L-.3 -.2Z"/>
+</defs>
+<g fill="#24140d" stroke="#24140d" stroke-width="3.5" stroke-linejoin="round"><use href="#stacked-T"/><use href="#stacked-o" x="17.8"/><use href="#stacked-o" x="36.8"/><use href="#stacked-n" x="56.1"/><use href="#stacked-A" x="82.1"/><use href="#stacked-n" x="105.7"/><use href="#stacked-v" x="125.4"/><use href="#stacked-i" x="144.2"/><use href="#stacked-dot" x="144.2"/><use href="#stacked-l" x="153.6"/></g>
+<g fill-rule="evenodd">
+  <g fill="#f8ead0"><use href="#stacked-T"/><use href="#stacked-o" x="17.8"/><use href="#stacked-o" x="36.8"/><use href="#stacked-n" x="56.1"/></g>
+  <g fill="#f2b451"><use href="#stacked-A" x="82.1"/><use href="#stacked-n" x="105.7"/><use href="#stacked-v" x="125.4"/><use href="#stacked-i" x="144.2"/><use href="#stacked-l" x="153.6"/></g>
+  <g fill="#d8452b"><use href="#stacked-dot" x="144.2"/></g>
+</g>
+</g>
+</svg>

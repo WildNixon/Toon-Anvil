@@ -8,6 +8,7 @@
 import { el, keeping } from '../../core/store.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
+import { activeCampaign } from '../../core/campaign.js';
 import * as setup from './setup.js';
 import { makeCtx } from './shared.js';
 
@@ -34,11 +35,12 @@ export async function render(root) {
 }
 
 async function draw() {
+  const campaign = await activeCampaign().catch(() => null);      // before the screen is emptied
   // render() is done in one go once the workshop is loaded, so what somebody
   // is typing when a player joins is put back in the same breath.
   await keeping(container, () => {
     const box = el('div', {});
     container.replaceChildren(box);
-    return setup.render(box, makeCtx({ redraw: draw }));
+    return setup.render(box, { ...makeCtx({ redraw: draw }), campaign });
   });
 }

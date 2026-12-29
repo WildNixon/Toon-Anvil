@@ -30,13 +30,13 @@ import { qrSvg } from '../../ui/qr.js';
 import { listCampaigns, activeCampaign, setActive } from '../../core/campaign.js';
 import { listShelf, uploadPdf, verdictLine } from '../../core/shelf.js';
 import { campaignStartBlock, deckBooks } from '../dm/founding.js';
-import { log } from '../../core/events.js';
 import * as sfx from '../../core/sfx.js';
-import { show as showMoment, SESSION_MOMENT } from '../../ui/moments.js';
 import { go, newHero, refreshChrome, selectCharacter } from '../../app.js';
 import { closeForTonight, endedPanel } from './close.js';
+import { hostTable, startSession } from './begin.js';
 import { nextPanel, readAnswers } from '../table/next.js';
 import { classOf, crest } from '../../ui/classes.js';
+import { pageLogo } from '../../ui/logo.js';
 import { seatCard, heroPicks } from '../../ui/welcome.js';
 
 export const title = 'Lobby';
@@ -120,6 +120,7 @@ function draw() { if (container) keeping(container, paint); }
 
 function paint() {
   container.innerHTML = '';
+  container.append(pageLogo());
   const open = session.isOpen();
   const status = session.current() || {};
 
@@ -187,7 +188,7 @@ function drawHost() {
   // -- then the table -----------------------------------------------------
   const host = el('div', { class: 'host-row' });
   panel.append(host);
-  const over = endedPanel(draw);
+  const over = endedPanel(activeCamp, draw);
   if (over) container.append(over);
   host.append(el('p', {}, activeCamp
     ? `Playing: ${activeCamp.name}`
@@ -203,26 +204,9 @@ function drawHost() {
     onClick: async () => {
       if (busy) return;
       busy = true;
-      let out;
       // finally, not a trailing assignment: anything that throws between
       // here and there would leave busy set and every later press dead.
-      try {
-        // Resolved at click time, not draw time: the campaign picked ten
-        // seconds ago is the one the table should carry.
-        const camp = await activeCampaign().catch(() => null);
-        out = await session.openTable(draft.host.trim() || 'DM',
-          camp ? { campaignId: camp.id, campaignName: camp.name } : {});
-      } finally { busy = false; }
-      if (out?.error || out?.status === 403) {
-        // The server only lets the machine it runs on open a table - a
-        // player who could open one could rotate the code and lock the DM out.
-        toast(out.error || 'Only the machine running the server can host', 'bad');
-        return;
-      }
-      await session.setLocalRole('dm');
-      await refreshChrome().catch(() => {});
-      toast('The table is open', 'ok');
-      draw();
+      try { if (await hostTable(draft.host)) draw(); } finally { busy = false; }
     },
   }, 'Host a game'));
   host.append(row);
@@ -538,27 +522,17 @@ function dmControls(status, started) {
     onClick: async () => {
       if (busy) return;
       busy = true;
-      let out;
-      try { out = await session.setStarted(!started); }
-      finally { busy = false; }
-      if (!out?.ok) return toast(out?.error || 'The server said no', 'bad');
-      await session.refresh().catch(() => {});
-      // Every other seat is watching the same flag and leaves the queue on
-      // its own - nobody has to be told to navigate.
-      toast(started ? 'Back to the lobby' : 'Session started', 'ok');
-      if (!started) {
-        // The DM's own write never comes back over the wire, so the moment
-        // every other seat gets from the table edge is fired here - and the
-        // start goes on the record as a real event, for the Chronicle and
-        // for anything that counts sessions.
-        showMoment(SESSION_MOMENT);
-        sfx.play('session-start');
-        const campaignId = session.current()?.campaignId;
-        await log('session_start', { at: new Date().toISOString(), via: 'lobby' },
-          { characterId: null, ...(campaignId ? { campaignId } : {}) }).catch(() => {});
-      }
-      draw();
-      if (!started) go('dm-screen/main');
+      try {
+        if (!started) {
+          if (await startSession('lobby')) { draw(); go('dm-screen/main'); }
+          return;
+        }
+        const out = await session.setStarted(false);
+        if (!out?.ok) { toast(out?.error || 'The server said no', 'bad'); return; }
+        await session.refresh().catch(() => {});
+        toast('Back to the lobby', 'ok');
+        draw();
+      } finally { busy = false; }
     },
   }, started ? 'Back to the lobby' : 'Start the session'));
 

@@ -3278,6 +3278,8 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 if "recapAway" in payload:
                     connectors.save_recap_away(payload["recapAway"])
+                elif "rung" in payload:
+                    connectors.save_rung(payload["rung"], payload.get("service"), payload.get("model"))
                 elif "job" in payload:
                     connectors.save_job(payload["job"], payload.get("service"), payload.get("model"))
                 else:
@@ -3379,7 +3381,8 @@ class Handler(SimpleHTTPRequestHandler):
             # model, at the price, that the page says it showed.
             now = connectors.plan(
                 cap_id, how, payload.get("provider"), seconds,
-                letters=len(f"{system or ''}{prompt}".encode("utf-8", "surrogatepass")))
+                letters=len(f"{system or ''}{prompt}".encode("utf-8", "surrogatepass")),
+                rung=payload.get("rung"))
             if now.get("refusal"):
                 return self._send_json({"ok": False, "capability": cap_id, "error": now["refusal"]}, 502)
             said = payload.get("agreed")
@@ -3396,10 +3399,17 @@ class Handler(SimpleHTTPRequestHandler):
                 or (now["service"] in connectors.FREE_TRY and how == "text" and cap_id == "connector_test")
             hold = None
             if not free:
-                hold, refusal = spend.reserve(now["cents"], connectors.most_cents(
+                # What THIS press costs, near enough, and never less than the usual one.
+                about = connectors.about_cents(cap, now, f"{system or ''}{prompt}")
+                hold, refusal = spend.reserve(about, connectors.most_cents(
                     cap, now, f"{system or ''}{prompt}", max_tokens))
                 if refusal:
                     return self._send_json(refusal, 402)
+                # After the limits: nobody is asked about what may not go anyway.
+                again = spend.twice(about, said.get("twice"))
+                if again:
+                    spend.settle(hold)
+                    return self._send_json(again, 409)
             row = {}
             try:
                 if how == "text":
@@ -3428,7 +3438,7 @@ class Handler(SimpleHTTPRequestHandler):
                            "kind": cap.get("kind") or {"text": "llm", "image": "image"}.get(how, "sfx"),
                            "usage": out.get("usage"), "cost_cents": out.get("costCents"),
                            "prices": {who: connectors.price_of(who, now["model"], prices)},
-                           "est_cents": now["cents"], "not_known": not_known}
+                           "est_cents": now["cents"] if free else about, "not_known": not_known}
             except Exception as exc:                       # noqa: BLE001
                 # Never echo the request back: a provider error body can quote
                 # headers, and headers carry the key.
@@ -4243,13 +4253,14 @@ class Handler(SimpleHTTPRequestHandler):
                 fresh = asked.get("fresh", ["0"])[0]
                 said = connectors.describe(fresh=fresh not in ("0", "", "false"),
                                            letters=int(_clamp(asked.get("letters", ["0"])[0], 0, 10**7, 0)),
-                                           seconds=_clamp(asked.get("seconds", ["4"])[0], 0.5, 30, 4))
+                                           seconds=_clamp(asked.get("seconds", ["4"])[0], 0.5, 30, 4),
+                                           rung=asked.get("rung", [None])[0])
                 why = self._no_keys(writing=False)
                 # Whether THIS reader may add a key, and if not, why.
                 said["keys"] = {"mayChange": why is None, "why": why}
                 me = self._viewer()
                 if me is not None and me.get("role") != "dm":
-                    for name in ("jobs", "willDo", "tries", "recapAway"):
+                    for name in ("jobs", "willDo", "tries", "recapAway", "rungs"):
                         said.pop(name, None)
                     for cap in said["capabilities"]:
                         cap.pop("readyProviders", None)     # it names who was chosen for the pictures
@@ -4267,8 +4278,10 @@ class Handler(SimpleHTTPRequestHandler):
             if why:
                 return self._send_json({"error": why}, 403)
             import connectors                              # noqa: PLC0415
-            out = connectors.without_keys(connectors.models_for(
-                query.get("job", [""])[0], query.get("service", [""])[0]))
+            service = query.get("service", [""])[0]
+            out = connectors.without_keys(
+                connectors.models_on_rung(query["rung"][0], service) if "rung" in query
+                else connectors.models_for(query.get("job", [""])[0], service))
             return self._send_json(out, 200 if out.get("ok") else 502)
 
         if parts == ["api", "spend"]:
@@ -4278,7 +4291,11 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 tools_on_path()
                 import spend                               # noqa: PLC0415
-                return self._send_json(spend.summary())
+                said = spend.summary()
+                me = self._viewer()
+                if me is not None and me.get("role") != "dm":
+                    said.pop("limits", None)               # the DM's own to know
+                return self._send_json(said)
             except Exception as exc:                       # noqa: BLE001
                 return self._send_json({
                     "calls": 0, "cents": 0,
