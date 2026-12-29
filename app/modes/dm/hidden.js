@@ -14,7 +14,7 @@
  * skills in the fight: in no row that is sent, and in no line of the Story.
  */
 
-import { el, getState, sign, toast } from '../../core/store.js';
+import { el, getState, inTurn, sign, toast } from '../../core/store.js';
 import { counting } from '../../core/given.js';
 import { hand, newAct } from '../../core/hand.js';
 import { passiveOf, skillMod } from '../../core/fight.js';
@@ -35,25 +35,25 @@ export function hideOf(hero) {
 
 // The Stage, to draw itself again: the party's table says who is Invisible.
 let again = null;
-let busy = false;
+const oneByOne = inTurn();
 
-async function act(ask, words) {
-  if (busy) return false;
-  busy = true;
+/** `what` names the press: the same twice at once is one, and another waits for its turn and is not lost. */
+async function act(what, ask, words) {
+  const mine = oneByOne(() => hand(ask), what);
+  if (!mine) return false;
   try {
-    await hand(ask);
+    await mine;
     return true;
   } catch (err) {
     toast(`${words} ${err.message}`, 'bad');
     return false;
   } finally {
-    busy = false;
     again?.();
   }
 }
 
 /** Hide this hero: `total` is what it takes to find them. A hero who hides again is hidden by the new total. */
-export const hideAs = (hero, total) => act({ act: newAct(), do: 'give', to: [{ hero: hero.id }], time: {},
+export const hideAs = (hero, total) => act(`hide ${hero.id} ${total}`, { act: newAct(), do: 'give', to: [{ hero: hero.id }], time: {},
   own: { name: 'Hidden', amount: total, rules: [{ type: 'condition', condition: 'Invisible' }],
     says: `It takes a DC ${total} Wisdom (Perception) check to find you. It ends when you make a sound louder than a whisper, `
       + 'an enemy finds you, you make an attack roll, or you cast a spell with a Verbal component.' } },
@@ -62,7 +62,7 @@ export const hideAs = (hero, total) => act({ act: newAct(), do: 'give', to: [{ h
 /** They are hidden no more. Only that effect goes: who is Invisible by a spell stays so. */
 export function endHiding(hero) {
   const now = hideOf(hero);
-  return now ? act({ do: 'end', on: { hero: hero.id }, effect: now.id }, `${hero.name || 'That hero'} is still hidden.`) : Promise.resolve(false);
+  return now ? act(`end ${now.id}`, { do: 'end', on: { hero: hero.id }, effect: now.id }, `${hero.name || 'That hero'} is still hidden.`) : Promise.resolve(false);
 }
 
 /** Unconscious by the fight's own tick, or by what somebody laid on it (Sleep). */

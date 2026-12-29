@@ -106,6 +106,9 @@ and marked as old. Make a backup first, as before every update.
   built, open, or waits for you.
 
 ### Fixed
+- **Two quick presses about who is hidden both count.** Hide a hero and at once hide another,
+  or say that one is found: the second press was dropped without a word while the first was
+  still being saved. Now it waits for its turn.
 - **Foes stay hidden in the corners too.** Until you roll initiative no player reads who a
   lined-up foe is in a hero's sheet or in the Story, also when you lined up, gave effects or
   ended them before you opened the table. What a foe laid on a hero says "the DM" to the

@@ -551,6 +551,32 @@ class Hiding(Table):
         self.assertEqual(desk.locator(f"{HIDDEN} button, {FOLD} button:has-text('made a noise')").count(), 0)
         self.assertEqual(desk.crashed + phone.crashed, [])
 
+    def test_a_second_press_waits_for_the_first_and_is_not_lost(self):
+        desk = self.opened("dm-stage", self.dm, "dm")
+        desk.click(f"{FOLD} > summary")
+        desk.select_option(WHAT, "s:stealth")
+        self.press(desk, "Watch for it", FOLD)
+        self.count(desk, "kim", 22)
+        self.count(desk, "ada", 18)
+        held = []                                                # the server has done it, and the answer is still on its way
+        asked = []
+
+        def slow(route):
+            asked.append(route.request.url)
+            if len(asked) > 1:
+                return route.fallback()
+            held.append((route, route.fetch()))
+        desk.route(re.compile(r"/api/give$"), slow)
+        self.press(desk, "They are hidden, with 22", f"{FOLD} li[data-hero='kim']")
+        self.came(lambda: self.hidden(), [("own:hidden", 22)])
+        self.press(desk, "They are hidden, with 18", f"{FOLD} li[data-hero='ada']")
+        desk.wait_for_timeout(300)
+        self.assertEqual(len(asked), 1, "one at a time")
+        held[0][0].fulfill(response=held[0][1])
+        self.came(lambda: self.hidden("ada"), [("own:hidden", 18)])
+        self.shows(desk, "Ada Reed, DC 18 to find", HIDDEN)
+        self.assertEqual(desk.crashed, [])
+
     def test_hiding_with_no_fight_and_no_table(self):
         self.post("/api/table/close", {}, token=self.dm)
         desk = self.opened("dm-stage", None, "dm")
