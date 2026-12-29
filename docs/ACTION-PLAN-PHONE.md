@@ -60,7 +60,7 @@ Every player screen gets the same three bands.
 
 - **One screen for one moment.** What a turn needs fits a phone 360 by 640 with no scrolling.
 - **Four buttons, then More.** The three likeliest things and a fourth that opens the rest in a
-  sheet. Which three: what the hero's role suggests, among what reaches.
+  sheet. Which three: the ones the player pinned (section 5a).
 - **Either hand.** The buttons run the width of the screen, so a left thumb reaches as well as a
   right one.
 - **One sheet at a time**, never taller than three quarters of the screen, with a close button
@@ -101,6 +101,40 @@ Drawing 4. The same frame: the person, their patience and their objection are re
 at; the ways to speak are done. Three ways and More, the likeliest by the hero's role. It has no
 tabs and no End turn, so the room it saves goes to the scene.
 
+## 5a. Gamed up: what phone role-playing games do
+
+You chose three and More, with each player pinning their own three, and asked for more of a game
+about it. I read how phone role-playing games lay out a battle. We take the habits, never a
+game's own look, names or pictures. Drawings 5 to 7 of the layout page.
+
+| The habit | Where it is seen | What we take | What we leave |
+|---|---|---|---|
+| Upright screen, one hand, commands at the bottom | The phone versions of a long-running series were rebuilt upright so one hand can play | Our frame already does this | Their menu covers the monsters, which players complain of. Ours never covers the scene |
+| Turn order as a row of faces | A popular space role-playing game shows who acts next as a strip of portraits | Five small faces in the turn row: class figures for heroes, the plain shape for foes | A speed number on each. The DM runs the order here |
+| One strong colour | A stylish series keeps one colour for its whole menu. Its own director says it was "impossible to read at first" | The hero's class colour on the command to press. Everything else stays parchment | Slanted, moving menus. Words stay level and still |
+| What is learned stays shown | One series shows each foe's weak points as "?" boxes that turn into marks once found, and keeps them | A mark on a foe for what the DM has shown: resists fire, is frightened. It stays for the fight | Guessing boxes. The app does not hint at what the DM has not shown |
+| A turn's resources as tokens | Boost points drawn as dots | Action, Bonus and movement as three gems on End turn, with their words. Spell slots as dots on the command | |
+| A hit you can feel | Numbers that jump, a flash, a shake | A number jumps off the foe when the DM lands the hit, the foe flashes once, and the words say it too | A shaking screen. It is the effect most likely to make people feel ill |
+| Auto battle, timed button presses | Many phone games | Nothing. The table plays the turn | All of it |
+
+**Your three.** Three slots, numbered, kept with the hero, so they are the same on every phone
+that hero is opened on. A slot may hold an attack, a spell, a power or an item. In More, Pin and
+then a slot puts it there. **A slot never moves by itself.** When its command cannot reach, it
+stays in its place and says why, so the thumb learns where each one is. Until a player pins
+anything, the app fills the slots by the hero's role.
+
+**Movement and sound, with care.** Every effect also shows as words, so a phone with effects off
+loses nothing. Where the phone asks for less motion, the number appears without jumping and
+nothing flashes. No flash covers the screen. The sounds are the 25 already listed in
+`docs/SFX-HANDOFF.md`.
+
+**Pictures.** The command drawings are the app's own line drawings, so nothing new to generate.
+The turn faces are the class figures of set E, made small. The damage bursts are already in
+set G of `docs/ART-HANDOFF.md`.
+
+**Wiring.** One new thing is kept: `pins` on the hero, a list of up to three, written only by
+that player's own phone. Nothing else changes in who writes what.
+
 ## 6. The rest of the phone, later
 
 The same frame, screen by screen, worst first by the measurements above. Each is a piece of work
@@ -122,14 +156,13 @@ The same measurement, run again on the built screens, as a test that fails when 
 back:
 
 - On "Your turn!" at 360 by 640, three actions, More and End turn are on the first screen.
+- A pinned command keeps its slot whether or not it reaches.
+- With less motion asked for, nothing moves or flashes, and every result still stands in words.
 - Nothing pressed on a turn is under 48 pixels, and nothing anywhere is under 44.
 - No sideways scrolling at 360 pixels.
 - No more than six sizes of letters on a player's screen.
 
-## 8. For you to decide
+## 8. Decided
 
-1. **Four buttons and More, or the whole list?** The plan shows three likeliest and More, so a
-   turn fits one screen. A hero with many spells then needs one more tap for the rarer ones. The
-   other way keeps the whole list and lets the screen scroll, as today.
-2. **Which three?** The plan lets the app choose by role and by what reaches. The other way is to
-   let each player pin their own three.
+1. **Three and More.** Decided 2026-12-29.
+2. **Each player pins their own three.** Decided 2026-12-29. The app fills empty slots by role.
