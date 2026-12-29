@@ -217,10 +217,14 @@ class Night:
         text = log.read_text(encoding="utf-8") if log.exists() else ""
         return text.count('"damage_taken"') + text.count('"healed"')
 
-    def settle(self, page, hid, want, seconds=2.0) -> int:
-        """Wait for the answer rather than for the clock."""
+    def settle(self, page, hid, want, lost, seconds=10.0) -> int:
+        """Wait for the answer rather than for the clock: late is not wrong, and eight
+        nights at once on a small machine are late. A request that was lost brings
+        nothing, so a second after it was, there is no more to wait for."""
         end = time.time() + seconds
-        while (got := self.hp(hid)) not in want and time.time() < end:
+        while (got := self.hp(hid)) != want and time.time() < end:
+            if lost():
+                end = min(end, time.time() + 1)
             page.wait_for_timeout(40)
         return got
 
@@ -244,9 +248,9 @@ class Night:
             page.reload()
             self.back(page, hid)
         landed = max(0, min(HP_MAX, now + sign * n))
-        got = self.settle(page, hid, {landed}, 1.0 if self.lossy else 2.0)
-        lost = self.faults["request lost"] > before["request lost"]
-        want = now if lost else landed
+        lost = lambda: self.faults["request lost"] > before["request lost"]  # noqa: E731
+        got = self.settle(page, hid, landed, lost)
+        want = now if lost() else landed
         if got != want:
             self.wrong.append(f"{hid}: {now} {sign * n:+d} should be {want}, is {got}")
 
