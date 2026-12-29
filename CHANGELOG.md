@@ -50,6 +50,7 @@ and are left as they are.
   points above the new maximum go with it, a second bite of the same name adds up, and it stays at
   1 or more. A long rest gives the maximum back, unless you say that it lasts. The sheet and the
   encounter room say what does it and for how long.
+  A bite from a foe your players have not met adds up too, and never tells them whose it was.
 - **"Leave it out" for a missing spell.** World, Spells: a spell that your homebrew names and that
   your table does without is no longer listed as missing, and holds no feature back. It can be
   asked for again.

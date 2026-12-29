@@ -54,12 +54,64 @@ class AtTheDoor(Table):
         self.fight(0, 0, started=False)
         self.bitten(5, by="c1")
         self.bitten(7, by="c4")
-        on = [e for e in self.disk("characters", "bob")["effects"] if not e.get("over")]
-        self.assertEqual([(e["from"], e["rules"][0]["value"]) for e in on], [({"name": "the DM", "dm": True}, 12)])
-        self.fight(1, 0)
+        self.assertEqual(self.bites(self.dm), [("Goblin 4", 12, True)], "the DM knows, and the sheet keeps it")
+        self.told([("the DM", 12, False)], "Goblin")
+        self.fight(1, 0, started=True)
+        self.told([("Goblin 4", 12, False)])
         self.assertEqual(self.hp(), (16, 16))
         self.off()
         self.assertEqual(self.hp(), (16, 28))
+
+    def bites(self, token):
+        """(from whom, how many, is it marked as from a foe they have not met)"""
+        status, rec = self.call("GET", "/api/characters/bob", token=token)
+        self.assertEqual(status, 200)
+        return [(e["from"]["name"], sum(r["value"] for r in e["rules"]), "unmet" in e) for e in rec["effects"] if not e.get("over")]
+
+    def told(self, want, never=None):
+        """What each player reads of Bob, and that no answer to them has the word."""
+        for token in self.seats.values():
+            self.assertEqual(self.bites(token), want)
+            for path in ("/api/characters", "/api/characters/bob", "/api/events", "/api/changes?since=0") if never else ():
+                self.assertNotIn(never, json.dumps(self.call("GET", path, token=token)[1]), path)
+
+    def one_known_one_not(self, first):
+        """Goblin 1 of a fight that was, and Zorg, who waits for the next one: who bites first, and who second."""
+        ahead = {"started": False, "fightId": None, "combatants": [fighter(2, "ann"), fighter(3, "bob"), {**fighter(9), "name": "Zorg"}]}
+        if first == "known":
+            self.fight()
+            self.bitten(5, by="c1")
+        self.fight(0, 0, **ahead)
+        self.bitten(7, by="c9")
+        if first == "unmet":
+            self.fight(0, 0, **{**ahead, "combatants": [fighter(1), *ahead["combatants"][:2]]})
+            self.fight(1, 0, started=True, fightId="f-2")
+            self.bitten(5, by="c1")
+
+    def test_a_known_bite_and_one_of_a_foe_nobody_has_met(self):
+        for first in ("known", "unmet"):
+            with self.subTest(first=first):
+                self.sandbox.write_record("characters", "bob", hero("bob", "Bob"))
+                self.one_known_one_not(first)
+                self.assertEqual(self.hp(), (16, 16))
+                self.told([("Goblin 1", 12, False)], "Zorg")
+
+    def test_the_hold_of_a_foe_nobody_has_met_is_not_told_either(self):
+        """A made spell that lasts while its caster concentrates: whose hold it is names a row of the fight."""
+        self.sandbox.write_record("custom-spells", "drain", {
+            "id": "drain", "name": "Slow drain", "level": 1, "concentration": True,
+            "how": {"lays": {"who": "foe", "rules": [{"type": "hp_less", "value": 4}], "time": {"minutes": 60}}}})
+        cast = {"concentrating": "Slow drain"}
+        self.fight(combatants=[fighter(1, concentrationId="k-1", **cast), fighter(2, "ann"), fighter(3, "bob")])
+        self.give("c1", "spell:drain", "bob", token=self.dm)
+        self.assertEqual(self.disk("characters", "bob")["effects"][0]["hold"]["by"], "c1")
+        self.fight(0, 0, started=False, fightId=None, combatants=[
+            fighter(1, concentrationId="k-1", **cast), fighter(2, "ann"), fighter(3, "bob"), fighter(9, concentrationId="k-9", **cast)])
+        self.give("c9", "spell:drain", "bob", token=self.dm)
+        one, = self.disk("characters", "bob")["effects"]
+        self.assertEqual((one["from"]["name"], one["hold"]["by"], one["rules"][0]["value"]), ("Goblin 1", "c1", 8))
+        self.told([("Goblin 1", 8, False)], "Goblin 9")
+        self.told([("Goblin 1", 8, False)], '"c9"')
 
     def test_never_below_one(self):
         self.bitten(300)
@@ -115,11 +167,12 @@ class WithoutAServer(unittest.TestCase):
         rng, stories = random.Random(8), []
         for _ in range(200):
             f = {"fightId": "f", "started": True, "round": 1, "turn": 0, "combatants": [fighter(1), fighter(2, "ann"), fighter(3, "bob")]}
-            some = [{"id": f"e{i}", "key": f"own:{name}", "name": name, "says": "", "at": "", "day": 1, "time": rng.choice([{}, {"rest": "long"}, {"rounds": rng.randint(1, 3)}, {"minutes": 60}]),
+            some = [{"id": f"e{i}", "key": f"{kind}:{name}", "name": name, "says": "", "at": "", "day": 1, "time": rng.choice([{}, {"rest": "long"}, {"rounds": rng.randint(1, 3)}, {"minutes": 60}]),
                      "from": rng.choice([{"name": "the DM", "dm": True}, {"name": "Goblin", "row": "c1"}]),
+                     **rng.choice([{}, {}, {"unmet": True, "from": {"name": "Zorg", "row": "c9"}}]), "level": rng.randint(1, 3), **rng.choice([{}, {"one": True}]),
                      "rules": rng.choice([[{"type": "hp_less", "value": rng.randint(1, 30)}], [{"type": "hp_less", "value": 4}, {"type": "hp_max", "value": 9}],
                                           [{"type": "hp_max", "value": rng.randint(1, 9)}], [{"type": "ac_bonus", "value": -1}]])}
-                    for i in range(rng.randint(1, 5)) for name in [rng.choice(["bite", "cold"])]]
+                    for i in range(rng.randint(1, 5)) for name in [rng.choice(["bite", "cold"])] for kind in [rng.choice(["own", "spell"])]]
             stories.append({"hp": {"max": 24, "current": rng.randint(0, 24)}, "some": some, "off": rng.choice(some)["id"],
                             "fights": [{**f, "round": rng.randint(1, 4), "turn": rng.randint(0, 2)} for _ in range(4)]})
 

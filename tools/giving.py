@@ -1522,15 +1522,18 @@ def _lowers(e) -> int:
 
 
 def _added(old, new) -> dict:
-    """The new bite with the old one in it, and with the later end of the two."""
+    """The new bite with the old one in it, and with the later end of the two. It
+    is from the last who bit, but one whom the players know stands before one they
+    have not met: the sum has one giver, and theirs is the name that may be read."""
     n = min(999, _lowers(old) + _lowers(new))
     rules = [r for r in new["rules"] if r.get("type") != "hp_less"] + [{"type": "hp_less", "value": n}]
-    late = _LENGTH if _later(old, new) else ()
-    return {**{k: v for k, v in new.items() if k not in late}, **{k: old[k] for k in late if k in old}, "rules": rules}
+    keep = (_LENGTH if _later(old, new) else ()) + (_GIVER if _early(new) and not _early(old) else ())
+    return {**{k: v for k, v in new.items() if k not in keep}, **{k: old[k] for k in keep if k in old}, "rules": rules}
 
 
 _STRENGTH = ("name", "says", "rules", "level", "amount", "from", "unmet")
 _LENGTH = ("time", "ends", "left", "day")
+_GIVER = ("from", "unmet", "hold", "longer")       # whose it is, and whose hold it hangs on
 
 
 def _the_better(old, new) -> dict:

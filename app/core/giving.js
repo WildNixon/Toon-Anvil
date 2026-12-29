@@ -415,7 +415,9 @@ export const isHeld = (spec, level) => Boolean(spec.concentration) && !(spec.fre
 
 export const mostTargets = (spec, level) => valueOf(spec.targets || 1, whole(level)) + whole(spec.perSlot) * Math.max(0, whole(level) - whole(spec.level));
 
-const STRENGTH = ['name', 'says', 'rules', 'level', 'amount', 'from'];
+const STRENGTH = ['name', 'says', 'rules', 'level', 'amount', 'from', 'unmet'];
+/** Whose it is, and whose hold it hangs on. */
+const GIVER = ['from', 'unmet', 'hold', 'longer'];
 
 /** About how many minutes it has. */
 const span = ({ time = {}, left }) => (left || time.rounds ? (left || time.rounds) * 0.1
@@ -441,10 +443,11 @@ function better(old, e) {
 }
 
 const lowers = (e) => (e.rules || []).reduce((n, r) => n + (r.type === 'hp_less' ? whole(r.value) : 0), 0);
-/** The new bite with the old one in it, and with the later end of the two. */
+/** The new bite with the old one in it, and with the later end of the two. It is from the last
+ *  who bit, but one whom the players know stands before one they have not met. */
 function added(old, e) {
-  const late = later(old, e) ? LENGTH : [];
-  return { ...Object.fromEntries(Object.entries(e).filter(([k]) => !late.includes(k))), ...Object.fromEntries(late.filter((k) => k in old).map((k) => [k, old[k]])),
+  const keep = [...(later(old, e) ? LENGTH : []), ...(e.unmet && !old.unmet ? GIVER : [])];
+  return { ...Object.fromEntries(Object.entries(e).filter(([k]) => !keep.includes(k))), ...Object.fromEntries(keep.filter((k) => k in old).map((k) => [k, old[k]])),
     rules: [...e.rules.filter((r) => r.type !== 'hp_less'), { type: 'hp_less', value: Math.min(999, lowers(old) + lowers(e)) }] };
 }
 
