@@ -60,14 +60,14 @@ skipped, and the full job still runs it.
 | No. | Was | What | Size | State |
 |---|---|---|---|---|
 | PU-10 | ASK-01 | "On this computer" must be certain: a cloud model behind Ollama, or a system-wide proxy, can carry your words away today | S | **elsewhere** (your own computer) |
-| PU-11 | B7 | Behind a tunnel or a proxy the app can take a stranger for you. Only the page for keys looks for one today. **A game through a tunnel is to be refused**, in plain words | S | **done** in 3.16.1 |
-| PU-12 | B5 | The name of the adventure can be seen before joining | S | **done** in 3.16.1 |
-| PU-13 | B4 | One hero with impossible numbers makes a whole backup unreadable, and you hear of it only when you need it | M | **done** in 3.16.1 |
-| PU-14 | B6 | A page left open from an older version can wipe newer fields of the fight | S to M | **done** in 3.16.1 |
-| PU-15 | B3 | On Windows and macOS, a hero may be claimed twice by writing its id in other capitals (tried on an imitation, not on a real Windows disk) | S | **done** in 3.16.1 |
-| PU-16 | B, small | What is left of a refused request is read as the next one | S | **done** in 3.16.1 |
-| PU-17 | B, small | A player can send a line of 20 MB to the Story | S | **done** in 3.16.1 |
-| PU-18 | Credits | A page in Settings with the licence notes. There is none today | S | **done** in 3.16.1 |
+| PU-11 | B7 | Behind a tunnel or a proxy the app can take a stranger for you. Only the page for keys looks for one today. **A game through a tunnel is to be refused**, in plain words | S | **done** in the next release |
+| PU-12 | B5 | The name of the adventure can be seen before joining | S | **done** in the next release |
+| PU-13 | B4 | One hero with impossible numbers makes a whole backup unreadable, and you hear of it only when you need it | M | **done** in the next release |
+| PU-14 | B6 | A page left open from an older version can wipe newer fields of the fight | S to M | **done** in the next release |
+| PU-15 | B3 | On Windows and macOS, a hero may be claimed twice by writing its id in other capitals (tried on an imitation, not on a real Windows disk) | S | **done** in the next release |
+| PU-16 | B, small | What is left of a refused request is read as the next one | S | **done** in the next release |
+| PU-17 | B, small | A player can send a line of 20 MB to the Story | S | **done** in the next release |
+| PU-18 | Credits | A page in Settings with the licence notes. There is none today | S | **done** in the next release |
 
 Most of them touch `serve.py` or `tools/table.py`, so somebody who did not write it reviews it.
 
@@ -139,17 +139,18 @@ These come before more rules.
 ### Step 7. The page Mechanics · L
 
 Seventeen packets, P0 to P16: `docs/ACTION-PLAN-MECHANICS.md`. P0 to P2 are in 3.15.0. There the
-page lists 215 rules: 9 can be changed and 180 are not built.
+page lists 215 rules: 9 can be changed and 180 are not built. With PU-54 and PU-55 it lists 267, and 225 are
+not built.
 
 | No. | Was | What | Size | State |
 |---|---|---|---|---|
-| PU-54 | P3 | Rules in the sheet's own sums: carrying by steps, the attunement limit | M | **being built** (`mechanics-next`: built there, not joined) |
-| PU-55 | P4 | Trackers: counts, things that grow, wear, points to spend | L | **being built** (`mechanics-next`: built there, not joined; what stays open stands in the plan) |
+| PU-54 | P3 | Rules in the sheet's own sums: carrying by steps, the attunement limit | M | **done**, not released (`mechanics-next`, with 3.16.0 in it; reviewed and mended). Open: a limit by proficiency bonus, and the server does not check the chest's limit |
+| PU-55 | P4 | Trackers: counts, things that grow, wear, points to spend | L | **done**, not released (`mechanics-next`, with 3.16.0 in it; reviewed and mended). Open, and in the plan: counts on a foe, clocks, skill challenges, firearms, gifts that come back by a deed, mutations, lists with a count |
 | PU-56 | P5 | Rules as words out of your books | L | **open** |
 | PU-57 | P6 | Lists that are closed today | M | **open**, after PU-54 |
 | PU-58 | P7 | The DM's presses: cover, falling, traps. Its half with dice waits for PU-68 | M | **open** |
 | PU-59 | P8 | Tables that do something | M | **open**, after PU-55 and PU-68 |
-| PU-60 | P9 | Poisons, diseases, afflictions. "Most hit points lowered by" is made early, on `mechanics-next` | M | **open**, after PU-55, PU-59 and PU-20 |
+| PU-60 | P9 | Poisons, diseases, afflictions. "Most hit points lowered by" is made early, on `mechanics-next`, not released | M | **open**, after PU-55, PU-59 and PU-20 |
 | PU-61 | P10, E10 | Companions, mounts and vehicles, and beasts for Wild Shape and familiars | L | **open** |
 | PU-62 | P11 | Moments of a turn and of a hit | M | **open**, after PU-27, PU-28 and PU-68 |
 | PU-63 | P12 | Days that cost and days that pay | L | **open**, after PU-55 |
@@ -186,7 +187,7 @@ page lists 215 rules: 9 can be changed and 180 are not built.
 | PU-84 | smaller | A picture for the map of an adventure | S | **open** |
 | PU-85 | UI plan | The quick button by hold and flick | S | **open** |
 | PU-86 | smaller | Containers, and the weight of coins | M | **open** |
-| PU-87 | smaller | Slower with a heavy pack | S | **being built** with PU-54 |
+| PU-87 | smaller | Slower with a heavy pack | S | **done** with PU-54, not released |
 | PU-88 | smaller | Two readers of checks in the code, where one would do (`core/screen.js` and `core/checks.js`) | S | **open** |
 | PU-89 | smaller | `.foundry/rules.md` has three empty headings from its template: The charts, Shared files, Closing a push. A change to that file needs your word | S | **waits for you** |
 | PU-90 | no test | The two faces for each species in Build have code and no test of their own | S | **open** |

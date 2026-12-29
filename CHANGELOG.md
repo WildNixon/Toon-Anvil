@@ -16,6 +16,47 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **Mechanics: magic items have a family of their own**, and 52 more rules stand in the list. They
+  are not built yet and say so, with what a table can do for now. "Poison" and "disease" each
+  find all the rules about both.
+- **How many items a hero may attune to is yours to set**, from 1 to 10, on Mechanics. Nothing is
+  taken off anybody: who has more keeps them, and the page and the pack say so.
+- **Carrying by steps can be turned on.** From a third of the most they can carry a hero is 10 feet
+  slower, from two thirds 20, with Disadvantage on Strength, Dexterity and Constitution. Each of
+  these is yours to change. The page says whom it slows before you press, and the set "Gritty"
+  brings it along.
+- **The party chest can have a limit**: what all heroes at the table together can still carry. The
+  chest says what it holds, and a player who puts in more is told so. You can put in what you like.
+- **A rule of your own that came in from a file counts on the sheets.** What it adds or takes off
+  is in the numbers of the heroes it is for, and it stands among their features as "Table rule".
+- **Count anything your table counts.** On Mechanics, "Make a count": stress, a standing with a
+  guild, a doom that comes nearer. You say what it is called, how far it goes, and what happens on
+  the way: words, or a number on attack rolls, damage, Armor Class, saving throws, checks or Speed.
+  You move it with plus and minus, there or on the Screen under Campaign, and it is live on every
+  phone: on Now, Hero, in the encounter room, among the features and in House rules. A height that
+  nobody has reached is never sent to a player, and one that is only words you can keep to
+  yourself. It can fall by itself at a long rest or with each new day; heroes who rest together
+  are one night of a count of the whole table. Every step is in the Story. A form you leave half
+  filled is still there when you come back, and Undo of a count you made asks first when somebody
+  has points in it.
+  "Renown" is ready to be made from, and other rules that are not built yet offer the same form.
+- **Wear and repair.** Turned on, each weapon, armor and shield can get marks that take from its
+  numbers until they are mended. How many, what they take, and whether a worn out thing still
+  works is yours to set. The marks go along in a trade and into the party chest, and whoever
+  looks at the thing there reads how worn it is.
+- **Things that grow.** Give one thing in somebody's pack a few heights with words and effects, and
+  raise it by a deed or when its bearer has the level. The Screen says when the level is there.
+  It counts while it is in use.
+- **Points that a player spends.** "Action, luck and fate points" can be turned on, and you can make
+  points of your own that come back at a rest, with a new level, or never.
+- **An effect can lower the most hit points.** "Give an effect", "Most hit points lowered by": hit
+  points above the new maximum go with it, a second bite of the same name adds up, and it stays at
+  1 or more. A long rest gives back what was taken and no more, unless you say that it lasts. The sheet and the
+  encounter room say what does it and for how long.
+  A bite from a foe your players have not met adds up too, and never tells them whose it was.
+- **"Leave it out" for a missing spell.** World, Spells: a spell that your homebrew names and that
+  your table does without is no longer listed as missing, and holds no feature back. It can be
+  asked for again.
 - **Credits, at the end of Settings.** Whose work ships with the app and on what terms: the rules,
   the letters, the sounds, the pictures and the code.
 

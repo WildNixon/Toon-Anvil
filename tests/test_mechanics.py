@@ -25,6 +25,14 @@ OWN = {"id": "own-ritual1", "family": "journey", "name": "The ritual", "kind": "
        "says": "Something nears its end.", "source": {"from": "own"}}
 
 
+def unbuilt(rid, key=None):
+    """The file with one rule, or one setting of it, not built yet. Which ones those are changes as they are built."""
+    book = copy.deepcopy(FILE)
+    rule = next(r for r in book["rules"] if r["id"] == rid)
+    (next(s for s in rule["settings"] if s["key"] == key) if key else rule)["waits"] = "P9"
+    return book
+
+
 def built():
     """The file as it will be once these are built."""
     book = copy.deepcopy(FILE)
@@ -73,11 +81,13 @@ class Desk(Browser):
             self.sandbox.write_record("characters", name.lower(), hero(name.lower(), name))
         (self.sandbox.data / "characters" / "kim.json").unlink(missing_ok=True)
 
-    def open(self, rich=True, *, size=None, hash_="dm-mechanics", **kw):
+    def open(self, rich=True, *, book=None, size=None, hash_="dm-mechanics", **kw):
         page = self.page(role=kw.pop("role", "dm"), **kw)
         page.set_viewport_size(size or self.size)
         self.faults = []
         page.on("pageerror", lambda e: self.faults.append(str(e)))
+        if book:
+            page.route("**/table-rules.json", lambda r: r.fulfill(json=book))
         if rich:
             page.route("**/table-rules.json", lambda r: r.fulfill(json=built()))
             text = (ROOT / "app" / "core" / "derive.js").read_text(encoding="utf-8")
@@ -208,9 +218,9 @@ class ThePage(Desk):
         self.shows(page, f"{on} rules in ", ".mech-found")
 
     def test_what_cannot_be_pressed_says_why(self):
-        page = self.open(rich=False)
+        page = self.open(rich=False, book=unbuilt("attunement", "limit"))
         for rid, family, words in (("hit-points", "The base of the game", "This cannot be switched off"), ("minions", "Monsters", "there is nothing to switch"),
-                                   ("trading", "The table", "It is under \"The table\", beside every tab of the Screen"), ("attunement", "Gear and loads", "Changing this is not built yet")):
+                                   ("trading", "The table", "It is under \"The table\", beside every tab of the Screen"), ("attunement", "Magic items", "Changing this is not built yet")):
             with self.subTest(rid):
                 if page.locator(".mech-row[data-rule]").count():
                     page.evaluate("() => document.querySelectorAll('.mech-family[open] > summary').forEach((s) => s.click())")
@@ -218,6 +228,18 @@ class ThePage(Desk):
                 self.rule(page, rid, family)
                 self.assertIn(words, self.side(page))
                 self.assertEqual(page.locator(".mech-foot").count(), 0)
+
+    def test_a_row_that_is_not_built_says_what_the_table_can_do_meanwhile(self):
+        page = self.open(rich=False)
+        page.fill(".mech input[type=search]", "disease")
+        self.shows(page, "Poison and oil on a weapon", ".mech-list")
+        page.fill(".mech input[type=search]", "")
+        self.rule(page, "items-switched-off", "Magic items")
+        text = self.side(page)
+        self.assertIn("Not built yet", text)
+        self.assertIn("For now: Take the item off, or end its attunement.", text)
+        self.assertEqual(page.locator(".mech-foot").count(), 0)
+        self.assertEqual(self.faults, [])
 
     def test_opportunity_attacks_as_the_page_stands_today(self):
         page = self.open(rich=False)
@@ -248,7 +270,7 @@ class ThePage(Desk):
         page = self.open()
         self.rule(page, "carrying-by-steps", "Gear and loads")
         took = page.evaluate("""async () => { const times = [];
-          for (let i = 0; i < 6; i += 1) for (const id of ['attunement', 'carrying-by-steps']) {
+          for (let i = 0; i < 6; i += 1) for (const id of ['carrying', 'carrying-by-steps']) {
             const row = document.querySelector(`.mech-row[data-rule='${id}']`); const at = performance.now(); row.click();
             void document.body.offsetHeight; if (id === 'carrying-by-steps') times.push(performance.now() - at);
             await new Promise((ok) => requestAnimationFrame(ok)); }
@@ -300,7 +322,7 @@ class SetsAndFiles(Desk):
         self.until(page, "() => !document.querySelector('.mech-sum').textContent.includes('change')")
 
     def test_a_set_says_what_it_has_to_leave_out(self):
-        page = self.open(rich=False)
+        page = self.open(rich=False, book=unbuilt("carrying-by-steps"))
         page.click(".mech-line button:text-is('Sets')")
         page.click("button[aria-label='Look at Gritty']")
         text = self.side(page)

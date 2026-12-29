@@ -13,6 +13,12 @@
  *                it is off, and there is nothing to press. `today` says in a
  *                sentence what the app does do now
  *   switchWaits  the app does it, and only the switch is not built yet
+ *   range        [least, most] of what it counts; `starts` where it begins; `steps` its heights: [{ from, says, rules, level }]
+ *   on           whose count it is: 'hero' each hero's, 'table' the whole table's, 'item' one thing's in a pack
+ *   whose        who moves it: 'dm', or 'player' for a pool that is spent. Such a one comes `back`: short, long, level or never
+ *   lowers       [{ at: 'long'|'day', by }]: what the DM's screen takes off it by itself
+ *   makes        this row is no rule in play but a way to make one: what the form of modes/dm/rule-form.js begins with.
+ *                What came of it says so in `like`
  *   lock         'always': no switch and no settings. 'stays': settings, no switch
  *   kept         'giving', 'trading', 'haggling': its state is kept elsewhere
  *   settings     [{ key, kind: switch|choice|number|dice, says, carried, waits, dm,
@@ -35,7 +41,7 @@
  */
 
 /** The version of the file. A campaign founded now starts from the book as of this one. */
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 4;
 export const RULE_FILE = 'table-rules.json';
 
 /** How far the app carries a rule or a setting, the furthest first. */
@@ -104,7 +110,8 @@ function atHome(rule, seen) {
 function joinOne(rule, laid, seen, more = {}) {
   const { book, home, old } = atHome(rule, seen);
   const set = dict(laid) ? laid : null;
-  const pressable = !rule.waits && rule.lock !== 'always';
+  // A ready one that others are made from has no switch: each that is made has its own.
+  const pressable = !rule.waits && rule.lock !== 'always' && !rule.makes;
   const mayTurn = pressable && !rule.lock && !rule.switchWaits;
   const settings = dicts(rule.settings).map((s) => {
     const press = pressable && !s.waits;
@@ -209,6 +216,7 @@ export function stateSays(rule) {
   if (rule.waiting) return 'Waiting for the fight to end';
   if (rule.lock === 'always') return 'Always on';
   if (rule.waits) return CARRIED.later;
+  if (rule.makes) return 'You make it';
   if (rule.lock === 'stays') return rule.differs ? 'Changed' : 'On';
   return rule.state.on ? 'On' : 'Off';
 }
@@ -252,18 +260,76 @@ export function searchRules(rules, text) {
 /* the lines of the Story                                              */
 /* ------------------------------------------------------------------ */
 
-/** What a line about a rule says. Its name is not in the line: whoever may know it has the rule. */
-export function ruleLine(type, p, rules) {
+/** What a line about a rule says. Its name is not in the line: whoever may know it has the rule. `who` is the hero whose count moved. */
+export function ruleLine(type, p, rules, who = '') {
   const rule = rules?.get(p?.rule);
   const name = rule?.name || 'a rule of the table';
   const round = p?.round ? `, round ${p.round}` : '';
-  if (type === 'rule_step') return `${name === rule?.name ? name : 'A rule of the table'}: ${p.from ?? 0} to ${p.to ?? 0}${round}`;
+  if (type === 'rule_step') return `${name === rule?.name ? name : 'A rule of the table'}${who ? `, ${who}` : ''}: ${p.from ?? 0} to ${p.to ?? 0}${round}`;
   if (type === 'rule_roll') return `${name === rule?.name ? name : 'A rule of the table'}: rolled ${p.total}${p.dice ? ` on ${p.dice}` : ''}${round}`;
   const said = dicts(rule?.settings).filter((s) => p?.settings && has(p.settings, s.key)).map((s) => `${s.says}: ${valueSays(s, p.settings[s.key])}`);
   const more = said.length ? ` (${said.join('; ')})` : '';
   if (typeof p?.on === 'boolean') return `The DM turned ${name} ${p.on ? 'on' : 'off'}${more}${round}`;
   return `The DM changed ${name}${more}${round}`;
 }
+
+/* ------------------------------------------------------------------ */
+/* what a rule does on a sheet: core/derive.js puts it in              */
+/* ------------------------------------------------------------------ */
+
+const wholeCount = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
+
+/** Where a rule's count stands for this hero, or for the whole table. `counts` is the `rule-counts` record. */
+export function countOf(rule, heroId, counts) {
+  const c = dict(counts?.counts) && has(counts.counts, rule.id) ? counts.counts[rule.id] : null;
+  const n = rule.on === 'table' ? c?.table : dict(c?.heroes) && has(c.heroes, heroId) ? c.heroes[heroId] : undefined;
+  return wholeCount(n ?? rule.starts);
+}
+
+/**
+ * The effects of a rule at this count, as a feature has them: `each` times the
+ * count is its number, and the effects of every height that is reached join in.
+ * They are read as a player is sent them, so that the DM's copy of a sheet and
+ * the phone's are the same, and none reaches a score, a DC or the most hit points.
+ */
+export function effectsFor(rule, count) {
+  const n = wholeCount(count);
+  const steps = dicts(rule.steps).filter((s) => figure(s.from) && s.from <= n);
+  return effectsSeen([...dicts(rule.rules), ...steps.flatMap((s) => dicts(s.rules))]).flatMap(({ each, ...e }) => {
+    if (figure(each)) e.value = (figure(e.value) ? e.value : 0) + each * n;
+    if (figure(each) && !e.value) return [];
+    // A feature's bonus to Armor Class is for whoever wears armor. A table's is for all.
+    return [e.type === 'ac_bonus' ? { needsArmor: false, ...e } : e];
+  });
+}
+
+/**
+ * Points that a player spends: [{ key, name, max, current, back, says }]. What is
+ * left of them is in the hero's `resourceState` under `key`, the rule's id and
+ * never its name. One that comes back with a new level has the level in its
+ * key, so a new level finds nothing spent, and nobody has to clear it.
+ */
+export const poolsOnSheet = (rules, hero, level) => (rules?.list || [])
+  .filter((r) => r.whose === 'player' && r.state.on && !r.secret && reaches(r, hero.id)).map((r) => {
+    const said = r.state.settings.back ?? r.back;
+    const back = ['short', 'long', 'level', 'never'].includes(said) ? said : 'long';
+    const key = `rule:${r.id}${back === 'level' ? `:${level}` : ''}`;
+    const max = Math.min(COUNT_MOST, Math.max(0, Math.trunc(Number(r.state.settings.most ?? r.range?.[1]) || 0)));
+    const left = hero.resourceState?.[key];
+    return { key, name: r.name, max, current: figure(left) ? Math.max(0, Math.min(max, left)) : max, back, says: r.says || '', ...(r.use ? { use: r.use } : {}) };
+  }).filter((p) => p.max > 0);
+
+/** The pools of the table after a night, in a `resourceState`: those that come back are not in it. One of a rule that is off stays as it was spent. */
+export const poolsAfterRest = (state, pools, back) => {
+  const gone = new Set((pools || []).filter((p) => back.includes(p.back)).map((p) => p.key));
+  return Object.fromEntries(Object.entries(state || {}).filter(([k]) => k.startsWith('rule:') && !gone.has(k)));
+};
+
+/** The rules of the table that count on this hero's sheet: [{ id, name, text, effects }]. A secret one is not among them. */
+export const rulesOnSheet = (rules, heroId, counts) => (rules?.list || [])
+  .filter((r) => r.state.on && !r.secret && r.on !== 'item' && r.whose !== 'player' && (r.rules || r.steps) && reaches(r, heroId))
+  .map((r) => ({ id: `rule:${r.id}`, name: r.name, text: r.says || '', effects: effectsFor(r, countOf(r, heroId, counts)) }))
+  .filter((f) => f.effects.length);
 
 /* ------------------------------------------------------------------ */
 /* what a player may know: twins of tools/table.py                     */
@@ -320,6 +386,23 @@ function effectSeen(x, deep = 0) {
   return typeof x === 'boolean' || figure(x) ? x : cut(x, 400);
 }
 
+/** What a rule counts, from closed lists and whole numbers within bounds: _count_seen() in tools/table.py. */
+const COUNT = { shape: ['score', 'points', 'die'], on: ['hero', 'table', 'item'], whose: ['dm', 'player'], back: ['short', 'long', 'level', 'never'] };
+const DICE = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20'];
+export const COUNT_MOST = 100;
+function countSeen(r) {
+  const small = (n) => Number.isInteger(n) && n >= 0 && n <= COUNT_MOST;
+  const out = {};
+  for (const [k, may] of Object.entries(COUNT)) if (may.includes(r[k])) out[k] = r[k];
+  if (Array.isArray(r.range) && r.range.length === 2 && r.range.every(small) && r.range[0] <= r.range[1]) out.range = [...r.range];
+  if (small(r.starts)) out.starts = r.starts;
+  const dice = Array.isArray(r.dice) ? r.dice.slice(0, 6).filter((d) => DICE.includes(d)) : [];
+  if (dice.length) out.dice = dice;
+  const falls = dicts(r.lowers).slice(0, 4).filter((x) => ['long', 'day'].includes(x.at) && small(x.by)).map(({ at, by }) => ({ at, by }));
+  if (falls.length) out.lowers = falls;
+  return out;
+}
+
 const effectsSeen = (rules) => dicts(rules).slice(0, 40).map((r) => effectSeen(r)).filter((e) => filled(e) && typeof e.type === 'string');
 
 const plainValue = (v) => typeof v === 'boolean' || figure(v) || (typeof v === 'string' && WORD.test(v));
@@ -349,6 +432,7 @@ function ownSeen(r, reached) {
   for (const k of ['says', 'onSays', 'offSays']) if (typeof r[k] === 'string') out[k] = cut(r[k], 600);
   if (dict(r.source) && SOURCES.includes(r.source.from)) out.source = { from: r.source.from };
   if (Array.isArray(r.hooks)) out.hooks = r.hooks.slice(0, 40).filter((h) => typeof h === 'string' && WORD.test(h));
+  Object.assign(out, countSeen(r));
   const [settings, rules] = [settingsSeen(r.settings), effectsSeen(r.rules)];
   if (settings.length) out.settings = settings;
   if (rules.length) out.rules = rules;

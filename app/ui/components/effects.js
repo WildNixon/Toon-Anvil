@@ -58,7 +58,7 @@ const RULE_WORDS = {
   save_bonus: (r) => `${sign(r.value)} to saves`, check_bonus: (r) => `${sign(r.value)} to checks`,
   speed_bonus: (r) => `${sign(r.value)} feet speed`,
   speed_times: (r) => ({ 0: 'no speed', 0.5: 'half speed', 2: 'double speed' }[r.value] || `speed times ${r.value}`),
-  hp_max: (r) => `${sign(r.value)} maximum hit points`, temp_hp: (r) => `${r.value} temporary hit points`,
+  hp_max: (r) => `${sign(r.value)} maximum hit points`, hp_less: (r) => `most hit points ${r.value} lower`, temp_hp: (r) => `${r.value} temporary hit points`,
   roll_die: (r) => `${r.less ? 'subtract' : 'add'} ${r.dice} ${r.less ? 'from' : 'to'} ${plain(r.on)}`,
   advantage_rule: (r) => `${r.mode} on ${plain(r.on)}`, resistance: (r) => `resistance to ${inWords(r.types)}`,
   condition: (r) => r.condition,
@@ -483,7 +483,7 @@ const TIMES = [['', 'As its text says'], ['r', 'Some rounds'], ['m1', '1 minute'
 const ROLLS = [['attack rolls', 'attack rolls'], ['saving throws', 'saving throws'], ['ability checks', 'ability checks'],
   ['attack rolls and saving throws', 'attack rolls and saves'], ['D20 Tests', 'every d20 roll']];
 const NUMBERS = [['ac_bonus', 'AC', 10], ['attack_bonus', 'To hit', 10], ['damage_bonus', 'Damage', 20], ['save_bonus', 'Saves', 10],
-  ['check_bonus', 'Checks', 10], ['speed_bonus', 'Speed, feet', 120], ['hp_max', 'Maximum HP', 200], ['temp_hp', 'Temporary HP', 500]];
+  ['check_bonus', 'Checks', 10], ['speed_bonus', 'Speed, feet', 120], ['hp_max', 'Most hit points raised by', 200], ['hp_less', 'Most hit points lowered by', 999], ['temp_hp', 'Temporary HP', 500]];
 
 const fresh = () => ({ key: '', name: '', says: '', numbers: {}, die: '', dieOn: ROLLS[3][0], lean: '', leanOn: ROLLS[0][0], resist: '',
   condition: '', time: '', rounds: '3', by: '', level: null, amount: null, choice: null });
@@ -498,6 +498,9 @@ function timeOf(f) {
   return f.time[0] === 'm' ? (m === 1 ? { rounds: 10 } : { minutes: m }) : {};
 }
 
+/** What stands in "How long?" while the DM has not chosen: what lowers the maximum lasts until a long rest. */
+const spanOf = (f) => f.time || (f.key ? '' : f.numbers.hp_less > 0 ? 'long' : 'none');
+
 function ownRules(f) {
   const rules = NUMBERS.filter(([t]) => Number(f.numbers[t])).map(([type]) => ({ type, value: Math.trunc(Number(f.numbers[type])) }));
   if (f.die) rules.push({ type: 'roll_die', dice: f.die.replace('-', ''), on: f.dieOn, ...(f.die[0] === '-' ? { less: true } : {}) });
@@ -510,7 +513,7 @@ function ownRules(f) {
 /** Does it only take away, or bring a condition nobody wants? Then it is shown as a bad one. */
 function isBad(rules) {
   const takes = (r) => (r.type === 'condition' ? r.condition !== 'Invisible' : r.type === 'advantage_rule' ? r.mode === 'disadvantage'
-    : r.type === 'roll_die' ? Boolean(r.less) : r.value < 0);
+    : r.type === 'hp_less' ? true : r.type === 'roll_die' ? Boolean(r.less) : r.value < 0);
   return rules.length > 0 && rules.every(takes);
 }
 
@@ -555,18 +558,28 @@ export async function dmGive({ to = [], live = null, rows = null, prepare = null
       const own = () => [field('Name', typed('name', { maxLength: 60, placeholder: 'Blessing of the well' })),
         field('What it does, in a line', typed('says', { maxLength: 400 })),
         el('div', { class: 'give-grid' }, NUMBERS.map(([k, words, most]) => field(words, el('input', { type: 'number', inputmode: 'numeric',
-          min: k === 'hp_max' || k === 'temp_hp' ? 0 : -most, max: most, value: form.numbers[k] || '', placeholder: '0', onInput: (e) => { form.numbers[k] = e.target.value; } })))),
+          min: /^(hp_|temp_)/.test(k) ? 0 : -most, max: most, value: form.numbers[k] || '', placeholder: '0', onInput: (e) => { form.numbers[k] = e.target.value; if (k === 'hp_less') lowering(); } })))),
+        drained,
         el('div', { class: 'give-pair' }, field('A die', picker([['', 'none'], ...['1d4', '1d6', '1d8', '1d10', '1d12'].flatMap((x) => [[x, `+${x}`], [`-${x}`, `-${x}`]])], form.die, (v) => { form.die = v; })),
           field('The die counts on', picker(ROLLS, form.dieOn, (v) => { form.dieOn = v; }))),
         el('div', { class: 'give-pair' }, field('Advantage or disadvantage', picker([['', 'none'], ['advantage', 'advantage'], ['disadvantage', 'disadvantage']], form.lean, (v) => { form.lean = v; })),
           field('It counts on', picker(ROLLS, form.leanOn, (v) => { form.leanOn = v; }))),
         el('div', { class: 'give-pair' }, field('Resistance', picker([['', 'none'], ...DAMAGE_TYPES.map((t) => [t, t])], form.resist, (v) => { form.resist = v; })),
           field('Condition', picker([['', 'none'], ...CONDITIONS.filter((c) => c !== 'Exhaustion').map((c) => [c, c])], form.condition, (v) => { form.condition = v; })))];
+      // A long rest brings the maximum back, so that is how long it lasts until the DM says otherwise.
+      const drained = el('p', { class: 'fine', hidden: !(form.numbers.hp_less > 0) }, 'Laid again under the same name, it adds up. A long rest gives the most hit points back, unless it lasts until you take it off. They stay at 1 or more here: what happens at 0 is yours to say.');
+      const lowering = () => {
+        const on = form.numbers.hp_less > 0;
+        drained.hidden = !on;
+        if (!form.time) body.querySelector('.give-long select').value = spanOf(form);
+      };
       const timing = () => {
         const rounds = field('Rounds', typed('rounds', { type: 'number', inputmode: 'numeric', min: 1, max: 100 }));
         rounds.hidden = form.time !== 'r';
-        return el('div', { class: 'give-pair' }, field('How long?', picker(form.key ? TIMES : TIMES.slice(1), form.time || (form.key ? '' : 'none'),
+        const pair = el('div', { class: 'give-pair' }, field('How long?', picker(form.key ? TIMES : TIMES.slice(1), spanOf(form),
           (v) => { form.time = v; rounds.hidden = v !== 'r'; })), rounds);
+        pair.firstChild.classList.add('give-long');
+        return pair;
       };
       const from = () => {
         const givers = [['', 'You, the DM'], ...(fight?.combatants || []).map((c) => [isHero(c) ? c.characterId : c.id, c.name])];
@@ -585,7 +598,7 @@ export async function dmGive({ to = [], live = null, rows = null, prepare = null
     const rules = ownRules(form);
     const ask = { do: 'give', to: picked, ...(by ? { by } : {}), ...(spec ? askOf(spec)
       : { own: { name: form.name, says: form.says, rules, ...(isBad(rules) ? { harm: true } : {}) } }),
-    ...(spec && !form.time ? {} : { time: timeOf(form.time ? form : { time: 'none' }) }) };
+    ...(spec && !form.time ? {} : { time: timeOf({ ...form, time: spanOf(form) }) }) };
     // eslint-disable-next-line no-await-in-loop
     if (by && spec?.concentration && prepare) await prepare(by, spec.name);
     // eslint-disable-next-line no-await-in-loop
@@ -673,12 +686,19 @@ export function fill(at, hero, live, redraw) {
 /** What a rest ends: taken from the hero in the same save as the rest, and told after it. */
 export function restOver(kind) {
   let off = [];
+  let first = [];
   return {
     /** Does the spell they hold end with it? A night ends all but what the DM timed. Null: its time is not known. */
     spell({ concentrationId: id, concentrationClock: clock }) {
       return id && clock?.id === id && clock.time ? restEnds(kind)(clock) || (kind === 'long' && !clock.said) : null;
     },
-    from(hero) { const out = g.without(hero, restEnds(kind)); off = out.off; Object.assign(hero, out.hero); },
+    /** The maximum is whole again before anybody counts what a long rest heals. */
+    lowered(hero) {
+      const out = kind === 'long' ? g.without(hero, (e) => restEnds(kind)(e) && (e.rules || []).some((r) => r.type === 'hp_less')) : { off: [] };
+      first = out.off;
+      return out.off.length ? out.hero : null;
+    },
+    from(hero) { const out = g.without(hero, restEnds(kind)); off = [...first, ...out.off]; Object.assign(hero, out.hero); },
     async tell() {
       for (const e of off) await logAfter('effect_ended', { name: e.name, from: e.from?.name, why: 'rest' }, { unmet: e.unmet }); // eslint-disable-line no-await-in-loop
       return off.length ? `. Over with it: ${inWords(off.map((e) => e.name))}` : '';
@@ -762,15 +782,18 @@ export const chips = (effects, fight) => g.counting(effects).map((e) => el('span
 
 /** Hit points on a row follow its effects: Aid comes and goes, and hurts nobody. True when they moved. */
 export function rowHp(c, effects) {
-  const { more, temp } = counted(c, effects);
+  const { more, less: asked, temp } = counted(c, effects);
   const had = c.given || { more: 0, temp: [] };
+  // It takes no more than leaves 1, and that much comes back.
+  const less = Math.min(asked, Math.max(0, c.hpMax - had.more + (had.less || 0) + more - 1));
+  const lost = less - (had.less || 0);
   const late = temp.filter(([id]) => !had.temp.includes(id));
-  if (more === had.more && !late.length && temp.length === had.temp.length) return false;
+  if (more === had.more && !lost && !late.length && temp.length === had.temp.length) return false;
   const by = more - had.more;
-  c.hpMax += by;
-  c.hp = by > 0 ? c.hp + by : Math.min(c.hp, c.hpMax);
+  c.hpMax += by - lost;
+  c.hp = Math.min(by > 0 ? c.hp + by : c.hp, by > 0 && lost <= 0 ? Infinity : c.hpMax);
   c.temp = Math.max(c.temp || 0, ...late.map(([, n]) => n));
-  c.given = { more, temp: temp.map(([id]) => id) };
+  c.given = { more, ...(less ? { less } : {}), temp: temp.map(([id]) => id) };
   return true;
 }
 

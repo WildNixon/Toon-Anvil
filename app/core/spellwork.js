@@ -98,7 +98,7 @@ const said = (v) => typeof v === 'string' && v.length > 0 && v.length <= 80;
 const OWN = {
   ac_bonus: { value: between(-10, 10) }, attack_bonus: { value: between(-10, 10) }, damage_bonus: { value: between(-20, 20) },
   save_bonus: { value: between(-10, 10) }, check_bonus: { value: between(-10, 10) }, speed_bonus: { value: between(-120, 120) },
-  speed_times: { value: (v) => [0, 0.5, 2].includes(v) }, hp_max: { value: between(1, 200) }, temp_hp: { value: between(1, 500) },
+  speed_times: { value: (v) => [0, 0.5, 2].includes(v) }, hp_max: { value: between(1, 200) }, hp_less: { value: between(1, 999) }, temp_hp: { value: between(1, 500) },
   roll_die: { dice: (v) => /^[1-4]d(4|6|8|10|12)$/.test(v), on: said, less: (v) => v === undefined || typeof v === 'boolean' },
   advantage_rule: { mode: (v) => v === 'advantage' || v === 'disadvantage', on: said },
   resistance: { types: (v) => Array.isArray(v) && v.length > 0 && v.length <= 13 && v.every((t) => DAMAGE_TYPES.includes(t)) },
@@ -146,7 +146,7 @@ const plainOn = (on) => (on === 'D20 Tests' ? 'every d20 roll' : on);
 const RULE_WORDS = {
   ac_bonus: (r) => `${sign(r.value)} AC`, attack_bonus: (r) => `${sign(r.value)} to hit`, damage_bonus: (r) => `${sign(r.value)} damage`,
   save_bonus: (r) => `${sign(r.value)} to saves`, check_bonus: (r) => `${sign(r.value)} to checks`, speed_bonus: (r) => `${sign(r.value)} feet of speed`,
-  speed_times: (r) => ({ 0: 'no speed', 0.5: 'half speed', 2: 'double speed' }[r.value]), hp_max: (r) => `${sign(r.value)} maximum hit points`,
+  speed_times: (r) => ({ 0: 'no speed', 0.5: 'half speed', 2: 'double speed' }[r.value]), hp_max: (r) => `${sign(r.value)} maximum hit points`, hp_less: (r) => `most hit points ${r.value} lower`,
   temp_hp: (r) => `${r.value} temporary hit points`, roll_die: (r) => `${r.less ? 'subtract' : 'add'} ${r.dice} ${r.less ? 'from' : 'to'} ${plainOn(r.on)}`,
   advantage_rule: (r) => `${r.mode} on ${plainOn(r.on)}`, resistance: (r) => `resistance to ${inWords(r.types)} damage`,
   condition: (r) => `the ${r.condition} condition`,

@@ -43,6 +43,8 @@ let state = {
   encounter: keptFight(),
   // The rules of the table (core/tablerules.js). undefined: not read yet. null: none.
   tableRules: undefined,
+  // Where the counts of those rules stand (core/trackers.js), the DM's secret ones with them. null: nothing is counted.
+  ruleCounts: null,
   toast: null,
 };
 
@@ -109,7 +111,7 @@ function soundClass(h) {
 }
 
 /** What derive() needs, out of the state: the rules, the homebrew beside them, and the rules of the table. */
-export function sources({ compendium: c, homebrew, tableRules } = getState()) {
+export function sources({ compendium: c, homebrew, tableRules, ruleCounts } = getState()) {
   const and = (list, kind) => {
     const own = ownOf(homebrew, kind, c);
     return own.length ? [...(list || []), ...own] : list || [];
@@ -118,7 +120,7 @@ export function sources({ compendium: c, homebrew, tableRules } = getState()) {
     classes: and(c.classes, 'class'), species: and(c.species, 'species'),
     backgrounds: and(c.backgrounds, 'background'), feats: and(c.feats, 'feat'),
     srdEffects: c.srdEffects || {}, equipment: c.equipment,
-    homebrew: homebrew || [], tableRules,
+    homebrew: homebrew || [], tableRules, ruleCounts,
   };
 }
 

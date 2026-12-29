@@ -20,7 +20,11 @@ import { clockSet } from './strikes.js';
 import { hasQuests, stageQuests } from './quests.js';
 import { eventsOf } from './days.js';
 import { lineOf } from '../../core/timeline.js';
-import { goTo, bookLink, named } from './shared.js';
+import { goTo, bookLink, named, openAt } from './shared.js';
+import { heroesHere } from '../../core/session.js';
+import { calledAt, readyThings } from '../../core/trackers.js';
+import { allCounts, press } from './counting.js';
+import { state as fight } from './runner.js';
 import { go } from '../../app.js';
 import { box, btn, fine, fold, line, pick } from './screen-parts.js';
 
@@ -51,6 +55,27 @@ function clocksBox(S) {
       let struck = [];
       if (await S.save((c) => { struck = turnDay(c); })) await S.dayTurned(struck);
     }, { kind: 'small', keep: 'scr:day' }), btn('All about them on the Deck', () => S.ctx.goToLens('deck'))));
+}
+
+/* ------------------------------------------------------------------ */
+/* what the table counts                                               */
+/* ------------------------------------------------------------------ */
+
+/** Stress, a standing, a doom: rules of the table that hold a number. They are made on the page Mechanics. */
+function countsBox(S) {
+  const inFight = fight.started ? (fight.combatants || []).map((c) => c.characterId).filter(Boolean) : [];
+  const { heroes } = heroesHere(getState().characters || [], inFight);
+  const step = (rule, hero, by) => press(S.campaign, rule, hero, by, { fight });
+  const rows = allCounts(getState(), heroes, step, (rule) => (S.run ? null
+    : btn('Change it', () => openAt('dm-mechanics', rule.own ? `change:${rule.id}` : rule.id), { name: `Change ${rule.name}` })));
+  // A thing that grows by level waits for the DM's press, and that is on Mechanics.
+  for (const { rule, hero, item, level, height } of readyThings(getState().tableRules, S.campaign.tableRules?.own, heroes)) {
+    rows.push(el('div', { class: 'count-row is-thing' }, el('span', { class: 'grow' }, `${hero.name || 'Unnamed'} is level ${level}: ${item.name} can become more. ${calledAt(height)}`),
+      btn('Open it', () => openAt('dm-mechanics', rule.id), { name: `Open ${rule.name}` })));
+  }
+  if (S.run && !rows.length) return null;
+  return box('Counts', rows.length ? rows : fine('You count nothing yet.'),
+    S.run ? null : el('div', { class: 'btnrow' }, btn('Make a count', () => openAt('dm-mechanics', 'make'), { kind: 'small', keep: 'scr:makecount' })));
 }
 
 /* ------------------------------------------------------------------ */
@@ -182,7 +207,7 @@ export function campaignTab(S) {
   if (!S.campaign) return box('No campaign yet', fine('The Deck is where one begins. The fight and the odds work without it.'), btn('To the Deck', () => S.ctx.goToLens('deck'), { kind: 'small' }));
   const factions = S.campaign.factions || [];
   const secrets = S.pages.filter((p) => (p.adventure && /\b(?:secrets?|the truth|background|behind the scenes)\b/i.test(p.name || '') && p.within === S.root?.id));
-  return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, S.run ? null : readyBox(S), clocksBox(S), comingBox(S),
+  return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, S.run ? null : readyBox(S), clocksBox(S), countsBox(S), comingBox(S),
     factions.length ? box('The factions', drawChart(buildMetric('standings', [], { campaign: S.campaign, seat: 'dm', form: 'diverging' }), { id: 'scr-factions' })) : null),
   el('div', { class: 'cockpit-rail' }, chaptersBox(S), hasQuests(S.campaign) ? stageQuests(S.campaign) : null,
     secrets.length ? box('What only you know', secrets.slice(0, 12).map((p) => el('p', { class: 'scr-said' }, bookLink('pages', p.id, p.name || 'No name')))) : null,

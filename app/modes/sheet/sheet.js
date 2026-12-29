@@ -6,7 +6,7 @@
  * Chronicle is only rich because the sheet is honest about what happened.
  */
 
-import { cap, getState, el, inWords, listsHere, NEW_KINDS, notHere, notHereLine, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
+import { cap, getState, el, inWords, listsHere, NEW_KINDS, notHere, notHereLine, sign, sources, md, toast, keeping, whenTyped } from '../../core/store.js';
 import { log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { askMade, byName, entriesNamed, smithy, unmade } from '../shop/magic.js';
@@ -18,14 +18,14 @@ import {
   keeps, suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue,
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
-import { readRolls, tiltWords } from '../../core/tilts.js';
-import { bringing } from '../../core/given.js';
+import { readRolls, slowedSays, tiltWords } from '../../core/tilts.js';
+import { bringing, lowerWords } from '../../core/given.js';
 import {
   ABILITIES, ABILITY_NAMES, columnsOf, fromCopper, CONDITIONS, isExhaustion, subclassAt,
 } from '../../core/rules2024.js';
 import { compendiumWithCustom, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
-import { otherSpeeds, setChoice } from '../../core/derive.js';
+import { derive, otherSpeeds, setChoice } from '../../core/derive.js';
 import { chanceWords, checkChance } from '../../core/fight.js';
 import { canAttune, countedWords, needsAttunement } from '../../core/items.js';
 import { isVeiled, UNSAID } from '../../core/veil.js';
@@ -35,6 +35,7 @@ import { saveCharacter, saveWorked, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { tradesOf } from '../../ui/trade.js';
 import { actionSheet, tabs, askSheet } from '../../ui/kit.js';
+import { countNotes, countsPanel } from '../../ui/counts.js';
 import { abilityShape, bars, draw as chart, flask, gems } from '../../ui/charts/index.js';
 import { classOf, crest, otherClasses } from '../../ui/classes.js';
 import { art, conditionArt, itemArt, scene } from '../../ui/art.js';
@@ -48,6 +49,7 @@ import { handsButton } from './heal.js';
 import { castSpell, fontButton, otherTime, ritualButton } from './cast.js';
 import { addedDice, deathAfterAll, extrasBar, hasMind, rollPayload, secondTry, stand, swing } from './extras.js';
 import { useRow } from './use.js';
+import { grownLines, wearWords, wearRow } from './marks.js';
 import { makeButton, makingPanel } from './craft.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
@@ -207,7 +209,7 @@ function paint() {
   effectsAt = null;
   // Who only watches has the fight all the same.
   if (room) {
-    container.append(room({ d: character && derived, character, redraw: draw, actBar, spendPanel, hpFlask, deathPanel, focusLine, effectsPanel, keptFailures, conditionsFold, checkParts, inspire, restButtons, houseRulesLine }));
+    container.append(room({ d: character && derived, character, redraw: draw, actBar, spendPanel, hpFlask, deathPanel, focusLine, effectsPanel, keptFailures, conditionsFold, checkParts, inspire, restButtons, houseRulesLine, countsPanel }));
     redrawRail = draw;
     return;
   }
@@ -310,9 +312,9 @@ function paintNow(main, character, d) {
   const fighting = session.isOpen() && !session.isDm() && Boolean(liveRecord()?.combatants?.length);
   if (fighting && liveRecord().started) main.append(el('button', { type: 'button', class: 'act to-room', onClick: () => go('fight') }, 'To the encounter room'));
   main.append(grantPanel(character));
-  if (d.hp.max > 0) main.append(el('div', { class: 'panel rivets hero-hp is-now' }, hpFlask(d)));
+  if (d.hp.max > 0) main.append(el('div', { class: 'panel rivets hero-hp is-now' }, hpFlask(d), ...lowered()));
   if (d.hp.current === 0 && d.hp.max > 0) main.append(el('div', { class: 'panel rivets' }, deathPanel(d)));
-  main.append(effectsPanel(), keptFailures(d));
+  main.append(effectsPanel(), keptFailures(d), ...countNotes(character.id));
   if (d.concentration || character.concentrationLast) main.append(focusLine(d));
   for (const { name, text } of d.condition.lines) main.append(el('p', { class: 'hero-note is-bad condition-note' }, el('strong', {}, `${name}: `), text));
   main.append(rollModeBar());
@@ -343,7 +345,7 @@ function paintNumbers(main, character, d) {
       onClick: () => undecided.scrollIntoView({ block: 'start' }) }, 'You have choices still to make'));
   }
   main.append(rollModeBar(), el('div', { class: 'play-columns' },
-    el('div', {}, abilitiesPanel(d), attacksPanel(d), spendPanel(d)),
+    el('div', {}, abilitiesPanel(d), attacksPanel(d), spendPanel(d), countsPanel(character.id) || ''),
     el('div', {}, skillsPanel(d), defencesPanel(d))), ...subclassPanels());
   if (undecided) main.append(undecided);
   main.append(...houseRulesLine());
@@ -421,6 +423,8 @@ function figure(k, v, sub, { cls = '', onClick = null } = {}) {
  * Who they are and how they are: the crest and the name, the flask with the
  * numbers a table asks for around it, and beside it everything that moves it.
  */
+/** Why the most hit points are lower than they were. */
+const lowered = () => lowerWords(getState().character?.effects).map((w) => el('p', { class: 'hero-note is-bad' }, w));
 const hpFlask = (d) => flask({ id: `play-hp:${getState().characterId}`, title: '', value: d.hp.current, max: d.hp.max, temp: d.hp.temp });
 function heroPanel(d) {
   const ch = getState().character || {};
@@ -487,8 +491,8 @@ function heroPanel(d) {
     hands.append(el('p', { class: 'hero-note is-bad' },
       `Exhaustion ${d.exhaustion}: ${d.d20Penalty} on every d20 roll, speed ${-5 * d.exhaustion} feet`));
   }
-  for (const { n, why } of d.slowed.filter((x) => x.why !== 'exhaustion')) {
-    hands.append(el('p', { class: 'hero-note is-bad' }, `${why}: speed ${-n} feet`));
+  for (const x of d.slowed.filter((s) => s.why !== 'exhaustion')) {
+    hands.append(el('p', { class: 'hero-note is-bad' }, slowedSays(x)));
   }
   if (d.untrained.length) {
     hands.append(el('p', { class: 'hero-note is-bad' }, `Not trained in ${d.untrained.join(' or ')}: `
@@ -496,6 +500,7 @@ function heroPanel(d) {
         d.shieldWorn && d.untrained.some((n) => /shield/i.test(n)) ? 'the shield adds nothing' : '',
       ].filter(Boolean).join('. ')));
   }
+  for (const w of lowered()) panel.append(w);
   for (const { name, text } of d.condition.lines) {
     hands.append(el('p', { class: 'hero-note is-bad condition-note' }, el('strong', {}, `${name}: `), text));
   }
@@ -832,14 +837,17 @@ async function rest(kind) {
     const n = await restsToday(derived.id);
     if (n >= most) { restsRead = { id: derived.id, n }; toast(`The table allows ${most} short rest${most === 1 ? '' : 's'} a day`, 'warn'); draw(); return; }
   }
-  // Said before anybody counts dice. The save below looks again.
-  const said = derived.hp.current > 0 ? await askRest(kind, derived) : { dice: {}, over: [] };
-  if (!said) return;
-  let res;
   // What was laid on them runs out in that time as well.
   const { effects, toGive, concentrationClock } = getState().character;
   const over = effects?.length || toGive?.length || concentrationClock ? (await needEffects()).restOver(kind) : null;
-  const saved = await saveWorked((c, d) => {
+  /** The hero without what a night takes off their maximum, before the healing is worked out. */
+  const whole = (c, d) => { const bare = over?.lowered(c); return bare ? [Object.assign(c, bare), derive(c, sources())] : [c, d]; };
+  // Said before anybody counts dice. The save below looks again.
+  const said = derived.hp.current > 0 ? await askRest(kind, whole({ ...getState().character }, derived)[1]) : { dice: {}, over: [] };
+  if (!said) return;
+  let res;
+  const saved = await saveWorked((had, before) => {
+    const [c, d] = whole(had, before);
     const how = { ...said, spellOver: over?.spell(c) ?? (kind === 'long' || goneInAnHour(d)), rest: restRule() };
     res = kind === 'long' ? engineLongRest(c, d, how) : engineShortRest(c, d, how);
     if (res.error) throw new Error(res.error);
@@ -1414,7 +1422,8 @@ function attacksPanel(d) {
   for (const atk of [...d.attacks].sort((a, b) => fists(a) - fists(b))) {
     const dice = `${atk.damage}${atk.damageBonus ? sign(atk.damageBonus) : ''}`;
     seen[atk.name] = (seen[atk.name] || 0) + 1;
-    const small = [atk.source === atk.name ? '' : atk.source,
+    const worn = [atk.wear?.attack, atk.wear?.damage].filter(Boolean)[0];
+    const small = [worn ? `worn, \u2212${worn}${atk.wear.attack ? '' : ' damage'}` : '', atk.source === atk.name ? '' : atk.source,
       atk.proficient ? '' : 'not proficient'].filter(Boolean).join(' · ');
     panel.append(el('div', { class: 'attack' },
       el('div', { class: 'attack-name' }, el('strong', {}, atk.name),
@@ -1580,6 +1589,7 @@ function attackWhy(atk, d) {
     { n: d.mods[atk.ability], what: (atk.ability || '').toUpperCase() },
     { n: atk.proficient ? d.proficiencyBonus : 0, what: 'prof' },
     { n: atk.magic, what: 'magic' },
+    { n: -(atk.wear?.attack || 0), what: 'worn' },
     { n: atk.extraToHit, what: 'bonus' },
     { n: d.d20Penalty, what: 'exhausted' },
   ];
@@ -1813,6 +1823,11 @@ function spendPanel(d) {
     }))));
     panel.append(fontButton(d, draw) || '', handsButton(d, draw) || '');
   }
+  if (d.tablePools) {
+    panel.append(stones('play-table-pools', d.tablePools.map((p) => ({ id: p.key, label: p.name, left: p.current, max: p.max,
+      note: ['Table rule', { short: 'Back on a short rest', long: 'Back on a long rest', level: 'Back with a new level', never: 'They do not come back' }[p.back]].join(' \u00b7 '),
+      cut: cutOf(p.name), colour: '--accent-text', spend: () => usePool(p, 1), back: () => usePool(p, -1) }))));
+  }
   if (slots) panel.append(slotHead(sc), slotStones(sc, 'play-slots'));
 
   for (const t of d.toggles) {
@@ -1826,11 +1841,29 @@ function spendPanel(d) {
         }, o.label))),
       t.blocked ? el('small', {}, t.blocked) : null));
   }
-  if (!d.resources.length && !slots && !d.toggles.length) {
+  if (!d.resources.length && !slots && !d.toggles.length && !d.tablePools) {
     panel.append(el('p', { class: 'muted' },
       'Nothing to count yet. The first powers that run out arrive with the next levels.'));
   }
   return panel;
+}
+
+/** Spend one of the table's own points, or give it back. The app counts it; what it does is played. */
+async function usePool(p, n) {
+  let left = null;
+  const saved = await saveWorked((c, d) => {
+    const now = (d.tablePools || []).find((x) => x.key === p.key);
+    if (!now || now.current < n) throw new Error(`No ${p.name} left`);
+    left = Math.min(now.max, now.current - n);
+    c.resourceState = { ...(c.resourceState || {}), [p.key]: left };
+  });
+  if (!saved) return false;
+  if (n > 0) {
+    await log('resource_spent', { resource: p.name, amount: n });
+    toast(p.use || p.says || `${p.name}: ${left} left`, 'ok');
+  }
+  draw();
+  return true;
 }
 
 /** How many of a pool that is spent by the handful, and the dice when it is a pool of dice. */
@@ -2055,8 +2088,9 @@ function featuresPanel(d) {
     panel.append(el('details', { class: 'feature', 'data-keep': `feature:${f.level}:${f.name}`, 'data-opened': 'false',
       // Some of them are for others: a paladin's aura, a stunning strike.
       onToggle: (e) => { const at = e.currentTarget; if (at.open) needEffects().then((m) => m.giveAt(at, f.name, fightNow(), () => useFeature(f.name, m.costOf(f.name, getState().derived))), () => {}); } },
-      el('summary', {}, el('span', { class: 'feature-level' }, `Level ${f.level}`),
+      el('summary', {}, el('span', { class: 'feature-level' }, f.origin === 'Table rule' ? 'Table' : `Level ${f.level}`),
         el('strong', {}, f.name),
+        f.origin === 'Table rule' ? el('small', { class: 'feature-from' }, f.origin) : null,
         counted ? el('span', { class: 'feature-counted' }, 'counted') : null),
       el('div', { class: 'feature-text', html: md(f.text || '') })));
   }
@@ -2094,6 +2128,7 @@ function inventoryPanel(d) {
   panel.append(el('h3', {}, 'Inventory'));
   // Which worn things are in the numbers above, said beside each name.
   const counts = countedWords({ inventory: d.inventory }, d.itemEffects);
+  const over = d.attuned - d.attunementLimit;
   const full = d.capacity > 0 ? Math.min(1, d.carried / d.capacity) : 0;
   const load = el('span', { class: `load${full > 0.66 ? ' is-heavy' : ''}`, 'aria-hidden': 'true' }, el('span', {}));
   load.firstChild.style.width = `${(full * 100).toFixed(0)}%`;
@@ -2101,8 +2136,9 @@ function inventoryPanel(d) {
     el('div', {}, el('small', {}, 'Purse'), el('strong', {}, fromCopper(d.copper))),
     el('div', {}, el('small', {}, 'Carrying'), el('strong', {}, `${d.carried} of ${d.capacity} lb`), load,
       d.encumbrance && !/^(none|unencumbered|ok)$/i.test(d.encumbrance)
-        ? el('span', { class: 'fine' }, cap(d.encumbrance)) : null),
-    el('div', {}, el('small', {}, 'Attuned'), el('strong', {}, `${d.attuned} of ${d.attunementLimit}`))));
+        ? el('div', { class: 'fine' }, cap(d.encumbrance)) : null),
+    el('div', {}, el('small', {}, 'Attuned'), el('strong', {}, `${d.attuned} of ${d.attunementLimit}`),
+      over > 0 ? el('div', { class: 'fine' }, `${over === 1 ? 'One' : over} more than this table allows. Nothing is taken off.`) : null)));
 
   if (getState().characterId) panel.append(tradesOf(getState().characterId));
   if (!d.inventory.length) panel.append(el('div', { class: 'art-none' }, scene('empty', 'empty-pack'), el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.')));
@@ -2118,7 +2154,8 @@ function inventoryPanel(d) {
         it.weight ? el('small', {}, String(it.weight).replace(/^([\d./ ]+)$/, '$1 lb')) : null,
         it.bonus && it.attunement && !it.attuned ? el('small', {}, `+${it.bonus} once attuned`) : null,
         counts[it.id] ? el('small', { class: 'item-counted' }, counts[it.id]) : null,
-        isVeiled(it) ? el('small', { class: 'item-unsaid' }, `${UNSAID}.`) : null),
+        isVeiled(it) ? el('small', { class: 'item-unsaid' }, `${UNSAID}.`) : null,
+        wearWords(it), ...grownLines(it)),
       could ? el('button', { class: 'act small', onClick: () => sayWhich(it) },
         could.bases.length > 1 || could.entries.length > 1 ? `Which ${could.what}?` : `Use as ${could.what === 'weapon' ? 'a weapon' : 'armour'}`) : null,
       el('label', { class: 'item-on' }, el('input', {
@@ -2137,6 +2174,7 @@ function inventoryPanel(d) {
         onClick: () => attune(it),
       }, it.attuned ? 'Attuned' : 'Attune') : null,
       useRow(it, d, draw),
+      wearRow(it, draw),
       el('button', {
         class: 'act ghost small', 'aria-label': `Drop ${it.name}`, onClick: () => dropItem(it),
       }, 'Drop'),

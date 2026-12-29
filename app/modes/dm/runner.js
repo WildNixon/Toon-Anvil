@@ -47,6 +47,7 @@ import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
 import { cryptoRng } from '../../core/rng.js';
 import { log, logAfter, query, RULE_STAMPED, setContext, subscribe } from '../../core/events.js';
 import { byFace, isOn, settingsOf } from '../../core/tablerules.js';
+import { standingAt } from '../../core/trackers.js';
 import { CONDITIONS, CR_XP, SKILLS, encounterBudget, fightDifficulty } from '../../core/rules2024.js';
 import { title } from '../../core/feats.js';
 import * as rules3 from '../../core/fight.js';
@@ -2472,6 +2473,8 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   const has = c.exhaustion
     ? [...now.conditions.filter((x) => x !== 'Exhaustion'), `Exhaustion\u00a0${c.exhaustion}`] : now.conditions || [];
   if (has.length) who.append(el('div', { class: 'muted c-conds' }, `Conditions: ${has.join(', ')}`));
+  const stands = hero ? standingAt(getState().tableRules, hero.id, getState().ruleCounts) : [];
+  if (stands.length) who.append(el('div', { class: 'muted c-stands' }, stands.join(', ')));
   const against = againstWords(now.conditions);
   if (against) who.append(el('div', { class: 'muted c-against' }, el('small', {}, against)));
   const effects = effectsLine(c);

@@ -2805,6 +2805,7 @@ class Handler(SimpleHTTPRequestHandler):
             before = copy.deepcopy(stored) if parts[1] in SETTLES else None
             # What players could read of the counts of rules: a secret rule's own is no news to them.
             told = table.redact_rule_counts({**stored, "id": rid}, self.UNSEATED) if parts[1] == "rule-counts" and stored else None
+            shown = table.rules_in_sight() if parts[1] == "rules-dm" else None
             picture = (stored or {}).get(PICTURE_FIELD.get(parts[1]))
             had_lore = lore_count(stored) if parts[1] == "campaigns" else 0
             if new and stored is not None:
@@ -2917,6 +2918,10 @@ class Handler(SimpleHTTPRequestHandler):
         rev = bump(parts[1], rid, self._client(), unseen=parts[1] == "scenes" and not (live or _live_talk(parts[1], payload))
                    or parts[1] == "rule-counts" and told == table.redact_rule_counts(payload, self.UNSEATED)
                    or table.unsaid_fight(parts[1], before, payload))
+        if shown is not None and table.rules_in_sight() != shown:
+            # A rule is no secret any more, or has become one. Nobody is told of
+            # the DM's own record, and only now is the campaign another to read.
+            bump("campaigns", rid, self._client())
         if parts[1] == "characters":
             # A grant is a promise to reach a level; once the character is
             # there, the promise is kept and the gate closes again. Whoever

@@ -24,6 +24,7 @@ import {
   CHECK_TYPES, askWords, callLines, chanceOf, closeLine, heroCheck, isCheck, madeIt, newCall, readCalls, takeCheckRolls, tally, usualAbility,
 } from '../../core/checks.js';
 import { tiltWords } from '../../core/tilts.js';
+import { standingAt } from '../../core/trackers.js';
 import { logAll, logOf, query, subscribe as onLogged } from '../../core/events.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
@@ -121,8 +122,11 @@ export function partyPanel(characters, sources, { packs = false, saves: open = t
     const fill = el('span', { class: `hp-fill is-${state}` });
     fill.style.width = `${Math.max(0, Math.min(100, frac * 100))}%`;
     const said = [...r.conditions, r.exhaustion ? `exhaustion ${r.exhaustion}` : null].filter(Boolean);
+    const stands = standingAt(getState().tableRules, r.id, getState().ruleCounts);
     const who = heroCell(characters[i], r);
     if (said.length) who.append(el('div', { class: 'party-said' }, said.join(', ')));
+    // What they stand at may be a good thing, so it is not in the colour of harm.
+    if (stands.length) who.append(el('div', { class: 'party-stands muted' }, stands.join(', ')));
     main.append(el('tr', {}, who,
       el('td', { class: 'party-hp' }, el('span', { class: `mono hp-${state}` }, `${r.hp.current}/${r.hp.max}`),
         el('span', { class: 'hp-track is-still', 'aria-hidden': 'true' }, fill)),

@@ -1912,3 +1912,22 @@ body.sandbox #view { padding-bottom: 86px; }
 #credits blockquote { margin: 0 0 10px; padding-left: 14px; border-left: 3px solid var(--accent); }
 #credits pre { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 #credits h4 { margin: 18px 0 6px; }
+
+/* What the table counts: ui/counts.js for a hero, modes/dm/counting.js for the DM. */
+.count { padding: 10px 0; border-bottom: 1px solid var(--etch); overflow-wrap: anywhere; }
+.count:last-of-type { border-bottom: 0; }
+.count p { margin: 4px 0 0; }
+.count p:empty { display: none; }
+.count-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.count-head > strong { flex: 1 1 140px; min-width: 0; }
+.count-at { font-weight: 700; font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
+.count-at small { font-weight: 400; color: var(--muted); }
+.count-bar { display: block; height: 8px; margin: 6px 0; border-radius: 4px; background: var(--etch); overflow: hidden; }
+.count-bar > span { display: block; height: 100%; background: var(--accent-2-fill); }
+.count-does { font-weight: 600; }
+.count-row { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.count-row > .grow { flex: 1; min-width: 0; }
+.count-row > .grow small { display: block; color: var(--muted); }
+.count-step { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.count-step .act { min-width: 44px; min-height: 44px; font-size: 18px; }
+.count-step .count-at { min-width: 62px; text-align: center; }

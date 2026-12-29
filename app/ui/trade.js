@@ -11,7 +11,9 @@ import { el, getState, inWords, setState, sources, toast } from '../core/store.j
 import { itemArt } from './art.js';
 import { db } from '../core/db.js';
 import { derive } from '../core/derive.js';
-import { fromCopper } from '../core/rules2024.js';
+import { wearSays } from '../core/items.js';
+import { fromCopper, pounds } from '../core/rules2024.js';
+import { settingsOf } from '../core/tablerules.js';
 import { activeCampaign } from '../core/campaign.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
@@ -120,16 +122,46 @@ const unsaid = (s) => s.items.filter((i) => i.veiled)
 const sideLine = (s, verb) => el('p', { class: 'trade-side' }, el('strong', {}, `${verb}: `), sideSays(s),
   s.worth && s.items.length ? el('small', {}, ` (worth ${fromCopper(s.worth)})`) : null, unsaid(s));
 
-/** Who would be slowed by it: ["Bob: encumbered"]. The things are looked at as they are now. */
+/** Who would be slowed by it: ["Bob would be encumbered."]. The things are looked at as they are now. */
 export function slowed(sides, bags) {
   let after;
   try { [after] = swapHere(sides, bags, 'look'); } catch { return []; }
-  const steps = ['unencumbered', 'encumbered', 'heavily encumbered', 'over capacity'];
+  // Where the table counts a load by steps, the words for it are others.
+  const steps = [['unencumbered'], ['encumbered', 'slowed'], ['heavily encumbered', 'heavily slowed'], ['over capacity']];
+  const height = (word) => steps.findIndex((s) => s.includes(word));
   return sides.flatMap((s, i) => {
     if (s.hero === CHEST || !bags[i]?.classes) return [];
     const [was, now] = [bags[i], after[i]].map((h) => derive(h, sources()).encumbrance);
-    return steps.indexOf(now) > steps.indexOf(was) ? [`${s.name} would be ${now}.`] : [];
+    return height(now) > height(was) ? [`${s.name} would be ${now}.`] : [];
   });
+}
+
+/** The heroes who carry for this chest: at a table those of its seats, else those of its campaign. */
+function carriers(chest) {
+  if (!session.isOpen()) return heroes().filter((h) => (h.campaignId || null) === (chest.campaignId || null));
+  const here = new Set((session.current()?.profiles || []).flatMap((p) => p.characterIds || []));
+  return heroes().filter((h) => here.has(h.id));
+}
+
+/** What the chest weighs, and what all of them could still carry: a hero with too much takes nothing off the others'. */
+function chestRoom(chest, bags = []) {
+  const src = sources();
+  const spare = carriers(chest).map((h) => derive(bags.find((b) => b.id === h.id) || h, src)).map((d) => Math.max(0, d.capacity - d.carried));
+  const tidy = (n) => Math.round(n * 100) / 100;
+  return { holds: tidy((chest.inventory || []).reduce((n, i) => n + pounds(i.weight) * (i.qty || 1), 0)), most: tidy(spare.reduce((n, x) => n + x, 0)) };
+}
+
+const roomSays = (chest) => { const { holds, most } = chestRoom(chest); return `Holds ${holds} of ${most} lb. That is what all heroes together can still carry.`; };
+
+/** Whether more would go into the chest than fits, in words, or ''. Only where the rule of the table is on. */
+function chestFull(sides, bags) {
+  const at = sides.findIndex((s) => s.hero === CHEST);
+  if (at < 0 || !settingsOf(sources().tableRules, 'chest-limit')?.on) return '';
+  let after;
+  try { [after] = swapHere(sides, bags, 'look'); } catch { return ''; }
+  const now = chestRoom(after[at], after);
+  return now.holds > now.most && now.holds > chestRoom(bags[at]).holds
+    ? `The party chest would hold ${now.holds} lb, and all heroes together can still carry ${now.most} lb.` : '';
 }
 
 const looked = new Map();         // trade -> its sides as seen here
@@ -252,6 +284,7 @@ function picker(id, bag, name, had, changed) {
     box.append(el('div', { class: 'trade-thing' }, el('label', {}, tick, itemArt(it), el('span', {}, it.name || 'Something', has > 1 ? ` x${has}` : '',
       lost ? el('small', {}, ' Not there any more. Untick it to take it out.') : null,
       isVeiled(it) || it.veiled ? el('small', {}, ` ${UNSAID}.`) : null,
+      wearSays(it, sources().tableRules) ? el('small', { class: 'item-worn' }, ` ${wearSays(it, sources().tableRules)}.`) : null,
       worn ? el('small', {}, ` ${worn[0].toUpperCase()}${worn.slice(1)}. It arrives neither worn nor attuned.`) : null,
       !lost && seat() !== 'player' && worthOf(it) ? el('small', {}, ` ${fromCopper(worthOf(it))}${has > 1 ? ' each' : ''}`) : null)), n));
   }
@@ -301,10 +334,13 @@ export function builder({ from = null, to = null, trade: t = null }) {
       const bad = sides.map((s, i) => (picks[i].fixed ? '' : wrong(s, bags[i]))).find(Boolean);
       const some = sides.some((s) => sideWords(s).length);
       const heavy = some && !bad ? slowed(sides, bags) : [];
+      const full = some && !bad ? chestFull(sides, bags) : '';
       const lines = sides.map((s) => el('p', {}, el('strong', {}, `${s.name} gives: `), sideSays(s)));
       say.replaceChildren(...lines, ...(bad ? [el('p', { class: 'trade-warn' }, bad)] : []),
-        ...(heavy.length ? [el('p', { class: 'trade-warn' }, heavy.join(' '))] : []));
-      button.disabled = Boolean(bad) || !some;
+        ...(heavy.length ? [el('p', { class: 'trade-warn' }, heavy.join(' '))] : []),
+        ...(full ? [el('p', { class: 'trade-warn' }, at === 'player' ? `${full} The DM can still put it in.` : full)] : []));
+      // The DM may, whatever the limit says. So may who plays alone.
+      button.disabled = Boolean(bad) || !some || Boolean(full && at === 'player');
       const both = speaksFor(a) && (speaksFor(b) || b === CHEST);
       button.textContent = t ? 'Change it' : at !== 'player' ? 'Do it' : both ? (session.trading() === 'free' ? 'Do it' : 'Ask the DM')
         : sides[1] && sideWords(sides[1]).length ? 'Offer this trade' : 'Offer this gift';
@@ -339,7 +375,8 @@ export function builder({ from = null, to = null, trade: t = null }) {
       cols.replaceChildren(...[a, b].map((id, i) => {
         const name = nameOf(id, bags[i]);
         const words = id === CHEST ? 'Out of the party chest' : i && !t && at !== 'dm' ? `Ask ${name} for something back` : `${name} gives`;
-        return el('section', { 'aria-label': words }, el('h4', {}, words), picks[i].box);
+        return el('section', { 'aria-label': words }, el('h4', {}, words),
+          id === CHEST && settingsOf(sources().tableRules, 'chest-limit')?.on ? el('p', { class: 'fine' }, roomSays(bags[i])) : null, picks[i].box);
       }));
       sum();
     }

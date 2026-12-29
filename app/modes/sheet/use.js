@@ -11,10 +11,10 @@
  * fills up on the screen when the DM turns the day.
  */
 
-import { changeRecord, db } from '../../core/db.js';
+import { changeRecord } from '../../core/db.js';
 import { el, getState, setState, toast } from '../../core/store.js';
 import { logAfter } from '../../core/events.js';
-import { activeCampaign } from '../../core/campaign.js';
+import { activeCampaign, readCampaigns } from '../../core/campaign.js';
 import {
   chargeSpec, chargesNow, consumable, dayOf, drink, itemUsedEvent, recounted, spend,
 } from '../../core/charges.js';
@@ -46,7 +46,7 @@ const shown = () => Boolean(document.querySelector('.item-use, .making'));
 function read() {
   asked += 1;
   const nth = asked;
-  const mine = Promise.resolve().then(() => db.list('campaigns')).then(activeCampaign).then((c) => {
+  const mine = Promise.resolve().then(readCampaigns).then(activeCampaign).then((c) => {
     if (nth < heard) return true;
     heard = nth;
     const turned = !known || (c?.id ?? null) !== (campaign?.id ?? null)
