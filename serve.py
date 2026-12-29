@@ -2774,6 +2774,8 @@ class Handler(SimpleHTTPRequestHandler):
                               "can be put back in Settings.", "damaged": True}, 409)
             if not allowed:
                 return self._send_json(*refusal)
+            if parts[1] == "characters" and (wrong := shape.impossible_in_hero(payload, keys, before)):
+                return self._send_json({"error": f"not saved: the hero's {wrong}"}, 400)
             if held is not None:
                 # Two blows in one moment. Both were worked out from the same
                 # hit points, so writing the second would undo the first. The

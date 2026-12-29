@@ -22,6 +22,10 @@ and are left as they are.
   as before. A tunnel that hides what it is cannot be told from you, so do not set one up.
 - **Whoever has not joined does not see the name of your adventure,** in the campaign, in the heroes
   or in the Story. It shows once they have a seat.
+- **One hero with impossible numbers no longer keeps a whole backup shut.** A level of 900 or a
+  Strength of 99 is put right when the file is read, and you are told what was changed. A hero that
+  cannot be read at all is left out, by name, and everything else comes back. Saving a backup says
+  it too, while you can still mend the hero. And such numbers are refused when a hero is saved.
 
 ## [3.15.2] - 2026-12-27
 

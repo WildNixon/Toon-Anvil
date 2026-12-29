@@ -16,7 +16,7 @@ import {
 } from '../../core/db.js';
 import { saveRecord } from '../../core/export.js';
 import {
-  copiesInOrder, countOf, makeBackup, nounOf, planRestore, privateLines, readFile, restore, restoreQuestion,
+  copiesInOrder, countOf, makeBackup, nounOf, oddHeroes, planRestore, privateLines, readFile, restore, restoreQuestion,
 } from '../../core/transfer.js';
 import {
   capabilities, forget, spendSummary,
@@ -43,6 +43,7 @@ let spendInfo = null;
 
 export async function render(root) {
   container = root;
+  odd = [];
   copies = null;            // they were read for the last visit
   if (!fresh()) forgetList();
   draw();
@@ -179,6 +180,9 @@ function storagePanel() {
 /** A backup that has been read and not yet restored: { name, file, plan }. */
 let staged = null;
 let busy = '';
+/** What the last copy that was saved holds and could not give back as it is. Said on the day it is
+ * saved, while the hero is here to be put right, and not on the day the copy is needed. */
+let odd = [];
 
 /** "2 heroes, 1 campaign and 340 Story entries" */
 function tally(rows, events = 0) {
@@ -207,6 +211,7 @@ async function saveBackup(prefix = 'toon-anvil-backup') {
   const kept = privateLines(data.events);
   toast(`Saved ${tally(rows, data.events.length)}.${kept
     ? ` ${kept} of them ${kept === 1 ? 'is a line' : 'are lines'} only the writer reads in the app.` : ''}`, 'ok');
+  odd = oddHeroes(data.records.characters);
 }
 
 function chooseBackup() {
@@ -266,6 +271,11 @@ function backupPanel() {
       onClick: chooseBackup }, 'Restore from a file'));
   }
   panel.append(row);
+  if (odd.length) {
+    panel.append(el('div', { class: 'backup-odd', role: 'status' },
+      el('p', {}, el('strong', {}, 'The copy is saved. Put this right now, and save it again:')),
+      el('ul', {}, odd.map((line) => el('li', {}, line)))));
+  }
   if (session.isOpen()) say('Close the table to restore a backup.');
   if (session.isDm()) {
     const notes = (act) => import('../dm/notes-io.js').then(act).catch((err) => toast(err.message, 'bad'));

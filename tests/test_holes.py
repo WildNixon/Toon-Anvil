@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import http.client
 import json
+import shutil
+import subprocess
 import unittest
 from unittest import mock
 
-from tests._harness import LiveServer, serve, table
+from tests._harness import ROOT, LiveServer, serve, table
+
+NODE = shutil.which("node")
 
 FAR = "8.8.4.4"
 
@@ -86,6 +90,111 @@ class TheNameOfTheAdventure(LiveServer):
         self.assertEqual(self.get("/api/campaigns", token=token).body[0]["name"], self.NAME)
         self.assertEqual(self.get("/api/characters/ann", token=token).body["campaignId"], self.ID)
         self.assertEqual(self.get("/api/events", token=token).body[0]["campaignId"], self.ID)
+
+
+SCORES = {ab: 10 for ab in ("str", "dex", "con", "int", "wis", "cha")}
+ANN = {"id": "ann", "name": "Ann", "classes": [{"class": "fighter", "level": 3}], "abilities": SCORES}
+
+
+def app(script, *given):
+    """What `script` says of the app's own module for files (t), run in node."""
+    done = subprocess.run([NODE, "--input-type=module", "-e", """import { readFileSync } from 'node:fs';
+        const [G] = [JSON.parse(readFileSync(0, 'utf8'))]; const t = await import(process.argv[1]);
+        const say = (x) => console.log(JSON.stringify(x));""" + script, (ROOT / "app/core/transfer.js").as_uri()],
+                          input=json.dumps(given), capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if done.returncode:
+        raise AssertionError(done.stderr)
+    return json.loads(done.stdout)
+
+
+# What is wrong, and what is said of it at the door.
+IMPOSSIBLE = (
+    ({"abilities": {**SCORES, "str": 99}}, "STR is 99, not 1 to 30"),
+    ({"abilities": {**SCORES, "wis": 0}}, "WIS is 0, not 1 to 30"),
+    ({"abilities": {**SCORES, "cha": "12"}}, "CHA is 12, not 1 to 30"),
+    ({"classes": [{"class": "fighter", "level": 900}]}, "fighter level is 900, not 1 to 20"),
+    ({"classes": [{"class": "fighter", "level": 2.5}]}, "fighter level is 2.5, not 1 to 20"),
+    ({"classes": [{"class": "fighter", "level": 15}, {"class": "wizard", "level": 15}]}, "levels add up to 30, and 20 is the most"),
+    ({"hp": {"max": "many", "current": 3}}, "hp (max) is not a number"),
+)
+
+
+class ImpossibleNumbers(LiveServer):
+    """B4: one hero no rule allows made a whole backup unreadable, and nobody heard of it before."""
+
+    def backup(self, *heroes):
+        return {"format": "toon-anvil-backup", "version": 1, "events": [{"id": "e1", "type": "roll", "ts": "2026-01-01"}],
+                "records": {"characters": list(heroes), "campaigns": [{"id": "camp", "name": "Tides"}]}}
+
+    def test_the_door_refuses_them_and_says_which(self):
+        self.sandbox.write_record("characters", "ann", ANN)
+        for bad, why in IMPOSSIBLE:
+            for path, body in (("/api/characters/ann", {**ANN, **bad}), (f"/api/characters/ann?changed={next(iter(bad))}", bad)):
+                with self.subTest(why, path=path):
+                    res = self.put(path, body)
+                    self.assertEqual((res.status, res.body), (400, {"error": f"not saved: the hero's {why}"}))
+        self.assertEqual(self.get("/api/characters/ann").body["abilities"], SCORES)
+
+    def test_the_door_lets_every_real_hero_in(self):
+        for more in ({}, {"abilities": {**SCORES, "str": 30, "dex": 1}}, {"abilities": None}, {"abilities": {}}, {"classes": []},
+                     {"classes": [{"class": "fighter", "level": 19}, {"class": "wizard", "level": 1}]}, {"classes": [{"class": "x", "level": "5"}]},
+                     {"hp": {"max": 10, "current": -3, "temp": None}}, {"currency": {"gp": 2.5}}):
+            with self.subTest(more):
+                self.assertEqual(self.put("/api/characters/bo", {**ANN, **more}).status, 200)
+
+    def test_an_old_wrong_hero_still_plays_and_is_mended_bit_by_bit(self):
+        ill = {**ANN, "abilities": {**SCORES, "str": 99, "dex": 99}, "hp": {"max": "30", "current": 9}, "currency": {"gp": "15", "cp": 1},
+               "classes": [{"class": "fighter", "level": 40}, {"class": "wizard", "level": 40}]}
+        self.sandbox.write_record("characters", "ann", ill)
+        for field, now, status in (("hp", {"max": "30", "current": 4}, 200), ("currency", {"gp": "15", "cp": 0}, 200),
+                                   ("abilities", {**SCORES, "str": 18, "dex": 99}, 200), ("abilities", {**SCORES, "str": 18, "dex": 98}, 400),
+                                   ("classes", [{"class": "fighter", "level": 5}, {"class": "wizard", "level": 40}], 200),
+                                   ("classes", [{"class": "fighter", "level": 6}, {"class": "wizard", "level": 40}], 400),
+                                   ("classes", [{"class": "fighter", "level": 5}, {"class": "wizard", "level": 5}], 200)):
+            with self.subTest(field, now=now):
+                self.assertEqual(self.put(f"/api/characters/ann?changed={field}", {field: now}).status, status)
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_the_rest_of_the_backup_comes_back(self):
+        ill = {**ANN, "id": "kim", "name": "Kim", "abilities": {**SCORES, "str": 99, "dex": "14", "con": None},
+               "classes": [{"class": "fighter", "level": 900}, {"class": "wizard", "level": 0}], "hp": {"max": "30", "current": "x"}}
+        torn = {**ANN, "id": "bo", "name": "Bo", "inventory": [None]}
+        got = app("say(t.readFile(JSON.stringify(G[0])));", self.backup(ANN, ill, torn))
+        self.assertNotIn("error", got)
+        self.assertEqual([h["id"] for h in got["records"]["characters"]], ["ann", "kim"])
+        self.assertEqual((got["records"]["campaigns"][0]["name"], len(got["events"])), ("Tides", 1))
+        self.assertEqual(got["heroes"][0], ANN)
+        kim = got["heroes"][1]
+        self.assertEqual(kim["abilities"], {**SCORES, "str": 30, "dex": 14, "con": 10})
+        self.assertEqual([c["level"] for c in kim["classes"]], [19, 1])
+        self.assertEqual(kim["hp"], {"max": 30, "current": 0})
+        said = got["warnings"]
+        self.assertEqual(len(said), 2)
+        self.assertTrue(said[0].startswith("Kim has numbers no hero can have. The fighter level was 900 and comes back as 19."), said)
+        self.assertIn("STR was 99 and comes back as 30.", said[0])
+        self.assertEqual(said[1], "Bo is damaged and is left out. Its inventory has a damaged item. The rest of the file is good.")
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_what_is_put_right_passes_the_door(self):
+        for bad, why in IMPOSSIBLE:
+            with self.subTest(why):
+                back = app("const r = t.readFile(JSON.stringify(G[0])); say([r.records.characters, r.warnings, t.oddHeroes(G[0].records.characters)]);",
+                           self.backup({**ANN, **bad}))
+                self.assertEqual(len(back[1]), 1)
+                self.assertEqual(back[1], back[2], "saving a copy says the same")
+                self.assertEqual(self.put("/api/characters/ann", back[0][0]).status, 200)
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_only_broken_heroes_and_the_rest_still_opens(self):
+        got = app("say(t.readFile(JSON.stringify(G[0])));", self.backup({"id": "bo", "name": "Bo"}))
+        self.assertEqual((got["heroes"], list(got["records"])), ([], ["campaigns"]))
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_a_file_with_nothing_good_in_it_is_refused(self):
+        file = {**self.backup(), "events": [], "records": {"characters": [{"id": "bo", "name": "Bo"}]}}
+        got = app("say(t.readFile(JSON.stringify(G[0])));", file)
+        self.assertNotIn("heroes", got)
+        self.assertRegex(got["error"], "^Bo is damaged[.] .* Nothing was changed[.]$")
 
 
 if __name__ == "__main__":
