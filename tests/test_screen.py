@@ -51,7 +51,7 @@ class Reading(unittest.TestCase):
     def js(self, body):
         code = f"const s = await import({json.dumps((APP / 'core/screen.js').as_uri())}); const pages = {json.dumps(BELL)}; const out = await (async () => {{ {body} }})(); console.log(JSON.stringify(out));"
         fake = "globalThis.localStorage = { getItem: () => null, setItem() {} }; globalThis.document = { addEventListener() {}, createElement: () => ({}), querySelector: () => null }; globalThis.addEventListener = () => {}; globalThis.window = globalThis; globalThis.location = { hash: '', origin: 'http://x' };"
-        got = subprocess.run(["node", "--input-type=module", "-e", fake + code], capture_output=True, text=True, timeout=60)
+        got = subprocess.run(["node", "--input-type=module", "-e", fake + code], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(got.returncode, 0, got.stderr[-1500:])
         return json.loads(got.stdout.splitlines()[-1])
 

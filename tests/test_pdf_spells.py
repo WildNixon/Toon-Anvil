@@ -52,8 +52,9 @@ def level_line(s, way):
     return (f"{s['school']} cantrip" if s["level"] == 0 else f"{nth(s['level'])}-level {school}") + asks
 
 
-def set_spell(p, s, way="2014", title=13, order="tcrd", font=ITALIC, label=BOLD, classes="over", dots=False, colon=":"):
+def set_spell(p, s, way="2014", title=13, order="tcrd", font=None, label=None, classes="over", dots=False, colon=":"):
     """One spell in a manner that people print them in."""
+    font, label = font or ITALIC, label or BOLD
     p.head(s["name"], title, before=10, after=1, stay=110 if way != "cut" else 0)
     lead = {"t": ("Casting Time", s["castingTime"] + (" or Ritual" if way == "2024" and s["ritual"] else "")), "r": ("Range", s["range"]),
             "c": ("Components", s["components"] + (f" ({s['material']})" if s["material"] else "")), "d": ("Duration", s["duration"])}
@@ -610,8 +611,9 @@ def tale(p, s):
         p.y -= 4
 
 
-def set_under_chapter(p, s, mark=" - ", label=ITALIC, size=11, tint=False):
+def set_under_chapter(p, s, mark=" - ", label=None, size=11, tint=False):
     """A spell whose level stands nowhere but in the title of its chapter: one line with name, school and classes, then the four lines."""
+    label = label or ITALIC
     who = [c + "s" for c in s["classes"]]
     p.words([(f"{s['name']}{mark}{s['school']} ({', '.join(who)})", label)], size=size)
     for name, value in (("Casting Time", s["castingTime"]), ("Range", s["range"]), ("Components", s["components"] + (f" ({s['material']})" if s["material"] else "")), ("Duration", s["duration"])):

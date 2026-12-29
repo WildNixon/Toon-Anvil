@@ -571,7 +571,10 @@ class ADraftShelf(Screens):
     def opened(self):
         """The one shop on disk that this test opened."""
         new = [p for p in (self.sandbox.data / "shops").glob("*.json") if p.stem != "s1"]
-        return json.loads(new[0].read_text(encoding="utf-8")) if len(new) == 1 else None
+        try:
+            return json.loads(new[0].read_text(encoding="utf-8")) if len(new) == 1 else None
+        except FileNotFoundError:                               # closed between the look and the reading
+            return None
 
     def test_the_dearest_are_held_back_until_the_dm_unticks_it(self):
         page = self.stocked()

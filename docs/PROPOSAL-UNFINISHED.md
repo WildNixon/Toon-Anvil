@@ -42,13 +42,13 @@ macOS, Linux without packages) all fail.
 
 | No. | Was | What | Size | State |
 |---|---|---|---|---|
-| PU-01 | step 1 | Tests that need a package skip, or are split, where it is missing: `test_pdf_spells`, `test_pdf_blocks`, `test_own_class_holds`, `test_rules_joined`, part of `test_big_books` | S | **being built** (`pu-ci`) |
-| PU-02 | step 1 | Python 3.9: `test_big_books` uses `enterContext`, which came with 3.11. Found since: a line that times out has another name in 3.9, in `serve.py` and `tools/connectors.py` | S | **being built** (`pu-ci`) |
-| PU-03 | step 1 | `test_spell_secrets` starts Node with a switch the newer Node no longer has. It fails on macOS and in `fast` | S | **being built** (`pu-ci`: mended there, not joined) |
-| PU-04 | step 1 | Windows: `test_tablerules`, `test_spell_craft` and `test_screen` pass too long a command line, or read text in the wrong encoding | S | **being built** (`pu-ci`: a mend is there, not joined and not seen on Windows yet) |
-| PU-05 | step 1 | A test that trips over itself: `test_market`, "closing a shop still asks once", reads a file the app has just rightly deleted. It did not trip in the logs of 3.15.2 | S | **open** |
-| PU-06 | new | Two tests of the browser wait in vain for something on the DM's screen in `fast`: `test_asks` for a cast, `test_tried` for a hit. Slow computer or fault: not known | S | **open** |
-| PU-07 | new | The pretend game night fails in `full`: with half of what the phones ask for lost, one phone showed 64 hit points where 65 was right. Slow computer or fault: not known | S to M | **open** |
+| PU-01 | step 1 | Tests that need a package skip, or are split, where it is missing: `test_pdf_spells`, `test_pdf_blocks`, `test_own_class_holds`, `test_rules_joined`, part of `test_big_books` | S | **done** in 3.16.0, to be seen on GitHub |
+| PU-02 | step 1 | Python 3.9: `test_big_books` uses `enterContext`, which came with 3.11. Found since: a line that times out has another name in 3.9, in `serve.py` and `tools/connectors.py` | S | **done** in 3.16.0, to be seen on GitHub |
+| PU-03 | step 1 | `test_spell_secrets` starts Node with a switch the newer Node no longer has. It fails on macOS and in `fast` | S | **done** in 3.16.0, to be seen on GitHub |
+| PU-04 | step 1 | Windows: `test_tablerules`, `test_spell_craft` and `test_screen` pass too long a command line, or read text in the wrong encoding | S | **done** in 3.16.0, to be seen on GitHub |
+| PU-05 | step 1 | A test that trips over itself: `test_market`, "closing a shop still asks once", reads a file the app has just rightly deleted. It did not trip in the logs of 3.15.2 | S | **done** in 3.16.0, to be seen on GitHub |
+| PU-06 | new | Two tests of the browser wait in vain for something on the DM's screen in `fast`: `test_asks` for a cast, `test_tried` for a hit. Slow computer or fault: not known | S | **done** in 3.16.0, to be seen on GitHub |
+| PU-07 | new | The pretend game night fails in `full`: with half of what the phones ask for lost, one phone showed 64 hit points where 65 was right. Slow computer or fault: not known | S to M | **done** in 3.16.0, to be seen on GitHub |
 | PU-08 | step 1 | `docs/PLAYTEST.md` said 3.14, which failed on every system | S | **done** in 3.15.1 |
 | PU-09 | step 1 | Join to `main`, and tag the release. The last tag is `v3.0.0` | S | **waits for you** |
 
@@ -126,7 +126,7 @@ These come before more rules.
 | PU-47 | Checks | A second try for more than the open hero | S | **open** |
 | PU-48 | Words | The warning on leaving a sandbox names "Keep what I made". The button is called "Save to my library" | S | **open** |
 | PU-49 | Words | The start of the app looks for a `.json` example, and the one example is a web page, so it is never offered (`run.py`) | S | **open** |
-| PU-50 | 3.15.2, Not yet | Foes stay hidden in the corners too: what was done before the table opened, effects of a lined-up foe, a hero on the foes' side | M | **done** in `48768fb`, not released; more corners **being built** (`foes-hidden`) |
+| PU-50 | 3.15.2, Not yet | Foes stay hidden in the corners too: what was done before the table opened, effects of a lined-up foe, a hero on the foes' side | M | **done** in 3.16.0 |
 
 ### Step 6. Quicker on slow wifi · M
 
@@ -171,7 +171,7 @@ page lists 215 rules: 9 can be changed and 180 are not built.
 | PU-74 | step 8 | Goods, book rules and class options out of a PDF that can be used, not only read | M | **open** |
 | PU-75 | step 8 | A class of your own with its own slot table, and Pact Magic | M | **open** |
 | PU-76 | step 8 | "Save all" for a book's subclasses, and a filter on that list. "Save all" is there for pages you import | S | **open** |
-| PU-77 | BAL-01 and after | The written test campaign for Balance all, with a band of 5 points, which you chose on 26 December | M | **done** in `48768fb`, not released (`app/sim/written.js`) |
+| PU-77 | BAL-01 and after | The written test campaign for Balance all, with a band of 5 points, which you chose on 26 December | M | **done** in 3.16.0 (`app/sim/written.js`) |
 | PU-78 | step 8 | Balance that sees more than damage. The harm a hero takes and the harm kept off friends count now. The reading of help out of a page, and features that change nothing, are being mended. Not weighed: a push, moving a friend, a bonus to friends' saves. It finds 71.5% of the biggest planted faults, where 80% was the aim | L | in part **done** in `48768fb`, not released; **being built** (`standard-in`) |
 | PU-79 | step 8 | The comparison subclasses measured again, so that "plays most like" speaks. Those that ship are from an older measure, and the app does not use them | S, and hours of computing | **open** (`/sim/sim.html`) |
 

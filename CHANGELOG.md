@@ -15,6 +15,12 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.16.0] - 2026-12-29
+
+A new measure for "Balance all", with help for friends in it, and nothing of a lined-up foe on
+the players' phones. Reload any page that is still open. What you measured before is kept, apart
+and marked as old. Make a backup first, as before every update.
+
 ### Changed
 - **What was measured stays when the app gets a new version.** Until now every answer was
   thrown away then, and measured anew. An answer goes only when the measure it came from
@@ -75,9 +81,10 @@ and are left as they are.
   subclass of those three gives, so yours stood beside a hero with no subclass and looks
   strong for that. The row says so, and you can still take the change by itself.
 - **What is guessed in that.** The three friends are all alike. A friend gives up nothing for a
-  Reaction spent on the hero's word. How many friends an area reaches is a rule of thumb. Foes strike at a hero who heals as at
-  one who helps in another way: by that the Druid stands 0.2 points lower and the Ranger 0.6. That
-  the Bard gains so much is accepted. The fold "How good this measure is" says so too.
+  Reaction spent on the hero's word. How many friends an area reaches is a rule of thumb. Foes
+  strike at a hero who heals as at one who helps in another way: by that the Druid stands 0.2
+  points lower and the Ranger 0.6. That the Bard gains so much is
+  accepted. The fold "How good this measure is" says so too.
 - **Foes do more of what their page says.** Their Bonus Actions that ask for a save are played,
   and so are gazes and spells that do no harm but take a turn. A hero is asked for about twice
   as many saves. Walls, curses and what comes only to somebody who is held are still left out.
@@ -107,8 +114,12 @@ and are left as they are.
 - **What a foe lays on a hero before the start ends as it should:** by that foe's own turn once
   the fight runs, and at once when the foe stops concentrating, is taken out, or the fight is
   cleared or the table closed.
+- An effect a foe laid **before this update** can still name that foe. Take it off first.
 - A hero lined up on the foes' side hears what was done to them, and what heroes gave each
   other before you opened the table is in the players' Story.
+- **On Python 3.9, a wait that took too long is called by its name.** When the wifi drops while a
+  book is sent, the app says that only a part arrived, and when a paid service stays silent it says
+  that it did not answer in time. Both had other words before, on that Python only.
 
 ## [3.15.2] - 2026-12-27
 

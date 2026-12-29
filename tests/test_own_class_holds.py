@@ -18,8 +18,8 @@ from tests.test_items import NODE
 from tests.test_own_class import BRASS, KIM, kim, record, run, shielded
 from tests.test_own_origins import Origins
 
+import extras
 import giving
-import make_pdf
 
 setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
 
@@ -171,11 +171,17 @@ class OnPaper(unittest.TestCase):
         self.assertEqual(got[1:4], [8 + 4 + 2, 15, 15])
         self.assertEqual((got[4]["className"], got[4]["spellcasting"]["slots"], got[4]["spellcasting"]["alwaysPrepared"]), ("Kelp Wright", [], ["Cure Wounds", "Fly"]))
         self.assertTrue(got[5])
+
+    @unittest.skipIf(extras.missing(extras.WRITE_PDF), "reportlab is not installed")
+    def test_the_printed_sheet_says_it_in_the_words_of_the_class(self):
+        import make_pdf                                                  # noqa: PLC0415
+        sheet = run("""const { sheetJson } = await import(app + 'homebrew/sheet.js');
+          const s = sources({ compendium, homebrew: [C, B] }); store.setState({ homebrew: [C, B] }); say(sheetJson(B, 10, s));""", C=kelp(), B=REEF)
         heard, real = [], make_pdf.escape
         make_pdf.escape = lambda t: heard.append(str(t)) or real(t)
         try:
             with tempfile.TemporaryDirectory() as tmp:
-                make_pdf.build(got[4], Path(tmp) / "a.pdf")
+                make_pdf.build(sheet, Path(tmp) / "a.pdf")
         finally:
             make_pdf.escape = real
         said = " ".join(heard)
