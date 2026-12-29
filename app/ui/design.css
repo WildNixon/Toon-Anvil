@@ -1904,3 +1904,11 @@ body.sandbox #view { padding-bottom: 86px; }
 .own-sound > summary { padding: 6px 0; }
 /* A low window, or one the keyboard has halved, is for the boxes to fill in. */
 @media (max-height: 740px) { .welcome-card > .art-scene { display: none; } }
+
+/* Credits, in Settings: tables wider than a phone, and a licence set in lines. */
+#credits :is(p, li, td, a, code) { overflow-wrap: anywhere; }
+#credits .prose-table { overflow-x: auto; margin: 0 0 10px; }
+#credits .prose-table :is(td, th) { padding: 3px 10px 3px 0; text-align: left; vertical-align: top; min-width: 90px; border-bottom: 1px solid var(--etch); }
+#credits blockquote { margin: 0 0 10px; padding-left: 14px; border-left: 3px solid var(--accent); }
+#credits pre { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#credits h4 { margin: 18px 0 6px; }

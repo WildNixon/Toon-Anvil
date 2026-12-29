@@ -24,6 +24,7 @@ import hashlib
 import hmac
 import gzip
 import io
+import ipaddress
 import itertools
 import json
 import mimetypes
@@ -1499,6 +1500,21 @@ def _relinked(now: str, seen: str, links: list, left: dict) -> str | None:
     return "".join(out) + now[at:]
 
 
+class Counted:
+    """What a browser sends, and how much of this request's body is still unread."""
+
+    def __init__(self, raw):
+        self._raw, self.left = raw, 0
+
+    def read(self, n: int = -1) -> bytes:
+        piece = self._raw.read(n)
+        self.left = max(0, self.left - len(piece))
+        return piece
+
+    def __getattr__(self, name):
+        return getattr(self._raw, name)
+
+
 class Handler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     # An answer goes out as its head and then its body. Left to itself the system
@@ -1510,6 +1526,38 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*a, directory=str(APP), **kw)
 
     # ---- plumbing ------------------------------------------------------
+    def setup(self) -> None:
+        super().setup()
+        self.rfile = Counted(self.rfile)
+
+    UNKNOWN = 1 << 62                 # nobody can say where the body ends
+
+    def _body_size(self) -> int:
+        said = {v.strip() for v in self.headers.get_all("Content-Length") or []}
+        if self.headers.get("Transfer-Encoding") or len(said) > 1:
+            return self.UNKNOWN
+        size = next(iter(said), "0")
+        return int(size) if re.fullmatch(r"[0-9]{1,18}", size) else self.UNKNOWN
+
+    def handle_one_request(self) -> None:
+        """One request, and all of it. A route that refuses may leave the body
+        unread, and on a line that stays open the rest was read as the next
+        request: what somebody wrote inside a refused one was then done."""
+        self.rfile.left = 0
+        super().handle_one_request()
+        left = self.rfile.left
+        if not left:
+            return
+        if left <= 1024 * 1024 and not self.close_connection:
+            self.connection.settimeout(5)
+            try:
+                self.rfile.read(left)
+            except OSError:
+                pass
+            self.connection.settimeout(None)
+        if self.rfile.left:
+            self._hang_up(10.0)
+
     def parse_request(self) -> bool:
         # A stamp per REAL request, and only a real one. Stamping on
         # every accepted socket instead meant a bare TCP connect - a
@@ -1520,12 +1568,18 @@ class Handler(SimpleHTTPRequestHandler):
         ok = super().parse_request()
         if ok:
             touch()
+            self.rfile.left = self._body_size()
         # Cleared per REAL request, not per connection. Keep-alive carries many
         # requests down one socket, and a validator left over from the last one
         # would be attached to the next file served - which is how a browser
         # ends up holding monsters.json under design.css's ETag.
         self._etag = None
         self._as = None                        # see _look_as
+        if ok and self._passed_on():
+            self.close_connection = True
+            self._drop_body()
+            self._send_json({"error": self.THROUGH}, 403)
+            return False
         if ok and self.command not in ("GET", "HEAD", "OPTIONS") and "as" in parse_qs(
                 urlparse(self.path).query, keep_blank_values=True):
             self.close_connection = True
@@ -1550,6 +1604,29 @@ class Handler(SimpleHTTPRequestHandler):
                 self.rfile.read(n)
         except (ValueError, OSError):
             pass
+
+    THROUGH = ("Toon Anvil does not play over the internet: this came through a tunnel or a proxy. "
+               "Use the address on your own wifi, or this computer.")
+
+    def _passed_on(self) -> bool:
+        """Did a tunnel or a proxy bring this?
+
+        One that runs on this computer calls from 127.0.0.1, and would be taken
+        for the DM. Most say so in a header. What a header claims is never
+        believed, only that it is there. One that says nothing still brings the
+        address that was typed: a caller from here who asked for an address on
+        the internet did not come from here. A tunnel that says nothing and
+        writes "localhost" as the address cannot be told from the DM.
+        """
+        if any(h.lower() in self.PASSING or h.lower().startswith(self.PASSING_STARTS)
+               for h in self.headers):
+            return True
+        try:
+            asked = ipaddress.ip_address(split_host((self.headers.get("Host") or "").strip().lower())[0])
+            mine = ipaddress.ip_address(self.connection.getsockname()[0].partition("%")[0])
+        except (ValueError, OSError):
+            return False                       # a name: see _from_elsewhere
+        return asked.is_global and asked != mine and self._is_local()
 
     def _from_elsewhere(self) -> bool:
         """Was this sent by a web page that is not this app?
@@ -1600,6 +1677,16 @@ class Handler(SimpleHTTPRequestHandler):
         self.close_connection = True
         try:
             self._send_json(payload, status)
+        except OSError:
+            return                         # they went away
+        self._hang_up(most)
+
+    def _hang_up(self, most: float) -> None:
+        """The answer is out. Hear the rest of what they send, and end the line."""
+        self.close_connection = True
+        self.rfile.left = 0
+        try:
+            self.wfile.flush()
             self.connection.shutdown(socket.SHUT_WR)
             self.connection.settimeout(3)
             end = time.monotonic() + most
@@ -1679,7 +1766,10 @@ class Handler(SimpleHTTPRequestHandler):
         return None
 
     PASSED_ON = ("Forwarded", "Via", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip",
-                 "Cf-Connecting-Ip")
+                 "Cf-Connecting-Ip", "X-Client-Ip", "True-Client-Ip", "X-Original-Host",
+                 "X-Cluster-Client-Ip", "Fastly-Client-Ip")
+    PASSING = {h.lower() for h in PASSED_ON}
+    PASSING_STARTS = ("x-forwarded", "x-original-", "x-envoy-", "x-azure-", "cf-", "tailscale-", "ngrok-")
 
     def _client(self) -> str | None:
         """Which browser tab sent this. Absent for curl, which is fine."""
@@ -1776,6 +1866,8 @@ class Handler(SimpleHTTPRequestHandler):
         items = [c for c in items if c["kind"] not in (mod.DMS_OWN if mod else ())]
 
         def hidden(kind: str, rid: str | None) -> bool:
+            if kind == "campaigns" and rid and me.get("role") == "unseated":
+                return True                        # its id is made of its name
             if kind not in hides or not rid:
                 return False
             try:
@@ -1855,7 +1947,9 @@ class Handler(SimpleHTTPRequestHandler):
         path = kind_dir("characters") / f"{cid}.json"
         with _write_lock:
             together.mend(DATA)
-            if cid.lower() in mod.NO_HERO or not path.exists():
+            # By the letters of its file: Windows and macOS open ann.json for ANN
+            # as well, and "ANN" is a second claim that no list here knows.
+            if cid.lower() in mod.NO_HERO or not path.exists() or path.name not in os.listdir(path.parent):
                 return {"ok": False, "error": "that hero is not here any more."}
             try:
                 hero = read_record(path)
@@ -2284,6 +2378,8 @@ class Handler(SimpleHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return None
+        if n > 32 * 1024 * 1024:
+            self.close_connection = True       # the answer says so: _hang_up follows
         if n <= 0 or n > 32 * 1024 * 1024:
             return None
         try:
@@ -2615,6 +2711,8 @@ class Handler(SimpleHTTPRequestHandler):
             raise
 
     # ---- routing -------------------------------------------------------
+    CREDITS = ("/ATTRIBUTION.md", "/NOTICE", "/LICENSE")
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         # /samples/ is handled by the API router too - it reads from the parent
@@ -2623,6 +2721,8 @@ class Handler(SimpleHTTPRequestHandler):
                 or parsed.path.startswith("/examples/")
                 or parsed.path.startswith("/library/")):
             return self._api_get(parsed)
+        if parsed.path in self.CREDITS:            # beside the app, and everybody's to read
+            return self._send_file(ROOT / parsed.path[1:], "text/plain")
         # SPA fallback: unknown non-file paths render the app shell.
         candidate = APP / parsed.path.lstrip("/")
         if parsed.path not in ("/", "") and not candidate.exists() and "." not in candidate.name:
@@ -2653,6 +2753,8 @@ class Handler(SimpleHTTPRequestHandler):
         new = "new" in query                  # only when there is none yet
         # What the sender believed those fields held before. Never stored.
         was = payload.pop("_was", None)
+        # Of a fight: every field that page has ever heard of. Never stored.
+        knows = payload.pop("_knows", None)
         held = None
 
         # Refused before anything is read or compared, and outside the lock: the
@@ -2715,9 +2817,14 @@ class Handler(SimpleHTTPRequestHandler):
                 if isinstance(was, dict) and any(
                         there.get(k) != was.get(k) for k in changed[0].split(",")):
                     held = dict(stored)
+                same_fight = parts[1] == "encounters" and payload.get("fightId") == stored.get("fightId")
                 for key in changed[0].split(","):
                     if key in payload:
                         stored[key] = payload[key]
+                    elif same_fight and not (isinstance(knows, list) and key in knows):
+                        # A page from an older version sends the fight without
+                        # what it never heard of, and that is not taking it away.
+                        continue
                     else:
                         stored.pop(key, None)
                 stored["id"] = rid
@@ -2747,6 +2854,8 @@ class Handler(SimpleHTTPRequestHandler):
                               "can be put back in Settings.", "damaged": True}, 409)
             if not allowed:
                 return self._send_json(*refusal)
+            if parts[1] == "characters" and (wrong := shape.impossible_in_hero(payload, keys, before)):
+                return self._send_json({"error": f"not saved: the hero's {wrong}"}, 400)
             if held is not None:
                 # Two blows in one moment. Both were worked out from the same
                 # hit points, so writing the second would undo the first. The
@@ -3521,6 +3630,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json(
                     {"error": "join the table first", "needsJoin": True}, 401)
             if who.get("role") != "dm":
+                if int(self.headers["Content-Length"]) > PLAYERS_MOST:
+                    # Everybody's Story holds it from then on, and every phone reads it.
+                    return self._send_json({"error": "Not saved: that is too long for the Story."}, 413)
                 forged = [e for e in events if e.get("type") in mod.WORLD_TYPES or mod.not_theirs(e, who)]
                 if forged:
                     return self._send_json(
@@ -3863,10 +3975,14 @@ class Handler(SimpleHTTPRequestHandler):
         rid = safe_id(raw)
         if not rid:
             return self._send_json({"error": "bad id"}, 400)
+        me = self._viewer()
+        if kind == "maps" and me and me.get("role") == "unseated":
+            # Said of every map, there or not: its id may be made of the adventure's name.
+            return self._send_json({"error": "join the table to see the map"}, 403)
         try:
             rec = read_record(kind_dir(kind) / f"{rid}.json")
             mod, light = self._table(), light_record(kind, rec, rid)
-            seen = mod.PLAYER_SEES[kind](light, self._viewer()) if mod else light
+            seen = mod.PLAYER_SEES[kind](light, me) if mod else light
         except FileNotFoundError:
             return self._send_json({"error": "not found"}, 404)
         except FileBusy:
@@ -3877,8 +3993,6 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json({"error": "not found"}, 404)       # as if it were not there
         if not isinstance(seen.get("picture"), dict):
             # That a page has a picture somebody else may see is not said.
-            if kind == "maps" and isinstance(light.get("picture"), dict):
-                return self._send_json({"error": "join the table to see the map"}, 403)
             return self._send_json({"error": "not found"}, 404)
         ctype, body = picture_of(rec, PICTURE_FIELD[kind])
         now = light["picture"]["v"]
@@ -4471,6 +4585,8 @@ class Handler(SimpleHTTPRequestHandler):
                               and mod.line_key(ev, ev) in changed else ev
                               for ev in events] if changed else events
                 events = mod.redact_events(events, me)
+                if me and me.get("role") == "unseated":
+                    return [mod.unnamed(ev) for ev in events]
                 # Who looks as a player is the DM, and a word is for the player.
                 return [mod.closed_word(ev) for ev in events] if self._as else events
 
@@ -4530,6 +4646,7 @@ class Handler(SimpleHTTPRequestHandler):
             if fn is None or fn == mod.OPEN:
                 fn = self._reads
 
+            stranger = bool(mod and me and me.get("role") == "unseated")
             light = query.get("light") == ["1"]
             read = read_page if parts[1] == "pages" else read_record
             if query.get("whole") == ["1"] and (me is None or me.get("role") == "dm"):
@@ -4562,7 +4679,7 @@ class Handler(SimpleHTTPRequestHandler):
                     raise
                 if out is None:
                     raise FileNotFoundError(path.name)
-                return out
+                return mod.unnamed(out) if stranger else out
 
             if len(parts) == 2:
                 records = []
@@ -4581,8 +4698,9 @@ class Handler(SimpleHTTPRequestHandler):
                         # One that is in use cannot be asked whether it is this reader's.
                         if mod and mod.hidden_from(me, parts[1], None):
                             continue
-                        records.append({"id": p.stem, "name": f"{p.stem} (damaged file)",
-                                        "_error": "unreadable"})
+                        # The file of a campaign is named after it, and that is for the table.
+                        rid, name = ("the-adventure", "The adventure") if stranger and parts[1] == "campaigns" else (p.stem, p.stem)
+                        records.append({"id": rid, "name": f"{name} (damaged file)", "_error": "unreadable"})
                 if parts[1] == "pages" and query.get("tonight") == ["1"]:
                     # Pinned by the DM. No player is sent that word, so a
                     # player who asks has none.

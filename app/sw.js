@@ -298,6 +298,7 @@ const SHELL = [
   './modes/dm/whose-people.js',
   './modes/dm/generators.js',
   './modes/settings/settings.js',
+  './modes/settings/credits.js',
   './modes/settings/sounds.js',
   './modes/table/table.js',
   './modes/table/board.js',

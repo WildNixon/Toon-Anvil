@@ -60,14 +60,14 @@ skipped, and the full job still runs it.
 | No. | Was | What | Size | State |
 |---|---|---|---|---|
 | PU-10 | ASK-01 | "On this computer" must be certain: a cloud model behind Ollama, or a system-wide proxy, can carry your words away today | S | **elsewhere** (your own computer) |
-| PU-11 | B7 | Behind a tunnel or a proxy the app can take a stranger for you. Only the page for keys looks for one today. **A game through a tunnel is to be refused**, in plain words | S | **being built** (`pu-holes`) |
-| PU-12 | B5 | The name of the adventure can be seen before joining | S | **being built** (`pu-holes`: mended there, not joined) |
-| PU-13 | B4 | One hero with impossible numbers makes a whole backup unreadable, and you hear of it only when you need it | M | **being built** (`pu-holes`) |
-| PU-14 | B6 | A page left open from an older version can wipe newer fields of the fight | S to M | **being built** (`pu-holes`) |
-| PU-15 | B3 | On Windows and macOS, a hero may be claimed twice by writing its id in other capitals (tried on an imitation, not on a real Windows disk) | S | **being built** (`pu-holes`) |
-| PU-16 | B, small | What is left of a refused request is read as the next one | S | **being built** (`pu-holes`) |
-| PU-17 | B, small | A player can send a line of 20 MB to the Story | S | **being built** (`pu-holes`) |
-| PU-18 | Credits | A page in Settings with the licence notes. There is none today | S | **being built** (`pu-holes`) |
+| PU-11 | B7 | Behind a tunnel or a proxy the app can take a stranger for you. Only the page for keys looks for one today. **A game through a tunnel is to be refused**, in plain words | S | **done** in 3.16.1 |
+| PU-12 | B5 | The name of the adventure can be seen before joining | S | **done** in 3.16.1 |
+| PU-13 | B4 | One hero with impossible numbers makes a whole backup unreadable, and you hear of it only when you need it | M | **done** in 3.16.1 |
+| PU-14 | B6 | A page left open from an older version can wipe newer fields of the fight | S to M | **done** in 3.16.1 |
+| PU-15 | B3 | On Windows and macOS, a hero may be claimed twice by writing its id in other capitals (tried on an imitation, not on a real Windows disk) | S | **done** in 3.16.1 |
+| PU-16 | B, small | What is left of a refused request is read as the next one | S | **done** in 3.16.1 |
+| PU-17 | B, small | A player can send a line of 20 MB to the Story | S | **done** in 3.16.1 |
+| PU-18 | Credits | A page in Settings with the licence notes. There is none today | S | **done** in 3.16.1 |
 
 Most of them touch `serve.py` or `tools/table.py`, so somebody who did not write it reviews it.
 
@@ -200,8 +200,8 @@ The words are put right in the README, the changelog and `ATTRIBUTION.md`. The w
 
 | What was said | What is true | Row |
 |---|---|---|
-| The checks run green on every push | They fail, all five jobs | PU-01 to PU-07 |
-| The licence note for the rules is shown in the app under Credits | There is no such page. The file ships with the app | PU-18 |
+| The checks run green on every push | Failed on 3.15.2, all five jobs. Mended in 3.16.0 | PU-01 to PU-07 |
+| The licence note for the rules is shown in the app under Credits | It is, at the end of Settings, since 3.16.1 | PU-18 |
 | Homebrew never leaves the computer | True for paid services the app knows. "Local" is judged by the address only | PU-10 |
 | The server enforces everything "without exception" | Coin gained, and how much Build lets you pick, are held on the screen only | PU-34 |
 | "Plays most like" compares with 94 subclasses | It says nothing until they are measured again | PU-79 |

@@ -447,11 +447,11 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
         # Public, like forgeOpen: every seat's lobby watches this to know
         # when to stop waiting. It is not a secret and it is not a permission.
         "started": bool(data.get("started")),
-        # Also public: the queue tells everyone what the room is playing.
-        # The NAME is already player-visible through redact_campaign; the
-        # rest of the campaign record never rides the table status.
-        "campaignId": data.get("campaignId"),
-        "campaignName": data.get("campaignName"),
+        # For every seat: the queue tells them what the room is playing.
+        # Nobody without one learns it, and the id is made of the name.
+        # The rest of the campaign record never rides the table status.
+        "campaignId": data.get("campaignId") if me else None,
+        "campaignName": data.get("campaignName") if me else None,
         # Which rules this table plays by, for a phone to say which it has. None: as the app plays.
         # The screens play by the campaign that is marked, also when the table was opened with another.
         "rules": _shown(data.get("open") and campaign_marked() or data.get("campaignId"))[1],
@@ -1788,6 +1788,8 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     if profile is None or profile.get("role") == "dm":
         return record
     out = dict(record)
+    if profile.get("role") == "unseated":      # the name is for the table, and the id is made of it
+        out.update(id="the-adventure", name="The adventure")
     out["factions"] = [
         {**{k: v for k, v in f.items() if k not in ("agenda", "ties")}, **_ties_for(f, profile)}
         for f in (record.get("factions") or [])
@@ -2224,7 +2226,7 @@ def redact_map(record: dict, profile: dict | None) -> dict | None:
     to read. What a pin opens is named only when they can read that too.
 
     Serve.py asks this one who may have the picture as well: whoever is given
-    no `image` here is refused it there.
+    no `image` here is refused it there. Whoever has no seat is given no picture.
     """
     if not isinstance(record, dict):
         return record
@@ -2232,9 +2234,12 @@ def redact_map(record: dict, profile: dict | None) -> dict | None:
         return record
     if record.get("shown", True) is not True:
         return None
+    unseated = profile.get("role") == "unseated"
+    if unseated and str(record.get("id")).startswith("map-camp-"):
+        return None                            # an older campaign's first map: its id is made of the adventure's name
     # Its place in the DM's list: a gap in the numbers is a map nobody told them of.
     out = {k: v for k, v in record.items() if k != "order"}
-    if profile.get("role") == "unseated":
+    if unseated:
         out.pop("image", None)                 # a table's map is for the table
         out.pop("picture", None)
     cache: dict = {}
@@ -2833,6 +2838,15 @@ def hidden_from(profile: dict | None, kind: str, record: dict | None) -> bool:
         return False
     return record is None or getattr(
         PLAYER_SEES[kind], "__wrapped__", PLAYER_SEES[kind])(record, profile) is None
+
+
+def unnamed(value):
+    """`value` without the id of its campaign or of a map, at any depth, for
+    whoever has no seat: they are made of the campaign's name. The first map of
+    an older campaign is `map-<its id>`, and is named where it is gone, too."""
+    if isinstance(value, dict):
+        return {k: unnamed(v) for k, v in value.items() if k not in ("campaignId", "mapId")}
+    return [unnamed(v) for v in value] if isinstance(value, list) else value
 
 
 def hidden_map(rid, profile: dict | None) -> bool:

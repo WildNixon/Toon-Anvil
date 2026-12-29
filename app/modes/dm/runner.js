@@ -215,6 +215,10 @@ export function snapshot() {
   };
 }
 
+/** Every field snapshot() can have. A new one goes in here too, or it is never taken away again. */
+const FIELDS = ['round', 'turn', 'started', 'showMonsterHp', 'fightId', 'gone', 'timers', 'call', 'notes', 'asked', 'early', 'casts',
+  'heard', 'struck', 'effects', 'combatants'];
+
 /** Replace local state with what the server has. */
 export function adopt(record) {
   if (!record) return false;
@@ -442,7 +446,7 @@ export async function publish({ quiet = false } = {}) {
 async function put(fight) {
   const body = { ...fight, edit: (base?.edit || 0) + 1, by: CLIENT_ID };
   try {
-    return await db.put('encounters', body, base || {}, { check: true });
+    return await db.put('encounters', body, base || {}, { check: true, knows: FIELDS });
   } catch (err) {
     // Nothing there yet, and we did not think there was: this is the first.
     if (err.status === 404 && !base) return db.put('encounters', body);

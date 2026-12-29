@@ -15,6 +15,30 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Added
+- **Credits, at the end of Settings.** Whose work ships with the app and on what terms: the rules,
+  the letters, the sounds, the pictures and the code.
+
+### Fixed
+- **A stranger behind a tunnel or a proxy is no longer taken for the DM.** A tunnel on your computer
+  looked like you, so whoever had its address could open a table or read everything. What comes
+  through one is now refused, with one sentence that says why. Your own wifi and this computer go on
+  as before. A tunnel that hides what it is cannot be told from you, so do not set one up.
+- **Whoever has not joined does not see the name of your adventure,** in the campaign, in the heroes
+  or in the Story, nor from an old map or a damaged file. It shows once they have a seat.
+- **One hero with impossible numbers no longer keeps a whole backup shut.** A level of 900 or a
+  Strength of 99 is put right when the file is read, and you are told what was changed. A hero that
+  cannot be read at all is left out, by name, and everything else comes back. Saving a backup says
+  it too, while you can still mend the hero. And such numbers are refused when a hero is saved.
+- **A page that was left open since an older version no longer wipes parts of the fight.** It sends
+  the fight without what it never heard of: timers, what a spell did, who was asked early. The
+  server keeps those now.
+- **A hero has one player on Windows and macOS too.** A second one could claim the hero by writing
+  its id in other capitals.
+- **What is left of a refused request is thrown away.** The server read it as the next request, and
+  did what it said.
+- **A player cannot send a line of 20 MB to the Story.** One MB at a time is the most.
+
 ## [3.16.0] - 2026-12-29
 
 A new measure for "Balance all", with help for friends in it, and nothing of a lined-up foe on

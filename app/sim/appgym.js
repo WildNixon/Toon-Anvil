@@ -10096,7 +10096,7 @@ export const SUITES = [
       },
       {
         id: 'table_carries_campaign',
-        title: 'The table says what the room is playing, to every seat',
+        title: 'The table says what the room is playing, to every seat and to nobody else',
         why: 'Before this, "which campaign" was a per-browser answer - an '
            + 'active flag plus localStorage - so the session itself never '
            + 'knew, and a player queueing in the lobby could not be told what '
@@ -10123,8 +10123,8 @@ export const SUITES = [
           c.eq(player.body.campaignName, 'Gym Campaign',
             'a seated player is told what the room is playing');
           const nobody = await table.status(null);
-          c.eq(nobody.body.campaignName, 'Gym Campaign',
-            'so is an unseated browser - it is a title, not a secret');
+          c.eq([nobody.body.campaignName, nobody.body.campaignId], [null, null],
+            'and whoever has not joined is not: neither its name nor its id');
 
           // Only the two display fields ride along. The record itself keeps
           // going through redact_campaign like always.

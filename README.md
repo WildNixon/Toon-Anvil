@@ -544,8 +544,8 @@ live watcher never starts, because nothing else can change your data.
 **What a join code is and is not.** It stops somebody on the same wifi
 wandering into your game by accident. It is **not authentication**: nothing is
 encrypted, and anyone determined who is already on your network can get past
-it. Use this on a network you trust — your home, not cafe or hotel wifi. Do not put
-it on the internet through a tunnel or a proxy: it is not safe for that yet. The
+it. Use this on a network you trust — your home, not cafe or hotel wifi. It is not
+for the internet: what comes through a tunnel or a proxy is refused. The
 app says the same thing where you turn it on rather than burying it here.
 
 Who may see and change what is held by the server, because a player's browser can

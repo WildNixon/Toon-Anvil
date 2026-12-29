@@ -534,14 +534,16 @@ class ServerAdapter {
    * somebody else changed since `base`. changeRecord() below is the caller.
    * `sure`: fields it asks about even when they are not changed here, or not there.
    * `restore`: it comes out of a backup, so what lay on a fight comes along.
+   * `knows`: every field of a fight this page writes. One that is not here and
+   * not in that list is kept: only a newer page can have written it.
    */
-  async put(kind, record, base = null, { check = false, wait = 0, restore = false, sure = [] } = {}) {
+  async put(kind, record, base = null, { check = false, wait = 0, restore = false, sure = [], knows = null } = {}) {
     const keys = base ? [...new Set([...changedKeys(base, record), ...sure])] : [];
     if (check && !keys.length) return base;
     // Out of a backup it is put back as it was: nothing ends or begins by it.
     const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : restore ? '?restore=1' : '';
     const body = check
-      ? { ...record, _was: Object.fromEntries(keys.map((k) => [k, base[k]])) } : record;
+      ? { ...record, _was: Object.fromEntries(keys.map((k) => [k, base[k]])), ...(knows ? { _knows: knows } : {}) } : record;
     try {
       const out = await this.#json(`/api/${kind}/${encodeURIComponent(record.id)}${only}`, {
         method: 'PUT', body: JSON.stringify(body), wait,
