@@ -225,8 +225,18 @@ console.log(JSON.stringify(out));""", 120)
         def change(app):
             text = (app / name).read_text(encoding="utf-8")
             self.assertIn(old, text)
-            (app / name).write_text(text.replace(old, new, 1), encoding="utf-8", newline="\n")
+            (app / name).write_bytes(text.replace(old, new, 1).encode("utf-8"))
         return change
+
+    def test_it_runs_when_its_folder_is_reached_through_a_link(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            link = Path(tmp) / "linked"
+            try:
+                link.symlink_to(ROOT, target_is_directory=True)
+            except OSError:
+                self.skipTest("this computer lets nobody make a link")
+            done = subprocess.run([NODE, str(link / TOOL), "no-such-scale"], capture_output=True, text=True, encoding="utf-8", timeout=60)
+            self.assertNotEqual((done.returncode, done.stdout + done.stderr), (0, ""), "it did nothing, and did not say so")
 
     def test_a_number_changed_by_hand_is_red(self):
         code, said = self.in_a_copy(self.swapped("sim/scales/subclass-numbers.js", '"band": 0.05', '"band": 0.06'))

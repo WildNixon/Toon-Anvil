@@ -39,7 +39,7 @@
  * Answers of both campaigns are kept on people's devices, so there is no way round that.
  */
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 
@@ -410,4 +410,6 @@ export const wordsOf = (numbers) => `// Written by "node tools/scales.mjs subcla
 export default ${JSON.stringify(numbers, null, 2)};
 `;
 
-if (isMainThread && process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
+// The name as typed can lead through a link (a Mac's temporary folder does): then it is the same file by another name.
+const typed = isMainThread && process.argv[1] && realpathSync(process.argv[1]);
+if (typed && typed === realpathSync(fileURLToPath(import.meta.url))) process.exitCode = await main(process.argv.slice(2));

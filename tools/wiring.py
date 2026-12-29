@@ -506,7 +506,7 @@ def main() -> int:
     print(f"{len(got['screens'])} screens, {len(got['files'])} files, {len(got['doors'])} doors, {len(got['kinds'])} kinds of record, {len(got['loose'])} loose")
     if "--check" in sys.argv:
         return 1 if not_waiting(got) or PAGE.read_text(encoding="utf-8") != page(got) else 0
-    PAGE.write_text(page(got), encoding="utf-8", newline="\n")
+    PAGE.write_bytes(page(got).encode("utf-8"))
     print(f"Written: {PAGE.relative_to(ROOT)}")
     return 0
 
