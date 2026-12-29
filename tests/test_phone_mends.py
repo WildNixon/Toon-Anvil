@@ -337,7 +337,7 @@ class Ways(Play):
 
 class Sums(unittest.TestCase):
     def node(self, script):
-        out = subprocess.run([NODE, "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, timeout=20)
+        out = subprocess.run([NODE, "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, encoding="utf-8", timeout=20)
         self.assertEqual(out.returncode, 0, out.stderr)
         return json.loads(out.stdout)
 
