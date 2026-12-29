@@ -104,6 +104,7 @@ class Words(Screens):
         page.goto(f"{self.base}/#sheet")
         self.shows(page, "Sap (not practised), Versatile (1d10)", "main .attack")
         self.assertTrue(lost)
+        self.assertLess(len(lost), 10, "the page asks for it again and again")
         self.assertEqual(page.locator("button.weapon-word").count(), 0)
 
     def test_a_class_without_masteries_is_told_so(self):
