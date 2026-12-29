@@ -295,7 +295,7 @@ export function phone(parts) {
       : tab === 'items' ? scroller('play:items', { class: 'f-pad' }, itemsPanel(d, redraw) || el('p', { class: 'fine' }, 'Nothing in the pack that is used up or used from a charge.'))
         : el('div', { class: 'f-board' }, checksBoard('play', d, parts.does, redraw));
     // What is asked is asked on every tab.
-    box = frame('play', { ...rows, look: el('div', { class: 'f-under' }, body, over || ''), say: said, look2: row });
+    box = frame('play', { ...rows, look: el('div', { class: 'f-under' }, over || '', body), say: said, look2: row });
   } else {
     const { say, act } = commandRows({ d, does: { ...parts.does, done: (c) => { if (fight && ['action', 'bonus'].includes(c.time) && !(c.kind === 'attack' && d.attacksPerAction > 1)) { useUp(fight, getState().characterId, c.time); redraw(); } } },
       pins: character.pins, fight, at: target && { id: target.id, name: target.name }, foes: foes.length, used: usedNow(fight, character.id), redraw, change });

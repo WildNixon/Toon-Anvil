@@ -22,6 +22,7 @@ import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import { ABILITY_NAMES, askedOf, nextUp, turnKeyOf } from '../../core/fight.js';
 import { tiltWords } from '../../core/tilts.js';
+import { isPhone } from '../layers.js';
 import { cardModel, pushRollCard } from './rollcard.js';
 import { safeRollPayload } from './dicerail.js';
 
@@ -237,7 +238,8 @@ function leftFor(fight, c) {
   } };
 }
 
-const PARTS = [['action', 'Action'], ['bonus', 'Bonus'], ['move', 'Move'], ['reaction', 'Reaction']];
+// The last word is for a phone, where four of them stand in half a line.
+const PARTS = [['action', 'Action', 'Action'], ['bonus', 'Bonus action', 'Bonus'], ['move', 'Movement', 'Move'], ['reaction', 'Reaction', 'Reaction']];
 
 /**
  * The spells this hero has cast from a slot this turn, for the bar to say. It
@@ -274,8 +276,8 @@ export function leftPanel(fight, redraw) {
   const { used, flip } = leftFor(fight, c);
   return el('div', { class: 'left-bar', role: 'group', 'aria-label': 'Used this turn' },
     el('span', { class: 'left-ask' }, 'Used'),
-    PARTS.map(([id, words]) => el('button', { class: 'left-one', type: 'button', 'aria-pressed': String(used.has(id)),
-      onClick: () => { flip(id); redraw(); } }, words)),
+    PARTS.map(([id, words, short]) => el('button', { class: 'left-one', type: 'button', 'aria-label': words, 'aria-pressed': String(used.has(id)),
+      onClick: () => { flip(id); redraw(); } }, isPhone() ? short : words)),
     slotSaid(fight, c));
 }
 

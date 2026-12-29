@@ -247,5 +247,5 @@ export function partyPhone(parts) {
   const [title, body, foot] = page;
   turnBanner();
   const asks = fightAsks(parts.redraw).filter((n) => !n.classList.contains('on-deck'));
-  return frame(`party-${pageOf('table')}`, { label: title, top: pageTop('table', 'Party', title, opens(parts.redraw)), look: [asks, body(parts)], foot: foot?.() });
+  return frame(`party-${pageOf('table')}`, { label: title, at: `table:${pageOf('table')}`, top: pageTop('table', 'Party', title, opens(parts.redraw)), look: [asks, body(parts)], foot: foot?.() });
 }

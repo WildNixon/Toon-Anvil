@@ -47,11 +47,13 @@ export async function readyCheck(title, { make, roll, kind = 'check', abilities 
       const target = now();
       const mode = { advantage: armed() === 'adv', disadvantage: armed() === 'dis' };
       const pull = Number(Boolean(own.advantage || mode.advantage)) - Number(Boolean(own.disadvantage || mode.disadvantage));
-      const chance = (...dice) => checkChance({ ...own, dice: [...(own.dice || []), ...dice], naturals: byFace(getState().tableRules, kind) }, target, mode);
+      const naturals = byFace(getState().tableRules, kind);
+      const chance = (...dice) => checkChance({ ...own, dice: [...(own.dice || []), ...dice], naturals }, target, mode);
       const p = target === null || own.fails ? null : chance();
       const hand = p === null || p >= 1 ? [] : inHand(getState().derived, kind).map((x) => `${chanceWords(chance(x)).figure} with ${x.from}`);
       const said = p === null ? null : chanceWords(p);
-      const need = target === null || own.dice?.length ? null : Math.max(1, target - own.mod);
+      // Where the face of a 20 or a 1 decides, it is 2 to 20. What cannot fail needs nothing.
+      const need = p === null || p >= 1 || own.dice?.length ? null : naturals ? Math.min(20, Math.max(2, target - own.mod)) : Math.max(1, target - own.mod);
       odds.replaceChildren(el('strong', {}, own.fails ? 'Fails' : said ? said.figure : sign(own.mod)), said ? el('span', { class: 'vh' }, `, ${said.words},`) : '', el('span', {}, own.fails ? inWords(getState().derived?.condition.fails || []) || 'by the rules' : said ? `against DC ${target}` : 'on the d20'));
       words.replaceChildren(...[need !== null && need <= 20 ? el('p', {}, el('b', { class: 'f-need' }, `${need}+`), pull > 0 ? ' on either die' : pull < 0 ? ' on both dice' : ' on the die')
         : need !== null ? el('p', { class: 'is-bad' }, `It needs ${need}, more than the die has.`) : null,

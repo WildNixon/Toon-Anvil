@@ -29,7 +29,7 @@
 import { askOf } from './casting.js';
 import { derive } from './derive.js';
 import { flankGives, foeEdge } from './fight.js';
-import { blowKey, checkChance, forecastAttack, forecastSpell, landsOn, needs, saveKey, shown } from './forecast.js';
+import { attackToHit, blowKey, checkChance, landsOn, needs, saveKey, shown, spellToHit } from './forecast.js';
 import { planSpell } from './spellcast.js';
 import { howItWorks } from './spellwork.js';
 
@@ -62,13 +62,13 @@ export function blowsOf(d, { spells = null, numbers = null, flank = null } = {})
   const saves = [];
   for (const atk of d.attacks || []) {
     for (const by of flank && melee(atk) ? [null, flank] : [null]) {
-      for (const lean of LEANS) hits.push(forecastAttack(atk, d, { ...lean, flank: by }).toHit);
+      for (const lean of LEANS) hits.push(attackToHit(atk, d, { ...lean, flank: by }));
     }
   }
   for (const spell of numbers ? spellsOf(d, spells) : []) {
     const mech = howItWorks(spell, numbers);
     const plan = planSpell(spell, mech, d);
-    if (plan?.kind === 'attack') for (const lean of LEANS) hits.push(forecastSpell(plan, d, lean).toHit);
+    if (plan?.kind === 'attack') for (const lean of LEANS) hits.push(spellToHit(plan, d, lean));
     const ask = askOf(spell, mech, plan, null, { d });
     if (ask) saves.push({ save: ask.save, dc: ask.dc, spell: spell.id });
   }

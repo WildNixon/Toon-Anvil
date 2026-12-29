@@ -15,7 +15,7 @@ import * as session from '../../core/session.js';
 import { CHEST, countOf } from '../../core/trade.js';
 import { isVeiled, UNSAID } from '../../core/veil.js';
 import { coinArt, itemArt, scene } from '../../ui/art.js';
-import { door, doors, frame, liveSheet, openPage, pageTop, partsSwitch, sheetToo, switcher } from '../../ui/frame.js';
+import { door, doors, frame, liveSheet, openPage, pageOf, pageTop, partsSwitch, sheetToo, switcher } from '../../ui/frame.js';
 import { builder, chestLine } from '../../ui/trade.js';
 import { aboutItem, describeItem } from './describe.js';
 import { unmade } from './magic.js';
@@ -137,7 +137,7 @@ function shopPage(p) {
         el('small', { class: 'p-few' }, gone && again ? `${again}.` : [dearer, item.reserve ? 'From under the counter' : '', fewWords(item, p.books)].filter(Boolean).join('. '))),
       el('span', { class: 'f-row-side' }, far ? el('s', {}, asPrice(price)) : asPrice(price), el('small', {}, gone ? 'Sold out' : far ? p.shortBy(price - d.copper) : `${left} left`))));
   };
-  return frame('shop', { label: shop.name, top: pageTop('shop', 'Market', shop.name, p.redraw, purse(d ? d.copper : null, p.purse)),
+  return frame('shop', { label: shop.name, at: `shop:${shop.id}`, top: pageTop('shop', 'Market', shop.name, p.redraw, purse(d ? d.copper : null, p.purse)),
     look: [p.regardLine(), el('p', { class: 'fine f-lead' }, [p.keeps(shop) || p.sells(shop), cart ? `New goods ${cart}` : ''].filter(Boolean).join('. '), '.'),
       el('ul', { class: 'f-rows goods-rows' }, rows.map(line)),
       rows.length ? null : el('p', { class: 'fine f-lead' }, all.length ? 'Nothing here is within your purse now.' : 'The shelves are empty.')],
@@ -197,7 +197,7 @@ function sellSheet(p, thing) {
 function sellPage(p, to) {
   const d = p.buyer;
   const things = d?.inventory || [];
-  return frame('sell', { label: 'Sell', top: pageTop('shop', 'Market', to ? `Sell at ${to.name}` : 'Sell', p.redraw, purse(d ? d.copper : null, p.purse)),
+  return frame('sell', { label: 'Sell', at: `shop:${pageOf('shop')}`, top: pageTop('shop', 'Market', to ? `Sell at ${to.name}` : 'Sell', p.redraw, purse(d ? d.copper : null, p.purse)),
     look: things.length ? [el('p', { class: 'fine f-lead' }, 'Gems and art fetch their full worth, anything else half.'),
       el('ul', { class: 'f-rows sell-rows' }, things.map((item) => {
         const each = p.offer(item);

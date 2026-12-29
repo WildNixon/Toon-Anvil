@@ -41,7 +41,7 @@ import {
 } from './recap.js';
 import { isPhone } from '../../ui/layers.js';
 import { pageOf } from '../../ui/frame.js';
-import { storyPhone } from './phone.js';
+import { journalDraft, storyPhone } from './phone.js';
 
 export const title = 'Chronicle';
 
@@ -341,12 +341,16 @@ function threadsPanel() {
 function journalPanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Journal'));
+  const hero = getState().characterId;
+  const begun = journalDraft.of(hero);
   const input = el('textarea', {
+    onInput: (e) => journalDraft.keep(hero, { text: e.target.value }),
     placeholder: 'What will you want to remember?', 'aria-label': 'Journal entry',
     'data-keep': 'chronicle:journal',
-  });
+  }, begun.text);
   panel.append(input);
-  const readers = readersField({ keep: 'chronicle:readers' });
+  const readers = readersField({ keep: 'chronicle:readers', value: begun.for });
+  readers.select.addEventListener('change', () => journalDraft.keep(hero, { for: readers.select.value }));
   panel.append(el('label', { class: 'journal-readers' }, el('span', { class: 'eyebrow' }, 'Who can read it?'),
     readers.select, readers.note));
   panel.append(el('div', { class: 'btnrow' },
@@ -356,6 +360,7 @@ function journalPanel() {
         const text = input.value.trim();
         if (!text) return toast('Write something first', 'bad');
         return record('journal', { text }, 'Added to the chronicle', () => {
+          journalDraft.drop(hero);
           // The one on the screen now: a redraw may have replaced this one.
           const field = container.querySelector('[data-keep="chronicle:journal"]');
           if (field) field.value = '';

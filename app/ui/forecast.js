@@ -83,8 +83,11 @@ export const pips = (left, most) => (most > 0 ? el('span', { class: 'f-pips' }, 
 
 /** The slots a spell can be cast from, and what each of them makes of it. */
 export function waysRow(ways, on, wordsFor, pick) {
-  return el('div', { class: 'f-ways', role: 'group', 'aria-label': 'Which slot' }, ways.map((w, i) => el('button', { type: 'button', 'aria-pressed': String(i === on), 'data-keep': `way:${i}`, onClick: () => pick(i) },
+  const row = el('div', { class: 'f-ways', role: 'group', 'aria-label': 'Which slot' }, ways.map((w, i) => el('button', { type: 'button', 'aria-pressed': String(i === on), 'data-keep': `way:${i}`, onClick: () => pick(i) },
     el('strong', {}, w.words, ' ', w.most ? pips(w.left, w.most) : null), el('small', {}, wordsFor(w)))));
+  // Nine of them are a line that is pushed sideways: the one that is on is in sight.
+  queueMicrotask(() => { const at = row.children[on]; if (at) row.scrollLeft = at.offsetLeft - row.offsetLeft - (row.clientWidth - at.offsetWidth) / 2; });
+  return row;
 }
 
 const fact = (k, v) => el('div', {}, el('dt', {}, k), el('dd', {}, v));

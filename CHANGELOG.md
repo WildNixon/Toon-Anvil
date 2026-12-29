@@ -26,7 +26,8 @@ and are left as they are.
 ## [3.17.0] - 2026-12-29
 
 Reload any page that is still open. Wide screens and the DM's page look as they did, but for the
-new rule about odds.
+new rule about odds and one thing: players are no longer sent the Armor Class of anyone in a fight
+but the heroes, on any screen.
 
 ### Added
 - **A new player's phone.** Every player screen is now one frame that does not scroll away: what

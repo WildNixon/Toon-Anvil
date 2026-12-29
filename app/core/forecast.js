@@ -33,12 +33,17 @@ function added(exprs, how) {
 }
 const signed = (n) => (n ? `${n > 0 ? '+' : ''}${n}` : '');
 
+/** What rollOwn() takes for a blow. For many blows this alone is enough: the damage is the long sum. */
+const toHitOf = ([atk, how]) => ({ mod: atk.attackBonus, dice: how.dice || [], advantage: Boolean(how.advantage), disadvantage: Boolean(how.disadvantage), critFrom: how.critRange || 20 });
+export const attackToHit = (atk, d, how = {}) => toHitOf(attackTerms(atk, d, how));
+export const spellToHit = (plan, d, how = {}) => toHitOf(spellTerms(plan, d, how));
+
 /** The terms of resolveAttack, as a player reads them. */
 function ofTerms([atk, how], times = 1) {
   const main = `${atk.damage}${signed(atk.damageBonus)}`;
   const exprs = [main, ...how.extraDamage.map((x) => x.dice)];
   return { kind: 'attack', name: atk.name, times,
-    toHit: { mod: atk.attackBonus, dice: how.dice || [], advantage: Boolean(how.advantage), disadvantage: Boolean(how.disadvantage), critFrom: how.critRange || 20 },
+    toHit: toHitOf([atk, how]),
     damage: added(exprs), crit: added(exprs, { crit: true, crits: how.crits }),
     parts: [{ dice: main, type: atk.damageTypes?.[0] || null, source: atk.name },
       ...how.extraDamage.map((x) => ({ dice: x.dice, type: x.type || null, source: x.source || null }))] };

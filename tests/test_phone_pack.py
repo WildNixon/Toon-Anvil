@@ -167,6 +167,27 @@ class ThePack(Pack):
         self.shows(page, "It is not in your pack any more", pack.OWN)
         self.assertEqual(page.locator(f"{pack.OWN} .f-main").count(), 0)
 
+    def test_a_tablet_turned_in_a_shop_stays_in_it_and_the_next_shop_opens_at_its_top(self):
+        page = self.small("shop")
+        page.click(".p-shop[data-shop='s1']")
+        page.wait_for_selector(".is-shop")
+        page.evaluate("() => { document.querySelector('.f-look').scrollTop = 200; }")
+        self.until(page, "() => document.querySelector('.f-look').scrollTop > 50")
+        page.wait_for_timeout(100)
+        page.click(".f-back")
+        page.click(".p-shop[data-shop='s1']")
+        page.wait_for_selector(".is-shop")
+        page.wait_for_timeout(100)
+        self.assertEqual(page.evaluate("() => document.querySelector('.f-look').scrollTop"), 0)
+        page.set_viewport_size({"width": 1200, "height": 820})
+        page.wait_for_selector("main .purse-bar")
+        page.set_viewport_size(SMALL)
+        page.wait_for_selector(".is-shop")
+        self.shows(page, "Wick", ".is-shop")
+        page.go_back()
+        page.wait_for_selector(".is-market")
+        self.assertEqual(page.crashed, [])
+
     def test_nothing_carried_yet(self):
         self.kim(inventory=[], currency={})
         page = self.small()

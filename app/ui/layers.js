@@ -29,7 +29,8 @@ let walking = false;             // off a line that nobody uses, back to the scr
 /** Put one on top. `shut` is called when Back takes it off. What this returns takes it off the list, and says nothing. */
 export function layer(shut) {
   if (!isPhone()) return () => {};
-  const top = layers.at(-1)?.depth || 0;
+  // One left open on another screen has no line here to stand on.
+  const top = Math.max(0, ...layers.map((x) => x.depth).filter(Number.isFinite));
   let depth = depthNow();
   if (depth <= top) {
     depth = top + 1;
@@ -58,8 +59,11 @@ globalThis.addEventListener?.('popstate', () => {
     if (walking) history.back();
     return;
   }
-  const off = layers.filter((x) => x.depth > depth).reverse();
-  layers = layers.filter((x) => x.depth <= depth);
+  // What lies on this screen first. What was left on another one goes only when nothing else does.
+  const over = layers.filter((x) => x.depth > depth);
+  const here = over.filter((x) => Number.isFinite(x.depth));
+  const off = (here.length ? here : over).reverse();
+  layers = layers.filter((x) => !off.includes(x));
   for (const one of off) one.shut();
   if (off.length) return;
   if (depth > was) { walking = true; history.back(); }        // forward, onto a line of something shut

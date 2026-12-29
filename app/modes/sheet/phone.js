@@ -115,7 +115,7 @@ function spells({ d, slots, does, choices }, ctx) {
 }
 
 const PAGES = {
-  checks: ['Checks', ({ d, does, redraw }) => checksBoard('hero', d, does, redraw)],
+  checks: ['Checks', ({ d, does, redraw }) => checksBoard('sheet:checks', d, does, redraw)],
   attacks: ['Attacks', attacks],
   spells: ['Spells', spells],
   features: ['Features', (p) => [p.d.resources.length || p.d.toggles.length ? p.powers(p.d) : null, p.kitPanel(p.d), p.readinessPanel(p.d), p.madeChoicesPanel(p.d), p.featuresPanel(p.d)]],
@@ -138,6 +138,6 @@ export function heroPhone(parts) {
   const ctx = { d, does, fight: liveRecord()?.started ? liveRecord() : null, redraw };
   const inside = body(parts, ctx);
   const own = id === 'checks';
-  return frame(`hero-${id}`, { label: title, top: pageTop('sheet', 'Hero', title, redraw), scroll: !own,
+  return frame(`hero-${id}`, { label: title, at: `sheet:${id}`, top: pageTop('sheet', 'Hero', title, redraw), scroll: !own,
     look: own ? el('div', { class: 'f-board' }, inside) : [parts.due(character) && id !== 'defences' ? parts.focusLine(d) : null, modeBar(parts.due(character)), inside] });
 }

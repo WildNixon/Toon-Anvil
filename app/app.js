@@ -1363,7 +1363,9 @@ watch('toast', (state) => {
 // The ribbon watches the store itself; nothing else needs these hooks now.
 watch('mode', () => { newest = renderMode(); });
 // A phone and a wide screen have layouts of their own, and somebody may turn a tablet or drag a window.
-onTurned(() => { if (!session.isDm()) renderMode(); });
+// Build and Combat are one screen for both, so there it is left as it stands, with what is typed.
+const TWO_LAYOUTS = ['now', 'fight', 'sheet', 'pack', 'shop', 'chronicle', 'rp', 'table'];
+onTurned(() => { if (!session.isDm() && TWO_LAYOUTS.includes(getState().mode)) renderMode(); });
 
 /* ------------------------------------------------------------------ */
 /* the level-up moment                                                 */

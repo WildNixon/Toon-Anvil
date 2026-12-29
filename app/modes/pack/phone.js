@@ -187,7 +187,7 @@ function hub(parts) {
   return box;
 }
 
-const tradePage = ({ character, redraw }) => frame('trades', { label: 'Give or trade', top: pageTop('pack', 'Pack', 'Give or trade', redraw),
+const tradePage = ({ character, redraw }) => frame('trades', { label: 'Give or trade', at: 'pack:trades', top: pageTop('pack', 'Pack', 'Give or trade', redraw),
   look: [el('p', { class: 'fine f-lead' }, 'Hand something to another hero, ask for something back, or put it in the chest you all share.'), tradesOf(character.id)] });
 
 /** Nobody's pack to look into. `more` is what can be done about it. */

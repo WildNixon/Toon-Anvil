@@ -19,12 +19,12 @@ import { wouldAsk } from '../modes/sheet/agree.js';
 import { arm, armed, takeRollMode } from '../modes/sheet/rollmode.js';
 import { forecastPanel, isFree, pips, spellCard, waysRow, workOut } from './forecast.js';
 import { art } from './art.js';
-import { liveSheet, sheetToo, switcher } from './frame.js';
+import { focusOn, liveSheet, sheetToo, switcher } from './frame.js';
 import { icon } from './icons.js';
 import { askSheet } from './kit.js';
 import { layer } from './layers.js';
 
-let ready = null;            // { hero, key, way, at, off }
+let ready = null;            // { hero, key, way: what it is paid with, at, off, place }
 let known = false;           // what the spells do in numbers is here
 const BOUNCE_MS = 250;       // a thumb that bounces has not said yes
 
@@ -34,9 +34,9 @@ export const isReady = () => Boolean(ready && ready.hero === getState().characte
 export function unready() { if (!ready) return; ready.off(); ready = null; takeRollMode(); }
 
 /** Read what the spells do in numbers, once. True the first time it is here: what stands on the screen can say more now. */
-async function learn() {
+async function learn(does) {
   if (known) return false;
-  const [x] = await Promise.all([spellNumbers(), loadMaterials()]).catch(() => []);
+  const [x] = await Promise.all([spellNumbers(), loadMaterials(), does.learn()]).catch(() => []);
   const news = Boolean(x) && !known;
   if (x) known = true;
   return news;
@@ -51,7 +51,18 @@ const purpose = (d) => (spell) => {
 const PICS = { attack: 'combat', spell: 'spell', act: 'now', use: 'now', stance: 'claws', gone: 'die' };
 const picOf = (c) => (c.kind === 'spell' && art('schools', String(c.spell.school || '').toLowerCase())) || icon(PICS[c.kind], 22);
 const levelOf = (s) => (s.level ? `Level ${s.level}` : 'Cantrip');
-const wayOf = (c) => c.ways[Math.min(ready?.way || 0, c.ways.length - 1)] || c.ways[0];
+/** What a way is, whatever stands before it: the list is made anew with every drawing, and a slot that comes back moves the rest. */
+const wayKey = ({ how: h, level }) => JSON.stringify([level, h.slot ? Boolean(h.slot.pact) : null, h.pool || null, Boolean(h.free), Boolean(h.ritual)]);
+const placeOf = (c) => Math.max(0, c.ways.findIndex((w) => wayKey(w) === ready?.way));
+/** The way that was chosen. One that is gone leaves the first, and no tap that was meant for the other casts it. */
+function wayOf(c) {
+  const way = c.ways[placeOf(c)];
+  if (ready && way && ready.way !== wayKey(way)) {
+    if (ready.way !== null) ready.at = performance.now();
+    ready.way = wayKey(way);
+  }
+  return way;
+}
 
 /** What stands under its name while it is not ready. */
 function under(c, d) {
@@ -73,25 +84,30 @@ function termsOf(c, d, way) {
   return { plan, ask, targets, d, how: castHow(plan, () => ({ advantage: armed() === 'adv', disadvantage: armed() === 'dis' })) };
 }
 const wordsFor = (c, d) => (w) => { const t = termsOf(c, d, w); return castWords(t.plan, t.targets) || 'as its text says'; };
-const warnOf = (c, way) => wouldAsk(c.spell, way.how, null).join(' ');
+const warnOf = (c, way, does) => wouldAsk(c.spell, way.how, null, { alone: (level) => does.alone(c.spell.id, level) }).join(' ');
 
 async function run(c, way, does, redraw) {
+  const place = ready?.place;
   ready?.off();
   ready = null;
   redraw();
-  if (c.kind === 'attack') await does.rollAttack(c.atk, getState().derived);
-  else if (c.kind === 'spell') await does.cast(c.spell, way.how);
-  else if (c.kind === 'stance') { await does.stand('rage', c.on ? 'calm' : 'raging'); redraw(); }
-  else if (c.kind === 'act') await does.useAction(c.action);
-  else await does.spend(c.pool);
-  does.done?.(c);
+  if (place) focusOn(place);
+  // Each says whether it was done: called off or refused, nothing was used.
+  let did;
+  if (c.kind === 'attack') did = await does.rollAttack(c.atk, getState().derived);
+  else if (c.kind === 'spell') did = await does.cast(c.spell, way.how);
+  else if (c.kind === 'stance') { did = await does.stand('rage', c.on ? 'calm' : 'raging'); redraw(); }
+  else if (c.kind === 'act') did = await does.useAction(c.action);
+  else did = await does.spend(c.pool);
+  if (did) does.done?.(c);
 }
 
-/** Make one ready. `at` is remembered, so that a bounce does not roll it. */
-function makeReady(c, redraw) {
+/** Make one ready. `at` is remembered, so that a bounce does not roll it, and `place` is where the focus goes back to. */
+function makeReady(c, redraw, place) {
   ready?.off();
-  ready = { hero: getState().characterId, key: c.key, way: 0, at: performance.now(), off: layer(() => { ready = null; takeRollMode(); redraw(); }) };
+  ready = { hero: getState().characterId, key: c.key, way: null, place, at: performance.now(), off: layer(() => { ready = null; takeRollMode(); redraw(); focusOn(place); }) };
   redraw();
+  focusOn('ready:go');
 }
 
 const isSpell = (c) => c.kind === 'spell';
@@ -99,7 +115,7 @@ const isSpell = (c) => c.kind === 'spell';
 function card(c, d, does, fight, at, redraw) {
   // An attack roll may have Advantage that only the player knows of.
   const lean = (again) => switcher('How it is rolled', [['', 'Normal'], ['adv', 'Advantage'], ['dis', 'Disadvantage']], armed() || '', (m) => { arm(m || null); again(); });
-  return spellCard(c.spell, { lean, other: otherTime(c.spell), ways: c.ways, on: ready?.way || 0, off: c.off, wordsFor: wordsFor(c, d), warn: (w) => warnOf(c, w),
+  return spellCard(c.spell, { lean, other: otherTime(c.spell), ways: c.ways, on: placeOf(c), off: c.off, wordsFor: wordsFor(c, d), warn: (w) => warnOf(c, w, does),
     forWay: (w) => workOut({ kind: 'spell', spell: c.spell, terms: termsOf(c, d, w), fight, at, mode: armed() }),
     cast: (w) => run(c, w, does, redraw) });
 }
@@ -109,7 +125,7 @@ let opening = false;      // the numbers are a big file: on a slow phone they pr
 export async function openSpell(c, { d, does, fight = null, at = null, redraw }) {
   if (opening) return;
   opening = true;
-  try { await learn(); } finally { opening = false; }
+  try { await learn(does); } finally { opening = false; }
   if (!await card(c, d, does, fight, at, redraw)) takeRollMode();
 }
 
@@ -130,19 +146,23 @@ function readyRows(c, { d, does, fight, at, foes, redraw, change }) {
   const way = wayOf(c);
   const rolls = c.kind === 'attack' || isSpell(c);
   const one = rolls ? workOut({ kind: c.kind, spell: c.spell, terms: termsOf(c, d, way), fight, at, mode: armed() }) : null;
-  const more = [isSpell(c) ? el('button', { type: 'button', class: 'f-link', onClick: () => card(c, d, does, fight, at, redraw) }, 'Spell card') : null,
+  const more = [isSpell(c) ? el('button', { type: 'button', class: 'f-link', 'data-keep': 'ready:card',
+    // How it is rolled can be changed in there, and that stands here too.
+    onClick: () => card(c, d, does, fight, at, redraw).then((cast) => { if (!cast) redraw(); }) }, 'Spell card') : null,
     rolls && (c.kind === 'attack' || one.f.kind === 'attack') ? el('button', { type: 'button', class: 'f-link', 'data-keep': 'ready:change', onClick: change }, 'Change') : null].filter(Boolean);
   const aims = rolls && !at && foes > 1 && one.key ? 'Tap a foe to aim at it.' : '';
-  const panel = one ? forecastPanel(one, { more, warn: isSpell(c) ? warnOf(c, way) : '', note: [aims, one.f.note].filter(Boolean).join(' ') })
+  const panel = one ? forecastPanel(one, { more, warn: isSpell(c) && way ? warnOf(c, way, does) : '', note: [aims, one.f.note].filter(Boolean).join(' ') })
     : el('div', { class: 'f-cast' }, el('div', { class: 'f-odds is-text' }, icon(PICS[c.kind], 34)), el('div', { class: 'f-cast-words' }, el('p', {}, el('strong', {}, c.name)),
       el('p', {}, c.kind === 'stance' ? (c.on ? 'It ends, and what it gave ends with it.' : `Spends 1 of the ${c.pool?.current} left. The bonus goes into your Strength attacks.`)
         : c.pool ? `Spends from the ${c.pool.current} left.` : c.action?.text || 'Its text says what it does.')));
   const yes = c.kind === 'spell' ? 'Cast' : c.kind === 'attack' ? 'Roll' : 'Use';
-  const go = el('button', { type: 'button', class: 'f-cmd is-go', 'data-keep': 'ready:go', disabled: Boolean(c.off),
+  // With the slots gone a Ritual is still a way.
+  const off = way?.how.ritual ? null : c.off;
+  const go = el('button', { type: 'button', class: 'f-cmd is-go', 'data-keep': 'ready:go', disabled: Boolean(off),
     onClick: () => { if (performance.now() - ready.at > BOUNCE_MS) run(c, way, does, redraw); } },
-  el('span', { class: 'f-cmd-pic' }, picOf(c)), el('span', { class: 'f-cmd-words' }, el('strong', {}, `${yes} ${c.name}`), el('small', {}, c.off || (way?.how.ritual ? 'As a Ritual, no slot' : yes === 'Use' ? 'Tap again to use it' : `Tap again to ${yes.toLowerCase()}${way && isFree(way) ? ', free' : way?.how.pool ? `, ${way.words.split(', ').at(-1)}` : ''}`))));
-  const back = el('button', { type: 'button', class: 'f-cmd', 'data-keep': 'ready:back', onClick: () => { unready(); redraw(); } }, el('span', { class: 'f-cmd-words' }, el('strong', {}, 'Back'), el('small', {}, 'nothing is spent')));
-  return { say: panel, act: [c.ways.length > 1 ? waysRow(c.ways, c.ways.indexOf(way), wordsFor(c, d), (i) => { ready.way = i; redraw(); }) : null, el('div', { class: 'f-cmds is-ready' }, go, back)] };
+  el('span', { class: 'f-cmd-pic' }, picOf(c)), el('span', { class: 'f-cmd-words' }, el('strong', {}, `${yes} ${c.name}`), el('small', {}, off || (way?.how.ritual ? 'As a Ritual, no slot' : yes === 'Use' ? 'Tap again to use it' : `Tap again to ${yes.toLowerCase()}${way && isFree(way) ? ', free' : way?.how.pool ? `, ${way.words.split(', ').at(-1)}` : ''}`))));
+  const back = el('button', { type: 'button', class: 'f-cmd', 'data-keep': 'ready:back', onClick: () => { const { place } = ready; unready(); redraw(); focusOn(place); } }, el('span', { class: 'f-cmd-words' }, el('strong', {}, 'Back'), el('small', {}, 'nothing is spent')));
+  return { say: panel, act: [c.ways.length > 1 ? waysRow(c.ways, c.ways.indexOf(way), wordsFor(c, d), (i) => { ready.way = wayKey(c.ways[i]); redraw(); }) : null, el('div', { class: 'f-cmds is-ready' }, go, back)] };
 }
 
 function button(c, i, { d, redraw, used }) {
@@ -150,7 +170,7 @@ function button(c, i, { d, redraw, used }) {
   const spent = !c.off && used?.has(c.time) ? `${{ action: 'Action', bonus: 'Bonus action', reaction: 'Reaction' }[c.time]} used` : '';
   return el('button', { type: 'button', class: `f-cmd${c.off || spent ? ' is-off' : ''}`, 'data-cmd': c.key, 'data-keep': `cmd:${i}`, onClick: () => {
     if (c.kind === 'gone') { toast(`${c.name} is not ready now. Its place is kept: change it under More.`, 'info'); return; }
-    makeReady(c, redraw);
+    makeReady(c, redraw, `cmd:${i}`);
   } }, el('span', { class: 'f-cmd-pic' }, picOf(c)), el('span', { class: 'f-cmd-words' }, el('strong', {}, c.name), el('small', {}, spent || under(c, d))),
   el('span', { class: `f-pin${c.pinned ? ' is-mine' : ''}`, 'aria-hidden': 'true' }, String(i + 1)));
 }
@@ -184,7 +204,7 @@ async function openMore({ d, does, redraw }) {
     paint();
     return box;
   }, 'Back');
-  if (picked) makeReady(picked, redraw); else redraw();
+  if (picked) makeReady(picked, redraw, 'cmd:more'); else redraw();
 }
 
 /**
@@ -198,7 +218,7 @@ async function openMore({ d, does, redraw }) {
  */
 export function commandRows(ctx) {
   const { d, does } = ctx;
-  if (!known) learn().then((news) => { if (news) ctx.redraw(); });
+  if (!known) learn(does).then((news) => { if (news) ctx.redraw(); });
   const all = commandsOf(d, does.spells(d));
   const c = isReady() && all.find((x) => x.key === ready.key);
   if (c) return readyRows(c, ctx);

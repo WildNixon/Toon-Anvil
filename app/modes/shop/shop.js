@@ -18,7 +18,7 @@ import { offerDice } from '../sheet/extras.js';
 import { COIN_CP, fromCopper, subtractCoins, toCopper } from '../../core/rules2024.js';
 import { saveCharacter, go } from '../../app.js';
 import { isVeiled, UNSAID } from '../../core/veil.js';
-import { isPhone, pageOf, sheetToo } from '../../ui/frame.js';
+import { isPhone, openPage, pageOf, sheetToo } from '../../ui/frame.js';
 import { askSheet } from '../../ui/kit.js';
 import { asPrice, haggleRules, offerFor, repute } from './pricing.js';
 import {
@@ -106,8 +106,11 @@ const onSign = (s) => [s.type, regardNow(s, events), wares(null, s).map(({ price
 const onShow = () => JSON.stringify([kept.map((s) => [s.id, s.name]), isPhone() && !shop && kept.map(onSign),
   shop && [counter(), regardNow(shop, events), haggleRules(shop), door(), onShelf(shop).map(asked)]]);
 
+let wide = false;                // how it was drawn last
+const turned = () => { const was = wide; wide = false; return was; };
 function draw() {
   if (isPhone()) { drawPhone(); return; }
+  wide = true;
   container.innerHTML = '';
   container.append(purseBar());
   // One wide picture at a time: with a stall open, the stall is where you are.
@@ -124,6 +127,8 @@ function draw() {
 
 /** The page that is open says which shop this is about: its own, or the one the pack is sold to. */
 function drawPhone() {
+  // A tablet that was turned with a shop open stands in that shop.
+  if (turned() && shop && !pageOf('shop')) { openPage('shop', shop.id, draw); return; }
   const page = pageOf('shop');
   shop = kept.find((s) => s.id === page?.replace(/^sell:/, '')) || null;
   container.replaceChildren(marketPhone(parts, page));

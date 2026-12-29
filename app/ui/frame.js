@@ -40,12 +40,13 @@ const row = (name, what) => (list(what).length ? el('div', { class: `f-${name}` 
 
 /**
  * A screen of rows. `name` is for its style and for what was scrolled. `scroll`
- * is false for a scene, which fills its row and is not longer than it.
+ * is false for a scene, which fills its row and is not longer than it. `at` is the page
+ * it stands on, screen:id: opened again, or for another shop, it begins at its top.
  */
-export function frame(name, { label, top, look, say, act, foot, scroll = true, look2 = null }) {
+export function frame(name, { label, top, look, say, act, foot, at = name, scroll = true, look2 = null }) {
   const box = el('section', { class: `frame is-${name}`, 'aria-label': label || null },
     row('top', top),
-    scroll ? scroller(name, { class: 'f-look' }, list(look)) : el('div', { class: 'f-look' }, list(look)),
+    scroll ? scroller(at, { class: 'f-look' }, list(look)) : el('div', { class: 'f-look' }, list(look)),
     row('say', say), look2, row('act', act), row('foot', foot));
   watchLook(box.querySelector('.f-look'));
   return box;
@@ -97,7 +98,21 @@ listen('pointerup', (e) => {
 
 /* ---------- pages behind a door ---------- */
 
-const open = new Map();          // screen -> { id, off }
+/**
+ * The control that was pressed has gone with the redraw: the focus goes on to the one
+ * with this data-keep, and not back to the start of the page. Whoever has it already
+ * (a sheet that opened) keeps it.
+ */
+export function focusOn(keep) {
+  if (!keep) return;
+  setTimeout(() => {
+    const at = document.activeElement;
+    if (!isPhone() || (at && at !== document.body)) return;
+    document.querySelector(`main [data-keep="${CSS.escape(keep)}"]`)?.focus({ preventScroll: true });
+  }, 0);
+}
+
+const open = new Map();          // screen -> { id, off, door }
 globalThis.addEventListener?.('hashchange', () => {
   const here = screenIn(location.hash.slice(1));
   // Whoever goes away comes back to the hub.
@@ -110,22 +125,26 @@ export const pageOf = (screen) => open.get(screen)?.id || null;
 export function openPage(screen, id, redraw) {
   const was = open.get(screen);
   if (was) { was.id = id; } else {
-    const off = layer(() => { open.delete(screen); redraw(); });
-    open.set(screen, { id, off });
+    const door = document.activeElement?.dataset?.keep;
+    const off = layer(() => { open.delete(screen); redraw(); focusOn(door); });
+    open.set(screen, { id, off, door });
   }
-  places.delete(`${screen}:${id}`);
+  for (const key of places.keys()) if (key === `${screen}:${id}` || key.startsWith(`${screen}:${id}:`)) places.delete(key);
   redraw();
+  focusOn('page:back');
 }
 export function closePage(screen, redraw) {
-  open.get(screen)?.off();
+  const was = open.get(screen);
+  was?.off();
   open.delete(screen);
   redraw();
+  focusOn(was?.door);
 }
 
 /** The top row of a page: the way back, its name, and what else belongs there. */
 export const pageTop = (screen, hub, title, redraw, ...more) => [
-  el('button', { type: 'button', class: 'f-back', onClick: () => closePage(screen, redraw) }, el('span', { 'aria-hidden': 'true' }, '\u2039 '), hub),
-  el('h2', { class: 'f-title' }, title), ...more];
+  el('button', { type: 'button', class: 'f-back', 'data-keep': 'page:back', 'aria-describedby': 'page-title', onClick: () => closePage(screen, redraw) }, el('span', { 'aria-hidden': 'true' }, '\u2039 '), hub),
+  el('h2', { class: 'f-title', id: 'page-title' }, title), ...more];
 
 /* ---------- a sheet that goes along with the screen ---------- */
 

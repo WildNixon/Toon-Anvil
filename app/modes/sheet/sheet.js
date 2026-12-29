@@ -1568,7 +1568,8 @@ export const myNight = () => { const { character, derived } = getState(); return
 /** What a hero does, for the screens of a phone: the same rolls, castings and checks as here. */
 export const hands = { rollAttack, cast: (spell, how) => cast(spell, how), useAction: useFeatureAction, stand,
   spend: (pool) => (pool.gives ? recover(pool) : pool.die || pool.most > 1 ? spendMany(pool) : spendResource(pool, 1)),
-  spells: castable, lost: (d) => lostLines(spellsOf(d).lost), rollInitiative, rollCheck, abilityOwn, rollAbility, saveOwn, rollSave, toolLines, chart: scoreShape, help: () => helpButton() };
+  // What a spell gives and how long it is held. Lost, the words say a little less.
+  learn: () => needEffects().catch(() => null), alone: (id, level) => Boolean(fx?.lastsAlone(id, level)), spells: castable, lost: (d) => lostLines(spellsOf(d).lost), rollInitiative, rollCheck, abilityOwn, rollAbility, saveOwn, rollSave, toolLines, chart: scoreShape, help: () => helpButton() };
 
 async function endTurn() {
   const { character, derived } = getState();

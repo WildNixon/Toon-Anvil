@@ -16,7 +16,7 @@ import { nightsOf } from '../../core/chartdata.js';
 import { handoutsOf, shownRecaps } from '../table/notes.js';
 import { scene } from '../../ui/art.js';
 import { classOf, crest } from '../../ui/classes.js';
-import { door, doors, frame, liveSheet, openPage, pageOf, pageTop, partsSwitch, scroller, sheetToo, switcher } from '../../ui/frame.js';
+import { door, doors, frame, isPhone, liveSheet, openPage, pageOf, pageTop, partsSwitch, scroller, sheetToo, switcher } from '../../ui/frame.js';
 import { icon } from '../../ui/icons.js';
 import { suggestForm, suggestedList } from '../../ui/suggest.js';
 import { go } from '../../app.js';
@@ -43,8 +43,10 @@ export function overTheKeys(sheet) {
 
 const drafts = new Map();         // hero -> { text, for }: a sheet can be shut by a slip of the thumb
 const draftOf = (id) => drafts.get(id) || { text: '', for: 'dm' };
+/** The same for the field of a wide screen, so that a tablet can be turned while somebody writes. */
+export const journalDraft = { of: draftOf, keep: (id, what) => { drafts.set(id, { ...draftOf(id), ...what }); }, drop: (id) => { drafts.delete(id); } };
 window.addEventListener('beforeunload', (e) => {
-  if (![...drafts.values()].some((d) => d.text.trim())) return;
+  if (!isPhone() || ![...drafts.values()].some((d) => d.text.trim())) return;
   e.preventDefault();
   e.returnValue = '';
 });

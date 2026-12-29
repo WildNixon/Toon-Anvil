@@ -245,8 +245,8 @@ function formPanel(spec, sheet = false) {
     }
     input.dataset.keep = `beat:${spec.title}:${f.key}`;
     if (!input.parentNode) wrap.append(input);
-    // A sheet can be shut by a slip of the thumb, and is filled again with every drawing.
-    if (sheet) input.addEventListener('input', () => { if (input.value !== (f.value || '')) { f.value = input.value; f.typed = true; } });
+    // A sheet can be shut by a slip of the thumb, and is filled again with every drawing. A tablet that is turned goes on in one.
+    input.addEventListener('input', () => { if (input.value !== (f.value || '')) { f.value = input.value; f.typed = true; } });
     form.append(wrap);
     inputs.push({ f, input });
   }
