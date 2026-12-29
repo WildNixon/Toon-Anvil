@@ -1884,7 +1884,9 @@ class Handler(SimpleHTTPRequestHandler):
         path = kind_dir("characters") / f"{cid}.json"
         with _write_lock:
             together.mend(DATA)
-            if cid.lower() in mod.NO_HERO or not path.exists():
+            # By the letters of its file: Windows and macOS open ann.json for ANN
+            # as well, and "ANN" is a second claim that no list here knows.
+            if cid.lower() in mod.NO_HERO or not path.exists() or path.name not in os.listdir(path.parent):
                 return {"ok": False, "error": "that hero is not here any more."}
             try:
                 hero = read_record(path)

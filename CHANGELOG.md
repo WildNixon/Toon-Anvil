@@ -29,6 +29,8 @@ and are left as they are.
 - **A page that was left open since an older version no longer wipes parts of the fight.** It sends
   the fight without what it never heard of: timers, what a spell did, who was asked early. The
   server keeps those now.
+- **A hero has one player on Windows and macOS too.** A second one could claim the hero by writing
+  its id in other capitals.
 
 ## [3.15.2] - 2026-12-27
 

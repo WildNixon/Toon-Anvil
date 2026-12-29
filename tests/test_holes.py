@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import shutil
 import subprocess
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from tests._harness import ROOT, LiveServer, serve, table
@@ -232,6 +234,43 @@ class AnOldPage(LiveServer):
     def test_an_odd_list_is_no_list(self):
         for odd in ("casts", {"casts": 1}, 3):
             self.assertIn("casts", self.turn("casts", knows=odd))
+
+
+class OtherCapitals(LiveServer):
+    """B3: on Windows and macOS ann.json is found under ANN too. Imitated here: this disk tells the two apart."""
+
+    def setUp(self):
+        super().setUp()
+        there, read = Path.exists, serve.read_record
+
+        def real(path):
+            names = os.listdir(path.parent) if there(path.parent) else []
+            return path.parent / next((n for n in names if n.lower() == path.name.lower()), path.name)
+
+        for what in (mock.patch.object(Path, "exists", lambda path, **more: there(real(path), **more)),
+                     mock.patch.object(serve, "read_record", lambda path: read(real(path)))):
+            what.start()
+            self.addCleanup(what.stop)
+        self.sandbox.write_record("characters", "ann", ANN)
+        self.dm = self.open_table()
+        self.kim, self.bob = (self.join(self.dm["code"], who)["token"] for who in ("Kim", "Bob"))
+
+    def claim(self, hero, token):
+        return self.post("/api/table/claim", {"characterId": hero}, token=token).status
+
+    def owners(self):
+        return [p["characterIds"] for p in table.read()["profiles"].values() if p["characterIds"]]
+
+    def test_a_hero_has_one_player(self):
+        self.assertEqual(self.claim("ann", self.kim), 200)
+        for other in ("ANN", "Ann", "ann"):
+            self.assertEqual(self.claim(other, self.bob), 409, other)
+        self.assertEqual(self.owners(), [["ann"]])
+
+    def test_nor_by_being_first(self):
+        self.assertEqual(self.claim("ANN", self.bob), 409)
+        self.assertEqual(self.claim("ann", self.kim), 200)
+        self.assertEqual(self.owners(), [["ann"]])
 
 
 if __name__ == "__main__":
