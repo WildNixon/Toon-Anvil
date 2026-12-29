@@ -15,7 +15,7 @@ import { inWords } from '../core/store.js';
 /** How much each trait counts. How a class fights is three of them, 5 of 13. */
 const WEIGHT = { ability: 3, die: 2, saves: 1, armour: 1.5, weapons: 0.5, magic: 2.5, strikes: 1.5, helps: 1 };
 /** Nearer to the first than this is as good a match: one trait of the smaller ones decides between them. */
-const TIE = 0.08;
+export const TIE = 0.08;
 /** Less alike than this, the first is only the least unlike. */
 export const FAR = 0.62;
 

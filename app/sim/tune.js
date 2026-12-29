@@ -21,8 +21,9 @@ import { derive } from '../core/derive.js';
 import { makeCharacter } from './campaign.js';
 import { inert, notWeighed, ruled } from './executable.js';
 import { playFitted } from './fitted.js';
-import { MEASURED_BY } from './measured.js';
+import { byOf, CAMPAIGN, rulesFor, WRITTEN } from './measured.js';
 import { unweighed } from './ownhero.js';
+import { scoreWritten } from './written.js';
 
 /** SRD sibling each homebrew subclass is measured against. */
 export const SIBLING = {
@@ -53,8 +54,9 @@ const DICE_STEPS = ['1d4', '1d6', '1d8', '1d10', '1d12', '2d6', '2d8', '2d10', '
  *
  * `holds(pool, level)` says how many uses a pool has when a feature of that
  * level is gained. No price is raised above it, for then nobody could pay it.
+ * `campaign` says which campaign is asked what it weighs.
  */
-export function findKnobs(brew, holds = () => 6) {
+export function findKnobs(brew, holds = () => 6, campaign = null) {
   const knobs = [];
   brew.features.forEach((f, fi) => {
     (f.effects || []).forEach((eff, ei) => {
@@ -93,7 +95,7 @@ export function findKnobs(brew, holds = () => 6) {
           },
         });
       }
-      if (eff.type === 'action_option' && eff.cost?.amount && inert(eff) !== 'all') {
+      if (eff.type === 'action_option' && eff.cost?.amount && inert(eff, null, campaign) !== 'all') {
         knobs.push({
           ...at, id: `${f.id}.cost`, path: 'cost.amount', kind: 'int',
           label: `${f.name}: resource cost`,
@@ -134,8 +136,12 @@ export const FALL_SCALE = 0.25;
  * action that does nothing at all made a subclass "121% over". What is left out
  * so is named beside the number (notWeighed in executable.js), and neither side
  * is played with it (fitted.js).
+ *
+ * All that is the first campaign. Two of the written one (written.js) have
+ * measures of their own, and three parts: scoreWritten().
  */
 export function score(mine, sib) {
+  if (mine.hits !== undefined && sib.hits !== undefined) return scoreWritten(mine, sib);
   const rel = (a, b) => (b === 0 ? (a === 0 ? 0 : 1) : (a - b) / Math.abs(b));
   const dDmg = rel(mine.stDpr, sib.stDpr);
   const dSurv = -(mine.fallRate - sib.fallRate) / FALL_SCALE;
@@ -155,21 +161,27 @@ export const wordOf = (composite, left = [], band = HOW.band) => (Math.abs(compo
 /**
  * What no fight weighs in a subclass of one of the standard classes and its
  * sibling has not, what is only in words among it: a number made stronger would
- * make up for just that. `book` is { spells, mechanics }.
+ * make up for just that. `book` is { spells, mechanics }, and `campaign` the
+ * one that is asked, or its id; without it the first.
  */
-export function leftOut(brew, sources, book = null) {
+export function leftOut(brew, sources, book = null, campaign = null) {
   const classId = String(brew.class || '').toLowerCase();
   const its = (sources.classes || []).find((c) => c.id === classId)?.subclasses?.find((s) => s.id === SIBLING[classId]);
   const beside = its && ruled(its, classId, sources.srdEffects);
-  const named = notWeighed(brew, beside, book);
-  return [...named, ...(book ? unweighed(brew, beside, book).filter((x) => !named.some((n) => n.name === x.name)) : [])];
+  const named = notWeighed(brew, beside, book, campaign);
+  return [...named, ...(book ? unweighed(brew, beside, book, campaign).filter((x) => !named.some((n) => n.name === x.name)) : [])];
 }
 
 /**
  * How a subclass is balanced, on the bench and in "Balance all" alike: another
  * number here would be another answer there.
  */
-export const HOW = { band: 0.10, seeds: 6, maxRounds: 4, check: 12 };
+export const HOW = { band: rulesFor(CAMPAIGN).band, seeds: 6, maxRounds: 4, check: 12 };
+/** The same by the written campaign: its dice say more, so the band is narrower. */
+export const HOW_WRITTEN = { band: rulesFor(WRITTEN).band, deadband: rulesFor(WRITTEN).deadband, seeds: 12, maxRounds: 8, check: 24, stride: true };
+
+/** Why a neighbour is refused. */
+export const OTHER = 'The neighbour was measured in another test campaign, so nothing can be said beside it.';
 
 /** Average metrics over a seed set. `pause` is waited for after each campaign. */
 async function measure(cfg, seeds, pause = null) {
@@ -184,6 +196,7 @@ async function measure(cfg, seeds, pause = null) {
     stDpr: mean('stDpr'), dpr: mean('dpr'),
     fallRate: mean('fallRate'), wipeRate: mean('wipeRate'), cpa: mean('cpa'),
     downRate: mean('downRate'),
+    ...(cfg.campaign ? { hits: mean('hits'), hurt: mean('hurt'), helps: mean('helps') } : {}),
   };
 }
 
@@ -208,13 +221,17 @@ async function measure(cfg, seeds, pause = null) {
  *   making up for just that.
  *   `pause` is waited for after each campaign, so that a page can draw. When it
  *   throws, the whole search ends with that.
+ *   `campaign` is a written campaign (written.js); without it, the first one.
+ *   What was measured by one says nothing beside what was by the other.
  */
 export async function tune(cfg) {
   const {
     brew, sources, monsters, spells, mechanics,
-    band = 0.10, seeds = 10, maxRounds = 6, deadband = 0.02, check = 0,
-    maxLevel = 20, onProgress = () => {}, measured = null, pause = null,
+    seeds = 10, maxRounds = 6, check = 0,
+    maxLevel = 20, onProgress = () => {}, measured = null, pause = null, campaign = null, stride = false,
   } = cfg;
+  const by = byOf(campaign);
+  const { band = rulesFor(campaign).band, deadband = rulesFor(campaign).deadband } = cfg;
 
   const classId = String(brew.class || '').toLowerCase();
   // `against` names what a subclass of your own class is measured against, the
@@ -226,16 +243,17 @@ export async function tune(cfg) {
   const seedSetA = Array.from({ length: seeds }, (_, i) => i);
   const seedSetB = Array.from({ length: seeds }, (_, i) => 1000 + i);
 
-  const base = { sources, monsters, spells, mechanics, maxLevel };
+  const base = { sources, monsters, spells, mechanics, maxLevel, ...(campaign ? { campaign } : {}) };
   // Without the user's homebrew: a subclass of theirs may have the sibling's id.
   const measureSibling = cfg.levelAt || ((set) => measure({ ...base, sources: { ...sources, homebrew: [] }, classId, subclassId: siblingId }, set, pause));
   const sibling = measured?.sibling || await measureSibling(seedSetA);
+  if (Boolean(campaign) !== (sibling.hits !== undefined)) throw new Error(OTHER);
   let siblingB = measured?.siblingB || null;      // the sibling never changes, so once is enough
   let siblingC = measured?.siblingC || null;
 
   // Work on a deep copy. The stored record is never mutated.
   let current = structuredClone(brew);
-  const left = cfg.left || leftOut(brew, sources, { spells, mechanics });
+  const left = cfg.left || leftOut(brew, sources, { spells, mechanics, notCast: campaign?.notCast?.spells }, campaign);
   const withBrew = (b) => ({
     ...base,
     sources: { ...sources, homebrew: [...sources.homebrew.filter((h) => h.id !== b.id), b] },
@@ -253,7 +271,7 @@ export async function tune(cfg) {
   // down again. The same numbers with the same seeds are the same campaigns.
   const tried = new Map();
   const at = (b, set) => {
-    const key = JSON.stringify([set[0], findKnobs(b).map((k) => k.get(b))]);
+    const key = JSON.stringify([set[0], findKnobs(b, undefined, campaign).map((k) => k.get(b))]);
     if (!tried.has(key)) tried.set(key, measure(withBrew(b), set, pause));
     return tried.get(key);
   };
@@ -281,22 +299,27 @@ export async function tune(cfg) {
       break;
     }
 
-    const knobs = findKnobs(current, holds);
+    const knobs = findKnobs(current, holds, campaign);
     if (!knobs.length) { reason = 'no tunable knobs found'; break; }
 
     let best = null;
     for (const knob of knobs) {
       const from = knob.get(current);
-      for (const to of knob.steps(from)) {
-        const candidate = structuredClone(current);
-        knob.set(candidate, to);
-        // eslint-disable-next-line no-await-in-loop
-        const m = await at(candidate, seedSetA);
-        const sc = score(m, sibling);
-        const gain = Math.abs(currentScore.composite) - Math.abs(sc.composite);
-        onProgress({ round, knob: knob.label, from, to, gain });
-        if (gain > deadband && (!best || gain > best.gain)) {
-          best = { knob, from, to, candidate, metrics: m, score: sc, gain };
+      for (const next of knob.steps(from)) {
+        // With `stride` the step behind the next one is tried as well: 2d6 to
+        // 1d12 is half a point of damage, and the search would stop before it.
+        for (let to = next, more = stride; to !== undefined; more = false) {
+          const candidate = structuredClone(current);
+          knob.set(candidate, to);
+          // eslint-disable-next-line no-await-in-loop
+          const m = await at(candidate, seedSetA);
+          const sc = score(m, sibling);
+          const gain = Math.abs(currentScore.composite) - Math.abs(sc.composite);
+          onProgress({ round, knob: knob.label, from, to, gain });
+          if (gain > deadband && (!best || gain > best.gain)) {
+            best = { knob, from, to, candidate, metrics: m, score: sc, gain };
+          }
+          to = more ? knob.steps(to).find((x) => JSON.stringify(x) !== JSON.stringify(from)) : undefined;
         }
       }
     }
@@ -355,7 +378,7 @@ export async function tune(cfg) {
     band, seeds, deadband,
     sibling, siblingB, siblingC, check: checked, baseline: history[0].metrics, baselineScore: history[0].score,
     final: currentMetrics, finalScore: currentScore,
-    converged, reason, applied, history, left, by: MEASURED_BY,
+    converged, reason, applied, history, left, by,
     variant: current,
   };
 }

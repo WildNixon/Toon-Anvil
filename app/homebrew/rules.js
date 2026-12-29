@@ -28,7 +28,7 @@
  */
 
 import { acceptSuggestions, isOn, suggestAll } from './mapping.js';
-import { MEASURED_BY } from '../sim/measured.js';
+import { CAMPAIGN, isWritten, MEASURED_BY, rulesFor } from '../sim/measured.js';
 
 /** JSON with its keys in order, so that two rules that say the same are the same. */
 const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x)
@@ -366,17 +366,18 @@ export function settleNumbers(before, after) {
 
 /**
  * The bench with the numbers auto-balance found. `applied` and `variant` are
- * tune()'s, made from this same bench. The bench itself is left as it was: a
+ * tune()'s, made from this same bench, and so is `by`: only its campaign's id and
+ * its measure are kept, and never a name, for they go along when it is shared. The bench itself is left as it was: a
  * save that fails must not balance it twice.
  */
-export function withBalance(brew, { applied, variant }) {
+export function withBalance(brew, { applied, variant, by = MEASURED_BY }) {
   const features = brew.features.map((f) => ({ ...f, suggestions: (f.suggestions || []).map((s) => ({ ...s })) }));
   for (const { at } of applied) {
     const rule = features[at.featureIndex].suggestions.filter((s) => isOn(s))[at.effectIndex];
     rule.effect = moved(rule.effect, at.path,
       readAt(variant.features[at.featureIndex].effects[at.effectIndex], at.path));
   }
-  return { ...brew, features, balancedBy: { ...MEASURED_BY }, _balancedNow: true };
+  return { ...brew, features, balancedBy: { campaign: by.campaign, measure: by.measure }, _balancedNow: true };
 }
 
 /** Back to the author's numbers, in a saved record or on the bench. */
@@ -406,8 +407,18 @@ export function balancedNumbers(brew) {
       now: String(readAt(e, path)), own: String(own) }))));
 }
 
-/** Were its numbers moved by a measure that is not used any more? They stay as they are until somebody says so. */
-export const isOldBalance = (brew) => (brew.balancedBy?.measure || 0) < MEASURED_BY.measure && balancedNumbers(brew).length > 0;
+/**
+ * Were its numbers moved by a measure that is not used any more? They stay as
+ * they are until somebody says so. Each campaign has a measure number of its
+ * own, so it is asked by campaign, and one nobody knows here is not used any
+ * more. `standard` is the one the app measures in:
+ * when that is the written one, what the first balanced is old.
+ */
+export function isOldBalance(brew, standard = CAMPAIGN) {
+  if (!balancedNumbers(brew).length) return false;
+  const { campaign = CAMPAIGN, measure = 0 } = brew.balancedBy || {};
+  return measure < (rulesFor(campaign)?.measure ?? Infinity) || (isWritten(standard) && !isWritten(campaign));
+}
 
 /**
  * The newest record with the author's numbers back, from a screen that showed

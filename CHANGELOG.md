@@ -52,6 +52,97 @@ and are left as they are.
   your table does without is no longer listed as missing, and holds no feature back. It can be
   asked for again.
 
+### Changed
+- **What was measured stays when the app gets a new version.** Until now every answer was
+  thrown away then, and measured anew. An answer goes only when the measure it came from
+  is not used any more.
+- **Balance is measured in a written test campaign.** Every subclass now plays the same
+  adventures from level 1 to 20, and three things count: the damage it does, the harm the
+  hero takes, and the harm it keeps off its friends. A difference counts when it is more
+  than 5 points, where it was 10. "Balance all", the bench, the printed page and the play
+  guide all go by it and say so. One notice in the Workshop tells it once.
+- **Old answers are kept, and kept apart.** What was measured before stands folded at the
+  end of the list, marked with its test campaign. It is never part of "Keep all", and it is
+  measured again only when you press the button beside it. The same will hold when the standard
+  measure itself changes one day: its older answers stay, folded by themselves, with the
+  number of their measure and what counted as level then. When there is no more room for
+  answers on a device, the oldest of these go first.
+- **The app says how good its measure is.** A fold beside the numbers says what was found
+  when faults were planted on purpose: 71.5% of the biggest ones, where the target was 80%,
+  so the target was missed. Of large gifts to the hero's friends it finds 90.2% and of small
+  ones 59.8%, all but a bonus to saves, which it never finds. Those gifts were given to it as
+  rules: how well the app reads them out of a page is another matter. The fold also lists what
+  no fight shows, such as a push, or moving a friend.
+- **A weapon gift on a spellcaster is not called balanced.** A spellcaster casts spells in
+  these fights, so extra weapon damage is hardly seen. The list, the bench, the printed page
+  and the play guide say so, and when that is most of a subclass it stands under "Too little
+  was measured to say". A Monk, Rogue or Wizard that comes out level also
+  hears that it stood beside a hero with no subclass.
+- **"Not judged" says why,** in the list, on the bench and on the printed page, and that it
+  does not mean weak.
+- **"How long it takes"** goes by what this device took the last time.
+- **Help for friends is played in the test campaign.** Bardic Inspiration, Cutting Words, a
+  Paladin's aura, the healing of the Life Domain, Bless and Heroism are used in the fights.
+  Only what came of it is counted: damage that would not have been done, and harm that would
+  have landed. The Bard comes out about 16 points stronger for it and the Cleric about 5, so
+  subclasses of those two are set beside a stronger one.
+- **Your own subclass can help its friends too.** There is a new kind of rule, "Help for
+  friends": an attack at once, a bonus, Advantage, temporary Hit Points, healing, less damage,
+  and when it happens and what it costs. The app reads it out of the words where they say who
+  gets what, how much and when, and you can write it by hand or change it. Export and import
+  keep it. The sheet does nothing with it: it counts in "Measure balance" and "Balance all"
+  only. The reader misses wordings. On 40 new sentences it read 2 of the 24 that help at first,
+  and after it was mended 23 of the same ones, with no false alarm. The next new text will
+  do worse than that. "Balance all" counts the help but cannot change its numbers yet.
+- **"Keep all" leaves a strong Monk, Rogue or Wizard alone.** No fight shows what the standard
+  subclass of those three gives, so yours stood beside a hero with no subclass and looks
+  strong for that. The row says so, and you can still take the change by itself.
+- **What is guessed in that.** The three friends are all alike. A friend gives up nothing for a
+  Reaction spent on the hero's word. How many friends an area reaches is a rule of thumb. That
+  the Bard gains so much is accepted. The fold "How good this measure is" says so too.
+- **Foes do more of what their page says.** Their Bonus Actions that ask for a save are played,
+  and so are gazes and spells that do no harm but take a turn. A hero is asked for about twice
+  as many saves. Walls, curses and what comes only to somebody who is held are still left out.
+- **A hero carries what the subclass trains them with,** at each level where it is better than
+  what they had. Training with medium armour was worth nothing to a Wizard, a Druid, a Bard or
+  a Warlock. Now it is worth 4 to 7 points.
+- **A class of your own beside a standard one.** Where one standard class is clearly the
+  closest, more than 11% is a word about the class. Elsewhere it is 18%.
+- For whoever reads the numbers: the standard test campaign is now measure 2. No version that
+  went out had measure 1. The whole proof was played again for this, and `tools/scales.mjs`
+  has a row for gifts to friends, with its bar written down before the row was played. It no
+  longer ends with "Every bar is met" when that holds only with weapon gifts on spellcasters
+  counted apart (87.2%): it says that the bar is missed.
+
+### Fixed
+- **Foes stay hidden in the corners too.** What you did to a lined-up foe before you opened the
+  table stays out of the players' Story. An effect a foe lays on a hero before the start ends by
+  that foe's own turn and concentration once the fight runs. A hero lined up on the foes' side
+  hears what was done to them.
+
+## [3.15.2] - 2026-12-27
+
+Reload any page that is still open.
+
+### Changed
+- **Players do not see the foes until you roll initiative.** While a fight is only lined up, a
+  phone gets the heroes who are in it and nobody else: no foe, no helper, no number, no name, no
+  place on the map, and no sign that something was added. What you do to a foe before the start
+  stays out of the players' Story, and an effect a foe lays on a hero before the start says it is
+  from the DM. With the roll everybody arrives on every phone at once, with "A fight begins!".
+  The next fight is hidden again. Your own screens show all of it, and say so beside the line-up.
+  Rolling your own initiative before the start works as before, and so does a save you ask for.
+  A helper shows from the start of the fight: before it, nothing says for certain that one is on
+  the heroes' side.
+
+### Not yet
+- What you do to a lined-up foe **before you open the table** can still be read in the players'
+  Story. Open the table first, then line up.
+- An effect a foe lays on a hero before the start does not end by that foe's turn or
+  concentration. End it by hand.
+- What you do before the start to a hero who is lined up on the foes' side is not told in that
+  player's Story.
+
 ## [3.15.1] - 2026-12-27
 
 What an outside look at 3.15.0 found. Reload any page that is still open.

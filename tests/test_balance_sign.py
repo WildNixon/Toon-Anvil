@@ -337,7 +337,8 @@ out.words = await go(weak([{ id: 'w', name: 'Reed Heart', level: 3, text: 'You g
 const t = await import(app + 'sim/tune.js'); const m = await import(app + 'sim/measured.js'); const b = await import(app + 'homebrew/balance.js'); const v = await import(app + 'sim/vectors.js');
 const s = t.score({ stDpr: 12, fallRate: 0.25, wipeRate: 1, cpa: 9 }, { stDpr: 10, fallRate: 0.5, wipeRate: 0, cpa: 0 });
 console.log(JSON.stringify({ fall: t.FALL_SCALE, band: [t.HOW.band, b.BAND], by: [m.CAMPAIGN, m.MEASURE_VERSION, v.MEASURE_VERSION], s, key: b.answerKey({ key: 'k' }), axes: v.AXES }));""")
-        self.assertEqual((bars["version"], bars["fallRateScale"], [bars["balanceBand"]] * 2), (3, got["fall"], got["band"]))
+        self.assertEqual((bars["version"], bars["fallRateScale"], [0.10, 0.10]), (3, got["fall"], got["band"]))
+        self.assertNotIn("balanceBand", bars, "a band stands in app/sim/scales/subclass-numbers.js alone")
         self.assertEqual([bars["campaign"], bars["measure"], bars["measure"]], got["by"])
         self.assertFalse({"wipeRateScale", "controlScale"} & set(bars))
         self.assertAlmostEqual(got["s"]["composite"], 0.6)
@@ -360,7 +361,7 @@ class TheNotice(Bench):
     def setUp(self):
         super().setUp()
         for brew in (balanced("reed-guard", "Reed Guard"), balanced("moss-guard", "Moss Guard", {"campaign": 1, "measure": 3}),
-                     balanced("dawn-guard", "Dawn Guard", {"campaign": 1, "measure": 4}), balanced("plain-guard", "Plain Guard", hand=True)):
+                     balanced("dawn-guard", "Dawn Guard", {"campaign": "written-1", "measure": 2}), balanced("plain-guard", "Plain Guard", hand=True)):
             self.keep("homebrew", brew)
         self.was = self.all_of()
 
@@ -371,7 +372,9 @@ class TheNotice(Bench):
         page = self.bench()
         page.wait_for_selector(self.OLD)
         said = page.inner_text(self.OLD)
-        self.assertIn("These 2 were balanced by a measure that counted toughness the wrong way round and took any button for strength", said)
+        self.assertIn("Balance is measured in a new way", said)
+        self.assertIn("These 2 still have numbers that the old measure changed", said)
+        self.assertIn("It also counted toughness the wrong way round and took any button for strength", said)
         self.assertIn("Reed Guard", said)
         self.assertIn("Moss Guard", said)
         self.assertNotRegex(said, "Dawn|Plain")
@@ -397,7 +400,7 @@ class TheNotice(Bench):
         self.assertEqual(page.locator(self.OLD).count(), 0, "it stands in the list, with Go on")
         page.reload()
         page.wait_for_selector(self.OLD)
-        self.assertIn("These 2 were balanced", page.inner_text(self.OLD))
+        self.assertIn("These 2 still have numbers", page.inner_text(self.OLD))
         self.assertEqual(self.all_of(), self.was)
 
     def test_an_own_number_that_was_level_all_along_can_go_back_from_the_list(self):
@@ -406,15 +409,16 @@ class TheNotice(Bench):
             brew["features"][0]["effects"][0].update(base=11, ownNumbers={"base": 12})
             self.keep("homebrew", brew)
         page = self.bench()
-        page.route("**/sim/campaign.js", lambda r: r.fulfill(content_type="text/javascript", body=QUICK.replace("fallRate: 0.4,", "fallRate: brew ? 0.41 : 0.4,")))
+        page.route("**/sim/campaign.js", lambda r: r.fulfill(content_type="text/javascript", body=QUICK.replace("hurt: 1,", "hurt: brew ? 1.01 : 1,")))
         chip = ".hb-row[data-brew='{}'] .chip.warn:text-is('Changed by an older measure')"
         page.wait_for_selector(chip.format("reed-guard"))
         self.assertEqual(page.locator(chip.format("dawn-guard")).count(), 0)
         page.wait_for_selector(".hb-row[data-brew='dawn-guard'] .chip:text-is('Numbers changed')")
         self.press(page, "Balance them again")
         self.until(page, "() => /Measured: 2 of 2/.test(document.querySelector('.hb-balance')?.innerText || '')", timeout=60)
-        for fold in page.locator(".hb-balance > details:not([open]) > summary").all():
-            fold.click()
+        folds = page.locator(".hb-balance > details:not([open]) > summary")      # each that opens is one fewer
+        while folds.count():
+            folds.first.click()
         self.shows(page, "Your own number is level, so there is no need for the one in use now.", ".hb-balance")
         page.click(".hb-balance button[aria-label='Go back to your own numbers: Reed Guard']")
         self.came(lambda: self.disk("homebrew", "reed-guard")["features"][0]["effects"][0].get("ownNumbers"), None)
@@ -423,8 +427,8 @@ class TheNotice(Bench):
         self.assertEqual(self.disk("homebrew", "moss-guard")["features"][0]["effects"][0]["base"], 11, "the other was not asked for")
 
     def test_the_bench_says_what_the_list_says_when_nothing_is_weighed(self):
-        lamp = {"id": "lamp-scare", "level": 3, "name": "Lamp Scare", "mappingStatus": "hand", "text": "As a Bonus Action you frighten a foe.",
-                "effects": [{"type": "action_option", "name": "Lamp Scare", "action": "bonus", "conditions": ["frightened"]}]}
+        lamp = {"id": "lamp-scare", "level": 3, "name": "Lamp Scare", "mappingStatus": "hand", "text": "As a Bonus Action you charm a foe.",
+                "effects": [{"type": "action_option", "name": "Lamp Scare", "action": "bonus", "conditions": ["charmed"]}]}
         self.keep("homebrew", {**GUARD, "features": [lamp]})
         page = self.bench()
         self.quick(page)
@@ -456,7 +460,7 @@ class TheNotice(Bench):
         self.press(page, "Measure + auto-balance")
         self.shows(page, "These are not in use yet", ".hb-review")
         self.press(page, "Keep this version")
-        self.came(lambda: self.disk("homebrew", "hot-guard").get("balancedBy"), {"campaign": 1, "measure": 4})
+        self.came(lambda: self.disk("homebrew", "hot-guard").get("balancedBy"), {"campaign": "written-1", "measure": 2})
         page.wait_for_selector(".hb-review", state="detached")
         self.assertEqual(page.locator(self.OLD).count(), 0)
         row = page.locator(".hb-row[data-brew='hot-guard']")

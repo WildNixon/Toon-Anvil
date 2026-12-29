@@ -19,6 +19,9 @@
 
 import { classNamed, esc, saveFile } from '../core/store.js';
 import { notWeighedWords } from '../sim/executable.js';
+import { bandOf, nameOf } from '../sim/measured.js';
+import { howGood } from '../sim/scales/how-good.js';
+import { notJudgedWords } from './balance.js';
 
 /** Trusted-ish inline markdown from ingested prose. Escaped first. */
 function md(text) {
@@ -142,23 +145,35 @@ function rollTableSection(tables) {
     </table></div></section>`).join('');
 }
 
-function verdictBlock(analysis) {
-  if (!analysis) return '';
-  const { composite, axes, sibling, inBand, word, left = [], changes = [], metricVersion, thin } = analysis;
+/** What is said of one of a class of your own, as on the bench: beside which class, and what no fight shows. */
+const acrossWords = (across) => (across ? [across.line, ...across.parts, ...notJudgedWords(across)].map((words) => `<p>${esc(words)}</p>`).join('') : '');
+
+function verdictBlock(analysis, across) {
+  if (!analysis) {
+    return across ? `<div class="verdict">
+    <div class="eyebrow" style="color:var(--accent)">Balance</div>
+    <h2>${across.judged ? 'Nothing to be balanced against' : 'Not judged'}</h2>
+    ${acrossWords(across)}
+  </div>` : '';
+  }
+  const { composite, axes, sibling, inBand, word, left = [], changes = [], metricVersion, thin, cautions = [] } = analysis;
   const atleast = word === 'atleast';
+  const band = `&plusmn;${Math.round(bandOf(analysis) * 100)}%`;
   const pct = (v) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(0)}%`;
   return `<div class="verdict">
     <div class="eyebrow" style="color:var(--accent)">Balance</div>
     <h2>${thin && !changes.length ? 'Too little was measured to say' : inBand ? 'No large difference seen' : atleast ? 'At least level' : 'Outside the band'}</h2>
     <p>Measured against <strong>${esc(sibling?.name || 'its SRD sibling')}</strong>
-      over simulated campaigns to level 20.
+      in ${esc(nameOf(analysis.by))}, from level 1 to 20.
       Composite <strong>${pct(composite)}</strong>
-      ${inBand ? '&mdash; inside the &plusmn;10% band.' : atleast ? '&mdash; without what is not weighed, so it is not called weaker.' : '&mdash; outside the &plusmn;10% band.'}</p>
-    ${thin ? `<p>${esc(thin)}</p>` : ''}
+      ${inBand ? `&mdash; inside the ${band} band.` : atleast ? '&mdash; without what is not weighed, so it is not called weaker.' : `&mdash; outside the ${band} band.`}</p>
+    ${[thin, ...cautions].filter(Boolean).map((words) => `<p>${esc(words)}</p>`).join('')}
     ${left.length ? `<p>${esc(notWeighedWords(left))}</p>` : ''}
+    ${acrossWords(across)}
     <div class="stats">
       <div class="stat"><div class="k">Damage</div><div class="v">${pct(axes.dDmg)}</div></div>
       <div class="stat"><div class="k">Toughness</div><div class="v">${pct(axes.dSurv)}</div></div>
+      ${'dCtl' in axes ? `<div class="stat"><div class="k">Help for friends</div><div class="v">${pct(axes.dCtl)}</div></div>` : ''}
     </div>
     ${changes.length ? `
       <div class="eyebrow" style="color:var(--accent);margin-top:14px">What was changed</div>
@@ -176,12 +191,23 @@ function verdictBlock(analysis) {
         was never modified.</p>`
       : `<p style="font-size:14px;color:rgba(238,241,239,.6)">${
         inBand || atleast
-          ? (inBand ? (thin ? 'Nothing was changed.' : 'No changes were needed &mdash; this is already inside the band.') : 'No number was made stronger: it could be making up for what is not weighed.')
+          ? (inBand ? (thin || cautions.length ? 'Nothing was changed.' : 'No changes were needed &mdash; this is already inside the band.') : 'No number was made stronger: it could be making up for what is not weighed.')
           : 'Auto-balance was not run, so nothing here has been changed. The '
             + 'measurement above says it sits outside the band; whether that is '
             + 'a problem is a decision for your table. Re-run with auto-balance '
             + 'to see what the tool would propose.'}</p>`}
   </div>`;
+}
+
+/** How good the measure is, and what it does not see: the same words as on the screen. */
+function howGoodSection(analysis, across) {
+  if (!analysis && !across) return '';
+  const { lines, missing } = howGood((analysis || across).by.campaign);
+  return `<section>
+    <div class="head"><h2>How good this measure is</h2><div class="bar"></div></div>
+    <div class="panel">${lines.map((l) => `<p>${esc(l)}</p>`).join('')}
+    ${missing.length ? `<p><strong>What it does not see, or not well</strong></p><ul>${missing.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}</div>
+  </section>`;
 }
 
 function guideSection(guide) {
@@ -209,11 +235,11 @@ function guideSection(guide) {
 /* ------------------------------------------------------------------ */
 
 /**
- * @param {object} cfg {brew, original, analysis, guide, coverage}
+ * @param {object} cfg {brew, original, analysis, across, guide, coverage}
  * @returns {string} a complete standalone HTML document
  */
 export function emitHtml(cfg) {
-  const { brew, original = null, analysis = null, guide = null, coverage = null } = cfg;
+  const { brew, original = null, analysis = null, across = null, guide = null, coverage = null } = cfg;
   const accent = brew.accent || null;
 
   const changedIds = new Set(
@@ -245,7 +271,7 @@ ${lowFidelity ? `<div class="warn-box"><strong>Low-confidence extraction.</stron
   Feature boundaries and levels may be wrong; check them against the original
   before trusting the analysis below.</div>` : ''}
 
-${verdictBlock(analysis)}
+${verdictBlock(analysis, across)}
 
 <section>
   <div class="head"><h2>Features</h2><div class="bar"></div></div>
@@ -256,6 +282,7 @@ ${verdictBlock(analysis)}
 
 ${rollTableSection(brew.rollTables)}
 ${guideSection(guide)}
+${howGoodSection(analysis, across)}
 
 ${coverage ? `<section>
   <div class="head"><h2>How much of this is live</h2><div class="bar"></div></div>
@@ -273,7 +300,7 @@ ${coverage ? `<section>
     brew.source.licenseUrl ? ` — <a href="${esc(brew.source.licenseUrl)}">licence</a>` : ''}<br>` : ''}
   Analysed by Toon Anvil${analysis?.metricVersion ? ` with ${esc(analysis.metricVersion)}` : ''}
   on ${esc(new Date().toISOString().slice(0, 10))}.
-  Balance figures come from simulated campaigns, not from play. Homebrew remains
+  Balance figures come from simulated fights, not from play. Homebrew remains
   the property of its author.
 </footer>
 </div>

@@ -124,7 +124,8 @@ class WhatIsTaken(unittest.TestCase):
              [{"type": "speed_grant", "mode": "climb", "value": "equal"}]),
             ("fighter", 3, "Your attack rolls with weapons can now score a Critical Hit on a roll of 19 or 20 on the d20.", [{"type": "crit_range", "range": 19}]),
             ("fighter", 3, "You don't need to eat, and you have resistance to fire damage.", [fire]),
-            ("fighter", 3, "You and allies within 10 feet of you have resistance to fire damage.", [fire]),
+            ("fighter", 3, "You and allies within 10 feet of you have resistance to fire damage.",
+             [fire, {"type": "friend_help", "gives": "half", "types": ["fire"], "to": "all", "feet": 10, "self": True, "when": "always"}]),   # the friends' part, for the test fights
             ("fighter", 3, "Your study of ash grants you these benefits: You gain resistance to fire damage.", [fire]),
         )
 

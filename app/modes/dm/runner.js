@@ -25,7 +25,8 @@
  * AT A TABLE, the same state is published to the server after every change so
  * the players see the initiative order and their own turn. It is still the
  * DM's: only they can write it, the server enforces that, and closing the
- * table clears it. Monster hit points are withheld from players by default -
+ * table clears it. Until initiative is rolled a player is sent the heroes and
+ * nobody else. Monster hit points are withheld from players by default -
  * and withheld by the SERVER, not by this renderer, because a number hidden in
  * the UI is still a number sitting in the payload.
  */
@@ -145,6 +146,11 @@ let lastRound = 0;
 const lastBands = new Map();
 const lastHp = new Map();     // what each bar showed, so a change can rise off it
 let sweepId = null;
+
+/** Who no player may know of yet: unmet() in tools/table.py, which has the last word. */
+const unmet = () => (state.started ? [] : state.combatants.filter((c) => c.kind !== 'pc' || c.side === 'enemy')
+  .map((c) => ({ name: c.name, kind: c.kind, characterId: c.characterId || null })));
+setContext({ unmet });
 
 /**
  * The fight's mood, as one attribute on the root. Transient by
@@ -2053,8 +2059,12 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
     }
     panel.append(el('h3', {}, state.started
       ? `Round ${state.round}${current ? ` - ${current.name}'s turn` : ''}`
-      : `${state.combatants.length} in the fight - initiative not rolled`));
-    if (!state.showMonsterHp) {
+      : 'The DM has not rolled initiative yet'));
+    if (!state.started) {
+      // The server sends the heroes and nobody else before the start: _lined_up in tools/table.py.
+      panel.append(el('p', { class: 'muted fine' },
+        `The heroes who are lined up stand here. ${!bySides() && state.combatants.some((c) => mine?.has(c.characterId)) ? 'You can roll your own initiative now. ' : ''}When the DM starts the fight, you see everybody who is in it.`));
+    } else if (!state.showMonsterHp) {
       panel.append(el('p', { class: 'muted fine' },
         'The DM is keeping enemy hit points hidden. You see how hurt they '
         + 'look, which is what you would see from where you are standing.'));
@@ -2078,6 +2088,7 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   } else {
     say.append(el('h3', {}, `${state.combatants.length} in the fight`));
     say.append(el('p', { class: 'muted fine' }, 'Roll initiative when everyone is in.'));
+    if (isShared()) say.append(el('p', { class: 'fine', 'data-unmet': '' }, 'Players do not see the foes yet. They see them when you roll initiative.'));
   }
 
   const controls = el('div', { class: 'btnrow' });
@@ -2443,10 +2454,13 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   }
   // On the DM's screen, show what the players are seeing instead - so
   // "hidden" is a visible state rather than something you have to remember.
-  if (!readOnly && isShared() && !state.showMonsterHp && c.kind !== 'pc') {
+  if (!readOnly && isShared() && state.started && !state.showMonsterHp && c.kind !== 'pc') {
     who.append(el('span', { class: 'muted fine',
       title: 'What players see while enemy hit points are hidden' },
     `players see: ${BAND_LABEL[b] || b}`));
+  }
+  if (!readOnly && isShared() && !state.started && c.kind !== 'pc') {
+    who.append(el('span', { class: 'muted fine' }, 'players do not see this one yet'));
   }
   // A hero's numbers have it in them already. A row without a sheet is counted here.
   const hero = heroOf(c, characters);

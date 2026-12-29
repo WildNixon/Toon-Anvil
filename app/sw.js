@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.15.1';
+const VERSION = 'toon-anvil-v3.15.2';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -156,6 +156,7 @@ const SHELL = [
   './core/shelf.js',
   './homebrew/effects.js',
   './homebrew/ingest.js',
+  './homebrew/friend-words.js',
   './homebrew/mapping.js',
   './homebrew/live.js',
   './homebrew/scraper.js',
@@ -268,6 +269,12 @@ const SHELL = [
   './sim/encounter.js',
   // "Measure balance & playstyle" in Homebrew, which has to work on a train too.
   './sim/campaign.js',
+  './sim/newhero.js',
+  './sim/written.js',
+  './sim/hero.js',
+  './sim/foes.js',
+  './sim/friends.js',
+  './sim/owncampaign.js',
   './sim/tune.js',
   './sim/judge.js',
   './sim/closest.js',
@@ -279,6 +286,10 @@ const SHELL = [
   './sim/invariants.js',
   './sim/executable.js',
   './sim/measured.js',
+  './sim/scales/how-good.js',
+  './sim/scales/index.js',
+  './sim/scales/subclass.js',
+  './sim/scales/subclass-numbers.js',
   './sim/fitted.js',
   './sim/engine.js',
   './sim/corpus.js',
@@ -356,6 +367,7 @@ const SHELL = [
   './data/feat-effects.json',
   './data/item-effects.json',
   './data/spell-mechanics.json',
+  './data/test-campaign.json',
   './data/compendium/classes.json',
   './data/compendium/species.json',
   './data/compendium/backgrounds.json',

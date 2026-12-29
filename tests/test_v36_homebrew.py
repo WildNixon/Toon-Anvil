@@ -24,11 +24,13 @@ GUARD = {"id": "storm-guard", "name": "Storm Guard", "kind": "subclass", "class"
               "text": "You swore to the storm, and it listens.", "effects": [{"type": "narrative_only"}]}]}
 
 # A campaign as short as a sum: each point of armour class over 12 is worth a tenth.
+# The last line is what the written campaign counts, and the app measures in that one.
 QUICK = """
 export function runCampaign({ classId, subclassId, sources }) {
   const brew = sources.homebrew.find((h) => h.id === subclassId);
   const ac = brew ? brew.features.flatMap((f) => f.effects).find((e) => e.type === 'ac_formula')?.base ?? 12 : 12;
-  const metrics = { stDpr: 10 * (1 + (ac - 12) * 0.35), dpr: 10, fallRate: 0.4, wipeRate: 0.02, cpa: 0, downRate: 0, encounters: 1 };
+  const metrics = { stDpr: 10 * (1 + (ac - 12) * 0.35), dpr: 10, fallRate: 0.4, wipeRate: 0.02, cpa: 0, downRate: 0, encounters: 1,
+    hits: (1 + (ac - 12) * 0.35), hurt: 1, helps: 0.2 };
   return { metrics, violations: [] };
 }
 export const makeCharacter = () => { throw new Error('nobody pays for anything here'); };

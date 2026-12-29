@@ -411,7 +411,7 @@ class WhatAPlayerIsSent(unittest.TestCase):
         due = {"conSave": 3, "concentrationSaves": {"on": "Bless", "due": [{"id": "a", "dc": 17}]},
                "concentrationLast": {"id": "b", "on": "Fly", "why": "save", "dc": 17}}
         for show in (False, True):
-            fight = {"showMonsterHp": show, "combatants": [
+            fight = {"started": True, "showMonsterHp": show, "combatants": [
                 {"kind": "pc", "name": "Kim", "hp": 9, "hpMax": 9, **due}, {"kind": "monster", "name": "Ogre", "hp": 9, "hpMax": 9, **due}]}
             kim, ogre = table.redact_encounter(fight, {"id": "p", "role": "player"})["combatants"]
             self.assertEqual([k for k in due if k in ogre], [])

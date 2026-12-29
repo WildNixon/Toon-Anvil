@@ -868,9 +868,79 @@ def _player_call(call: dict, heroes: set) -> dict:
     return out
 
 
+# What a player has of a hero in a fight that is only lined up. A list of what
+# goes out, so that a field somebody adds to a row is the DM's until it is here.
+_LINED_UP = ("kind", "characterId", "side", "name", "level", "ac", "hp", "hpMax", "temp", "conditions", "exhaustion",
+             "init", "initBy", "initMod", "initAdvantage", "initDisadvantage", "initDice",
+             "concentrating", "concentrationId", "concentrationSaves", "concentrationLast", "x", "y", "mapId")
+# Of those, what a hero's own record says. It is news of the hero and not of the fight.
+_LINED_NUMBERS = ("level", "ac", "hp", "hpMax", "temp", "conditions", "exhaustion", "initMod", "initAdvantage", "initDisadvantage",
+                  "initDice", "concentrating", "concentrationId", "concentrationSaves", "concentrationLast")
+
+
+def unmet(fight) -> list:
+    """Who is in this fight that no player may know of yet: everybody but the
+    heroes, until the DM rolls initiative.
+
+    A helper too. Whatever is typed in by hand starts out as an ally, and a
+    monster that was turned keeps the number of its kind ("Goblin 3"), so the
+    side of a row does not say that it may be told.
+    """
+    if not isinstance(fight, dict) or fight.get("started"):
+        return []
+    return [c for c in _dicts(fight.get("combatants")) if c.get("kind") != "pc" or c.get("side") == "enemy"]
+
+
+def _lined_up(record: dict, profile: dict) -> dict | None:
+    """A fight that has not begun, as a player has it: the heroes in it, or None.
+
+    FAILS CLOSED, and a new object. Ids are counted over everybody, so a hero
+    is named by their record here. Timers count the turns of others, and the
+    words of a save may say whose doing it is: both wait for the start.
+    """
+    rows, ids = [], {}
+    hidden = [id(c) for c in unmet(record)]
+    for c in _dicts(record.get("combatants")):
+        if id(c) in hidden:
+            continue
+        who = c.get("characterId")
+        new = who if isinstance(who, str) and who not in ids.values() else f"hero-{len(rows) + 1}"
+        ids[str(c.get("id"))] = new
+        no_place = ("x", "y", "mapId") if hidden_map(c.get("mapId"), profile) else ()
+        rows.append({"id": new, **{k: c[k] for k in _LINED_UP if k in c and k not in no_place}})
+    if not rows:
+        return None
+    out = {"id": record.get("id"), "started": False, "round": 0, "turn": 0, "combatants": rows}
+    call = record.get("call")
+    if isinstance(call, dict):
+        call = _player_call(call, set(ids))
+        call.pop("label", None)
+        call["targets"] = [ids[t] for t in call["targets"]]
+        call["answers"] = {ids[t]: a for t, a in call["answers"].items()}
+        if call["targets"]:
+            out["call"] = call
+    return out
+
+
+def unsaid_fight(kind: str, was, now) -> bool:
+    """Is this save one that no player may hear of? The line-up changed, and
+    nothing of it that they are sent. How often it is saved says how many come."""
+    if kind != "encounters" or any(isinstance(f, dict) and f.get("started") for f in (was, now)):
+        return False
+
+    def told(fight):
+        seen = _lined_up(fight, EVERYBODY) if isinstance(fight, dict) else None
+        return seen and {**seen, "combatants": [{k: v for k, v in c.items() if k not in _LINED_NUMBERS} for c in seen["combatants"]]}
+    try:
+        return told(was) == told(now)
+    except (TypeError, ValueError, AttributeError):
+        return True                    # nobody can say what is in an odd one, and no player can read it
+
+
 @reads_links
-def redact_encounter(record: dict, profile: dict | None) -> dict:
-    """Strip monster hit points unless the DM chose to show them.
+def redact_encounter(record: dict, profile: dict | None) -> dict | None:
+    """Only the heroes until the DM rolls initiative (_lined_up). From then on:
+    strip monster hit points unless the DM chose to show them.
 
     Done HERE rather than in the renderer, for the same reason the permission
     table is enforced on the server: hiding a number in the UI leaves it in the
@@ -886,6 +956,8 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
     # No table, or the DM: nothing to hide from.
     if profile is None or profile.get("role") == "dm":
         return record
+    if not record.get("started"):
+        return _lined_up(record, profile)
     def secret(c):
         # A hero's defences are on the hero's own sheet. A foe's are for the
         # players to find out, and so are the saves it owes: the DC of one is
@@ -903,7 +975,7 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
     # start of a turn: a recharge is rolled there.
     # Which casts the DM has asked a save for says that a foe was asked, and
     # `casts` says which of them failed it.
-    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck", "early")}
+    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck", "early", "givers")}
     heroes = {c.get("id") for c in record.get("combatants") or []
               if isinstance(c, dict) and c.get("kind") == "pc"}
     if isinstance(record.get("call"), dict):
@@ -2880,13 +2952,22 @@ def stamp_events(events: list, profile: dict | None, idle: float) -> list:
     A player's own word for any of the three is replaced. The DM's campaign
     and fight are kept when given: they may be preparing another world, and
     their fight starts a moment before the shared record says so.
+
+    `unmet` comes as the rows of the DM's page that no player may know of, and
+    is kept as a mark on a line that tells of one: event_is_there(). With no
+    table too, for the log is read on phones once there is one.
     """
+    try:
+        fight = read_record(ROOT / "data" / "encounters" / "current.json")
+    except (OSError, ValueError):
+        fight = None
+    lined = unmet(fight)
     if profile is None:
-        return events
+        return [_marked(ev, lined) for ev in events]
     with _lock:
         data = read()
         if not data.get("open"):
-            return events
+            return [_marked(ev, lined) for ev in events]
         # Closing up the morning after ends last night; it is not a new one.
         closing = all(e.get("type") == "session_end" for e in events)
         if not data.get("sessionId") or ((idle > SESSION_GAP or data.get("sessionOver")) and not closing):
@@ -2896,12 +2977,7 @@ def stamp_events(events: list, profile: dict | None, idle: float) -> list:
         elif idle > SESSION_GAP:
             data["sessionOver"] = True      # that was last night's end, a moment ago
             _write(data)
-    try:
-        current = ROOT / "data" / "encounters" / "current.json"
-        fight = read_record(current)
-        fight_id = fight.get("fightId") if fight.get("started") else None
-    except (OSError, ValueError, AttributeError):
-        fight_id = None
+    fight_id = fight.get("fightId") if isinstance(fight, dict) and fight.get("started") else None
     dm = profile.get("role") == "dm"
     campaign = data.get("campaignId")
     out = []
@@ -2910,8 +2986,39 @@ def stamp_events(events: list, profile: dict | None, idle: float) -> list:
         if campaign and not (dm and ev.get("campaignId")):
             ev["campaignId"] = campaign
         ev["fightId"] = (dm and ev.get("fightId")) or fight_id
-        out.append(ev)
+        out.append(_marked(ev, lined) if dm else {k: v for k, v in ev.items() if k != "unmet"})
     return out
+
+
+def _marked(ev: dict, lined: list) -> dict:
+    """Before the start a line may name somebody no player has met. It stays the DM's."""
+    ev = dict(ev)
+    page = _dicts(ev.pop("unmet", None))
+    if not ev.get("fightId") and _tells_of(ev, [*lined, *page]):
+        ev["unmet"] = True
+    return ev
+
+
+# What a fight writes about whoever has no sheet. Without a hero and before the
+# start it is about somebody of the line-up, also where it does not say whom.
+_FIGHT_LINES = {"damage_dealt", "damage_taken", "healed", "kill", "downed", "condition_gained", "condition_cleared",
+                "concentration_broken", "concentration_back", "effect_given", "effect_gained", "effect_ended", "effect_back"}
+
+
+def _tells_of(ev: dict, rows: list) -> bool:
+    """Does this line of the DM's tell of one of these rows? What the DM tells
+    of the world or of a person is theirs to tell, whoever is called the same."""
+    kind = ev.get("type")
+    if not rows or kind in OWN_WORDS or kind in WORLD_TYPES and kind not in RULE_LINES:
+        return False
+    if kind in _FIGHT_LINES and not ev.get("characterId"):
+        return True
+    # A hero on the foes' side is known to their own player, whose line this is.
+    names = {c["name"] for c in rows if isinstance(c.get("name"), str)
+             and not (c.get("kind") == "pc" and c.get("characterId") and c["characterId"] == ev.get("characterId"))}
+    said = ev.get("payload")
+    said = [x for v in said.values() for x in (v if isinstance(v, list) else [v])] if isinstance(said, dict) else []
+    return any(isinstance(x, str) and x in names for x in said)
 
 
 # What a player may know about a fight as a whole. How hard it was, and what
@@ -3678,7 +3785,7 @@ def _check_heard(ev: dict) -> dict:
 def for_some(ev: dict) -> bool:
     """Is this a line that some readers have and others do not hear of?"""
     return ev.get("type") == WORD or ev.get("type") in _WORLD_ONLY or ev.get("type") in _WORLD_GATED or ev.get("type") in ("quest_state", "traded") \
-        or of_a_rule(ev)
+        or of_a_rule(ev) or bool(ev.get("unmet"))
 
 
 def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
@@ -3687,6 +3794,8 @@ def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
     `seen` is one dict for each answer, so a campaign is read once."""
     if profile is None or profile.get("role") == "dm":
         return True
+    if ev.get("unmet"):               # said of a foe before the fight began
+        return False
     kind = ev.get("type")
     if of_a_rule(ev):                 # by what is shown NOW: a rule hidden later takes its old lines with it
         rules, camp = seen.setdefault("rules", {}), ev.get("campaignId")
