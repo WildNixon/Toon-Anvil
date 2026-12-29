@@ -1216,11 +1216,11 @@ export function startSandbox() {
   location.href = url.toString();
 }
 
-function leaveSandbox(count) {
+function leaveSandbox(count, keep) {
   if (count > 0) {
     const ok = window.confirm(
       `Leaving the sandbox discards ${count} unsaved item${count === 1 ? '' : 's'}.\n\n`
-      + 'Use "Keep what I made" first if you want to bring any of it with you.\n\n'
+      + `Use "${keep}" first if you want to bring any of it with you.\n\n`
       + 'Leave anyway?',
     );
     if (!ok) return;
@@ -1334,7 +1334,7 @@ function mountSandboxBar() {
   const leave = document.createElement('button');
   leave.textContent = 'Leave sandbox';
   leave.addEventListener('click',
-    () => leaveSandbox(Number(bar.dataset.count || 0)));
+    () => leaveSandbox(Number(bar.dataset.count || 0), keep.textContent));
 
   bar.append(keep, dl, leave);
   document.body.append(bar);

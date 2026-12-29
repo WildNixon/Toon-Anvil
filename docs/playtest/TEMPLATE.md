@@ -22,10 +22,12 @@ Went well, got stuck or went wrong, and a sentence.
    A check, one hero, with help:
    A check, asked aloud:
 5. A talk in one roll:
-6. The save:
+6. The start, on each phone:
+   The save:
    The reaction:
    The hit:
    The healing:
+   Hiding:
 7. The end:
 
 ## Red messages, word for word

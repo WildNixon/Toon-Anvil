@@ -91,6 +91,13 @@ and are left as they are.
 - **What is left of a refused request is thrown away.** The server read it as the next request, and
   did what it said.
 - **A player cannot send a line of 20 MB to the Story.** One MB at a time is the most.
+- **The warning on leaving a sandbox names the button that is there:** "Save to my library", or
+  "Save again". It named one that does not exist.
+- **The start of the app offers the example subclass** while your inbox is empty, and says where to
+  press. It looked for the wrong kind of file and never said a word of it.
+- **The script for an evening at the table** (`docs/PLAYTEST.md`) has the fight room that opens by itself,
+  the foes nobody sees before initiative, and hiding. A new part goes through what came with
+  3.16 and after it, for you and one phone.
 
 ## [3.16.0] - 2026-12-29
 

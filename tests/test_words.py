@@ -562,5 +562,25 @@ class LongLog(Screens):
         self.assertLess(read[0], 2000)
 
 
+class TheSandbox(Browser):
+    def test_the_warning_on_leaving_names_the_button_that_is_there(self):
+        page = self.page(role="player", used=True)
+        page.goto(f"{self.base}/?storage=memory#sheet")
+        self.shows(page, "Leave sandbox", "#sandbox-bar")       # the app has opened its store
+        # The bar counts anew when the app's state moves, as it does after every save of a screen.
+        page.evaluate("""async (h) => { const { db } = await import('/core/db.js'); await db.put('characters', h);
+            (await import('/core/store.js')).setState({ characters: await db.list('characters') }); }""", hero("ann", "Ann"))
+        keep = page.locator("#sandbox-bar .keep")
+        for words in ("Save to my library", "Save again"):
+            with self.subTest(words):
+                page.wait_for_function("(w) => { const b = document.querySelector('#sandbox-bar .keep'); return b && !b.disabled && b.textContent === w; }", arg=words)
+                # Stay: what the warning says is asked for, and nothing is left.
+                page.evaluate("() => { window.confirm = (m) => { window.asked = m; return false; }; }")
+                self.press(page, "Leave sandbox")
+                self.assertIn(f'Use "{words}" first', page.evaluate("() => window.asked"))
+                page.evaluate("() => { window.confirm = () => true; }")
+                keep.click()
+
+
 if __name__ == "__main__":
     unittest.main()
