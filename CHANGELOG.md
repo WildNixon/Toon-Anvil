@@ -15,6 +15,10 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Added
+- **Credits, at the end of Settings.** Whose work ships with the app and on what terms: the rules,
+  the letters, the sounds, the pictures and the code.
+
 ### Fixed
 - **A stranger behind a tunnel or a proxy is no longer taken for the DM.** A tunnel on your computer
   looked like you, so whoever had its address could open a table or read everything. What comes

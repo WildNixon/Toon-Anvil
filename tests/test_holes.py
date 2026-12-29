@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -336,6 +337,23 @@ class ALineForTheStory(LiveServer):
         self.assertFalse(serve.EVENT_LOG.exists())
         self.assertEqual(self.post("/api/events", self.line(200_000), token=kim).status, 200, "a long evening's notes go in")
         self.assertEqual(self.post("/api/events", {**self.line(2_000_000), "id": "e2"}, token=dm["token"]).status, 200)
+
+
+class Credits(LiveServer):
+    def test_the_files_beside_the_app_are_everybodys_to_read(self):
+        with mock.patch.object(serve.Handler, "_is_local", lambda _: False):
+            for name in ("ATTRIBUTION.md", "NOTICE", "LICENSE"):
+                res = self.get(f"/{name}")
+                self.assertEqual((res.status, res.raw), (200, (ROOT / name).read_bytes()), name)
+            for name in ("README.md", "secrets.json", "VERSION", "serve.py", "../NOTICE"):
+                self.assertNotEqual(self.get(f"/{name}").raw, (ROOT / name).read_bytes() if (ROOT / name).exists() else b"", name)
+
+    def test_the_notice_of_the_rules_is_the_one_in_the_file(self):
+        """The licence of the SRD asks for these words, so they show with no server too."""
+        code = (ROOT / "app/modes/settings/credits.js").read_text(encoding="utf-8")
+        said = "".join(re.findall(r"'([^']*)'", code[code.index("RULES_NOTICE ="):code.index(";", code.index("RULES_NOTICE ="))]))
+        asked = " ".join(line[1:].strip() for line in (ROOT / "ATTRIBUTION.md").read_text(encoding="utf-8").splitlines() if line.startswith(">"))
+        self.assertEqual(said, asked)
 
 
 if __name__ == "__main__":

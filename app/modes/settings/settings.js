@@ -27,6 +27,7 @@ import {
 } from './connectors-panel.js';
 import { fresh, keepingFocus, whyNoKeys } from './keys.js';
 import { forgetList } from './jobs.js';
+import { creditsPanel } from './credits.js';
 import { go, startSandbox, refreshChrome, wearLook } from '../../app.js';
 import * as session from '../../core/session.js';
 import * as theme from '../../ui/theme.js';
@@ -85,6 +86,7 @@ function drawAll() {
   container.append(rulesPanel());
   container.append(connectorPanel());
   container.append(ambiencePanel());
+  container.append(creditsPanel());
 }
 
 /* ------------------------------------------------------------------ */

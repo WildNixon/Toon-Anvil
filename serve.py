@@ -2704,6 +2704,8 @@ class Handler(SimpleHTTPRequestHandler):
             raise
 
     # ---- routing -------------------------------------------------------
+    CREDITS = ("/ATTRIBUTION.md", "/NOTICE", "/LICENSE")
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         # /samples/ is handled by the API router too - it reads from the parent
@@ -2712,6 +2714,8 @@ class Handler(SimpleHTTPRequestHandler):
                 or parsed.path.startswith("/examples/")
                 or parsed.path.startswith("/library/")):
             return self._api_get(parsed)
+        if parsed.path in self.CREDITS:            # beside the app, and everybody's to read
+            return self._send_file(ROOT / parsed.path[1:], "text/plain")
         # SPA fallback: unknown non-file paths render the app shell.
         candidate = APP / parsed.path.lstrip("/")
         if parsed.path not in ("/", "") and not candidate.exists() and "." not in candidate.name:
