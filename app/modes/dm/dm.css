@@ -857,3 +857,45 @@ button.act.life-go { flex: none; min-height: 32px; padding: 4px 12px; margin: 0;
   .life-camp, .life-list button { min-height: 44px; }
 }
 @media (hover: none) { .life-go kbd { display: none; } }
+
+/* ---------- the clock of the world: a thin row under it, while a session runs (ui/clock-row.js) ---------- */
+
+.world-clock { background: var(--bg); color: var(--ink); border-bottom: 1px solid var(--line); font: 500 14px/1.3 var(--ui); white-space: nowrap; }
+.world-clock[hidden], .life[hidden] + .world-clock, .clock-presses[hidden], .clock-due[hidden] { display: none; }
+.clock-row-line { position: relative; display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 18px; }
+.clock-at { position: relative; display: flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; }
+.clock-words { overflow: hidden; text-overflow: ellipsis; }
+.clock-now { flex: none; min-height: 26px; padding: 2px 8px; margin-left: -8px; border: 0; border-radius: 4px; background: none; color: inherit; font: 700 15px/1.2 var(--ui); cursor: pointer; }
+.clock-now:disabled { cursor: default; opacity: 1; }
+.clock-now:disabled kbd { display: none; }
+.clock-now kbd { margin-left: 4px; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; font: 500 13px/1.3 var(--ui); }
+.clock-now:hover:not(:disabled), .clock-now[aria-expanded='true'], .clock-due:hover, .clock-due[aria-expanded='true'] { background: var(--etch); }
+.clock-presses { display: flex; flex: none; gap: 6px; }
+.clock-presses .clock-press, .clock-said .clock-press {
+  min-height: 24px; padding: 1px 9px; border: 1px solid var(--line); border-radius: var(--btn-radius); background: var(--panel); color: inherit; font: 500 14px/1.3 var(--ui); cursor: pointer;
+}
+.clock-presses .clock-press:hover:not(:disabled), .clock-said .clock-press:hover { background: var(--etch); }
+.clock-presses .clock-press:disabled { color: var(--muted); cursor: default; opacity: 1; border-style: dashed; }
+.clock-due { flex: 0 1 auto; min-width: 0; min-height: 26px; padding: 2px 8px; margin: 0 -8px 0 auto; border: 0; border-radius: 4px; background: none; color: inherit; font: 500 14px/1.3 var(--ui); overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.clock-list {
+  position: absolute; z-index: 59; top: calc(100% + 4px); left: -8px; display: grid; gap: 2px; min-width: 220px; padding: 6px;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 28px rgba(0, 0, 0, .3);
+}
+.clock-list .clock-press { display: flex; justify-content: space-between; gap: 14px; min-height: 30px; padding: 4px 10px; border: 0; border-radius: 4px; background: none; color: inherit; font: 500 15px/1.3 var(--ui); text-align: left; cursor: pointer; }
+.clock-list .clock-press:hover { background: var(--etch); }
+.clock-list small { color: var(--muted); font-size: 13px; }
+.clock-list.is-due { right: 10px; left: auto; max-width: min(460px, calc(100vw - 20px)); max-height: 60vh; overflow-y: auto; white-space: normal; }
+.clock-list.is-due p { margin: 2px 8px; overflow-wrap: anywhere; }
+.clock-list .clock-list-head { color: var(--muted); }
+.clock-said { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 18px 6px; border-top: 1px solid var(--etch); background: var(--panel); white-space: normal; }
+.clock-said:empty { display: none; }
+.clock-said p { margin: 0; }
+
+@media (max-width: 1180px) { .clock-presses { display: none; } }
+@media (max-width: 980px) { .clock-row-line { gap: 8px; padding: 0 10px; } .clock-said { padding: 4px 10px 6px; } }
+@media (max-width: 720px) {
+  .clock-row-line { height: 44px; }
+  .clock-now, .clock-due, .clock-list .clock-press, .clock-said .clock-press { min-height: 44px; }
+  .clock-words { display: none; }
+}
+@media (hover: none) { .clock-now kbd { display: none; } }

@@ -25,6 +25,7 @@ import { diceRail } from './dicerail.js';
 import { activeCampaign, currentRegion, listMaps } from '../../core/campaign.js';
 import { calendarOf, dayWords } from '../../core/calendar.js';
 import { weatherFor } from '../../core/weather.js';
+import { hourWords } from '../../core/worldtime.js';
 import { standingTone, standingWords } from '../../core/regard.js';
 import { again, db, dataFile, listTogether } from '../../core/db.js';
 import * as fightside from './fightside.js';
@@ -298,7 +299,7 @@ export function worldNow() {
   if (!campaign) return null;
   const region = currentRegion(campaign);
   const sky = region && weatherFor(dmTables, { seed: campaign.seed, day: campaign.day, region });
-  return { day: dayWords(calendarOf(campaign), campaign.day), place: region?.name || campaign.name, terrain: region?.terrain, sky: sky?.summary?.toLowerCase() || '' };
+  return { day: `${dayWords(calendarOf(campaign), campaign.day)}${hourWords(campaign)}`, place: region?.name || campaign.name, terrain: region?.terrain, sky: sky?.summary?.toLowerCase() || '' };
 }
 
 /**
@@ -322,7 +323,7 @@ export function worldStrip() {
     // A campaign fresh off a book has a name and a day before it has any
     // region - the players should still see the world exists.
     strip.append(el('span', { class: 'grow' },
-      `${dayWords(calendarOf(campaign), campaign.day)} — ${campaign.name}`));
+      `${dayWords(calendarOf(campaign), campaign.day)}${hourWords(campaign)} — ${campaign.name}`));
     factions();
     // It has clocks before it has regions too, and the pressure is world
     // state either way, so both branches show it.
@@ -333,7 +334,7 @@ export function worldStrip() {
   const sky = weatherFor(dmTables,
     { seed: campaign.seed, day: campaign.day, region });
   strip.append(el('span', { class: 'grow' },
-    `${dayWords(calendarOf(campaign), campaign.day)} — ${region.name}`
+    `${dayWords(calendarOf(campaign), campaign.day)}${hourWords(campaign)} — ${region.name}`
     + (sky ? `: ${sky.summary.toLowerCase()}` : '')));
   if (sky?.event) {
     strip.append(el('span', { class: 'mono', style: 'font-size:11px' },

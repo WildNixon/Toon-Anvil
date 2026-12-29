@@ -26,16 +26,20 @@ document.documentElement.dataset.class=c}catch(e){}</script>
      again. A lost script means nothing of the app ran, so the page itself is
      loaded again, once the server answers and three times at most; after that,
      and when Loading goes on too long, there is a button. app.js says when it
-     has started. Plain old script: it has to run where nothing else did. -->
-<script>(function(){var K='toonanvil.loads',n=0,up=false,late;
+     has started. A screen that is still being read stands under that button and
+     not in its place: it had no page to come to, and never came. Plain old
+     script: it has to run where nothing else did. -->
+<script>(function(){var K='toonanvil.loads',n=0,up=false,late,box;
 try{n=Number(sessionStorage.getItem(K))||0}catch(e){n=9}
 function say(words){var v=document.getElementById('view');if(up||!v)return;
-v.innerHTML='<div class="panel accent"><h3>'+words+'</h3><p>Nothing you saved is gone.</p>'
-+'<div class="btnrow"><button class="act" type="button">Try again</button></div></div>';
-v.querySelector('button').onclick=function(){location.reload()}}
+if(!v.querySelector('[data-rendered]'))v.innerHTML='';
+if(box)box.remove();box=document.createElement('div');box.className='panel accent';
+box.innerHTML='<h3>'+words+'</h3><p>Nothing you saved is gone.</p>'
++'<div class="btnrow"><button class="act" type="button">Try again</button></div>';
+box.querySelector('button').onclick=function(){location.reload()};v.prepend(box)}
 function reload(){fetch(location.href,{cache:'no-store'}).then(function(r){if(!r.ok)throw r;
 sessionStorage.setItem(K,n+1);location.reload()}).catch(function(){setTimeout(reload,2000)})}
-window.__toonStarted=function(){up=true;clearTimeout(late);
+window.__toonStarted=function(){up=true;clearTimeout(late);if(box)box.remove();
 try{sessionStorage.removeItem(K)}catch(e){}};
 late=setTimeout(function(){say('This is taking a long time')},20000);
 window.addEventListener('error',function(e){var t=e.target,c;if(!t)return;
@@ -59,12 +63,14 @@ core/adventure.js core/combatant.js modes/dm/trades.js modes/dm/board.js modes/d
 modes/dm/party.js modes/dm/hidden.js core/providers.js modes/dm/soundboard.js modes/dm/look.js
 core/speak.js core/reveal.js core/quests.js core/prep.js modes/dm/callit.js core/timeline.js
 core/social.js core/scenes.js core/calendar-text.js core/strikes.js modes/dm/landing.js ui/beside.js
-modes/dm/draft-keys.js modes/dm/get-ready.js core/fit.js ui/prose.js modes/dm/adventure-pages.js
-modes/dm/lots.js modes/dm/region.js modes/dm/helper-offers.js modes/dm/long-work.js
-core/portraits.js ui/words.js modes/lobby/begin.js core/suggestions.js modes/dm/book-data.js
-core/shelf.js core/books-read.js core/life.js modes/dm/founding.js homebrew/parse-content.js
-core/hand.js core/nextsession.js modes/lobby/invite.js modes/dm/next-form.js modes/dm/adventure.js
-core/book-works.js modes/dm/generators.js core/recap.js core/words.js core/giving.js ui/qr.js
+modes/dm/draft-keys.js modes/dm/fight-bar.js modes/dm/fighter.js modes/dm/get-ready.js core/fit.js
+ui/prose.js modes/dm/adventure-pages.js modes/dm/talk-web.js modes/dm/lots.js modes/dm/region.js
+core/play-works.js modes/dm/helper-offers.js modes/dm/long-work.js modes/dm/after.js
+core/portraits.js ui/words.js modes/lobby/begin.js modes/dm/picked.js core/suggestions.js
+modes/dm/book-data.js core/shelf.js core/books-read.js core/life.js ui/clock-row.js
+modes/dm/founding.js homebrew/parse-content.js core/hand.js core/nextsession.js
+modes/lobby/invite.js modes/dm/next-form.js modes/dm/adventure.js ui/web.js core/book-works.js
+modes/dm/generators.js core/recap.js core/words.js core/passing.js core/giving.js ui/qr.js
 modes/dm/bench.js ui/vendor/qrcodegen.js homebrew/adapters.js data/compendium/glossary.json
 data/compendium/magic-items.json data/compendium/monsters.json data/dm-tables.json`
 :`modes/now/now.js modes/sheet/sheet.js modes/fight/phone.js modes/sheet/rollmode.js
@@ -179,6 +185,7 @@ document.head.append(l)})})()</script>
 <link rel="modulepreload" href="./core/forecast.js">
 <link rel="modulepreload" href="./core/foeodds.js">
 <link rel="modulepreload" href="./ui/logo.js">
+<link rel="modulepreload" href="./core/worldtime.js">
 </head>
 <body>
 <div id="app">

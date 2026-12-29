@@ -74,6 +74,7 @@ function ensureShelf() {
 
 export async function render(root) {
   container = root;
+  const feed = live.fromHere();
   // Entering the mode re-reads the shelf: it is server state another surface
   // (the Deck, the workshop drop, the CLI) may have grown since we looked.
   shelfListing = null;
@@ -86,7 +87,7 @@ export async function render(root) {
   // and on characters - a claim changes a row without changing the table.
   // Campaigns too: the host face lists them, and a founding in another tab
   // should appear here without a reload.
-  unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'pages'], async ({ changes, gap }) => {
+  unsubscribe = feed.subscribe(['table', 'characters', 'campaigns', 'pages'], async ({ changes, gap }) => {
     if (container?.dataset.rendered !== 'lobby') {
       unsubscribe?.(); unsubscribe = null; return;
     }

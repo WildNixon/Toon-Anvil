@@ -17,7 +17,7 @@
  * throws it away. Nothing of a draft is in the campaign or on a player's page.
  */
 
-import { el, repaint, selfPainting, toast } from '../../core/store.js';
+import { el, getState, repaint, selfPainting, toast } from '../../core/store.js';
 import { go as openPlace } from '../../app.js';
 import * as session from '../../core/session.js';
 import { capabilitiesOn, dealName, generateText, inCents, lettersIn, onSpent, onTerms, spendSummary } from '../../core/providers.js';
@@ -30,10 +30,12 @@ import { state as fight } from './runner.js';
 import { btn, fine } from './screen-parts.js';
 import { fillWith } from './screen-campaign.js';
 import { canWrite, couldDo, hold, isHere, knowsModels, madeBy, rungName, stayHere, whoDoes, writingNow } from './screen-model.js';
-import { OFFERS, isFast, offerOf, offersFor, openIn, recapHere, rolled, rungOf } from './helper-offers.js';
+import { smallName } from '../../core/play-works.js';
+import { OFFERS, foeNow, isFast, offerOf, offersFor, openIn, recapHere, rolled, rungOf, smallOwn } from './helper-offers.js';
 import { askLong, longOpen, longPart } from './long-work.js';
 import { lookAtLot, lotAtWork, lotWords, onLot } from './lots.js';
 import { cueNow } from './social.js';
+import { lastNight } from './after.js';
 import { asDraft, madeLine } from './draft-keys.js';
 import { typing } from './desk-keys.js';
 
@@ -82,7 +84,8 @@ const noRoom = (deal) => Boolean(deal?.paid && night && night.most !== null && (
 
 function factsOf({ S, tab }, more = {}) {
   return { S, tab, run: S.run, step: life.board(), session: session.isOpen() && session.started(), scene: S.scene, open: openIn(S), recap: recapHere(S), cue: cueNow(),
-    turn: fight.started ? fight.combatants[fight.turn] : null, fighters: fight.combatants, typed: '', seed: '', here: false, ...more };
+    turn: fight.started ? fight.combatants[fight.turn] : null, fighters: fight.combatants, foe: foeNow(S), all: getState().characters || [],
+    after: lastNight(S.campaign, () => repaint(CARD)), can: (job) => Boolean(whoDoes(job)), typed: '', kind: '', seed: '', here: false, ...more };
 }
 
 /**
@@ -90,8 +93,9 @@ function factsOf({ S, tab }, more = {}) {
  * Another one of a draft is on the rung that draft was asked on (`made`), whatever was chosen since for the next press.
  */
 const rungFor = (o, made = null) => (rungOf(o) === 'here' ? null : (made ? made.on?.rung : view.rung) || (pref.here ? 'here' : null));
-/** Who does it at this moment, or null for nobody, or undefined until the server has said. */
+/** Who does it at this moment, or null for nobody, or undefined until the server has said. The app itself is nobody. */
 function dealOf(o, made = null) {
+  if (o.own) return null;
   const rung = rungFor(o, made);
   if (!rung) return whoDoes(o.job);
   if (!said.has(rung)) {
@@ -125,7 +129,7 @@ const readFirst = (words) => (deal) => askSheet('Read what is sent', (done) => e
  * with how that was `made`, what it is `about` and its `title`. The terms that were agreed for it are the ones another
  * one goes by, so a dearer one is asked about.
  */
-async function run(id, { typed = '', old = null, made: was = null, about = null, title = '', only = null, seed = newId('sd'), turn = 1, tab = now.tab, scene = now.S.scene } = {}) {
+async function run(id, { typed = '', old = null, made: was = null, about = null, title = '', only = null, kind = '', seed = newId('sd'), turn = 1, tab = now.tab, scene = now.S.scene } = {}) {
   const o = offerOf(id);
   const S = { ...now.S, scene };
   const home = S.campaign?.id || '';      // the answer belongs to it, whatever is open by then
@@ -133,7 +137,7 @@ async function run(id, { typed = '', old = null, made: was = null, about = null,
   const hand = handOn();
   const held = hold();
   if (!held) { toast('The model is still writing', 'warn'); return; }
-  const f = (here) => factsOf({ S, tab }, { here, typed: typed.trim().slice(0, LONG), only, seed, old, about, scene });
+  const f = (here) => factsOf({ S, tab }, { here, typed: typed.trim().slice(0, LONG), only, kind, seed, old, about, scene });
   const asks = {};
   const askFor = async (here) => {
     const g = f(here);
@@ -176,10 +180,16 @@ async function run(id, { typed = '', old = null, made: was = null, about = null,
       if (odd) throw new Error(`The answer set ${odd.kind} of its own: "${odd.words}". The book and the app have those numbers, so it was thrown away.${costs(got)}`);
       const wrong = !text ? 'The model wrote nothing.' : o.wrong?.(text);
       if (wrong) throw new Error(`${wrong}${costs(got)}`);
-      to = lay({ offer: id, tab: place, scene: scene?.id || null, title: title || o.words(g).title, text: ask.before ? `${ask.before}\n${text}` : text, made, about: ask.about || null, typed, seed, turn, cut: got.cut === true }, old, home);
+      const parts = o.read ? o.read(text, ask, g) : [{ text: ask.before ? `${ask.before}\n${text}` : text }];
+      if (typeof parts === 'string') throw new Error(`${parts}${costs(got)}`);
+      if (parts.length > 1) made.from += `, ${parts.length} in one go`;
+      const name = title || (kind ? smallName(kind) : o.words(g).title);
+      // The last one first, so that they stand in the order they came in.
+      for (const p of [...parts].reverse()) to = lay({ offer: id, tab: place, scene: scene?.id || null, title: name, made, about: ask.about || null, typed, seed, turn, cut: got.cut === true, ...p }, old, home);
+      if (place !== now.tab) toast(`${parts.length > 1 ? `${parts.length} drafts wait` : 'It waits'} on ${TABS[place]}`, 'ok');
     }
     if (home !== (now.S.campaign?.id || '')) toast(`The answer waits in ${S.campaign?.name || 'the other campaign'}`, 'ok');
-    if (!anew) { sent(id, typed); view.rung = ''; }
+    if (!anew) { if (!kind) sent(id, typed); view.rung = ''; }
   } catch (err) {
     view.trouble = err.message || String(err);
     lookAtNight();
@@ -252,6 +262,36 @@ async function roll(old = null) {
   } catch (err) { toast(err.message || String(err), 'bad'); }
 }
 
+/** What the app has a list of its own for: no model, nothing sent. */
+async function rollSmall(id, kind, { old = null, tab = now.tab, scene = now.S.scene?.id || null } = {}) {
+  const [home, hand] = [now.S.campaign?.id || '', handOn()];
+  try {
+    const seed = newId('sd');
+    const text = await smallOwn(kind, seed);
+    const to = lay({ offer: id, own: true, tab, scene, title: smallName(kind), text, made: { rung: 'The app', from: 'its own lists', cents: 0 }, about: { kind }, typed: '', seed, turn: 1 }, old, home);
+    now.S.redraw();
+    takeHand(to, hand);
+  } catch (err) { toast(err.message || String(err), 'bad'); }
+}
+/** A work the app does by itself. */
+async function runOwn(o) {
+  const f = factsOf(now);
+  const [home, tab] = [f.S.campaign?.id || '', now.tab];
+  const got = await o.own(f).catch((err) => ({ refusal: err.message || String(err) }));
+  view.trouble = got.refusal || '';
+  if (got.refusal) { repaint(CARD); return; }
+  const hand = handOn();
+  const place = o.where?.(f) || tab;
+  // One of a kind waits: a second press puts what is so now in its place.
+  const old = mineOf(f.S).find((d) => d.offer === o.id)?.id;
+  const to = lay({ offer: o.id, own: true, tab: place, scene: f.S.scene?.id || null, title: o.words(f).title, text: got.text, made: { rung: 'The app', from: o.words(f).from, cents: 0 }, about: got.about, typed: '', seed: '', turn: 1 }, old, home);
+  if (place !== now.tab) toast(`It waits on ${TABS[place]}`, 'ok');
+  now.S.redraw();
+  takeHand(to, hand);
+}
+/** Another one of what the app made, or null when there is no other. */
+const ownAgain = (d) => (d.offer === 'npc' ? () => roll(d.id) : d.about?.kind ? () => rollSmall(d.offer, d.about.kind, { old: d.id, tab: d.tab, scene: d.scene }) : null);
+
 /* ------------------------------------------------------------------ */
 /* the drafts that wait                                                */
 /* ------------------------------------------------------------------ */
@@ -262,8 +302,8 @@ const drop = (id) => { setDrafts(drafts.filter((d) => d.id !== id)); now.S.redra
 function draftBox(d) {
   const { S } = now;
   const o = offerOf(d.offer);
-  const node = el('section', { class: 'panel rivets helper-draft' }, el('p', { class: 'scr-when' }, el('span', { class: 'chip warn' }, d.own ? 'The app rolled this' : 'A model wrote this'), ' ', d.title),
-    d.offer === 'ask' ? fine(`You asked: ${d.typed}`) : null, ...d.text.split(/\n+/).filter((t) => t.trim()).map((t) => el('p', {}, t)),
+  const node = el('section', { class: `panel rivets helper-draft${o.many ? ' is-line' : ''}` }, el('p', { class: 'scr-when' }, el('span', { class: 'chip warn' }, !d.own ? 'A model wrote this' : o.own ? 'The app worked this out' : 'The app rolled this'), ' ', d.title),
+    d.offer === 'ask' ? fine(`You asked: ${d.typed}`) : d.about?.did ? fine(`After: ${d.about.did}`) : null, o.says ? el('p', {}, el('strong', {}, o.says(d, S) || 'This is not there any more, or it is so already.')) : null, ...d.text.split(/\n+/).filter((t) => t.trim()).map((t) => el('p', {}, t)),
     d.cut ? fine('It stopped before the end, so something may be missing.') : null, madeLine(d.made));
   return asDraft(node, { key: d.id, name: d.title, busy: Boolean(writingNow()), drop: () => drop(d.id),
     keep: () => S.act(async () => {
@@ -274,7 +314,7 @@ function draftBox(d) {
       toast(words, 'ok');
     }, `draft:${d.id}`),
     // The first one stays until another is there.
-    another: d.own ? () => roll(d.id) : noRoom(dealOf(o, d.made)) ? null : () => run(d.offer, { typed: d.typed, old: d.id, made: d.made, about: d.about, title: d.title, tab: d.tab, seed: o.id === 'npc' ? newId('sd') : d.seed, turn: d.turn + 1, scene: S.pages.find((p) => p.id === d.scene) || (d.scene ? null : S.scene) }) });
+    another: d.own ? ownAgain(d) : o.many || noRoom(dealOf(o, d.made)) ? null : () => run(d.offer, { typed: d.typed, old: d.id, made: d.made, about: d.about, title: d.title, tab: d.tab, seed: o.id === 'npc' ? newId('sd') : d.seed, turn: d.turn + 1, scene: S.pages.find((p) => p.id === d.scene) || (d.scene ? null : S.scene) }) });
 }
 
 /** The drafts of this tab, at the top of the work. */
@@ -310,10 +350,33 @@ function words(key, { label, go, off }) {
   return el('div', { class: 'helper-words' }, field, btn('Send', send, { kind: 'small', off, keep: `helper:send:${key}`, name: `Send: ${label}` }));
 }
 
+/** A few words if the DM likes, and a press for each kind. Under them the same off the app's own lists. */
+const FLAVOURS = ['by the sea', 'a poor quarter', 'in the mountains', 'dwarven', 'grim', 'funny'];
+function kindsPart(o, able) {
+  const busy = Boolean(writingNow());
+  const press = (own) => Object.entries(o.kinds).map(([kind, [name]]) => btn(name, () => (own ? rollSmall(o.id, kind) : run(o.id, { kind, typed: (view.typed[o.id] || '').trim() })),
+    { off: !own && busy, keep: `helper:${own ? 'own' : 'kind'}:${kind}`, name: own ? `${name}, off the app's own list` : name }));
+  const field = able ? el('input', { type: 'text', maxlength: '200', list: 'helper-flavours', 'data-keep': `helper:${o.id}`, 'aria-label': 'A flavour, if you like', placeholder: 'A flavour, if you like', autocomplete: 'off', value: view.typed[o.id] || '',
+    onInput: (e) => { view.typed[o.id] = e.target.value; },
+    onKeydown: (e) => {
+      if (e.isComposing || e.repeat) return;
+      if (e.key === 'Enter') { e.preventDefault(); field.closest('.helper-kinds').querySelector('button')?.focus(); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); field.blur(); }
+    } }) : null;
+  return el('div', { class: 'helper-kinds' },
+    field && el('div', { class: 'helper-words' }, field, el('datalist', { id: 'helper-flavours' }, ...FLAVOURS.map((x) => el('option', { value: x })))),
+    able ? el('div', { class: 'helper-free' }, ...press(false)) : null,
+    el('div', { class: 'helper-free' }, el('span', { class: 'fine' }, 'Off the app\'s own lists:'), ...press(true)));
+}
+
 function offerRow(o, f, slow = false) {
   const { title } = o.words(f);
+  if (o.own) {
+    return el('div', { class: 'helper-offer', 'data-offer': o.id }, el('button', { type: 'button', class: 'helper-do', 'data-keep': `helper:do:${o.id}`, onClick: () => runOwn(o) },
+      el('strong', {}, title), el('span', {}, 'The app\'s own sums, free. No model is asked.')));
+  }
   const deal = dealOf(o);
-  const needs = o.needs?.({ ...f, here: isHere(deal) }) || '';
+  const needs = o.kinds ? 'a kind' : o.needs?.({ ...f, here: isHere(deal) }) || '';
   const open = view.asks === o.id;
   const busy = Boolean(writingNow());
   // The price of a long one goes by the book, so it is asked for with a press.
@@ -327,7 +390,7 @@ function offerRow(o, f, slow = false) {
         repaint(CARD);
         if (!open) document.querySelector(`[data-keep="helper:${o.id}"]`)?.focus();
       } }, el('strong', {}, view.busy === o.id ? `${title}: it writes` : title), el('span', {}, `${price}.${sends ? ` ${sends}.` : ''}${slow && deal?.paid && !o.long && (view.rung || !isFast(rungOf(o))) ? ' It takes longer.' : ''}`)),
-    needs && open ? words(o.id, { label: needs, off: busy, go: (typed) => run(o.id, { typed }) }) : null);
+    o.kinds ? (open ? kindsPart(o, true) : null) : needs && open ? words(o.id, { label: needs, off: busy, go: (typed) => run(o.id, { typed }) }) : null);
 }
 
 /** Which rung the next press is on. In play the slower ones say so. */
@@ -350,6 +413,8 @@ function whoLine(offers) {
   return line;
 }
 
+const playing = (f) => Boolean(f.session || f.run);
+
 /** How to get a model: once, until the DM says "Not now". */
 function missing(kind, line) {
   if (pref.quiet.includes(kind)) return null;
@@ -370,18 +435,20 @@ function card() {
   if (pref.shut) return [head, writes, trouble, ...long, elsewhere];
 
   const fit = offersFor(f).filter((o) => !o.long || !(lotAtWork() || longOpen() === o.id));
-  const able = fit.filter((o) => dealOf(o) !== null && !noRoom(dealOf(o)));
+  const able = fit.filter((o) => o.own || (dealOf(o) !== null && !noRoom(dealOf(o))));
   // In play only what is fast. The rest is a press further, and says that it takes longer.
-  const first = able.filter((o) => !f.session || isFast(rungOf(o))).slice(0, MOST);
+  const first = able.filter((o) => !f.session || o.own || isFast(rungOf(o))).slice(0, MOST);
   const rest = able.filter((o) => !first.includes(o));
   const ask = offerOf('ask');
   const deal = dealOf(ask);
-  const any = OFFERS.some((o) => couldDo(o.job));
+  const any = OFFERS.some((o) => o.job && couldDo(o.job));
   const known = knowsModels();
   const lacking = fit.find((o) => rungOf(o) === 'here' && !dealOf(o));
   const lacks = !known ? null : !any ? missing('any', 'No model is set up. One on this computer is free and private. A key for a service makes it quick.')
     : lacking ? missing('here', `${lacking.words(f).title}: only with a model on this computer${lacking.book ? ', or when you let a service read your books' : ''}.`) : null;
   const own = ownWay(f);
+  // Without anybody to write them the small things are here, off the app's own lists.
+  const lists = playing(f) ? fit.find((o) => o.kinds && !able.includes(o)) : null;
   return [head, writes, trouble, ...long, elsewhere,
     ...first.map((o) => offerRow(o, f)),
     any ? words('ask', { label: 'Ask in your own words', off: Boolean(writingNow()) || !deal || noRoom(deal), go: (typed) => run('ask', { typed }) }) : null,
@@ -391,7 +458,9 @@ function card() {
       // It is there while it is chosen, also when that model is off: it is the way back.
       canWrite() || pref.here ? btn('This computer\'s model', () => { view.rung = ''; remember({ here: !pref.here }); said.clear(); repaint(CARD); stayHere(pref.here).then(() => now.S.redraw()); }, { pressed: pref.here, keep: 'helper:here' }) : null,
       btn(own.words, own.does, { keep: 'helper:own' }),
+      lists ? btn(lists.words(f).title, () => { view.asks = view.asks === lists.id ? null : lists.id; repaint(CARD); }, { pressed: view.asks === lists.id, keep: 'helper:lists' }) : null,
       any ? btn('More', () => { view.more = !view.more; repaint(CARD); }, { pressed: view.more, keep: 'helper:more' }) : null),
+    lists && view.asks === lists.id ? kindsPart(lists, false) : null,
     ...(view.more && any ? [...rest.map((o) => offerRow(o, f, true)), rungs(f), el('div', { class: 'btnrow' }, settings('Models and keys'))] : [])];
 }
 

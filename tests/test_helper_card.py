@@ -7,6 +7,7 @@ and its keys. And that a player gets none of it.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import threading
@@ -643,7 +644,7 @@ class Card(Rungs, Bell):
 
 
 class InATalk(scenes.Evening):
-    """"Say it another way", from the card. What stands in a talk stays on this computer."""
+    """What the person on the stage says next, from the card. What stands in a talk stays on this computer."""
 
     def setUp(self):
         super().setUp()
@@ -666,7 +667,7 @@ class InATalk(scenes.Evening):
         dm.click("[data-keep='helper:do:cue']")
         dm.wait_for_selector(DRAFT)
         self.assertEqual(asked[0]["capability"], "social_cue")
-        dm.get_by_role("button", name="Keep Say it another way").click()
+        dm.get_by_role("button", name=re.compile("^Keep What .* says next")).click()
         self.came(lambda: self.scene()["turns"][-1]["replies"]["npc-old-tom"]["cue"], "Tom looks at the door.")
         self.until(dm, "() => !document.querySelector('.helper-draft')")
         self.assertEqual(dm.crashed, [])

@@ -16,10 +16,11 @@ let again = 0;
 
 export async function render(root) {
   container = root;
+  const feed = live.fromHere();
   await story.render(root);
 
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['events', 'characters', 'pages', 'campaigns'], async (news) => {
+  unsubscribe = feed.subscribe(['events', 'characters', 'pages', 'campaigns'], async (news) => {
     // #view is always connected; the guard is whether Story still owns it.
     if (container.dataset.rendered !== 'dm-story') {
       unsubscribe?.(); unsubscribe = null; return;

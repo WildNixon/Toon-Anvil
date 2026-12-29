@@ -311,6 +311,30 @@ class BringIn(adventure.Mill):
         page.wait_for_timeout(100)
         self.assertEqual(text.evaluate("(n) => [n.scrollTop, n === document.activeElement]"), [40, True])
 
+    def test_a_text_that_was_just_scrolled_is_drawn_again_where_it_is(self):
+        page = self.main({"sourceSlug": "drowned-mill", "sourceName": "Drowned_Mill.pdf"})
+        page.click("[data-keep='scr:look']")
+        page.click(".board button[aria-label=\"Look at 1. The Traitor's Yard\"]")
+        page.locator(".board .adv-read").wait_for()
+        page.add_style_tag(content=".adv-read { max-height: 60px !important; }")
+        # In one breath: the browser has told nobody of the scroll yet. Then twice, the second
+        # before the first was put back. And the last box, which is gone, says that it is at its top.
+        got = page.evaluate("""async () => {
+          const now = () => document.querySelector('.adv-read'); const out = [];
+          const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r))));
+          const again = () => { const was = now(); document.querySelector('.adv-tick input').click(); return now() !== was; };
+          for (const [top, times] of [[40, 1], [25, 2], [33, 3]]) {
+            now().scrollTop = top;
+            const drawn = Array.from({ length: times }, again).every(Boolean);
+            await frames();
+            out.push([drawn, now().scrollTop]);
+          }
+          return out; }""")
+        self.assertEqual(got, [[True, 40], [True, 25], [True, 33]])
+        # Another part begins at its top.
+        page.locator(".board button[aria-label^='Look at ']").nth(1).click()
+        self.assertEqual(page.locator(".board .adv-read").evaluate("(n) => n.scrollTop"), 0)
+
     def test_a_book_taken_off_the_shelf_is_offered_no_more(self):
         page = self.main({"sourceSlug": "drowned-mill", "sourceName": "Drowned_Mill.pdf"}, place="dm-deck")
         page.evaluate("async () => { const m = await import('/core/shelf.js'); await m.uploadPdf(new File(['x'], 'Drowned_Mill.pdf'), null, () => {}); }")

@@ -33,7 +33,8 @@ list of services and models in order, of which the first that is set up does it,
 with the model on this computer last. The DM may put another model behind a rung
 (`save_rung`), and a page may ask for another rung for one press. The DM's own
 words stay on this computer whatever the rung, but for two switches the DM may
-turn on: one for recaps, and one for the works that read a book (`BOOK_JOBS`).
+turn on: one for recaps (`RECAP_JOBS`), and one for the works that read a book
+(`BOOK_JOBS`).
 A picture is never bought on Automatic.
 
 A local provider costs nothing, needs no key, and works on a train - which is
@@ -200,7 +201,7 @@ def save_job(job, service=None, model=None) -> None:
     if service not in (None, "auto"):
         if not _may_do(cap, service):
             raise NotSaved("That service cannot do this job." if service not in cap["providers"] or service not in KEYS
-                           else "Recaps stay on this computer. Turn on the switch for them first." if job == RECAP
+                           else "Recaps stay on this computer. Turn on the switch for them first." if _reads_evening(cap)
                            else "Your books stay on this computer. Turn on the switch for them first." if _reads_books(cap)
                            else "That service cannot do this job.")
         if service in KEYS and not key_for(KEYS[service]):
@@ -258,7 +259,7 @@ def rung_choice(rung) -> dict | None:
 def save_recap_away(on) -> None:
     """May a service outside this computer smooth recaps? Turning it on sends
     nothing and chooses nobody. Turning it off lets a chosen service go."""
-    _save_switch(AWAY, (RECAP,), on)
+    _save_switch(AWAY, RECAP_JOBS, on)
 
 
 def save_books_away(on) -> None:
@@ -676,7 +677,7 @@ def _must_stay(cap: dict, service, model, sure: bool = False) -> str | None:
     if cap.get("contentClass") != "user" or service != "ollama" or _let_out(cap):
         return None
     switch = " The switch for books in Settings, under Helpers, counts for it too." if _reads_books(cap) \
-        else " The switch for recaps in Settings counts for it too." if cap.get("id") == RECAP else " This one sends your own writing, so it may not go there."
+        else " The switch for recaps in Settings counts for it too." if _reads_evening(cap) else " This one sends your own writing, so it may not go there."
     if not _ollama_here():
         return f"Your Ollama runs on another computer ({_shown(_ollama_base())}). Nothing was sent.{switch}"
     rows = _ollama_rows(fresh=sure)
@@ -914,15 +915,17 @@ FREE_TRY = ("openrouter", "retrodiffusion")
 LOCAL_LLM = ("ollama",)
 LOCAL = ("ollama", "sd-local")
 
-# The one job with the DM's own words in it that may leave this computer, when
-# the DM has turned that on. Named here and not in the catalogue: no other job
-# can be let out by a line in a file.
+# The two jobs that read the record of an evening, the DM's own words, and may
+# leave this computer when the DM has turned that on. Named here and not in the
+# catalogue: no other job can be let out by a line in a file.
 RECAP = "session_recap"
+RECAP_JOBS = (RECAP, "what_changed")
 AWAY = "recapAway"                          # among the choices of JOBS; only a true `true` is on
 
 # The works that read a book, which has a switch of its own. Each is marked
 # `book` in the catalogue as well, and it takes both.
-BOOK_JOBS = ("dm_screen_draft", "dm_chapter_draft", "dm_book_holes", "dm_fit_fight")
+# A foe that is not of the free rules is the DM's own words, or a book's.
+BOOK_JOBS = ("dm_screen_draft", "dm_chapter_draft", "dm_book_holes", "dm_fit_fight", "foe_turn_own", "three_ways_book")
 BOOKS_AWAY = "booksAway"                    # beside the other one, and as strict
 
 
@@ -943,9 +946,13 @@ def _reads_books(cap: dict) -> bool:
     return cap.get("id") in BOOK_JOBS and cap.get("book") is True
 
 
+def _reads_evening(cap: dict) -> bool:
+    return cap.get("id") in RECAP_JOBS
+
+
 def _let_out(cap: dict) -> bool:
     """Has the DM said that the words of this job may leave this computer?"""
-    return (cap.get("id") == RECAP and recap_away()) or (_reads_books(cap) and books_away())
+    return (_reads_evening(cap) and recap_away()) or (_reads_books(cap) and books_away())
 
 
 def _may_do(cap: dict, service) -> bool:
@@ -1397,8 +1404,8 @@ def _done_by(cap_id: str | None, cap: dict) -> tuple[str | None, str | None, str
     service, model = choice["service"], choice.get("model")
     who = SERVICE.get(service, service)
     if not _may_do(cap, service):
-        switch = cap_id == RECAP or _reads_books(cap)
-        return None, None, (f"{'Recaps' if cap_id == RECAP else 'Your books'} stay on this computer, so {who} is not used. Settings can change that."
+        switch = _reads_evening(cap) or _reads_books(cap)
+        return None, None, (f"{'Recaps' if _reads_evening(cap) else 'Your books'} stay on this computer, so {who} is not used. Settings can change that."
                             if switch and service in KEYS and service in cap["providers"]
                             else f"{who} cannot do this job. Choose another in Settings.")
     if service in KEYS and not key_for(KEYS[service]):

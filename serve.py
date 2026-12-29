@@ -542,6 +542,13 @@ def restore_events(events: list[dict]) -> int:
     return len(new)
 
 
+def line_stamp() -> str:
+    """When a line was written, as a browser writes it. A screen leaves out what is from
+    before the table was opened, and that moment is kept to the thousandth: a line in whole
+    seconds, written in the second the table was opened in, looked older and was never shown."""
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def append_events(events: list[dict]) -> None:
     """Add lines to the live log. Called under _write_lock.
 
@@ -645,6 +652,14 @@ def campaign_played():
     return None
 
 
+def world_day_kept(cid):
+    """How far that campaign has come, the hour in it. For what lasts so many minutes."""
+    try:
+        return giving.world_day(read_record(kind_dir("campaigns") / f"{cid}.json")) if safe_id(cid) else None
+    except (Damaged, OSError):
+        return None
+
+
 def day_kept(cid):
     try:
         return read_record(kind_dir("campaigns") / f"{cid}.json").get("day") if safe_id(cid) else None
@@ -667,7 +682,7 @@ def change_together(mod, who: dict | None, ident: str, records: dict, lines: lis
             rec = table.plain_veils(rec)
         files[f"{kind}/{rid}"] = {**rec, "id": rid, "updatedAt": now}
         keep_yesterday(kind, rid, kind_dir(kind) / f"{rid}.json")
-    told = [{"id": f"{ident}-{i}", "ts": now_iso(), "actor": "table", **ln} for i, ln in enumerate(lines)]
+    told = [{"id": f"{ident}-{i}", "ts": line_stamp(), "actor": "table", **ln} for i, ln in enumerate(lines)]
     if told and mod is not None:
         idle = time.time() - EVENT_LOG.stat().st_mtime if EVENT_LOG.exists() else 0
         told = mod.stamp_events(told, who or {"role": "dm"}, idle, ours=True)
@@ -1896,9 +1911,9 @@ class Handler(SimpleHTTPRequestHandler):
             # A hero who was not here yet had given nothing that could end now.
             # With no table open the fight is on one screen, which asks by itself.
             return settle_effects(mod, who, fight_kept() if table else None, timed=table, ours=True)
-        if kind == "campaigns" and isinstance((now or {}).get("day"), int) \
-                and (before or {}).get("day") != now["day"]:
-            return settle_effects(mod, who, fight_kept() if table else None, day=(rid, now["day"]), timed=table, ours=True)
+        if kind == "campaigns" and giving.world_day(now) is not None \
+                and giving.world_day(before) != giving.world_day(now):
+            return settle_effects(mod, who, fight_kept() if table else None, day=(rid, giving.world_day(now)), timed=table, ours=True)
         return set()
 
     def _give(self, payload: dict):
@@ -2139,8 +2154,8 @@ class Handler(SimpleHTTPRequestHandler):
         def day_of(hero):
             for camp in (hero.get("campaignId"), table.get("campaignId"), (giver or {}).get("campaignId")):
                 if camp:
-                    day = day_kept(camp)
-                    return {"day": day} if isinstance(day, int) and not isinstance(day, bool) else {}
+                    day = world_day_kept(camp)
+                    return {"day": day} if day is not None else {}
             return {}
 
         now, lines = dict(unread), []
@@ -3632,7 +3647,7 @@ class Handler(SimpleHTTPRequestHandler):
                         return self._send_json({"ok": True, "written": 0, "rev": _rev})
                 events = mod.stamp_events(events, who, idle)
             for ev in events:
-                ev.setdefault("ts", now_iso())
+                ev.setdefault("ts", line_stamp())
             append_events(events)
         # "Only me" is news to nobody: no other screen shows the line, so
         # nothing says that one was written. One for the DM is still said, as

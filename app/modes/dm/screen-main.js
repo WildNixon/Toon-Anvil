@@ -13,6 +13,8 @@ import { statTile } from '../../ui/kit.js';
 import { heroesFor } from '../../core/reveal.js';
 import { addCharacter, addMonsters, bringToFight, runnerPanel, startFight, state as fight, turn } from './runner.js';
 import * as desk from './fightdesk.js';
+import { deskHere, dress } from './fight-bar.js';
+import { slotsLeft } from './fighter.js';
 import { boardPanel, ritualNotes } from './stage.js';
 import { stagePrep, hasPrep } from './tonight.js';
 import { chartHeroes, openAt, openMonster } from './shared.js';
@@ -209,12 +211,6 @@ function numbers(S) {
     rulesPanel()));
 }
 
-/** "Spell slots: level 1, 3 of 4". */
-function slotsLeft(d) {
-  const rows = (d.spellcasting?.slots || []).map((max, i) => ({ l: i + 1, max, left: Math.max(0, max - (Number(d.spellcasting.slotState?.[i + 1]) || 0)) })).filter((r) => r.max);
-  return rows.length ? `Spell slots: ${rows.map((r) => `level ${r.l}, ${r.left} of ${r.max}`).join('; ')}` : '';
-}
-
 /* ------------------------------------------------------------------ */
 /* Combat                                                              */
 /* ------------------------------------------------------------------ */
@@ -279,7 +275,7 @@ export function combatTab(S) {
   const { waves, ways } = S.found;
   return el('div', { class: 'cockpit' },
     // First on the tab, for the damage field is the first one there.
-    el('div', { class: 'cockpit-main' }, ...ritualNotes(S.redraw), runnerPanel({ characters: getState().characters || [], sources: S.ctx.sources(), monsters: S.ctx.monsters, redraw: S.redraw, desk }),
+    el('div', { class: 'cockpit-main' }, ...ritualNotes(S.redraw), dress(runnerPanel({ characters: getState().characters || [], sources: S.ctx.sources(), monsters: S.ctx.monsters, redraw: S.redraw, desk: deskHere() }), S),
       fightLine(S)),
     el('div', { class: 'cockpit-rail' }, S.scene ? sceneFoes(S) : null, thingsBox(S, 'foe'),
       turns.length || waves.length || ways.length || S.scene ? box('When it turns', said('More of them, and alarms', waves), said('Another way out of it', ways), ...turns,

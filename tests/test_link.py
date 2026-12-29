@@ -475,8 +475,16 @@ class LostReads(Browser):
 
 
     def test_a_hit_that_lands_while_the_page_opens_is_shown(self):
+        self.lands_while_it_opens()
+
+    def test_it_is_shown_also_when_the_count_was_lost(self):
+        # The page notes how far the news is before it reads. That can be lost, and noted late it is too far on.
+        self.lands_while_it_opens(lost=4)
+
+    def lands_while_it_opens(self, lost=0):
         self.host()
         page = self.page(token=self.seat("Kim", "kim"))
+        gone = self.drop(page, r"/api/changes\?since=0$", times=lost)
 
         # The heroes have been read; the feed has not started.
         hits = []
@@ -492,6 +500,7 @@ class LostReads(Browser):
         page.goto(f"{self.base}/#sheet")
         self.until(page, "async () => (await import('/core/store.js'))"
                          ".getState().character?.hp.current === 7", timeout=6)
+        self.assertEqual(len(gone), lost)
 
     def test_a_damaged_hero_is_not_asked_for_without_end(self):
         self.host()

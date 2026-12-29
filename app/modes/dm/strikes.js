@@ -47,7 +47,8 @@ const undoable = (fired, campaign) => (fired.did || []).filter((d) => d.failed).
   : `This reminder could not be written: ${d.text}`));
 
 /** What was left alone when a strike was taken back. */
-const stayed = (stays, campaign) => stays.map((d) => {
+export const stayed = (stays, campaign) => stays.map((d) => {
+  if (d.kind === 'clock') return `${d.label || 'A clock'} was changed since, so it stays as it is.`;
   const name = d.kind === 'quest' ? questOf(campaign, d.questId)?.name || 'A quest' : 'The reminder';
   if (d.failed) return `${name} could not be ${d.kind === 'quest' ? 'put back' : 'removed'}.`;
   return `${name} was changed since, so it stays as it is.`;

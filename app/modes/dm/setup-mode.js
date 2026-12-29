@@ -19,10 +19,11 @@ let unsubscribe = null;
 
 export async function render(root) {
   container = root;
+  const feed = live.fromHere();
   await draw();
 
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['table'], async () => {
+  unsubscribe = feed.subscribe(['table'], async () => {
     // #view is always connected; the guard is whether Setup still owns it.
     if (container.dataset.rendered !== 'dm-setup') {
       unsubscribe?.(); unsubscribe = null; return;

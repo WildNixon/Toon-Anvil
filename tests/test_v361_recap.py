@@ -107,7 +107,7 @@ class TheServerHoldsIt(Recaps, LiveServer):
 
     def test_every_other_job_with_your_own_words_stays_whatever_it_says(self):
         self.switch(True)
-        theirs = [c["id"] for c in connectors.catalogue()["capabilities"] if c.get("contentClass") == "user" and c["id"] != "session_recap"]
+        theirs = [c["id"] for c in connectors.catalogue()["capabilities"] if c.get("contentClass") == "user" and c["id"] not in connectors.RECAP_JOBS]
         self.assertLessEqual({"social_cue"}, set(theirs))
         self.assertGreaterEqual(len(theirs), 2)
         real = connectors.catalogue()

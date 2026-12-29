@@ -91,6 +91,7 @@ export function turnDay(c, to = null) {
   const day = to ?? was + 1;
   daysPass(c, day);
   c.day = day;
+  delete c.timeBack;          // the last press of the hour is not the last thing that happened any more
   const before = new Map(list(c.clocks).map((x) => [x.id, Number(x.filled) || 0]));
   const struck = new Set();
   if (to === null) {
@@ -197,8 +198,9 @@ async function setByClock(campaign, fired, { questId, state }) {
  * since, and the clock to what it said before. Resolves { saved, stays }, or
  * null when another screen has done so already. `stays` are those of
  * `fired.did` that were left alone, with `failed` when that was not by choice.
+ * With `full`, a clock that says another number by now keeps it.
  */
-export async function undoStrike(campaign, clockId, firedId) {
+export async function undoStrike(campaign, clockId, firedId, full = null) {
   let undone = null;
   let moved = [];
   const saved = await changeCampaign(campaign, (c) => {
@@ -213,7 +215,7 @@ export async function undoStrike(campaign, clockId, firedId) {
       f.standing = clampRepute(clampRepute(f.standing) - s.by);
       moved.push({ factionId: f.id, by: -s.by, value: f.standing });
     }
-    clock.filled = undone.from;
+    if (full === null || Number(clock.filled) === full) clock.filled = undone.from;
     clock.fired = { ...undone, undone: true };
   });
   if (!undone) return null;

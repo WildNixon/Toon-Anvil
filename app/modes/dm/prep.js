@@ -50,6 +50,7 @@ let busy = false;
 
 export async function render(root) {
   container = root;
+  const feed = live.fromHere();
   const want = takeWanted('dm-prep');
   if (want?.recap) night = null;
   const pages = allPages();
@@ -66,7 +67,7 @@ export async function render(root) {
   });
 
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['campaigns', 'characters', 'npcs', 'pages', 'maps', 'table'], async (news) => {
+  unsubscribe = feed.subscribe(['campaigns', 'characters', 'npcs', 'pages', 'maps', 'table'], async (news) => {
     if (left()) { unsubscribe?.(); unsubscribe = null; return; }
     await read(news);
     if (!left()) draw();

@@ -51,6 +51,7 @@ const AROUND_MS = 150;    // what a small world needs, and nobody sees
 
 export async function render(root) {
   container = root;
+  const feed = live.fromHere();
   const here = () => root === container && container.dataset.rendered === 'dm-stage';
   // What stands around the fight. A large world is slow to read, and a fight
   // does not wait for it: the Stage is drawn without what is not here by then.
@@ -86,7 +87,7 @@ export async function render(root) {
 
   stage.hearElsewhere(container);
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'events', 'encounters',
+  unsubscribe = feed.subscribe(['table', 'characters', 'campaigns', 'events', 'encounters',
     'homebrew', 'npcs', 'scenes', 'pages', ...DM_CUSTOM],
     async (news) => {
     // The question is whether Stage is still the mode on this root. Painting

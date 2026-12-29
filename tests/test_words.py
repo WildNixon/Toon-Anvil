@@ -93,6 +93,56 @@ class Screens(Browser):
         self.assertEqual(got, want)
 
 
+class ToldWhileItReads(Screens):
+    """A screen reads, somebody else changes the thing, and only then the old answer comes."""
+
+    def comes_late(self, mode, path, kind, record, role="player", first="now"):
+        page = self.open(first, role=role)
+        self.heard_all(page)
+        held = []
+
+        def hold(route):
+            if held or route.request.method != "GET":
+                route.fallback()
+            else:
+                held.append((route, route.fetch()))
+        page.route(path, hold)
+        page.evaluate("(to) => { location.hash = to; }", mode)
+        for _ in range(200):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        self.assertTrue(held, f"{mode} asked for nothing at {path}")
+        self.assertEqual(self.put(f"/api/{kind}/{record['id']}", record).status, 200)
+        self.heard_all(page)
+        route, answer = held[0]
+        route.fulfill(response=answer)
+        self.shows(page, record["name"], "main")
+        self.assertEqual(page.crashed, [])
+
+    def test_a_screen_that_takes_long_comes_all_the_same(self):
+        # The page says after a while that it takes long, and offers to load again. Then the answer comes.
+        page = self.page(last="kim")
+        held = []
+        page.route("**/api/shops*", held.append)
+        page.goto(f"{self.base}/#shop")
+        self.shows(page, "This is taking a long time", "main")
+        page.unroute("**/api/shops*")
+        for route in held:
+            route.fallback()
+        self.shows(page, "Wick's", "main")
+        self.assertNotIn("taking a long time", page.inner_text("main"))
+
+    def test_the_market(self):
+        self.comes_late("shop", "**/api/shops*", "shops", {**SHOP, "name": "The Late Lantern"})
+
+    def test_the_lobby(self):
+        self.comes_late("lobby", "**/api/campaigns*", "campaigns", {**CAMPAIGN, "name": "The Late Lantern"}, role="dm", first="dm-setup")
+
+    def test_the_world_book(self):
+        self.comes_late("dm-book", "**/api/npcs*", "npcs", {"id": "late", "campaignId": "c", "name": "Lantern Lou"}, role="dm", first="dm-setup")
+
+
 class Refused(Screens):
     """One test for each row of the audit's table."""
 

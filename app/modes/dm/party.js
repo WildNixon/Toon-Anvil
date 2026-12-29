@@ -290,6 +290,8 @@ async function startWatch() {
   } catch (err) { toast(`Not watching yet. ${err.message}`, 'bad'); }
   asking = false;
   shown?.paint();
+  // One that fell between the last roll that was read and the first that is heard.
+  if (watch) hear();
 }
 
 /** One call to the phones of everybody who tries. The DC goes with it only when it is told. */

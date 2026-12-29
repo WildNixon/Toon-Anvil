@@ -164,6 +164,25 @@ class OneScreen(Bell):
         self.tab(page, tab)
         return page
 
+    def test_what_is_read_stays_at_its_line_when_the_screen_is_drawn_again(self):
+        page = self.at("ch1", "Out of combat")
+        page.set_viewport_size({"width": 1400, "height": 800})
+        page.add_style_tag(content=".scr-text { max-height: 40px !important; } .beside { max-height: 90px !important; }")
+        page.evaluate("""async () => { const p = document.createElement('p'); p.style.height = '900px'; p.textContent = 'Looked up';
+          (await import('/ui/beside.js')).putBeside('A rule', p); }""")
+        boxes = [".scr-text", ".beside", ".desk-side"]
+        # In one breath with the drawing: nobody has been told of the scroll yet.
+        redraw = """([boxes, tops]) => { boxes.forEach((b, i) => { document.querySelector(b).scrollTop = tops[i]; document.querySelector(b).was = true; });
+          document.querySelector("[data-keep='scr:run']").click(); }"""
+        page.wait_for_selector(".scr-text")
+        page.evaluate(redraw, [boxes, [12, 30, 25]])
+        self.until(page, "(boxes) => boxes.every((b) => document.querySelector(b) && !document.querySelector(b).was)", boxes)
+        self.until(page, "(boxes) => boxes.map((b) => document.querySelector(b).scrollTop).join() === '12,30,25'", boxes, timeout=5)
+        # Something else is looked up: that begins at its top.
+        page.evaluate("""async () => { const p = document.createElement('p'); p.style.height = '900px'; (await import('/ui/beside.js')).putBeside('Another', p); }""")
+        self.assertEqual(page.evaluate("() => document.querySelector('.beside').scrollTop"), 0)
+        self.assertEqual(page.crashed, [])
+
     def model(self, page, answer):
         """A model on this computer that always says this."""
         self.asked = []

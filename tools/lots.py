@@ -47,6 +47,12 @@ FORMS = {
     "scene": _form(lines=_LIST(_form(gap={"type": "integer"}, text=_TEXT)), opens={"type": "string", "enum": ["combat", "out", "talk"]}),
     # What is missing, each at a scene that the app has numbered.
     "notes": _form(notes=_LIST(_form(scene=_TEXT, note=_TEXT))),
+    # Which of the foe's numbered actions, and why.
+    "foe": _form(pick={"type": "integer"}, why=_TEXT),
+    # A few short ways a scene can go on.
+    "ways": _form(ways=_LIST(_TEXT)),
+    # What changed in an evening, each on something the app has numbered.
+    "changes": _form(changes=_LIST(_form(id=_TEXT, how={"type": "string", "enum": ["knows", "warmer", "colder", "moved", "done", "failed"]}, text=_TEXT))),
 }
 # The works that are a lot: the form of their answers, and how many tokens one may have.
 WORKS = {"dm_chapter_draft": ("lines", 2000), "dm_book_holes": ("notes", 4000)}

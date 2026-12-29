@@ -26,6 +26,7 @@ import { booksAway, booksRead, onBooks } from '../core/books-read.js';
 import { STEPS, lifeOf } from '../core/life.js';
 import { screenOf } from '../core/screen.js';
 import { sheetPrompt } from './kit.js';
+import * as clock from './clock-row.js';
 import { go, runScreen } from '../app.js';
 import { hostTable, startSession } from '../modes/lobby/begin.js';
 import { askAndClose, recapWaits, writeRecap } from '../modes/lobby/close.js';
@@ -186,7 +187,7 @@ function draw() {
   host?.toggleAttribute('data-waits', waits);
   if (waits) return;
   work();
-  if (host && parts) drawRow();
+  if (host && parts) { drawRow(); clock.draw(host, told.campaign || null); }
   const says = JSON.stringify([now.step, seen, reading && [reading.hash, reading.page, reading.job], booksRead().map((b) => b.doc)]);
   if (says === heard) return;
   heard = says;

@@ -66,12 +66,13 @@ class Short(AtTheTable):
     def test_a_right_click_on_a_fighter(self):
         desk = self.fight()
         desk.click(".combatant:has-text('Goblin') strong", button="right")
-        self.assertEqual(desk.locator(".row-menu button").all_inner_texts(), ["Damage or healing", "Conditions and more", "Read the stat block"])
+        self.assertEqual([t.split()[0] for t in desk.locator(".row-menu button").all_inner_texts()], ["Harm", "Heal", "Condition", "Reaction", "Move", "Notes"])
         self.picture(desk, "q-menu")
         desk.keyboard.press("Enter")
         self.until(desk, "() => document.activeElement.dataset.keep === 'amount:f1'")
         desk.click(".combatant:has-text('Goblin') strong", button="right")
-        desk.click(".row-menu button:text-is('Read the stat block')")
+        desk.click(".row-menu button:has-text('Notes')")
+        desk.click(".action-sheet button:text-is('Stat block')")
         # Beside the fight, which is still there.
         self.shows(desk, "Goblin Warrior", ".beside")
         self.picture(desk, "q-beside")
@@ -79,7 +80,8 @@ class Short(AtTheTable):
         desk.keyboard.press("Escape")
         self.until(desk, "() => !document.querySelector('.beside').getClientRects().length")
         desk.click(".combatant:has-text('Bo Reed') strong", button="right")
-        desk.click(".row-menu button:text-is('A word to their player')")
+        desk.click(".row-menu button:has-text('Notes')")
+        desk.click(".action-sheet button:text-is('A word to their player')")
         self.assertEqual(desk.get_by_label("To", exact=True).evaluate("n => n.selectedOptions[0].textContent"), "Bo Reed")
 
     def test_the_keys_of_the_desk(self):

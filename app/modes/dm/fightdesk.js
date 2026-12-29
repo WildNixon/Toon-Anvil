@@ -666,7 +666,7 @@ function oddsWords(c, act, target, mode) {
   return `${pct(hitChance(bonus, ac, m).hit)} to hit, about ${usualDamage({ ...act, bonus }, ac, m).toFixed(1)} a swing`;
 }
 
-function actsRow(c, { monsters, redraw, notSaved }) {
+export function actsRow(c, { monsters, redraw, notSaved }) {
   const stat = statOf(c, monsters);
   if (!stat) return null;
   const acts = readActions(stat);
@@ -837,13 +837,13 @@ function handRow(c, { redraw }) {
   const row = el('div', { class: 'btnrow hand-row' });
   if (fight.started) {
     const at = fight.combatants.indexOf(c);
-    const move = (by, words) => el('button', { class: 'act ghost small', type: 'button',
+    const move = (by, words) => el('button', { class: 'act ghost small', type: 'button', 'data-keep': `${words.toLowerCase()}:${c.id}`,
       'aria-label': `Move ${c.name} ${words.toLowerCase()} in the order`,
       disabled: at + by < 0 || at + by >= fight.combatants.length,
       onClick: () => { runner.moveInOrder(c.id, by); redraw(); } }, words);
     row.append(el('span', {}, 'Order'), move(-1, 'Earlier'), move(1, 'Later'));
   }
-  row.append(el('button', { class: `act ${c.reacted ? '' : 'ghost '}small`, type: 'button', 'aria-pressed': String(Boolean(c.reacted)),
+  row.append(el('button', { class: `act ${c.reacted ? '' : 'ghost '}small`, type: 'button', 'aria-pressed': String(Boolean(c.reacted)), 'data-keep': `reacted:${c.id}`,
     'aria-label': `Reaction used by ${c.name}`, title: 'It comes back when their own turn begins',
     onClick: () => { runner.setReacted(c.id, !c.reacted); redraw(); } }, 'Reaction used'));
   if (c.kind !== 'pc') {
@@ -864,9 +864,10 @@ function handRow(c, { redraw }) {
  * What one line gets: `now` stands in the line itself, `more` under More.
  * A monster's actions are in the line while it is up, and what a boss has
  * left always is: legendary actions are taken on other people's turns.
+ * `ctx.barred`: its actions stand in the bar under the list (fight-bar.js).
  */
 export function row(c, ctx) {
-  const acts = c.kind === 'pc' ? null : actsRow(c, ctx);
+  const acts = c.kind === 'pc' || ctx.barred ? null : actsRow(c, ctx);
   const uses = usesRow(c, ctx);
   const now = [uses, ctx.active ? acts : null].filter(Boolean);
   return {

@@ -41,7 +41,7 @@ export const lotWords = (x = lotAtWork()) => (x ? `the helper is ${x.job === 'dm
 /** Ask how far it is. While it is at work, again and again. */
 export function lookAtLot() {
   clearTimeout(timer);
-  looking ||= read().then(() => { laid.stuck = false; }, () => { if (!laid.stuck) { laid.stuck = true; tell(); } }).finally(() => {
+  looking ||= read().finally(() => {
     looking = null;
     // What could not be laid down is still on the server.
     if (lotAtWork() || lot?.answers?.length) timer = setTimeout(lookAtLot, LOOK_MS);
@@ -57,10 +57,14 @@ async function read() {
   lot = now;
   if (now && laid.id !== now.id) laid = follow(now.id);
   if (now?.how === 'works') laid.seen = true;
-  if (more) await layDown(now);
+  const moved = JSON.stringify([was?.id, was?.done, was?.how]) !== JSON.stringify([now?.id, now?.done, now?.how]);
+  const mine = laid;                   // another may be started while this one is laid down
+  const { stuck } = mine;
+  mine.stuck = more > 0 && !await layDown(now).then(() => true, () => false);
   // One that ended before this page was opened is no news, unless it brought something.
-  if (now && now.how !== 'works' && !laid.told && (laid.seen || more)) said(now);
-  if (more || JSON.stringify([was?.id, was?.done, was?.how]) !== JSON.stringify([now?.id, now?.done, now?.how])) { spentNow(); tell(); }
+  if (!mine.stuck && mine === laid && now && now.how !== 'works' && !mine.told && (mine.seen || more)) said(now);
+  // It goes on, or ends, also while what it brought cannot be saved.
+  if (moved || mine.stuck !== stuck || (more && !mine.stuck)) { spentNow(); tell(); }
 }
 
 /**

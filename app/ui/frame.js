@@ -14,7 +14,7 @@
  * It holds no state of the game, and no rule. Every screen brings its own words.
  */
 
-import { el, getState, keeping } from '../core/store.js';
+import { el, fromItsTop, getState, keeping, keepsPlace } from '../core/store.js';
 import { screenIn } from '../core/places.js';
 import { go } from '../app.js';
 import { icon } from './icons.js';
@@ -25,15 +25,8 @@ export { isPhone };
 
 /* ---------- the rows ---------- */
 
-// Where a long row was scrolled to, by its name: a redraw builds it anew.
-const places = new Map();
 /** A box that is scrolled inside, and stays where it was over a redraw. */
-export function scroller(name, attrs, ...inside) {
-  const box = el('div', { ...attrs, class: `f-scroll ${attrs?.class || ''}`.trim() }, ...inside);
-  box.addEventListener('scroll', () => places.set(name, box.scrollTop), { passive: true });
-  if (places.get(name)) queueMicrotask(() => { box.scrollTop = places.get(name); });
-  return box;
-}
+export const scroller = (name, attrs, ...inside) => keepsPlace(name, el('div', { ...attrs, class: `f-scroll ${attrs?.class || ''}`.trim() }, ...inside));
 
 const list = (x) => (Array.isArray(x) ? x : [x]).flat(3).filter((n) => n || n === 0);
 const row = (name, what) => (list(what).length ? el('div', { class: `f-${name}` }, list(what)) : null);
@@ -103,7 +96,7 @@ export function openPage(screen, id, redraw) {
     const off = layer(() => { open.delete(screen); redraw(); focusOn(door); });
     open.set(screen, { id, off, door });
   }
-  for (const key of places.keys()) if (key === `${screen}:${id}` || key.startsWith(`${screen}:${id}:`)) places.delete(key);
+  fromItsTop(`${screen}:${id}`);
   redraw();
   focusOn('page:back');
 }

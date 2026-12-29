@@ -117,6 +117,7 @@ const here = () => Boolean(container?.isConnected && container.dataset.rendered 
 /** `read` is every page of the campaign when the screen has only just asked for them. */
 export async function render(root, desk, read = null) {
   container = root;
+  const feed = live.fromHere();
   screen = desk;
   useBench({ campaign: () => campaign, amend, draw: deckDraw });
   // Entering the mode re-reads the shelf: it is server state another surface
@@ -147,7 +148,7 @@ export async function render(root, desk, read = null) {
   if (board) showBoard();
 
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['campaigns', 'maps', 'table', 'events', 'characters', 'pages'], async (news) => {
+  unsubscribe = feed.subscribe(['campaigns', 'maps', 'table', 'events', 'characters', 'pages'], async (news) => {
     const left = () => !here();
     if (left()) {
       unsubscribe?.(); unsubscribe = null; return;

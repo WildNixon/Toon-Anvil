@@ -15,7 +15,7 @@ const count = (n) => typeof n === 'number' && Math.abs(n) < 1e9;
 const all = (keys, fits) => (x) => dict(x) && keys.every((k) => x[k] === undefined || fits(x[k]));
 const FITS = {
   key: line, name: line, says: line, at: line, after: line, group: line,
-  level: Number.isInteger, amount: Number.isInteger, left: Number.isInteger, day: Number.isInteger,
+  level: Number.isInteger, amount: Number.isInteger, left: Number.isInteger, day: count,
   from: all(['name', 'hero', 'row'], line),
   time: (x) => all(['rounds', 'minutes', 'more'], count)(x) && all(['turn', 'of', 'rest'], line)(x),
   ends: (x) => dict(x) && line(x.fight) && count(x.round),

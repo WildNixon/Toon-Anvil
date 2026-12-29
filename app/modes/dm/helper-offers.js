@@ -23,6 +23,17 @@
  *
  *   lay      (text, made, ask, facts) -> how many of it could be used
  *
+ * A work whose answer is a form, or is several drafts, has also
+ *
+ *   read     (text, ask, facts) -> [{ text, title?, about? }], a draft for each, or why it cannot be used.
+ *            With `many` each is kept or thrown away by itself, and there is no other one of a single line
+ *   says     (draft, S) -> what Keep would do as things are now, or null when it cannot any more
+ *   kinds    { id: [its button] }: one press for each, with a few words typed beside them if the DM likes.
+ *            The facts have the `kind`. The app has a list of its own for each of them (generators.js, small())
+ *
+ * A work with `own` is done by the app itself, with no model: `own(facts)` -> { text, about, from } or { refusal }.
+ * It has no job and no rung.
+ *
  * `book` is on a work that reads the DM's book. Until the switch for books is on (Settings, Helpers)
  * it is a work for 'here', whatever its rung.
  *
@@ -50,7 +61,15 @@ import { ideaAsk, layIdea } from './screen-things.js';
 import { fitHere, setFit } from './screen-main.js';
 import { booksOut } from './screen-model.js';
 import { layDrafts } from './screen-campaign.js';
+import { CRIES, SMALL, changeable, changedAsk, changesFrom, foeAsk, foeNext, foePicked, isFree, nextUp, smallAsk, smallWrong, waysAsk, waysFrom } from '../../core/play-works.js';
+import { QUICK_FOES } from '../../core/fight.js';
+import { CONDITIONS } from '../../core/rules2024.js';
+import { CLASSES, classOf } from '../../ui/classes.js';
+import { CUT_RECORD, askedAbout, keepChange, leftOpen, nightNow, recordOf, says, toSheet } from './after.js';
 import { cueNow, keepCue } from './social.js';
+import { statOf } from './fightdesk.js';
+import { questsOf } from './quests.js';
+import { noteFor, state as fight } from './runner.js';
 import * as gen from './generators.js';
 import { dmTables } from './shared.js';
 
@@ -85,11 +104,58 @@ export function ruleIn(typed, glossary) {
 /** A condition that somebody in the fight has. The turn it is comes first. */
 const onThem = (f) => [f.turn, ...f.fighters].filter(Boolean).flatMap((c) => c.conditions || []).map((c) => String(c)).map((c) => ruleIn(c, f.S.ctx.glossary)).find(Boolean) || null;
 
+/* ---- the moment in play ---- */
+
+const inFight = (f) => Boolean(f.turn) && ['combat', 'main'].includes(f.tab);
+const playing = (f) => Boolean(f.session || f.run);
+const onRoad = (f) => playing(f) && !inFight(f) && (f.tab === 'out' || (f.tab === 'main' && !f.cue));
+/** What the person on the stage says next, when a model here can say it: how they feel stays on this computer. */
+const talksNow = (f) => Boolean(f.cue) && f.can('social_cue');
+
+/* ---- what a foe does next: one work for the free rules, one for the DM's own ---- */
+
+const foe = (id, job, free, more) => ({
+  id, job, rung: 'quick', form: 'foe', where: () => 'combat', ...more,
+  when: (f) => (inFight(f) && f.foe && f.foe.free === free ? 10 : 0),
+  words: (f) => ({ title: `What ${f.foe?.c.name || 'this foe'} does next`, leaves: `${free ? 'the foe\'s free rules' : 'the foe\'s stat block'}, who is hurt, no names`, from: 'its stat block and the fight as it stands' }),
+  build: (f) => {
+    if (!f.foe || (f.about && (f.about.fight !== fight.fightId || f.foe.c.id !== f.about.id))) return { refusal: 'The fight has gone on since.' };
+    const ask = foeAsk(f.foe.c, f.foe.stat, { combatants: f.fighters, round: fight.round, known: CONDITIONS,
+      classOf: (c) => CLASSES[classOf(f.all.find((h) => h.id === c.characterId))]?.name || '' });
+    return ask ? { ...ask, about: { id: f.foe.c.id, fight: fight.fightId } } : { refusal: 'This foe has no action in its stat block to pick from.' };
+  },
+  read: (text, ask) => { const got = foePicked(text, ask); return got ? [{ text: `${got.act.name}${got.act.bonus ? ' (bonus action)' : ''}: ${got.why}` }] : 'It named no action this foe has, so it was thrown away.'; },
+  put: async (draft) => {
+    const said = await noteFor(draft.about.fight, draft.about.id, `Do next: ${draft.text}`);
+    if (said === null) return '';      // it says itself that the fight could not be read, and the draft stays
+    if (!said) throw new Error('That fight or that foe is gone.');
+    return said === 'now' ? 'It stands with the notes of this turn' : 'It stands at the top of the fight when their turn comes';
+  },
+});
+
+/* ---- three ways on: the DM's words alone, or the book's scene beside them ---- */
+
+const ways = (id, job, out, more) => ({
+  id, job, rung: 'steady', form: 'ways', many: true, ...more,
+  when: (f) => (booksOut() !== out || !playing(f) || inFight(f) ? 0 : f.tab === 'out' ? 6 : f.tab === 'main' ? 5 : f.tab === 'talk' ? 2 : 0),
+  words: (f) => ({ title: 'Three ways on', leaves: out ? 'what you type and this scene of your book' : 'what you type', from: (out || f.here) && f.scene ? `your words and ${nameOf(f.scene)}` : 'your words' }),
+  needs: () => 'What did they do that nobody planned?',
+  build: (f) => waysAsk(f.typed, { page: out || f.here ? f.scene : null, level: f.S.level }),
+  read: (text, ask, f) => { const all = waysFrom(text); return all.length ? all.map((t, i) => ({ title: `Way ${i + 1} of ${all.length}`, text: t, about: { did: f.typed } })) : 'It gave no way on that could be used.'; },
+  put: async (draft, S) => {
+    const page = S.pages.find((p) => p.id === draft.scene);
+    if (!page) return toScene({ ...draft, made: { ...draft.made, words: draft.about.did } }, S);
+    const tab = draft.tab === 'talk' ? 'talk' : 'out';
+    await S.write(page, (now) => keepLine(now, { id: draft.id, tab, kind: 'if', when: draft.about.did, text: draft.text, by: 'ai' }));
+    return `Kept with ${nameOf(page)}, on ${TABS[tab]}`;
+  },
+});
+
 /* ---- an idea for the scene ---- */
 
 const idea = (kind, tab, title) => ({
   id: `idea-${kind}`, job: 'dm_scene_idea', rung: 'steady',
-  when: (f) => (!f.scene || f.run ? 0 : f.tab === tab ? 7 : f.tab === 'campaign' ? 3 : f.tab === 'main' ? 2 : 0),
+  when: (f) => (!f.scene || f.run ? 0 : f.session ? 1.5 : f.tab === tab ? 7 : f.tab === 'campaign' ? 3 : f.tab === 'main' ? 2 : 0),
   words: () => ({ title, leaves: kind === 'map' ? 'your words and the party\'s level' : 'your words, the level, book names', from: 'your few words' }),
   needs: (f) => (f.here ? '' : `What ${THINGS[kind]}? A few words`),
   build: (f) => ({ ...ideaAsk(f.S, kind, { here: f.here, typed: f.typed, seed: f.seed }), maxTokens: 700, temperature: 0.7, known: null }),
@@ -102,11 +168,15 @@ const chapterIn = (f) => f.scenes || f.S.chapter?.scenes || [];
 const bookIn = (f) => f.scenes || f.S.scenes;
 const topIn = (f) => (f.scenes ? { name: f.name } : f.S.chapter?.top);
 
+/** After an evening it is among the first, until it was asked. Later it is behind the others. */
+const afterwards = (f, work, first) => (playing(f) || !f.after || !['main', 'campaign'].includes(f.tab) ? 0 : f.after.fresh && !f.after.done(work) ? first : 1.2);
+
 export const OFFERS = [
   {
     // The pages of a book, so only a model on this computer does it, until the DM lets books out.
     id: 'fill', job: 'dm_screen_draft', rung: 'steady', book: true, form: 'scene',
-    when: (f) => (!f.run && f.open.length ? 9 : 0),
+    // While a session runs it is behind what the table waits for.
+    when: (f) => (f.run || !f.open.length ? 0 : f.session ? 3 : 9),
     words: (f) => ({ title: f.open.length > DRAFT_MOST ? `Fill ${DRAFT_MOST} of the ${f.open.length} open things here` : `Fill the ${f.open.length === 1 ? 'open thing' : `${f.open.length} open things`} here`, leaves: 'this scene of your book', from: nameOf(f.scene) }),
     build: (f) => {
       const all = openGaps(f.scene);
@@ -132,7 +202,7 @@ export const OFFERS = [
   {
     // The app works out how many. The model only says why, in the scene.
     id: 'fit', job: 'dm_fit_fight', rung: 'steady', book: true, where: () => 'combat',
-    when: (f) => (!f.run && f.tab === 'combat' && f.scene && fitHere(f.S) ? 8.5 : 0),
+    when: (f) => (!f.run && !f.turn && f.tab === 'combat' && f.scene && fitHere(f.S) ? 8.5 : 0),
     words: () => ({ title: 'Fit this fight to the party', leaves: 'this scene of your book', from: 'the scene, and the app\'s own sums' }),
     build: (f) => {
       const fit = f.scene && fitHere(f.S);
@@ -171,15 +241,16 @@ export const OFFERS = [
   {
     // It has how a person feels and what was said, so it stays here.
     id: 'cue', job: 'social_cue', rung: 'here', where: () => 'talk',
-    when: (f) => (f.cue ? (f.tab === 'talk' ? 9 : f.tab === 'main' ? 3 : 0) : 0),
-    words: (f) => ({ title: `Say it another way: ${f.cue.name}`, leaves: '', from: `how ${f.cue.name} feels and what they do now` }),
+    // With `npc` it is one offer: what the one on the stage says next, or else somebody new.
+    when: (f) => (!talksNow(f) || inFight(f) ? 0 : f.tab === 'talk' ? 9 : f.tab === 'main' ? 7 : 0),
+    words: (f) => ({ title: `What ${f.cue?.name || 'this person'} says next`, leaves: '', from: `how ${f.cue.name} feels and what they do now` }),
     build: (f) => (f.about && (f.cue?.at.key !== f.about.key || f.cue.at.move !== f.about.move) ? { refusal: 'The talk has gone on since.' } : f.cue ? { ...f.cue.ask, known: null, about: f.cue.at } : { refusal: 'The talk is over.' }),
     wrong: (text) => (cueTooLong(text) ? 'It wrote more than a line, so it was thrown away.' : ''),
     put: async (draft) => { if (!await keepCue(draft.about, draft.text)) throw new Error('The talk has gone on, so this has no place in it any more.'); return 'It stands in the talk now'; },
   },
   {
     id: 'rule', job: 'rule_words', rung: 'quick',
-    when: (f) => (f.tab === 'combat' ? (onThem(f) ? 8 : f.session ? 6 : 2) : f.tab === 'campaign' ? 1 : 4),
+    when: (f) => (f.tab === 'combat' || inFight(f) ? (onThem(f) ? 8 : f.session ? 6 : 2) : f.tab === 'campaign' ? 1 : 4),
     words: (f) => { const on = !f.typed && onThem(f); return { title: on ? `What ${on.name} means` : 'A rule in plain words', leaves: 'the rule', from: 'the free rules' }; },
     needs: (f) => (f.about?.rule || onThem(f) ? '' : 'Which rule? For example: grappling'),
     build: (f) => {
@@ -194,8 +265,8 @@ export const OFFERS = [
   },
   {
     id: 'npc', job: 'npc_voice', rung: 'quick', where: () => 'talk',
-    when: (f) => ({ talk: 6, out: 5, main: 3, campaign: 2 }[f.tab] || 1),
-    words: () => ({ title: 'Somebody new, with a voice', leaves: 'a rolled person', from: 'a person the app rolled' }),
+    when: (f) => (inFight(f) || (f.tab === 'talk' && talksNow(f)) ? 0 : onRoad(f) ? 5 : { talk: 6, out: 5, main: 3, campaign: 2 }[f.tab] || 1),
+    words: (f) => ({ title: onRoad(f) ? 'Somebody they meet here' : 'Somebody new, with a voice', leaves: 'a rolled person', from: 'a person the app rolled' }),
     build: async (f) => {
       const who = await rolled(f.seed);
       return { maxTokens: 220, known: null, about: { name: who.name, want: who.want },
@@ -207,6 +278,66 @@ export const OFFERS = [
       await writePerson({ name: draft.about.name, want: draft.about.want, note: draft.about.note || draft.text.replace(/\s+/g, ' ').trim() });
       live.wake('npcs');      // our own saves come over no wire: the open screen reads it again
       return `${draft.about.name} is in People now, hidden from the players`;
+    },
+  },
+  foe('foe', 'foe_turn', true),
+  foe('foe-own', 'foe_turn_own', false, { book: true }),
+  {
+    id: 'cry', job: 'small_things', rung: 'quick', kinds: CRIES, where: () => 'combat',
+    when: (f) => (inFight(f) ? 5.5 : f.tab === 'combat' ? 1 : 0),
+    words: (f) => ({ title: 'A cry or a taunt', leaves: `the kind, your few words${f.foe?.free ? ' and the foe\'s kind' : ''}`, from: 'the kind and your few words' }),
+    build: (f) => { const kind = f.kind || f.about?.kind; return { ...smallAsk(kind, { flavour: f.typed, by: f.foe?.free ? f.foe.stat.name : '' }), known: null, about: { kind } }; },
+    wrong: smallWrong,
+    put: toScene,
+  },
+  {
+    id: 'small', job: 'small_things', rung: 'quick', kinds: SMALL,
+    when: (f) => (inFight(f) || f.tab === 'combat' ? 0 : onRoad(f) ? 4.5 : f.tab === 'talk' ? 5 : f.tab === 'out' ? 2 : 1),
+    words: () => ({ title: 'A name, a rumour or a shop sign', leaves: 'the kind and your few words', from: 'the kind and your few words' }),
+    build: (f) => { const kind = f.kind || f.about?.kind; return { ...smallAsk(kind, { flavour: f.typed }), known: null, about: { kind } }; },
+    wrong: smallWrong,
+    put: toScene,
+  },
+  ways('ways', 'three_ways', false),
+  ways('ways-book', 'three_ways_book', true, { book: true }),
+  {
+    // The record of the evening is the DM's own words: the switch for recaps counts for it, and it is read first.
+    id: 'changed', job: 'what_changed', rung: 'here', form: 'changes', many: true, always: true, where: () => 'campaign',
+    when: (f) => afterwards(f, 'changed', 9.5),
+    words: (f) => ({ title: `What changed in session ${f.after?.n || ''}`.trim(), leaves: 'the record of the evening, and the names of your open clocks, quests and steps. You read it first', from: 'the record of the evening' }),
+    build: async (f) => {
+      const night = await nightNow(f.S.campaign);
+      if (!night) return { refusal: 'There is no evening to read, or it is not over yet.' };
+      const record = await recordOf(f.S, night);
+      if (!record) return { refusal: 'Nothing was written down that evening, so there is nothing to read.' };
+      const ids = changeable({ record, people: f.S.people, clocks: f.S.campaign?.clocks || [], quests: questsOf(f.S.campaign) });
+      return ids.size ? { ...changedAsk(record, ids), ids, n: night.n, ...(record.startsWith(CUT_RECORD) ? { from: 'the record of the evening without its start, which was too long' } : {}) } : { refusal: 'None of your people, clocks or quests is in the record of that evening.' };
+    },
+    read: (text, ask, f) => {
+      const all = changesFrom(text, ask.ids, ask.known);
+      if (!all) return 'What it wrote could not be used.';
+      askedAbout(f.S.campaign, 'changed', ask.n);
+      return all.length ? all.map((x) => ({ title: x.name, text: x.text, about: x })) : 'It found nothing that changed.';
+    },
+    says: (draft, S) => says(draft.about, S),
+    put: (draft, S) => keepChange(draft.about, S),
+  },
+  {
+    id: 'next', where: () => 'campaign',
+    when: (f) => afterwards(f, 'next', 9.2),
+    words: () => ({ title: 'What to prepare next', leaves: '', from: 'what is open and what happened' }),
+    own: async (f) => {
+      const { S } = f;
+      const night = await nightNow(S.campaign);
+      const fit = S.scene && fitHere(S);
+      const items = nextUp({ scene: S.scene, open: f.open.length, drafts: S.scene ? draftsOf(S.scene).length : 0, fight: fit ? fitWords(fit) : '',
+        clocks: S.campaign?.clocks || [], quests: questsOf(S.campaign), today: S.campaign?.day || 1, ...(night ? leftOpen(S, night) : {}) });
+      if (night) askedAbout(S.campaign, 'next', night.n);
+      return items.length ? { text: items.map((x) => x.text).join('\n'), about: { items } } : { refusal: 'No scene comes next, and nothing that is open is close.' };
+    },
+    put: async (draft, S) => {
+      const n = await toSheet(S.campaign, draft.about.items);
+      return n === null ? '' : n ? `${n === 1 ? 'One line is' : `${n} lines are`} on the prep of the next session` : 'The prep of the next session has all of these already';
     },
   },
   idea('foe', 'combat', 'A monster for this scene'),
@@ -224,7 +355,7 @@ export const OFFERS = [
   },
 ];
 /** The rung of a work at this moment: a book stays here until the DM lets it out. */
-export const rungOf = (o) => (o.book && !booksOut() ? 'here' : o.rung);
+export const rungOf = (o) => (o.own ? '' : o.book && !booksOut() ? 'here' : o.rung);
 export const offerOf = (id) => OFFERS.find((o) => o.id === id) || null;
 
 /** Those that fit this moment, the best first. */
@@ -238,6 +369,19 @@ export async function rolled(seed) {
   const tables = await dmTables();
   if (!tables) throw new Error('The app\'s lists of people could not be read. Load the page again.');
   return gen.npc(tables, seed);
+}
+
+/** One small thing off the app's own lists. */
+export async function smallOwn(kind, seed) {
+  const tables = await dmTables();
+  if (!tables) throw new Error('The app\'s lists could not be read. Load the page again.');
+  return gen.small(tables, kind, seed);
+}
+/** The foe the helper can speak for: { c, stat, free }, or null. `free`: its stat block is word for word that of the free rules, or the app's own. */
+export function foeNow(S) {
+  const c = foeNext(fight);
+  const stat = c && statOf(c, S.ctx.monsters);
+  return stat ? { c, stat, free: isFree(stat, [...S.ctx.monsters, ...QUICK_FOES]) } : null;
 }
 
 /** The open gaps of a scene that have no draft yet. */

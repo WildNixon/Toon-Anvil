@@ -192,7 +192,7 @@ class TheSwitch(Books, LiveServer):
         self.give("anthropic")
         self.switch()
         self.assertEqual([(self.will(j)["service"], self.will(j)["rung"]) for j in connectors.BOOK_JOBS],
-                         [("anthropic", r) for r in ("steady", "steady", "deep", "steady")])
+                         [("anthropic", r) for r in ("steady", "steady", "deep", "steady", "quick", "steady")])
         # The DM's other words are not a book.
         self.assertIsNone(self.will("social_cue").get("service"))
         self.assertIsNone(self.will("session_recap").get("service"))
@@ -732,6 +732,25 @@ class OnTheDesk(Books, Card):
         down[0] = False
         self.came(lambda: [x["text"] for x in self.disk("pages", "cellar").get("noticed", [])], ["Nobody says who keeps the salt."])
         self.shows(page, "The helper is done with The Salt Bell. 1 note waits for you, in 1 scene.", ".helper")
+
+    def test_what_could_not_be_saved_is_still_told_when_the_work_ends(self):
+        go = threading.Event()
+        self.addCleanup(go.set)
+
+        def says(n, _b):
+            if n == 2:
+                go.wait(20)
+            return NOTES if n == 0 else '{"notes": []}'
+        self.box.says = says
+        page = self.away(tab="Campaign")
+        page.route("**/api/pages/cellar", lambda r: r.fulfill(status=503, json={"error": "x"}))
+        self.holes(page)
+        # It was tried, and failed, while the third question was still out: that much was told already.
+        self.until(page, "async () => { const m = await import('/modes/dm/lots.js'); return m.lotAtWork()?.answers?.length === 2; }")
+        self.shows(page, "question 3 of 3", ".helper")
+        go.set()
+        self.shows(page, "cannot be saved just now", ".helper")
+        self.assertEqual(page.crashed, [])
 
     def test_an_answer_thrown_away_is_not_nothing_missing(self):
         self.box.says = lambda n, _b: "no" if n == 0 else '{"notes": []}'

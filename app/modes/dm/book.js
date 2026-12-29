@@ -81,6 +81,7 @@ const removed = new Set(); // people removed here, for a list asked for before
 
 export async function render(root) {
   container = root;
+  const feed = live.fromHere();
   const want = wantedInBook();
   if (want) {
     view.open = want;
@@ -99,7 +100,7 @@ export async function render(root) {
   if (left()) return;
   moveOld();
   if (unsubscribe) unsubscribe();
-  const stop = live.subscribe(['campaigns', 'npcs', 'pages'], async (news) => {
+  const stop = feed.subscribe(['campaigns', 'npcs', 'pages'], async (news) => {
     if (left()) { stop(); return; }
     await refresh(news);
     if (left()) return;

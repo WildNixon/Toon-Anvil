@@ -369,6 +369,70 @@
    "three children swear the statue moved, and they were not together"
   ]
  },
+ "sign": {
+  "_source": "authored",
+  "first": [
+   "The Patient",
+   "The Second",
+   "The Honest",
+   "The Left",
+   "The Borrowed",
+   "The Upright",
+   "The Quick",
+   "The Mended",
+   "The Odd",
+   "The Long"
+  ],
+  "second": [
+   "Needle",
+   "Kettle",
+   "Boot",
+   "Ladder",
+   "Candle",
+   "Hinge",
+   "Barrel",
+   "Spoon",
+   "Thimble",
+   "Bellows"
+  ],
+  "detail": [
+   "painted over an older name that still shows",
+   "hung a hand too low, so that everybody ducks",
+   "carved by somebody who had never seen one",
+   "with a real one nailed on beside it",
+   "freshly gilded, on a shop that has not been swept",
+   "missing its last letter",
+   "turned to face the wall whenever it rains",
+   "with a smaller sign below it: ask next door"
+  ]
+ },
+ "cry": {
+  "_source": "authored",
+  "war": [
+   "Hold the line, and make them walk over us!",
+   "No more doors! This ends here!",
+   "For the ones they left in the ditch!",
+   "Now, all of you, while they look at me!",
+   "Not one step more!",
+   "Count us again when it is over!"
+  ],
+  "taunt": [
+   "Is that your sword arm, or are you waving goodbye?",
+   "I have been hit harder by the weather.",
+   "Send the other one. I like the other one.",
+   "You came all this way for that?",
+   "Slower, please. My grandmother wants to watch.",
+   "Tell me your name, so that I can forget it properly."
+  ],
+  "last": [
+   "Tell them I stood...",
+   "The door... they do not know about the door...",
+   "It was never about the gold.",
+   "You should have asked me who paid.",
+   "Cold. Nobody said it would be cold.",
+   "Not you. It was supposed to be anybody but you."
+  ]
+ },
  "trap": {
   "_source": "authored",
   "_note": "Save DCs and damage scale with tier; the generator picks a band.",

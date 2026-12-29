@@ -37,6 +37,7 @@ import {
   activeCampaign, currentRegion, priceModFor, stampDay,
 } from '../../core/campaign.js';
 import { weatherFor } from '../../core/weather.js';
+import { hourWords } from '../../core/worldtime.js';
 import { dataFile } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import { ART, coinArt, itemArt, landScene, scene } from '../../ui/art.js';
@@ -54,6 +55,7 @@ let unsubscribe = null;
 
 export async function render(root) {
   container = root;
+  const feed = live.fromHere();
   elsewhere = null;
   campaign = await activeCampaign();
   await readShops();
@@ -64,7 +66,7 @@ export async function render(root) {
   // The DM's Deck turns a region's price dial or moves the party, or the DM
   // accepts a new magic item; an open Market must feel it without a reload.
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['campaigns', 'custom-items', 'shops', 'events'], async ({ changes, gap }) => {
+  unsubscribe = feed.subscribe(['campaigns', 'custom-items', 'shops', 'events'], async ({ changes, gap }) => {
     if (container.dataset.rendered !== 'shop') {
       unsubscribe?.(); unsubscribe = null; return;
     }
@@ -187,7 +189,7 @@ function whereabouts() {
   line.append(
     el('strong', { class: mod > 1 ? 'is-dear' : mod < 1 ? 'is-cheap' : '' }, `Prices in ${region.name}: ×${mod}`),
     ` ${mod > 1 ? 'Dear. ' : mod < 1 ? 'Cheap. ' : ''}`,
-    `It is day ${campaign.day}${sky ? `, ${sky.summary.toLowerCase()}` : ''}.`);
+    `It is day ${campaign.day}${hourWords(campaign)}${sky ? `, ${sky.summary.toLowerCase()}` : ''}.`);
   return line;
 }
 

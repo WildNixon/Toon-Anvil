@@ -359,7 +359,7 @@ function turnLine({ n, back, approach, stance, result, dc, total }) {
 export function describe(type, p = {}) {
   switch (type) {
     case 'rule_changed': case 'rule_step': case 'rule_roll': return ruleLine(type, p, getState().tableRules);
-    case 'day_advanced':     return `Day ${p.day} dawns`;
+    case 'day_advanced':     return p.back ? `Back to day ${p.day}` : `Day ${p.day} dawns`;
     case 'faction_standing': return `${p.name || 'A faction'}: ${standingWords(p.value)}`;
     case 'region_moved':     return `The party crossed into ${p.regionName || 'a new region'}`;
     case 'campaign_founded': return `${p.name || 'A campaign'} begins${p.source ? `, from ${p.source}` : ''}`;

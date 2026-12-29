@@ -26,9 +26,9 @@ import {
 import { askSheet, loadSheet, tabRound } from './kit.js';
 import { fit, s, textWidth } from './charts/frame.js';
 
-const FEELING = { 2: 'Love or loyalty', 1: 'Liking', 0: 'No strong feeling', [-1]: 'Dislike', [-2]: 'Hate' };
+export const FEELING = { 2: 'Love or loyalty', 1: 'Liking', 0: 'No strong feeling', [-1]: 'Dislike', [-2]: 'Hate' };
 const SIGN = { 2: '++', 1: '+', 0: '', [-1]: '−', [-2]: '−−' };
-const FROM = { text: 'From your notes', standing: 'From how they stand', play: 'From play' };
+export const FROM = { text: 'From your notes', standing: 'From how they stand', play: 'From play' };
 const GROUPS = [['people', 'People'], ['factions', 'Factions'], ['heroes', 'Heroes']];
 const R = 11;
 const SHAPE = {
@@ -36,18 +36,103 @@ const SHAPE = {
   factions: (r) => s('rect', { x: -r, y: -r, width: 2 * r, height: 2 * r, rx: 3, class: 'web-shape' }),
   heroes: (r) => s('path', { d: `M0 ${-r - 2}L${r + 2} 0L0 ${r + 2}L${-r - 2} 0Z`, class: 'web-shape' }),
   party: (r) => s('path', { d: `M0 ${-r - 2}L${r + 2} ${r}H${-r - 2}Z`, class: 'web-shape' }),
+  places: (r) => { const h = Math.max(4, r - 3); return s('rect', { x: -r - 5, y: -h, width: 2 * r + 10, height: 2 * h, rx: h, class: 'web-shape' }); },
 };
-const KIND = { people: 'Person', factions: 'Faction', heroes: 'Hero', party: 'The party' };
+export const KIND = { people: 'Person', factions: 'Faction', heroes: 'Hero', party: 'The party', places: 'Place' };
 const more = (n) => n.toLocaleString();
 const SOME = 60;          // ties between the others, before "Show all"
 
-const styles = () => loadSheet(new URL('./web.css', import.meta.url).href);
+export const webStyles = () => loadSheet(new URL('./web.css', import.meta.url).href);
 
 /** { campaign, world } as this seat may see it. */
 async function read({ players, events }) {
   const [campaign, people, heroes] = await Promise.all([activeCampaign(), db.list('npcs'), db.list('characters')]);
   return { campaign, world: readWorld({ campaign, people, heroes, events, players }) };
 }
+
+/**
+ * The picture of a few of them, `middle` at 0, 0: { layer, shown, w, h }, and
+ * { top, high } for as much of it as has anybody in it. `who` and `ties` are
+ * what near() gave, `tell` is told what is under the mouse. `secret` writes the
+ * word on a line that only the DM sees, `spread` draws it wider or lower.
+ */
+export function webLayer({ world, middle, who, ties, dm, tell, secret = false, spread = { x: 1, y: 1 } }) {
+  const nameOf = (k) => world.nodes.get(k).name;
+  const at = new Map([...place(who)].map(([k, p]) => [k, { x: p.x * spread.x, y: p.y * spread.y }]));
+  const names = new Map([...at.keys()].map((k) => [k, k === middle ? fit(nameOf(k), NAME_WIDE * 1.3, 13, 700) : fit(nameOf(k), NAME_WIDE, 13, 500)]));
+  // How far from the middle of a node a line starts: past its shape, and past its name when it goes that way.
+  const clear = (k, ux, uy) => {
+    const half = textWidth(names.get(k), 13, 600) / 2 + 3;
+    const under = uy > 0 && (14 * Math.abs(ux)) / uy < half ? Math.min(35 / uy, half / Math.max(Math.abs(ux), 0.001)) : 0;
+    return Math.max(R + (k === middle ? 8 : 5), under);
+  };
+  const pairs = new Map();
+  for (const t of ties) {
+    const id = [t.a, t.b].sort().join('|');
+    pairs.set(id, [...(pairs.get(id) || []), t]);
+  }
+  const lines = [...pairs.values()].map((some) => {
+    // One line for two of them. What the DM wrote says more than what is known.
+    const t = [...some].sort((x, y) => (y.from === 'tie') - (x.from === 'tie') || Math.abs(y.feeling) - Math.abs(x.feeling) || (x.key < y.key ? -1 : 1))[0];
+    const [p, q] = [at.get(t.a), at.get(t.b)];
+    const long = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    const [ux, uy] = [(q.x - p.x) / long, (q.y - p.y) / long];
+    let [from1, from2] = [clear(t.a, ux, uy), clear(t.b, -ux, -uy)];
+    // Close together there is no room for that: the names lie over the line.
+    if (from1 + from2 > long - 28) [from1, from2] = [R + 5, R + 5];
+    const [x1, y1, x2, y2] = [p.x + ux * from1, p.y + uy * from1, q.x - ux * from2, q.y - uy * from2];
+    const head = (x, y, d) => s('path', { class: 'web-arrow', d: `M${x} ${y}l${-d * (ux * 10 - uy * 5)} ${-d * (uy * 10 + ux * 5)}l${-d * uy * 10} ${d * ux * 10}Z` });
+    const tone = t.feeling > 0 ? ' is-warm' : t.feeling < 0 ? ' is-cold' : '';
+    const mark = SIGN[t.feeling];
+    const along = (share) => ({ x: x1 + (x2 - x1) * share, y: y1 + (y2 - y1) * share });
+    const free = [0.5, 0.4, 0.6, 0.3, 0.7].map(along)
+      .find((m) => ![...at.values()].some((n) => Math.abs(n.x - m.x) < NAME_WIDE / 2 + 6 && m.y > n.y - 24 && m.y < n.y + 42)) || along(0.5);
+    const g = s('g', { class: `web-tie${tone}` },
+      s('line', { x1, y1, x2, y2, class: `web-line${tone}${Math.abs(t.feeling) === 2 ? ' is-strong' : ''}${t.from === 'tie' ? '' : ' is-known'}` }),
+      some.some((x) => x.b === t.b || x.both) ? head(x2, y2, 1) : null,
+      some.some((x) => x.b !== t.b || x.both) ? head(x1, y1, -1) : null,
+      mark ? s('g', { class: 'web-mark', transform: `translate(${free.x} ${free.y})` }, s('circle', { r: 10 }), s('text', {}, mark)) : null,
+      secret && some.every(isSecret) ? s('text', { class: 'web-secret', x: free.x, y: free.y + (mark ? 20 : 4) }, 'secret') : null,
+      s('line', { x1, y1, x2, y2, class: 'web-hit' }));
+    g.dataset.says = some.map((x) => `${sentence(world, x)} ${FEELING[x.feeling]}.${secret && isSecret(x) ? ' Only you can see this.' : ''}`).join(' ');
+    g.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') tell(g.dataset.says); });
+    return g;
+  });
+  const nodes = [...at].map(([k, p]) => {
+    const x = world.nodes.get(k);
+    const g = s('g', { class: `web-node${k === middle ? ' is-middle' : ''}${dm && !x.seen ? ' is-hidden' : ''}`, transform: `translate(${p.x} ${p.y})` },
+      s('rect', { x: -NAME_WIDE / 2, y: -20, width: NAME_WIDE, height: 48, class: 'web-touch' }),
+      SHAPE[x.kind](k === middle ? R + 3 : R), s('text', { y: k === middle ? 29 : 25 }, names.get(k)));
+    g.dataset.key = k;
+    g.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') tell(`${x.name}. ${KIND[x.kind]}, ${countOf(world, k)}.`); });
+    return g;
+  });
+  const xs = [...at.values()].map((p) => Math.abs(p.x));
+  const down = [...at.values()].map((p) => p.y);
+  const ys = down.map(Math.abs);
+  return { top: Math.min(...down) - 32, high: Math.max(...down) - Math.min(...down) + 72, layer: s('g', {}, lines, nodes), shown: [...at.keys()], w: 2 * Math.max(...xs) + NAME_WIDE + 8, h: 2 * Math.max(...ys) + 64 };
+}
+
+/** What the shapes and the lines of a picture mean, as list items: only those that are in it. */
+export function webKey({ world, shown, ties, dm, secret = false }) {
+  const used = new Set(shown.map((k) => world.nodes.get(k).kind));
+  const small = (...bits) => s('svg', { width: 26, height: 18, viewBox: '-13 -9 26 18' }, bits);
+  return [
+    ...Object.keys(KIND).filter((k) => used.has(k)).map((k) => el('li', {}, small(SHAPE[k](5)), KIND[k])),
+    dm && shown.some((k) => !world.nodes.get(k).seen)
+      ? el('li', {}, small(s('g', { class: 'web-node is-hidden' }, SHAPE.people(6))), 'Hidden from players') : null,
+    ...[[1, 'warm', '+ likes'], [-1, 'cold', '− dislikes']].filter(([d]) => ties.some((t) => Math.sign(t.feeling) === d))
+      .map(([, tone, words]) => el('li', {}, small(s('line', { x1: -12, x2: 12, y1: 0, y2: 0, class: `web-line is-${tone}` })), words)),
+    ties.some((t) => t.from !== 'tie') ? el('li', {}, small(s('line', { x1: -12, x2: 12, y1: 0, y2: 0, class: 'web-line is-known' })),
+      dm ? 'Read from notes and play' : 'How they stand') : null,
+    secret && ties.some(isSecret) ? el('li', {}, el('span', { class: 'web-secret' }, 'secret'), ' Only you see that tie') : null,
+  ].filter(Boolean);
+}
+
+const countOf = (world, k) => { const n = (world.of.get(k) || []).length; return n === 1 ? '1 tie' : `${more(n)} ties`; };
+const sentence = (world, t) => `${world.nodes.get(t.a).name} ${t.words} ${world.nodes.get(t.b).name}${t.both ? ', and the other way round' : ''}.`;
+/** Written down by the DM, and not shown to the players. */
+export const isSecret = (t) => t.from === 'tie' && !t.shown;
 
 let open = null;
 
@@ -59,7 +144,7 @@ export async function openWeb({ at = null, players = !session.isDm(), after = ()
   let events = [];
   let campaign;
   let world;
-  [, { campaign, world }] = await Promise.all([styles(), read({ players, events })]);
+  [, { campaign, world }] = await Promise.all([webStyles(), read({ players, events })]);
   open?.(false);                     // pressed twice
   const wide = matchMedia('(min-width: 900px)');
   let middle = at && world.nodes.has(at) ? at : mostKnown(world);
@@ -163,80 +248,17 @@ export async function openWeb({ at = null, players = !session.isDm(), after = ()
   /* ---- the picture ---- */
 
   function drawPicture({ steps: who, ties }) {
-    const at = place(who);
-    const names = new Map([...at.keys()].map((k) => [k, k === middle ? fit(nameOf(k), NAME_WIDE * 1.3, 13, 700) : fit(nameOf(k), NAME_WIDE, 13, 500)]));
-    // How far from the middle of a node a line starts: past its shape, and past its name when it goes that way.
-    const clear = (k, ux, uy) => {
-      const half = textWidth(names.get(k), 13, 600) / 2 + 3;
-      const under = uy > 0 && (14 * Math.abs(ux)) / uy < half ? Math.min(35 / uy, half / Math.max(Math.abs(ux), 0.001)) : 0;
-      return Math.max(R + (k === middle ? 8 : 5), under);
-    };
-    const pairs = new Map();
-    for (const t of ties) {
-      const id = [t.a, t.b].sort().join('|');
-      pairs.set(id, [...(pairs.get(id) || []), t]);
-    }
-    const lines = [...pairs.values()].map((some) => {
-      // One line for two of them. What the DM wrote says more than what is known.
-      const t = [...some].sort((x, y) => (y.from === 'tie') - (x.from === 'tie') || Math.abs(y.feeling) - Math.abs(x.feeling) || (x.key < y.key ? -1 : 1))[0];
-      const [p, q] = [at.get(t.a), at.get(t.b)];
-      const long = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-      const [ux, uy] = [(q.x - p.x) / long, (q.y - p.y) / long];
-      let [from1, from2] = [clear(t.a, ux, uy), clear(t.b, -ux, -uy)];
-      // Close together there is no room for that: the names lie over the line.
-      if (from1 + from2 > long - 28) [from1, from2] = [R + 5, R + 5];
-      const [x1, y1, x2, y2] = [p.x + ux * from1, p.y + uy * from1, q.x - ux * from2, q.y - uy * from2];
-      const head = (x, y, d) => s('path', { class: 'web-arrow', d: `M${x} ${y}l${-d * (ux * 10 - uy * 5)} ${-d * (uy * 10 + ux * 5)}l${-d * uy * 10} ${d * ux * 10}Z` });
-      const tone = t.feeling > 0 ? ' is-warm' : t.feeling < 0 ? ' is-cold' : '';
-      const mark = SIGN[t.feeling];
-      const along = (share) => ({ x: x1 + (x2 - x1) * share, y: y1 + (y2 - y1) * share });
-      const free = [0.5, 0.4, 0.6, 0.3, 0.7].map(along)
-        .find((m) => ![...at.values()].some((n) => Math.abs(n.x - m.x) < NAME_WIDE / 2 + 6 && m.y > n.y - 24 && m.y < n.y + 42)) || along(0.5);
-      const g = s('g', { class: `web-tie${tone}` },
-        s('line', { x1, y1, x2, y2, class: `web-line${tone}${Math.abs(t.feeling) === 2 ? ' is-strong' : ''}${t.from === 'tie' ? '' : ' is-known'}` }),
-        some.some((x) => x.b === t.b || x.both) ? head(x2, y2, 1) : null,
-        some.some((x) => x.b !== t.b || x.both) ? head(x1, y1, -1) : null,
-        mark ? s('g', { class: 'web-mark', transform: `translate(${free.x} ${free.y})` }, s('circle', { r: 10 }), s('text', {}, mark)) : null,
-        s('line', { x1, y1, x2, y2, class: 'web-hit' }));
-      g.dataset.says = some.map((x) => `${sentence(x)} ${FEELING[x.feeling]}.`).join(' ');
-      g.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') tell(g.dataset.says); });
-      return g;
-    });
-    const nodes = [...at].map(([k, p]) => {
-      const x = world.nodes.get(k);
-      const g = s('g', { class: `web-node${k === middle ? ' is-middle' : ''}${dm && !x.seen ? ' is-hidden' : ''}`, transform: `translate(${p.x} ${p.y})` },
-        s('rect', { x: -NAME_WIDE / 2, y: -20, width: NAME_WIDE, height: 48, class: 'web-touch' }),
-        SHAPE[x.kind](k === middle ? R + 3 : R), s('text', { y: k === middle ? 29 : 25 }, names.get(k)));
-      g.dataset.key = k;
-      g.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') tell(`${x.name}. ${KIND[x.kind]}, ${countOf(k)}.`); });
-      return g;
-    });
-    const layer = s('g', {}, lines, nodes);
+    const { layer, shown, w, h } = webLayer({ world, middle, who, ties, dm, tell });
     frame.replaceChildren(s('svg', {}, layer));
-    const xs = [...at.values()].map((p) => Math.abs(p.x));
-    const ys = [...at.values()].map((p) => Math.abs(p.y));
-    view.hold(layer, `${middle}/${steps}`, { w: 2 * Math.max(...xs) + NAME_WIDE + 8, h: 2 * Math.max(...ys) + 64 });
+    view.hold(layer, `${middle}/${steps}`, { w, h });
     if (!said.textContent || said.dataset.for !== middle) tell('Tap a name to put it in the middle, or a line to read it.');
     said.dataset.for = middle;
-
-    const used = new Set([...at.keys()].map((k) => world.nodes.get(k).kind));
-    const small = (...bits) => s('svg', { width: 26, height: 18, viewBox: '-13 -9 26 18' }, bits);
-    key.replaceChildren(...[
-      ...Object.keys(KIND).filter((k) => used.has(k)).map((k) => el('li', {}, small(SHAPE[k](5)), KIND[k])),
-      dm && [...at.keys()].some((k) => !world.nodes.get(k).seen)
-        ? el('li', {}, small(s('g', { class: 'web-node is-hidden' }, SHAPE.people(6))), 'Hidden from players') : null,
-      ...[[1, 'warm', '+ likes'], [-1, 'cold', '− dislikes']].filter(([d]) => ties.some((t) => Math.sign(t.feeling) === d))
-        .map(([, tone, words]) => el('li', {}, small(s('line', { x1: -12, x2: 12, y1: 0, y2: 0, class: `web-line is-${tone}` })), words)),
-      ties.some((t) => t.from !== 'tie') ? el('li', {}, small(s('line', { x1: -12, x2: 12, y1: 0, y2: 0, class: 'web-line is-known' })),
-        dm ? 'Read from notes and play' : 'How they stand') : null,
-    ].filter(Boolean));
+    key.replaceChildren(...webKey({ world, shown, ties, dm }));
   }
 
   /* ---- the same in words ---- */
 
   function nameOf(k) { return world.nodes.get(k).name; }
-  function countOf(k) { const n = (world.of.get(k) || []).length; return n === 1 ? '1 tie' : `${more(n)} ties`; }
-  function sentence(t) { return `${nameOf(t.a)} ${t.words} ${nameOf(t.b)}${t.both ? ', and the other way round' : ''}.`; }
 
   function row(t) {
     const name = (k) => (k === middle ? el('strong', {}, nameOf(k))
@@ -248,7 +270,7 @@ export async function openWeb({ at = null, players = !session.isDm(), after = ()
     }
     return el('li', {}, el('div', {}, name(t.a), ` ${t.words} `, name(t.b), t.both ? ', and the other way round' : null,
       el('small', {}, note.filter(Boolean).join('. '))),
-    dm && t.own ? el('button', { class: 'act ghost small', 'data-at': `change:${t.key}`, 'aria-label': `Change: ${sentence(t)}`,
+    dm && t.own ? el('button', { class: 'act ghost small', 'data-at': `change:${t.key}`, 'aria-label': `Change: ${sentence(world, t)}`,
       onClick: () => changeTie(t) }, 'Change') : null);
   }
 
@@ -262,7 +284,7 @@ export async function openWeb({ at = null, players = !session.isDm(), after = ()
       .sort((x, y) => nameOf(x.a).localeCompare(nameOf(y.a)) || nameOf(x.b).localeCompare(nameOf(y.b)));
     const some = all ? others : others.slice(0, SOME);
     list.replaceChildren(...[
-      el('h3', {}, `${nameOf(middle)}: ${countOf(middle)}`),
+      el('h3', {}, `${nameOf(middle)}: ${countOf(world, middle)}`),
       own.length ? el('ul', {}, own.map(row)) : el('p', { class: 'muted' }, dm && middle !== PARTY ? 'No ties yet.' : 'Nothing is known yet.'),
       others.length ? el('h4', {}, 'Between the others') : null,
       others.length ? el('ul', {}, some.map(row)) : null,

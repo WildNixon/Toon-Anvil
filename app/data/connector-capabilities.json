@@ -618,6 +618,140 @@
       "insteadOf": "Find shows the whole text of every rule the app has."
     },
     {
+      "id": "small_things",
+      "title": "A name, a rumour, a shop sign or a cry",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 150,
+        "outTokens": 60
+      },
+      "what": "Writes one small thing to say at the table: a name, an inn, a rumour, a shop sign, or a cry in a fight. It gets the kind and the few words you give it. Nothing of your campaign is sent.",
+      "insteadOf": "The app has lists of its own for every kind, and rolls one with a press."
+    },
+    {
+      "id": "foe_turn",
+      "title": "What a foe of the free rules does next",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 1200,
+        "outTokens": 60
+      },
+      "what": "In a fight, picks one of the actions the foe really has and says why in a line. It gets the foe's stat block out of the free rules, and in words how hurt everybody is. Your heroes go without their names. It rolls nothing.",
+      "insteadOf": "Combat has a button for every attack of a foe, with the chance to hit."
+    },
+    {
+      "id": "foe_turn_own",
+      "title": "What a foe of your own does next",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "rung": "quick",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 1200,
+        "outTokens": 60
+      },
+      "what": "The same for a foe that you or your book wrote. Its stat block is your own words, so it stays on this computer until you let a service read parts of your books, in Settings under Helpers.",
+      "insteadOf": "Combat has a button for every attack of a foe, with the chance to hit."
+    },
+    {
+      "id": "three_ways",
+      "title": "Three ways on, from your words",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "none",
+      "rung": "steady",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 350,
+        "outTokens": 300
+      },
+      "what": "When the party does what nobody planned: three short ways it can go on. A paid service gets what you type and nothing else. A model on this computer reads the scene that is open as well.",
+      "insteadOf": "You write what happens next as a line of your own on the scene."
+    },
+    {
+      "id": "three_ways_book",
+      "title": "Three ways on, with the scene",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "rung": "steady",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 4500,
+        "outTokens": 300
+      },
+      "what": "The same with the open scene of your book beside your words. It reads your book, so it stays on this computer until you let a service read parts of your books, in Settings under Helpers.",
+      "insteadOf": "You write what happens next as a line of your own on the scene."
+    },
+    {
+      "id": "what_changed",
+      "title": "What changed in a session",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "rung": "steady",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 2500,
+        "outTokens": 700
+      },
+      "what": "After a session, reads the record of the evening, with the names of your open clocks, quests and steps, and lists what changed: who knows what now, which clock moved, who changed their mind, which quest moved. Nothing is changed until you keep a line. The switch for recaps counts for it too.",
+      "insteadOf": "You tick the clocks, the quests and the people yourself, on Campaign."
+    },
+    {
       "id": "lore_readback",
       "title": "Read back filed lore and region notes",
       "forSeat": "dm",

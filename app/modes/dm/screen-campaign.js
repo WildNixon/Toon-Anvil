@@ -8,7 +8,7 @@
  * them where they belong.
  */
 
-import { el, getState, giveBack, toast } from '../../core/store.js';
+import { el, getState, giveBack, keepsPlace, toast } from '../../core/store.js';
 import { isFull, strikesOf } from '../../core/strikes.js';
 import { newId, partsOf } from '../../core/pages.js';
 import { peopleOf, regionOf, regionsOf } from '../../core/heights.js';
@@ -244,7 +244,7 @@ export function placeTab(S, desk) {
   const of = (q) => q.placeId === S.scene.id;
   const parts = partsOf(S.scene);
   return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, placeHead(S, desk), S.run ? null : readyBox(S),
-    box('What the book says', parts.length ? el('div', { class: 'scr-text' }, parts.flatMap((p) => (p.as === 'read' ? [el('div', { class: 'scr-aloud' }, ...prose(p.text))] : prose(p.text)))) : fine('No text on this page.'),
+    box('What the book says', parts.length ? keepsPlace(`says:${S.scene.id}`, el('div', { class: 'scr-text' }, parts.flatMap((p) => (p.as === 'read' ? [el('div', { class: 'scr-aloud' }, ...prose(p.text))] : prose(p.text))))) : fine('No text on this page.'),
       S.scene.bookPage ? fine(`Page ${S.scene.bookPage} of the book`) : null)),
   el('div', { class: 'cockpit-rail' }, box('Its people', people.length ? people.slice(0, 8).map(personRow) : fine('Nobody is named here.'),
     others.length ? fold('place-others', `Everybody else (${others.length})`, [...others.slice(0, MANY).map(personRow), others.length > MANY ? fine(`And ${others.length - MANY} more in the World book.`) : null]) : null),

@@ -89,6 +89,7 @@ watch('deep', ({ deep, part }) => { if (!left() && mine.tab === 'campaign' && pa
 
 export async function render(root) {
   container = root;
+  const feed = live.fromHere();
   nest = null;
   const { part } = getState();
   if (isTab(part)) { mine.tab = part; remember(); } else setState({ part: mine.tab });
@@ -121,7 +122,7 @@ export async function render(root) {
 
   hearElsewhere(container);
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'events', 'encounters', 'homebrew', 'npcs', 'scenes', 'pages', ...DM_CUSTOM], hear);
+  unsubscribe = feed.subscribe(['table', 'characters', 'campaigns', 'events', 'encounters', 'homebrew', 'npcs', 'scenes', 'pages', ...DM_CUSTOM], hear);
 }
 
 async function oneThatIsOn() {
@@ -356,6 +357,7 @@ function paint({ news = false } = {}) {
     container.replaceChildren(sceneBar(S), el('div', { class: 'desk' }, el('div', { class: 'desk-middle' }, notices, body), side));
   }
   keys.mark(container);
+  rowMenu.heard();
   publish();
 }
 

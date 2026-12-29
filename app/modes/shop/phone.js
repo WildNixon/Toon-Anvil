@@ -9,6 +9,7 @@
 
 import { cap, el, getState, sources } from '../../core/store.js';
 import { consumable } from '../../core/charges.js';
+import { hourWords } from '../../core/worldtime.js';
 import { currentRegion, priceModFor } from '../../core/campaign.js';
 import { derive } from '../../core/derive.js';
 import * as session from '../../core/session.js';
@@ -217,7 +218,7 @@ function where({ campaign, sky }) {
   if (!region) return el('p', { class: 'p-where' }, el('strong', {}, 'The market'), ' ', el('small', {}, 'Prices as marked'));
   const mod = priceModFor(campaign);
   return el('p', { class: 'p-where' }, el('strong', {}, region.name), ' ',
-    el('small', {}, `${mod > 1 ? `Dear, prices \u00d7${mod}` : mod < 1 ? `Cheap, prices \u00d7${mod}` : 'Prices as marked'}. Day ${campaign.day}${sky ? `, ${sky.summary.toLowerCase()}` : ''}`));
+    el('small', {}, `${mod > 1 ? `Dear, prices \u00d7${mod}` : mod < 1 ? `Cheap, prices \u00d7${mod}` : 'Prices as marked'}. Day ${campaign.day}${hourWords(campaign)}${sky ? `, ${sky.summary.toLowerCase()}` : ''}`));
 }
 
 function hub(p) {

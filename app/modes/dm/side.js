@@ -7,7 +7,7 @@
  * trade is ui/trade.js, the table's levers and the voices are stage.js.
  */
 
-import { el, getState } from '../../core/store.js';
+import { el, getState, keepsPlace } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import { card, shows, trades } from '../../ui/trade.js';
 import { besidePlace } from '../../ui/beside.js';
@@ -70,7 +70,7 @@ export const toolsFor = (S, onCampaign) => deskTools({ ctx: S.ctx, campaign: S.c
 
 export function deskSide(S, tab, tools) {
   const heroes = getState().characters || [];
-  return el('aside', { class: 'desk-side', 'aria-label': 'Beside the work' },
+  return keepsPlace(`desk-side:${tab}`, el('aside', { class: 'desk-side', 'aria-label': 'Beside the work' },
     waiting(S, tab),
     helperCard(S, tab),
     tab === 'main' ? tonight(S) : null,
@@ -85,5 +85,5 @@ export function deskSide(S, tab, tools) {
     // The world has it in the middle.
     S.campaign && S.height?.h !== 'world' ? readyList(S.campaign) : null,
     fold('ambience', 'Ambience', tools.ambience),
-    fold('voice', 'Voice', tools.voice));
+    fold('voice', 'Voice', tools.voice)));
 }

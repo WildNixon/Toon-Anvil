@@ -14,6 +14,7 @@ import { settleDeathSaves } from './engine.js';
 import * as session from './session.js';
 import * as g from './giving.js';
 import { given, nowOver } from './owed.js';
+import { worldDay } from './worldtime.js';
 
 const random = () => Math.random().toString(36).slice(2, 12);
 /** One name for one act. Kept through every retry, so that it happens once. */
@@ -100,7 +101,7 @@ async function settleLocal(fight, was, day = null, timed = true) {
 
 /** With no server: a hero let go of a spell, or a campaign's day moved. */
 export const settleHere = (kind, now) => oneByOne(() => settleLocal(bare(shownFight()), null,
-  kind === 'campaigns' && Number.isInteger(now.day) ? { campaign: now.id, day: now.day } : null, Boolean(here())));
+  kind === 'campaigns' && Number.isInteger(now.day) ? { campaign: now.id, day: worldDay(now) } : null, Boolean(here())));
 
 /** A foe who can take no action by what is on them lets go of their spell too. */
 const keepRows = ({ fight, keep }, effects) => keep(effects, g.stopRows({ ...fight, effects }));
@@ -152,8 +153,8 @@ const handedOver = (ask, entry, fight, bearers, day) => (giver) => ({
 async function daysOf(giver) {
   const camps = await db.list('campaigns');
   return (hero) => {
-    const day = camps.find((c) => c.id === (hero.campaignId || giver?.campaignId))?.day;
-    return Number.isInteger(day) ? { day } : {};
+    const camp = camps.find((c) => c.id === (hero.campaignId || giver?.campaignId));
+    return Number.isInteger(camp?.day) ? { day: worldDay(camp) } : {};
   };
 }
 

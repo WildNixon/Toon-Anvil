@@ -6250,9 +6250,9 @@ export const SUITES = [
             // carrying your writing AND offered on ElevenLabs, because there
             // is no local voice model. The rule did not bend - the row moved
             // to the not-offered list, where it says why.
-            // The recap alone has a switch, and the server lists nobody else
-            // for it while that is off.
-            if (cap.contentClass === 'user' && !(cap.id === 'session_recap' && caps.recapAway === true)) {
+            // The recap has a switch, which counts for what changed in the evening
+            // too, and the server lists nobody else for them while that is off.
+            if (cap.contentClass === 'user' && !(['session_recap', 'what_changed'].includes(cap.id) && caps.recapAway === true)) {
               c.same(cap.providers, ['ollama'],
                 `${cap.id} carries the user's writing, so it is local-only`);
             }

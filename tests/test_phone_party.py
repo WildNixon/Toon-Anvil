@@ -2,7 +2,10 @@
 and that what is given, helped, answered and said is still written as before."""
 from __future__ import annotations
 
+import json
+import time
 import unittest
+from datetime import datetime, timezone
 
 import tests.test_words as words
 from tests.test_phone_play import SMALL, Play, setUpModule, tearDownModule  # noqa: F401
@@ -322,6 +325,33 @@ class ForAFriend(Party):
         self.shows(page, "Last: Bo Reed, a 17", "[data-door='dice']")
         self.door(page, "dice")
         self.shows(page, "17", ".frame.is-party-dice")
+
+    def bo_rolls(self, total):
+        res = self.request("POST", "/api/events", {"type": "roll", "characterId": "bo", "summary": f"Stealth check {total}",
+                                                    "payload": {"label": "Stealth check", "total": total, "natural": 9}}, token=self.bo)
+        self.assertEqual(res.status, 200, res.body)
+
+    def test_a_roll_in_the_second_the_table_was_opened_is_of_this_table(self):
+        # Opened a moment after a full second, and rolled in that same second.
+        opened = int(time.time()) + 4.2
+        at = self.sandbox.data / "table.json"
+        table = json.loads(at.read_text(encoding="utf-8"))
+        table["createdAt"] = datetime.fromtimestamp(opened, timezone.utc).isoformat(timespec="milliseconds")
+        at.write_text(json.dumps(table), encoding="utf-8")
+        page = self.table()
+        self.shows(page, "No rolls yet", "[data-door='dice']")
+        time.sleep(max(0, opened + .1 - time.time()))
+        self.bo_rolls(17)
+        self.shows(page, "Last: Bo Reed, a 17", "[data-door='dice']")
+
+    def test_a_roll_whose_reading_was_lost_is_read_again(self):
+        page = self.table()
+        self.shows(page, "No rolls yet", "[data-door='dice']")
+        self.heard_all(page)
+        lost = self.drop(page, r"/api/events\?type=roll", times=1)
+        self.bo_rolls(12)
+        self.shows(page, "Last: Bo Reed, a 12", "[data-door='dice']")
+        self.assertEqual(len(lost), 1)
 
 
 class TheTalk(Party):

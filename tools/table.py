@@ -1027,12 +1027,13 @@ def redact_encounter(record: dict, profile: dict | None) -> dict | None:
     # What a foe can shrug off, what it adds to a save, what it has left to do
     # with (legendary actions, a breath that is back, its reaction) and the saves
     # it owes, whose DC is half of what it was hit for, are the DM's to know.
-    # What a rule of the table counts on a row may be a secret rule's.
+    # What a rule of the table counts on a row may be a secret rule's, and
+    # `dmNote` is what the DM wrote down for themselves.
     def seen(c):
         # Where a token stands on a map the players cannot see is not theirs.
         no = ("x", "y", "mapId") if hidden_map(c.get("mapId"), profile) else ()
         if c.get("kind") == "pc":
-            return {k: v for k, v in c.items() if k not in ("xp", "ruleCounts", *no)}
+            return {k: v for k, v in c.items() if k not in ("xp", "ruleCounts", "dmNote", *no)}
         return {k: c[k] for k in _FOE_SEEN if k in c and k not in no}
 
     if "odds" in record:
@@ -1902,6 +1903,12 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
         out["nextSession"] = player_next(record["nextSession"])
     if "calendar" in record:
         out["calendar"] = player_calendar(record["calendar"])
+    # The hour goes out as the day does. What the last press of the clock moved
+    # stays: it names clocks that nobody was told of.
+    out.pop("timeBack", None)
+    minute = out.pop("time", None)
+    if isinstance(minute, int) and not isinstance(minute, bool) and 0 <= minute < 1440:
+        out["time"] = minute
     # Up to which day the DM has read the reminders: it says there are some.
     out.pop("heard", None)
     # Saved voices are DM prep - which monster sounds like what - and live

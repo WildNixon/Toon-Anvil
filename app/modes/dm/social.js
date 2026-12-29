@@ -150,7 +150,10 @@ async function readOnce() {
   }, () => {});
 }
 
-const paintTalks = () => repaint('data-talk');
+// The picture over the talk (talk-web.js) has whoever speaks in the middle.
+const paintTalks = () => { repaint('data-talk'); repaint('data-talk-web'); };
+/** Who is on stage: the id of the one who speaks in the talk that is on, or null. */
+export const onStage = () => liveOnes()[0]?.speaker || null;
 
 /** An end changes the people and a faction. This window is not told of what it saved itself. */
 async function lookAgainAtPeople() {
@@ -663,6 +666,16 @@ export async function keepCue(at, text) {
   view.said = { key: at.key, move: at.move, cue };
   paintTalks();
   return true;
+}
+
+/** The talk that is on with that person now, or null. One of a single roll has no Interest to move. */
+export const talkOn = (id) => liveOnes().find((s) => s.speaker === id && !s.simple && !isOver(s)) || null;
+/** For the helper, after a session: their Interest one step up or down, as the press beside it does. */
+export async function moveInterest(id, by) {
+  const scene = talkOn(id);
+  if (!scene || !rules) throw new Error('That talk is over.');
+  gather(scene.id, { interest: by });
+  if (!await handIn(scene.id)) throw new Error('That was not saved.');
 }
 
 /** The line to play them by, how they feel, and what else they might do. */

@@ -33,12 +33,13 @@ let unsubscribe = null;
 
 export async function render(root) {
   container = root;
+  const feed = live.fromHere();
   await reload();
 
   // Somebody the DM has just written down belongs on an open screen too. Only
   // the People panel is renewed: a half-written beat above it is left alone.
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['npcs', 'pages'], async (news) => {
+  unsubscribe = feed.subscribe(['npcs', 'pages'], async (news) => {
     const left = () => container.dataset.rendered !== 'rp';
     if (left()) { unsubscribe?.(); unsubscribe = null; return; }
     // A gap does not say what was missed: on a phone the loose ends are read again too.

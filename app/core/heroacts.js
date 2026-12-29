@@ -227,8 +227,12 @@ export function castingFor(d, spell) {
 /** How many short rests this hero took since the day turned or they last took a long one, out of a log in its order. */
 export function shortRestsToday(events, heroId, campaignId = null) {
   let n = 0;
+  let before = 0;            // a midnight the DM took back: what was counted until then counts again
   for (const e of events || []) {
-    if (e.type === 'day_advanced' ? !campaignId || !e.campaignId || e.campaignId === campaignId : e.type === 'rest_long' && e.characterId === heroId) n = 0;
+    const day = e.type === 'day_advanced' && (!campaignId || !e.campaignId || e.campaignId === campaignId);
+    if (day && e.payload?.back) [n, before] = [n + before, 0];
+    else if (day) [n, before] = [0, n];
+    else if (e.type === 'rest_long' && e.characterId === heroId) [n, before] = [0, 0];
     else if (e.type === 'rest_short' && e.characterId === heroId) n += 1;
   }
   return n;

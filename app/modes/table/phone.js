@@ -14,7 +14,7 @@
  */
 
 import { el, getState, inWords, toast } from '../../core/store.js';
-import { db } from '../../core/db.js';
+import { again, db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { consumable } from '../../core/charges.js';
@@ -75,7 +75,8 @@ async function readRolls() {
   asked.rolls += 1;
   const mine = asked.rolls;
   const since = session.current()?.createdAt || null;
-  const rolls = await db.queryEvents({ type: 'roll', limit: 20 }).catch(() => null);
+  // One that is lost is asked for again: the news that made us ask is not told twice.
+  const rolls = await again(() => db.queryEvents({ type: 'roll', limit: 20 })).catch(() => null);
   if (mine !== asked.rolls || !rolls) return;
   [last = null] = rollRows(rolls, getState().characters || [], 1, since);
   // A die alone draws nothing again: a thumb may be on its way to a door.

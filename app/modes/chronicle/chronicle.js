@@ -69,6 +69,7 @@ const EVERYONE = '*';
 
 export async function render(root) {
   container = root;
+  const feed = live.fromHere();
   const { characterId } = getState();
   // Another hero in hand is another story.
   if (lastHero !== characterId) { who = null; when = null; lastHero = characterId; }
@@ -78,7 +79,7 @@ export async function render(root) {
   // Dice and blows wait: the story stands still while somebody reads it.
   // On a phone the first page is the newest four things, and those do not wait.
   if (unsubscribe) unsubscribe();
-  const stop = live.subscribe(['pages', 'events'], async (news) => {
+  const stop = feed.subscribe(['pages', 'events'], async (news) => {
     const left = () => root !== container || root.dataset.rendered !== 'chronicle';
     if (left()) { stop(); return; }
     // A gap does not say what was missed, so the lines are read again too.

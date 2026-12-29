@@ -475,10 +475,11 @@ function hear(first) {
 
 /** Started once, by app.js. */
 export async function listen() {
+  const feed = live.fromHere();
   asked = readAgain();
   await asked;
   hear(true);
-  live.subscribe(['trades', 'chests', 'table', 'pages'], async (news) => {
+  feed.subscribe(['trades', 'chests', 'table', 'pages'], async (news) => {
     // The stream does not know whose phone this is, so it does not say that a
     // trade changed: it says what it says of any hidden page (serve.py).
     if (!news.gap && news.changes.every((c) => c.kind === 'pages' && c.id)) return;

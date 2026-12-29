@@ -8,7 +8,7 @@
  * redraw, news or a save that failed loses nothing of it.
  */
 
-import { el, inWords, toast } from '../../core/store.js';
+import { el, inWords, keepsPlace, toast } from '../../core/store.js';
 import { getAdventure } from '../../core/shelf.js';
 import { bringIn, canStand, heldOf, joined, mapPages, moved, reviewOf, span, takeBack } from '../../core/adventure.js';
 import { sheetPrompt, showSheet } from '../../ui/kit.js';
@@ -91,11 +91,8 @@ function rowOf(row, i, rows) {
   const act = (words, can, fn) => el('button', { type: 'button', class: 'act ghost small', disabled: !can || open.busy, onClick: fn }, words);
   const stand = (way) => { for (let j = i + span(rows, i) - 1; j >= i; j -= 1) rows[j].depth += way; draws(); };
   // Main is drawn again with every page of another book that is read: whoever reads here stays at their line.
-  const text = row.blocks.length ? el('div', { class: 'adv-read', tabindex: '0', role: 'region', 'aria-label': `The text of ${row.title}`, 'data-keep': `adv-read:${row.key}` }, row.blocks.map(block))
+  const text = row.blocks.length ? keepsPlace(`adv-read:${open.book}:${row.key}`, el('div', { class: 'adv-read', tabindex: '0', role: 'region', 'aria-label': `The text of ${row.title}`, 'data-keep': `adv-read:${row.key}` }, row.blocks.map(block)))
     : el('p', { class: 'muted fine' }, 'A title with no text of its own.');
-  const { read } = open;
-  text.addEventListener('scroll', () => { if (open) open.read = { key: row.key, top: text.scrollTop }; }, { passive: true });
-  if (read?.key === row.key) queueMicrotask(() => { text.scrollTop = read.top; });
   box.append(el('div', { class: 'adv-more' },
     el('label', { class: 'field', for: `${id}-name` }, 'Name'),
     el('input', { id: `${id}-name`, type: 'text', maxlength: '200', value: row.title, 'data-keep': `adv-name:${row.key}`, disabled: open.busy,

@@ -24,7 +24,7 @@
  * at 0 hit points: the fight and the death saves come first, and who is down only listens.
  */
 
-import { cap, el, getState, inWords, keeping, sign, sources, toast } from '../../core/store.js';
+import { cap, el, getState, inWords, keeping, sign, sources, staysInPlace, toast } from '../../core/store.js';
 import { dataFile, db } from '../../core/db.js';
 import { derive } from '../../core/derive.js';
 import { roll } from '../../core/dice.js';
@@ -588,8 +588,7 @@ export function talkFrame(scene, redraw, { fight = false, back = 'Now', asks = n
     full = { sig, at, node: drawFull(at) };
   } else {
     // It was off the page for a moment, and that takes a list back to its top.
-    const lists = [...full.node.querySelectorAll('.f-scroll')].map((n) => [n, n.scrollTop]);
-    queueMicrotask(() => { for (const [n, top] of lists) n.scrollTop = top; });
+    full.node.querySelectorAll('.f-scroll').forEach(staysInPlace);
   }
   full.at.redraw = redraw;
   full.at.over.replaceChildren(asks || '');

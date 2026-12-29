@@ -1663,7 +1663,8 @@ const typingIn = (n) => Boolean(n?.isContentEditable
 
 $('#find')?.addEventListener('click', openFind);
 window.addEventListener('keydown', (e) => {
-  if (e.isComposing || e.altKey || e.repeat) return;
+  // The DM's desk has "/" in its own list of keys (modes/dm/desk-keys.js), and has pressed it by now.
+  if (e.defaultPrevented || e.isComposing || e.altKey || e.repeat) return;
   const combo = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k';
   if (!combo && (e.key !== '/' || e.ctrlKey || e.metaKey || typingIn(e.target))) return;
   e.preventDefault();
