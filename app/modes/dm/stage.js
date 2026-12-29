@@ -154,7 +154,7 @@ export function deskTools({ ctx: context, campaign: camp, npcs: people, redraw, 
 function paint() {
   box.innerHTML = '';
   // First, so what is published below carries the heroes as they are now.
-  followHeroes(getState().characters || [], ctx.sources());
+  followHeroes(getState().characters || [], ctx.sources(), ctx.monsters);
 
   box.append(sendNotice());
   if (campaign && onSaved) box.append(dueStrip(() => ({ campaign, keep: onSaved })));

@@ -278,6 +278,8 @@
 :where([data-seat='dm']) .statblock { max-width: 860px; }
 :where([data-seat='dm']) .statblock-name { display: flex; gap: 8px; align-items: baseline; }
 :root[data-seat='dm'] .statblock-name h3 { font-size: 22px; margin: 0; }
+:where([data-seat='dm']) .statblock-kept { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 4px 0 8px; }
+:where([data-seat='dm']) .statblock-kept p { margin: 0; }
 :where([data-seat='dm']) .statblock-line { font-weight: 600; margin-bottom: 12px; }
 :where([data-seat='dm']) .statblock-text { font-size: 15px; margin: 6px 0; max-width: 74ch; }
 :where([data-seat='dm']) .rule-row { border-bottom: 1px solid var(--etch); padding: 7px 0; }

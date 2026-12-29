@@ -937,10 +937,55 @@ def unsaid_fight(kind: str, was, now) -> bool:
         return True                    # nobody can say what is in an odd one, and no player can read it
 
 
+# What a player has of anybody in a running fight who is no hero. A list of what
+# goes out, as above: its Armor Class, what it adds to initiative and which stat
+# block it is are all ways to its numbers, and so may be a field nobody thought of.
+_FOE_SEEN = ("id", "kind", "side", "name", "init", "initBy", "ord", "hp", "hpMax", "temp", "conditions", "exhaustion",
+             "concentrating", "tell", "x", "y", "mapId")
+# What asks a foe, as blowKey() and saveKey() in app/core/forecast.js write it. A
+# save may have the id of a spell behind it: app/core/foeodds.js says when.
+_ODDS_KEY = re.compile(r"(?:hit -?\d{1,3} \d{1,2} -?[01](?: [+-][0-9d+-]{1,20}){0,12}|save [a-z]{3} \d{1,3}(?: [A-Za-z0-9._-]{1,128})?)\Z")
+
+
+def _odds_answer(a, show: str) -> dict | None:
+    """One answer: {p, need} or {word}. With words only a word goes out."""
+    if not isinstance(a, dict):
+        return None
+    if a.get("word") in ("Likely", "Even", "Unlikely"):
+        return {"word": a["word"]}
+    p, need = a.get("p"), a.get("need")
+    if show != "numbers" or isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 <= p <= 1:
+        return None
+    return {"p": p, **({"need": need} if _whole(need, 2, 20) else {})}
+
+
+def _odds_sent(odds, foes: set, show: str) -> dict | None:
+    """The chances the DM's page worked out, BUILT UP from what they may hold, or
+    None. The second lock: that page writes none where the table shows none, and
+    a fight written before the DM turned it down is read by the rule of now."""
+    if show == "hidden" or not isinstance(odds, dict) or not isinstance(odds.get("rows"), dict) or not isinstance(odds.get("sheets"), list):
+        return None
+    sheets = []
+    for sheet in odds["sheets"][:200]:
+        clean = {}
+        for key, a in (sheet.items() if isinstance(sheet, dict) else ()):
+            if not _ODDS_KEY.match(key):
+                continue
+            said = _odds_answer(a, show)
+            # A null says that this one spell is for the DM to judge.
+            if said or a is None and key.startswith("save "):
+                clean[key] = said
+        sheets.append(clean)
+    rows = {c: n for c, n in odds["rows"].items() if c in foes and _whole(n, 0, len(sheets) - 1) and sheets[n]}
+    # One that nobody here is on is not told of either.
+    return {"rows": rows, "sheets": [s if n in rows.values() else {} for n, s in enumerate(sheets)]} if rows else None
+
+
 @reads_links
 def redact_encounter(record: dict, profile: dict | None) -> dict | None:
     """Only the heroes until the DM rolls initiative (_lined_up). From then on:
-    strip monster hit points unless the DM chose to show them.
+    a foe is what _FOE_SEEN says and no more, its hit points only when the DM
+    chose to show them, and of `odds` as much as the table's rule lets out.
 
     Done HERE rather than in the renderer, for the same reason the permission
     table is enforced on the server: hiding a number in the UI leaves it in the
@@ -958,24 +1003,12 @@ def redact_encounter(record: dict, profile: dict | None) -> dict | None:
         return record
     if not record.get("started"):
         return _lined_up(record, profile)
-    def secret(c):
-        # A hero's defences are on the hero's own sheet. A foe's are for the
-        # players to find out, and so are the saves it owes: the DC of one is
-        # half of what it was hit for.
-        # What a foe has left to do with - legendary actions, a breath that is
-        # or is not back, its reaction - is the DM's to know as well.
-        # What a rule of the table counts on a row may be a secret rule's.
-        return ("xp", "ruleCounts") if c.get("kind") == "pc" else (
-            "xp", "ruleCounts", "resistances", "immunities", "vulnerabilities",
-            "conSave", "concentrationSaves", "concentrationLast", "given",
-            "legendary", "recharge", "reacted")
-
     # What the fight is worth is how hard the DM made it - never a player's,
     # whatever is decided about hit points. Nor is what the DM was told at the
     # start of a turn: a recharge is rolled there.
     # Which casts the DM has asked a save for says that a foe was asked, and
-    # `casts` says which of them failed it.
-    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck", "early")}
+    # `casts` says which of them failed it. `near` says who stands by whom.
+    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck", "early", "near")}
     heroes = {c.get("id") for c in record.get("combatants") or []
               if isinstance(c, dict) and c.get("kind") == "pc"}
     if isinstance(record.get("call"), dict):
@@ -987,15 +1020,27 @@ def redact_encounter(record: dict, profile: dict | None) -> dict | None:
     if "timers" in record:
         record["timers"] = [t for t in record.get("timers") or []
                             if isinstance(t, dict) and t.get("on") in heroes]
-    def place(c):
+    # What a foe can shrug off, what it adds to a save, what it has left to do
+    # with (legendary actions, a breath that is back, its reaction) and the saves
+    # it owes, whose DC is half of what it was hit for, are the DM's to know.
+    # What a rule of the table counts on a row may be a secret rule's.
+    def seen(c):
         # Where a token stands on a map the players cannot see is not theirs.
-        return ("x", "y", "mapId") if hidden_map(c.get("mapId"), profile) else ()
+        no = ("x", "y", "mapId") if hidden_map(c.get("mapId"), profile) else ()
+        if c.get("kind") == "pc":
+            return {k: v for k, v in c.items() if k not in ("xp", "ruleCounts", *no)}
+        return {k: c[k] for k in _FOE_SEEN if k in c and k not in no}
+
+    if "odds" in record:
+        foes = {c["id"] for c in _dicts(record.get("combatants")) if c.get("kind") != "pc" and isinstance(c.get("id"), str)}
+        if (odds := _odds_sent(record.pop("odds"), foes, odds_shown())):
+            record["odds"] = odds
 
     if record.get("effects"):
         import giving                                          # noqa: PLC0415
         record["effects"] = giving.for_players(record["effects"])
     record["combatants"] = [
-        {k: v for k, v in c.items() if k not in secret(c) + place(c)} if isinstance(c, dict) else c
+        seen(c) if isinstance(c, dict) else c
         for c in record.get("combatants") or []]
     if record.get("showMonsterHp"):
         return record
@@ -1511,11 +1556,41 @@ def campaign_marked() -> str | None:
     rules of that one, whatever the table was opened with."""
     for path in sorted((ROOT / "data" / "campaigns").glob("*.json")):
         try:
-            if _file_kept(path, lambda c: isinstance(c, dict) and bool(c.get("active"))):
+            if (_file_kept(path, _camp_kept) or (False,))[0]:
                 return path.stem
         except (OSError, Damaged):
             continue
     return None
+
+
+# How much of the chance against a foe players are told (the rule `odds`), the least first.
+ODDS = ("hidden", "words", "numbers")
+
+
+def _camp_kept(c) -> tuple:
+    """(is it the one being played, how much of the odds it lets out). One that
+    never chose, or holds what no such setting can, has the numbers, as on every screen."""
+    if not isinstance(c, dict):
+        return False, "numbers"
+    at = c
+    for key in ("tableRules", "set", "odds", "settings", "show"):
+        at = at.get(key) if isinstance(at, dict) else None
+    return bool(c.get("active")), at if isinstance(at, str) and at in ODDS else "numbers"
+
+
+def odds_shown() -> str:
+    """What the campaign being played says of the odds. With none marked nobody
+    here can say which it is, so the strictest holds, and "hidden" where one cannot be read."""
+    least = "numbers"
+    for path in sorted((ROOT / "data" / "campaigns").glob("*.json")):
+        try:
+            active, show = _file_kept(path, _camp_kept) or (False, "numbers")
+        except (OSError, Damaged):
+            active, show = False, "hidden"
+        if active:
+            return show
+        least = min(least, show, key=ODDS.index)
+    return least
 
 
 def _heroes_among(ids) -> list:

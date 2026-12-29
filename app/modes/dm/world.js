@@ -14,6 +14,8 @@
 
 import { getState, el, keeping, md, sign, toast } from '../../core/store.js';
 import { encounterBudget, CR_XP, ABILITIES } from '../../core/rules2024.js';
+import { changeRecord, db } from '../../core/db.js';
+import * as session from '../../core/session.js';
 import { saveCharacter } from '../../app.js';
 import { tabs, field, statTile } from '../../ui/kit.js';
 import { addMonsters, bringToFight, budgetGauge } from './runner.js';
@@ -382,6 +384,43 @@ function bestiaryPanel() {
   return panel;
 }
 
+/**
+ * Whether a player could read this one, and the button that changes it.
+ * Only for the DM's own: the book's monsters are everybody's to read. What came
+ * with an adventure is kept back with the adventure, so it has the words alone.
+ */
+function keptBack(m) {
+  if (!m.custom || !session.isDm()) return null;
+  const id = m.shadowed || m.id;         // one whose id the book has too is shown under another
+  const says = el('p', { class: 'muted fine', role: 'status' });
+  const box = el('div', { class: 'statblock-kept' }, says);
+  let pressed = false;
+  const tell = () => {
+    says.textContent = m.dmOnly ? (m.book ? 'Kept from the players. It came with an adventure.' : 'Kept from the players.')
+      : 'No screen of the players shows it, but one who asks the server for it can read it.';
+    press.textContent = m.dmOnly ? 'Stop keeping it back' : 'Keep it from the players';
+  };
+  const press = el('button', { type: 'button', class: 'act ghost small', 'data-keep': `kept:${id}`, onClick: async () => {
+    if (press.getAttribute('aria-disabled')) return;
+    const hide = !m.dmOnly;
+    pressed = true;
+    press.setAttribute('aria-disabled', 'true');
+    try {
+      const now = await changeRecord('custom-monsters', { ...m, id }, ({ dmOnly, ...rest }) => (hide ? { ...rest, dmOnly: true } : rest),
+        { read: async () => { const is = await db.get('custom-monsters', id); if (!is) throw new Error('That stat block is gone'); return is; } });
+      m.dmOnly = now.dmOnly === true;
+      toast(hide ? `${m.name} is kept from the players` : `${m.name} is no longer kept from the players`, 'ok');
+    } catch (err) { toast(`Not saved: ${err.message || err}`, 'bad'); }
+    press.removeAttribute('aria-disabled');
+    tell();
+  } });
+  tell();
+  if (!(m.dmOnly && m.book)) box.append(press);
+  // This list may be older than what another screen of the DM's changed.
+  db.get('custom-monsters', id).then((is) => { if (is && !pressed) { m.dmOnly = is.dmOnly === true; tell(); } }, () => {});
+  return box;
+}
+
 export function statBlock(m) {
   const card = el('div', { class: 'statblock' });
   const heading = el('div', { class: 'statblock-name' });
@@ -396,6 +435,8 @@ export function statBlock(m) {
     }, 'custom'));
   }
   card.append(heading);
+  const kept = keptBack(m);
+  if (kept) card.append(kept);
   card.append(el('div', { class: 'muted fine' },
     `${m.size} ${m.type}${m.alignment ? `, ${m.alignment}` : ''}`));
 

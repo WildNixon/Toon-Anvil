@@ -94,6 +94,11 @@ export const state = {
   heard: [],
   // What lies on whoever has no sheet, by row. At a table the server writes it.
   effects: null,
+  // The chances the players are shown against each foe: core/foeodds.js. Null: none.
+  odds: null,
+  // Who the DM says stands near one with an aura: { [row]: [rows with the aura] }.
+  // In the fight, so that every window of the DM's rolls and shows the same. No phone is sent it.
+  near: {},
 };
 
 /** The one shared encounter. A table runs one fight at a time. */
@@ -122,6 +127,8 @@ export function reset() {
   steps = [];
   lastHp.clear();
   state.effects = null;
+  state.odds = null;
+  state.near = {};
   lastBands.clear();
   openRows.clear();
   foeChecks.clear();
@@ -206,6 +213,8 @@ export function snapshot() {
     heard: state.heard,
     struck: state.struck,
     ...(state.effects ? { effects: state.effects } : {}),
+    ...(state.odds ? { odds: state.odds } : {}),
+    ...(Object.keys(state.near).length ? { near: state.near } : {}),
     combatants: state.combatants.map(({ stat, ...rest }) => rest),
   };
 }
@@ -231,6 +240,8 @@ export function adopt(record) {
   state.heard = Array.isArray(record.heard) ? record.heard : [];
   state.struck = Array.isArray(record.struck) ? record.struck : [];
   state.effects = record.effects || null;
+  state.odds = record.odds || null;
+  state.near = record.near && typeof record.near === 'object' ? record.near : {};
   // Keep the id counter ahead of whatever arrived, or the next combatant
   // added collides with one already in the list.
   for (const c of state.combatants) {
@@ -357,6 +368,18 @@ function fightKey(snap) {
   });
 }
 
+/**
+ * The same without the odds. Every window of the DM's works those out by itself,
+ * so nobody pressed anything: they are no step to lose, and no reason to lose one.
+ */
+const stepKey = (snap) => fightKey({ ...snap, odds: undefined });
+
+/** Two copies of the server's, with nothing between them but the odds and who wrote? */
+function onlyOdds(one, other) {
+  const plain = ({ edit, by, updatedAt, odds, ...rest }) => stepKey(Object.fromEntries(Object.entries(rest).sort(([a], [b]) => (a < b ? -1 : 1))));
+  return plain(one) === plain(other);
+}
+
 /** Is there something here that the server has not been given? */
 function unsent() {
   return settled ? fightKey(snapshot()) !== fightKey(settled)
@@ -396,7 +419,8 @@ function retryLater(fn) {
 /**
  * `quiet` leaves out the word to the DM when another window got there first,
  * for a caller that does its step again by itself. The answer then has
- * `moved`: the other window's fight is the one on this screen now.
+ * `moved`: the other window's fight is the one on this screen now. `lost` says
+ * that a step of this window went with it, and not only the odds.
  */
 export async function publish({ quiet = false } = {}) {
   if (!isShared()) runClock();
@@ -411,22 +435,45 @@ export async function publish({ quiet = false } = {}) {
   // who reloaded on a bad connection used to publish their blank screen over
   // the fight everybody was in the middle of.
   if (unread) return { ok: false, error: trouble };
+  state.odds = oddsNow();
   // Skip a write that would change nothing. Callers publish after every redraw
   // - including tab switches - and each redundant write bumps the revision and
   // wakes every client at the table for no reason.
   if (!sending && !unsent()) return { ok: true, unchanged: true };
   if (sending) { sendAgain = true; return sending; }
-  const mine = unsent();
   sending = send();
   let out = null;
   try { out = await sending; } finally { sending = null; }
-  if (out.moved && mine && !quiet) {
+  if (out.moved && out.lost && !quiet) {
     toast('The fight was changed in another window and is shown as it is now. '
       + 'Your last step was not kept: do it again if you still want it.', 'warn');
   }
   // Who had their blow already is out of the save in the fight taken over: the table has to hear of it.
   if (out.moved && unsent()) publish({ quiet: true });
   return out;
+}
+
+// Who works out the chances the players are shown: fightdesk.js, which no phone has.
+let chances = null;
+export function oddsBy(desk) { chances = desk; }
+
+/**
+ * The chances as they go out with the fight: none before it began and none where
+ * the DM shows none. A table that never chose shows numbers. While nobody knows yet
+ * what the rules of this table are, nothing is worked out and what is there stays.
+ */
+function oddsNow() {
+  const { tableRules, characters } = getState();
+  const show = settingsOf(tableRules, 'odds')?.show || 'numbers';
+  if (!state.started || show === 'hidden') return null;
+  if (tableRules === undefined || !chances || !rules) return state.odds;
+  try {
+    return chances.work(state, { show, heroes: characters || [], sources: rules, monsters: blocks, naturals: byFace(tableRules, 'save') });
+  } catch (err) {
+    // The fight goes out all the same. A phone without a chance says nothing of one.
+    console.warn('The odds could not be worked out', err);
+    return null;
+  }
 }
 
 /**
@@ -445,6 +492,11 @@ async function put(fight) {
     if (err.stored?.by === CLIENT_ID && err.stored.edit === body.edit) {
       base = err.stored;
       return put(fight);
+    }
+    // Another window sent only its odds meanwhile: ours goes on top of them, if there is still anything to say.
+    if (err.status === 409 && err.stored && base && onlyOdds(base, err.stored)) {
+      base = err.stored;
+      return JSON.stringify(fight.odds) === JSON.stringify(base.odds) && stepKey(fight) === stepKey(settled || {}) ? base : put(fight);
     }
     if (err.status === 404) err.stored = null;
     else if (err.status !== 409 || !err.stored) throw err;
@@ -471,9 +523,11 @@ async function send() {
   } catch (err) {
     if (err.moved) {
       clearTimeout(retryTimer);
+      chances?.forget();
+      const lost = settled ? stepKey(snapshot()) !== stepKey(settled) : state.started || state.combatants.length > 0;
       settleAndTell(err.stored);
       setTrouble(null, { quiet: true });
-      return { ok: false, moved: true };
+      return { ok: false, moved: true, lost };
     }
     const why = String(err.message || err);
     if (err.refused) {
@@ -768,6 +822,7 @@ export function addCharacter(character, sources) {
 
 let saved = new Set();     // which heroes have a record right now
 let rules = null;          // the sources derive() needs, from the last draw
+let blocks = [];           // and the stat blocks of the DM's page
 
 /**
  * Put every hero's own numbers in their row. Called before each draw, on the
@@ -777,9 +832,10 @@ let rules = null;          // the sources derive() needs, from the last draw
  * A hero deleted mid-fight keeps the last numbers seen. The row is then the
  * only place they exist, and the DM can still play it or take it out.
  */
-export function followHeroes(characters, sources) {
+export function followHeroes(characters, sources, monsters = blocks) {
   saved = new Set((characters || []).map((ch) => ch.id));
   rules = sources;
+  blocks = monsters;
   for (const c of state.combatants) Object.assign(c, savedNumbers(c, characters, sources));
 }
 
@@ -975,6 +1031,8 @@ export function rollInitiative() {
   rolled = new Map();   // they were for this fight
   state.heard = [];
   state.struck = [];
+  state.odds = null;
+  state.near = {};
   sort();
   state.round = 1;
   state.turn = 0;
@@ -2470,7 +2528,8 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   if (fx && laid.length) who.append(el('div', { class: 'c-given' }, fx.chips(laid, snapshot())));
   row.append(who);
 
-  const ac = el('span', { class: 'c-ac mono' }, `AC ${now.ac}`);
+  // No phone is sent the Armor Class of anybody but a hero. The empty cell holds the column.
+  const ac = el('span', { class: 'c-ac mono' }, readOnly && !Number.isFinite(c.ac) ? '' : `AC ${now.ac}`);
   if (readOnly) {
     // HP, coloured by band, with temp shown separately so it is not mistaken
     // for real. Hidden, a band is the whole answer: no number was sent.

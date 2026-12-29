@@ -19,13 +19,15 @@ import { average, d20, roll, rollOwn } from '../../core/dice.js';
 import { cryptoRng } from '../../core/rng.js';
 import { CONDITIONS } from '../../core/rules2024.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
-import { compendiumWithCustom } from '../../core/db.js';
+import { compendiumWithCustom, dataFile } from '../../core/db.js';
+import * as live from '../../core/live.js';
 import { settingsOf } from '../../core/tablerules.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { conditionRules } from '../../core/conditions.js';
 import { bends } from '../../core/laid.js';
+import { oddsDesk } from '../../core/foeodds.js';
 import {
   ABILITY_NAMES, BY_THE_DM, QUICK_FOES, auraKeepers, callDamage, callFrom, callWaiting, critsOn, flankGives, foeEdge, heroEvades,
   hitChance, leftToDm, multiattack, readActions, rollEdge, saveMod, spread, timerWords, traitEdge, usualDamage,
@@ -227,29 +229,63 @@ function ask(more = {}, redraw) {
 }
 
 // Who stands within 10 feet of one with an aura, as the DM said it: it holds
-// for the fight, for every save and attack, until they say otherwise. Only this
-// page has it: no phone is told where a foe stands.
+// for the fight, for every save and attack, until they say otherwise. It is in the
+// fight (`near`), so another window of the DM's has it too. No phone is told where a foe stands.
 // With two of them "near" is near one, and nobody said which: when one of
 // those falls or cannot act, it has to be said again.
-let near = { fight: null, by: new Map() };
 /** Those with an aura who could help this one now: [{ id, name, side }]. */
 const keepersOf = (c, monsters) => {
   const all = auraKeepers(fight.combatants, (x) => statOf(x, monsters), runner.lain);
   return all.some((k) => k.id === c.id) ? [] : all.filter((k) => k.side === sideOf(c));
 };
 function nearNow(monsters) {
-  if (near.fight !== fight.fightId) near = { fight: fight.fightId, by: new Map() };
-  return [...near.by].filter(([id, was]) => {
+  return Object.entries(fight.near).filter(([id, was]) => {
     const now = find(id) && keepersOf(find(id), monsters).map((k) => k.id);
     return now && was.every((k) => now.includes(k));
   }).map(([id]) => id);
 }
 function turnNear(id, monsters) {
-  if (nearNow(monsters).includes(id)) near.by.delete(id);
-  else near.by.set(id, keepersOf(find(id), monsters).map((k) => k.id));
+  const { [id]: was, ...others } = fight.near;
+  fight.near = nearNow(monsters).includes(id) ? others : { ...others, [id]: keepersOf(find(id), monsters).map((k) => k.id) };
 }
 
 const sideOf = (c) => (c.side === 'enemy' ? 'enemy' : 'ally');
+
+/* ------------------------------------------------------------------ */
+/* the chances the players are shown                                   */
+/* ------------------------------------------------------------------ */
+
+// The spells, and what they do in numbers: a big file that only this asks for, so
+// it comes once a fight is on, and the fight goes out again when it is here. Asked
+// for in every fight anew, and when a spell of the table's own was saved meanwhile.
+let spellBook = { fight: null, reading: null, spells: null, numbers: null };
+let spellNews = 0;
+live.subscribe(['custom-spells'], () => {
+  spellNews += 1;
+  spellBook.fight = null;
+  if (fight.started && spellBook.numbers) readSpells();
+});
+function readSpells() {
+  if (spellBook.fight === fight.fightId || spellBook.reading) return;
+  const { fightId } = fight;
+  const news = spellNews;
+  spellBook.reading = Promise.all([compendiumWithCustom('spells'), dataFile('spell-mechanics.json')])
+    .then(([spells, { mechanics }]) => { spellBook = { fight: news === spellNews ? fightId : null, reading: null, spells, numbers: mechanics }; return runner.publish(); })
+    // The next redraw asks again.
+    .catch(() => { spellBook.reading = null; });
+}
+
+/** core/foeodds.js, handed this page's fight: the same Armor Class, stat block and edge a roll here goes by. */
+const chances = oddsDesk();
+runner.oddsBy({
+  forget: chances.forget,
+  work(now, { monsters, ...about }) {
+    readSpells();
+    return chances.work(now, { ...about, spells: spellBook.spells, numbers: spellBook.numbers, inAura: nearNow(monsters),
+      ready: Boolean(spellBook.numbers && monsters?.length), lain: runner.lain, acOf: (c) => runner.nowOf(c).ac,
+      statOf: (c) => statOf(c, monsters), modOf: saveMod });
+  },
+});
 
 function callForm({ characters, monsters, redraw }) {
   const box = el('div', { class: 'call call-form', role: 'group', 'aria-label': 'Call for a save' });

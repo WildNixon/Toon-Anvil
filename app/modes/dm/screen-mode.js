@@ -216,7 +216,8 @@ function draw({ fresh = false } = {}) {
 }
 
 function paint() {
-  followHeroes(getState().characters || [], makeCtx({ redraw: draw }).sources());
+  const { sources, monsters } = makeCtx({ redraw: draw });
+  followHeroes(getState().characters || [], sources(), monsters);
   const S = stand();
   // What is still to be filled in, on the rail's own buttons.
   const open = (tab) => S.gaps.filter((g) => g.tab === tab).length;
