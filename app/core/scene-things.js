@@ -20,7 +20,7 @@
  */
 
 import { CR_XP } from './rules2024.js';
-import { bare, draftAsk } from './screen.js';
+import { bare, draftAsk, madeOf } from './screen.js';
 import { longHash } from './pages.js';
 
 export const THINGS = { foe: 'monster', item: 'magic item', map: 'map' };
@@ -38,7 +38,7 @@ const isPicture = (x) => typeof x === 'string' && x.length < 260000 && /^data:im
 const without = (all, id) => list(all).filter((x) => x?.id !== id);
 
 /** Each takes a page as it is saved now and returns it changed, for changePage(). */
-export const putIdea = (page, idea) => ({ ...page, ideas: [...without(page.ideas, idea.id), clean(idea)] });
+export const putIdea = (page, idea, made = null) => ({ ...page, ideas: [...without(page.ideas, idea.id), { ...clean(idea), ...madeOf(made) }] });
 export const dropIdea = (page, id) => ({ ...page, ideas: without(page.ideas, id) });
 export const keepThing = (page, thing) => ({ ...page, ideas: without(page.ideas, thing.id),
   run: { ...(page.run || {}), things: [...without(page.run?.things, thing.id), { ...clean(thing), by: thing.by || 'dm', ...(thing.record ? { record: thing.record } : {}), ...(isPicture(thing.picture) ? { picture: thing.picture } : {}) }] } });

@@ -104,6 +104,14 @@ export async function keepRecap(campaign, night, { name, text }) {
   return record;
 }
 
+/** So long a recap can be smoothed in one go, in UTF-8: what the server lets a model write back. */
+export const LONGEST = 18000;
+const lettersOf = (text) => new TextEncoder().encode(text).length;
+/** What a model is asked, to smooth a recap. The words are the DM's, so the DM reads them before they go to a service. */
+export const smoothAsk = (text) => ({ maxTokens: Math.max(500, Math.ceil(lettersOf(text) / 3)), temperature: 0.5, prompt: text,
+  system: 'You rewrite the notes of a tabletop game master as a short "last time" that is read aloud. '
+    + 'Keep every name and every fact as it stands. Add nothing that is not there. No headings.' });
+
 /**
  * Show it or take it back. `during` is the session that is being played: shown
  * then, it waits for the next one like that session's own (`shownIn`).

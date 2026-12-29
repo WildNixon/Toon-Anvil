@@ -6,8 +6,10 @@
  *   1 to 5   the five tabs          N   next turn
  *   D  damage    H  heal    C  conditions    E  give an effect     for the row that is picked
  *   S  call for a save              arrows up and down   pick a row
+ *   A  the helper's box, unfolded if it was not
  *
- * Space, the next thing, is the row's own key: ui/life-row.js.
+ * Space, the next thing, is the row's own key: ui/life-row.js. Enter, R and Esc are
+ * those of a draft that has the hand: draft-keys.js.
  */
 
 import { TABS } from '../../core/screen.js';
@@ -78,6 +80,14 @@ export function listen(box, go) {
     const click = (n) => { if (!n || n.disabled) return false; n.click(); return true; };
     if (key === 'n') return click(here.querySelector('[data-keep="fight:next"]'));
     if (key === 's') return click(here.querySelector('.call-start button'));
+    if (key === 'a') {
+      const fold = here.querySelector('[data-keep="helper:fold"]');
+      if (fold?.getAttribute('aria-expanded') === 'false') fold.click();
+      const to = here.querySelector('[data-keep="helper:ask"]') || fold;
+      to?.scrollIntoView({ block: 'nearest' });
+      to?.focus({ preventScroll: true });
+      return Boolean(to);
+    }
     const who = pickedIn(here);
     if (!who) return false;
     if (key === 'ArrowDown' || key === 'ArrowUp') {

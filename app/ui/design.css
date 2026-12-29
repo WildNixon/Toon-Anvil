@@ -658,6 +658,13 @@ nav.modes .workshop button { display: grid; text-align: left; min-height: 44px; 
 /* Set up or Run, beside the title: how the DM's screen stands. */
 .standing { display: flex; flex: none; border: 1px solid var(--chrome-line); border-radius: var(--btn-radius); overflow: hidden; }
 .standing[hidden] { display: none; }
+/* What the helper cost this evening. Under 981px there is no room, and Settings has it. */
+.meter:empty, .meter[hidden] { display: none; }
+.meter { flex: none; }
+.meter button { font: 600 13px/1.2 var(--ui); white-space: nowrap; min-height: 32px; padding: 4px 8px; border: 1px solid transparent; border-radius: var(--btn-radius); background: none; color: var(--chrome-ink); cursor: pointer; font-variant-numeric: tabular-nums; }
+.meter button:hover { background: var(--chrome-hover); }
+.meter button.is-full { border-color: var(--chrome-gold); color: var(--chrome-gold); }
+@media (max-width: 980px) { .meter { display: none; } }
 .standing button {
   font-family: var(--ui); font-size: 15px; font-weight: 700; line-height: 1.2; white-space: nowrap;
   padding: 7px 12px; border: 0; cursor: pointer; background: var(--chrome-well); color: var(--chrome-dim);

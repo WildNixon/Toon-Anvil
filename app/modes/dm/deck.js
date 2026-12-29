@@ -16,13 +16,13 @@ import * as live from '../../core/live.js';
 import { forCampaign, logAfter, wholeLog } from '../../core/events.js';
 import { playedOf } from '../../core/timeline.js';
 import {
-  listCampaigns, activeCampaign, changeCampaign, setActive, writePerson,
+  listCampaigns, activeCampaign, changeCampaign, setActive,
   newRegion, newFaction, currentRegion,
   newClock,
   listMaps, mapIsShown, changeMap, addMap, putOnTable, orderMaps, pinsInto, removeMap, logStanding,
 } from '../../core/campaign.js';
 import {
-  campaignStartBlock as foundingBlock, deckBooks, cleanTitle,
+  booksToBegin, campaignStartBlock as foundingBlock, cleanTitle, holdsAdventure, onShelf,
 } from './founding.js';
 import { weatherFor, forecastFor } from '../../core/weather.js';
 import { statTile, sheetPrompt } from '../../ui/kit.js';
@@ -30,20 +30,21 @@ import { draw as drawChart, dial } from '../../ui/charts/index.js';
 import { buildMetric, boardOf } from '../../core/chartdata.js';
 import { mapView, mapIdle, mapTrail, openPin, PIN_KINDS } from '../../ui/map.js';
 import { changeRecord, db } from '../../core/db.js';
-import { detect, parse } from '../../homebrew/adapters.js';
 import {
-  uploadPdf, listShelf, getSections, refileBook, removeBook, verdictLine,
+  uploadPdf, listShelf, refileBook, removeBook, verdictLine,
   CATEGORIES as SHELF_CATEGORIES, CATEGORY_LABELS,
 } from '../../core/shelf.js';
 import { bookLink, dmTables, chartHeroes, wantedOnDeck } from './shared.js';
 import { linkable } from '../../ui/links.js';
-import { addPage, allPages, pagesOf } from '../../core/pages.js';
-import { broughtIn, filedOf, keepFiled, sectionId } from '../../core/life.js';
+import { allPages, pagesOf } from '../../core/pages.js';
+import { broughtIn } from '../../core/life.js';
 import * as life from '../../ui/life-row.js';
-import { MOST_KEPT, keepText, mustFind } from './book-data.js';
+import { mustFind } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
 import { letGo, lostWords } from './lost-words.js';
 import { openReview, reviewPanel, reviewing } from './adventure.js';
+import { forgetBook } from '../../core/books-read.js';
+import { bench, benchFirst, benchPanel, ingestFromShelf, splitText, useBench } from './bench.js';
 import { offered, questBoard, readQuests, repaintQuests } from './quests.js';
 import { dmSay } from './timeline.js';
 import { readSuggested, suggestedPanel } from './suggested.js';
@@ -73,10 +74,6 @@ let maps = [];           // this campaign's, by name
 let viewing = null;      // the one looked at, or null: the one on the table
 let events = [];         // the log as this seat reads it, read before a draw
 let encounter = null;    // the fight, for the one chart that shows it
-// Setting-ingest review state: sections awaiting the DM's filing.
-let ingest = null;   // { of, source, sections: [{ title, body, filedAs, ref }] }, `of` the campaign it is filed into
-/** The bench, in its own campaign. In another one it is put by, and stands again when the DM comes back. */
-const bench = () => (ingest && ingest.of === campaign?.id ? ingest : null);
 let pagesHere = [];  // the pages as the Deck last read them, for what came in out of a book
 // GET /api/shelf result; null means "fetch on next draw". The Deck reads it
 // lazily so an offline solo Deck still renders everything else.
@@ -101,6 +98,7 @@ function ensureShelfListing() {
 
 export async function render(root) {
   container = root;
+  useBench({ campaign: () => campaign, amend, draw: deckDraw });
   // Entering the mode re-reads the shelf: it is server state another surface
   // (the workshop drop, the CLI) may have grown since the Deck last looked.
   shelfListing = null;
@@ -185,8 +183,8 @@ async function cameIn() {
 function paint() {
   container.innerHTML = '';
   life.tell({ campaign, pages: pagesHere });
-  if (reviewing()) {
-    container.append(reviewPanel({ campaign, after: cameIn }));
+  if (reviewing() && !benchFirst()) {
+    container.append(reviewPanel({ campaign, after: cameIn, redraw: deckDraw }));
     return;
   }
   const fresh = freshAdventure();
@@ -1131,93 +1129,46 @@ function regionsPanel() {
 /* ------------------------------------------------------------------ */
 
 function ingestPanel() {
+  if (bench()) return benchPanel();
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Ingest a setting'));
 
-  if (!bench()) {
-    panel.append(el('p', { class: 'muted fine' },
-      'Drop a setting document (.md, .txt - or a whole .pdf book) or paste '
-      + 'its text. A PDF is filed on the shelf and split server-side; text '
-      + 'splits into sections by heading. Either way you file each section - '
-      + 'as a region, a faction, an NPC, or campaign lore - with one click. '
-      + 'Nothing is guessed on your behalf; you know your setting, the '
-      + 'parser does not.'));
-
-    const file = el('input', {
-      type: 'file', accept: '.md,.markdown,.txt,.pdf',
-      'aria-label': 'Setting document',
-    });
-    file.addEventListener('change', async () => {
-      const f = file.files?.[0];
-      if (!f) return;
-      if (/\.pdf$/i.test(f.name)) ingestPdf(f);
-      else splitText(await f.text(), f.name);
-    });
-    panel.append(file);
-
-    const paste = el('textarea', {
-      placeholder: 'or paste the setting text here...',
-      'aria-label': 'Setting text', class: 'is-tall', 'data-keep': 'setting-text',
-    });
-    const row = el('div', { class: 'btnrow' });
-    row.append(el('button', {
-      class: 'act ghost small',
-      onClick: () => {
-        const v = paste.value.trim();
-        if (!v) return toast('Paste some setting text first', 'warn');
-        splitText(v, 'pasted text');
-        return null;
-      },
-    }, 'Split the text'));
-    panel.append(paste, row);
-    panel.append(shelfBlock());
-    return panel;
-  }
-
   panel.append(el('p', { class: 'muted fine' },
-    `${ingest.sections.length} sections from ${ingest.source}. File what `
-    + 'earns a place; skip the rest.'));
+    'Drop a setting document (.md, .txt - or a whole .pdf book) or paste '
+    + 'its text. A PDF is filed on the shelf and split server-side; text '
+    + 'splits into sections by heading. Either way you file each section - '
+    + 'as a region, a faction, an NPC, or campaign lore - with one click. '
+    + 'Nothing is guessed on your behalf; you know your setting, the '
+    + 'parser does not.'));
 
-  // A whole book can be a thousand sections; the panel shows the first 200
-  // and says so, rather than quietly hanging the tab on DOM weight.
-  const shown = ingest.sections.slice(0, 200);
-  if (shown.length < ingest.sections.length) {
-    panel.append(el('p', { class: 'muted fine' },
-      `Showing the first ${shown.length} of ${ingest.sections.length}.`));
-  }
+  const file = el('input', {
+    type: 'file', accept: '.md,.markdown,.txt,.pdf',
+    'aria-label': 'Setting document',
+  });
+  file.addEventListener('change', async () => {
+    const f = file.files?.[0];
+    if (!f) return;
+    if (/\.pdf$/i.test(f.name)) ingestPdf(f);
+    else splitText(await f.text(), f.name);
+  });
+  panel.append(file);
 
-  for (const s of shown) {
-    const row = el('div', { class: 'file-row' });
-    const head = el('div', { class: 'desk-row' });
-    head.append(el('strong', { class: 'grow' }, s.title));
-    if (s.filedAs) {
-      head.append(el('span', { class: 'chip ok' }, `filed as ${s.filedAs}`));
-      if (s.ref) head.append(bookLink(...s.ref, 'Open in the World book'));
-      // Filed as the wrong thing, or deleted since. Until it is filed again, the list keeps what it was.
-      head.append(el('button', { class: 'act ghost small', title: 'Choose again what it is. What was made of it before stays as it is.',
-        'aria-label': `File it again: ${s.title}`, onClick: () => { s.filedAs = null; s.cut = false; draw(); } }, 'File it again'));
-    } else {
-      for (const [kind, act] of [
-        ['region', fileAsRegion], ['faction', fileAsFaction],
-        ['npc', fileAsNpc], ['lore', fileAsLore],
-      ]) {
-        head.append(el('button', {
-          class: 'act ghost small',
-          onClick: () => fileIt(s, kind, act),
-        }, kind));
-      }
-    }
-    row.append(head);
-    row.append(el('p', { class: 'muted fine' }, s.body.slice(0, 180) + (s.body.length > 180 ? '…' : '')));
-    if (s.cut) row.append(el('p', { class: 'fine', role: 'status' }, cutLine(s)));
-    panel.append(row);
-  }
-
-  panel.append(el('div', { class: 'btnrow' },
-    el('button', {
-      class: 'act ghost small',
-      onClick: () => { ingest = null; draw(); },
-    }, 'Done - clear the bench')));
+  const paste = el('textarea', {
+    placeholder: 'or paste the setting text here...',
+    'aria-label': 'Setting text', class: 'is-tall', 'data-keep': 'setting-text',
+  });
+  const row = el('div', { class: 'btnrow' });
+  row.append(el('button', {
+    class: 'act ghost small',
+    onClick: () => {
+      const v = paste.value.trim();
+      if (!v) return toast('Paste some setting text first', 'warn');
+      splitText(v, 'pasted text');
+      return null;
+    },
+  }, 'Split the text'));
+  panel.append(paste, row);
+  panel.append(shelfBlock());
   return panel;
 }
 
@@ -1232,13 +1183,7 @@ async function ingestPdf(f) {
   await openBook(res.document || res.slug, res.name || f.name, holdsAdventure(res) && res.category !== 'settings');
 }
 
-/** The reader found an adventure in it, wherever it was filed, or somebody filed it under Adventures. */
-const holdsAdventure = (b) => Boolean(b.adventure) || b.category === 'adventures';
-const onShelf = () => SHELF_CATEGORIES.flatMap((c) => (shelfListing?.categories?.[c] || []).map((b) => ({ category: c, ...b })));
-const adventureOf = (slug) => onShelf().find((b) => (b.slug === slug || b.document === slug) && holdsAdventure(b));
-/** The books a campaign can begin from. A setting stays one, also with an adventure in it. */
-const booksToBegin = () => [...deckBooks(shelfListing), ...onShelf().filter((b) => b.adventure && !['settings', 'adventures'].includes(b.category))
-  .map((b) => ({ ...b, category: 'adventures' }))];
+const adventureOf = (slug) => onShelf(shelfListing).find((b) => (b.slug === slug || b.document === slug) && holdsAdventure(b));
 
 /** An adventure is looked over as a whole. Any other book gives its sections one by one. */
 async function openBook(slug, name, adventure = null) {
@@ -1258,25 +1203,6 @@ function freshAdventure() {
     el('button', { class: 'act small', onClick: () => { freshSlug = null; openBook(b.document || b.slug, b.name, true); } }, 'Open this adventure'));
 }
 
-/** What was filed out of this book before stands as filed, also after the page was loaded again. */
-function withFiled(book, sections) {
-  const filed = filedOf(campaign, book);
-  return sections.map((s) => { const was = filed.get(sectionId(s)); return was ? { ...s, filedAs: was.as, ref: was.ref } : s; });
-}
-
-async function ingestFromShelf(slug, name) {
-  const got = await getSections(slug);
-  const rows = withFiled(name, (got.sections || [])
-    .filter((s) => s.title && s.body)
-    .map((s) => ({ title: s.title, body: s.body, filedAs: null })));
-  if (!rows.length) {
-    toast('No prose sections came out of that book', 'warn');
-    return;
-  }
-  ingest = { of: campaign?.id, source: name, sections: rows };
-  draw();
-}
-
 function shelfBlock() {
   const box = el('div', { class: 'shelf' });
   box.append(el('span', { class: 'eyebrow' }, 'On the shelf'));
@@ -1288,7 +1214,7 @@ function shelfBlock() {
     return box;
   }
 
-  const books = onShelf();
+  const books = onShelf(shelfListing);
   if (shelfListing.status !== 200 || !books.length) {
     box.append(el('p', { class: 'muted fine' },
       shelfListing.status !== 200
@@ -1362,7 +1288,12 @@ function shelfBlock() {
           if (!sure) { sure = true; e.target.textContent = 'Really remove?'; return; }
           const out = await removeBook(b.hash);
           if (out.status !== 200) toast(out.error || 'Could not remove that', 'bad');
-          else toast(`${b.name} is off the shelf. What you accepted from it stays.`, 'ok');
+          else {
+            toast(`${b.name} is off the shelf. What you accepted from it stays.`, 'ok');
+            // Nobody can look it through any more, so nothing offers it.
+            forgetBook(b.document || b.slug);
+            if (campaign?.sourceSlug === b.slug) await amend((c) => { c.sourceSlug = null; }).catch((err) => toast(err.message || String(err), 'bad'));
+          }
           shelfListing = null;
           draw();
         },
@@ -1371,113 +1302,6 @@ function shelfBlock() {
     box.append(row);
   }
   return box;
-}
-
-/** Reuse the homebrew section splitter: brew.features IS heading+body. */
-function splitText(text, filename) {
-  try {
-    const brew = parse(detect(filename, text), text, { filename });
-    const sections = (brew.features || [])
-      .filter((f) => f.name && f.text)
-      .map((f) => ({ title: f.name, body: f.text, filedAs: null }));
-    // Paragraphs, and an empty list when nothing stands before the headings.
-    const lede = [].concat(brew.flavor?.lede || []).join('\n\n');
-    if (lede) sections.unshift({ title: brew.name || 'Preamble', body: lede, filedAs: null });
-    if (!sections.length) {
-      toast('No headed sections found - is there any # or Title-cased structure?', 'warn');
-      return;
-    }
-    ingest = { of: campaign?.id, source: filename, sections: withFiled(filename, sections) };
-    draw();
-  } catch (err) {
-    toast(`Could not split that: ${err.message}`, 'bad');
-  }
-}
-
-/** One section, once, and said when it was not saved or not all of it was. */
-async function fileIt(s, kind, act) {
-  if (s.filing) return;
-  s.filing = true;
-  const { of, source } = ingest;
-  try {
-    const kept = keepText(s.body);
-    s.ref = await act(s, kept.text);
-    s.cut = kind !== 'lore' && kept.cut;
-    s.filedAs = kind;
-    if (s.cut) toast(cutLine(s), 'warn');
-    // It is filed whatever becomes of this: only the list would not know it the next time.
-    // The DM may have gone to another campaign meanwhile, and that one has nothing of it.
-    if (campaign?.id === of) await amend((c) => keepFiled(c, { book: source, id: sectionId(s), as: kind, ref: s.ref }))
-      .catch(() => toast(`${s.title} is filed, but this list will not show that the next time`, 'warn'));
-  } catch (err) { toast(err.message || String(err), 'bad'); }
-  s.filing = false;
-  draw();
-}
-
-const cutLine = (s) => `${s.title}: only the first ${MOST_KEPT.toLocaleString()} of ${
-  s.body.length.toLocaleString()} letters were kept. Lore keeps all of a text.`;
-
-// Ingested text lands where the DM points it, whole up to MOST_KEPT. Each of
-// these resolves what bookLink() opens.
-async function fileAsRegion(s, text) {
-  const region = newRegion(s.title, guessTerrain(s.body));
-  region.note = text;
-  await amend((c) => {
-    c.regions.push(region);
-    if (!c.currentRegionId) c.currentRegionId = region.id;
-  });
-  await logFiled(s, 'region');
-  toast(`${s.title} is a region`, 'ok');
-  return ['places', region.id];
-}
-
-async function fileAsFaction(s, text) {
-  const { id } = newFaction(s.title);
-  await amend((c) => {
-    // The ingested text becomes the SECRET agenda, private by default.
-    c.factions.push({ ...newFaction(s.title, c.factions.length), id, agenda: text });
-  });
-  await logFiled(s, 'faction');
-  toast(`${s.title} is a faction (agenda private)`, 'ok');
-  return ['factions', id];
-}
-
-async function fileAsNpc(s, text) {
-  // Hidden until shown. Somebody already known stays as they are.
-  const person = await writePerson({ name: s.title, where: '', want: '', note: text, shown: false });
-  await logFiled(s, 'npc');
-  toast(`${s.title} is an NPC`, 'ok');
-  return ['people', person.id];
-}
-
-async function fileAsLore(s) {
-  const page = await addPage({ campaignId: campaign.id, name: s.title, text: s.body, source: 'ingest' });
-  await logFiled(s, 'lore');
-  toast(`${s.title} kept as lore`, 'ok');
-  return ['pages', page.id];
-}
-
-/** The Story feed sees the setup happen - quiet rows, but on the record. */
-function logFiled(s, as) {
-  return logAfter('section_filed', { title: s.title, as, source: ingest?.source },
-    { campaignId: campaign.id });
-}
-
-/** A light keyword nudge for the terrain select - a default, not a verdict. */
-function guessTerrain(text) {
-  const t = text.toLowerCase();
-  const hints = [
-    ['mountain', /mountain|peak|ridge|cliff|highland/],
-    ['coast', /coast|harbou?r|port|shore|bay|island/],
-    ['swamp', /swamp|marsh|bog|mire|fen/],
-    ['desert', /desert|dune|sand|waste/],
-    ['arctic', /ice|frozen|tundra|glacier|snow/],
-    ['urban', /city|town|street|market|district/],
-    ['underdark', /cave|cavern|underground|deep|tunnel/],
-    ['grave', /grave|tomb|crypt|barrow|dead/],
-  ];
-  for (const [terrain, re] of hints) if (re.test(t)) return terrain;
-  return 'forest';
 }
 
 /* ------------------------------------------------------------------ */
@@ -1534,7 +1358,7 @@ function newCampaignPanel() {
 function campaignStartBlock({ hero = false } = {}) {
   return foundingBlock({
     hero,
-    books: booksToBegin().filter((b) => b.extractedOk),
+    books: booksToBegin(shelfListing).filter((b) => b.extractedOk),
     shelfPending: shelfListing === null,
     all,
     highlightSlug,

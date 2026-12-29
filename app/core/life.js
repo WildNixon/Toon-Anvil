@@ -43,6 +43,17 @@ export function keepFiled(campaign, { book, id, as, ref }) {
 /** Is anything of a book in this campaign? `pages` are its own. */
 export const broughtIn = (campaign, pages) => adventuresIn(pages).length > 0 || list(campaign?.regions).length > 0 || list(campaign?.filed).length > 0;
 
+/**
+ * The book to look through next, for the row and for Main alike: the one that
+ * was read last (`found`, core/books-read.js), and else the one the campaign was
+ * begun from, while nothing of it is in. `own` says that it is that one.
+ */
+export function bookNext(campaign, pages, found = null) {
+  const own = campaign?.sourceSlug && !broughtIn(campaign, pages) ? { doc: campaign.sourceSlug, name: campaign.sourceName || campaign.sourceSlug } : null;
+  if (found && found.doc !== own?.doc) return { ...found, own: false };
+  return own && { ...found, ...own, own: true };
+}
+
 /* ---- the scene that is played next ---- */
 
 /** Its scenes, the one the screen is at, and the chapter that one is in. */
@@ -69,9 +80,10 @@ const next = (words, button, does, more = {}) => ({ words, button, does, ...more
 const named = (page) => page.name || 'the scene';
 const things = (n) => `${n} open thing${n === 1 ? '' : 's'}`;
 
-function bringing({ campaign, reading }) {
+function bringing({ campaign, pages, reading, found }) {
   if (reading) return next(`${reading.name || 'a book'} is being read${reading.pages ? `, page ${reading.page || 1} of ${reading.pages}` : ''}`, 'See how far', 'reading');
-  return next(`look through ${campaign.sourceName ? campaign.sourceName.replace(/\.pdf$/i, '') : 'the book'}`, 'Look through', 'book');
+  const book = bookNext(campaign, pages, found);
+  return next(`look through ${book?.name ? book.name.replace(/\.pdf$/i, '') : 'the book'}`, 'Look through', 'book', { book });
 }
 
 function readying(at, where) {
@@ -112,12 +124,13 @@ function playing(at, { scenes, scene }) {
 }
 
 /**
- * Where it stands: { step, night, next: { words, button, does, scene?, tab? } }.
+ * Where it stands: { step, night, next: { words, button, does, scene?, tab?, book? } }.
  * `night` is the number of the session that runs, or null.
  *
  *   campaign   the campaign, or null
  *   pages      its pages
  *   reading    the book being read now: { name, page, pages }, or null
+ *   found      a book that was read here and nobody looked through yet: { doc, name }, or null
  *   players    how many have joined
  *   table      { open, started }
  *   nights     how many sessions of it were ever started, the one that runs with them
@@ -128,9 +141,9 @@ function playing(at, { scenes, scene }) {
  *              in, whether it is on, whose turn it is, and the scene whose fight is over
  *   tab        which tab of the Screen is open. Any other word is another place
  */
-export function lifeOf({ campaign = null, pages = [], reading = null, players = 0, table = {}, nights = 0, goesOn = false, ended = false, fight = {}, tab = 'main' } = {}) {
-  const at = { campaign, pages, reading, players, table, nights, ended, fight, tab };
-  if (!campaign) return { step: 'bring-in', night: null, next: reading ? bringing(at) : next('name a campaign, or begin from a book', 'Begin', 'begin') };
+export function lifeOf({ campaign = null, pages = [], reading = null, found = null, players = 0, table = {}, nights = 0, goesOn = false, ended = false, fight = {}, tab = 'main' } = {}) {
+  const at = { campaign, pages, reading, found, players, table, nights, ended, fight, tab };
+  if (!campaign) return { step: 'bring-in', night: null, next: reading || found ? bringing(at) : next('name a campaign, or begin from a book', 'Begin', 'begin') };
   const life = isObject(campaign.life) ? campaign.life : {};
   const say = (step, what, night = null) => ({ step, night, next: what });
   // An open table with players at it comes before any other end.
@@ -140,7 +153,8 @@ export function lifeOf({ campaign = null, pages = [], reading = null, players = 
   const where = whereAt(campaign, pages);
   if (table.started) return say('play', playing(at, where), Math.max(1, nights));
   if (nights) return say('play', ended ? next('write down how it went', 'Write the recap', 'recap') : next(goesOn ? `go on with session ${nights}` : `begin session ${nights + 1}`, 'Start the session', 'start'));
-  const waits = reading ? !where.scenes.length : Boolean(campaign.sourceSlug);
-  if (waits && !broughtIn(campaign, pages)) return say('bring-in', bringing(at));
+  // With pages to play, another book is not what comes next.
+  const another = Boolean(reading || found) && !where.scenes.length;
+  if (another || bookNext(campaign, pages)) return say('bring-in', bringing(at));
   return say('get-ready', readying(at, where));
 }

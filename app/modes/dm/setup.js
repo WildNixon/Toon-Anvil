@@ -19,6 +19,7 @@ import { activeCampaign, changeCampaign } from '../../core/campaign.js';
 import { go, refreshChrome } from '../../app.js';
 import { askAndClose, endedPanel } from '../lobby/close.js';
 import { forgeParty, RECIPES } from '../../core/pregen.js';
+import { checkRow as item } from './screen-parts.js';
 
 let ctx = null;
 let hb = null;       // the homebrew workshop, which owns its own part of the screen
@@ -34,16 +35,6 @@ export async function render(root, context) {
 }
 
 /* ------------------------------------------------------------------ */
-
-/** One thing to have ready: done or not, a line about it, what to press. */
-function item(done, name, says, ...controls) {
-  return el('li', { class: `check-row${done ? ' is-done' : ''}` },
-    el('span', { class: 'check-mark', 'aria-hidden': 'true' }, done ? '✓' : ''),
-    el('div', { class: 'check-words' },
-      el('strong', {}, name, el('span', { class: 'vh' }, done ? ' (done)' : ' (to do)')),
-      el('p', { class: 'muted fine' }, says)),
-    el('div', { class: 'btnrow' }, ...controls));
-}
 
 const openLobby = () => el('button', { class: 'act ghost small', onClick: () => go('lobby') }, 'Open the Lobby');
 

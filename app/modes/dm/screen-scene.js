@@ -130,7 +130,7 @@ export function outTab(S) {
 }
 
 export const noScene = (S) => box('No scene yet', fine('A scene is a part of an adventure you brought in, or a page of your own. Its checks, traps, foes and people come onto this screen by themselves.'),
-  el('div', { class: 'btnrow' }, btn('Bring in an adventure', () => S.ctx.goToLens('deck'), { kind: 'small' }), btn('Write a page', () => S.ctx.goToLens('book'))));
+  el('div', { class: 'btnrow' }, btn('Bring in an adventure', () => S.toBoard('bring-in'), { kind: 'small' }), btn('Write a page', () => S.ctx.goToLens('book'))));
 
 /* ------------------------------------------------------------------ */
 /* Talk                                                                */

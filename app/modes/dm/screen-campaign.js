@@ -9,7 +9,7 @@ import { el, getState, toast } from '../../core/store.js';
 import { newClock } from '../../core/campaign.js';
 import { fillClock, isFull, strikesOf, turnDay } from '../../core/strikes.js';
 import { newId } from '../../core/pages.js';
-import { DRAFT_MOST, adventuresIn, chapterOf, draftAsk, keepLine, offerFor, openGaps, putDrafts, readDraft, readiness, sceneOf, screenOf, setOpens, TABS, isTab, unskipAll } from '../../core/screen.js';
+import { DRAFT_MOST, adventuresIn, chapterOf, draftAsk, keepLine, numbersOf, oddNumber, offerFor, openGaps, putDrafts, readDraft, readiness, sceneOf, screenOf, setOpens, TABS, isTab, unskipAll } from '../../core/screen.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
 import { statTile } from '../../ui/kit.js';
@@ -57,7 +57,7 @@ function clocksBox(S) {
 /* the house rules                                                     */
 /* ------------------------------------------------------------------ */
 
-const houseOf = (c) => (Array.isArray(screenOf(c).house) ? screenOf(c).house : []).filter((r) => r && typeof r === 'object' && typeof r.text === 'string');
+export const houseOf = (c) => (Array.isArray(screenOf(c).house) ? screenOf(c).house : []).filter((r) => r && typeof r === 'object' && typeof r.text === 'string');
 
 /** The rules the app does count by are on their own page. */
 function appRules() {
@@ -122,18 +122,23 @@ export async function fillWith(S, scenes) {
   toast(n ? `${n} line${n === 1 ? '' : 's'} filled in. Change what does not fit.` : waiting ? 'What is open has a draft. Read it, and keep it or throw it away.' : 'Nothing was open', n ? 'ok' : 'info');
 }
 
+/** Put what a model answered for these gaps on their page, to wait there. How many could be used: one that sets a number of its own is thrown away. */
+export async function layDrafts(S, page, gaps, text, made) {
+  const { drafts, opens } = readDraft(text, gaps);
+  const known = numbersOf(page, S.level);
+  const good = drafts.filter((d) => !oddNumber(d.text, known));
+  // Its tab is an offer too: it is taken only where the DM chose none.
+  if (good.length) await S.write(page, (now) => { const next = putDrafts(now, good, made); return opens && !isTab(next.run?.opens) ? { ...next, draftOpens: opens } : next; });
+  return good.length;
+}
+
 /** Ask the model for the open gaps of these scenes, a few at a time. What it writes waits for the DM. */
 function draftWith(S, scenes) {
   const jobs = scenes.map((page) => ({ page, gaps: openGaps(page).filter((g) => !S.draftsOf(page).some((d) => d.id === g.id)) }))
     .flatMap((x) => Array.from({ length: Math.ceil(x.gaps.length / DRAFT_MOST) }, (_, i) => ({ page: x.page, gaps: x.gaps.slice(i * DRAFT_MOST, (i + 1) * DRAFT_MOST) })))
     .map(({ page, gaps }) => {
       const ask = draftAsk(page, gaps, { level: S.level, about: S.root?.name || S.campaign?.name || '' });
-      return { ask: { system: ask.system, prompt: ask.prompt }, use: async (text) => {
-        const { drafts, opens } = readDraft(text, ask.gaps);
-        // Its tab is an offer too: it is taken only where the DM chose none.
-        if (drafts.length) await S.write(page, (now) => { const next = putDrafts(now, drafts); return opens && !isTab(next.run?.opens) ? { ...next, draftOpens: opens } : next; });
-        return drafts.length;
-      } };
+      return { ask: { system: ask.system, prompt: ask.prompt }, from: named(page.name || 'the scene'), use: (text, made) => layDrafts(S, page, ask.gaps, text, made) };
     });
   if (!jobs.length) { toast('Nothing is open that has no draft', 'info'); return; }
   writeAll(jobs, S.redraw);
@@ -182,7 +187,7 @@ function chaptersBox(S) {
 }
 
 export function campaignTab(S) {
-  if (!S.campaign) return box('No campaign yet', fine('The Deck is where one begins. The fight and the odds work without it.'), btn('To the Deck', () => S.ctx.goToLens('deck'), { kind: 'small' }));
+  if (!S.campaign) return box('No campaign yet', fine('Main is where one begins, from a book or from a name alone. The fight and the odds work without it.'), btn('Begin one', () => S.toBoard('bring-in'), { kind: 'small' }));
   const factions = S.campaign.factions || [];
   const secrets = S.pages.filter((p) => (p.adventure && /\b(?:secrets?|the truth|background|behind the scenes)\b/i.test(p.name || '') && p.within === S.root?.id));
   return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, S.run ? null : readyBox(S), clocksBox(S), comingBox(S),

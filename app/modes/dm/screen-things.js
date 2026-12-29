@@ -8,12 +8,14 @@ import { el, toast } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import { addMap, listMaps } from '../../core/campaign.js';
 import { newId } from '../../core/pages.js';
+import { oddNumber } from '../../core/screen.js';
 import { THINGS, dropIdea, dropThing, ideasOf, keepThing, layOut, likes, pictureWords, putIdea, putPicture, readThing, recordOf, roomsIn, thingAsk, thingsOf } from '../../core/scene-things.js';
 import { drawFor } from '../../core/portraits.js';
 import { showSheet } from '../../ui/kit.js';
 import { dmData, openInWorld, openMonster } from './shared.js';
 import { IDEA, canWrite, priceWords, whoDoes, writeAll, writingNow } from './screen-model.js';
 import { area, box, btn, fine, line, pick } from './screen-parts.js';
+import { asDraft, madeLine } from './draft-keys.js';
 
 const BOX = { foe: 'Monsters of your own', item: 'Treasure here', map: 'The map' };
 const STORE = { foe: 'custom-monsters', item: 'custom-items' };
@@ -30,6 +32,24 @@ const bookOf = (S, kind) => (kind === 'foe' ? S.ctx.monsters : S.ctx.magicItems)
 const nameOf = (S, x) => bookOf(S, x.kind).find((b) => b.id === x.like)?.name || '';
 
 /**
+ * What is asked for one of them. `here`: a model on this computer, which reads
+ * the scene. Any other gets the DM's few words, the level, and names out of the rulebook.
+ */
+export function ideaAsk(S, kind, { here, typed = '', seed = newId('sd') }) {
+  const book = kind === 'map' ? [] : likes(kind, bookOf(S, kind), { level: S.level, seed, most: 40 });
+  const ask = thingAsk(S.scene, kind, { level: S.level, about: S.root?.name || S.campaign?.name || '', book, words: here ? null : typed });
+  return { ...ask, prompt: here && typed ? `${ask.prompt}\n\nWhat the Dungeon Master wants: ${typed.slice(0, 400)}` : ask.prompt, book };
+}
+/** Put what came back on the page, to wait there. 0 when it cannot be used: it is in no form, or sets a number. */
+export async function layIdea(S, page, kind, book, text, made, { here, old = null }) {
+  const idea = readThing(text, kind, book);
+  if (!idea || oddNumber(idea.text)) return 0;
+  const mine = { ...idea, id: newId('th'), ...(here ? { read: true } : {}) };
+  await S.write(page, (now) => putIdea(old ? dropIdea(now, old) : now, mine, made));
+  return mine.id;
+}
+
+/**
  * Ask for one of them. It waits as an idea until the DM keeps it. A model here
  * may read the scene. A service outside gets the DM's few words, never the page.
  */
@@ -37,14 +57,11 @@ export function inventOne(S, kind) {
   const page = S.scene;
   const words = (wish[kind] || '').trim();
   if (goesOut() && !words) { toast(`Say in a few words what ${THINGS[kind]} you want. The scene itself is not sent.`, 'warn'); return null; }
-  const away = goesOut() || !canWrite() ? words : null;
-  const book = kind === 'map' ? [] : likes(kind, bookOf(S, kind), { level: S.level, seed: newId('sd'), most: 40 });
-  return writeAll([{ ask: thingAsk(page, kind, { level: S.level, about: S.root?.name || S.campaign?.name || '', book, words: away }),
-    words: away === null ? null : `${away}\n\n(With them go your party's level, how to answer, and ${book.length ? `${book.length} names out of the rulebook` : 'nothing else'}.)`, use: async (text) => {
-    const idea = readThing(text, kind, book);
-    if (!idea) return 0;
-    const mine = { ...idea, id: newId('th'), ...(away === null ? { read: true } : {}) };
-    await S.write(page, (now) => putIdea(now, mine));
+  const here = !goesOut() && canWrite();
+  const { system, prompt, book } = ideaAsk(S, kind, { here, typed: words });
+  return writeAll([{ ask: { system, prompt }, typed: words, from: here ? page.name || 'the scene' : 'your few words',
+    words: here ? null : `${words}\n\n(With them go your party's level, how to answer, and ${book.length ? `${book.length} names out of the rulebook` : 'nothing else'}.)`, use: async (text, made) => {
+    if (!await layIdea(S, page, kind, book, text, made, { here })) return 0;
     delete wish[kind];
     return 1;
   } }], S.redraw);
@@ -172,9 +189,10 @@ function kept(S, x) {
     S.run ? null : btn('Take it out', () => S.page((now) => dropThing(now, x.id)), { name: `Take ${x.name} out of the scene` })));
 }
 
-const idea = (S, x) => el('div', { class: 'scr-gap', 'data-idea': x.kind }, el('p', { class: 'scr-when' }, el('span', { class: 'chip warn' }, BY.ai), ' ', x.name), what(S, x),
-  el('div', { class: 'btnrow' }, btn('Keep', () => keep(S, x, 'ai'), { kind: 'small', name: `Keep ${x.name}` }), btn('Change', () => edit(S, x), { name: `Change ${x.name}` }),
-    btn('Throw it away', () => S.page((now) => dropIdea(now, x.id)), { name: `Throw away ${x.name}` })));
+const idea = (S, x) => asDraft(el('div', { class: 'scr-gap', 'data-idea': x.kind }, el('p', { class: 'scr-when' }, el('span', { class: 'chip warn' }, BY.ai), ' ', x.name), what(S, x), madeLine(x.made)), {
+  key: x.id, name: x.name, keep: () => keep(S, x, 'ai'), drop: () => S.page((now) => dropIdea(now, x.id)),
+  another: canInvent() ? () => S.again(`idea-${x.kind}`, { old: x.id, typed: x.made?.words || '', made: x.made }) : null, busy: Boolean(writingNow()),
+  more: [btn('Change', () => edit(S, x), { name: `Change ${x.name}` })] });
 
 /** One kind of them. While the screen runs, only what was kept. */
 export function thingsBox(S, kind) {

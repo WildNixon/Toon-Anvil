@@ -829,6 +829,8 @@
 .life-steps button { min-height: 26px; cursor: pointer; color: var(--ok); }
 .life-steps button:hover { background: var(--etch); }
 .life-steps .is-now > * { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.life-steps li.is-now > button:hover { background: var(--accent); }
+.life-steps .is-seen > * { box-shadow: inset 0 0 0 2px currentColor; }
 .life-next { flex: 1 1 0; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 button.act.life-go { flex: none; min-height: 32px; padding: 4px 12px; margin: 0; }
 .life-go kbd { margin-left: 5px; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; font: 500 13px/1.3 var(--ui); }
@@ -844,10 +846,11 @@ button.act.life-go { flex: none; min-height: 32px; padding: 4px 12px; margin: 0;
 .life-list button:hover:not(:disabled) { background: var(--etch); }
 .life-list button:disabled { color: var(--muted); cursor: default; }
 
-/* Between a laptop and a phone the steps are the one it is at, and on a phone the button is what counts. */
-@media (max-width: 1180px) { .life-steps li:not(.is-now) { display: none; } }
+/* Below a laptop the steps that are still to come go, and those that lead to a board stay. On a phone the button is what counts. */
+@media (max-width: 1180px) { .life-steps li:not(.is-now, .is-done) { display: none; } }
 @media (max-width: 980px) { .life { gap: 8px; padding: 0 10px; } .life-go kbd { display: none; } }
 @media (max-width: 720px) {
+  .life-steps li:not(.is-now) { display: none; }
   .life { height: 48px; }
   .life-next { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .life-who { flex: 1 1 0; min-width: 0; }

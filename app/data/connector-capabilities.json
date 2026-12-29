@@ -495,6 +495,50 @@
       "insteadOf": "A model on this computer does it too, and may read the whole scene. You can also write each one by hand."
     },
     {
+      "id": "dm_ask",
+      "title": "Answer a question of the DM's",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 150,
+        "outTokens": 250
+      },
+      "what": "In the helper on the DM's Screen, answers a question in a few sentences. A paid service gets the words you type and nothing else. A model on this computer reads the scene that is open as well.",
+      "insteadOf": "The app has a line of its own for what a scene leaves open, and rolls people, rumours and traps."
+    },
+    {
+      "id": "rule_words",
+      "title": "A rule in plain words",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 450,
+        "outTokens": 150
+      },
+      "what": "Says one rule of the free rules in two or three plain sentences. It gets the text of that rule, so it words the rule and does not decide it. Nothing of yours is sent.",
+      "insteadOf": "Find shows the whole text of every rule the app has."
+    },
+    {
       "id": "lore_readback",
       "title": "Read back filed lore and region notes",
       "forSeat": "dm",

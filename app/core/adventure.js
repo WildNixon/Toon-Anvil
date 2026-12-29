@@ -92,6 +92,7 @@ export async function reviewOf(read, { book, name }) {
   const seen = new Map();
   const times = new Map();
   const maps = [];
+  let tables = 0;
   const stands = new Map();       // a stat block -> the row it is printed in
   for (const s of list(read.sections)) {
     if (!s || typeof s !== 'object') continue;
@@ -108,6 +109,7 @@ export async function reviewOf(read, { book, name }) {
     row.on = !row.front;
     for (const p of parts) {
       if (p.kind === 'monster') stands.set(p.id, row);
+      if (p.kind === 'table') tables += 1;
       if (p.kind === 'map') maps.push({ title: str(p.title).trim(), page: Number(p.page) || row.page });
     }
     if (s.id) seen.set(s.id, row);
@@ -136,7 +138,7 @@ export async function reviewOf(read, { book, name }) {
   const about = read.about || {};
   const [low, high] = list(about.levels).map(Number);
   return { book, title: str(about.title).trim() || name, levels: low ? (high && high !== low ? `Levels ${low} to ${high}` : `Level ${low}`) : '',
-    places: Boolean(about.places), flat: Boolean(read.flat), ocr: Boolean(about.ocr), maps, rows, monsters, items };
+    places: Boolean(about.places), flat: Boolean(read.flat), ocr: Boolean(about.ocr), maps, tables, rows, monsters, items };
 }
 
 /** "page 11" or "pages 11 and 12": where the maps are in the book. */

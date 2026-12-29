@@ -1,6 +1,6 @@
 /**
  * The right side of the DM's desk, the same on every tab: what waits for the
- * DM, what they looked up, the party with what they notice, the dice, and the
+ * DM, the helper, what they looked up, the party with what they notice, the dice, and the
  * tools that are used now and then, folded.
  *
  * Nothing here is a second copy. The fight's own questions are fightdesk.js, a
@@ -24,6 +24,7 @@ import { btn, fine, fold } from './screen-parts.js';
 import { wordsPanel } from '../../ui/words.js';
 import { startSession } from '../lobby/begin.js';
 import { askAndClose } from '../lobby/close.js';
+import { helperCard } from './helper.js';
 
 /** Everything somebody waits for an answer to. On Combat the fight's own stand with the fight. */
 function waiting(S, tab) {
@@ -48,6 +49,8 @@ function waiting(S, tab) {
     const n = open.length + (tab === 'combat' ? 0 : asked) + (said ? 1 : 0);
     many.textContent = String(n);
     many.hidden = !n;
+    // Whoever waits comes before the helper, and with nobody the helper is first (screen.css).
+    host.toggleAttribute('data-waits', Boolean(n));
     none.hidden = Boolean(n);
   });
   return host;
@@ -59,7 +62,7 @@ function tonight(S) {
   const on = session.isOpen() && session.started();
   return el('section', { class: 'desk-tonight', 'aria-label': 'Tonight' }, el('h2', { class: 'desk-side-name' }, 'Tonight'),
     on ? btn('Close the table', () => S.act(() => askAndClose(S.campaign, 'screen')), { keep: 'scr:close' }) : btn('Start the session', () => S.act(() => startSession('screen')), { keep: 'scr:start' }),
-    fine(on ? 'What was not used goes on the next prep sheet, and you can write the recap.' : session.isOpen() ? 'Everybody leaves the Lobby with you.' : 'It opens the table too. The code for the players is in the Lobby.'));
+    fine(on ? 'What was not used goes on the next prep sheet, and you can write the recap.' : session.isOpen() ? 'Everybody leaves the Lobby with you.' : 'It opens the table too. The code for the players is under Get ready.'));
 }
 
 /** The Stage's tools, made once for each drawing: Combat has one of them, the side the rest. */
@@ -69,6 +72,7 @@ export function deskSide(S, tab, tools) {
   const heroes = getState().characters || [];
   return el('aside', { class: 'desk-side', 'aria-label': 'Beside the work' },
     waiting(S, tab),
+    helperCard(S, tab),
     tab === 'main' ? tonight(S) : null,
     besidePlace(),
     session.isOpen() && fight.started ? doneStrip(fight.round || 0, fight.fightId) : null,

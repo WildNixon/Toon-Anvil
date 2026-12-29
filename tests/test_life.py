@@ -124,6 +124,8 @@ class Row(Bell):
             page.click(GO)
         self.says(page, "ask the players in", "Open the table")
         page.click(GO)
+        page.wait_for_selector("main [data-rendered='dm-screen'] .ready-door .big-code")      # the code stands on the board
+        page.click("main button:text-is('Open the Lobby')")
         page.wait_for_selector("main [data-rendered='lobby'] .big-code")
         self.assertFalse(page.locator("#life").is_visible())
         self.assertFalse(self.running(page))
@@ -346,6 +348,7 @@ class Row(Bell):
 
     def test_all_that_is_open_is_filled_at_once(self):
         page = self.desk("Main")
+        page.click("[data-keep='scr:fold:numbers'] > summary")
         page.click("[data-keep='scr:todo:all']")
         self.came(lambda: [x["by"] for x in self.disk("pages", "ch1").get("run", {}).get("lines", [])], ["app"] * 4)
         self.shows(page, "This scene is ready", "main")

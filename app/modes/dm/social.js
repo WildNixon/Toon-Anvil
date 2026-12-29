@@ -639,6 +639,32 @@ function head(scene) {
       el('strong', { 'data-talk-patience': patience }, `Patience ${patience} of 5`), ` ${bandOf(patience, rules).name.toLowerCase()}`));
 }
 
+/** What the one who speaks does now: { key, mine, turn }. */
+function cueOf(scene) {
+  const t = lastTurn(scene);
+  const key = `${scene.id}:${t?.n || 0}:${scene.speaker}`;
+  return { key, turn: t, mine: view.said?.key === key ? view.said : t?.replies?.[scene.speaker] || null };
+}
+
+/** For the helper (helper-offers.js): that line, what a model is asked to say it another way, and where the answer goes. Null when there is none. */
+export function cueNow() {
+  const [scene] = liveOnes();
+  if (!scene || !rules || isOver(scene)) return null;
+  const { key, mine } = cueOf(scene);
+  return mine ? { name: nameOf(scene, scene.speaker), ask: cueAsk(scene, scene.speaker, mine.cue, rules), at: { key, move: mine.move } } : null;
+}
+/** Put these words in its place. False when the talk has gone on since. */
+export async function keepCue(at, text) {
+  const [scene] = liveOnes();
+  const cue = cueKept(text);
+  if (!scene || !cue || cueOf(scene).key !== at.key) return false;
+  const { turn } = cueOf(scene);
+  if (turn) { await keepReply(scene, turn.n, scene.speaker, { move: at.move, cue }); return true; }
+  view.said = { key: at.key, move: at.move, cue };
+  paintTalks();
+  return true;
+}
+
 /** The line to play them by, how they feel, and what else they might do. */
 function whatNow(scene) {
   if (isOver(scene)) {

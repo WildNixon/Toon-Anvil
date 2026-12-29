@@ -200,6 +200,7 @@ class OnTheOneScreen(Bell):
     def test_the_screen_says_what_is_played_another_way(self):
         page = self.desk()
         self.tab(page, "Main")
+        page.click("[data-keep='scr:fold:numbers'] > summary")          # under the board, while it is got ready
         self.assertEqual(page.locator("summary:has-text('At this table')").count(), 0)
         page.select_option("[data-keep='scr:odds-what']", "arcana")
         page.click("[data-keep='scr:dc:30']")
@@ -223,6 +224,7 @@ class OnTheOneScreen(Bell):
         self.lay({**RULES, "critical-hits": {"settings": {"damage": "most"}}})
         page = self.desk()
         self.tab(page, "Main")
+        page.click("[data-keep='scr:fold:numbers'] > summary")          # under the board, while it is got ready
         self.shows(page, "At this table (4)", "main")
         rows = page.evaluate("""() => { const f = [...document.querySelectorAll('main details')].find((d) => /^At this table/.test(d.innerText));
           return Object.fromEntries([...f.querySelectorAll('tr')].map((r) => [r.querySelector('button').innerText, r.innerText])); }""")

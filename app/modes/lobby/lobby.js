@@ -26,7 +26,6 @@ import { classNamed, getState, el, keeping, toast } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { actionSheet } from '../../ui/kit.js';
-import { qrSvg } from '../../ui/qr.js';
 import { listCampaigns, activeCampaign, setActive } from '../../core/campaign.js';
 import { listShelf, uploadPdf, verdictLine } from '../../core/shelf.js';
 import { campaignStartBlock, deckBooks } from '../dm/founding.js';
@@ -34,6 +33,7 @@ import * as sfx from '../../core/sfx.js';
 import { go, newHero, refreshChrome, selectCharacter } from '../../app.js';
 import { closeForTonight, endedPanel } from './close.js';
 import { hostTable, startSession } from './begin.js';
+import { inviteParts } from './invite.js';
 import { nextPanel, readAnswers } from '../table/next.js';
 import { classOf, crest } from '../../ui/classes.js';
 import { pageLogo } from '../../ui/logo.js';
@@ -365,28 +365,7 @@ function startedBanner(isDm) {
 function hostCard(status) {
   const panel = el('div', { class: 'panel rivets accent' });
   panel.append(el('span', { class: 'lvl accent' }, 'How they get in'));
-  if (status.code) panel.append(el('div', { class: 'code big-code' }, status.code));
-  // The server reports where it actually bound, port drift and all. The
-  // link carries the CODE, which is shoutable by design; the join token
-  // never rides in a URL.
-  const lan = (status.addresses || []).find((a) => !a.includes('127.0.0.1'));
-  if (status.lanHint && lan && status.code) {
-    const url = `${lan}/?code=${status.code}`;
-    panel.append(el('p', { class: 'muted' },
-      'Point a phone\'s camera here, or open this address:'));
-    panel.append(el('input', {
-      type: 'text', readonly: true, value: url, class: 'code join-link',
-      'aria-label': 'Join link',
-      onFocus: (e) => e.target.select(),
-    }));
-    panel.append(el('div', {
-      class: 'qr', html: qrSvg(url),
-    }));
-  } else if (status.lanHint === false) {
-    panel.append(el('p', { class: 'muted' },
-      'This server is bound to this machine only, so phones cannot reach '
-      + 'it yet. Restart with "python run.py --lan" to let them in.'));
-  }
+  panel.append(...inviteParts(status));
   return panel;
 }
 

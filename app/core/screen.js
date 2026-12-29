@@ -433,10 +433,14 @@ export const setOpens = (page, tab) => withRun(page, { opens: isTab(tab) ? tab :
 export const draftsOf = (page) => list(page?.drafts).filter((d) => d && typeof d === 'object' && typeof d.id === 'string' && str(d.text).trim());
 export const dropDraft = (page, id) => ({ ...page, drafts: without(page.drafts, id) });
 /** What a model wrote, for gaps that are still open now. */
-export const putDrafts = (page, drafts) => {
+/** How a draft was made, to say beside it: which rung, in how long, for how much, and from what. `words` are what the DM typed for it, `on` the terms it was asked on. */
+export const madeOf = (m) => (m && typeof m === 'object' ? { made: { rung: cut(m.rung, 60), from: cut(m.from, 200), ...(Number.isFinite(m.ms) ? { ms: m.ms } : {}),
+  ...(Number.isFinite(m.cents) ? { cents: m.cents } : {}), ...(m.about ? { about: true } : {}), ...(m.words ? { words: cut(m.words, 400) } : {}), ...(m.on?.service ? { on: agreedOf(m.on) } : {}) } } : {});
+const agreedOf = ({ rung, service, model, cents, paid }) => ({ rung: rung ? cut(rung, 20) : null, service: cut(service, 40), ...(model ? { model: cut(model, 200) } : {}), cents: cents ?? null, paid: paid === true });
+export const putDrafts = (page, drafts, made = null) => {
   const open = new Set(openGaps(page).map((g) => g.id));
   const mine = drafts.filter((d) => open.has(d.id));
-  return { ...page, drafts: [...list(page.drafts).filter((x) => !mine.some((d) => d.id === x?.id)), ...mine.map(({ id, text }) => ({ id, text: cut(text, 600) }))] };
+  return { ...page, drafts: [...list(page.drafts).filter((x) => !mine.some((d) => d.id === x?.id)), ...mine.map(({ id, text }) => ({ id, text: cut(text, 600), ...madeOf(made) }))] };
 };
 
 /* ------------------------------------------------------------------ */
@@ -446,17 +450,46 @@ export const putDrafts = (page, drafts) => {
 const MOST_TEXT = 9000;
 export const DRAFT_MOST = 6;       // so many gaps in one question
 
+/** All that stands on a page, for a model on this computer. */
+export const wordsOf = (page) => partsOf(page).map((p) => bare(p.text)).join('\n\n').slice(0, MOST_TEXT);
+
 /** The question for one scene: { system, prompt, gaps }. It never leaves this computer (contentClass "user"). */
 export function draftAsk(page, gaps, { level = 1, about = '' } = {}) {
   const mine = gaps.slice(0, DRAFT_MOST);
-  const words = partsOf(page).map((p) => bare(p.text)).join('\n\n').slice(0, MOST_TEXT);
+  const words = wordsOf(page);
   return { gaps: mine,
     system: 'You help a Dungeon Master get one scene of an adventure ready to play. Fill each numbered gap in one or two short sentences, said to the Dungeon Master. '
       + 'Use only people, places and things that are in the scene. Do not contradict it. Do not decide what the players do. '
-      + `If you name a check, use a Difficulty Class near ${usualDc(level)}. `
+      + `If you name a check, its Difficulty Class is ${usualDc(level)}. Name no hit points and no prices. `
       + 'Answer with one line for each gap, starting with its number and a full stop. Then one last line: "OPENS: combat", "OPENS: out" or "OPENS: talk", for what the scene is mostly about.',
     prompt: `${about ? `The adventure: ${cut(about, 300)}\n\n` : ''}THE SCENE: ${cut(page.name, 120)}\n${words}\n\nTHE GAPS\n${mine.map((g, i) => `${i + 1}. If ${g.when}: ${g.why}`).join('\n')}` };
 }
+
+// The numbers that are the app's or the book's to give, as they are written.
+// The number stands right after the name, or after a few words that end in one that gives it:
+// "DC 14", "the DC is 14", "the DC for the climb equals 14", "raise its hit points by 30".
+const GIVES = String.raw`(?:(?:\s+(?!(?:and|or|but|then|if|when|while|who|that)\b)[^\s\d.,;:!?()]+){0,6}?\s+(?:of|to|is|are|was|be|at|by|equals?|becomes?|now|about|around|only))?\s*[:=(]?\s*`;
+const NUMBERS = [['a DC', new RegExp(String.raw`\b(?:DCs?|difficulty class(?:es)?)\b${GIVES}(\d{1,3})\b`, 'gi')],
+  ['hit points', new RegExp(String.raw`\b(\d[\d,]*)\s*(?:(?:more|extra|additional|temporary|fewer)\s+)?(?:hit points?|HP)\b|\b(?:hit points?|HP)\b${GIVES}(\d[\d,]*)`, 'gi')],
+  ['a price', /\b(\d[\d,]*)\s*(?:(?:cp|sp|ep|gp|pp)\b|(?:copper|silver|electrum|gold|platinum)\b)/gi]];
+const numbersIn = (text, how) => [...str(text).matchAll(how)].map((m) => ({ n: Number((m[1] || m[2]).replace(/,/g, '')), words: m[0].trim() }));
+
+/**
+ * The first DC, hit points or price in a draft that does not stand in what the
+ * app or the book says: { kind, words }, or null. A model may word a thing. It
+ * sets none of these. A number written out in letters is not seen.
+ */
+export function oddNumber(draft, known = '') {
+  for (const [kind, how] of NUMBERS) {
+    const have = new Set(numbersIn(known, how).map((x) => x.n));
+    // Nobody's hit points are set by "drops to 0 hit points".
+    const odd = numbersIn(draft, how).find((x) => !have.has(x.n) && !(x.n === 0 && kind === 'hit points'));
+    if (odd) return { kind, words: odd.words };
+  }
+  return null;
+}
+/** What a draft for this scene may say of them: what the page has, what the DM kept, and the usual DC. */
+export const numbersOf = (page, level = 1) => [`DC ${usualDc(level)}`, page ? wordsOf(page) : '', ...linesOf(page).map((l) => l.text)].join('\n');
 
 /** What came back, by gap: { drafts: [{ id, text }], opens }. What is not in the asked form is left out. */
 export function readDraft(answer, gaps) {

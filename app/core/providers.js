@@ -60,6 +60,25 @@ export async function capabilities({ refresh = false } = {}) {
 
 export function forget() { cached = null; }
 
+const hears = new Set();
+/** `fn` is called when money was spent, and when a key or a limit was changed here. */
+export const onSpent = (fn) => { hears.add(fn); return () => hears.delete(fn); };
+const tellSpent = () => hears.forEach((fn) => fn());
+
+const onRung = new WeakMap();      // what capabilities() said -> rung -> what it says of that rung
+/** capabilities() with every written job on another rung, for one press. Null when nobody answered. */
+export async function capabilitiesOn(rung) {
+  const caps = await capabilities();
+  if (!caps.available) return null;
+  if (!onRung.has(caps)) onRung.set(caps, new Map());
+  const known = onRung.get(caps);
+  if (!known.has(rung)) {
+    known.set(rung, fetch(`${serverBase()}/api/providers?${new URLSearchParams({ rung })}`, { headers: authHeaders() })
+      .then((res) => (res.ok ? res.json() : null)).catch(() => null).then((said) => { if (!said) known.delete(rung); return said; }));
+  }
+  return known.get(rung);
+}
+
 /**
  * Money, at the size it actually is.
  *
@@ -133,9 +152,11 @@ async function call(path, body, { timeout = 60000 } = {}) {
       signal: ctl.signal,
     });
     const data = await res.json().catch(() => ({}));
+    // An answer nobody could use was paid for too.
+    if (data.spend) tellSpent();
     if (!res.ok) {
       return { ok: false, reason: data.error || `server said ${res.status}`, status: res.status, askAgain: data.askAgain,
-        askTwice: data.askTwice, cents: data.cents };
+        askTwice: data.askTwice, cents: data.cents, spend: data.spend };
     }
     return { ok: true, ...data };
   } catch (err) {
@@ -158,6 +179,7 @@ async function call(path, body, { timeout = 60000 } = {}) {
 async function change(body) {
   const r = await call('/api/keys', body, { timeout: 30000 });
   forget();              // every screen asks again
+  tellSpent();
   return r;
 }
 

@@ -746,6 +746,7 @@ function renderStanding() {
       .map(([on, words, keep, title]) => el('button', { type: 'button', title, 'data-keep': keep, onClick: () => stand(on) }, words)));
   }
   [...host.children].forEach((b, i) => b.setAttribute('aria-pressed', String(Boolean(i) === run)));
+  renderMeter();
   deedsDesk.seatChanged();
 }
 watch('run', renderStanding);
@@ -765,6 +766,21 @@ function renderLife(shown) {
   }
   lifeRow ||= again(() => import('./ui/life-row.js'));
   lifeRow.then((m) => m.show(host), () => { lifeRow = null; });
+}
+
+/** What the helper cost this evening. Like the row, it is no part of a player's page. */
+let meter = null;
+function renderMeter() {
+  let host = $('#meter');
+  const shown = session.isDm();
+  if (host) host.hidden = !shown;
+  if (!shown) { host?.replaceChildren(); return; }
+  if (!host) {
+    host = el('div', { id: 'meter', class: 'meter' });
+    $('#standing').after(host);
+  }
+  meter ||= again(() => import('./ui/meter.js'));
+  meter.then((m) => m.show(host), () => { meter = null; });
 }
 
 let navShows = '';         // what the menu was last built for

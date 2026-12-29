@@ -20,6 +20,8 @@ import { stateSays, valueSays } from '../../core/tablerules.js';
 import { deckDay } from './days.js';
 import { thingsBox } from './screen-things.js';
 import { fillWith } from './screen-campaign.js';
+import { bringInBoard, waitingLine } from './bring-in.js';
+import { getReadyBoard } from './get-ready.js';
 import { box, btn, fine, fold, gapList, keptLines, ownLine, chance, percent, pick } from './screen-parts.js';
 import { prose } from '../../ui/prose.js';
 
@@ -97,6 +99,9 @@ const big = (w) => w.replace(/^./, (c) => c.toUpperCase());
 export function showOdds(S, ask, dc) {
   Object.assign(asked, { what: ask.save ? `save:${ask.save}` : ask.skill && !ask.ability ? ask.skill : `ab:${ask.ability || 'dex'}`, dc });
   S.go('main');
+  // While the campaign is got ready they stand folded under the board.
+  const rest = document.querySelector('details[data-keep="scr:fold:numbers"]');
+  if (rest) rest.open = true;
   document.querySelector('[data-scr-odds]')?.scrollIntoView({ block: 'center' });
 }
 
@@ -173,7 +178,13 @@ function playedNow(S) {
     at === 'main' ? null : el('div', { class: 'btnrow' }, btn(`Go to ${TABS[at]}`, () => S.go(at), { kind: 'small', keep: 'scr:play' })));
 }
 
+/** Before the campaign is played Main is a board (ui/life-row.js says which), and all the rest stands folded under it. */
 export function mainTab(S) {
+  if (!S.board) return el('div', {}, waitingLine(S), numbers(S));
+  return el('div', {}, ...(S.board === 'bring-in' ? [bringInBoard(S)] : [waitingLine(S), getReadyBoard(S)]), fold('numbers', S.scene ? 'This scene in numbers, the odds and the rules' : 'The party in numbers, the odds and the rules', numbers(S)));
+}
+
+function numbers(S) {
   const { on, us, them } = sidesOf(S);
   const up = us.filter((h) => h.hp > 0).length;
   const spells = S.heroes.map((d) => [d.name, slotsLeft(d)]).filter(([, w]) => w);

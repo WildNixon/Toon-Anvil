@@ -8,7 +8,10 @@
  * The screen that is open tells it what it has on the glass: tell(). So the row
  * reads nothing twice, and hears of the DM's own saves, which come over no wire.
  * It asks for two things itself: how many sessions there were, and before the
- * first one, whether a book is being read.
+ * first one, or with a book that was sent from here, whether one is being read.
+ *
+ * Main is a board while a campaign is brought in or got ready. Which one that is
+ * is known here too, because pressing a step of the row opens it.
  */
 
 import { el, getState, toast } from '../core/store.js';
@@ -18,7 +21,8 @@ import * as session from '../core/session.js';
 import { logOf, subscribe as onEvent } from '../core/events.js';
 import { changeCampaign, listCampaigns, setActive } from '../core/campaign.js';
 import { pagesOf } from '../core/pages.js';
-import { nowReading } from '../core/shelf.js';
+import { nowReading, settleBooks } from '../core/shelf.js';
+import { booksAway, booksRead, onBooks } from '../core/books-read.js';
 import { STEPS, lifeOf } from '../core/life.js';
 import { screenOf } from '../core/screen.js';
 import { sheetPrompt } from './kit.js';
@@ -39,6 +43,7 @@ let nights = { of: null, ids: new Set() };      // the sessions of this campaign
 let reading = null;
 let timer = null;
 let busy = false;
+let seen = null;           // the step the DM pressed, to look at on Main
 
 const shown = () => Boolean(host?.isConnected) && !host.hidden;
 const tabNow = () => (getState().mode === 'dm-screen' ? getState().part || 'main' : 'elsewhere');
@@ -52,13 +57,43 @@ export function show(into) {
   draw();
 }
 
+/** The step that Main shows: the one the DM pressed, or the one it is at. Null until it is known. */
+export const board = () => (unknown() ? null : seen || now?.step || null);
+/** The step it is at. */
+export const step = () => (unknown() ? null : now?.step || null);
+/** Did the DM choose what Main shows? */
+export const chosen = () => Boolean(seen);
+/** Look at a step on Main, until the next thing is done. */
+export function see(id) {
+  seen = id;
+  draw();
+}
+/** The book that is being read: { hash, name, page, pages, job }, or null. */
+export const readingNow = () => reading;
+const ears = new Set();
+/** Told when another board is due, or a page of the book was read. */
+export const onMove = (fn) => { ears.add(fn); };
+/** Ask again what is being read. */
+export const lookAgain = () => look();
+/** Before the first drawing: resolves when the step of this campaign is known. A server that is slow does not hold the screen up. */
+export function known(facts) {
+  told = { ...told, ...facts };
+  if (nights.of !== idNow()) return Promise.race([look(), new Promise((ok) => { setTimeout(ok, 1500); })]);
+  quietly();
+  return Promise.resolve();
+}
+
 /** What the open screen has: { campaign, pages, scene?, foes?, hands? }. `foes` are those of the scene that can still be brought in. Pages of other campaigns may be among them. */
 export function tell(facts) {
   const was = idNow();
   told = facts;
   if (nights.of === null || idNow() !== was) look();
-  draw();
+  quietly();
 }
+let telling = false;
+/** The open screen is drawing already: it is not told to. */
+function quietly() { telling = true; draw(); telling = false; }
+const unknown = () => !told || nights.of !== idNow();
 const idNow = () => told?.campaign?.id || '';
 
 /* ------------------------------------------------------------------ */
@@ -68,12 +103,18 @@ const idNow = () => told?.campaign?.id || '';
 let looking = null;
 /** One at a time, and once more when somebody asked meanwhile. */
 function look() {
-  if (looking) { looking.again = true; return; }
+  if (looking) { looking.again = true; return looking.done; }
   const mine = looking = { again: false };
-  read().catch(() => {}).then(() => {
+  mine.done = (async () => {
+    do {
+      mine.again = false;
+      // eslint-disable-next-line no-await-in-loop
+      await read().catch(() => {});
+    } while (mine.again);
     looking = null;
-    if (mine.again) look(); else draw();
-  });
+    draw();
+  })();
+  return mine.done;
 }
 
 async function read() {
@@ -82,15 +123,19 @@ async function read() {
   // Only its own: a start from before the log knew campaigns would make a new one an old one.
   nights = { of: id, ids: new Set(starts.filter((e) => id && e.campaignId === id).map((e) => e.sessionId || e.id)) };
   clearTimeout(timer);
-  const got = nights.ids.size || db.mode !== 'server' ? null : await nowReading().catch(() => null);
+  const got = db.mode !== 'server' || (nights.ids.size && !booksAway().length && seen !== 'bring-in') ? null : await nowReading().catch(() => null);
   reading = got?.reading?.[0] || null;
-  if (reading) timer = setTimeout(() => { if (shown()) look(); else reading = null; }, LOOK_MS);
+  // One that was sent before the page was loaded may be done by now.
+  if (got?.reading) await settleBooks(got.reading).catch(() => {});
+  // One that is sent or read again from here is not in the list yet.
+  if (reading || booksAway().length) timer = setTimeout(() => { if (shown()) look(); else reading = null; }, LOOK_MS);
 }
 
 live.subscribe(['table', 'campaigns'], () => { if (shown()) look(); });
 session.onOwnChange(() => { if (shown()) look(); });
 onEvent((e) => { if (e.type === 'session_start') look(); });
 onFightMoved(() => draw());
+onBooks(() => draw());
 
 /* ------------------------------------------------------------------ */
 /* the scenes whose fight is over                                      */
@@ -113,7 +158,8 @@ function doneScene(scene) {
 /* ------------------------------------------------------------------ */
 
 // A step that is done can be looked at again. Nothing is locked behind a later one.
-const PLACE = { 'bring-in': 'dm-deck', 'get-ready': 'dm-screen/campaign', play: 'dm-screen/main', 'wind-down': 'dm-screen/campaign' };
+const PLACE = { 'wind-down': 'dm-screen/campaign', 'put-away': 'dm-screen/campaign' };
+const lookAt = (id) => { see(id); go(PLACE[id] || 'dm-screen/main'); };
 
 function build() {
   const name = el('button', { type: 'button', class: 'life-camp', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'data-keep': 'life:campaign', onClick: () => menu() });
@@ -127,12 +173,23 @@ function build() {
 
 const put = (node, words) => { if (node.textContent !== words) node.textContent = words; };
 
+let of = '';                 // the campaign and the session `seen` was chosen in
+let heard = '';              // what the open screen was told last
+
 function draw() {
-  if (!host || !parts) return;
   // Until a screen has told of its campaign, nothing is said that would be wrong a moment later.
-  const waits = !told || nights.of !== idNow();
-  host.toggleAttribute('data-waits', waits);
+  const waits = unknown();
+  host?.toggleAttribute('data-waits', waits);
   if (waits) return;
+  work();
+  if (host && parts) drawRow();
+  const says = JSON.stringify([now.step, seen, reading && [reading.hash, reading.page, reading.job], booksRead().map((b) => b.doc)]);
+  if (says === heard) return;
+  heard = says;
+  if (!telling) for (const fn of ears) fn();
+}
+
+function work() {
   const campaign = told.campaign || null;
   const pages = campaign ? pagesOf((told.pages || []).filter((p) => !p._error), campaign) : [];
   const open = session.isOpen();
@@ -140,20 +197,28 @@ function draw() {
   // With the table closed, the session that goes on if it opens again now: only the server knows.
   const tonight = session.current()?.sessionId;
   const turn = fight.started ? fight.combatants[fight.turn] : null;
-  now = lifeOf({ campaign, pages, reading, nights: nights.ids.size + (started && tonight && !nights.ids.has(tonight) ? 1 : 0), goesOn: !started && nights.ids.has(tonight), ended: recapWaits(campaign), tab: tabNow(),
+  now = lifeOf({ campaign, pages, reading, found: booksRead()[0] || null, nights: nights.ids.size + (started && tonight && !nights.ids.has(tonight) ? 1 : 0), goesOn: !started && nights.ids.has(tonight), ended: recapWaits(campaign), tab: tabNow(),
     players: open ? (session.current()?.profiles || []).filter((p) => p.role === 'player').length : 0,
     table: { open, started },
     fight: { in: fight.combatants.length, foes: fight.combatants.filter((c) => c.side !== 'ally').length, wait: hands() ? told.foes : 0, on: fight.started, who: turn?.name || '', done: doneScene(screenOf(campaign).scene || told.scene || null) } });
-  put(parts.name, campaign?.name || 'No campaign');
+  // A session that starts, and another campaign, begin with what is so.
+  const which = `${idNow()} ${now.night || ''}`;
+  if (which !== of) seen = null;
+  of = which;
+}
+
+function drawRow() {
+  put(parts.name, told.campaign?.name || 'No campaign');
   put(parts.words, now.next.words);
   parts.words.parentNode.title = now.next.words;
   const at = STEPS.findIndex(([id]) => id === now.step);
-  const key = JSON.stringify([at, now.night]);
+  const key = JSON.stringify([at, now.night, seen]);
   if (parts.steps.dataset.shows !== key) {
     parts.steps.dataset.shows = key;
-    parts.steps.replaceChildren(...STEPS.map(([id, label], i) => el('li', { class: i < at ? 'is-done' : i === at ? 'is-now' : null, 'aria-current': i === at ? 'step' : null },
-      i < at ? el('button', { type: 'button', title: `Look at it again: ${label}`, onClick: () => go(PLACE[id]) }, el('span', { 'aria-hidden': 'true' }, '\u2713 '), label, el('span', { class: 'vh' }, ' (done)'))
-        : el('span', {}, `${label}${i === at && now.night ? `, session ${now.night}` : ''}`))));
+    parts.steps.replaceChildren(...STEPS.map(([id, label], i) => el('li', { class: [i < at ? 'is-done' : i === at ? 'is-now' : '', id === seen && i !== at ? 'is-seen' : ''].join(' ').trim() || null, 'aria-current': i === at ? 'step' : null },
+      i < at ? el('button', { type: 'button', title: `Look at it again: ${label}`, 'aria-pressed': String(id === seen), onClick: () => lookAt(id) }, el('span', { 'aria-hidden': 'true' }, '\u2713 '), label, el('span', { class: 'vh' }, ' (done)'))
+        : i === at ? el('button', { type: 'button', title: 'Where it stands', onClick: () => lookAt(id) }, `${label}${now.night ? `, session ${now.night}` : ''}`)
+          : el('span', {}, label))));
   }
   if (parts.press.dataset.says !== now.next.button) {
     parts.press.dataset.says = now.next.button;
@@ -166,14 +231,19 @@ function draw() {
 /* ------------------------------------------------------------------ */
 
 const DOES = {
-  begin: (_, c) => go(c ? 'lobby' : 'dm-deck'),
-  reading: () => go('dm-setup'),
-  book: (_, c) => openAt('dm-deck', { book: { slug: c.sourceSlug, name: c.sourceName } }),
+  begin: (_, c) => { if (c) { go('lobby'); return; } lookAt('bring-in'); requestAnimationFrame(() => document.querySelector("[data-keep='campaign-name']")?.focus()); },
+  reading: () => lookAt('bring-in'),
+  // On the Deck the book opens there. From anywhere else it opens on Main.
+  book: ({ book }, c) => {
+    if (getState().mode === 'dm-deck' && c) openAt('dm-deck', { book: { slug: book.doc, name: book.name } });
+    else if (hands()) { lookAt('bring-in'); hands().book(book); } else openAt('dm-screen', { book });
+  },
   fill: (next) => (hands() ? hands().fill(next.scene) : go('dm-screen/main')),
   // Run hides drafts, and the lines that are open.
   drafts: async (next) => { runScreen(false); await hands()?.scene(next.scene); go(`dm-screen/${next.tab}`); },
-  host: async () => { if (await hostTable()) go('lobby'); },
-  code: () => go('lobby'),
+  // The code for the players stands on the board.
+  host: async () => { if (await hostTable()) showCode(); },
+  code: () => showCode(),
   start: async () => { if (await startSession('screen')) go('dm-screen/main'); },
   close: async (_, c) => { if (await askAndClose(c, 'screen')) go('dm-screen/main'); },
   recap: () => writeRecap(),
@@ -185,10 +255,16 @@ const DOES = {
   turn: () => (hands() ? hands().turn() : go('dm-screen/combat')),
 };
 
+function showCode() {
+  lookAt('get-ready');
+  requestAnimationFrame(() => document.querySelector('.ready-door')?.scrollIntoView({ block: 'nearest' }));
+}
+
 /** One press, once: a second one that comes while the first is at work is no second press. */
 async function act() {
   if (busy || !now) return;
   busy = true;
+  seen = null;
   try { await DOES[now.next.does](now.next, told?.campaign || null); } catch (err) { toast(err.message || String(err), 'bad'); } finally { busy = false; }
   draw();
 }
@@ -236,7 +312,7 @@ async function menu() {
   const others = all.filter((c) => c !== mine);
   const open = session.isOpen();
   list.append(...[
-    mine ? el('button', { type: 'button', 'data-keep': 'life:rename', onClick: () => rename(mine) }, 'Rename') : el('button', { type: 'button', onClick: () => { shut(); go('dm-deck'); } }, 'Begin a campaign'),
+    mine ? el('button', { type: 'button', 'data-keep': 'life:rename', onClick: () => rename(mine) }, 'Rename') : el('button', { type: 'button', onClick: () => { shut(); DOES.begin(null, null); } }, 'Begin a campaign'),
     others.length ? el('p', {}, open ? 'Close the table to go to another:' : 'Go to another:') : null,
     // The players at the table are in this one.
     ...others.map((c) => el('button', { type: 'button', disabled: open || null, onClick: () => change(c) }, c.name || 'No name')),

@@ -210,6 +210,7 @@ class OneScreen(Bell):
 
     def test_the_conditions_are_looked_up_when_the_fold_is_opened(self):
         page = self.at("ch1", "Main")
+        page.click("[data-keep='scr:fold:numbers'] > summary")          # under the board, while it is got ready
         book = page.locator("details", has=page.locator("> summary", has_text=re.compile("^Conditions$")))
         book.locator("> summary").click()
         self.until(page, "() => [...document.querySelectorAll('.scr-body details details > summary')].some((s) => s.textContent === 'Grappled')")
