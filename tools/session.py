@@ -276,9 +276,9 @@ class Night:
         redraws between them leaves the number nowhere.
         """
         for _ in range(10):
-            if not page.locator("#hp-amount").is_visible():
-                page.click(".rb-hp")
             try:
+                if not page.locator("#hp-amount").is_visible():
+                    page.click(".rb-hp", timeout=2000)
                 page.fill("#hp-amount", n, timeout=2000)
                 if page.input_value("#hp-amount", timeout=2000) == n:
                     return
