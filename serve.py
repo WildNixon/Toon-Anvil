@@ -122,6 +122,7 @@ from shelf import file_hash, now_iso  # noqa: E402
 from table import (PICTURE_FIELD, PICTURE_TYPES, Damaged, FileBusy,  # noqa: E402
                    light_record, list_map, patiently, picture_of, plain_json, read_map, read_page,
                    read_record, set_aside, write_whole)
+import buying  # noqa: E402
 import giving  # noqa: E402
 import shape  # noqa: E402
 import together  # noqa: E402
@@ -779,21 +780,38 @@ def new_lines(had: list, forget):
         had[i] = (str(path), done)
 
 
-_spent: dict = {"files": [], "by": {}}
+_spent: dict = {"files": [], "by": {}, "sold": {}}
 _spent_lock = threading.Lock()
+
+
+def _read_sales() -> None:
+    """Bring what the shops sold up to date with the Story. Under _spent_lock."""
+    def forget():
+        _spent["by"].clear()
+        _spent["sold"].clear()
+    for line in new_lines(_spent["files"], forget):
+        ev = parse_event(line) if b'"purchase"' in line else None
+        sale = table.spent_by(ev) if ev else None
+        if sale:
+            _spent["by"][sale[0]] = _spent["by"].get(sale[0], 0) + sale[1]
+        said = ev.get("payload") if ev and ev.get("type") == "purchase" else None
+        if isinstance(said, dict) and isinstance(said.get("shopId"), str):
+            _spent["sold"].setdefault(said["shopId"], {}).setdefault(str(said.get("stockKey")), []).append(said.get("day"))
 
 
 def shop_spent(shop_id) -> float:
     """The copper that went over one shop's counter, out of the whole Story.
     Kept until the log grows, so a list of shops reads it once."""
     with _spent_lock:
-        by = _spent["by"]
-        for line in new_lines(_spent["files"], by.clear):
-            ev = parse_event(line) if b'"purchase"' in line else None
-            sale = table.spent_by(ev) if ev else None
-            if sale:
-                by[sale[0]] = by.get(sale[0], 0) + sale[1]
-        return by.get(shop_id, 0) if isinstance(shop_id, str) else 0
+        _read_sales()
+        return _spent["by"].get(shop_id, 0) if isinstance(shop_id, str) else 0
+
+
+def shop_sold(shop_id: str) -> dict:
+    """{key on the shelf: [the day of each sale]} of one shop, out of the whole Story."""
+    with _spent_lock:
+        _read_sales()
+        return {key: list(days) for key, days in _spent["sold"].get(shop_id, {}).items()}
 
 
 # table.py says what a player is sent of a shop, and the log is read here.
@@ -2084,6 +2102,37 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json(self._reads({"error": no.words, **no.more}, who), no.status)
         return self._send_json(self._reads(answer, who), answer.get("status", 200))
 
+    def _buy(self, payload: dict):
+        """One thing bought in a shop, through the same act as _give: coin,
+        thing and the shop's line at once. Whether it is sold is judged in buying.py."""
+        mod = self._table()
+        seated = bool(mod and mod.read().get("open"))
+        who = self._viewer() if seated else None
+        if seated and (not who or who == self.UNSEATED):
+            return self._send_json({"error": "join the table first", "needsJoin": True}, 401)
+        seat = who["id"] if seated else "here"
+        ident, hid = payload.get("act"), payload.get("hero")
+        if not isinstance(ident, str) or not together.ID.match(ident) or ident.startswith("settle-") or not isinstance(hid, str):
+            return self._send_json({"error": "bad request"}, 400)
+        try:
+            with _write_lock:
+                together.mend(DATA)
+                said = together.said_before(DATA, ident, seat)
+                if said is not None:
+                    return self._send_json({**said, "again": True})
+                if seated and who.get("role") != "dm" and hid not in (who.get("characterIds") or []):
+                    raise together.Refused("only the player of that hero buys and haggles for them", 403)
+                hero = _hero_kept(hid)
+                if hero is None or hero is giving.UNREAD:
+                    raise together.Refused("That hero is not here.", 404)
+                shop = table._read_by_id("shops", payload.get("shop"))
+                records, lines, answer = buying.buy(
+                    payload, hero, shop, shop_sold(payload["shop"]) if shop else {}, day_kept((shop or {}).get("campaignId")), ident)
+                change_together(mod, who, ident, records, lines, answer)
+        except together.Refused as no:
+            return self._send_json({"error": no.words, **no.more}, no.status)
+        return self._send_json(answer)
+
     @staticmethod
     def _own_fight(raw):
         rows = raw.get("combatants") if isinstance(raw, dict) else None
@@ -2993,6 +3042,12 @@ class Handler(SimpleHTTPRequestHandler):
             if payload is None:
                 return self._send_json({"error": "bad json body"}, 400)
             return self._trade(payload)
+
+        if parsed.path == "/api/buy":
+            payload = self._read_json()
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            return self._buy(payload)
 
         if parsed.path == "/api/copies/restore":
             payload = self._read_json()          # drain before judging

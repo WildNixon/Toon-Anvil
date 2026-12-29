@@ -229,7 +229,9 @@ class Refused(Screens):
         page = self.open("shop")
         page.click("main .shop-sign button")
         self.drop(page, "/api/events", method="POST")
-        page.click("main button[aria-label^='Buy Rope']")
+        # What is bought is written with its line in one go (tests/test_last_one.py). Coin spent elsewhere is two saves still.
+        page.fill("main .purse-adjust input", "1")
+        self.press(page, "Lose", "main .purse-adjust")
         self.told(page, "Not saved in the Story: the server is not answering.")
         self.shows(page, "4 PP\n9 GP", ".purse-bar")
 

@@ -72,6 +72,8 @@ export const state = {
   // Off by default. A DM who wants the fight played with open numbers turns it
   // on; the usual case is that "how hurt is it" is part of the game.
   showMonsterHp: false,
+  // The same for the Armor Class of whoever is no hero.
+  showMonsterAc: false,
   // Which fight this is, from initiative to the end. Two fights in one night
   // both have a round one.
   fightId: null,
@@ -201,6 +203,7 @@ export function snapshot() {
     turn: state.turn,
     started: state.started,
     showMonsterHp: Boolean(state.showMonsterHp),
+    showMonsterAc: Boolean(state.showMonsterAc),
     fightId: state.fightId,
     gone: state.gone,
     timers: state.timers,
@@ -217,7 +220,7 @@ export function snapshot() {
 }
 
 /** Every field snapshot() can have. A new one goes in here too, or it is never taken away again. */
-const FIELDS = ['round', 'turn', 'started', 'showMonsterHp', 'fightId', 'gone', 'timers', 'call', 'notes', 'asked', 'early', 'casts',
+const FIELDS = ['round', 'turn', 'started', 'showMonsterHp', 'showMonsterAc', 'fightId', 'gone', 'timers', 'call', 'notes', 'asked', 'early', 'casts',
   'heard', 'struck', 'effects', 'combatants'];
 
 /** Replace local state with what the server has. */
@@ -229,6 +232,7 @@ export function adopt(record) {
   state.turn = record.turn || 0;
   state.started = Boolean(record.started);
   state.showMonsterHp = Boolean(record.showMonsterHp);
+  state.showMonsterAc = record.showMonsterAc === true;
   state.fightId = record.fightId || null;
   state.gone = Array.isArray(record.gone) ? record.gone : [];
   state.timers = Array.isArray(record.timers) ? record.timers : [];
@@ -2107,6 +2111,10 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
         'The DM is keeping enemy hit points hidden. You see how hurt they '
         + 'look, which is what you would see from where you are standing.'));
     }
+    if (state.combatants.some((c) => c.ac === undefined)) {
+      panel.append(el('p', { class: 'muted fine' },
+        'The DM keeps the Armor Class of foes hidden. Say your total, and the DM says if it hits.'));
+    }
     panel.append(rows());
     return panel;
   }
@@ -2149,15 +2157,16 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
     controls.append(el('button', { class: 'act ghost', 'data-keep': 'fight:back', onClick: go(-1) }, 'Back'));
   }
   if (isShared() && !empty) {
-    controls.append(el('button', {
-      class: 'act ghost small',
-      title: 'Whether players see enemy hit points as numbers or as a band',
+    const shows = (field, words, title) => el('button', {
+      class: 'act ghost small', title,
       onClick: () => {
-        state.showMonsterHp = !state.showMonsterHp;
+        state[field] = !state[field];
         publish();
         redraw();
       },
-    }, state.showMonsterHp ? 'Enemy HP: shown' : 'Enemy HP: hidden'));
+    }, state[field] ? `${words}: shown` : `${words}: hidden`);
+    controls.append(shows('showMonsterHp', 'Enemy HP', 'Whether players see enemy hit points as numbers or as a band'),
+      shows('showMonsterAc', 'Enemy AC', 'Whether players see the Armor Class of enemies'));
   }
   if (characters.length || !empty) {
     controls.append(el('button', { class: 'act ghost small', 'data-keep': 'fight:give', onClick: () => giveEffect() }, 'Give an effect'));
@@ -2519,7 +2528,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   if (fx && laid.length) who.append(el('div', { class: 'c-given' }, fx.chips(laid, snapshot())));
   row.append(who);
 
-  const ac = el('span', { class: 'c-ac mono' }, `AC ${now.ac}`);
+  const ac = el('span', { class: 'c-ac mono' }, c.ac === undefined ? 'AC ?' : `AC ${now.ac}`);
   if (readOnly) {
     // HP, coloured by band, with temp shown separately so it is not mistaken
     // for real. Hidden, a band is the whole answer: no number was sent.
