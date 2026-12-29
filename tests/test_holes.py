@@ -197,5 +197,42 @@ class ImpossibleNumbers(LiveServer):
         self.assertRegex(got["error"], "^Bo is damaged[.] .* Nothing was changed[.]$")
 
 
+class AnOldPage(LiveServer):
+    """B6: a page from an older version sends the fight without the fields it never heard of."""
+
+    FIGHT = {"id": "current", "fightId": "f1", "started": True, "round": 1, "turn": 0, "combatants": [], "timers": [{"id": "t"}],
+             "casts": {"e-1": {"away": True}}, "early": ["e-1"], "newer": 5}
+
+    def turn(self, *gone, knows=None, **more):
+        """A turn by a page that has none of `gone`, which its save then names as changed."""
+        self.sandbox.write_record("encounters", "current", self.FIGHT)
+        body = {**{k: v for k, v in self.FIGHT.items() if k not in gone}, "round": 2, **more}
+        keys = ["round", *gone, *more]
+        body["_was"] = {k: self.FIGHT.get(k) for k in keys}
+        if knows is not None:
+            body["_knows"] = knows
+        res = self.put(f"/api/encounters/current?changed={','.join(keys)}", body)
+        self.assertEqual(res.status, 200, res.raw)
+        on_disk = json.loads((self.sandbox.data / "encounters" / "current.json").read_text(encoding="utf-8"))
+        self.assertEqual({k: v for k, v in on_disk.items() if k != "updatedAt"},
+                         {k: v for k, v in res.body["record"].items() if k != "updatedAt"})
+        self.assertNotIn("_knows", on_disk)
+        self.assertEqual(on_disk["round"], 2)
+        return {k for k in self.FIGHT if k in on_disk}
+
+    def test_it_wipes_nothing(self):
+        self.assertEqual(self.turn("timers", "casts", "early", "newer"), set(self.FIGHT))
+
+    def test_a_page_of_today_takes_away_what_it_knows_and_only_that(self):
+        self.assertEqual(self.turn("casts", "early", "newer", knows=["round", "casts", "early"]), set(self.FIGHT) - {"casts", "early"})
+
+    def test_another_fight_takes_nothing_over(self):
+        self.assertEqual(self.turn("timers", "casts", "early", "newer", fightId="f2"), set(self.FIGHT) - {"timers", "casts", "early", "newer"})
+
+    def test_an_odd_list_is_no_list(self):
+        for odd in ("casts", {"casts": 1}, 3):
+            self.assertIn("casts", self.turn("casts", knows=odd))
+
+
 if __name__ == "__main__":
     unittest.main()

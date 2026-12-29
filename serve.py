@@ -2680,6 +2680,8 @@ class Handler(SimpleHTTPRequestHandler):
         new = "new" in query                  # only when there is none yet
         # What the sender believed those fields held before. Never stored.
         was = payload.pop("_was", None)
+        # Of a fight: every field that page has ever heard of. Never stored.
+        knows = payload.pop("_knows", None)
         held = None
 
         # Refused before anything is read or compared, and outside the lock: the
@@ -2742,9 +2744,14 @@ class Handler(SimpleHTTPRequestHandler):
                 if isinstance(was, dict) and any(
                         there.get(k) != was.get(k) for k in changed[0].split(",")):
                     held = dict(stored)
+                same_fight = parts[1] == "encounters" and payload.get("fightId") == stored.get("fightId")
                 for key in changed[0].split(","):
                     if key in payload:
                         stored[key] = payload[key]
+                    elif same_fight and not (isinstance(knows, list) and key in knows):
+                        # A page from an older version sends the fight without
+                        # what it never heard of, and that is not taking it away.
+                        continue
                     else:
                         stored.pop(key, None)
                 stored["id"] = rid

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import unittest
 
+import tests.test_v37_effects as effects
 import tests.test_words as words
 from tests.test_holes import ANN, SCORES
 from tests.test_words import Screens
@@ -36,6 +37,29 @@ class Backup(Screens):
         self.came(lambda: (self.sandbox.data / "npcs" / "n1.json").exists(), True)
         self.came(lambda: self.disk("characters", "mia")["abilities"]["str"], 30)
         self.assertFalse((self.sandbox.data / "characters" / "ann.json").exists())
+
+
+class NewerFight(effects.Effects):
+    def test_the_desk_keeps_a_field_it_does_not_know(self):
+        """The page of today is the old one of the next version."""
+        self.table()
+        dm = self.desk()
+        there = self.disk("encounters", "current")
+        self.keep("encounters", {**there, "newer": {"a": 1}, "early": ["e-1"]})
+        dm.reload()
+        dm.wait_for_selector(".combatant")
+        dm.evaluate("async () => { const r = await import('/modes/dm/runner.js'); r.nextTurn(); await r.publish(); }")
+        self.came(lambda: self.disk("encounters", "current")["turn"] != there["turn"], True)
+        self.assertEqual(self.disk("encounters", "current").get("newer"), {"a": 1})
+
+    def test_the_list_names_every_field_that_is_sent(self):
+        self.table()
+        dm = self.desk()
+        got = dm.evaluate("""async () => { const r = await import('/modes/dm/runner.js');
+          r.adopt({ ...r.snapshot(), early: ['e'], casts: { e: {} }, effects: {} }); let knows;
+          const real = window.fetch; window.fetch = (u, o) => { if (o?.method === 'PUT' && String(u).includes('/encounters/')) knows ??= JSON.parse(o.body)._knows; return real(u, o); };
+          r.nextTurn(); await r.publish(); return [Object.keys(r.snapshot()).filter((k) => k !== 'id'), knows]; }""")
+        self.assertEqual([k for k in got[0] if k not in got[1]], [])
 
 
 if __name__ == "__main__":

@@ -26,6 +26,9 @@ and are left as they are.
   Strength of 99 is put right when the file is read, and you are told what was changed. A hero that
   cannot be read at all is left out, by name, and everything else comes back. Saving a backup says
   it too, while you can still mend the hero. And such numbers are refused when a hero is saved.
+- **A page that was left open since an older version no longer wipes parts of the fight.** It sends
+  the fight without what it never heard of: timers, what a spell did, who was asked early. The
+  server keeps those now.
 
 ## [3.15.2] - 2026-12-27
 
