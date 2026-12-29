@@ -1,10 +1,10 @@
 """The holes that docs/PROPOSAL-UNFINISHED.md lists under step 2: each was tried on a server first."""
 from __future__ import annotations
 
-import http.client
 import json
 import os
 import shutil
+import socket
 import subprocess
 import unittest
 from pathlib import Path
@@ -271,6 +271,56 @@ class OtherCapitals(LiveServer):
         self.assertEqual(self.claim("ANN", self.bob), 409)
         self.assertEqual(self.claim("ann", self.kim), 200)
         self.assertEqual(self.owners(), [["ann"]])
+
+
+class TheRestOfARequest(LiveServer):
+    """What a refused request brought along was read as the next one, and done."""
+
+    HIDDEN = b"POST /api/table/close HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n{}"
+    ASK = b"GET /api/health HTTP/1.1\r\nHost: localhost\r\n\r\n"
+
+    def said(self, sent, wait=3.0):
+        """The status of every answer on one line, until it closes or falls silent."""
+        with socket.create_connection(("127.0.0.1", self.port)) as line:
+            line.settimeout(wait)
+            line.sendall(sent)
+            got = b""
+            try:
+                while piece := line.recv(1 << 16):
+                    got += piece
+            except TimeoutError:
+                pass
+        return [part[:3].decode() for part in got.split(b"HTTP/1.1 ")[1:]]
+
+    def request_with(self, first, *heads, body=None):
+        body = self.HIDDEN if body is None else body
+        return b"\r\n".join([first, b"Host: localhost", *heads, b"", b""]) + body
+
+    def test_nothing_inside_a_refused_one_is_done(self):
+        size = b"Content-Length: %d" % len(self.HIDDEN)
+        for first, heads, answers in (
+                (b"DELETE /api/characters/nobody HTTP/1.1", [size], ["401"]),
+                (b"GET /api/health HTTP/1.1", [size], ["200"]),
+                (b"POST /api/events HTTP/1.1", [b"Content-Length: 40000000"], ["400"]),
+                (b"POST /api/events HTTP/1.1", [b"Transfer-Encoding: chunked"], ["400"]),
+                (b"POST /api/events HTTP/1.1", [b"Content-Length: many"], ["400"]),
+                (b"POST /api/events HTTP/1.1", [b"Content-Length: -5"], ["400"]),
+                (b"PUT /api/characters/a?as=b HTTP/1.1", [b"Content-Length: 40000000"], ["403"])):
+            with self.subTest(first, heads=heads):
+                dm = self.open_table()
+                self.assertTrue(dm["ok"])
+                self.assertEqual(self.said(self.request_with(first, *heads), wait=.7), answers)
+                self.assertTrue(table.read()["open"], "the table was closed by a request inside a request")
+
+    def test_the_line_goes_on_after_a_small_one(self):
+        size = b"Content-Length: %d" % len(self.HIDDEN)
+        sent = self.request_with(b"DELETE /api/characters/nobody HTTP/1.1", size) + self.ASK
+        self.assertEqual(self.said(sent, wait=.7), ["404", "200"])
+
+    def test_a_big_one_hears_why(self):
+        """The answer arrives, although most of the body was never read."""
+        res = self.put("/api/characters/ann", raw=b"[" + b" " * (33 * 1024 * 1024) + b"]")
+        self.assertEqual((res.status, res.headers.get("Connection")), (400, "close"))
 
 
 if __name__ == "__main__":

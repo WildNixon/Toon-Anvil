@@ -31,6 +31,8 @@ and are left as they are.
   server keeps those now.
 - **A hero has one player on Windows and macOS too.** A second one could claim the hero by writing
   its id in other capitals.
+- **What is left of a refused request is thrown away.** The server read it as the next request, and
+  did what it said.
 
 ## [3.15.2] - 2026-12-27
 

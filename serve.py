@@ -1498,6 +1498,21 @@ def _relinked(now: str, seen: str, links: list, left: dict) -> str | None:
     return "".join(out) + now[at:]
 
 
+class Counted:
+    """What a browser sends, and how much of this request's body is still unread."""
+
+    def __init__(self, raw):
+        self._raw, self.left = raw, 0
+
+    def read(self, n: int = -1) -> bytes:
+        piece = self._raw.read(n)
+        self.left = max(0, self.left - len(piece))
+        return piece
+
+    def __getattr__(self, name):
+        return getattr(self._raw, name)
+
+
 class Handler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     # An answer goes out as its head and then its body. Left to itself the system
@@ -1509,6 +1524,38 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*a, directory=str(APP), **kw)
 
     # ---- plumbing ------------------------------------------------------
+    def setup(self) -> None:
+        super().setup()
+        self.rfile = Counted(self.rfile)
+
+    UNKNOWN = 1 << 62                 # nobody can say where the body ends
+
+    def _body_size(self) -> int:
+        said = {v.strip() for v in self.headers.get_all("Content-Length") or []}
+        if self.headers.get("Transfer-Encoding") or len(said) > 1:
+            return self.UNKNOWN
+        size = next(iter(said), "0")
+        return int(size) if re.fullmatch(r"[0-9]{1,18}", size) else self.UNKNOWN
+
+    def handle_one_request(self) -> None:
+        """One request, and all of it. A route that refuses may leave the body
+        unread, and on a line that stays open the rest was read as the next
+        request: what somebody wrote inside a refused one was then done."""
+        self.rfile.left = 0
+        super().handle_one_request()
+        left = self.rfile.left
+        if not left:
+            return
+        if left <= 1024 * 1024 and not self.close_connection:
+            self.connection.settimeout(5)
+            try:
+                self.rfile.read(left)
+            except OSError:
+                pass
+            self.connection.settimeout(None)
+        if self.rfile.left:
+            self._hang_up(10.0)
+
     def parse_request(self) -> bool:
         # A stamp per REAL request, and only a real one. Stamping on
         # every accepted socket instead meant a bare TCP connect - a
@@ -1519,6 +1566,7 @@ class Handler(SimpleHTTPRequestHandler):
         ok = super().parse_request()
         if ok:
             touch()
+            self.rfile.left = self._body_size()
         # Cleared per REAL request, not per connection. Keep-alive carries many
         # requests down one socket, and a validator left over from the last one
         # would be attached to the next file served - which is how a browser
@@ -1627,6 +1675,16 @@ class Handler(SimpleHTTPRequestHandler):
         self.close_connection = True
         try:
             self._send_json(payload, status)
+        except OSError:
+            return                         # they went away
+        self._hang_up(most)
+
+    def _hang_up(self, most: float) -> None:
+        """The answer is out. Hear the rest of what they send, and end the line."""
+        self.close_connection = True
+        self.rfile.left = 0
+        try:
+            self.wfile.flush()
             self.connection.shutdown(socket.SHUT_WR)
             self.connection.settimeout(3)
             end = time.monotonic() + most
@@ -2313,6 +2371,8 @@ class Handler(SimpleHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return None
+        if n > 32 * 1024 * 1024:
+            self.close_connection = True       # the answer says so: _hang_up follows
         if n <= 0 or n > 32 * 1024 * 1024:
             return None
         try:
