@@ -178,7 +178,7 @@ class OnlyWhatWasEdited(Back):
     def test_a_copy_without_marks_replaces_nothing(self):
         folder = self.out()
         for path in folder.rglob("*.md"):
-            path.write_text(re.sub(r"(?m)^was: .*\n", "", path.read_bytes().decode("utf-8")), encoding="utf-8", newline="")
+            path.write_bytes(re.sub(r"(?m)^was: .*\n", "", path.read_bytes().decode("utf-8")).encode("utf-8"))
         before = self.went_on()
         vex = self.disk("npcs", "npc-baron-vex")
         self.keep("npcs", {**vex, "want": "The crown"})
