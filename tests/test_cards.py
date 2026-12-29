@@ -143,16 +143,16 @@ class OnThePhone(AtTheTable):
         kim = self.open("settings", token=self.kim)
         kim.evaluate("""() => {
           window.taps = [];
-          window.put = (words, mark, keep = '', own = 'Cast') => {
+          window.put = (words, mark, press = '', own = 'Cast', then = null) => {
             document.querySelector('#tapbox')?.remove();
             const box = document.createElement('div');
             box.id = 'tapbox';
             box.style.cssText = 'position:fixed;inset:80px auto auto 20px;z-index:99999;background:#fff';
             const b = document.createElement('button');
             b.textContent = own;
-            if (keep) b.dataset.keep = keep;
+            if (press) b.dataset.press = press;
             b.style.cssText = 'display:block;width:120px;height:50px';
-            b.onclick = () => window.taps.push(mark);
+            b.onclick = () => { window.taps.push(mark); if (then) window.put(words, then, press, own); };
             box.append(b, words);
             document.body.append(box);
           };
@@ -172,20 +172,23 @@ class OnThePhone(AtTheTable):
         self.assertEqual(tap("Bless"), ["old"])
         self.assertEqual(tap("Bless", "Bless"), ["new"])
         self.assertEqual(tap("Bless", "Bane"), [], "another spell stands there now")
-        for own, want in (("Cast", ["new"]), ("Dodge", [])):      # a name for the place is not enough: another command may stand there
-            kim.evaluate("() => { window.put('12 of 20', 'old', 'cmd:0'); window.taps = []; }")
+        # It says in full what it does: then the numbers beside it may change. Another turn is another thing.
+        for press, own, want in (("f1:t2:next", "Cast", ["new"]), ("f1:t3:next", "Cast", []), ("f1:t2:next", "Dodge", [])):
+            kim.evaluate("() => { window.put('12 of 20', 'old', 'f1:t2:next'); window.taps = []; }")
             at = kim.locator("#tapbox button").bounding_box()
             kim.mouse.move(at["x"] + 20, at["y"] + 20)
             kim.mouse.down()
-            kim.evaluate("(own) => window.put('9 of 20', 'new', 'cmd:0', own)", own)
+            kim.evaluate("([press, own]) => window.put('9 of 20', 'new', press, own)", [press, own])
             kim.mouse.up()
-            self.assertEqual(kim.evaluate("() => window.taps"), want, own)
+            kim.wait_for_timeout(300)
+            self.assertEqual(kim.evaluate("() => window.taps"), want, (press, own))
         kim.evaluate("() => { window.put('Bless', 'old'); window.taps = []; }")
         kim.mouse.move(at["x"] + 20, at["y"] + 20)
         kim.mouse.down()
         kim.evaluate("() => window.put('Bless', 'new')")
         kim.mouse.move(at["x"] + 20, at["y"] + 300)
         kim.mouse.up()
+        kim.wait_for_timeout(300)
         self.assertEqual(kim.evaluate("() => window.taps"), [], "the finger slid away")
         kim.evaluate("() => { window.put('Bless', 'old'); window.taps = []; }")
         kim.locator("#tapbox button").dblclick()
@@ -193,12 +196,13 @@ class OnThePhone(AtTheTable):
         # A real finger: the browser may bring its own click a moment after.
         touch = kim.context.new_cdp_session(kim)
         touch.send("Emulation.setTouchEmulationEnabled", {"enabled": True})
-        for after, want in ((None, ["old"]), ("Bless", ["new"]), ("Bane", 1)):
+        for after, want in ((None, ["old"]), ("Bless", ["new"]), ("Bane", 1), ("again", ["new"])):
             kim.evaluate("() => { window.put('Bless', 'old'); window.taps = []; }")
             at = kim.locator("#tapbox button").bounding_box()
             touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": at["x"] + 20, "y": at["y"] + 20}]})
             if after:
-                kim.evaluate("(w) => window.put(w, 'new')", after)
+                # "again": what it does draws the screen once more, with the next thing in the same place.
+                kim.evaluate("(w) => window.put(w === 'again' ? 'Bless' : w, 'new', '', 'Cast', w === 'again' ? 'third' : null)", after)
             touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
             kim.wait_for_timeout(600)
             taps = kim.evaluate("() => window.taps")

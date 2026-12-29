@@ -2,32 +2,38 @@
  * A tap is down and up on the same button. Drawn again in between, by news from
  * the table, the browser drops the tap: the save was never sent, and nobody was
  * told. Here the tap goes to the new button, but only when it is the same one
- * for certain, with the same hero in hand: the same words on it, and either the
- * name the screen gave it (data-keep) or the same place and words around it.
+ * for certain, with the same hero in hand: the same words on it, and the same
+ * place and words around it.
+ *
+ * Where numbers beside a button change all the time, the button can say what it
+ * does in full in data-press: the fight, the turn, the target. Then that counts
+ * in place of what stands around it. data-keep is not enough for this: it names
+ * a place for the focus, and "Next turn" has the same one on every turn.
  */
 
 import { getState } from '../core/store.js';
 
-const LATE = 400;       // ms in which a phone may still bring the click itself
+const WAIT = 60;        // ms: a browser that brings the click itself has done so by then
 
 const about = (b) => {
   const r = b.getBoundingClientRect();
   // Four up: the words around it say whose it is. "Cast" stands beside many a spell.
   let box = b;
   for (let i = 0; i < 4 && box.parentElement && box.parentElement !== document.body; i += 1) box = box.parentElement;
-  return { place: [r.left, r.top, r.width, r.height].map(Math.round).join(), around: box.textContent,
-    self: `${getState().character?.id}|${b.outerHTML}`, named: Boolean(b.dataset.keep) };
+  const set = [...box.querySelectorAll('input, select, textarea, [aria-pressed]')]
+    .map((n) => n.getAttribute('aria-pressed') ?? (n.type === 'checkbox' || n.type === 'radio' ? n.checked : n.value));
+  return { self: `${getState().character?.id}|${b.outerHTML}`,
+    around: b.dataset.press || JSON.stringify([r.left, r.top, r.width, r.height].map(Math.round).concat(box.textContent, set)) };
 };
-const buttonAt = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest('button');
 
-let down = null;        // { node, id, place, around, self } under the finger
-let gave = null;        // the new button that was given the tap
-let timer = 0;
+let down = null;        // { node, id, self, around } under the finger
+let timer = 0;          // a tap that waits to be given
+let given = false;      // it was, and a click of the browser's own is one too many
 
 export function watchPresses() {
+  const fresh = () => { clearTimeout(timer); timer = 0; given = false; };
   window.addEventListener('pointerdown', (e) => {
-    clearTimeout(timer);
-    gave = null;
+    fresh();
     const node = e.isPrimary && e.button === 0 ? e.target.closest?.('button') : null;
     down = node ? { node, id: e.pointerId, ...about(node) } : null;
   }, true);
@@ -36,20 +42,22 @@ export function watchPresses() {
     const was = down;
     down = null;
     if (!was || was.id !== e.pointerId || was.node.isConnected) return;
-    const now = buttonAt(e);
-    if (!now || now.disabled) return;
-    const is = about(now);
-    // Its data-keep is part of the button itself. The numbers beside a command change all through a fight.
-    if (is.self !== was.self || !(is.named || (is.place === was.place && is.around === was.around))) return;
-    gave = now;
-    timer = setTimeout(() => { gave = null; }, LATE);
-    now.click();
+    const { clientX: x, clientY: y } = e;
+    timer = setTimeout(() => {
+      timer = 0;
+      const now = document.elementFromPoint(x, y)?.closest('button');
+      if (!now || now.disabled) return;
+      const is = about(now);
+      if (is.self !== was.self || is.around !== was.around) return;
+      given = true;
+      now.click();
+    }, WAIT);
   }, true);
-  // Some browsers bring the click after all. One tap is one.
   window.addEventListener('click', (e) => {
-    if (!e.isTrusted || !gave || !e.detail || e.target.closest?.('button') !== gave) return;
-    gave = null;
-    e.stopImmediatePropagation();
-    e.preventDefault();
+    if (!e.isTrusted || !e.detail) return;      // a key, or a click of the app's own
+    if (given) {                                // wherever it lands: the screen may be another one by now
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    } else if (timer) fresh();                  // the browser brought it, so nothing is given
   }, true);
 }
