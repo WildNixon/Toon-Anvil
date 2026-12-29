@@ -35,7 +35,8 @@ class Numbers(unittest.TestCase):
         fake = ("globalThis.localStorage = { getItem: () => null, setItem() {} }; globalThis.document = { addEventListener() {}, createElement: () => ({}), querySelector: () => null };"
                 "globalThis.addEventListener = () => {}; globalThis.window = globalThis; globalThis.location = { hash: '', origin: 'http://x' };")
         code = f"{fake} const m = await import({json.dumps((APP / file).as_uri())}); const pages = {json.dumps(BELL)}; console.log(JSON.stringify((() => {{ {body} }})()));"
-        got = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, encoding="utf-8", timeout=60)
+        # Not on the command line: Windows has room there for 32,000 letters.
+        got = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(got.returncode, 0, got.stderr[-1500:])
         return json.loads(got.stdout.splitlines()[-1])
 
