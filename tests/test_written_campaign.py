@@ -203,7 +203,8 @@ out.rows = campaign.allies.rows.length;
             made = Path(tmp) / "made.json"
             done = subprocess.run([NODE, str(ROOT / "tools" / "write_test_campaign.mjs"), str(made)], capture_output=True, text=True, encoding="utf-8", timeout=120)
             self.assertEqual(done.returncode, 0, done.stderr[-500:])
-            self.assertEqual(made.read_bytes().decode("utf-8"), before.decode("utf-8"), "write it with the program, never by hand")
+            # On Windows git may give the file that system's line ends. The program writes the plain ones.
+            self.assertEqual(made.read_bytes().decode("utf-8"), before.decode("utf-8").replace("\r\n", "\n"), "write it with the program, never by hand")
         self.assertEqual(file.read_bytes(), before)
         campaign = json.loads(before)
         keys = {k for lv in campaign["levels"] for d in lv["days"] for s in d["steps"] for k in s}
