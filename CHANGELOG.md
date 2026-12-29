@@ -18,8 +18,10 @@ and are left as they are.
 ### Planned
 - **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
   feet underneath, people moved by the attacks they make, and a talk drawn around the one person
-  to win over. Nothing of it is built. See `docs/ACTION-PLAN-ARENA.md` and
-  `docs/ARENA-DRAWINGS.html`.
+  to win over. One look for the players and one for the DM, the wiring and the flows, and the
+  pictures and sounds the players' screens will want. Nothing of it is built. See
+  `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
+  `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 
 ## [3.15.2] - 2026-12-27
 

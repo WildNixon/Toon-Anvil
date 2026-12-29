@@ -3,7 +3,8 @@
 Written 2026-12-29, against 3.15.2 (`d928533`). It starts from your arena notes of 28 December:
 four places in a line, real feet underneath, people moved by the attacks they make, and a screen
 of its own for talks. **Designed, not built.** The drawings of the screens, the flow and the wiring
-are in [ARENA-DRAWINGS.html](ARENA-DRAWINGS.html).
+are in [ARENA-DRAWINGS.html](ARENA-DRAWINGS.html). What joins to what, and how each turn goes on the
+screens, is in [ARENA-WIRING.html](ARENA-WIRING.html).
 
 Your seven decisions stand and are not asked again: the app may know where people stand, with a
 switch that starts off; turns, not timer bars; friends in a blast are hit; no half damage for the
@@ -29,9 +30,30 @@ photo; the DM sets up fights, talks and roles, and a role never changes a number
 | The tag reader for photos | One package page lists it as free to use. The older project it was made from has no clear licence | It would be a new library, so it needs your word. The plan is a small reader of our own, or to wait |
 | The balance simulator | Its standard is being moved to your written test campaign, with a band of 5 points | The same bar as "within 5 points of today". The measuring is agreed with that work before step 4 starts |
 
-## 2. The fight screen
+## 2. Two looks
 
-Drawings 1 to 3. The fight room that opens by itself stays, with its turn order on top. Under it
+The app already has two: the hero's own book for a player, and a working desk for the DM
+(`docs/DESIGN.md`). The arena and the talk screen each get one of each, and never a mix.
+
+| | The players' look: a stage in the book | The DM's look: the desk |
+|---|---|---|
+| Made for | A phone in one hand, 360 pixels wide | A laptop, 1366 by 680 |
+| A fight is | A scene: the land, the ground, figures standing in four places | Four lanes of rows, one line for each toon |
+| A talk is | The person in the middle of a room, the party at the edge | One row of numbers, and who has not spoken yet |
+| Pictures | Pixel art for the scene. Line drawings for everything pressed | None. A circle is a hero, a square is a foe |
+| Numbers | Only the player's own, and the feet to the foe they aim at | All of them: hit points, speed, feet left, reactions, roles |
+| Words | One line of plain words under the scene | A list of what the app did, each with Undo |
+| Sounds | For what happens to this player's hero, and the big moments | None new |
+| Movement | A step forward, a shake when hit. Off when the phone asks for less | None |
+| Fits | "Your turn" and the four attack buttons on the first screen | A fight with 4 heroes and 6 foes with no scrolling |
+
+The pictures the players' look will want are listed in `docs/ART-HANDOFF.md`, part 6: 35 to make
+first, 42 after. The sounds are in `docs/SFX-HANDOFF.md`, set E: 25. The stage works before any
+of them is made, with the class emblems and the land strips the app has.
+
+## 2a. The fight screen
+
+Drawings 1 and 3. The fight room that opens by itself stays, with its turn order on top. Under it
 the plain list of faces becomes the stage.
 
 **Four places, drawn from the feet.** A toon stands in the place whose starting line is nearest
@@ -55,11 +77,11 @@ can roll anyway, and the DM decides.
 **Guesses are marked.** Where the app does not know the exact distance (friends in the same
 place, a foe you are not fighting, who a blast catches) the number carries "about".
 
-**The DM's stage** (drawing 3) is the same picture with more on it: each foe's speed and feet
+**The DM's desk** (drawing 3) shows the same four places as lanes of rows, with more on them: each foe's speed and feet
 left, who has a reaction, the strikes that are offered, and Undo on every move the app made.
 Dragging is never needed. A tap on a toon and then on a place moves it by hand.
 
-**Starting a fight** (drawing 4). One sheet on the Combat tab:
+**Starting a fight** (drawing 5). One sheet on the Combat tab:
 
 1. A setup: the eight in your notes, each with a word on how it changes the fight, such as
    "easier for the party" or "harder".
@@ -98,7 +120,7 @@ foe's. It never has a foe's speed.
 
 ## 4. The talk screen
 
-Drawing 5. As in your notes: the person in the middle, their objection between you and them, five
+Drawings 2 and 4. As in your notes: the person in the middle, their objection between you and them, five
 steps of Interest only where you show it, whoever speaks stepping forward, and Take them aside.
 It draws what the talk rules already keep and changes no number.
 
@@ -115,7 +137,8 @@ front.
 
 ## 5. Wiring
 
-Who writes what, from the screen to the server. The picture is drawing 6.
+Who writes what, from the screen to the server. The full diagram, every connection with the test
+that proves it, and six flows are in [ARENA-WIRING.html](ARENA-WIRING.html).
 
 | What happens | On the phone | On the DM's page | On the server |
 |---|---|---|---|
@@ -180,5 +203,8 @@ and class emblems the app has. Foes start as plain shapes.
 2. **Strikes at a runner in open ground.** The plan offers one to each front fighter, and the DM
    says no. The other way is to offer them only in a hall or at a door, where nobody can go
    round. That is fewer taps and a little less by the book.
-3. **The tag reader for photos** needs your word before any library comes in. It can wait until
+3. **How much new art before the first build.** The plan builds with the pictures the app has,
+   and orders set E (35 pictures, about $25) once the stage has been played. The other way is to
+   order set E first.
+4. **The tag reader for photos** needs your word before any library comes in. It can wait until
    the photo step.
