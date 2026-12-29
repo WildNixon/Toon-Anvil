@@ -1797,8 +1797,13 @@ def redact_rule_counts(record: dict, profile: dict | None) -> dict | None:
 
 
 # All that somebody without a seat is sent of a campaign. A field that is not
-# here is not told: its book, its places and its factions say what is played.
-STRANGER_SEES = ("active", "day", "seed", "tableRules", "createdAt", "updatedAt")
+# here is not told, and in it nothing that says which book it is out of.
+STRANGER_SEES = ("active", "day", "seed", "tableRules", "currentRegionId", "regions", "factions", "clocks", "createdAt", "updatedAt")
+OF_A_BOOK = ("book", "adventure", "source", "sourceName", "sourceSlug")
+
+
+def _without_book(record: dict) -> dict:
+    return {k: v for k, v in record.items() if k not in OF_A_BOOK}
 
 
 @reads_links
@@ -1817,12 +1822,6 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
         return record
     if profile is None or profile.get("role") == "dm":
         return record
-    if profile.get("role") == "unseated":      # the name is for the table, and the id is made of it
-        out = {"id": "the-adventure", "name": "The adventure", "regions": [], "factions": [], "clocks": [],
-               **{k: record[k] for k in STRANGER_SEES if k in record}}
-        if "tableRules" in record:
-            out["tableRules"] = _rules_sent(record, profile, {})
-        return out
     out = dict(record)
     out["factions"] = [
         {**{k: v for k, v in f.items() if k not in ("agenda", "ties")}, **_ties_for(f, profile)}
@@ -1872,6 +1871,10 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     # Only a hidden map's id: one that is gone was never a secret.
     if hidden_map(record.get("mapId"), profile):
         out["mapId"] = None
+    if profile.get("role") == "unseated":      # the name is for the table, and the id is made of it
+        out = {"id": "the-adventure", "name": "The adventure", **{k: out[k] for k in STRANGER_SEES if k in out}}
+        for k in ("regions", "factions", "clocks"):
+            out[k] = [_without_book(x) for x in out[k] if isinstance(x, dict)]
     return out
 
 
@@ -2506,7 +2509,7 @@ def redact_custom(record: dict, profile: dict | None) -> dict | None:
         return record
     if not isinstance(record, dict) or record.get("dmOnly"):
         return None
-    return record if profile.get("role") != "unseated" else {k: v for k, v in record.items() if k not in ("book", "adventure", "source")}
+    return record if profile.get("role") != "unseated" else _without_book(record)
 
 
 SPELL_BOOK = Path(__file__).resolve().parent.parent / "app" / "data" / "compendium" / "spells.json"

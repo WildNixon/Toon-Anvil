@@ -71,7 +71,7 @@ class TheNameOfTheAdventure(LiveServer):
                 "source": {"from": "book", "file": f"{self.NAME}.pdf", "page": 4}, "steps": [{"from": 3, "says": "Shaken"}]}
         keep("campaigns", self.ID, {"id": self.ID, "name": self.NAME, "active": True, "day": 3,
                                     "sourceSlug": "the-amber-throne", "sourceName": self.NAME, "from": self.NAME,
-                                    "regions": [{"id": "r", "name": "The Amber Coast", "terrain": "coast"}], "currentRegionId": "r",
+                                    "regions": [{"id": "r", "name": "Coast", "terrain": "coast", "book": "the-amber-throne"}], "currentRegionId": "r",
                                     "tableRules": {"v": 1, "seen": 1, "set": {"own-stress1": {"on": True}}, "own": [rule]}})
         keep("rule-counts", self.ID, {"id": self.ID, "counts": {"own-stress1": {"heroes": {"ann": 3}}}})
         keep("custom-monsters", "eel", {"id": "eel", "name": "Eel", "book": "the-amber-throne", "source": {"document": self.NAME, "page": 9}})
@@ -139,7 +139,7 @@ class TheNameOfTheAdventure(LiveServer):
     def test_nor_from_what_stands_beside_it(self):
         """The book it began from, what was founded, and the counts, which go by the campaign's id."""
         for got in (self.get("/api/campaigns").body[0], self.get(f"/api/campaigns/{self.ID}").body):
-            self.assertLessEqual(set(got), {"id", "name", "active", "day", "seed", "tableRules", "regions", "factions", "clocks",
+            self.assertLessEqual(set(got), {"id", "name", "active", "day", "seed", "tableRules", "currentRegionId", "regions", "factions", "clocks",
                                             "createdAt", "updatedAt"}, "a new field is not told until it is on the list")
             self.assertEqual([r["id"] for r in got["tableRules"]["own"]], ["own-stress1"])
         for path in ("events", "events?limit=1"):

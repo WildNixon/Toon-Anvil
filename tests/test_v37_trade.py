@@ -623,9 +623,9 @@ class Alone(Table):
         for who in ("ann", "bob", "dm"):
             seen = next(x for x in self.request("GET", "/api/trades", token=self.seats.get(who, self.dm)).body if x["id"] == t["id"])
             self.assertEqual([{k: i[k] for k in tells if k in i} for i in seen["sides"][0]["items"]], [tells, {}, {}, {}, {}], who)
-        with mock.patch.dict(HEROES["bob"], inventory=[*HEROES["bob"]["inventory"], axe, *odd]):
+        with mock.patch.dict(HEROES["bob"], inventory=[*HEROES["bob"]["inventory"], axe, *odd[:3]]):      # nobody can mark a veiled thing
             self.sandbox.write_record("characters", "bob", hero("bob"))
-            self.same([["offer", {"from": "bob", "to": "ann", "give": sold(["ax", "a1", "a3", "a4"])}],
+            self.same([["offer", {"from": "bob", "to": "ann", "give": sold(["ax", "a1", "a3"])}],
                        ["offer", {"from": "ann", "to": "bob", "give": sold([("arr", 1)])}], ["offer", {"from": "bob", "to": trading.CHEST, "give": sold(["a2"])}]])
 
     def same(self, steps):

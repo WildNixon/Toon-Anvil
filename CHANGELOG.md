@@ -66,8 +66,8 @@ and are left as they are.
   through one is now refused, with one sentence that says why. Your own wifi and this computer go on
   as before. A tunnel that hides what it is cannot be told from you, so do not set one up.
 - **Whoever has not joined does not see the name of your adventure,** in the campaign, in the heroes
-  or in the Story, nor from an old map or a damaged file. Nor do they see which book you play from,
-  your places and factions, or what your table counts. It shows once they have a seat.
+  or in the Story, nor from an old map or a damaged file. Nor do they see which book you play from
+  or what your table counts. It shows once they have a seat.
 - **A new level under a bite is counted right.** When a bite held the most hit points at 1 and the
   hero gained a level, the wrong maximum came back at its end, and with two bites a few hit points
   for nothing.
