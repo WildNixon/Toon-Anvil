@@ -77,6 +77,12 @@ and are left as they are.
   longer ends with "Every bar is met" when that holds only with weapon gifts on spellcasters
   counted apart (87.2%): it says that the bar is missed.
 
+### Fixed
+- **Foes stay hidden in the corners too.** What you did to a lined-up foe before you opened the
+  table stays out of the players' Story. An effect a foe lays on a hero before the start ends by
+  that foe's own turn and concentration once the fight runs. A hero lined up on the foes' side
+  hears what was done to them.
+
 ## [3.15.2] - 2026-12-27
 
 Reload any page that is still open.

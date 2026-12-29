@@ -178,6 +178,49 @@ def giver_of(effect) -> str | None:
 
 
 # --------------------------------------------------------------------------
+# who laid it, before the players know them
+# --------------------------------------------------------------------------
+
+NOBODY = {"name": "the DM", "dm": True}
+
+
+def unnamed(heroes, fight, early) -> tuple:
+    """({id: hero} of those that changed, the fight). A hero's sheet is read by
+    its player, so what one of the rows `early` laid on them says that it is
+    from the DM. Who it was stays in the fight, as `givers`: {effect's id: {from,
+    hold}}, which no player is sent. named() puts it back."""
+    changed, givers = {}, dict(_dict(_dict(fight).get("givers")))
+    for hid, hero in heroes.items():
+        if hero is UNREAD or not isinstance(hero.get("effects"), list):
+            continue
+        rows = []
+        for e in hero["effects"]:
+            by = _dict(_dict(e).get("from"))
+            if _line(by.get("row")) and by["row"] in early and not by.get("hero") and _line(e.get("id")):
+                givers[e["id"]] = {k: e[k] for k in ("from", "hold") if k in e}
+                e = {**{k: v for k, v in e.items() if k != "hold"}, "from": NOBODY}
+                changed[hid] = hero
+            rows.append(e)
+        if hid in changed:
+            changed[hid] = {**hero, "effects": rows}
+    return changed, {**fight, "givers": givers} if changed else fight
+
+
+def named(heroes, fight) -> tuple:
+    """The other way round, once the fight runs: everybody in it is known now.
+    Whoever was taken out of it before that was never met, and stays unnamed."""
+    here, changed = {c["id"] for c in _rows(fight) if _line(c.get("id"))}, {}
+    givers = {eid: g for eid, g in _dict(fight.get("givers")).items() if _FITS["from"](_dict(g).get("from")) and g["from"].get("row") in here}
+    for hid, hero in heroes.items():
+        if hero is UNREAD or not isinstance(hero.get("effects"), list):
+            continue
+        rows = [{**e, **givers[e["id"]]} if e["id"] in givers and _dict(e.get("from")).get("dm") else e for e in sound(hero["effects"])]
+        if rows != sound(hero["effects"]):
+            changed[hid] = {**hero, "effects": rows}
+    return changed, {k: v for k, v in fight.items() if k != "givers"}
+
+
+# --------------------------------------------------------------------------
 # what counts
 # --------------------------------------------------------------------------
 
