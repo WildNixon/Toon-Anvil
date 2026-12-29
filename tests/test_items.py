@@ -38,9 +38,12 @@ const read = async (f) => JSON.parse(await readFile(process.argv[1] + '/app/data
 
 
 def ask(script, timeout=60):
-    """What a script says of the shipped modules: it logs one line of JSON."""
-    out = subprocess.run([NODE, "--input-type=module", "-e", READER + script, str(ROOT)], capture_output=True,
-                         text=True, encoding="utf-8", timeout=timeout)
+    """What a script says of the shipped modules: it logs one line of JSON.
+
+    The script goes in by stdin: Windows takes no command line over 32,767 letters.
+    Node then has a "-" in front of the folder, which is taken out again."""
+    out = subprocess.run([NODE, "--input-type=module", "-", str(ROOT)], input="process.argv.splice(1, 1);" + READER + script,
+                         capture_output=True, text=True, encoding="utf-8", timeout=timeout)
     if out.returncode:
         raise AssertionError(out.stderr[-800:])
     return json.loads(out.stdout)
