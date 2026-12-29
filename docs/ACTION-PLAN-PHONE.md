@@ -182,13 +182,73 @@ of its own and none is started.
 
 | Order | Screen | What the measurement shows | What the frame asks |
 |---|---|---|---|
-| 1 | Hero | 4.8 screens long, 65 things to press, 13 sizes of letters | A hub of parts, each opening as its own page, none longer than two screens |
+| 1 | Hero | 4.8 screens long, 65 things to press, 13 sizes of letters | Laid out in section 6a |
 | 2 | Story | 2.5 screens | Newest first on one screen, older behind "Earlier" |
 | 3 | Now | 2.1 screens | The same four buttons and More as the fight room |
 | 4 | Roleplay | 2.0 screens | What you can say at the bottom, what was said above it |
 | 5 | Party | 1.7 screens, 9 sizes of letters | One screen |
 | 6 | Pack and Market | 1.5 screens, 4 things under 44 pixels | Make those four bigger |
 | 7 | Every screen | 16 sizes of letters in all | The six sizes of section 1 |
+
+## 6a. The Hero screen
+
+Drawings 11 to 14 of the layout page.
+
+**Today, measured** at 360 by 740 with a level 5 wizard.
+
+| Tab | Length | Things to press |
+|---|---|---|
+| Numbers | 3,575 pixels, nearly five screens | 87 |
+| Spells | 1,248 pixels | 25 |
+| Features | 859 pixels | 15 |
+
+On Numbers the first screen is the name, a large flask, AC and the two rest buttons. Hit points
+and AC are already in the bar above it. Abilities begin on the second screen, attacks on the
+third, skills on the fourth. The roll mode sits on the second screen, two screens from the skills
+it changes.
+
+**The hub.** One screen, 640 tall, that does not scroll.
+
+| Band | Row | Height | What it holds |
+|---|---|---|---|
+| Read | The hero's bar | 56 | As everywhere: name, hit points, AC |
+| Read | Who you are | 48 | Name, level and class, Inspiration |
+| Look | The hero's page | 171 | The figure, four numbers, and the six abilities with the best one marked |
+| Do | What needs you | 44 | Shown only when there is something: "2 choices to make" |
+| Do | Six doors | 200 | Checks, Attacks, Spells, Features, Defences, Rest |
+| | The menu | 60 | Five places |
+
+**Each door says what is behind it**, so nobody opens one to find out: "Best: Arcana +7",
+"9 of 9 slots", "Hit dice 5 of 5". A door with something waiting carries a mark.
+
+| Door | What is behind it | Today it is |
+|---|---|---|
+| Checks | Skills, abilities and saves, on three pages of one screen each | Three panels across four screens |
+| Attacks | Every attack, each with its forecast | One panel on the third screen |
+| Spells | Slots as dots, then spells by level, each opening its spell card | A tab |
+| Features | What the class and species give, and choices still to make | A tab, and a banner |
+| Defences | Saves, hit dice, resistances, conditions | A panel on the fifth screen |
+| Rest | Short rest, long rest, and what each gives back | Two buttons on the first screen |
+
+**Ready, then roll, here too.** A tap on a skill readies it in a sheet: the bonus and where it
+comes from, the number needed and the chance when the DM has asked for a check with a number,
+then Normal, Advantage or Disadvantage, then Roll. The roll mode is where it is used, and it no
+longer stays switched on for the next roll by mistake.
+
+**What moves.** The large flask goes: hit points are in the bar on every screen, and a tap there
+changes them. Rest moves behind a door, because it is used a few times a night and should not sit
+where a thumb lands. "Tonight: your blows and your luck" moves to Story.
+
+**Before and after.**
+
+| | Today | Planned |
+|---|---|---|
+| Length of the first page | 4.8 screens | 1 |
+| Taps to roll a skill | Scroll three screens, set the mode a screen away, tap | Checks, the skill, Roll |
+| Places for hit points | 2 | 1 |
+
+**Wiring.** Nothing new is kept and nothing changes in who writes what. The forecast for a check
+is the same function as for an attack.
 
 ## 7. How we will know it worked
 
