@@ -16,9 +16,8 @@ import { isDm } from '../core/session.js';
 import { bandOf, idOf, isWritten, markOf, MEASURE_VERSION, nameOf, oldNameOf, rulesFor, STANDARD } from '../sim/measured.js';
 import { howGood } from '../sim/scales/how-good.js';
 import { afterPress } from './correct.js';
-import { answerKey, cautionsOf, changesOf, currentRows, doubtsOf, groupOf, inKeepAll, keepRow, makeRun, mostly, newBooks, notJudgedWords, offWords, oldAnswers, oldWords, seenWords, thinWords, useSpells } from './balance.js';
+import { answerKey, cautionsOf, changesOf, currentRows, doubtsOf, groupOf, inKeepAll, keepRow, leftWords, makeRun, mostly, newBooks, notJudgedWords, offWords, oldAnswers, oldWords, seenWords, thinWords, useSpells } from './balance.js';
 import { lanesHere, openLanes } from './balance-lanes.js';
-import { notWeighedWords } from '../sim/executable.js';
 import { isOldBalance } from './rules.js';
 
 const HOST = 'data-balance';
@@ -424,18 +423,18 @@ function row(item) {
   if (result) {
     const moves = group === 'change' || group === 'unsure' ? changesOf(item.brew, result) : [];
     if (group === 'unsure') {
-      say(`Against ${result.against}: ${offWords(result.before, result.left)}. ${inWords(moves.map((c) => `${c.feature}: ${c.what} ${numbers(c.to)} and not ${numbers(c.from)}`))} looked better, but played again with other dice it was ${offWords(result.check?.before || 0, result.left)} before and ${offWords(result.check?.after || 0, result.left)} after. So that was the dice, and nothing is offered.`);
+      say(`Against ${result.against}: ${offWords(result.before, result.left, bandOf(result))}. ${inWords(moves.map((c) => `${c.feature}: ${c.what} ${numbers(c.to)} and not ${numbers(c.from)}`))} looked better, but played again with other dice it was ${offWords(result.check?.before || 0, result.left, bandOf(result))} before and ${offWords(result.check?.after || 0, result.left, bandOf(result))} after. So that was the dice, and nothing is offered.`);
     } else if (moves.length) {
       lines.push(el('ul', {}, moves.map((c) => el('li', {}, `${c.feature}: ${c.what} `, el('span', { class: 'hb-move' }, `${numbers(c.from)}, would be `, el('strong', {}, numbers(c.to))),
         c.hand ? el('span', { class: 'chip warn' }, 'you set this one yourself') : null))));
-      say(`Against ${result.against}: ${offWords(result.before, result.left)} before, ${offWords(result.after, result.left)} after. Played again with other dice: ${offWords(result.check.before, result.left)} before, ${offWords(result.check.after, result.left)} after.`);
-    } else if (!result.own) say(`Against ${result.against}: ${offWords(result.after, result.left)}.`);
+      say(`Against ${result.against}: ${offWords(result.before, result.left, bandOf(result))} before, ${offWords(result.after, result.left, bandOf(result))} after. Played again with other dice: ${offWords(result.check.before, result.left, bandOf(result))} before, ${offWords(result.check.after, result.left, bandOf(result))} after.`);
+    } else if (!result.own) say(`Against ${result.against}: ${offWords(result.after, result.left, bandOf(result))}.`);
     if (result.own) [result.own.line, ...result.own.parts, ...notJudgedWords(result.own)].forEach((words) => say(words));
     if (result.own?.why.length) lines.push(el('details', { 'data-keep': `balance-why:${item.key}` }, el('summary', {}, 'Why this class'), result.own.why.map((words) => el('p', { class: 'fine' }, words))));
     if (!['unsure', 'unjudged'].includes(group) && mostly(result)) say(mostly(result));
-    if (!result.own && result.left?.length) say(notWeighedWords(result.left));
+    if (!result.own && leftWords(item.brew, result.left)) say(leftWords(item.brew, result.left));
     if (group === 'atleast') say('So no number is made stronger: it could be making up for just that.', 'muted fine');
-    say(seenWords(item.brew, item.campaign), 'muted fine');
+    say(seenWords(item.brew, item.campaign, result.idle), 'muted fine');
     const thin = !moves.length && group !== 'unjudged' && thinWords(item);
     if (thin) say(thin, 'is-warn fine');
     if (group !== 'unjudged') cautionsOf(item).forEach((words) => say(words, 'is-warn fine'));

@@ -14,6 +14,7 @@ import {
   ACTION_TYPES, EFFECT_TYPES, HELP_GIVES, HELP_LASTS, HELP_WHEN, SUBSTITUTION_SCOPES, describeEffect, effectProblems,
 } from './effects.js';
 import { settleNumbers } from './rules.js';
+import { helpPlays } from '../sim/executable.js';
 
 const DAMAGE = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing',
   'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
@@ -244,7 +245,11 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
       if (say) control.setAttribute('aria-invalid', 'true'); else control.removeAttribute('aria-invalid');
     }
     // Types of damage are asked where Resistance is given, and nowhere else.
-    if (e.type === 'friend_help') { const types = slots.get('types')?.control.parentElement; if (types) types.hidden = e.gives !== 'half'; }
+    if (e.type === 'friend_help') { const types = slots.get('types')?.control.parentElement; if (types) types.hidden = e.gives !== 'half' && e.when !== 'hurt';
+      const once = said.closest('.rule-form')?.querySelector(`[data-keep="rule:${id}:once"]`)?.closest('label');
+      if (once) once.hidden = e.when !== 'hit' && e.gives !== 'damage';
+      // What no fight plays at that moment cannot be chosen, but for what stands there already.
+      for (const o of slots.get('when')?.control.querySelectorAll('option') || []) o.disabled = e.gives !== 'move' && !helpPlays({ ...e, when: o.value }) && o.value !== e.when; }
     said.textContent = bad.size ? 'Not finished yet. See the notes beside the fields.' : ruleLine(e, have);
     idle.textContent = bad.size ? '' : idleWords(e, have) || '';
     idle.hidden = !idle.textContent;

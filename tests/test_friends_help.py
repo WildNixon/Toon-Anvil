@@ -142,6 +142,83 @@ out.cast = run('cleric', standard('cleric', gives('Bless'))).coverage.spells.Ble
         self.assertEqual(got["Light"][1], [False, False, 1])
         self.assertTrue(got["cast"])
 
+    def test_a_price_is_asked_of_every_gift(self):
+        """What comes with a spell slot, with healing or is always there was given for nothing, also from a pool that does not exist."""
+        got = rules(PARTY + """
+const f = (when, gives, more = {}) => ({ type: 'friend_help', when, gives, to: 'all', ...more });
+const pool = (max) => ({ type: 'resource', name: 'Song', max, recharge: 'long' });
+const cost = (resource) => ({ cost: { resource, amount: 1 } });
+const base = Object.fromEntries(['wizard', 'cleric', 'fighter'].map((c) => [c, many(c)]));
+const say2 = (c, ...list) => score(many(c, standard(c, ...list)), base[c]).composite;
+for (const [name, c, ...rule] of [['slot', 'wizard', 'slot', 'temp', { amount: 10 }], ['healing', 'cleric', 'healing', 'heal', { amount: 15 }], ['always', 'fighter', 'always', 'ac', { amount: 4 }]]) {
+  const [when, gives, more] = rule;
+  out[name] = [f(when, gives, more), f(when, gives, { ...more, ...cost('Song') }), f(when, gives, { ...more, ...cost('No Such Pool') })].map((e) => say2(c, e, pool(1)));
+}
+""")
+        for name, (free, once, none) in got.items():
+            self.assertGreater(free, once + 0.005, name)
+            self.assertGreater(once, 0, name)
+            self.assertEqual(none, 0, name)
+
+    def test_every_pair_the_table_names_is_played_and_no_other_breaks_the_measure(self):
+        """A gift with no amount when the hero heals passed as a finished rule, and then the whole measure fell over."""
+        got = rules("""
+const { HELP_GIVES, HELP_WHEN, HELP_NEEDS } = await import(app + 'homebrew/effects.js');
+const { helpPlays } = await import(app + 'sim/executable.js');
+const { judge } = await import(app + 'sim/judge.js');
+const small = { ...campaign, levels: campaign.levels.filter((l) => [5, 6, 7].includes(l.level)) };
+const three = (r) => JSON.stringify([r.metrics.hits, r.metrics.hurt, r.metrics.helps]);
+const bare = Object.fromEntries(['cleric', 'fighter'].map((c) => [c, three(run(c, standard(c), { campaign: small }))]));
+out.dead = []; out.alive = []; out.broke = [];
+for (const when of Object.keys(HELP_WHEN)) for (const gives of Object.keys(HELP_GIVES)) {
+  const e = { type: 'friend_help', when, gives, to: 'all', lasts: 'fight', ...(HELP_NEEDS.has(gives) ? { amount: 9 } : {}) };
+  try {
+    const moved = ['cleric', 'fighter'].some((c) => three(run(c, standard(c, e), { campaign: small })) !== bare[c]);
+    if (helpPlays(e) && !moved) out.dead.push(`${when} ${gives}`);
+    if (!helpPlays(e) && moved) out.alive.push(`${when} ${gives}`);
+  } catch (err) { out.broke.push(`${when} ${gives}: ${err.message}`); }
+}
+out.judged = (await judge(brew('cleric', { type: 'friend_help', when: 'healing', gives: 'edge', to: 1 }), { campaign: 'written-1' })).after;
+""")
+        self.assertEqual((got["broke"], got["alive"]), ([], []))
+        # Advantage on saves is never worth one's own attack, so a hero who could give it strikes.
+        self.assertEqual([x for x in got["dead"] if x not in ("action sure", "magic sure", "forgo sure")], [])
+        self.assertIsInstance(got["judged"], (int, float), "and the judge has an answer")
+
+    def test_once_a_turn_the_kind_of_damage_and_the_least_are_kept_to(self):
+        got = rules(PARTY + """
+const f = (when, gives, more = {}) => ({ type: 'friend_help', when, gives, to: 'all', ...more });
+const base = many('fighter');
+const say2 = (e) => score(many('fighter', standard('fighter', e)), base).composite;
+out.theirs = [{}, { once: true }].map((more) => say2(f('theirhit', 'damage', { amount: 5, ...more })));
+out.mine = [{}, { once: true }].map((more) => say2(f('hit', 'temp', { amount: '1d8', ...more })));
+out.types = [{}, { types: ['fire'] }, { types: ['thunder'] }].map((more) => say2(f('hurt', 'less', { amount: '2d8', react: true, ...more })));
+const { lendOf } = await import(app + 'sim/friends.js');
+const at = { level: 5, sheet: { proficiencyBonus: 3, abilities: { cha: 8 } } };
+out.least = [{}, { min: 1 }].map((more) => lendOf({ gives: 'save', when: 'always', to: 'all', amount: 'cha', ...more }, at)?.amount.mean ?? null);
+""")
+        for name in ("theirs", "mine"):
+            self.assertGreater(got[name][0], got[name][1] + 0.01, name)
+            self.assertGreater(got[name][1], 0.005, name)
+        every, fire, thunder = got["types"]
+        self.assertGreater(every, fire)
+        self.assertGreater(fire, thunder)
+        self.assertEqual(got["least"], [None, 1])
+
+    def test_resistance_is_there_once(self):
+        """An aura of Resistance and a Reaction that gives it came to a quarter of the harm."""
+        got = rules(PARTY + """
+const f = (when, gives, more = {}) => ({ type: 'friend_help', when, gives, to: 'all', ...more });
+const kept = (...e) => many('fighter', standard('fighter', ...e)).kept;
+const aura = f('always', 'half');
+const saved = { type: 'reaction_option', name: 'R', action: 'reaction', trigger: 'ally_damaged', response: { kind: 'reduce_damage', resist: true } };
+out.kept = [kept(aura), kept(aura, f('hurt', 'half', { react: true })), kept(aura, saved), kept(aura, f('hurt', 'less', { react: true })), kept(f('hurt', 'half', { react: true }))];
+""")
+        aura, both, saved, halved, alone = got["kept"]
+        self.assertEqual([both, saved], [aura, aura])
+        self.assertGreater(halved, aura, "a blow that is halved is halved beside it")
+        self.assertGreater(alone, 0)
+
     def test_moving_without_being_struck_counts_for_nothing(self):
         """There is no map: it is named on the screen, and no number is made up for it."""
         got = rules(PARTY + "out.move = say('fighter', always('move', 1));")

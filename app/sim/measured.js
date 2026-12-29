@@ -39,6 +39,15 @@ export const WRITTEN = 'written-1';
  */
 const WRITTEN_MEASURE = 2;
 
+/** 0.0512 -> "5": how many points off, without a sign. Beside a `band` it is on the same side of it as the number is: "5.1", for "5" would stand in both groups. */
+export function inPoints(n, band = null) {
+  const x = Math.abs(n) * 100;
+  const edge = band === null ? null : band * 100;
+  if (edge === null || Math.round(x) !== Math.round(edge) || Math.abs(x - edge) < 1e-9) return String(Math.round(x));
+  const d = [1, 2, 3, 4].find((k) => (Number(x.toFixed(k)) > edge) === (x > edge)) || 4;
+  return x.toFixed(d);
+}
+
 /** The one the app measures in: the list, the bench, the printed page and the guide. The first is kept for the answers it gave. */
 export const STANDARD = WRITTEN;
 

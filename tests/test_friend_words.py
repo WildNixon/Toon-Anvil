@@ -143,6 +143,72 @@ class WhatTheWordsSay(unittest.TestCase):
             "When you use your Copper Whistle, one ally within 30 feet of you gains 2d6 temporary hit points.")
         self.assertEqual([g["help"] for g in got], [[]] * len(got))
 
+    def test_what_is_not_understood_to_the_last_word_makes_no_rule(self):
+        """A wrong rule is far worse than none. Each of these has a limit, a condition or a harm in it that was lost
+        before, and most were played as if it were not there."""
+        lost = [
+            "As a Bonus Action, one ally you can see within 60 feet gains temporary hit points equal to 1d8 plus your Wisdom modifier. The ally loses them if it moves more than 10 feet.",
+            "Allies within 10 feet of you have a +2 bonus to AC against ranged attacks.",
+            "As a Bonus Action, one ally within 30 feet of you adds 1d6 to damage rolls against undead until the start of your next turn.",
+            "As a Magic action, each ally within 30 feet of you regains 2d8 hit points, but only if it has not eaten today.",
+            "As a Bonus Action you mark an ally. Each creature that hits that ally before your next turn regains 1d6 hit points.",
+            "At the start of each of your turns, one ally within 10 feet of you who is Bloodied regains hit points equal to your Constitution modifier.",
+            "As a Bonus Action, you and one ally within 30 feet swap places, and the ally takes 1d6 psychic damage and gains a +2 bonus to attack rolls until the start of your next turn.",
+            "As an action, an ally within 30 feet of you gains a +3 bonus to AC until the start of your next turn. It has a -3 penalty to attack rolls for the same time.",
+            "As a Bonus Action, one ally within 60 feet of you that has fewer hit points than you regains 1d10 hit points. A creature can benefit from this only once per day.",
+            "When an ally within 30 feet hits a creature that is Prone, it deals an extra 1d8 damage.",
+            "You learn to cook. An ally who eats your stew gains 1d8 Temporary Hit Points.",
+            "Your allies within 30 feet gain a +1 bonus to attack rolls against Undead.",
+            "In a tavern, allies within 10 feet of you gain a +2 bonus to saving throws.",
+            "Enemies within 10 feet of your allies gain a +1 bonus to attack rolls.",
+            "When you hit a creature with a weapon attack, you can use a Bonus Action to let one ally within 30 feet gain 1d6 temporary hit points.",
+            "One ally within 30 feet of you gains a +2 bonus to AC.",
+            "Allies within 10 feet of you gain 5 temporary hit points.",
+            "Once per round, when an ally within 30 feet of you hits with an attack roll, it deals an extra 1d6 damage.",
+            "When an ally within 30 feet of you takes damage from Undead, you can use your Reaction to reduce that damage by 1d10.",
+            "As a Bonus Action, one ally within 30 feet of you gains a +2 bonus to ranged attack rolls until the start of your next turn.",
+            "At the end of a Long Rest, each ally gains 5 temporary hit points and a +1 bonus to attack rolls for 1 hour.",
+        ]
+        for text, g in zip(lost, read(*lost)):
+            with self.subTest(text=text[:70]):
+                self.assertEqual(g["help"], [])
+                self.assertEqual(g["riders"], 0, "nor are the dice of a friend taken for the hero's")
+
+    def test_a_limit_that_a_rule_can_say_is_carried(self):
+        said = [
+            ("When an ally within 5 feet of you takes fire damage, you can use your Reaction to reduce the damage by 1d10.",
+             [['hurt', 'less', '1d10', 1, None]], "types", ['fire']),
+            ("Once per turn when an ally within 10 feet of you hits with an attack roll, the attack deals an extra 1d4 fire damage.",
+             [['theirhit', 'damage', '1d4', 1, None]], "once", True),
+            ("When you hit a creature, you cheer. One ally within 30 feet of you gains 2d8 temporary hit points.",
+             [['hit', 'temp', '2d8', 1, None]], "once", None),
+            ("Once per turn when you hit a creature, one ally within 30 feet of you gains 1d6 temporary hit points.",
+             [['hit', 'temp', '1d6', 1, None]], "once", True),
+            ("Allies within 10 feet of you gain a +1 bonus to attack rolls and damage rolls.",
+             [['always', 'hit', '1', 'all', None], ['always', 'damage', '1', 'all', None]], "feet", 10),
+            ("When an ally within 30 feet of you takes fire or cold damage, you can use your Reaction to give it resistance to that damage.",
+             [['hurt', 'half', None, 1, None]], "types", ['fire', 'cold']),
+            ("As a Magic action, you plant your banner. It lasts for 10 minutes. Allies within 20 feet of the banner gain a +1 bonus to attack rolls.",
+             [['magic', 'hit', '1', 'all', None]], "lasts", 'fight'),
+            ("As a Reaction when an ally within 30 feet is hit by an attack, you add 3 to its AC against that attack.",
+             [['struck', 'foil', '3', 1, None]], "react", True),
+            ("As a Bonus Action, one ally within 30 feet of you regains 1d8 hit points and can move up to half its Speed without provoking Opportunity Attacks.",
+             [['bonus', 'heal', '1d8', 1, None], ['bonus', 'move', None, 1, None]], "cost", None),
+        ]
+        for (text, want, key, value), g in zip(said, read(*[x[0] for x in said])):
+            with self.subTest(text=text[:70]):
+                self.assertEqual((g["bad"], g["help"]), ([], want))
+                self.assertEqual(g["whole"][0].get(key), value)
+
+    def test_a_reaction_that_was_not_understood_is_not_played_by_its_button(self):
+        got = ask("""
+const { suggestForFeature } = await import(app + 'homebrew/mapping.js');
+const { inert } = await import(app + 'sim/executable.js');
+const all = (text) => suggestForFeature({ id: 'x', name: 'Thing', level: 3, text }, { class: '' }).map((s) => s.effect).filter((e) => e.type === 'reaction_option').map((e) => inert(e, null, 'written-1'));
+console.log(JSON.stringify(['', ' from Undead'].map((w) => all(`When a creature within 5 feet of you takes damage${w}, you can use your Reaction to reduce the damage by 1d10.`))));
+""")
+        self.assertEqual(got, [[None], ["all"]])
+
     def test_more_ways_to_say_it(self):
         got = read(
             "As a Bonus Action, you shout. Up to ten other creatures of your choice within 60 feet have advantage on attack rolls and saving throws until the start of your next turn. Once you do, you can't do so again until you finish a Long Rest.",
@@ -192,6 +258,26 @@ const code = fs.readFileSync(new URL(app + 'sim/written.js'), 'utf8') + fs.readF
 console.log(JSON.stringify(Object.keys(HELP_WHEN).filter((w) => !new RegExp(`'${w}'|[ {]${w}: '`).test(code.replace(/[/][*][^]*?[*][/]/g, '')))));
 """)
         self.assertEqual(got, [])
+
+    def test_the_form_the_check_the_fight_and_what_is_named_go_by_one_table(self):
+        """Forty pairs could be chosen that no fight ever played, and "It counts in the test fights" stood beside them."""
+        got = ask("""
+const { HELP_GIVES, HELP_WHEN, HELP_NEEDS, effectProblems } = await import(app + 'homebrew/effects.js');
+const { HELP_PLAYED, helpPlays, inert } = await import(app + 'sim/executable.js');
+const { lendOf } = await import(app + 'sim/friends.js');
+const sheet = { proficiencyBonus: 3, abilities: { cha: 16 } };
+const odd = []; let n = 0;
+for (const when of Object.keys(HELP_WHEN)) for (const gives of Object.keys(HELP_GIVES)) {
+  const e = { type: 'friend_help', when, gives, to: 1, ...(HELP_NEEDS.has(gives) ? { amount: 2 } : {}) };
+  const say = [helpPlays(e), inert(e, null, 'written-1') === null, Boolean(lendOf(e, { level: 5, sheet })), gives !== 'move' && !effectProblems(e).length];
+  n += say[0];
+  if (new Set(say).size > 1) odd.push([when, gives, ...say]);
+}
+console.log(JSON.stringify({ odd, n, whens: Object.keys(HELP_PLAYED).sort().join() === Object.keys(HELP_WHEN).sort().join(),
+  not: [['healing', 'edge'], ['healing', 'ac'], ['struck', 'ac'], ['hurt', 'temp'], ['hurt', 'heal'], ['failed', 'sure'], ['miss', 'hit'], ['bonus', 'less'], ['always', 'heal']].filter(([when, gives]) => helpPlays({ when, gives })) }));
+""")
+        self.assertEqual((got["odd"], got["not"], got["whens"]), ([], [], True))
+        self.assertGreater(got["n"], 100)
 
     def test_export_and_import_keep_it_and_an_unknown_one_is_refused(self):
         got = ask("""

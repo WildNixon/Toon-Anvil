@@ -23,7 +23,7 @@ import { acceptSuggestions, isOn } from './mapping.js';
 import { cap, inWords, ownOf } from '../core/store.js';
 import { fingerprint, numberName, readAt, same, withOwnNumbers, writeAt } from './rules.js';
 import { notWeighed, notWeighedWords } from '../sim/executable.js';
-import { bandOf, byOfKey, idOf, isKeptKey, isOlder, isWritten, markOf, olderMarks, rulesFor, WRITTEN } from '../sim/measured.js';
+import { bandOf, byOfKey, idOf, inPoints, isKeptKey, isOlder, isWritten, markOf, olderMarks, rulesFor, WRITTEN } from '../sim/measured.js';
 import { hashString } from '../core/rng.js';
 import { mainAbilities, traitsOf } from '../sim/closest.js';
 import { inFight, spentBy } from '../sim/ownhero.js';
@@ -47,12 +47,12 @@ const mapped = (f) => (f.effects || []).filter((e) => e.type !== 'narrative_only
 let book = { spells: [], mechanics: {} };
 export const useSpells = (known) => { book = { ...known, notCast: known.notCast || book.notCast }; };
 
-/** Of how many features the measure knows something: { all, mapped, counted }. */
-export function countsOf(brew, campaign = null) {
+/** Of how many features the measure knows something: { all, mapped, counted }. `idle`, out of an answer: those that changed nothing when they were played, by their place. */
+export function countsOf(brew, campaign = null, idle = []) {
   const { features } = acceptSuggestions(brew);
   const spent = spentBy(features, book, campaign);
   return { all: features.length, mapped: features.filter((f) => mapped(f).length).length,
-    counted: features.filter((f) => mapped(f).some((e) => inFight(e, spent, book, campaign))).length };
+    counted: features.filter((f, i) => !idle.includes(i) && mapped(f).some((e) => inFight(e, spent, book, campaign))).length };
 }
 /** So little of it was in the measure that its answer says little about the subclass. */
 export const isThin = ({ all, counted }) => counted * 2 < all;
@@ -62,6 +62,9 @@ export const isThin = ({ all, counted }) => counted * 2 < all;
  * such as an armour class for whoever wears no armour, on somebody who does.
  */
 export const isUnseen = ({ after, axes }) => after === 0 && Object.values(axes || { none: 1 }).every((n) => n === 0);
+
+/** Every fight went as it goes for its class without it: judge() played it so, feature by feature. */
+const isIdle = ({ brew, result, campaign }) => Boolean(result.idle?.length) && !countsOf(brew, campaign, result.idle).counted;
 
 const ON_WEAPONS = new Set(['damage_rider', 'attack_bonus', 'damage_bonus', 'extra_attack', 'extra_attacks', 'crit_range', 'unarmed_strike']);
 const onWeapons = (e) => ON_WEAPONS.has(e.type) || (e.type === 'ability_substitution' && Boolean(e.scope?.length) && e.scope.every((s) => s === 'attack')) ||
@@ -106,7 +109,8 @@ export function cautionsOf(item) {
 export function thinWords(item) {
   const { brew, result, campaign } = item;
   if (!result.own && isUnseen(result)) return 'It played every fight just as the other did, so no rule of it was ever used. This does not say that it is balanced.';
-  return isThin(countsOf(brew, campaign)) ? 'Less than half of it was measured, so this does not say that it is balanced.'
+  if (isIdle(item)) return 'It played every fight just as its class does without it, so no rule of it was ever used. This does not say that it is balanced.';
+  return isThin(countsOf(brew, campaign, result.idle)) ? 'Less than half of it was measured, so this does not say that it is balanced.'
     : isHardlySeen(item) ? 'Most of it is hardly seen in these fights.' : '';
 }
 
@@ -129,7 +133,8 @@ export function whyNot(brew, siblings, own = null, campaign = null) {
   const n = countsOf(brew, campaign);
   if (!n.mapped) return `${n.all === 1 ? 'Its one feature is' : `None of its ${n.all} features is`}${n.all === 1 ? ' not' : ''} mapped to a rule, so there is nothing to measure. Open it to add rules by hand.`;
   const left = n.counted ? [] : notWeighed(acceptSuggestions(brew), null, book, campaign);
-  if (left.length) return notWeighedWords(left);
+  const fresh = n.counted ? '' : newRules(brew).words;
+  if (left.length || fresh) return leftWords(brew, left);
   if (!n.counted) return `${many(n.mapped, 'feature is', 'features are')} mapped, but only to rules no fight shows, such as a skill.`;
   return null;
 }
@@ -185,7 +190,7 @@ export const notJudgedWords = (own) => [own.notJudged, !own.judged && 'So nothin
 /** What was said of an item by the measure it had before, in one sentence. Its number is its own: it goes by the band of then, and offers nothing. */
 export function oldWords({ was }) {
   if (was.own) return was.own.line;
-  return `Then, against ${was.against}: ${offWords(was.before, was.left)}. Within ${Math.round(bandOf(was) * 100)}% counted as no large difference.`;
+  return `Then, against ${was.against}: ${offWords(was.before, was.left, bandOf(was))}. Within ${Math.round(bandOf(was) * 100)}% counted as no large difference.`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -269,7 +274,7 @@ export function groupOf(item) {
   const { own } = item.result;
   if (own && (!own.judged || own.hold === 'alone')) return 'unjudged';
   if (changesOf(item.brew, item.result).length) return isConfirmed(item.result) ? 'change' : 'unsure';
-  if (isThin(countsOf(item.brew, item.campaign)) || (!own && isUnseen(item.result)) || isHardlySeen(item)) return 'thin';
+  if (isThin(countsOf(item.brew, item.campaign, item.result.idle)) || (!own && isUnseen(item.result)) || isHardlySeen(item)) return 'thin';
   if (Math.abs(item.result.after) <= bandOf(item.result)) return 'level';
   if (isFloor(item.result)) return 'atleast';
   return own?.hold ? 'held' : 'off';
@@ -284,7 +289,7 @@ export function doubtsOf(item) {
   return [
     result.back && 'You went back to your own numbers.',
     changesOf(brew, result).some((c) => c.hand) && 'A number in it is your own.',
-    isThin(countsOf(brew, campaign)) && 'Less than half of it was measured, so the change may only make up for what is missing.',
+    isThin(countsOf(brew, campaign, result.idle)) && 'Less than half of it was measured, so the change may only make up for what is missing.',
     result.before > 0 && standsBare(item) && BARE_DOUBT,
     result.before < 0 && weaponsOf(item).names.length && 'What it does to attacks with a weapon is hardly seen here, so the change may only make up for that.',
     isWrongWay(result) && (result.before > 0 ? 'It came out too strong, and this should make it stronger still.' : 'It came out too weak, and this should make it weaker still.'),
@@ -296,10 +301,10 @@ export const inKeepAll = (item) => !item.kept && groupOf(item) === 'change' && !
 
 /**
  * 0.39 -> "39% over". The average of damage and toughness, so it is no 39% more damage.
- * With something `left` that is not weighed it is never called under.
+ * With something `left` that is not weighed it is never called under. Near its `band`, when that is told, with a decimal.
  */
-export function offWords(n, left = []) {
-  const by = Math.round(Math.abs(n) * 100);
+export function offWords(n, left = [], band = null) {
+  const by = Number(inPoints(n, band));
   if (by && n < 0 && left?.length) return `at least level (${by}% under without what is not weighed)`;
   return by ? `${by}% ${n > 0 ? 'over' : 'under'}` : 'level';
 }
@@ -314,11 +319,27 @@ export function mostly(result) {
   return `Mostly because ${('dCtl' in result.axes ? AXES_WRITTEN : AXES)[axis][n > 0 ? 1 : 0]}.`;
 }
 
+/**
+ * A subclass saved by an older version, in whose words the app now finds help for friends: that rule is
+ * offered on the bench, and not ticked unasked. { names, words }, words '' when there is none.
+ */
+export function newRules(brew) {
+  const names = (brew.features || []).filter((f) => f.mappingStatus !== 'hand' && (f.suggestions || []).some((s) => s.on === false && s.effect.type === 'friend_help')
+    && !f.suggestions.some((s) => isOn(s) && s.effect.type === 'friend_help')).map((f) => f.name);
+  return { names, words: names.length ? `A new rule was found for ${inWords(names)}: help for friends. Open it and tick it.` : '' };
+}
+/** What no fight weighs, without those of which the reason is only that their new rule is not ticked, and those after it. */
+export function leftWords(brew, left) {
+  const { names, words } = newRules(brew);
+  return [notWeighedWords((left || []).filter((x) => !names.includes(x.name))), words].filter(Boolean).join(' ');
+}
+
 /** What the measure saw of it: "3 of its 6 features are in the measure. 2 are not mapped..." */
-export function seenWords(brew, campaign = null) {
-  const { all, mapped: known, counted } = countsOf(brew, campaign);
+export function seenWords(brew, campaign = null, idle = []) {
+  const { all, mapped: known, counted: could } = countsOf(brew, campaign);
+  const { counted } = countsOf(brew, campaign, idle);
   if (counted === all) return `${all === 1 ? 'Its one feature is' : `All ${all} features are`} in the measure.`;
-  const left = [all - known ? `${all - known} not mapped` : '', known - counted ? `${known - counted} with rules no fight shows` : ''].filter(Boolean);
+  const left = [all - known ? `${all - known} not mapped` : '', known - could ? `${known - could} with rules no fight shows` : '', could - counted ? `${could - counted} that changed nothing in any fight` : ''].filter(Boolean);
   return `${counted} of its ${all} features ${counted === 1 ? 'is' : 'are'} in the measure. Left out: ${inWords(left)}.`;
 }
 

@@ -104,8 +104,9 @@ export function heroOf({ classId, subclassId, sources: rules, campaign, spells, 
       const pressed = (a) => { const i = acts.findIndex((x) => x.when && x.when !== 'forgo' && x.name === (a.from || a.name) && x.action === (a.action === 'bonus' ? 'bonus' : 'action')); return i < 0 ? a : { ...a, cost: a.cost || acts[i].cost, helps: [...[].concat(a.helps || []), ...acts.splice(i, 1)[0].helps] }; };
       sheet.actions = [...sheet.actions.map(pressed), ...acts].map((a) => ({ ...a, lends: [].concat(a.helps || []).map((h) => lendOf({ name: a.name, ...h }, at)).filter(Boolean) }));
       sheet.friends = rules;
-      // "You and your allies gain ...": the hero's own part of what is always there.
-      for (const h of rules) if (h.self && h.when === 'always' && !hasOwn(h)) { if (h.gives === 'ac') sheet.ac += Math.round(h.amount.mean); else if (h.gives === 'save') for (const s of Object.values(sheet.saves)) s.mod += Math.round(h.amount.mean); }
+      // "You and your allies gain ...": the hero's own part of what is always there. Not of one with a price: the sheet is
+      // made before anybody knows whether it was paid, and too little is better than what was not paid for.
+      for (const h of rules) if (h.self && h.when === 'always' && !h.cost && !hasOwn(h)) { if (h.gives === 'ac') sheet.ac += Math.round(h.amount.mean); else if (h.gives === 'save') for (const s of Object.values(sheet.saves)) s.mod += Math.round(h.amount.mean); }
     }
     return sheet;
   };

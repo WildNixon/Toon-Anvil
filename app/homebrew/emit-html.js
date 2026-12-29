@@ -19,7 +19,7 @@
 
 import { classNamed, esc, saveFile } from '../core/store.js';
 import { notWeighedWords } from '../sim/executable.js';
-import { bandOf, nameOf } from '../sim/measured.js';
+import { bandOf, inPoints, nameOf } from '../sim/measured.js';
 import { howGood } from '../sim/scales/how-good.js';
 import { notJudgedWords } from './balance.js';
 
@@ -123,7 +123,8 @@ footer a{color:var(--slag)}
 
 function featurePanels(features, balancedIds = new Set()) {
   return features.map((f) => {
-    const live = (f.effects || []).filter((e) => e.type !== 'narrative_only');
+    const mapped = (f.effects || []).filter((e) => e.type !== 'narrative_only');
+    const live = mapped.filter((e) => e.type !== 'friend_help');
     const changed = balancedIds.has(f.id);
     return `<div class="panel">
       <span class="lvl${changed ? ' accent' : ''}">Level ${f.level}</span>
@@ -132,6 +133,7 @@ function featurePanels(features, balancedIds = new Set()) {
       ${md(f.text)}
       ${live.length ? `<p class="eyebrow">${live.length} live mechanic${live.length > 1 ? 's' : ''}: ${
         live.map((e) => esc(e.type)).join(', ')}</p>` : ''}
+      ${mapped.length > live.length ? '<p class="eyebrow">Help for friends: played in the test fights, not on the sheet</p>' : ''}
     </div>`;
   }).join('');
 }
@@ -159,13 +161,13 @@ function verdictBlock(analysis, across) {
   const { composite, axes, sibling, inBand, word, left = [], changes = [], metricVersion, thin, cautions = [] } = analysis;
   const atleast = word === 'atleast';
   const band = `&plusmn;${Math.round(bandOf(analysis) * 100)}%`;
-  const pct = (v) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(0)}%`;
+  const pct = (v, near = null) => `${v >= 0 ? '+' : '-'}${inPoints(v, near)}%`;
   return `<div class="verdict">
     <div class="eyebrow" style="color:var(--accent)">Balance</div>
     <h2>${thin && !changes.length ? 'Too little was measured to say' : inBand ? 'No large difference seen' : atleast ? 'At least level' : 'Outside the band'}</h2>
     <p>Measured against <strong>${esc(sibling?.name || 'its SRD sibling')}</strong>
       in ${esc(nameOf(analysis.by))}, from level 1 to 20.
-      Composite <strong>${pct(composite)}</strong>
+      Composite <strong>${pct(composite, bandOf(analysis))}</strong>
       ${inBand ? `&mdash; inside the ${band} band.` : atleast ? '&mdash; without what is not weighed, so it is not called weaker.' : `&mdash; outside the ${band} band.`}</p>
     ${[thin, ...cautions].filter(Boolean).map((words) => `<p>${esc(words)}</p>`).join('')}
     ${left.length ? `<p>${esc(notWeighedWords(left))}</p>` : ''}

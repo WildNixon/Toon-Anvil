@@ -22,7 +22,7 @@ import { makeCharacter } from './campaign.js';
 import { inert, notWeighed, ruled } from './executable.js';
 import { playFitted } from './fitted.js';
 import { byOf, CAMPAIGN, rulesFor, WRITTEN } from './measured.js';
-import { unweighed } from './ownhero.js';
+import { inFight, spentBy, unweighed } from './ownhero.js';
 import { scoreWritten } from './written.js';
 
 /** SRD sibling each homebrew subclass is measured against. */
@@ -192,12 +192,46 @@ async function measure(cfg, seeds, pause = null) {
     if (pause) await pause();
   }
   const mean = (k) => runs.reduce((n, r) => n + r.metrics[k], 0) / runs.length;
-  return {
+  const got = {
     stDpr: mean('stDpr'), dpr: mean('dpr'),
     fallRate: mean('fallRate'), wipeRate: mean('wipeRate'), cpa: mean('cpa'),
     downRate: mean('downRate'),
     ...(cfg.campaign ? { hits: mean('hits'), hurt: mean('hurt'), helps: mean('helps') } : {}),
   };
+  runsOf.set(got, runs.slice(0, SURE));
+  return got;
+}
+
+/** With so many sets of dice a feature that never changed a fight is called idle: over 300 fights. */
+const SURE = 3;
+/** The first campaigns behind some means, for idleIn(). */
+const runsOf = new WeakMap();
+/**
+ * The features of a subclass that a fight could show and that changed nothing in any, by their place: an
+ * armour class for whoever wears better armour, a rule whose moment never came. A feature is taken out,
+ * and the same dice are thrown again; one that was seen at work is not tried. What is idle stays out while the
+ * next is tried, so of two that do the same thing one is at work. It costs a campaign for each that is
+ * felt without being named in the first, and SURE for each idle one. `runs`: the first of the subclass as it is.
+ */
+export async function idleIn({ brew, runs = [], sources, monsters, spells, mechanics, maxLevel = 20, campaign = null, pause = null }) {
+  const book = { spells, mechanics, notCast: campaign?.notCast?.spells };
+  const spent = spentBy(brew.features, book, campaign);
+  const seen = runs[0]?.coverage?.features || {};
+  const idle = [];
+  const three = ({ metrics: m }) => JSON.stringify([m.hits, m.hurt, m.helps]);
+  for (const [i, f] of brew.features.entries()) {
+    const rules = (f.effects || []).filter((e) => e.type !== 'narrative_only');
+    if (!rules.some((e) => inFight(e, spent, book, campaign)) || [f.name, ...rules.map((e) => e.name)].some((name) => seen[name])) continue;
+    const less = { ...brew, features: brew.features.map((x, k) => (k === i || idle.includes(k) ? { ...x, effects: [] } : x)) };
+    let same = runs.length > 0;
+    for (let seed = 0; same && seed < Math.min(SURE, runs.length); seed += 1) {
+      same = three(playFitted({ classId: String(brew.class).toLowerCase(), subclassId: brew.id, seed, maxLevel, monsters, spells, mechanics, campaign, sources: { ...sources, homebrew: [less] } })) === three(runs[seed]);
+      // eslint-disable-next-line no-await-in-loop
+      if (pause) await pause();
+    }
+    if (same) idle.push(i);
+  }
+  return idle;
 }
 
 /* ------------------------------------------------------------------ */
@@ -379,6 +413,6 @@ export async function tune(cfg) {
     sibling, siblingB, siblingC, check: checked, baseline: history[0].metrics, baselineScore: history[0].score,
     final: currentMetrics, finalScore: currentScore,
     converged, reason, applied, history, left, by,
-    variant: current,
+    variant: current, runs: runsOf.get(history[0].metrics) || [],
   };
 }

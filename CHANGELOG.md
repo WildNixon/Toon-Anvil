@@ -54,21 +54,37 @@ and are left as they are.
   and when it happens and what it costs. The app reads it out of the words where they say who
   gets what, how much and when, and you can write it by hand or change it. Export and import
   keep it. The sheet does nothing with it: it counts in "Measure balance" and "Balance all"
-  only. The reader misses wordings. On 40 new sentences it read 2 of the 24 that help at first,
-  and after it was mended 23 of the same ones, with no false alarm. The next new text will
-  do worse than that. "Balance all" counts the help but cannot change its numbers yet.
+  only. The reader misses wordings, and it makes no rule of a sentence it does not understand to
+  the last word: a limit such as "against Undead" or "in a tavern" was dropped before, and the
+  rule was wrong. On 20 new sentences, written by whoever mended it and tried once, it read 8 of
+  the 10 plain ones. Of the 10 with a limit or a trap it read one with its limit and left nine
+  alone. None came out wrong. "Balance all" counts the help but cannot change its numbers yet.
+- **Help for friends keeps to its limits.** A price is asked for every gift, also for one that
+  comes with a spell slot or with healing, or is always there. "Once a turn", the kind of
+  damage and "at least 1" are kept. Resistance is given once and not twice. The form offers only
+  the moments that a fight plays, and an older rule with another one is named as not weighed; one
+  of them stopped the whole measurement.
+- **What changed nothing is not called level.** An armour class of 5 for a Fighter in plate
+  came out "5% under" and "No large difference seen". Each feature that left no trace is taken
+  out and the same fights are played again. When nothing changes it is not counted, and with
+  too little left it says "Too little was measured to say".
+- **A subclass saved before this** says "A new rule was found. Open it and tick it." where its
+  words help a friend, and no longer that no fight shows it. Near the line a number has a decimal
+  ("5.2% over"), and help for friends is not called "live", for the sheet does nothing with it.
 - **"Keep all" leaves a strong Monk, Rogue or Wizard alone.** No fight shows what the standard
   subclass of those three gives, so yours stood beside a hero with no subclass and looks
   strong for that. The row says so, and you can still take the change by itself.
 - **What is guessed in that.** The three friends are all alike. A friend gives up nothing for a
-  Reaction spent on the hero's word. How many friends an area reaches is a rule of thumb. That
+  Reaction spent on the hero's word. How many friends an area reaches is a rule of thumb. Foes strike at a hero who heals as at
+  one who helps in another way: by that the Druid stands 0.2 points lower and the Ranger 0.6. That
   the Bard gains so much is accepted. The fold "How good this measure is" says so too.
 - **Foes do more of what their page says.** Their Bonus Actions that ask for a save are played,
   and so are gazes and spells that do no harm but take a turn. A hero is asked for about twice
   as many saves. Walls, curses and what comes only to somebody who is held are still left out.
 - **A hero carries what the subclass trains them with,** at each level where it is better than
   what they had. Training with medium armour was worth nothing to a Wizard, a Druid, a Bard or
-  a Warlock. Now it is worth 4 to 7 points.
+  a Warlock. Now it is worth 4 to 7 points. Left as it is: better weapons are carried from level 1,
+  also when the training comes at level 3, and shields and single weapons give nothing more.
 - **A class of your own beside a standard one.** Where one standard class is clearly the
   closest, more than 11% is a word about the class. Elsewhere it is 18%.
 - For whoever reads the numbers: the standard test campaign is now measure 2. No version that
