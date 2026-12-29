@@ -51,7 +51,7 @@ const seenNow = () => cards.map((c) => `${c.id}:${Boolean(c.seen?.())}`).join('|
 
 export function paint() {
   painted = seenNow();
-  if (cards.some((c) => c.seen)) screen.observe(document.body, { childList: true, subtree: true }); else screen.disconnect();
+  if (cards.some((c) => c.seen)) (screen ||= new MutationObserver(drawn)).observe(document.body, { childList: true, subtree: true }); else screen?.disconnect();
   const { up: card, waiting } = stack(cards.filter((c) => !c.seen?.()), { myTurn: myTurn(), asked });
   if (!card && !waiting) { up?.node.remove(); up = null; return; }
   const key = JSON.stringify([card?.ids, card?.title, card?.text, card?.lines, card?.sign, waiting]);
@@ -89,11 +89,12 @@ export function paint() {
 // one draws it long after it opened, so the screen itself is watched too.
 let soon = null;
 let due = false;
-const screen = new MutationObserver(() => {
+let screen = null;
+const drawn = () => {
   if (due) return;
   due = true;
   setTimeout(() => { due = false; if (cards.length && seenNow() !== painted) paint(); }, 100);
-});
+};
 const lookAgain = () => { clearTimeout(soon); soon = setTimeout(() => { if (cards.length) paint(); }, 250); };
 for (const key of ['mode', 'part']) watch(key, lookAgain);
 export { lookAgain };
