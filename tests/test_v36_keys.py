@@ -1203,7 +1203,8 @@ class Ollama(Kept, LiveServer):
     def jobs(self):
         got = [c["id"] for c in connectors.catalogue()["capabilities"] if "ollama" in (c.get("providers") or [])]
         self.assertGreaterEqual(set(got), {"social_cue", "session_recap", "npc_voice", "connector_test"})
-        return got
+        # Those that read a whole chapter or book go by /api/lot (test_helper_books).
+        return [j for j in got if j not in ("dm_chapter_draft", "dm_book_holes")]
 
     def test_ollama_with_no_words_is_no_answer(self):
         for said in ({"response": ""}, {"response": " \n "}, {}, {"response": None}, {"response": 7}):

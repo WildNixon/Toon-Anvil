@@ -56,8 +56,8 @@ function checklist() {
   // either way.
   const world = el('div', { class: 'check-slot' });
   const paint = (c) => world.replaceChildren(item(Boolean(c), 'A campaign',
-    c === undefined ? 'Looking...' : c ? `${c.name}, day ${c.day}.` : 'The world the evening happens in. Start one on the Deck.',
-    el('button', { class: 'act ghost small', onClick: () => ctx.goToLens('deck') }, c ? 'Open the Deck' : 'Start one')));
+    c === undefined ? 'Looking...' : c ? `${c.name}, day ${c.day}.` : 'The world the evening happens in. Start one on Campaign.',
+    el('button', { class: 'act ghost small', onClick: () => ctx.goToLens('deck') }, c ? 'Open Campaign' : 'Start one')));
   paint(undefined);
   activeCampaign().then((c) => { if (!world.isConnected) return; paint(c || null); paintLimits(c || null); }, () => {});
 

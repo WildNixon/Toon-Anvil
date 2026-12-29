@@ -82,7 +82,8 @@ export function deskSide(S, tab, tools) {
     session.isOpen() ? fold('dice', 'Dice', diceRail(heroes), true) : null,
     session.isOpen() ? fold('words', 'Words', wordsPanel(), true) : null,
     tools.table,
-    S.campaign ? readyList(S.campaign) : null,
+    // The world has it in the middle.
+    S.campaign && S.height?.h !== 'world' ? readyList(S.campaign) : null,
     fold('ambience', 'Ambience', tools.ambience),
     fold('voice', 'Voice', tools.voice));
 }

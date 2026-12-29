@@ -2261,6 +2261,34 @@ class Handler(SimpleHTTPRequestHandler):
         return False, ({"error": why, "needsJoin": who is None},
                        401 if who is None else 403)
 
+    def _may_spend(self) -> tuple | None:
+        """Why this request may ask no model, as (answer, status), or None."""
+        # THE GATE. These are the only routes that can spend the user's
+        # money, and until now they were the only POST routes with no
+        # guard of any kind - so under --lan any phone at the table could
+        # run up the DM's bill, with maxTokens unclamped.
+        #
+        # Loopback-or-DM, the same shape /api/table/open already uses:
+        # solo play on your own machine must not need a token, and once a
+        # table is open only the DM's token spends. Deliberately without
+        # close's local-machine hatch - that hatch is disaster recovery,
+        # and a spending hatch would simply be the hole again.
+        tbl = self._table()
+        if tbl is not None and tbl.read().get("open"):
+            who = tbl.whoami(self._token())
+            if not who:
+                return (
+                    {"ok": False, "error": "join the table first"}, 401)
+            if who.get("role") != "dm":
+                return (
+                    {"ok": False, "error": "only the DM's own key is spent "
+                     "here, and only the DM spends it."}, 403)
+        elif not self._is_local():
+            return (
+                {"ok": False, "error": "with no table open, only the "
+                 "machine running the server may use a connector."}, 403)
+        return None
+
     def _read_json(self, shape: str = "object", deep: bool = False):
         """The request body as JSON, or None when it is not the shape asked.
 
@@ -3278,6 +3306,8 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 if "recapAway" in payload:
                     connectors.save_recap_away(payload["recapAway"])
+                elif "booksAway" in payload:
+                    connectors.save_books_away(payload["booksAway"])
                 elif "rung" in payload:
                     connectors.save_rung(payload["rung"], payload.get("service"), payload.get("model"))
                 elif "job" in payload:
@@ -3312,36 +3342,42 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": wrong}, 400)
             return self._send_json({"ok": True, "sounds": soundpack.listing(DATA / "sounds", whole=True)})
 
+        if parsed.path == "/api/lot":
+            # Several questions about one book, one after the other (tools/lots.py).
+            payload = self._read_json()
+            refusal = self._may_spend()
+            if refusal:
+                return self._send_json(*refusal)
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            tools_on_path()
+            import connectors                              # noqa: PLC0415
+            import lots                                    # noqa: PLC0415
+            try:
+                does = payload.get("do")
+                if does == "terms":
+                    out = lots.terms(payload)
+                elif does == "start":
+                    out = lots.start(payload)
+                elif does == "stop":
+                    out = lots.stop(payload.get("id"))
+                elif does == "taken":
+                    out = lots.taken(payload.get("id"), payload.get("n"), payload)
+                else:
+                    raise lots.Refused("That is not something the helper can be asked. Load the page again.")
+            except lots.Refused as no:
+                return self._send_json({"ok": False, "error": no.words, **no.more}, no.status)
+            return self._send_json(connectors.without_keys({"ok": True, **out}))
+
         if parsed.path.startswith("/api/llm") or parsed.path.startswith("/api/image") \
                 or parsed.path.startswith("/api/sfx"):
             payload = self._read_json()
             if payload is None:
                 return self._send_json({"error": "bad json body"}, 400)
 
-            # THE GATE. These are the only routes that can spend the user's
-            # money, and until now they were the only POST routes with no
-            # guard of any kind - so under --lan any phone at the table could
-            # run up the DM's bill, with maxTokens unclamped.
-            #
-            # Loopback-or-DM, the same shape /api/table/open already uses:
-            # solo play on your own machine must not need a token, and once a
-            # table is open only the DM's token spends. Deliberately without
-            # close's local-machine hatch - that hatch is disaster recovery,
-            # and a spending hatch would simply be the hole again.
-            tbl = self._table()
-            if tbl is not None and tbl.read().get("open"):
-                who = tbl.whoami(self._token())
-                if not who:
-                    return self._send_json(
-                        {"ok": False, "error": "join the table first"}, 401)
-                if who.get("role") != "dm":
-                    return self._send_json(
-                        {"ok": False, "error": "only the DM's own key is spent "
-                         "here, and only the DM spends it."}, 403)
-            elif not self._is_local():
-                return self._send_json(
-                    {"ok": False, "error": "with no table open, only the "
-                     "machine running the server may use a connector."}, 403)
+            refusal = self._may_spend()
+            if refusal:
+                return self._send_json(*refusal)
 
             try:
                 tools_on_path()
@@ -3363,6 +3399,11 @@ class Handler(SimpleHTTPRequestHandler):
                      "the catalogue, so there is no way to know whether it may "
                      "leave this machine or what it should cost. Refusing "
                      "rather than guessing."}, 400)
+
+            import lots                                    # noqa: PLC0415
+            if cap_id in lots.WORKS:
+                return self._send_json({"ok": False, "error": "This one is asked in several questions, and has a press of its own. "
+                                        "Nothing was sent."}, 400)
 
             how = {"/api/llm": "text", "/api/image": "image",
                    "/api/sfx/search": "find", "/api/sfx/generate": "make"}.get(parsed.path)
@@ -3414,7 +3455,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 if how == "text":
                     out = connectors.generate_text(
-                        prompt, now, system=system, max_tokens=max_tokens,
+                        prompt, now, system=system, max_tokens=max_tokens, schema=lots.FORMS.get(str(payload.get("form"))),
                         temperature=_clamp(payload.get("temperature"), 0, 2, 0.9), cap_id=cap_id)
                 elif how == "image":
                     out = connectors.generate_image(prompt, now, size=str(payload.get("size") or "512x512"))
@@ -4260,7 +4301,7 @@ class Handler(SimpleHTTPRequestHandler):
                 said["keys"] = {"mayChange": why is None, "why": why}
                 me = self._viewer()
                 if me is not None and me.get("role") != "dm":
-                    for name in ("jobs", "willDo", "tries", "recapAway", "rungs"):
+                    for name in ("jobs", "willDo", "tries", "recapAway", "booksAway", "ollamaElsewhere", "rungs"):
                         said.pop(name, None)
                     for cap in said["capabilities"]:
                         cap.pop("readyProviders", None)     # it names who was chosen for the pictures
@@ -4271,6 +4312,15 @@ class Handler(SimpleHTTPRequestHandler):
                     "reason": f"connectors unavailable: {type(exc).__name__}",
                     "providers": {},
                 })
+
+        if parts == ["api", "lot"]:
+            # How far it is, and what came: the DM's alone, like all that a model writes.
+            refusal = self._may_spend()
+            if refusal:
+                return self._send_json(*refusal)
+            tools_on_path()
+            import lots                                    # noqa: PLC0415
+            return self._send_json(lots.state())
 
         if parts == ["api", "models"]:
             # Asked with the DM's key, for whoever may choose.

@@ -32,8 +32,9 @@ no choice it is Automatic. For text that is the job's RUNG in the catalogue: a
 list of services and models in order, of which the first that is set up does it,
 with the model on this computer last. The DM may put another model behind a rung
 (`save_rung`), and a page may ask for another rung for one press. The DM's own
-words stay on this computer whatever the rung. A picture is never bought on
-Automatic.
+words stay on this computer whatever the rung, but for two switches the DM may
+turn on: one for recaps, and one for the works that read a book (`BOOK_JOBS`).
+A picture is never bought on Automatic.
 
 A local provider costs nothing, needs no key, and works on a train - which is
 the rest of this project's posture too.
@@ -198,8 +199,9 @@ def save_job(job, service=None, model=None) -> None:
     choice = None
     if service not in (None, "auto"):
         if not _may_do(cap, service):
-            raise NotSaved("Recaps stay on this computer. Turn on the switch for them first."
-                           if job == RECAP and service in KEYS and service in cap["providers"]
+            raise NotSaved("That service cannot do this job." if service not in cap["providers"] or service not in KEYS
+                           else "Recaps stay on this computer. Turn on the switch for them first." if job == RECAP
+                           else "Your books stay on this computer. Turn on the switch for them first." if _reads_books(cap)
                            else "That service cannot do this job.")
         if service in KEYS and not key_for(KEYS[service]):
             raise NotSaved(f"{SERVICE[service]} has no key yet.")
@@ -256,18 +258,29 @@ def rung_choice(rung) -> dict | None:
 def save_recap_away(on) -> None:
     """May a service outside this computer smooth recaps? Turning it on sends
     nothing and chooses nobody. Turning it off lets a chosen service go."""
+    _save_switch(AWAY, (RECAP,), on)
+
+
+def save_books_away(on) -> None:
+    """May a service outside this computer read parts of the DM's books? The same
+    way: on sends nothing, and off lets go of every service that was chosen for it."""
+    _save_switch(BOOKS_AWAY, BOOK_JOBS, on)
+
+
+def _save_switch(name: str, over: tuple, on) -> None:
     if not isinstance(on, bool):
         raise NotSaved("That is neither on nor off.")
     with _secrets_lock:
         data = _read_secrets()
         jobs = data.get(JOBS) if isinstance(data.get(JOBS), dict) else {}
-        jobs.pop(AWAY, None)
+        jobs.pop(name, None)
         if on:
-            jobs[AWAY] = True
+            jobs[name] = True
         else:
-            choice = jobs.get(RECAP)
-            if not (isinstance(choice, dict) and choice.get("service") in LOCAL):
-                jobs.pop(RECAP, None)
+            for job in over:
+                choice = jobs.get(job)
+                if not (isinstance(choice, dict) and choice.get("service") in LOCAL):
+                    jobs.pop(job, None)
         data[JOBS] = jobs
         _write_secrets(data)
 
@@ -355,6 +368,7 @@ class ServiceSaid(Exception):
     """An error a service put inside an answer that calls itself fine."""
 
     status = None                            # of a task, where the answer had one
+    began = False                            # it had begun to answer, so it may count it
 
     def __init__(self, code, words=""):
         super().__init__()
@@ -414,7 +428,7 @@ class Unusable(ValueError):
 def _may_be_billed(exc: Exception) -> bool:
     """Did the request perhaps reach the service, with no word on how it ended?"""
     if isinstance(exc, ServiceSaid):
-        return False
+        return exc.began
     if isinstance(exc, urllib.error.HTTPError):
         return exc.code in (408, 504, 524)       # somebody in between gave up waiting
     if isinstance(exc, http.client.InvalidURL) or isinstance(exc, UnicodeEncodeError) \
@@ -442,8 +456,9 @@ def rung_services(rung) -> tuple:
 
 
 def _rung_of(cap: dict) -> str:
-    """The rung of a job when nobody says another. The DM's own words stay here."""
-    return HERE if cap.get("contentClass") == "user" else cap.get("rung") or "steady"
+    """The rung of a job when nobody says another. The DM's own words stay here,
+    and a book does until the DM turns its switch on."""
+    return HERE if cap.get("contentClass") == "user" and not (_reads_books(cap) and books_away()) else cap.get("rung") or "steady"
 
 
 def _typical(row: dict) -> dict:
@@ -601,12 +616,76 @@ def _ollama_base() -> str:
     return setting("OLLAMA_URL", "http://127.0.0.1:11434")
 
 
-def _ollama_here() -> bool:
-    """Is that Ollama on this computer? The address is the DM's own to set."""
+def _at_home(url: str) -> bool:
+    """Is that address this computer?"""
     try:
-        return urlsplit(_ollama_base()).hostname in ("127.0.0.1", "localhost", "::1")
+        return urlsplit(url).hostname in ("127.0.0.1", "localhost", "::1")
     except ValueError:
         return False
+
+
+_ollama_kept: dict = {}              # address -> (when, its models as it lists them, or None)
+
+
+def _ollama_rows(fresh: bool = False) -> list | None:
+    """The models of that Ollama, as it lists them. None when it does not say."""
+    at = _ollama_base()
+    had = _ollama_kept.get(at)
+    if fresh or not had or time.monotonic() - had[0] > _PROBE_TTL:
+        try:
+            rows = _get_json(f"{at}/api/tags", timeout=5).get("models")
+            rows = [m for m in rows if isinstance(m, dict) and isinstance(m.get("name"), str)] if isinstance(rows, list) else None
+        except Exception:                                  # noqa: BLE001
+            rows = None
+        had = _ollama_kept[at] = (time.monotonic(), rows)
+    return had[1]
+
+
+def _ollama_row(model, rows: list | None) -> dict | None:
+    """A model with no tag is the one called "latest"."""
+    names = (model, f"{model}:latest")
+    return next((m for m in rows or [] if m["name"] in names), None)
+
+
+def _runs_elsewhere(row: dict | None, model) -> bool:
+    """Newer Ollamas list models that run at the company beside those that run here."""
+    return bool((row or {}).get("remote_host") or (row or {}).get("remote_model")) or str(model or "").lower().endswith("cloud")
+
+
+def _ollama_here(model: str | None = None) -> bool:
+    """Is that Ollama on this computer? The address is the DM's own to set. With
+    a model, also: does the model itself run here? One that is not in the list
+    is not here. Nobody can see from here whether a tunnel stands behind the address."""
+    if not _at_home(_ollama_base()):
+        return False
+    if model is None:
+        return True
+    row = _ollama_row(model, _ollama_rows())
+    return bool(row) and not _runs_elsewhere(row, model)
+
+
+def _goes_away(service, model) -> bool:
+    """Does this free model run somewhere else, as far as is known?"""
+    return service == "ollama" and (not _ollama_here() or _runs_elsewhere(_ollama_row(model, _ollama_rows()), model))
+
+
+def _must_stay(cap: dict, service, model, sure: bool = False) -> str | None:
+    """Why the DM's own words may not go to that Ollama, or None. `sure`: it is
+    asked anew which models it has, and one it does not name is refused."""
+    if cap.get("contentClass") != "user" or service != "ollama" or _let_out(cap):
+        return None
+    switch = " The switch for books in Settings, under Helpers, counts for it too." if _reads_books(cap) \
+        else " The switch for recaps in Settings counts for it too." if cap.get("id") == RECAP else " This one sends your own writing, so it may not go there."
+    if not _ollama_here():
+        return f"Your Ollama runs on another computer ({_shown(_ollama_base())}). Nothing was sent.{switch}"
+    rows = _ollama_rows(fresh=sure)
+    row = _ollama_row(model, rows)
+    if _runs_elsewhere(row, model):
+        return f"This model runs at Ollama's own service and not on this computer. Nothing was sent.{switch}"
+    if sure and not row:
+        return "Ollama did not say which models it has, so nothing was sent. Is it started?" if rows is None \
+            else f"Ollama has no model called {model}. Choose another in Settings. Nothing was sent."
+    return None
 
 
 def _sd_base() -> str:
@@ -637,7 +716,7 @@ def _reachable(url: str, timeout: float = 1.5) -> bool:
     """
     try:
         req = urllib.request.Request(url, method="GET")
-        with urllib.request.urlopen(req, timeout=timeout):
+        with (_open_here if _at_home(url) else urllib.request.urlopen)(req, timeout=timeout):
             return True
     except Exception:                                      # noqa: BLE001
         return False
@@ -815,6 +894,8 @@ def describe(*, fresh: bool = False, letters: int = 0, seconds: float = 4.0, run
                    for c in caps if c.get("status") == "built" and not c.get("internal")},
         "rungs": describe_rungs(),
         "recapAway": recap_away(),
+        "booksAway": books_away(),
+        "ollamaElsewhere": None if _ollama_here() else _shown(_ollama_base()),
         "tries": {**{p: plan("connector_test", "text", p) for p in ("anthropic", "openai", *FREE_TRY)},
                   "freesound": plan("sound_test", "find"), "elevenlabs": plan("sound_test", "make", seconds=0.5)},
         "providers": providers,
@@ -838,18 +919,41 @@ LOCAL = ("ollama", "sd-local")
 RECAP = "session_recap"
 AWAY = "recapAway"                          # among the choices of JOBS; only a true `true` is on
 
+# The works that read a book, which has a switch of its own. Each is marked
+# `book` in the catalogue as well, and it takes both.
+BOOK_JOBS = ("dm_screen_draft", "dm_chapter_draft", "dm_book_holes", "dm_fit_fight")
+BOOKS_AWAY = "booksAway"                    # beside the other one, and as strict
+
 
 def recap_away() -> bool:
+    return _switch_on(AWAY)
+
+
+def books_away() -> bool:
+    return _switch_on(BOOKS_AWAY)
+
+
+def _switch_on(name: str) -> bool:
     jobs = _secrets().get(JOBS)
-    return isinstance(jobs, dict) and jobs.get(AWAY) is True
+    return isinstance(jobs, dict) and jobs.get(name) is True
+
+
+def _reads_books(cap: dict) -> bool:
+    return cap.get("id") in BOOK_JOBS and cap.get("book") is True
+
+
+def _let_out(cap: dict) -> bool:
+    """Has the DM said that the words of this job may leave this computer?"""
+    return (cap.get("id") == RECAP and recap_away()) or (_reads_books(cap) and books_away())
 
 
 def _may_do(cap: dict, service) -> bool:
     """May this service have this job at all? The DM's own words stay here."""
     if service not in cap.get("providers", []):
         return False
-    return cap.get("contentClass") != "user" or service in LOCAL \
-        or (cap.get("id") == RECAP and recap_away())
+    return cap.get("contentClass") != "user" or service in LOCAL or _let_out(cap)
+
+
 NO_MODELS = ("sd-local", "freesound")       # nothing to choose there
 
 
@@ -916,7 +1020,15 @@ class _StayHere(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_open = urllib.request.build_opener(_StayHere).open
+_open_out = urllib.request.build_opener(_StayHere).open
+# What is for this computer never goes by a proxy: that is another computer.
+_open_here = urllib.request.build_opener(_StayHere, urllib.request.ProxyHandler({})).open
+
+
+def _open(req, timeout: float):
+    return (_open_here if _at_home(req.full_url) else _open_out)(req, timeout=timeout)
+
+
 BIGGEST = 48 * 1024 * 1024
 
 
@@ -947,6 +1059,151 @@ def _post_json(url: str, payload: dict, headers: dict, timeout: int = TIMEOUT) -
 
 def _get_json(url: str, headers: dict | None = None, timeout: int = 20) -> dict:
     return _json(urllib.request.Request(url, headers=headers or {}), timeout)
+
+
+class Ended(Exception):
+    """The DM pressed Stop."""
+
+
+class Line:
+    """One call that is under way, so that another thread can end it."""
+
+    def __init__(self):
+        self.ended, self.sock, self._lock = False, None, threading.Lock()
+
+    def _keep(self, sock) -> None:
+        with self._lock:
+            self.sock = sock
+        if self.ended:
+            raise Ended
+
+    def end(self) -> None:
+        self.ended = True
+        with self._lock:
+            sock = self.sock
+        if sock is not None:
+            try:
+                socket.socket.shutdown(sock, socket.SHUT_RDWR)     # whoever waits at it wakes up
+            except (OSError, ValueError):
+                pass                                               # it was over already
+
+    def _held(self, http_class):
+        def make(host, **kw):
+            conn = http_class(host, **kw)
+            was = conn.connect
+
+            def connect():
+                was()
+                self._keep(conn.sock)
+            conn.connect = connect
+            return conn
+        return make
+
+    def open(self, req, timeout: float):
+        line = self
+
+        class Http(urllib.request.HTTPHandler):
+            def do_open(self, http_class, req, **kw):
+                return super().do_open(line._held(http_class), req, **kw)
+
+        class Https(urllib.request.HTTPSHandler):
+            def do_open(self, http_class, req, **kw):
+                return super().do_open(line._held(http_class), req, **kw)
+        more = [urllib.request.ProxyHandler({})] if _at_home(req.full_url) else []
+        return urllib.request.build_opener(_StayHere, Http, Https, *more).open(req, timeout=timeout)
+
+
+# How long nothing at all may come before it counts as gone. A service sends a
+# sign of life while it thinks. A model on this computer reads a long text in silence.
+SILENCE, SILENCE_HERE = 300, 1800
+
+
+def _as_it_comes(url: str, payload: dict, headers: dict, line: Line, timeout: float):
+    """The pieces of a long answer, one after the other."""
+    req = urllib.request.Request(url, data=json.dumps({**payload, "stream": True}).encode("utf-8"), method="POST",
+                                 headers={"Content-Type": "application/json", **headers})
+    size = 0
+    try:
+        line._keep(None)                                   # the socket of the question before says nothing of this one
+        with line.open(req, timeout) as resp:
+            while raw := resp.readline(BIGGEST + 1):
+                if line.ended:
+                    raise Ended
+                size += len(raw)
+                if size > BIGGEST:
+                    raise Unusable("too big")
+                text = raw.strip()
+                if text.startswith(b"data:"):
+                    text = text[5:].strip()
+                elif not text.startswith(b"{"):
+                    continue                               # its name, or a sign of life
+                if text == b"[DONE]":
+                    return
+                try:
+                    piece = json.loads(text)
+                except ValueError as err:
+                    raise Unusable("not json") from err
+                if not isinstance(piece, dict):
+                    raise Unusable("not an object")
+                err = piece.get("error")
+                if err:
+                    code = err.get("code") if isinstance(err, dict) else 0
+                    said = ServiceSaid(code if isinstance(code, int) else KINDS.get(err.get("type"), 0) if isinstance(err, dict) else 0,
+                                       err.get("message") if isinstance(err, dict) else "")
+                    said.began = size > len(raw)
+                    raise said
+                yield piece
+        if line.ended:                                     # a closed line can look like the end of the answer
+            raise Ended
+    except Exception:
+        if line.ended:                                     # whatever the closed line looked like from here
+            raise Ended from None
+        raise
+
+
+# What Anthropic calls an error in the middle of an answer, as the number it is outside one.
+KINDS = {"overloaded_error": 529, "api_error": 500, "timeout_error": 504, "rate_limit_error": 429,
+         "authentication_error": 401, "permission_error": 403, "billing_error": 402, "not_found_error": 404, "invalid_request_error": 400}
+
+
+def _whole(service: str, url: str, payload: dict, headers: dict, line: Line | None, timeout: float = TIMEOUT) -> dict:
+    """Ask, and give the answer in the form it has when it comes at once. With a
+    `line` it is read as it comes, so that minutes are no matter and Stop works."""
+    if line is None:
+        return _post_json(url, payload, headers, timeout)
+    words, usage, why, over, refused = [], {}, None, False, None
+    pieces = _as_it_comes(url, payload, headers, line, timeout)
+    if service == "ollama":
+        for p in pieces:
+            words.append(p.get("response") or "")
+            if p.get("done"):
+                return {**p, "response": "".join(words)}
+    elif service == "anthropic":
+        for p in pieces:
+            kind = p.get("type")
+            if kind == "message_start":
+                usage.update((p.get("message") or {}).get("usage") or {})
+            elif kind == "content_block_delta":
+                words.append((p.get("delta") or {}).get("text") or "")
+            elif kind == "message_delta":
+                why = (p.get("delta") or {}).get("stop_reason") or why
+                usage.update({k: v for k, v in (p.get("usage") or {}).items() if v is not None})
+            elif kind == "message_stop":
+                return {"content": [{"type": "text", "text": "".join(words)}], "usage": usage, "stop_reason": why}
+    else:
+        for p in pieces:
+            usage = p.get("usage") or usage
+            for c in (p.get("choices") or [])[:1]:
+                if isinstance(c.get("error"), dict):
+                    raise ServiceSaid(c["error"].get("code"), c["error"].get("message"))
+                delta = c.get("delta") or {}
+                words.append(delta.get("content") or "")
+                refused = delta.get("refusal") or refused
+                why = c.get("finish_reason") or why
+                over = over or bool(why)
+        if over:
+            return {"choices": [{"message": {"content": "".join(words), "refusal": refused}, "finish_reason": why}], "usage": usage}
+    raise Unusable("it broke off")
 
 
 def _bearer(name: str) -> dict:
@@ -1139,8 +1396,9 @@ def _done_by(cap_id: str | None, cap: dict) -> tuple[str | None, str | None, str
     service, model = choice["service"], choice.get("model")
     who = SERVICE.get(service, service)
     if not _may_do(cap, service):
-        return None, None, (f"Recaps stay on this computer, so {who} is not used. Settings can change that."
-                            if cap_id == RECAP and service in KEYS and service in cap["providers"]
+        switch = cap_id == RECAP or _reads_books(cap)
+        return None, None, (f"{'Recaps' if cap_id == RECAP else 'Your books'} stay on this computer, so {who} is not used. Settings can change that."
+                            if switch and service in KEYS and service in cap["providers"]
                             else f"{who} cannot do this job. Choose another in Settings.")
     if service in KEYS and not key_for(KEYS[service]):
         return None, None, (f"You chose {who} for this, and its key is gone. "
@@ -1168,8 +1426,8 @@ def plan(cap_id: str | None, how: str, provider: str | None = None, seconds: flo
         row = rung_row(rung)
         if how != "text" or not cap_id or cap.get("internal") or not row:
             refusal = "That is not a rung for this job. Nothing was sent."
-        elif cap.get("contentClass") == "user" and rung != HERE:
-            refusal = "This one sends your own writing, so only a model on this computer may do it."
+        elif cap.get("contentClass") == "user" and rung != HERE and not (_reads_books(cap) and books_away()):
+            refusal = STAYS if _reads_books(cap) else "This one sends your own writing, so only a model on this computer may do it."
         elif secrets_damaged():
             refusal = _done_by(cap_id, cap)[2]
         else:
@@ -1199,6 +1457,8 @@ def plan(cap_id: str | None, how: str, provider: str | None = None, seconds: flo
             # The trial of one key, or a choice from before models were chosen.
             row = rung_row(_rung_of(cap))
             model, name = _behind(row, service) if row else (None, None)
+        if not service and _reads_books(cap):
+            return {"refusal": STAYS if not books_away() else "No model is set up for this. Start Ollama, or add a key in Settings."}
         if not service and local_only:
             # Deliberately NOT falling back to a hosted model. This capability
             # carries the user's own writing, and the whole point of the rule is
@@ -1211,6 +1471,9 @@ def plan(cap_id: str | None, how: str, provider: str | None = None, seconds: flo
         if not service:
             return {"refusal": "no language model is configured. Start Ollama for a "
                                "free local one, or add a key in Settings."}
+        stays = _must_stay(cap, service, model)
+        if stays:
+            return {"refusal": stays}
     elif how == "image":
         if not service and provider and provider != "sd-local":
             return {"refusal": "A paid picture service has to be chosen for the job in Settings first."}
@@ -1245,8 +1508,14 @@ def plan(cap_id: str | None, how: str, provider: str | None = None, seconds: flo
     return {"service": service, "label": SERVICE.get(service, service), "model": model,
             "name": choice.get("name") or name or model, "rung": None if chosen or how != "text" else rung, "cents": None if cents is None else cents * longer,
             "longer": longer, "paid": service in KEYS,
+            # Free, and not here all the same: the page must not say that nothing leaves.
+            **({"away": True} if how == "text" and _goes_away(service, model) else {}),
             "automatic": bool(how == "text" and service in KEYS and not chosen and cap_id != "connector_test" and not rung_choice(rung)),
             **_kept_for(price_of(service, model, prices) if how == "text" else None)}
+
+
+STAYS = ("This reads your book, so only a model on this computer may do it. Start Ollama and pull a model, "
+         "or let a service read parts of your books: Settings, under Helpers.")
 
 
 def _dearer(service: str, model: str | None, prices: dict, tokens: float) -> float:
@@ -1400,14 +1669,26 @@ def _try_retro() -> dict:
 
 
 def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens: int = 400,
-                  temperature: float = 0.9, cap_id: str | None = None) -> dict:
+                  temperature: float = 0.9, cap_id: str | None = None, *, book: str | None = None,
+                  schema: dict | None = None, line: Line | None = None) -> dict:
     """Ask a model for prose. Returns {ok, text, usage} or {ok: False, error}.
 
     `now` is the plan above, as agreed to. Nothing is looked up again here: a
     choice changed in between must not send this somewhere else.
+
+    `book` is a long text that more than one question is about. It goes first
+    and is marked to be remembered, so nothing that changes may stand before it
+    or in `system`; and what is asked for in another form (`schema`) or thought
+    about harder is not found again either. `schema` is the form the answer has
+    to have: a help to the model, and whoever asked checks it. `line`: read it as
+    it comes, and Stop ends it.
     """
     chosen, model = now["service"], now["model"]
-    effort = _effort(capability(cap_id))
+    cap = capability(cap_id) or {}
+    stays = _must_stay(cap, chosen, model, sure=True)
+    if stays:
+        return {"ok": False, "provider": chosen, "model": model, "error": stays}
+    effort = _effort(cap)
     thinking = ROOM_BY_EFFORT[effort]
     if chosen == "openrouter" and cap_id == "connector_test":
         return _try_openrouter()
@@ -1415,16 +1696,20 @@ def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens:
         return _try_retro()
     try:
         if chosen == "ollama":
-            room = len(f"{system or ''}{prompt}".encode("utf-8", "replace")) // LETTERS + max_tokens + 200
-            data = _post_json(f"{_ollama_base()}/api/generate", {
+            whole = "\n\n".join(x for x in (system, book, prompt) if x)
+            room = len(whole.encode("utf-8", "replace")) // LETTERS + max_tokens + 200
+            if book:                         # another size for each question would load the model anew each time
+                room = -(-room // 8192) * 8192
+            data = _whole(chosen, f"{_ollama_base()}/api/generate", {
                 "model": model,
-                "prompt": f"{system}\n\n{prompt}" if system else prompt,
+                "prompt": whole,
                 "stream": False,
+                **({"format": schema} if schema else {}),
                 "options": {"temperature": temperature, "num_predict": max_tokens,
                             # Past its window Ollama drops the beginning without a word.
                             **({"num_ctx": room} if room > 4000 else {})},
-            }, {})
-            return _told({"provider": chosen, "model": model, "capability": cap_id, "here": _ollama_here(),
+            }, {}, line, SILENCE_HERE if line else TIMEOUT)
+            return _told({"provider": chosen, "model": model, "capability": cap_id, "here": not _goes_away(chosen, model),
                           # Ollama counts too, and it costs nothing - recording it
                           # keeps the ledger's arithmetic honest across providers
                           # instead of only where money changed hands.
@@ -1436,13 +1721,18 @@ def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens:
             # No temperature: this version of the API refuses one.
             payload = {
                 "model": model, "max_tokens": max_tokens + thinking,
-                "messages": [{"role": "user", "content": prompt}],
+                "messages": [{"role": "user", "content": prompt if not book else [
+                    {"type": "text", "text": book, "cache_control": {"type": "ephemeral"}},
+                    {"type": "text", "text": prompt}]}],
             }
-            if not re.search(r"claude-3|(haiku|sonnet)-4-5|(opus|sonnet)-4-(0|1|2025)", model):
-                payload["output_config"] = {"effort": effort}
+            how = {} if re.search(r"claude-3|(haiku|sonnet)-4-5|(opus|sonnet)-4-(0|1|2025)", model) else {"effort": effort}
+            if schema:
+                how["format"] = {"type": "json_schema", "schema": schema}
+            if how:
+                payload["output_config"] = how
             if system:
                 payload["system"] = system
-            data = _post_json(f"{ANTHROPIC_URL}/messages", payload, _anthropic_headers())
+            data = _whole(chosen, f"{ANTHROPIC_URL}/messages", payload, _anthropic_headers(), line, SILENCE if line else TIMEOUT)
             u = data.get("usage") or {}
             text = "".join(b.get("text", "") for b in data.get("content", [])
                            if b.get("type") == "text")
@@ -1455,12 +1745,13 @@ def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens:
             return _stopped(out, why, bool(text.strip()))
 
         messages = ([{"role": "system", "content": system}] if system else []) + [
-            {"role": "user", "content": prompt}]
+            {"role": "user", "content": f"{book}\n\n{prompt}" if book else prompt}]
+        form = {"response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": schema}}} if schema else {}
         if chosen == "openrouter":
-            data = _post_json(f"{OPENROUTER_URL}/chat/completions", {
+            data = _whole(chosen, f"{OPENROUTER_URL}/chat/completions", {**form,
                 "model": model, "messages": messages, "temperature": temperature,
                 "max_tokens": max_tokens + thinking, "reasoning": {"effort": effort},
-                "provider": NO_TRAINING}, _bearer("OPENROUTER_API_KEY"))
+                "provider": NO_TRAINING}, _bearer("OPENROUTER_API_KEY"), line, SILENCE if line else TIMEOUT)
             u = data.get("usage") or {}
             first = data["choices"][0]
             if isinstance(first.get("error"), dict):
@@ -1471,13 +1762,13 @@ def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens:
                          first["message"].get("content"), first["message"].get("refusal"),
                          first.get("finish_reason"))
 
-        payload = {"model": model, "messages": messages}
+        payload = {"model": model, "messages": messages, **form, **({"stream_options": {"include_usage": True}} if line else {})}
         if _openai_base() == OPENAI_URL and not re.match(r"gpt-[34]|chatgpt-4", model):
             # The ones that think: no temperature, and another name for the limit.
             payload.update(max_completion_tokens=max_tokens + thinking, reasoning_effort=effort)
         else:
             payload.update(max_tokens=max_tokens, temperature=temperature)
-        data = _post_json(f"{_openai_base()}/chat/completions", payload, _bearer("OPENAI_API_KEY"))
+        data = _whole(chosen, f"{_openai_base()}/chat/completions", payload, _bearer("OPENAI_API_KEY"), line, SILENCE if line else TIMEOUT)
         u = data.get("usage") or {}
         said = data["choices"][0]["message"]
         return _said({"provider": chosen, "model": model, "capability": cap_id,
@@ -1485,6 +1776,10 @@ def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens:
                      said.get("content"), said.get("refusal"),
                      data["choices"][0].get("finish_reason"))
 
+    except Ended:
+        sent = line.sock is not None and chosen in KEYS
+        return {"ok": False, "provider": chosen, "model": model, "ended": True, **({"notKnown": True} if sent else {}),
+                "error": "Stopped. The last question was already sent and may be paid for." if sent else "Stopped."}
     except Exception as exc:                               # noqa: BLE001
         return _failed(chosen, exc, model)
 

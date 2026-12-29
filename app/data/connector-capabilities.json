@@ -13,14 +13,16 @@
   },
   "pricesAsOf": "2026-12",
   "priceNote": "Published list prices, per million tokens, in US cents. They move, and this file does not move with them - treat every figure as 'roughly', and check your provider. The ledger's measured figures are the honest ones.",
-  "_priceRows": "`cacheReadPerMTok` and `cacheWritePerMTok` price words the service has remembered. `over` holds the prices of a call that sends more than `tokens`. `keptDays` is how long the company keeps what is sent to that model.",
+  "_priceRows": "`cacheReadPerMTok` and `cacheWritePerMTok` price words the service has remembered. `over` holds the prices of a call that sends more than `tokens`. `keptDays` is how long the company keeps what is sent to that model. `room` is how many tokens of a book may go to a model in one question, with some to spare: of the service, or of one model.",
   "prices": {
     "ollama": {
       "inPerMTok": 0,
       "outPerMTok": 0,
+      "room": 24000,
       "note": "Local. No key, no request off your machine, no cost."
     },
     "openai": {
+      "room": 100000,
       "inPerMTok": 15,
       "outPerMTok": 60,
       "model": "gpt-4o-mini",
@@ -100,6 +102,7 @@
       "note": "Pictures are asked for square, at the lowest quality: they are kept small."
     },
     "anthropic": {
+      "room": 800000,
       "inPerMTok": 200,
       "outPerMTok": 1000,
       "model": "claude-sonnet-5-6",
@@ -180,16 +183,19 @@
           }
         },
         "claude-haiku-4-5": {
+          "room": 160000,
           "inPerMTok": 100,
           "outPerMTok": 500
         },
         "claude-haiku-4-5-20251001": {
+          "room": 160000,
           "inPerMTok": 100,
           "outPerMTok": 500
         }
       }
     },
     "openrouter": {
+      "room": 100000,
       "note": "Every model has its own price, shown where you choose one. Each answer says what it really cost, and that is what the ledger keeps."
     },
     "sd-local": {
@@ -259,7 +265,7 @@
       "note": "A flat price for each style, for one picture of 256 by 256."
     }
   },
-  "_rungs": "Which model does which work. A rung is a list in order: the first service that has a key does it, and the model on this computer comes last, for whoever has no key. A capability names its `rung`, and how hard the model is to think in `effort` (low, medium or high). The DM may put another model behind a rung in Settings. Work with the DM's own words in it (`contentClass` user) stays on the rung `here` whatever it names. `est` is one typical press, for the price beside the rung.",
+  "_rungs": "Which model does which work. A rung is a list in order: the first service that has a key does it, and the model on this computer comes last, for whoever has no key. A capability names its `rung`, and how hard the model is to think in `effort` (low, medium or high). The DM may put another model behind a rung in Settings. Work with the DM's own words in it (`contentClass` user) stays on the rung `here` whatever it names. The works marked `book` as well read a book: they are on their own rung once the DM has turned the switch for books on, and tools/connectors.py names them too. `est` is one typical press, for the price beside the rung.",
   "rungs": [
     {
       "id": "here",
@@ -460,17 +466,90 @@
       "kind": "llm",
       "status": "built",
       "contentClass": "user",
+      "book": true,
       "rung": "steady",
       "effort": "low",
       "providers": [
-        "ollama"
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
       ],
       "est": {
-        "inTokens": 2600,
+        "inTokens": 4500,
         "outTokens": 500
       },
-      "what": "On the Screen, while you set up: reads one scene and writes a line for each thing the book leaves open, or a monster, a magic item or a map for it. Numbers and rules of those come from the rulebook. You keep, change or throw away each one. It reads the pages of your book, so it stays on this computer.",
+      "what": "On the Screen, while you set up: reads one scene and writes a line for each thing the book leaves open. You keep, change or throw away each one. It reads your book, so it stays on this computer until you let a service read parts of your books, in Settings under Helpers.",
       "insteadOf": "The app has a line of its own for every gap, and you can write yours."
+    },
+    {
+      "id": "dm_chapter_draft",
+      "title": "Draft what a whole chapter leaves open",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "rung": "steady",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 12000,
+        "outTokens": 700
+      },
+      "what": "Reads one chapter and writes a line for each thing the book leaves open in it, a few at a time. It goes on while you do something else, and Stop ends it. The numbers here are for one question. It reads your book, so it stays on this computer until you let a service read parts of your books, in Settings under Helpers.",
+      "insteadOf": "One press fills a chapter with the app's own lines."
+    },
+    {
+      "id": "dm_book_holes",
+      "title": "Read the whole book for holes",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "rung": "deep",
+      "effort": "high",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 130000,
+        "outTokens": 4000
+      },
+      "what": "Reads the book three times over: for people who never get a name, doors that lead nowhere, and threads with no end. Each thing it finds waits as a note on its scene. The numbers here are for one question. It reads your book, so it stays on this computer until you let a service read parts of your books, in Settings under Helpers.",
+      "insteadOf": "You read the book yourself. The app finds what each scene leaves open without a model."
+    },
+    {
+      "id": "dm_fit_fight",
+      "title": "Say how a fight is made to fit the party",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "rung": "steady",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 4500,
+        "outTokens": 300
+      },
+      "what": "The app works out how many foes suit your party. A model then says in the scene why there are more or fewer of them. It never decides what is fair, and it sets no number. It reads your book, so it stays on this computer until you let a service read parts of your books, in Settings under Helpers.",
+      "insteadOf": "The app says how hard each fight is, and you change the number of foes on Combat."
     },
     {
       "id": "dm_scene_idea",

@@ -6,7 +6,7 @@
 import { el, getState, repaint, selfPainting, sign, toast } from '../../core/store.js';
 import { compendium } from '../../core/db.js';
 import { ABILITIES, ABILITY_NAMES, SKILLS } from '../../core/rules2024.js';
-import { PACE, TABS, askWords, duels, forecast, forecastWords, hardness, oddsOf, oddsWords, opensOn, usualDc } from '../../core/screen.js';
+import { PACE, TABS, askWords, duels, forecast, forecastWords, hardness, keepLine, setCounts, oddsOf, oddsWords, opensOn, usualDc } from '../../core/screen.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart, lines } from '../../ui/charts/index.js';
 import { statTile } from '../../ui/kit.js';
@@ -22,6 +22,7 @@ import { thingsBox } from './screen-things.js';
 import { fillWith } from './screen-campaign.js';
 import { bringInBoard, waitingLine } from './bring-in.js';
 import { getReadyBoard } from './get-ready.js';
+import { fitFight, fitWords } from '../../core/fit.js';
 import { box, btn, fine, fold, gapList, keptLines, ownLine, chance, percent, pick } from './screen-parts.js';
 import { prose } from '../../ui/prose.js';
 
@@ -223,6 +224,13 @@ const counts = new Map();       // scene and foe -> how many, when the DM change
 const foeKey = (S, f) => `${S.scene.id}:${f.id}`;
 const foeCount = (S, f) => counts.get(foeKey(S, f)) ?? (f.named ? 0 : f.count);
 const foesChosen = (S) => foesHere(S).map((f) => ({ ...f, n: foeCount(S, f) })).filter((f) => f.n);
+/** The fight of this scene made to fit the party, as core/fit.js works it out, or null. */
+export const fitHere = (S) => fitFight(foesChosen(S).map((f) => ({ id: f.id, name: f.m.name, stat: f.m, count: f.n })), S.heroes.map((d) => d.level));
+/** Have these many of them. A `line` that a model wrote of it goes with them. */
+export async function setFit(S, page, how, line = null) {
+  await S.write(page, (now) => { const next = setCounts(now, how); return line ? keepLine(next, line) : next; });
+  Object.keys(how).forEach((id) => counts.delete(`${page.id}:${id}`));
+}
 /** Those of them of whose kind none is in the fight yet. */
 export const foesWaiting = (S) => (S.scene ? foesChosen(S).filter((f) => !fight.combatants.some((c) => c.monsterId === f.m.id)) : []);
 
@@ -252,6 +260,7 @@ function sceneFoes(S) {
   const count = (f) => foeCount(S, f);
   const set = (f, n) => { counts.set(key(f), Math.max(0, Math.min(20, n))); S.redraw(); };
   const chosen = foesChosen(S);
+  const fit = S.run ? null : fitHere(S);
   const { xp, word } = hardness(chosen.map((f) => ({ stat: f.m, count: f.n })), S.heroes.map((d) => d.level));
   return box('Foes of this scene', foes.map((f) => el('div', { class: 'desk-row' },
     el('div', { class: 'stepper' }, btn('-', () => set(f, count(f) - 1), { name: `One fewer: ${f.m.name}`, keep: `scr:foe-:${f.id}` }), el('strong', { class: 'num' }, String(count(f))),
@@ -259,6 +268,7 @@ function sceneFoes(S) {
     el('button', { type: 'button', class: 'book-link grow', title: 'Read the stat block', onClick: () => openMonster(f.id) }, f.m.name),
     el('span', { class: 'muted fine' }, `CR ${f.m.crText ?? f.m.cr ?? '?'}${f.named ? '. Only named here' : ''}`))),
   S.heroes.length && chosen.length ? fine(`${word} for this party, ${xp.toLocaleString()} XP.`) : null,
+  fit ? el('p', { class: 'fine' }, `To fit the party: ${fitWords(fit)} `, btn('Do that', () => S.act(() => setFit(S, S.scene, fit.counts)), { name: 'Fit the fight to the party', keep: 'scr:fit' })) : null,
   btn('Put them in the fight', () => S.act(() => foesIn(S)), { kind: 'small', keep: 'scr:foes' }));
 }
 

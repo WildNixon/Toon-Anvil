@@ -1,7 +1,6 @@
 /**
  * What somebody adds to a scene that the book does not have: a monster, a magic
- * item, a map. Written by hand or by a model on this computer; the way it is
- * kept is the same.
+ * item, a map. Written by hand or by a model; the way it is kept is the same.
  *
  *   page.run.things = [{ id, kind, name, text, like, record?, picture?, by }]   kept
  *   page.ideas      = [{ id, kind, name, text, like }]     a model's, not kept
@@ -20,7 +19,7 @@
  */
 
 import { CR_XP } from './rules2024.js';
-import { bare, draftAsk, madeOf } from './screen.js';
+import { bare, draftAsk, madeOf, sceneOf, withCounts } from './screen.js';
 import { longHash } from './pages.js';
 
 export const THINGS = { foe: 'monster', item: 'magic item', map: 'map' };
@@ -30,6 +29,8 @@ const cut = (s, n) => str(s).replace(/\s+/g, ' ').trim().slice(0, n);
 const whole = (x) => x && typeof x === 'object' && Object.hasOwn(THINGS, x.kind) && typeof x.id === 'string' && str(x.name).trim();
 
 export const thingsOf = (page, kind = null) => list(page?.run?.things).filter((x) => whole(x) && (!kind || x.kind === kind));
+/** The foes of a scene: the book's, as many as the DM fitted to the party, and those the DM added. */
+export const foesOf = (page, read = sceneOf(page)) => withCounts(page, [...read.foes, ...thingsOf(page, 'foe').filter((x) => x.record).map((x) => ({ id: x.record, count: 1 }))]);
 export const ideasOf = (page, kind = null) => list(page?.ideas).filter((x) => whole(x) && (!kind || x.kind === kind));
 
 const clean = (x) => ({ id: x.id, kind: x.kind, name: cut(x.name, 80), like: str(x.like),

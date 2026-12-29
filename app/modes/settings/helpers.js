@@ -7,9 +7,9 @@
  * and who may change them all come from the server: this only shows them.
  */
 
-import { el } from '../../core/store.js';
-import { chooseRung, inCents, modelsOnRung, money } from '../../core/providers.js';
-import { amountField, isBusy, whyNoKeys } from './keys.js';
+import { el, toast } from '../../core/store.js';
+import { chooseRung, inCents, letBooksAway, modelsOnRung, money } from '../../core/providers.js';
+import { amountField, isBusy, once, whyNoKeys } from './keys.js';
 import { choose, listFor, modelList, openList } from './jobs.js';
 
 const line = (text, style = '') => el('p', { class: 'muted', style: `font-size:14px;margin:6px 0 0;${style}` }, text);
@@ -29,7 +29,7 @@ function rungRow(rung, ctx) {
   row.append(el('div', { style: 'display:flex;gap:4px 10px;align-items:baseline;flex-wrap:wrap' },
     el('strong', {}, rung.name),
     el('span', { class: 'rung-model', style: 'flex:1 1 180px;min-width:0;overflow-wrap:anywhere' },
-      rung.service ? `${rung.modelName}, ${rung.service === 'ollama' ? 'on this computer' : `at ${rung.label}`}` : 'No model yet'),
+      rung.service ? `${rung.modelName}, ${rung.service === 'ollama' ? (ctx.caps.ollamaElsewhere ? `on another computer, ${ctx.caps.ollamaElsewhere}` : 'on this computer') : `at ${rung.label}`}` : 'No model yet'),
     rung.service ? el('span', { class: 'muted', style: 'font-size:14px' }, rung.cents === 0 ? 'free' : `${inCents(rung.cents)} a press`) : null));
   row.append(line(rung.for));
   if (rung.refusal) row.append(warning(rung.refusal));
@@ -75,6 +75,27 @@ function limits(ctx) {
     ctx.spend.budgetCents ? line(`Your cap of ${dollars(ctx.spend.budgetCents)} for everything stays as well. It is further down, under What you have spent.`) : null].filter(Boolean);
 }
 
+/** May a service read the DM's books? Off until the DM says so, and what it means stands beside it. */
+function books(ctx) {
+  const { caps } = ctx;
+  const on = caps.booksAway === true;
+  const kept = [...new Set(caps.rungs.filter((r) => r.keptDays).map((r) => r.modelName))];
+  const flip = () => once('books-away', ctx.redraw, async () => {
+    const r = await letBooksAway(!on);
+    await ctx.recheck();
+    toast(!r.ok ? `Not saved. ${r.reason}` : on ? 'Your books stay on this computer.' : 'A service may read parts of your books now. Each press says who, and for how much.', r.ok ? 'ok' : 'bad');
+  });
+  return [el('h3', { style: 'margin-top:18px' }, 'Your books'),
+    line(on ? 'You let a service read parts of your books. Every press names the company and the price before anything is sent.'
+      : 'Your books stay on this computer. Every work that reads them uses Here, whatever you choose for the others.'),
+    whyNoKeys(ctx) ? null : el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(on), 'data-act': 'books-away', disabled: isBusy(),
+      style: 'display:flex;margin-top:8px;text-align:left', onClick: flip }, 'Let a service read parts of my books'),
+    line(`With this on, parts of the book leave this computer and go to that company: a scene, a chapter, or the whole book, by what you press. With the whole book go the lines you kept in its scenes, your own too.${kept.length ? ` ${and(kept)} ${kept.length === 1 ? 'keeps' : 'keep'} it for up to ${Math.max(...caps.rungs.map((r) => r.keptDays || 0))} days.` : ''} `
+      + 'Many books may not be passed on. Whether you may is for you to know. Turned off, every service that was chosen for these works is let go.'),
+    caps.ollamaElsewhere ? warning(`Your Ollama runs on another computer (${caps.ollamaElsewhere}), so this switch counts for it too.`)
+      : line('A model in Ollama that runs at its own service, and an Ollama on another computer, count as leaving this one.')].filter(Boolean);
+}
+
 export function helpersPanel(ctx) {
   const kept = ctx.caps.rungs.filter((r) => r.keptDays);
   const names = [...new Set(kept.map((r) => r.modelName))];
@@ -85,7 +106,7 @@ export function helpersPanel(ctx) {
     line('Automatic takes the first service that has a key: Anthropic first, then OpenAI. The model on this computer comes last, and works when there is no key. '
       + 'If you want it to do a work although you have a key, choose Ollama for that rung here, or for one job further down.'),
     ...ctx.caps.rungs.map((r) => rungRow(r, ctx)),
-    line('Your books stay on this computer. Every work that reads them uses Here, whatever you choose for the others.'),
+    ...books(ctx),
     kept.length ? line(`${and(names)}: the company keeps what is sent for up to ${Math.max(...kept.map((r) => r.keptDays))} days.`) : null,
     ...limits(ctx));
 }

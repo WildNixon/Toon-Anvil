@@ -19,7 +19,7 @@ import { thingsBox } from './screen-things.js';
 import { showOdds } from './screen-main.js';
 import { SKILLS } from '../../core/rules2024.js';
 import { callIt } from './callit.js';
-import { box, btn, checkName, fine, fold, gapList, keptLines, line, oddsLine, ownLine } from './screen-parts.js';
+import { box, btn, checkName, fine, fold, gapList, keptLines, line, noticedList, oddsLine, ownLine } from './screen-parts.js';
 
 /* ------------------------------------------------------------------ */
 /* Out of combat                                                       */
@@ -61,9 +61,9 @@ function trapsBox(S) {
 }
 
 function ifsBox(S) {
-  const kinds = ['if', 'own'];
+  const kinds = ['if', 'own', 'hole-door', 'hole-thread'];
   return box('If they...', S.found.ifs.map((i) => el('div', { class: 'scr-if' }, el('p', { class: 'scr-when' }, `If ${i.when}`), el('p', {}, i.text.charAt(0).toUpperCase() + i.text.slice(1)))),
-    keptLines(S, 'out', kinds), gapList(S, 'out', kinds), S.found.ifs.length || !S.run ? null : keptLines(S, 'out', kinds).length ? null : fine('Nothing is written down. Let it work, and let it cost them time.'), ownLine(S, 'out'));
+    keptLines(S, 'out', kinds), noticedList(S, 'out'), gapList(S, 'out', kinds), S.found.ifs.length || !S.run ? null : keptLines(S, 'out', kinds).length ? null : fine('Nothing is written down. Let it work, and let it cost them time.'), ownLine(S, 'out'));
 }
 
 /* ---- the road ---- */
@@ -72,7 +72,7 @@ let form = null;
 
 const saveRoad = (S, change) => S.save((c) => { c.screen = { ...(c.screen || {}), road: change(roadOf(c)) }; });
 
-function roadBox(S) {
+export function roadBox(S) {
   if (!S.campaign) return null;
   const road = roadOf(S.campaign);
   const more = [...keptLines(S, 'out', ['road']), ...gapList(S, 'out', ['road'])];
@@ -144,7 +144,7 @@ export function talkTab(S) {
     if (!readyTalkWith([p.id])) toast('A talk is on already. End it first.', 'warn');
   }, { name: `Get a talk ready with ${p.name || 'nobody by name'}`, keep: `scr:talk:${p.id}` });
   const row = (p) => el('div', { class: 'desk-row' }, el('div', { class: 'grow' }, bookLink('people', p.id, p.name || 'No name'), p.notes?.length ? el('p', { class: 'muted fine' }, String(p.notes.at(-1)).replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').slice(0, 140)) : null), talkTo(p));
-  const kept = [...keptLines(S, 'talk'), ...gapList(S, 'talk')];
+  const kept = [...keptLines(S, 'talk'), ...noticedList(S, 'talk'), ...gapList(S, 'talk')];
   return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, socialPanel({ campaign: S.campaign, open: true }),
     kept.length || (S.scene && !S.run) ? box('If they ask for more', kept, ownLine(S, 'talk')) : null),
   el('div', { class: 'cockpit-rail' }, box('People here', here.length ? here.map(row) : fine(S.scene ? 'The scene names nobody the World book knows.' : 'With a scene, the people it names stand here.'),

@@ -262,7 +262,8 @@ class OnTheTable(Drawn):
         phone.wait_for_function("() => parseFloat(document.querySelector('.map-pin').style.left) > 11")
         desk.wait_for_timeout(500)
         self.assertTrue([p for p in self.paths(moved) if "/maps/map-c?changed=pins" in p], "it was saved")
-        self.assertLess(self.size(moved), 20_000)
+        # Not the rulebook: Campaign is on the one screen now, which reads the spells once.
+        self.assertLess(self.size([r for r in moved if "/data/compendium/" not in r.url]), 20_000)
         self.assertLess(self.size(seen), 20_000)
         self.assertEqual(len(base64.b64decode(self.disk("maps", "map-c")["image"].split(",")[1])),
                          len(png(1000, 1000)))

@@ -283,7 +283,7 @@ class Writing(Screens):
         self.assertNotIn("MINEONLY", screen.inner_text("body"))
         self.shot(screen, "written-desk")
         for name, mode, says, where in (("The Weir", "dm-book", "The Weir", ".book-pane h3"), ("We met", "dm-story", "We met Baron Vex", ".feed-row.is-found"),
-                                        ("Vault door", "dm-deck", "Vault door", ".map-editor")):
+                                        ("Vault door", "dm-screen", "Vault door", ".map-editor")):
             self.entry(screen, "Baron Vex")
             screen.locator(".written-row", has_text=name).click()
             self.shows(screen, says, where)

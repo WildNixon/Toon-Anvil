@@ -168,13 +168,18 @@ class Browser(LiveServer):
             c.close()
         super().tearDown()
 
+    UNFOLDED = ("today", "regions", "clocks", "factions", "quests", "calendar", "maps", "charts", "house", "books", "campaigns", "places")
+
     def page(self, *, token=None, role="player", workers="block", last=None, used=False):
         """A device of its own. `workers` off, as on a plain LAN address."""
         ctx = _browser.new_context(viewport=PHONE, service_workers=workers,
                                    reduced_motion="reduce")
         self.contexts.append(ctx)
         keep = {"toonanvil.role": role, "toonanvil.token": token,
-                "toonanvil.lastCharacter": last, "toonanvil.usedServer": self.base if used else None}
+                "toonanvil.lastCharacter": last, "toonanvil.usedServer": self.base if used else None,
+                # The world on Campaign with every part unfolded, as a DM may leave it. A
+                # class that is about what is folded says so (tests/test_campaign_heights.py).
+                "toonanvil.heights": json.dumps({"open": self.UNFOLDED}) if role == "dm" and self.UNFOLDED else None}
         ctx.add_init_script(
             "if (!localStorage.getItem('seeded') && location.protocol.startsWith('http')) {"
             f"const k = {json.dumps({a: b for a, b in keep.items() if b})};"

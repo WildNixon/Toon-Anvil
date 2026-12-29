@@ -96,7 +96,7 @@ function drawAll() {
 /** The menu changed in 3.14, and people know the old one by heart. */
 function movedPanel() {
   const moves = session.isDm()
-    ? [['The Stage', 'Combat'], ['The Deck', 'Campaign, second part'], ['Prep, World, World book, Story, Setup, Lobby', 'Workshop, at the foot of the rail'], ['The rules your table plays by', 'Mechanics, in the Workshop']]
+    ? [['The Stage', 'Combat'], ['The Deck', 'Campaign, at The world'], ['Prep, World, World book, Story, Setup, Lobby', 'Workshop, at the foot of the rail'], ['The rules your table plays by', 'Mechanics, in the Workshop']]
     : [['Play', 'Now for your turn, Hero for your numbers'], ['Inventory and Market', 'Pack'], ['Chronicle and Roleplay', 'Story'], ['Build, Lobby and Settings', "behind your hero's name, at the top"]];
   return el('details', { class: 'panel rivets', id: 'moved' }, el('summary', {}, 'Where did the old screens go?'),
     el('ul', {}, moves.map(([was, now]) => el('li', {}, el('strong', {}, `${was}: `), `${now}.`))));

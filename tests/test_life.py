@@ -436,7 +436,7 @@ class Import(adventure.Mill):
         page.locator(".adv-rows").first.wait_for()
         self.bring(page)
         page.click("[data-keep='adv-open']")
-        page.wait_for_selector("main [data-rendered='dm-screen'] .scr-body")
+        page.wait_for_selector("main [data-rendered='dm-screen'] .scr-body[aria-label='Main']")
         self.assertEqual(page.get_attribute("[data-keep='scr:setup']", "aria-pressed"), "true", "Run hides what is open")
         self.assertIn("still open", page.inner_text("main"))
         page.wait_for_selector("#life:not([data-waits])")

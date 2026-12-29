@@ -22,7 +22,7 @@
  * Pure: ui/life-row.js draws what lifeOf() says, and does what it names.
  */
 
-import { TABS, chapterOf, adventuresIn, draftsOf, isTab, openGaps, opensOn, scenesIn, sceneOf, screenOf } from './screen.js';
+import { HOLES, TABS, chapterOf, adventuresIn, draftsOf, noticedWaits, isTab, openGaps, opensOn, scenesIn, sceneOf, screenOf } from './screen.js';
 import { isObject } from './store.js';
 import { longHash } from './pages.js';
 
@@ -95,6 +95,11 @@ function readying(at, where) {
     if (drafts.length === open.length) return next(`look at ${drafts.length} draft${drafts.length === 1 ? '' : 's'} for ${named(page)}`, 'Look at them', 'drafts', { scene: page.id, tab: open[0].tab });
     return next(`fill ${things(open.length - drafts.length)} in ${named(page)}`, open.length - drafts.length === 1 ? 'Fill it' : 'Fill them', 'fill', { scene: page.id });
   }
+  const noted = [where.scene, ...where.chapter].find((p) => p && noticedWaits(p).length);
+  if (noted) {
+    const notes = noticedWaits(noted);
+    return next(`read ${notes.length} note${notes.length === 1 ? '' : 's'} on ${named(noted)}`, 'Look at them', 'drafts', { scene: noted.id, tab: HOLES[notes[0].kind].tab });
+  }
   if (!at.table.open) return next('ask the players in', 'Open the table', 'host');
   if (!at.players) return next('give the players the code', 'Show the code', 'code');
   return next(`${at.players === 1 ? 'one player is' : `${at.players} players are`} in`, 'Start the session', 'start');
@@ -139,9 +144,10 @@ function playing(at, { scenes, scene }) {
  *   fight      { in, foes, wait, on, who, done }: how many are in it, how many of
  *              those are foes, how many of the scene's foes can still be brought
  *              in, whether it is on, whose turn it is, and the scene whose fight is over
+ *   helper     how far a long work of the helper is, in words, or ''
  *   tab        which tab of the Screen is open. Any other word is another place
  */
-export function lifeOf({ campaign = null, pages = [], reading = null, found = null, players = 0, table = {}, nights = 0, goesOn = false, ended = false, fight = {}, tab = 'main' } = {}) {
+export function lifeOf({ campaign = null, pages = [], reading = null, found = null, players = 0, table = {}, nights = 0, goesOn = false, ended = false, fight = {}, tab = 'main', helper = '' } = {}) {
   const at = { campaign, pages, reading, found, players, table, nights, ended, fight, tab };
   if (!campaign) return { step: 'bring-in', night: null, next: reading || found ? bringing(at) : next('name a campaign, or begin from a book', 'Begin', 'begin') };
   const life = isObject(campaign.life) ? campaign.life : {};
@@ -156,5 +162,5 @@ export function lifeOf({ campaign = null, pages = [], reading = null, found = nu
   // With pages to play, another book is not what comes next.
   const another = Boolean(reading || found) && !where.scenes.length;
   if (another || bookNext(campaign, pages)) return say('bring-in', bringing(at));
-  return say('get-ready', readying(at, where));
+  return say('get-ready', helper ? next(helper, 'See how far', 'helper') : readying(at, where));
 }

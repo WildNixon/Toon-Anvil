@@ -202,7 +202,7 @@ async function seeOpen({ root, campaign }, after) {
 
 /** The whole review, or null when none is open. `after(campaign)` once something was saved. `redraw` paints the screen it
     stands on now, which may be another one than it was opened on, and `home` is what that one is called. */
-export function reviewPanel({ campaign, after, redraw = draws, home = 'Back to the Deck' }) {
+export function reviewPanel({ campaign, after, redraw = draws, home = 'Back to the world' }) {
   if (!open) return null;
   draws = redraw;
   const panel = el('div', { class: 'panel rivets accent adv' }, el('span', { class: 'lvl accent' }, open.review?.places ? 'Places out of a book' : 'An adventure'),
@@ -254,7 +254,7 @@ export function reviewPanel({ campaign, after, redraw = draws, home = 'Back to t
 
   if (rows.length) panel.append(el('h4', {}, 'The parts'), ...[frontLine(rows)].filter(Boolean), el('ul', { class: 'adv-rows' }, rows.map(rowOf)));
   if (review.maps.length) {
-    panel.append(el('p', { class: 'fine' }, `Maps are on ${mapPages(review.maps)} of the book. Add them as pictures under "The map" on the Deck.`));
+    panel.append(el('p', { class: 'fine' }, `Maps are on ${mapPages(review.maps)} of the book. Add them as pictures under Maps, on Campaign.`));
   }
   if (review.monsters.length) panel.append(el('h4', {}, 'The monsters'), el('p', { class: 'muted fine' }, 'They go to your bestiary, and players cannot look them up.'), el('ul', { class: 'adv-rows' }, review.monsters.map(foeOf)));
   if (review.items.length) {

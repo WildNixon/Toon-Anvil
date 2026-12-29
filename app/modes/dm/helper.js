@@ -29,8 +29,10 @@ import { recapWaits, writeRecap } from '../lobby/close.js';
 import { state as fight } from './runner.js';
 import { btn, fine } from './screen-parts.js';
 import { fillWith } from './screen-campaign.js';
-import { canWrite, hold, knowsModels, madeBy, rungName, whoDoes, writingNow } from './screen-model.js';
-import { OFFERS, isFast, offerOf, offersFor, openIn, recapHere, rolled } from './helper-offers.js';
+import { canWrite, couldDo, hold, isHere, knowsModels, madeBy, rungName, stayHere, whoDoes, writingNow } from './screen-model.js';
+import { OFFERS, isFast, offerOf, offersFor, openIn, recapHere, rolled, rungOf } from './helper-offers.js';
+import { askLong, longOpen, longPart } from './long-work.js';
+import { lookAtLot, lotAtWork, lotWords, onLot } from './lots.js';
 import { cueNow } from './social.js';
 import { asDraft, madeLine } from './draft-keys.js';
 import { typing } from './desk-keys.js';
@@ -45,6 +47,8 @@ const KEY = 'toonanvil.helper';
 const pref = { shut: false, here: false, quiet: [], ...(() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })() };
 const remember = (more) => { Object.assign(pref, more); try { localStorage.setItem(KEY, JSON.stringify(pref)); } catch { /* it is open the next time */ } };
 
+stayHere(pref.here);
+
 /* The drafts, for this tab of the browser: { id, offer, campaign, scene, tab, title, text, made, about, typed, seed, turn, cut } */
 const KEPT = 'toonanvil.helper.drafts';
 let drafts = (() => { try { const d = JSON.parse(sessionStorage.getItem(KEPT)); return Array.isArray(d) ? d.filter((x) => x?.id && offerOf(x.offer)) : []; } catch { return []; } })();
@@ -55,7 +59,7 @@ const view = { more: false, asks: null, typed: {}, rung: '', busy: '', trouble: 
 const said = new Map();      // rung -> what the server says of it
 
 
-const listen = () => { life.onMove(() => repaint(CARD)); onSpent(() => { said.clear(); repaint(CARD); lookAtNight(); }); };
+const listen = () => { life.onMove(() => repaint(CARD)); onLot(() => { repaint(CARD); }); lookAtLot(); onSpent(() => { said.clear(); repaint(CARD); lookAtNight(); }); };
 let listening = false;
 
 /* What this evening has cost of its limit. The server holds to it. The card only shows no press that it would refuse. */
@@ -85,7 +89,7 @@ function factsOf({ S, tab }, more = {}) {
  * The rung of a press: what the DM chose for it, else the one of the job. What may not leave has no choice.
  * Another one of a draft is on the rung that draft was asked on (`made`), whatever was chosen since for the next press.
  */
-const rungFor = (o, made = null) => (o.rung === 'here' ? null : (made ? made.on?.rung : view.rung) || (pref.here ? 'here' : null));
+const rungFor = (o, made = null) => (rungOf(o) === 'here' ? null : (made ? made.on?.rung : view.rung) || (pref.here ? 'here' : null));
 /** Who does it at this moment, or null for nobody, or undefined until the server has said. */
 function dealOf(o, made = null) {
   const rung = rungFor(o, made);
@@ -106,7 +110,7 @@ const hereIsOff = () => pref.here && knowsModels() && !canWrite();
 /** [ "Quick, about 0.05 cents", "Sends only what you type" ] */
 const terms = (o, f, deal) => (deal === undefined ? ['Asking what it costs', ''] : !deal ? [hereIsOff() && !view.rung ? 'You chose this computer\'s model, and it does not run now. Start it, or press its button again to use a service' : 'No model is set up for this', '']
   : noRoom(deal) ? [`Tonight's limit of $${(night.most / 100).toFixed(2)} has no room for this`, 'Settings can raise it']
-  : deal.paid ? [`${rungName(deal)}, ${inCents(deal.cents)}`, `Sends only ${o.words(f).leaves}`] : ['Here, free', 'Nothing leaves this computer']);
+  : deal.paid ? [`${rungName(deal)}, ${inCents(deal.cents)}`, `Sends only ${o.words(f).leaves}`] : !isHere(deal) ? ['Your Ollama on another computer, free', `Sends only ${o.words(f).leaves}`] : ['Here, free', 'Nothing leaves this computer']);
 
 /* ------------------------------------------------------------------ */
 /* one press                                                           */
@@ -146,20 +150,20 @@ async function run(id, { typed = '', old = null, made: was = null, about = null,
   let to = null;
   try {
     let since = 0;
-    let ask = await askFor(shown?.service === 'ollama');
+    let ask = await askFor(isHere(shown));
     if (ask.refusal) throw new Error(ask.refusal);
-    const out = shown?.paid ? ask : await askFor(false);
-    const got = await onTerms(o.job, async (agreed) => {
+    const out = !isHere(shown) ? ask : await askFor(false);
+    const got = await onTerms(o.job, async (agreed, deal) => {
       // Who does it was settled a moment ago. Only a model here is given what stands on a page.
-      ask = await askFor(agreed?.service === 'ollama');
+      ask = await askFor(isHere(deal));
       if (ask.refusal) return { ok: false, reason: ask.refusal };
       since = Date.now();
-      return generateText({ capability: o.job, agreed, rung: rung || undefined, system: ask.system, maxTokens: ask.maxTokens, temperature: ask.temperature,
+      return generateText({ capability: o.job, agreed, rung: rung || undefined, system: ask.system, maxTokens: ask.maxTokens, temperature: ask.temperature, form: o.form,
         prompt: turn > 1 ? `${ask.prompt}\n\nThis is try number ${turn}. Make it another one.` : ask.prompt });
     }, { shown: anew ? was?.on || null : shown, rung, letters: out.refusal ? 0 : lettersIn(out.system + out.prompt), words: out.prompt || '', always: o.always === true, ask: o.always ? readFirst(out.prompt) : null });
     if (!got.ok) throw new Error(`${got.reason || 'The model did not answer.'}${costs(got)}`);
     const text = String(got.text || '').trim();
-    const g = f(got.deal?.service === 'ollama');
+    const g = f(isHere(got.deal));
     const made = madeBy(got, Date.now() - since, ask.from || o.words(g).from, typed.trim(), rung);
     const place = o.where?.(g) || tab;
     if (o.lay) {
@@ -172,7 +176,7 @@ async function run(id, { typed = '', old = null, made: was = null, about = null,
       if (odd) throw new Error(`The answer set ${odd.kind} of its own: "${odd.words}". The book and the app have those numbers, so it was thrown away.${costs(got)}`);
       const wrong = !text ? 'The model wrote nothing.' : o.wrong?.(text);
       if (wrong) throw new Error(`${wrong}${costs(got)}`);
-      to = lay({ offer: id, tab: place, scene: scene?.id || null, title: title || o.words(g).title, text, made, about: ask.about || null, typed, seed, turn, cut: got.cut === true }, old, home);
+      to = lay({ offer: id, tab: place, scene: scene?.id || null, title: title || o.words(g).title, text: ask.before ? `${ask.before}\n${text}` : text, made, about: ask.about || null, typed, seed, turn, cut: got.cut === true }, old, home);
     }
     if (home !== (now.S.campaign?.id || '')) toast(`The answer waits in ${S.campaign?.name || 'the other campaign'}`, 'ok');
     if (!anew) { sent(id, typed); view.rung = ''; }
@@ -215,6 +219,15 @@ function takeHand(id, from) {
   if (!node || typing(document.activeElement) || document.querySelector('.sheet-backdrop, dialog[open]')) return;
   node.focus({ preventScroll: true });
   node.scrollIntoView({ block: 'nearest' });
+}
+
+/** Show what a long work would cost, on the card. `more` may name other `scenes` than those of the chapter played next. */
+export function openLong(id, more = {}) {
+  if (lotAtWork()) { toast(`One long thing at a time: ${lotWords()}`, 'warn'); return; }
+  if (pref.shut) remember({ shut: false });
+  askLong(id, factsOf(now, more), rungFor(offerOf(id)), () => repaint(CARD)).catch((err) => toast(err.message || String(err), 'bad'));
+  document.querySelector(`[${CARD}]`)?.scrollIntoView({ block: 'nearest' });
+  document.querySelector('[data-keep="helper:long:no"]')?.focus();
 }
 
 /** Another one, for a draft that stands on a page. */
@@ -300,18 +313,20 @@ function words(key, { label, go, off }) {
 function offerRow(o, f, slow = false) {
   const { title } = o.words(f);
   const deal = dealOf(o);
-  const needs = o.needs?.({ ...f, here: deal?.service === 'ollama' }) || '';
+  const needs = o.needs?.({ ...f, here: isHere(deal) }) || '';
   const open = view.asks === o.id;
   const busy = Boolean(writingNow());
-  const [price, sends] = terms(o, f, deal);
+  // The price of a long one goes by the book, so it is asked for with a press.
+  const [price, sends] = o.long && deal && !noRoom(deal) ? [`${isHere(deal) ? 'Here, free' : rungName(deal)}. It says first what it costs and sends`, ''] : terms(o, f, deal);
   return el('div', { class: 'helper-offer', 'data-offer': o.id },
-    el('button', { type: 'button', class: 'helper-do', 'data-keep': `helper:do:${o.id}`, disabled: busy || !deal || null, 'aria-expanded': needs ? String(open) : null,
+    el('button', { type: 'button', class: 'helper-do', 'data-keep': `helper:do:${o.id}`, disabled: busy || !deal || null, 'aria-expanded': o.long ? String(longOpen() === o.id) : needs ? String(open) : null,
       onClick: () => {
+        if (o.long) { openLong(o.id); return; }
         if (!needs) { run(o.id); return; }
         view.asks = open ? null : o.id;
         repaint(CARD);
         if (!open) document.querySelector(`[data-keep="helper:${o.id}"]`)?.focus();
-      } }, el('strong', {}, view.busy === o.id ? `${title}: it writes` : title), el('span', {}, `${price}.${sends ? ` ${sends}.` : ''}${slow && deal?.paid && (view.rung || !isFast(o.rung)) ? ' It takes longer.' : ''}`)),
+      } }, el('strong', {}, view.busy === o.id ? `${title}: it writes` : title), el('span', {}, `${price}.${sends ? ` ${sends}.` : ''}${slow && deal?.paid && !o.long && (view.rung || !isFast(rungOf(o))) ? ' It takes longer.' : ''}`)),
     needs && open ? words(o.id, { label: needs, off: busy, go: (typed) => run(o.id, { typed }) }) : null);
 }
 
@@ -351,28 +366,30 @@ function card() {
   const elsewhere = waits.length ? el('p', { class: 'fine' }, `${waits.length === 1 ? 'A draft waits' : `${waits.length} drafts wait`} on ${[...new Set(waits.map((d) => TABS[d.tab]))].join(' and ')}. `, btn('Go there', () => S.go(waits[0].tab), { keep: 'helper:there' })) : null;
   const writes = view.busy ? el('p', { class: 'fine', role: 'status' }, 'The model writes. You can go on.') : null;
   const trouble = view.trouble ? el('div', { class: 'strip is-trouble', role: 'alert' }, el('span', { class: 'grow' }, view.trouble), btn('Close', () => { view.trouble = ''; repaint(CARD); }, { name: 'Close this message', keep: 'helper:trouble' })) : null;
-  if (pref.shut) return [head, writes, trouble, elsewhere];
+  const long = longPart(S, { paint: () => repaint(CARD), noRoom, settings });
+  if (pref.shut) return [head, writes, trouble, ...long, elsewhere];
 
-  const fit = offersFor(f);
+  const fit = offersFor(f).filter((o) => !o.long || !(lotAtWork() || longOpen() === o.id));
   const able = fit.filter((o) => dealOf(o) !== null && !noRoom(dealOf(o)));
   // In play only what is fast. The rest is a press further, and says that it takes longer.
-  const first = able.filter((o) => !f.session || isFast(o.rung)).slice(0, MOST);
+  const first = able.filter((o) => !f.session || isFast(rungOf(o))).slice(0, MOST);
   const rest = able.filter((o) => !first.includes(o));
   const ask = offerOf('ask');
   const deal = dealOf(ask);
-  const any = OFFERS.some((o) => whoDoes(o.job));
+  const any = OFFERS.some((o) => couldDo(o.job));
   const known = knowsModels();
+  const lacking = fit.find((o) => rungOf(o) === 'here' && !dealOf(o));
   const lacks = !known ? null : !any ? missing('any', 'No model is set up. One on this computer is free and private. A key for a service makes it quick.')
-    : fit.some((o) => o.rung === 'here' && !dealOf(o)) ? missing('here', `${fit.find((o) => o.rung === 'here' && !dealOf(o)).words(f).title}: only with a model on this computer.`) : null;
+    : lacking ? missing('here', `${lacking.words(f).title}: only with a model on this computer${lacking.book ? ', or when you let a service read your books' : ''}.`) : null;
   const own = ownWay(f);
-  return [head, writes, trouble, elsewhere,
+  return [head, writes, trouble, ...long, elsewhere,
     ...first.map((o) => offerRow(o, f)),
     any ? words('ask', { label: 'Ask in your own words', off: Boolean(writingNow()) || !deal || noRoom(deal), go: (typed) => run('ask', { typed }) }) : null,
-    any ? el('p', { class: 'muted fine helper-terms' }, `${terms(ask, f, deal).filter(Boolean).join('. ')}.`, deal && !deal.paid && f.scene ? ' It reads the scene too.' : '', whoLine([...first, ask])) : null,
+    any ? el('p', { class: 'muted fine helper-terms' }, `${terms(ask, f, deal).filter(Boolean).join('. ')}.`, isHere(deal) && f.scene ? ' It reads the scene too.' : '', whoLine([...first, ask])) : null,
     lacks,
     el('div', { class: 'helper-free' }, el('span', { class: 'fine' }, 'No service:'),
       // It is there while it is chosen, also when that model is off: it is the way back.
-      canWrite() || pref.here ? btn('This computer\'s model', () => { view.rung = ''; remember({ here: !pref.here }); said.clear(); repaint(CARD); }, { pressed: pref.here, keep: 'helper:here' }) : null,
+      canWrite() || pref.here ? btn('This computer\'s model', () => { view.rung = ''; remember({ here: !pref.here }); said.clear(); repaint(CARD); stayHere(pref.here).then(() => now.S.redraw()); }, { pressed: pref.here, keep: 'helper:here' }) : null,
       btn(own.words, own.does, { keep: 'helper:own' }),
       any ? btn('More', () => { view.more = !view.more; repaint(CARD); }, { pressed: view.more, keep: 'helper:more' }) : null),
     ...(view.more && any ? [...rest.map((o) => offerRow(o, f, true)), rungs(f), el('div', { class: 'btnrow' }, settings('Models and keys'))] : [])];

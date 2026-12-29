@@ -207,6 +207,8 @@ def reserve(est: float | None, most: float | None):
     A call goes ahead when the most it may cost still fits beside all that are
     under way. The last bit of a cap would be out of reach that way, so a call
     that is alone needs room only for what it should cost.
+
+    A refusal with `busy` is over as soon as what is under way has ended.
     """
     with _lock:
         cap = budget_cents()
@@ -230,8 +232,9 @@ def reserve(est: float | None, most: float | None):
             under_way = _under_way()
             if spent + under_way + most > cap:
                 if _held:
-                    return no("Another paid call is under way, and your spending cap may not have room "
-                              "for both. Try again when it is done.")
+                    refusal = no("Another paid call is under way, and your spending cap may not have room "
+                                 "for both. Try again when it is done.")[1]
+                    return None, {**refusal, "busy": True}
                 if spent + est > cap:
                     return no("This would go over your spending cap. Raise it in Settings to carry on.")
         refusal = _evening_refusal(est, most)
@@ -262,12 +265,12 @@ def _evening_refusal(est: float | None, most: float | None) -> dict | None:
     if spent >= limit:
         return no(f"Your limit for one evening is {_dollars(limit)}, and {_dollars(spent)} was spent {since}.")
     if est is None or most is None:
-        return {**no(""), "error": "Another call to a model that gives no price is under way, and only one such may be. "
+        return {**no(""), "busy": True, "error": "Another call to a model that gives no price is under way, and only one such may be. "
                                    "Nothing was sent. Try again when it is done."} if None in _held.values() else None
     if spent + _under_way() + most <= limit:
         return None
     if _held:
-        return {**no(""), "error": "Another paid call is under way, and your limit for one evening may not have room "
+        return {**no(""), "busy": True, "error": "Another paid call is under way, and your limit for one evening may not have room "
                                    "for both. Try again when it is done."}
     if spent + est > limit:
         return no(f"This costs about {_dollars(est)}, and {_dollars(spent)} of your {_dollars(limit)} for one evening "

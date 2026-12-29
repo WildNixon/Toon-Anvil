@@ -111,7 +111,7 @@ function paint() {
   container.innerHTML = '';
   if (!campaign) {
     container.append(el('div', { class: 'panel rivets' }, el('h3', {}, 'No campaign yet'),
-      el('p', { class: 'muted' }, 'A prep sheet belongs to a campaign. Begin one in the Lobby or on the Deck.')));
+      el('p', { class: 'muted' }, 'A prep sheet belongs to a campaign. Begin one in the Lobby or on Campaign.')));
     return;
   }
   container.append(el('div', { class: 'desk-pair' }, recapPanel(), nextSession()));

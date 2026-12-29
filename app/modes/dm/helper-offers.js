@@ -23,6 +23,14 @@
  *
  *   lay      (text, made, ask, facts) -> how many of it could be used
  *
+ * `book` is on a work that reads the DM's book. Until the switch for books is on (Settings, Helpers)
+ * it is a work for 'here', whatever its rung.
+ *
+ * A long work asks several questions about a whole chapter or book, in the server (lots.js). It has
+ * instead of `build`
+ *
+ *   work     (facts) -> what core/book-works.js makes of it, or null when there is nothing to ask
+ *
  * `facts` are what helper.js says of this moment. In them `here` is true when a model on
  * this computer answers. Only then may a build() take anything off a page or a person.
  */
@@ -36,7 +44,11 @@ import { THINGS } from '../../core/scene-things.js';
 import { LONGEST, smoothAsk } from '../../core/recap.js';
 import { lettersIn } from '../../core/providers.js';
 import { cueTooLong } from '../../core/social.js';
+import { chapterWork, holesWork, openIn as openAll, settledIn } from '../../core/book-works.js';
+import { fitAsk, fitWords, fitWrong } from '../../core/fit.js';
 import { ideaAsk, layIdea } from './screen-things.js';
+import { fitHere, setFit } from './screen-main.js';
+import { booksOut } from './screen-model.js';
 import { layDrafts } from './screen-campaign.js';
 import { cueNow, keepCue } from './social.js';
 import * as gen from './generators.js';
@@ -85,20 +97,57 @@ const idea = (kind, tab, title) => ({
   where: () => tab,
 });
 
+/** The scenes of the chapter it is about, and its first page: the one the DM pressed, or the one played next. */
+const chapterIn = (f) => f.scenes || f.S.chapter?.scenes || [];
+const bookIn = (f) => f.scenes || f.S.scenes;
+const topIn = (f) => (f.scenes ? { name: f.name } : f.S.chapter?.top);
+
 export const OFFERS = [
   {
-    // The pages of a book, so only a model on this computer does it.
-    id: 'fill', job: 'dm_screen_draft', rung: 'here',
+    // The pages of a book, so only a model on this computer does it, until the DM lets books out.
+    id: 'fill', job: 'dm_screen_draft', rung: 'steady', book: true, form: 'scene',
     when: (f) => (!f.run && f.open.length ? 9 : 0),
-    words: (f) => ({ title: f.open.length > DRAFT_MOST ? `Fill ${DRAFT_MOST} of the ${f.open.length} open things here` : `Fill the ${f.open.length === 1 ? 'open thing' : `${f.open.length} open things`} here`, leaves: '', from: nameOf(f.scene) }),
+    words: (f) => ({ title: f.open.length > DRAFT_MOST ? `Fill ${DRAFT_MOST} of the ${f.open.length} open things here` : `Fill the ${f.open.length === 1 ? 'open thing' : `${f.open.length} open things`} here`, leaves: 'this scene of your book', from: nameOf(f.scene) }),
     build: (f) => {
       const all = openGaps(f.scene);
       const gaps = (f.only ? all.filter((g) => g.id === f.only) : f.open).slice(0, DRAFT_MOST);
       if (!gaps.length) return { refusal: 'Nothing is open there any more.' };
-      return { ...draftAsk(f.scene, gaps, { level: f.S.level, about: f.S.root?.name || f.S.campaign?.name || '' }), maxTokens: 700, temperature: 0.7, known: numbersOf(f.scene, f.S.level) };
+      return { ...draftAsk(f.scene, gaps, { level: f.S.level, about: f.S.root?.name || f.S.campaign?.name || '', form: true }), maxTokens: 1000, temperature: 0.7, known: numbersOf(f.scene, f.S.level) };
     },
     lay: (text, made, ask, f) => layDrafts(f.S, f.scene, ask.gaps, text, made),
     where: (f) => (f.only ? f.tab : f.open[0]?.tab),
+  },
+  {
+    id: 'chapter', job: 'dm_chapter_draft', rung: 'steady', book: true, long: true,
+    when: (f) => { if (f.run || f.session) return 0; const n = openAll(chapterIn(f)).length; return n > f.open.length ? (f.tab === 'campaign' ? 6 : f.tab === 'main' ? 4 : 1) : 0; },
+    words: (f) => { const n = openAll(chapterIn(f)).length; return { title: `Fill the ${n} open thing${n === 1 ? '' : 's'} in this chapter`, leaves: 'this chapter of your book', from: 'the chapter' }; },
+    work: (f) => chapterWork(chapterIn(f), { level: f.S.level, name: topIn(f)?.name || 'the chapter', campaign: f.S.campaign?.id || '' }),
+  },
+  {
+    id: 'holes', job: 'dm_book_holes', rung: 'deep', book: true, long: true,
+    when: (f) => (f.run || f.session || f.S.scenes.length < 2 ? 0 : f.tab === 'campaign' ? 5 : f.tab === 'main' ? 1.5 : 0),
+    words: (f) => ({ title: 'Read the whole book for holes', leaves: `every scene of the book${settledIn(bookIn(f)).length ? ', with the lines you kept in them, your own too,' : ''}`, from: 'the book' }),
+    work: (f) => holesWork(bookIn(f), { name: f.name || f.S.root?.name || f.S.campaign?.name || 'the book', campaign: f.S.campaign?.id || '' }),
+  },
+  {
+    // The app works out how many. The model only says why, in the scene.
+    id: 'fit', job: 'dm_fit_fight', rung: 'steady', book: true, where: () => 'combat',
+    when: (f) => (!f.run && f.tab === 'combat' && f.scene && fitHere(f.S) ? 8.5 : 0),
+    words: () => ({ title: 'Fit this fight to the party', leaves: 'this scene of your book', from: 'the scene, and the app\'s own sums' }),
+    build: (f) => {
+      const fit = f.scene && fitHere(f.S);
+      if (!fit) return { refusal: 'This fight fits the party already, or their number cannot make it fit.' };
+      return { ...fitAsk(f.scene, wordsOf(f.scene), fit), maxTokens: 300, temperature: 0.7, known: null, before: fitWords(fit), about: { scene: f.scene.id, foes: fit.foes, counts: fit.counts } };
+    },
+    wrong: fitWrong,
+    put: async (draft, S) => {
+      const page = S.pages.find((p) => p.id === draft.about.scene);
+      if (!page) throw new Error('That scene is gone.');
+      const now = S.scene?.id === page.id ? fitHere(S) : null;
+      if (!now || JSON.stringify(now.foes) !== JSON.stringify(draft.about.foes)) throw new Error('The fight or the party has changed since, so these numbers fit no more. Ask for another.');
+      await setFit(S, page, draft.about.counts, { id: draft.id, tab: 'combat', kind: 'own', when: '', text: draft.text.split('\n').slice(1).join(' '), by: 'ai' });
+      return 'The fight has the new numbers, and the line is on Combat';
+    },
   },
   {
     id: 'recap', job: 'session_recap', rung: 'here', where: () => 'main',
@@ -174,6 +223,8 @@ export const OFFERS = [
     put: toScene,
   },
 ];
+/** The rung of a work at this moment: a book stays here until the DM lets it out. */
+export const rungOf = (o) => (o.book && !booksOut() ? 'here' : o.rung);
 export const offerOf = (id) => OFFERS.find((o) => o.id === id) || null;
 
 /** Those that fit this moment, the best first. */

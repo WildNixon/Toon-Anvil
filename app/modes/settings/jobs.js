@@ -125,7 +125,7 @@ function recapSwitch(cap, chosen, ctx) {
 
 /** Who does a job when nobody was chosen for it. */
 function automatic(cap, caps) {
-  if (cap.contentClass === 'user') return 'Automatic: this computer';
+  if (cap.contentClass === 'user' && !(cap.book && caps.booksAway === true)) return 'Automatic: this computer';
   if (cap.kind !== 'llm') return AUTOMATIC[cap.kind];
   const rung = caps.rungs?.find((r) => r.id === cap.rung);
   return `Automatic: ${rung ? `${rung.name}${rung.service ? `, ${rung.modelName}` : ''}` : 'see Helpers above'}`;
@@ -171,7 +171,9 @@ export function jobRow(cap, ctx) {
   }
   if (cap.contentClass === 'user' && cap.id !== RECAP) {
     row.append(el('p', { class: 'muted', style: 'font-size:14px;margin:6px 0 0' },
-      'This sends your own writing, so only a model on this computer may do it.'));
+      !cap.book ? 'This sends your own writing, so only a model on this computer may do it.'
+        : caps.booksAway === true ? 'This reads your book. You let a service do that, further up under Helpers.'
+          : 'This reads your book, so only a model on this computer may do it. The switch for that is further up, under Helpers.'));
   }
   if (list) { row.append(modelList(cap, ctx)); return row; }
   if (chosen) {

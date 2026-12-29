@@ -293,6 +293,7 @@ function broughtBox(S) {
     const open = scenes.reduce((n, p) => n + openGaps(p).length, 0);
     return el('div', { class: 'desk-row' }, el('strong', { class: 'grow' }, root.name || 'No name'),
       el('span', { class: 'muted fine' }, `${many(new Set(scenes.map((p) => chapterOf(scenes, p.id))).size, 'chapter')}, ${many(scenes.length, 'scene')}, ${open ? `${open} open` : 'nothing open'}`),
+      scenes.length > 1 && S.can('dm_book_holes') ? btn('Read it for holes', () => S.long('holes', { scenes, name: root.name }), { name: `Let the helper read ${root.name} for holes`, keep: `scr:holes:${root.id}` }) : null,
       root.book ? btn('Look at it again', () => lookThrough(S, { doc: root.book, name: root.name || root.book, as: 'review' }), { name: `Look at it again: ${root.name}` }) : null);
   }), filed.map((name) => el('div', { class: 'desk-row' }, el('strong', { class: 'grow' }, cleanTitle(name)),
     el('span', { class: 'muted fine' }, `${many(S.campaign.filed.filter((f) => f?.book === name).length, 'part')} filed`))));

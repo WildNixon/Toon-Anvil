@@ -9,7 +9,7 @@ import * as session from '../../core/session.js';
 import { changeCampaign } from '../../core/campaign.js';
 import { nextOf, whenWords } from '../../core/nextsession.js';
 import { heroesFor } from '../../core/reveal.js';
-import { adventuresIn, chapterOf, openGaps, readiness } from '../../core/screen.js';
+import { HOLES, adventuresIn, chapterOf, noticedWaits, openGaps, readiness } from '../../core/screen.js';
 import { go, refreshChrome, runScreen } from '../../app.js';
 import { hostTable } from '../lobby/begin.js';
 import { inviteParts } from '../lobby/invite.js';
@@ -26,27 +26,28 @@ const things = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 // Each has a pattern as well as a colour (screen.css), and its number stands in words.
 const PARTS = [['book', 'from the book'], ['dm', 'yours'], ['app', 'filled by the app'], ['open', 'open']];
 
-/** The chapters: [{ top, pages, n: { book, dm, app, open, waiting } }]. What a model wrote and the DM kept counts with the app's. */
+/** The chapters: [{ top, pages, n: { book, dm, app, open, waiting, notes } }]. What a model wrote and the DM kept counts with the app's. */
 export function chaptersOf(scenes) {
   const by = new Map();
   for (const p of scenes) {
     const top = chapterOf(scenes, p.id);
     by.set(top, [...(by.get(top) || []), p]);
   }
-  return [...by].map(([top, pages]) => { const { ai, ...n } = readiness(pages); return { top, pages, n: { ...n, app: n.app + ai } }; });
+  return [...by].map(([top, pages]) => { const { ai, ...n } = readiness(pages); return { top, pages, n: { ...n, app: n.app + ai, notes: pages.reduce((sum, p) => sum + noticedWaits(p).length, 0) } }; });
 }
 
-const wordsOf = (n) => [...PARTS.filter(([k]) => k !== 'open' && n[k]).map(([k, w]) => `${n[k]} ${w}`), n.waiting ? `${n.waiting} with a draft to read` : ''].filter(Boolean).join(', ') || (n.open ? 'Nothing is filled yet' : 'Nothing to get ready here');
+const wordsOf = (n) => [...PARTS.filter(([k]) => k !== 'open' && n[k]).map(([k, w]) => `${n[k]} ${w}`), n.waiting ? `${n.waiting} with a draft to read` : '', n.notes ? `${n.notes} note${n.notes === 1 ? '' : 's'} to read` : ''].filter(Boolean).join(', ') || (n.open ? 'Nothing is filled yet' : 'Nothing to get ready here');
 
 function chapterRow(S, { top, pages, n }) {
   const next = top === S.chapter.top;
   const open = async () => {
-    const page = pages.find((p) => openGaps(p).length) || pages[0];
+    const page = pages.find((p) => openGaps(p).length) || pages.find((p) => noticedWaits(p).length) || pages[0];
     const gap = openGaps(page)[0];
     // Run shows nothing that is open.
-    if (gap) runScreen(false);
+    const note = noticedWaits(page)[0];
+    if (gap || note) runScreen(false);
     if (page.id !== S.scene?.id) await S.pickScene(page.id);
-    S.go(gap?.tab || 'campaign');
+    S.go(gap?.tab || (note ? HOLES[note.kind].tab : 'campaign'));
   };
   return el('li', {}, el('button', { type: 'button', class: `ready-row${next ? ' is-next' : ''}`, 'data-chapter': top.id, 'data-keep': `scr:chapter:${top.id}`, title: n.open ? 'Open the first scene with something to fill' : 'Open the chapter', onClick: open },
     el('span', { class: 'ready-name' }, el('strong', {}, top.name || 'No name'), next ? el('small', {}, 'You play this next') : null),
@@ -73,7 +74,9 @@ function chaptersBox(S) {
   return box('The chapters', el('p', { class: 'ready-only' }, 'Only the chapter you play next has to be ready. The others can wait.'), roots.length + own > 1 ? pick('ready-root', 'The adventure', [...roots.map((r) => [r.id, r.name]), ...(own ? [['own', 'My own pages']] : [])], S.root?.id || 'own', (v) => S.pickRoot(v)) : null,
     rows(all.slice(from, from + 8)), rest.length ? fold('chapters', `${things(rest.length, 'more chapter')}`, rows(rest)) : null,
     el('div', { class: 'ready-foot' }, el('ul', { class: 'ready-key', 'aria-label': 'What the bars show' }, PARTS.map(([k, w]) => el('li', {}, el('span', { class: `ready-swatch is-${k}`, 'aria-hidden': 'true' }), w))),
-      mine.n.open > mine.n.waiting ? btn(`Fill all ${mine.n.open - mine.n.waiting} in it`, () => fillWith(S, mine.pages), { name: `Fill what is open in ${mine.top.name} with the app's lines`, keep: 'scr:ready:fill' }) : null));
+      el('div', { class: 'btnrow' }, mine.n.open > mine.n.waiting ? btn(`Fill all ${mine.n.open - mine.n.waiting} in it`, () => fillWith(S, mine.pages), { name: `Fill what is open in ${mine.top.name} with the app's lines`, keep: 'scr:ready:fill' }) : null,
+      mine.n.open > mine.n.waiting && S.can('dm_chapter_draft') ? btn('Let the helper draft them', () => S.long('chapter', { scenes: mine.pages, name: mine.top.name }), { name: `Let the helper draft what is open in ${mine.top.name}`, keep: 'scr:ready:draft' }) : null,
+      S.scenes.length > 1 && S.can('dm_book_holes') ? btn('Read the book for holes', () => S.long('holes'), { name: 'Let the helper read the whole book for holes', keep: 'scr:ready:holes' }) : null)));
 }
 
 /* ------------------------------------------------------------------ */

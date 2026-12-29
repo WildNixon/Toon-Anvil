@@ -1,16 +1,23 @@
 /**
- * DECK - the campaign as a control panel.
+ * THE CAMPAIGN TAB of the DM's one screen, which was a screen of its own, the
+ * Deck. It has three heights (heights.js): the world is drawn here, a region in
+ * region.js, a place in screen-campaign.js.
  *
- * Today first: the day, the sky, where the party is, the table. Then what the
- * DM moves - clocks, standings, prices - each a chart that is dragged, stepped
+ * The world: the day, the regions on the DM's map, what fills, who holds power
+ * and what waits to be told. Each number is a chart that is dragged, stepped
  * with the arrow keys or typed into (ui/charts/edit.js), and saved and logged
- * the one way there is. Then the chart board, the map and the books.
+ * the one way there is. What is changed now and then is folded, each part
+ * behind its own button, and stays as the DM left it.
+ *
+ * screen-mode.js hangs this in its Campaign tab and gives it `desk`: the screen
+ * as it stands, and where to say that the campaign was changed here. This file
+ * draws itself, so a roll or a talk elsewhere does not draw the maps again.
  *
  * The sky is computed, never stored, so every client derives the same weather
  * from the campaign's seed.
  */
 
-import { getState, setState, plainLinks, el, toast, keeping, whenTyped, giveBack, bothWordings, savedField, sources } from '../../core/store.js';
+import { getState, setState, plainLinks, el, toast, keeping, captureFields, restoreFields, drafts, whenTyped, giveBack, bothWordings, savedField, sources } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { forCampaign, logAfter, wholeLog } from '../../core/events.js';
@@ -38,22 +45,26 @@ import { bookLink, dmTables, chartHeroes, wantedOnDeck } from './shared.js';
 import { linkable } from '../../ui/links.js';
 import { allPages, pagesOf } from '../../core/pages.js';
 import { broughtIn } from '../../core/life.js';
-import * as life from '../../ui/life-row.js';
+import { heightPath, regionPins, regionsOf } from '../../core/heights.js';
+import { allOpen, goHeight, heightNow, heightsBar, isOpen, setOpen, settle, unfold } from './heights.js';
+import { pactLines, regionTab, regionsView } from './region.js';
+import { comingBox, counterButtons, houseBox, placeTab } from './screen-campaign.js';
+import { fold } from './screen-parts.js';
 import { mustFind } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
 import { letGo, lostWords } from './lost-words.js';
 import { openReview, reviewPanel, reviewing } from './adventure.js';
 import { forgetBook } from '../../core/books-read.js';
 import { bench, benchFirst, benchPanel, ingestFromShelf, splitText, useBench } from './bench.js';
-import { offered, questBoard, readQuests, repaintQuests } from './quests.js';
+import { offered, openQuests, questBoard, readQuests, repaintQuests } from './quests.js';
 import { dmSay } from './timeline.js';
-import { readSuggested, suggestedPanel } from './suggested.js';
+import { readSuggested } from './suggested.js';
 import { state as fight, pull, tokensStayOn } from './runner.js';
-import { fillClock, turnDay as passDay } from '../../core/strikes.js';
+import { fillClock, isFull, turnDay as passDay } from '../../core/strikes.js';
 import { aThing, daysOf, isAside, isDone } from '../../core/crafting.js';
 import { tiesOf } from '../../core/ties.js';
 import { calendarPanel } from './calendar.js';
-import { deckDay, dueStrip, once, readEvents, repaintDays } from './days.js';
+import { deckDay, once, readEvents, repaintDays } from './days.js';
 import { dayNow, heldTo, landMade, makers } from './landing.js';
 import { clockSet, dayTurned, finishThem, strikePart } from './strikes.js';
 import { lookAtReady, readyList } from './reveal.js';
@@ -64,6 +75,10 @@ import { standingStep, standingWords } from '../../core/regard.js';
 export const title = 'Deck';
 
 let container = null;
+let screen = null;       // what screen-mode.js gives: { stand(id), took(campaign), reread() }
+let ready = false;       // read once, so there is something to draw
+let painted = null;      // the height that is drawn
+let unfolded = '';       // and what of it was unfolded
 let unsubscribe = null;
 let tables = null;
 let campaign = null;
@@ -92,12 +107,17 @@ function ensureShelfListing() {
   listShelf().then((r) => {
     shelfFetching = false;
     shelfListing = r;
-    if (container?.dataset.rendered === 'dm-deck') draw();
+    if (here()) draw();
   });
 }
 
-export async function render(root) {
+/** Is it on the screen? The Campaign tab takes the name off its host when it is left. */
+const here = () => Boolean(container?.isConnected && container.dataset.rendered === 'dm-deck');
+
+/** `read` is every page of the campaign when the screen has only just asked for them. */
+export async function render(root, desk, read = null) {
   container = root;
+  screen = desk;
   useBench({ campaign: () => campaign, amend, draw: deckDraw });
   // Entering the mode re-reads the shelf: it is server state another surface
   // (the workshop drop, the CLI) may have grown since the Deck last looked.
@@ -109,20 +129,26 @@ export async function render(root) {
   freshSlug = highlightSlug;
   landOn = highlightSlug;
   const want = wantedOnDeck();
-  if (want?.map) viewing = want.map;
+  if (want?.map) { viewing = want.map; setOpen('maps', true); }
+  const board = boardWanted();
+  if (board) setOpen('charts', true);
+  // The book lies in the shelf, at the end of the world.
+  if (landOn) setOpen('books', true);
   // All of it at once, and the pages one time for everybody on this screen.
-  const pages = allPages();
+  const pages = read || allPages();
   [tables, pagesHere] = await Promise.all([dmTables(), pages.catch(() => pagesHere), refresh(), readQuests(true, pages), readEvents(true, pages), lookAtReady(pages)]);
+  if (root !== container || !here()) return;
+  ready = true;
   if (want?.pin) openPin(`deck:${want.map}`, want.pin);
   if (want?.adventure) openReview({ ...want.adventure, campaign, redraw: deckDraw });
   draw();
   if (want?.book) await openBook(want.book.slug, want.book.name);
   if (want?.map && mapRecord?.id === want.map) showMap(want.pin);
-  if (boardWanted()) showBoard();
+  if (board) showBoard();
 
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe(['campaigns', 'maps', 'table', 'events', 'characters', 'pages'], async (news) => {
-    const left = () => container.dataset.rendered !== 'dm-deck';
+    const left = () => !here();
     if (left()) {
       unsubscribe?.(); unsubscribe = null; return;
     }
@@ -159,72 +185,155 @@ async function refresh() {
   // tell this screen again, because the change was its own.
   if (mine && campaign?.id === mine.id && String(mine.updatedAt || '') > String(campaign.updatedAt || '')) campaign = mine;
   await readMaps();
+  if (campaign) screen.took(campaign);
   const [, , shared] = await rest;
   encounter = fight.combatants.length ? fight : shared;
   // Struck on another screen, which was closed before it had done the rest.
   if (campaign) {
     finishThem(campaign, (saved) => {
       adopt(saved);
-      if (container.dataset.rendered === 'dm-deck') draw();   // it can be taken back now
+      if (here()) draw();   // it can be taken back now
     });
   }
 }
 
-function draw() { keeping(container, paint); }
-const deckDraw = () => { if (container?.dataset.rendered === 'dm-deck') draw(); };
+/**
+ * What was typed and not sent at a height the DM left, or in a part they
+ * folded, and the lists they had open there: it waits here until its field is
+ * drawn again. Only then: a form that is gone because it was sent has nothing
+ * to wait. A chart's own number is no words, and what whenTyped() holds waits there.
+ */
+const waiting = new Map();
+const WAITS = 'details[data-keep], textarea[data-keep], input[data-keep]:not([type="checkbox"], [type="radio"], [type="file"])';
+
+function draw() {
+  if (!ready) return;
+  const typed = captureFields(container);
+  const mine = new Set([...container.querySelectorAll(WAITS)].filter((n) => !n.closest('.chart') && !drafts.has(n.dataset.keep)).map((n) => n.dataset.keep));
+  const was = `${painted} ${unfolded}`;
+  paint();
+  const there = new Set([...container.querySelectorAll('[data-keep]')].map((n) => n.dataset.keep));
+  restoreFields(container, new Map([...waiting, ...typed]));
+  for (const key of there) waiting.delete(key);
+  if (`${painted} ${unfolded}` === was) return;
+  for (const key of mine) if (typed.has(key) && !there.has(key)) waiting.set(key, { ...typed.get(key), focused: false, untouched: false });
+}
+const deckDraw = () => { if (here()) draw(); };
+
+/**
+ * The screen around this one was drawn. `now` is its campaign. This is drawn
+ * again when it has something new to say, and always when `all`: then it was
+ * something of the tab itself that was pressed.
+ */
+export async function heard(now, { all = false } = {}) {
+  if (!here() || !ready) return;
+  if ((now?.id || null) !== (campaign?.id || null)) {
+    await refresh();
+    if (here()) draw();
+    return;
+  }
+  const newer = now && String(now.updatedAt || '') > String(campaign.updatedAt || '');
+  if (newer) campaign = now;
+  if (all || newer || painted !== heightPath(at()) || painted !== 'world') draw();
+}
+/** The height that is drawn, as the address says it. */
+export const standsAt = () => painted;
+const at = () => heightNow(campaign, screen.stand());
 
 /** Something came in out of a book, or went again: what offered to open it has had its answer. */
 async function cameIn() {
   shelfListing = null;
   freshSlug = null;
   [pagesHere] = await Promise.all([allPages().catch(() => pagesHere), refresh()]);
+  await screen.reread();
 }
 
 function paint() {
-  container.innerHTML = '';
-  life.tell({ campaign, pages: pagesHere });
-  if (reviewing() && !benchFirst()) {
-    container.append(reviewPanel({ campaign, after: cameIn, redraw: deckDraw }));
-    return;
-  }
-  const fresh = freshAdventure();
-  if (fresh) container.append(fresh);
-  if (!campaign) {
-    container.append(newCampaignPanel());
-    return;
-  }
-  const lost = lostWords({ campaign, map: mapRecord, maps, redraw: draw });
-  if (lost) container.append(lost);
-  const desk = () => ({ campaign, log: events, keep: (saved) => { adopt(saved); draw(); }, goTo: (day) => turnDay(null, day) });
-  container.append(dueStrip(desk));
-  container.append(dialsPanel());
-  container.append(readyList(campaign, { always: true }));
-  const asked = suggestedPanel({ campaign, redraw: draw });
-  if (asked) container.append(asked);
-  // A review in progress is THE current work - it jumps to the top rather
-  // than living six panels down where nobody found it. A fresh book-founded
-  // campaign that has not been ingested yet gets a one-line nudge instead.
-  if (bench()) container.append(ingestPanel());
-  else if (campaign.sourceSlug && !broughtIn(campaign, pagesOf(pagesHere, campaign))) {
-    container.append(bookNudge());
-  }
-  // What moves during play stands above what is prepared between two nights.
-  container.append(el('div', { class: 'desk-pair' }, el('div', {}, clocksPanel()),
-    el('div', {}, questBoard({ campaign, events: () => events, onCampaign: adopt }))));
-  container.append(el('div', { class: 'desk-pair' }, el('div', {}, regionsPanel()), el('div', {}, factionsPanel(), coinPanel())));
-  container.append(calendarPanel(desk));
-  container.append(el('div', { 'data-board': '' }, theBoard()));
-  container.append(mapPanel());
-  container.append(el('div', { class: 'desk-pair' }, ...(bench() ? [] : [ingestPanel()]), campaignPanel()));
+  const S = screen.stand();
+  const now = heightNow(campaign, S);
+  const moved = painted !== null && painted !== heightPath(now);
+  painted = heightPath(now);
+  unfolded = allOpen();
+  const drawn = now.h === 'region' ? [regionTab(S, now.id, regionDesk(), draw)]
+    : now.h === 'place' ? [placeTab(now.id === S.scene?.id ? S : screen.stand(now.id), { pinsTo })] : world(S);
+  container.replaceChildren(...[campaign ? heightsBar(now, { campaign, pages: S.pages, scenes: S.scenes }) : null, ...drawn].filter(Boolean));
+  settle(now, { campaign, scene: S.onStage });
+  if (moved) arrive();
 }
+
+/** Another height: its beginning is in sight, and the keyboard is on the way back up. */
+function arrive() {
+  requestAnimationFrame(() => {
+    const bar = container.querySelector('.heights');
+    if (!bar || !here()) return;
+    if (bar.getBoundingClientRect().top < 0) window.scrollTo(0, 0);
+    if (document.activeElement === document.body) bar.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* the world                                                           */
+/* ------------------------------------------------------------------ */
+
+const pair = (...sides) => el('div', { class: 'desk-pair' }, sides.map((inside) => el('div', {}, inside)));
+
+function world(S) {
+  // A review in progress is the current work, and takes the whole of it.
+  if (reviewing() && !benchFirst()) return [reviewPanel({ campaign, after: cameIn, redraw: deckDraw })];
+  const fresh = freshAdventure();
+  if (!campaign) return [fresh, newCampaignPanel()];
+  const desk = () => ({ campaign, log: events, keep: (saved) => { adopt(saved); draw(); }, goTo: (day) => turnDay(null, day) });
+  // The parts that are prepared between two nights, each behind its own button.
+  const rooms = [
+    ['quests', 'Quests', () => [questBoard({ campaign, events: () => events, onCampaign: adopt })]],
+    ['calendar', 'Calendar', () => [calendarPanel(desk)]],
+    ['maps', 'Maps', () => [mapPanel()]],
+    ['charts', 'Charts', () => [el('div', { 'data-board': '' }, theBoard()), pair(coinPanel(), standingsPanel())]],
+    ['house', 'House rules', () => [houseBox(S)]],
+    ['books', 'Books', () => (bench() ? [] : [ingestPanel()])],
+    ['campaigns', 'Campaigns', () => [campaignPanel()]],
+  ];
+  return [fresh, lostWords({ campaign, map: mapRecord, maps, redraw: draw }),
+    // Filing a book is the current work too. A campaign founded on one that was not looked through yet has a line instead.
+    bench() ? ingestPanel() : campaign.sourceSlug && !broughtIn(campaign, pagesOf(pagesHere, campaign)) ? bookNudge() : null,
+    dialsPanel(),
+    el('div', { class: 'heights-rooms', role: 'group', 'aria-label': 'More of the world' }, rooms.map(([key, words]) => unfold(key, key === 'quests' && openQuests(campaign) ? `${words} (${openQuests(campaign)})` : words, draw))),
+    ...rooms.filter(([key]) => isOpen(key)).flatMap(([key, , make]) => make().map((panel) => { panel.dataset.room = key; return panel; })),
+    regionsPanel(),
+    pair(clocksPanel(), [comingBox(S), readyList(campaign, { always: true })]), factionsPanel()];
+}
+
+/** What a region is changed with: the ways this file has already. */
+const regionDesk = () => ({ campaign, tables, change: amendAndDraw, moveParty,
+  priceChart: (id) => chart('prices', 'bars', 'region-price', { edit: EDITS.price, title: 'What things cost here' }, { who: [id] }) });
+
+/* ---- the map the regions stand on, and the pins that lead to a page ---- */
+
+const whole = new Map();       // a map's id -> its whole record, or null while it is read
+/** All the maps with their pins, as far as they are read. The rest comes, and the tab is drawn again. */
+function mapsRead() {
+  const wanted = maps.filter((m) => m.id !== mapRecord?.id && whole.get(m.id)?.stamp !== String(m.updatedAt || ''));
+  for (const m of wanted) whole.set(m.id, { stamp: String(m.updatedAt || ''), map: whole.get(m.id)?.map || null });
+  if (wanted.length) {
+    Promise.all(wanted.map((m) => db.get('maps', m.id).then((map) => { whole.get(m.id).map = map; }, () => {})))
+      .then(() => mapIdle()).then(deckDraw);
+  }
+  return maps.map((m) => (m.id === mapRecord?.id ? mapRecord : whole.get(m.id)?.map)).filter(Boolean);
+}
+/** The one with the most regions on it, and of two alike the one on the table. */
+function worldMap() {
+  const many = (m) => regionPins(m, campaign).length * 2 + (m.id === campaign.mapId ? 1 : 0);
+  return mapsRead().sort((a, b) => many(b) - many(a))[0] || null;
+}
+const pinsTo = (pageId) => mapsRead().flatMap((map) => (map.pins || []).filter((pin) => pin.linkKind === 'page' && pin.linkId === pageId).map((pin) => ({ map, pin })));
 
 /* ------------------------------------------------------------------ */
 /* the charts, and the one way each number is changed                  */
 /* ------------------------------------------------------------------ */
 
 /** A chart of the campaign as it stands, for this screen. */
-const chart = (metric, form, id, more = {}) => drawChart(
-  buildMetric(metric, events, { campaign, seat: 'dm', form }), { id, ...more });
+const chart = (metric, form, id, more = {}, ask = {}) => drawChart(
+  buildMetric(metric, events, { campaign, seat: 'dm', form, ...ask }), { id, ...more });
 
 /**
  * Change the campaign and save it: the only way this screen writes one. The
@@ -244,6 +353,8 @@ async function amend(change) {
 function adopt(saved) {
   if (campaign?.id === saved.id && String(saved.updatedAt || '') >= String(campaign.updatedAt || '')) {
     campaign = saved;
+    // The row at the top and the side go by it as well.
+    screen.took(saved);
   }
 }
 
@@ -316,7 +427,7 @@ async function setClock(id, filled) {
 /** Saved and told: the charts read the log again, and the page is redrawn. */
 async function moved() {
   events = await wholeLog().catch(() => events);
-  if (container.dataset.rendered === 'dm-deck') draw();
+  if (here()) draw();
   return true;
 }
 
@@ -412,7 +523,7 @@ const outOfLog = () => (campaign ? [offered(events, campaign),
 async function hearLog() {
   const was = outOfLog();
   events = await wholeLog().catch(() => events);
-  if (!campaign || container.dataset.rendered !== 'dm-deck') return;
+  if (!campaign || !here()) return;
   const swap = (sel, make) => {
     const host = container.querySelector(sel);
     if (host) keeping(host, () => host.replaceChildren(make()));
@@ -441,9 +552,16 @@ function showBoard() {
  */
 function clocksPanel() {
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Clocks'));
-  panel.append(el('h3', {}, 'Pressure'));
-  const clocks = campaign.clocks || [];
+  panel.append(headed('Clocks', 'clocks', 'Add or change', 'Add or change clocks'));
+  const all = campaign.clocks || [];
+  const tools = isOpen('clocks');
+  // What struck today can still be taken back, so it is in sight. Then those that run, the fullest first: they are
+  // what the DM must see. Those that are done stand last. With the tools all of them stand in their own order.
+  const today = all.filter((c) => c.fired && !c.fired.undone && c.fired.day === campaign.day);
+  const others = all.filter((c) => !today.includes(c)).sort((a, b) => isFull(a) - isFull(b) || b.filled / b.size - a.filled / a.size);
+  const few = Math.max(1, FEW - today.length);
+  const clocks = tools ? all : [...today, ...others.slice(0, few)];
+  const rest = tools ? [] : others.slice(few);
 
   if (!clocks.length) {
     panel.append(el('p', { class: 'muted fine' },
@@ -454,11 +572,19 @@ function clocksPanel() {
   const save = (make, field) => amendAndDraw((c) => { c.clocks = make(c.clocks || []); }, field);
   const change = (c, patch) => save((list) => list.map((x) => (x.id === c.id ? { ...x, ...patch } : x)));
 
-  const rows = el('div', { class: 'clock-cards' });
-  for (const c of clocks) {
+  const cards = () => el('div', { class: `clock-cards${tools ? '' : ' is-few'}` });
+  const rows = cards();
+  const more = cards();
+  for (const c of [...clocks, ...rest]) {
     const row = el('div', { class: 'clock-row', dataset: { id: c.id } });
     row.append(dial({ id: `deck-clock-${c.id}`, label: c.label, filled: c.filled, size: c.size,
       edit: { ...EDITS.clock, onCommit: (_, v) => setClock(c.id, v), label: () => `${c.label} filled` } }));
+    const strike = () => strikePart(c, { campaign, keep: adopt, redraw: moved, change: (patch) => change(c, patch) });
+    if (!tools) {
+      if (c.fired && !c.fired.undone) row.append(strike());
+      (rest.includes(c) ? more : rows).append(row);
+      continue;
+    }
     row.append(el('div', { class: 'clock-tools' },
       el('button', {
         class: 'act small ghost', 'aria-pressed': String(!!c.public), 'data-keep': `clock:show:${c.id}`,
@@ -478,10 +604,14 @@ function clocksPanel() {
           if (window.confirm(`Remove the clock ${c.label}?`)) save((list) => list.filter((x) => x.id !== c.id));
         },
       }, '×')));
-    row.append(strikePart(c, { campaign, keep: adopt, redraw: moved, change: (patch) => change(c, patch) }));
+    row.append(strike());
     rows.append(row);
   }
   if (clocks.length) panel.append(rows);
+  if (!tools) {
+    if (rest.length) panel.append(fold('clocks', `And ${rest.length} more`, more));
+    return panel;
+  }
 
   const label = el('input', {
     type: 'text', placeholder: 'The ritual completes',
@@ -496,8 +626,13 @@ function clocksPanel() {
       save((list) => [...list, clock], label);
     },
   }, 'Start a clock')));
+  panel.append(counterButtons(all, (name, size) => save((list) => [...list, newClock(name, size)])));
   return panel;
 }
+
+const FEW = 3;
+/** The name of a part of the world, with the button that unfolds what changes it. */
+const headed = (name, key, words, spoken) => el('div', { class: 'heights-head' }, el('span', { class: 'lvl' }, name), unfold(key, words, draw, { small: true, name: spoken }));
 
 /** Rename in the small sheet every other one-word question uses. */
 function renameButton(was, most, keep) {
@@ -564,7 +699,7 @@ function dialsPanel() {
   // seven pure calls; players could derive the same week from the public
   // seed, which is the point. Tiles never say 'The sky' and sit below the
   // stats grid, so the flow regexes that read the first match stay true.
-  if (region) {
+  if (region && isOpen('today')) {
     panel.append(el('div', { class: 'eyebrow' }, 'The week ahead'));
     const week = el('div', { class: 'week' });
     forecastFor(tables, {
@@ -584,10 +719,13 @@ function dialsPanel() {
 
   const row = el('div', { class: 'btnrow today-do' });
   row.append(el('button', {
-    class: 'act',
+    class: 'act', 'data-keep': 'scr:day',
     title: 'End the day. Tomorrow has its own sky.',
     onClick: () => turnDay(),
   }, 'Advance the day'));
+  row.append(unfold('today', 'The week, or another day', draw, { small: true }));
+  panel.append(row);
+  if (!isOpen('today')) return panel;
   // The manual hand on the calendar: type a day, go there. Deterministic
   // weather makes any day recomputable, so jumping is honest time travel.
   // (An input's value never appears in textContent - the flow that reads
@@ -596,8 +734,9 @@ function dialsPanel() {
     type: 'number', min: '1', step: '1', placeholder: 'day...',
     'aria-label': 'Jump to day', class: 'is-short', 'data-keep': 'jump-day',
   });
-  row.append(jump);
-  row.append(el('button', {
+  const far = el('div', { class: 'btnrow' });
+  far.append(jump);
+  far.append(el('button', {
     class: 'act ghost',
     title: 'Set the calendar to that day outright',
     onClick: async () => {
@@ -607,8 +746,8 @@ function dialsPanel() {
     },
   }, 'Go to that day'));
   const look = lookButton();
-  if (look) row.append(look);
-  panel.append(row);
+  if (look) far.append(look);
+  panel.append(far);
   return panel;
 }
 
@@ -668,7 +807,7 @@ async function saveMap(map) {
   held.pins = (saved.pins || []).map((p) => Object.assign((held.pins || []).find((x) => x.id === p.id) || {}, p));
   if (held !== map) {
     await mapIdle();
-    if (container.dataset.rendered === 'dm-deck') draw();
+    if (here()) draw();
   }
   return true;
 }
@@ -705,7 +844,7 @@ async function onMaps(work, done = '') {
   let say = done;
   try { await work(); } catch (err) { say = ''; toast(err.message || String(err), 'bad'); }
   await readMaps();
-  if (container.dataset.rendered === 'dm-deck') draw();
+  if (here()) draw();
   // Not before: the name field was still the old map's, and "Added" sent people to it.
   if (say) toast(say, 'ok');
 }
@@ -930,7 +1069,8 @@ async function adoptImage(src, name, field = null) {
 
 function factionsPanel() {
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Factions'));
+  const tools = isOpen('factions') || !campaign.factions.length;
+  panel.append(headed('Factions', 'factions', 'Add or change', 'Add or change factions'));
 
   if (!campaign.factions.length) {
     panel.append(el('h3', {}, 'Who holds power'));
@@ -940,6 +1080,9 @@ function factionsPanel() {
   } else {
     panel.append(rippleLines());
     panel.append(chart('standings', 'diverging', 'deck-standings', { edit: EDITS.standing }));
+    panel.append(...[pactLines(campaign)].filter(Boolean), el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'factions:web',
+      onClick: async () => { const { openWeb } = await import('../../ui/web.js'); await openWeb({ at: `factions/${campaign.factions[0].id}`, after: async () => { await refresh(); deckDraw(); } }); } }, 'Who knows whom')));
+    if (!tools) return panel;
     const rows = el('div', { class: 'desk-list' });
     for (const f of campaign.factions) rows.append(factionRow(f));
     panel.append(rows);
@@ -958,12 +1101,11 @@ function factionsPanel() {
       return null;
     },
   }, 'Add faction')));
-
-  if (campaign.factions.length) {
-    panel.append(el('div', { 'data-chart-of': 'standings' }, standingsOverTime()));
-  }
   return panel;
 }
+
+const standingsPanel = () => (campaign.factions.length ? el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, 'Standing'),
+  el('div', { 'data-chart-of': 'standings' }, standingsOverTime())) : null);
 
 /** The words the ties between two factions were given: "friend of, owes". */
 function tieWords(a, b) {
@@ -1054,13 +1196,16 @@ const coinChart = () => chart('coin', 'columns', 'deck-coin');
 
 function regionsPanel() {
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Regions'));
+  panel.append(headed('Regions', 'regions', 'Add or change', 'Add or change regions'));
 
   if (!campaign.regions.length) {
     panel.append(el('p', { class: 'muted fine' },
       'A region is a place with its own sky and its own prices. Add the '
       + 'first one and the dials wake up.'));
   }
+
+  if (regionsOf(campaign).length) panel.append(...regionsView(campaign, worldMap()));
+  if (!isOpen('regions') && campaign.regions.length) return panel;
 
   if (campaign.regions.length) {
     panel.append(chart('prices', 'bars', 'deck-prices', { edit: EDITS.price,
@@ -1322,7 +1467,7 @@ function campaignPanel() {
     else {
       row.append(el('button', {
         class: 'act ghost small',
-        onClick: async () => { await setActive(c.id); await refresh(); draw(); },
+        onClick: async () => { await setActive(c.id); await refresh(); draw(); await screen.reread(); },
       }, 'Make active'));
     }
     panel.append(row);
@@ -1338,10 +1483,10 @@ function campaignPanel() {
 
 function newCampaignPanel() {
   const panel = el('div', { class: 'panel rivets accent' });
-  panel.append(el('span', { class: 'lvl accent' }, 'The Deck'));
+  panel.append(el('span', { class: 'lvl accent' }, 'Campaign'));
   panel.append(el('h3', {}, 'Start a campaign'));
   panel.append(el('p', { class: 'muted fine' },
-    'A campaign is the world the Deck drives: its calendar, its skies, its '
+    'A campaign is a world of its own: its calendar, its skies, its '
     + 'regions and prices, its factions. Begin from a book on your shelf - '
     + 'its sections open for filing the moment the campaign exists - or '
     + 'start blank and take the wheel.'));
@@ -1351,7 +1496,7 @@ function newCampaignPanel() {
 
 /**
  * A campaign is born in founding.js now, shared with the Lobby - this
- * wrapper just wires the Deck's own state and its after-founding move in.
+ * wrapper just wires this tab's own state and its after-founding move in.
  * `hero: true` (the empty Deck) leads with a full row per shelf book; the
  * compact form (campaign panel) offers a picker instead.
  */
@@ -1367,6 +1512,7 @@ function campaignStartBlock({ hero = false } = {}) {
     onAdventure: (b) => openBook(b.document || b.slug, b.name, true),
     onFound: async (c, { book }) => {
       await refresh();
+      await screen.reread();
       if (book) {
         // Straight into the review rows: founding from a book IS the
         // setup flow - here. The Lobby deliberately does not do this.

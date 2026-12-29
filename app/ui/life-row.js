@@ -32,6 +32,7 @@ import { askAndClose, recapWaits, writeRecap } from '../modes/lobby/close.js';
 import { openAt } from '../modes/dm/shared.js';
 import { typing } from '../modes/dm/desk-keys.js';
 import { onFightMoved, state as fight } from '../modes/dm/runner.js';
+import { lookAtLot, lotWords, onLot } from '../modes/dm/lots.js';
 
 const LOOK_MS = 4000;
 
@@ -52,7 +53,7 @@ const hands = () => (getState().mode === 'dm-screen' && told?.hands) || null;
 
 /** The row is on the page. Called with every change of the menu. */
 export function show(into) {
-  if (into !== host) { host = into; build(); }
+  if (into !== host) { host = into; build(); lookAtLot(); }
   if (told && nights.of !== idNow()) look();
   draw();
 }
@@ -136,6 +137,7 @@ session.onOwnChange(() => { if (shown()) look(); });
 onEvent((e) => { if (e.type === 'session_start') look(); });
 onFightMoved(() => draw());
 onBooks(() => draw());
+onLot(() => draw());
 
 /* ------------------------------------------------------------------ */
 /* the scenes whose fight is over                                      */
@@ -197,7 +199,7 @@ function work() {
   // With the table closed, the session that goes on if it opens again now: only the server knows.
   const tonight = session.current()?.sessionId;
   const turn = fight.started ? fight.combatants[fight.turn] : null;
-  now = lifeOf({ campaign, pages, reading, found: booksRead()[0] || null, nights: nights.ids.size + (started && tonight && !nights.ids.has(tonight) ? 1 : 0), goesOn: !started && nights.ids.has(tonight), ended: recapWaits(campaign), tab: tabNow(),
+  now = lifeOf({ campaign, pages, reading, found: booksRead()[0] || null, nights: nights.ids.size + (started && tonight && !nights.ids.has(tonight) ? 1 : 0), goesOn: !started && nights.ids.has(tonight), ended: recapWaits(campaign), tab: tabNow(), helper: lotWords(),
     players: open ? (session.current()?.profiles || []).filter((p) => p.role === 'player').length : 0,
     table: { open, started },
     fight: { in: fight.combatants.length, foes: fight.combatants.filter((c) => c.side !== 'ally').length, wait: hands() ? told.foes : 0, on: fight.started, who: turn?.name || '', done: doneScene(screenOf(campaign).scene || told.scene || null) } });
@@ -233,9 +235,10 @@ function drawRow() {
 const DOES = {
   begin: (_, c) => { if (c) { go('lobby'); return; } lookAt('bring-in'); requestAnimationFrame(() => document.querySelector("[data-keep='campaign-name']")?.focus()); },
   reading: () => lookAt('bring-in'),
-  // On the Deck the book opens there. From anywhere else it opens on Main.
+  helper: () => { go('dm-screen/main'); requestAnimationFrame(() => document.querySelector('.helper')?.scrollIntoView({ block: 'nearest' })); },
+  // On Campaign the book opens there. From anywhere else it opens on Main.
   book: ({ book }, c) => {
-    if (getState().mode === 'dm-deck' && c) openAt('dm-deck', { book: { slug: book.doc, name: book.name } });
+    if (getState().mode === 'dm-screen' && getState().part === 'campaign' && c) openAt('dm-deck', { book: { slug: book.doc, name: book.name } });
     else if (hands()) { lookAt('bring-in'); hands().book(book); } else openAt('dm-screen', { book });
   },
   fill: (next) => (hands() ? hands().fill(next.scene) : go('dm-screen/main')),

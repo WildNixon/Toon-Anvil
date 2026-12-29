@@ -91,7 +91,8 @@ class Asking(words.Screens):
         return page
 
     def test_a_screen_loads_no_rules_it_does_not_show(self):
-        for mode in ("dm-deck", "dm-setup"):
+        # The Deck was among them. It is on the DM's one screen now, which has the fight.
+        for mode in ("dm-setup",):
             with self.subTest(mode):
                 got = " ".join(self.asked(mode).asked)
                 for book in ("monsters", "magic-items", "glossary"):

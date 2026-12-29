@@ -156,7 +156,7 @@ async function call(path, body, { timeout = 60000 } = {}) {
     if (data.spend) tellSpent();
     if (!res.ok) {
       return { ok: false, reason: data.error || `server said ${res.status}`, status: res.status, askAgain: data.askAgain,
-        askTwice: data.askTwice, cents: data.cents, spend: data.spend };
+        askTwice: data.askTwice, cents: data.cents, terms: data.terms, spend: data.spend };
     }
     return { ok: true, ...data };
   } catch (err) {
@@ -190,6 +190,19 @@ export const chooseFor = (job, service = null, model = null) => change({ job, se
 
 /** May a service outside this computer smooth recaps? Off until the DM says so. */
 export const letRecapsAway = (on) => change({ recapAway: on });
+/** May a service outside this computer read parts of the DM's books? Off until the DM says so. */
+export const letBooksAway = (on) => change({ booksAway: on });
+
+/** Several questions about one book, asked one after the other by the server (tools/lots.py). `body.do` is terms, start, stop or taken. */
+export const askLot = (body) => call('/api/lot', body);
+/** How far that is: the lot, null for none, or undefined when nobody said. */
+export async function lotNow() {
+  try {
+    const res = await fetch(`${serverBase()}/api/lot`, { headers: authHeaders() });
+    return res.ok ? (await res.json()).lot : undefined;
+  } catch { return undefined; }
+}
+export const spentNow = () => tellSpent();
 
 /** Put another model behind a rung. `service` null puts back the one it came with. */
 export const chooseRung = (rung, service = null, model = null) => change({ rung, service, model });
@@ -233,7 +246,7 @@ const same = (a, b) => JSON.stringify(terms(a) || null) === JSON.stringify(terms
  *
  * What a page knows can be hours old, and the choice made on another device
  * since. So it is read anew first, and `send` is given the terms to hand to the
- * server, which refuses when they are not the ones of that moment. The DM is
+ * server (and after them all that is known of who does it), which refuses when they are not the ones of that moment. The DM is
  * asked when `always`, or when the terms are not those `shown` beside the button.
  *
  * `letters` is how long the words are, for a job whose price goes by that, and
@@ -271,10 +284,10 @@ export async function onTerms(job, send, { how = null, shown = null, words = '',
         return { ok: false, reason: 'Nothing was sent.' };
       }
     }
-    let r = await send(terms(deal));
+    let r = await send(terms(deal), deal);
     if (r.askTwice) {
       if (!window.confirm(`${r.reason}\n\nSend it all the same?`)) return { ok: false, reason: 'Nothing was sent.' };
-      r = await send({ ...terms(deal), twice: { cents: r.cents ?? null } });
+      r = await send({ ...terms(deal), twice: { cents: r.cents ?? null } }, deal);
     }
     if (!r.askAgain) return { ...r, deal };
     ask = true;
@@ -310,7 +323,7 @@ export async function tryKey(service) {
  */
 export async function generateText({
   prompt, system = null, provider = null, maxTokens = 400, temperature = 0.9,
-  capability = null, agreed = undefined, rung = undefined,
+  capability = null, agreed = undefined, rung = undefined, form = undefined,
 } = {}) {
   if (!prompt || !String(prompt).trim()) {
     return { ok: false, reason: 'nothing to write about' };
@@ -322,7 +335,7 @@ export async function generateText({
   // nothing of the user's. Naming one that is not in the catalogue is refused
   // by the server, because otherwise a typo would pick the privacy policy.
   return call('/api/llm', {
-    prompt, system, provider, maxTokens, temperature, capability, agreed, rung,
+    prompt, system, provider, maxTokens, temperature, capability, agreed, rung, form,
   }, { timeout: 130000 });     // longer than the server waits: an answer is paid for
 }
 

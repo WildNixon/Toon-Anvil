@@ -361,3 +361,8 @@ export function stop() {
 export function wake(kind) {
   deliver([{ rev, kind, id: null, by: null }], false);
 }
+
+/** Tell the screens to read these of `kind` again: another part of this page has saved them. */
+export function wakeFor(kind, ids) {
+  deliver(ids.map((id) => ({ rev, kind, id, by: null })), false);
+}

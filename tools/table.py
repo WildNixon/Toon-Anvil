@@ -1883,8 +1883,9 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
         if isinstance(f, dict) and f.get("public")
     ]
     out.pop("lore", None)
-    # A region filed out of a book carries the first page of its chapter.
-    out["regions"] = [{k: v for k, v in r.items() if k != "note"} if isinstance(r, dict) else r
+    # A region filed out of a book carries the first page of its chapter. Who
+    # holds it is a faction's id, and nobody may have met that faction.
+    out["regions"] = [{k: v for k, v in r.items() if k not in ("note", "heldBy")} if isinstance(r, dict) else r
                       for r in (record.get("regions") or [])]
     # Prepared encounters are the DM's ambush drawer. They live on the
     # campaign record precisely BECAUSE kinds are read-open to seated

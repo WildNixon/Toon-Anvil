@@ -189,7 +189,8 @@ class Evening(_Table):
         desk.wait_for_timeout(800)
         self.assertEqual([a for a in asked if a.startswith("/api/pages")], ["/api/pages"])
         self.assertEqual(sum(a.startswith("/api/maps") for a in asked), 1)
-        self.assertFalse([a for a in asked if a == "/api/npcs"])
+        # The one screen reads its people, on every tab. Campaign asks for them no further time.
+        self.assertLessEqual(asked.count("/api/npcs"), 2, asked)
         self.assertIn("Find the bell", desk.inner_text("main"))
         self.assertIn("The letter", desk.inner_text("[data-ready]"))
         # And what there is to link to is there for whoever comes to a field.

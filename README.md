@@ -19,8 +19,9 @@ enforcing who may see and change what.
 It runs entirely on your machine. No account, no upload, no network beyond
 your own wifi. Writing help, portraits and sound are optional connectors,
 priced and explained before you commit a key. Your own writing never leaves the
-machine, with two exceptions you confirm each time: the words for a portrait
-drawn by a paid service, and a recap, if you turn that on in Settings.
+machine, with three exceptions: the words for a portrait drawn by a paid
+service, a recap, and parts of your books. The last two are off until you turn
+them on in Settings, and each press names who gets it and for how much.
 
 **On Windows:** [download the ZIP](https://github.com/WildNixon/Toon-Anvil/archive/refs/heads/main.zip),
 extract it, and double-click **1-INSTALL-Toon-Anvil**. On macOS and Linux:

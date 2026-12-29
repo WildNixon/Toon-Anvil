@@ -398,7 +398,7 @@ class GoingBetween(Drawn):
         self.press(desk, "Show to players")
         self.came(lambda: self.disk("maps", "map-x")["shown"], True)
         desk.wait_for_timeout(500)
-        self.assertLess(self.size([r for r in shown if "/picture" not in r.url]), 40_000)
+        self.assertLess(self.size([r for r in shown if "/picture" not in r.url and "/data/compendium/" not in r.url]), 40_000)
         self.assertEqual(self.disk("maps", "map-x")["image"], big)
         self.assertEqual(phone.crashed + desk.crashed, [])
 

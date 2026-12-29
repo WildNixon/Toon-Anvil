@@ -284,8 +284,8 @@ function listPanel() {
   panel.append(el('div', { class: 'book-head' }, el('span', { class: 'lvl' }, campaign?.name || 'No campaign yet'),
     all ? el('span', { class: 'chip book-count' }, `Players can see ${visible} of ${all} ${all === 1 ? 'person' : 'people'}`) : null));
   if (!campaign) {
-    panel.append(el('p', { class: 'fine' }, 'Regions, factions and pages belong to a campaign. Begin one on the Deck.'),
-      el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: () => go('dm-deck') }, 'Go to the Deck')));
+    panel.append(el('p', { class: 'fine' }, 'Regions, factions and pages belong to a campaign. Begin one on Campaign.'),
+      el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: () => go('dm-deck') }, 'Go to Campaign')));
   }
   const lore = oldLore();
   if (lore) panel.append(lore);

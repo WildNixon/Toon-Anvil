@@ -13,7 +13,7 @@ import { THINGS, dropIdea, dropThing, ideasOf, keepThing, layOut, likes, picture
 import { drawFor } from '../../core/portraits.js';
 import { showSheet } from '../../ui/kit.js';
 import { dmData, openInWorld, openMonster } from './shared.js';
-import { IDEA, canWrite, priceWords, whoDoes, writeAll, writingNow } from './screen-model.js';
+import { IDEA, canWrite, isHere, priceWords, whoDoes, writeAll, writingNow } from './screen-model.js';
 import { area, box, btn, fine, line, pick } from './screen-parts.js';
 import { asDraft, madeLine } from './draft-keys.js';
 
@@ -26,7 +26,7 @@ export const forgetThing = () => { form = null; wish = {}; };
 
 /** Can anybody invent one: here, or a service the DM has a key for? */
 export const canInvent = () => canWrite() || Boolean(whoDoes(IDEA));
-const goesOut = () => Boolean(whoDoes(IDEA)?.paid);
+const goesOut = () => { const deal = whoDoes(IDEA); return Boolean(deal && !isHere(deal)); };
 
 const bookOf = (S, kind) => (kind === 'foe' ? S.ctx.monsters : S.ctx.magicItems) || [];
 const nameOf = (S, x) => bookOf(S, x.kind).find((b) => b.id === x.like)?.name || '';
@@ -115,7 +115,7 @@ async function drawIt(S, x) {
       img.src = r.image;
       await img.decode();
       await addMap(S.campaign, await listMaps(S.campaign), { name: x.name, image: r.image, w: img.naturalWidth, h: img.naturalHeight, shown: false });
-      toast('It is among the maps on the Deck, hidden from players. It is a picture: look whether the rooms are right.', 'ok');
+      toast('It is among the maps on Campaign, hidden from players. It is a picture: look whether the rooms are right.', 'ok');
     } else await S.write(page, (now) => putPicture(now, x.id, r.image));
   } catch (err) { toast(String(err.message || err), 'bad'); } finally { beingDrawn = ''; S.redraw(); }
 }
@@ -159,7 +159,7 @@ const toDeck = (S, x) => S.act(async () => {
   on.fillRect(0, 0, w, h);
   on.drawImage(img, 0, 0, w, h);
   await addMap(S.campaign, await listMaps(S.campaign), { name: x.name, image: canvas.toDataURL('image/png'), w, h, shown: false });
-  toast('It is among the maps on the Deck, hidden from players', 'ok');
+  toast('It is among the maps on Campaign, hidden from players', 'ok');
 }, `map:${x.id}`);
 
 function mapOf(x) {

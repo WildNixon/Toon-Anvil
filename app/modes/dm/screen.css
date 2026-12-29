@@ -105,6 +105,14 @@
 .helper-free .act, .helper-rungs .act { min-height: 28px; padding: 2px 8px; font-size: 13px; }
 .helper-rungs > p { flex-basis: 100%; }
 .helper-read blockquote { max-height: 45vh; margin: 8px 0; padding: 8px 12px; overflow-y: auto; border-left: 3px solid var(--line); white-space: pre-wrap; }
+/* Two rows of ways to fill a scene do not touch. */
+.scr-box > .btnrow + div > .btnrow:first-child { margin-top: 8px; }
+
+/* A long work: what it would cost, before it starts. */
+.helper-long { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 5px; font-size: 14px; }
+.helper-long .act, .helper .strip .act { min-height: 28px; }
+.helper .strip { margin: 0; }
+
 /* A draft that waits. Its keys show while it has the hand, for only then they work. */
 .helper-drafts { display: grid; gap: 14px; margin-bottom: 14px; }
 .helper-drafts:empty { display: none; }
@@ -233,3 +241,55 @@
 
 .book-over { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; pointer-events: none; background: color-mix(in srgb, var(--bg) 82%, transparent); border: 4px dashed var(--accent); }
 .book-over p { margin: 0; padding: 14px 22px; border-radius: 6px; background: var(--panel); color: var(--ink); font: 600 20px/1.3 var(--ui); }
+
+/* ---------- Campaign: the world, a region, a place ---------- */
+
+.heights { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-bottom: 12px; }
+.heights-pick { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.heights-pick button { min-height: 32px; padding: 4px 14px; border: 0; border-right: 1px solid var(--line); background: var(--panel); color: var(--ink); font: 500 15px/1.3 var(--ui); cursor: pointer; }
+.heights-pick button:last-child { border-right: 0; }
+.heights-pick button:hover { background: var(--etch); }
+.heights-pick button[aria-pressed='true'] { background: var(--accent-2-fill); color: var(--on-accent-2); }
+.heights-pick button:focus-visible { outline-offset: -3px; }
+.heights-way { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font: 15px/1.3 var(--ui); min-width: 0; }
+.heights-way > :is(button, span) { min-height: 24px; display: inline-flex; align-items: center; }
+.heights-way [aria-current] { font-weight: 600; overflow-wrap: anywhere; }
+.heights-host > .panel, .heights-host > .desk-pair > div > .panel { margin-bottom: 12px; }
+.heights-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.heights-head .lvl { margin: 0; }
+.heights-rooms { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+.heights-host .act[aria-expanded='true'] { background: var(--accent-2-fill); border-color: var(--accent-2-fill); color: var(--on-accent-2); }
+.heights-form { display: grid; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--etch); }
+
+/* On a narrow screen it is moved sideways: made small, the names would cover each other. */
+.world-map-host { display: flex; overflow-x: auto; }
+.world-map { position: relative; margin: 0 auto; flex: none; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.world-map > :is(img, svg) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.world-map > img { object-fit: fill; opacity: .55; }
+.world-map line { stroke: var(--muted); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.world-map line.is-bad { stroke: var(--bad); stroke-dasharray: 6 4; }
+.world-map line.is-good { stroke: var(--ok); }
+.world-tie { position: absolute; transform: translate(-50%, -50%); max-width: 150px; padding: 1px 8px; border: 1px solid currentColor; border-radius: 10px; background: var(--panel); color: var(--ink); font: 600 13px/1.4 var(--ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.world-tie.is-bad, .pacts .is-bad { color: var(--bad-text, var(--bad)); }
+.region-card { display: grid; justify-items: start; gap: 1px; min-height: 52px; padding: 6px 10px; border: 1px solid var(--line); border-left: 4px solid var(--holder, var(--line)); border-radius: 6px; background: var(--panel); color: var(--ink); font: 14px/1.3 var(--ui); text-align: left; cursor: pointer; min-width: 0; }
+.region-card strong { font-size: 15px; overflow-wrap: anywhere; }
+.region-card .region-held { color: var(--muted); }
+.region-card:hover, .place-card:hover { border-color: var(--accent); }
+.region-card.is-here { box-shadow: 0 0 0 1px var(--accent); }
+/* As high as cardOn() in core/heights.js says, so that no card covers another. */
+.world-map .region-card > strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 2); overflow: hidden; }
+.world-map .region-card > .region-held { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.world-map .region-card { position: absolute; transform: translate(-50%, -50%); width: max-content; max-width: 176px; }
+.region-cards, .place-cards { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); }
+.world-map-host + .region-cards { margin-top: 8px; }
+.region-cards + *, .world-map-host + .heights-form { margin-top: 12px; }
+.place-card { display: grid; align-content: start; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: 15px/1.3 var(--ui); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.place-card small { color: var(--muted); font-size: 13px; }
+.pacts, .roads { list-style: none; margin: 8px 0; padding: 0; font: 15px/1.4 var(--ui); }
+.pacts li, .roads li { padding: 3px 0; }
+.region-set { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.region-set > * { flex: 1 1 180px; min-width: 0; }
+.heights-host .clock-cards.is-few { display: flex; flex-wrap: wrap; justify-content: space-around; gap: 10px; }
+.heights-host .clock-cards.is-few > .clock-row { flex: 1 1 112px; min-width: 0; max-width: 150px; text-align: center; }
+.heights-host .btnrow + :is(.chart, .scr-line, .region-set, .scr-pair, .fine) { margin-top: 12px; }
+.heights-host .ripples:not([hidden]) + * { margin-top: 10px; }

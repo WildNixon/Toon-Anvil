@@ -286,10 +286,10 @@ export const doorTo = (doc, label) => {
 
 function openPlace(doc, label) {
   const at = SCREEN[label] || label;
-  // The Stage has an address and no button.
-  if (at === 'dm-stage') {
+  // The Stage has an address and no button. So has the Deck: it leads to the world on Campaign.
+  if (at === 'dm-stage' || at === 'dm-deck') {
     if (doc.documentElement.dataset.seat !== 'dm') return false;
-    doc.defaultView.location.hash = '#dm-stage';
+    doc.defaultView.location.hash = `#${at}`;
     return true;
   }
   const door = doorTo(doc, label);
@@ -298,6 +298,18 @@ function openPlace(doc, label) {
   // The door of a place opens its first part. The others stand beside it.
   if (door.dataset.mode !== at) doc.querySelector(`#parts [data-mode="${at}"]`)?.click();
   return true;
+}
+
+/** The world on Campaign folds what is used now and then. The journeys use all of it, and it stays open. */
+async function unfoldAll(doc) {
+  const shut = () => doc.querySelector('main [data-keep^="open:"][aria-expanded="false"]');
+  for (let i = 0; i < 20 && shut(); i += 1) {
+    const { keep } = shut().dataset;
+    shut().click();
+    // eslint-disable-next-line no-await-in-loop
+    await waitFor(() => (shut()?.dataset.keep !== keep ? true : null), { timeout: 3000 });
+  }
+  await waitUntilSettled(doc);
 }
 
 /** Every door this seat has, by its word: the menu, the fold in it, and what is behind the hero's name. */
@@ -325,8 +337,10 @@ export async function goToMode(doc, label, expect = null) {
   if (!openPlace(doc, label)) return false;
   // The last screen stands until the new one is here, and it is quiet too.
   const id = (SCREEN[label] || label).split('/')[0];
-  await waitFor(() => (doc.querySelector(`main > [data-rendered="${id}"]`)?.childElementCount ? true : null), { timeout: 8000 });
+  // Campaign draws itself inside the DM's one screen.
+  await waitFor(() => (doc.querySelector(`main > [data-rendered="${id}"], main > * [data-rendered="${id}"]`)?.childElementCount ? true : null), { timeout: 8000 });
   await waitUntilSettled(doc);
+  if (id === 'dm-deck') await unfoldAll(doc);
   if (expect) {
     const test = typeof expect === 'function'
       ? expect
@@ -2530,7 +2544,7 @@ export const FLOWS = [
     async run(c, { doc }) {
       c.feature('ui', 'deck', 'clocks', 'world');
       c.ok(await ensureSeat(doc, 'dm'), "the DM's shell is on");
-      c.ok(await goToMode(doc, 'Deck', 'Pressure'), 'the Deck carries clocks');
+      c.ok(await goToMode(doc, 'Deck', 'Start a clock'), 'the Deck carries clocks');
 
       const name = doc.querySelector('main input[aria-label="Clock name"]');
       c.ok(!!name, 'a clock can be started by name');
@@ -2624,6 +2638,7 @@ export const FLOWS = [
           setField(name, 'Gym Realm');
           button(doc, 'Found the campaign')?.click();
           await waitUntilSettled(doc);
+          await unfoldAll(doc);
         }
       }
 
@@ -2955,6 +2970,7 @@ export const FLOWS = [
           setField(name, 'Gym Realm');
           button(doc, 'Found the campaign')?.click();
           await waitUntilSettled(doc);
+          await unfoldAll(doc);
         }
       }
 
@@ -3012,6 +3028,7 @@ export const FLOWS = [
         setField(founding, 'Gym Realm');
         button(doc, 'Found the campaign')?.click();
         await waitUntilSettled(doc);
+        await unfoldAll(doc);
       }
       const page = `${'The weir was built twice. '.repeat(40)}GYMEND`;
       setField(doc.querySelector('main textarea[aria-label="Setting text"]'),
@@ -3276,6 +3293,7 @@ export const FLOWS = [
           setField(name, 'Gym Realm');
           button(doc, 'Found the campaign')?.click();
           await waitUntilSettled(doc);
+          await unfoldAll(doc);
         }
       }
 
@@ -5048,7 +5066,7 @@ export async function runChartBoard(CheckClass) {
     frame.contentWindow.location.reload();
     await loaded();
     const doc = frame.contentDocument;
-    await waitFor(() => doorTo(doc, 'Deck'), { timeout: 15000 });
+    await waitFor(() => doorTo(doc, 'Screen'), { timeout: 15000 });
     check.ok(await goToMode(doc, 'Stage', 'Charts for the players'), 'the Stage has a way to the board');
     allButtons(doc).find((b) => b.textContent.startsWith('Charts for the players'))?.click();
     const board = await waitFor(() => doc.querySelector('#chart-board'), { timeout: 8000 });

@@ -32,6 +32,7 @@ class OnTheOneScreen(Bell):
     def test_a_day_turned_here_lands_what_is_made(self):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "currency": {"gp": 31}, "inventory": [], **SMITH, "making": {**JOB, "since": 11}})
         page = self.at("Campaign")
+        page.click("[data-keep='height:world']")
         page.click("[data-keep='scr:day']")
         self.came(lambda: self.disk("characters", "kim").get("making"), None)
         self.assertEqual([(i["name"], i["qty"]) for i in self.disk("characters", "kim")["inventory"]], [("Longsword", 1)])

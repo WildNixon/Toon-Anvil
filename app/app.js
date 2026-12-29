@@ -25,7 +25,7 @@ import * as sfx from './core/sfx.js';
 import * as moments from './ui/moments.js';
 import * as deedsDesk from './ui/deeds-desk.js';
 import * as perf from './core/perf.js';
-import { menuOf, partIn, placeOf, screenIn } from './core/places.js';
+import { deepIn, leadsTo, menuOf, partIn, placeOf, screenIn } from './core/places.js';
 import { icon } from './ui/icons.js';
 import { onTurned } from './ui/layers.js';
 import { askForServer, askToCloseTab, offerAwayHeroes, serverAdvice, watchForServer } from './ui/noserver.js';
@@ -91,9 +91,10 @@ const MODES = [
   { id: 'dm-stage',  label: 'Stage', shell: 'dm',
     blurb: 'Run the session live: the fight, the party board, and the levers only you hold.',
     load: () => import('./modes/dm/stage-mode.js') },
+  // An address and no screen of its own any more: it leads to the world on Campaign (core/places.js).
+  // Asked for with that address, the rest comes with it. Else a browser finds one after the other, inside each other.
   { id: 'dm-deck',   label: 'Deck',  shell: 'dm',
     blurb: 'The campaign dashboard: the calendar, the sky, regions, factions, clocks, and the map.',
-    // Asked for with the Deck. Else a browser finds them one after the other, inside each other.
     load: () => {
       for (const get of [() => import('./modes/dm/timeline.js'), () => import('./ui/timeline.js'), () => import('./core/quests.js'),
         () => import('./ui/find-data.js'), () => import('./core/calendar-text.js')]) get().catch(() => {});
@@ -639,22 +640,24 @@ async function renderMode() {
   renderNav();
 }
 
-/** `to` is a screen, or a part of one: "dm-screen/talk". */
-export function go(to) {
-  const mode = screenIn(to);
-  const part = partIn(to);
-  const { mode: at, part: seen } = getState();
-  if (at === mode && (!part || part === seen)) return;
-  setState(at === mode ? { part } : { mode, part });
+/** `to` is a screen, a part of one, "dm-screen/talk", or something in a part: "dm-screen/campaign/world". */
+export function go(address) {
+  const to = leadsTo(address);
+  const [mode, part, deep] = [screenIn(to), partIn(to), deepIn(to)];
+  const { mode: at, part: seen, deep: deeper } = getState();
+  if (at === mode && (!part || (part === seen && (!deep || deep === deeper)))) return;
+  setState(at === mode ? { part, deep } : { mode, part, deep });
   location.hash = `#${to}`;
 }
 
 /** The same for one thing on that screen, which may be the screen already open. */
-export function goTo(to) {
+export function goTo(address) {
+  const to = leadsTo(address);
   if (getState().mode !== screenIn(to)) { go(to); return; }
-  if (partIn(to)) go(to);
   paintedMode = null;      // arriving, so what is typed there is not put back
   renderMode();
+  // Afterwards: the drawing that stands is let go by then, and does not take what the new one is opened for.
+  if (partIn(to)) go(to);
 }
 
 /**
@@ -1543,7 +1546,7 @@ async function boot() {
 
   // Legacy hash: the DM screen used to be one mode with lens tabs.
   const rawHash = location.hash.replace('#', '');
-  const hash = rawHash === 'dm' ? 'dm-screen' : rawHash;
+  const hash = rawHash === 'dm' ? 'dm-screen' : leadsTo(rawHash);
   // A table that is open but not started means everyone is still gathering,
   // and the lobby is where gathering happens - so that is where a boot lands
   // rather than dropping someone onto a character sheet with no sense that
@@ -1555,9 +1558,10 @@ async function boot() {
     : gathering ? 'lobby'
       : (visibleModes()[0]?.id || 'build');
   // On its way while the hero is read. renderMode asks again, and says so if it fails.
-  MODES.find((m) => m.id === mode)?.load().catch(() => {});
+  for (const id of new Set([mode, ...(hash === rawHash ? [] : [screenIn(rawHash)])])) MODES.find((m) => m.id === id)?.load().catch(() => {});
   if (first) await selectCharacter(first.id);
-  setState({ mode, part: mode === screenIn(hash) ? partIn(hash) : null });
+  if (leadsTo(rawHash) !== rawHash && mode === screenIn(hash)) history.replaceState(history.state, '', `#${hash}`);
+  setState({ mode, part: mode === screenIn(hash) ? partIn(hash) : null, deep: mode === screenIn(hash) ? deepIn(hash) : null });
 
   // Watch BEFORE anything renders. The watcher baselines on the current
   // revision the moment it starts; putting it after the first paint left a
@@ -1608,10 +1612,12 @@ async function boot() {
 }
 
 window.addEventListener('hashchange', () => {
-  const hash = location.hash.replace('#', '');
+  const said = location.hash.replace('#', '');
+  const hash = leadsTo(said);
   const mode = screenIn(hash);
   if (!visibleModes().some((m) => m.id === mode)) return;
-  setState({ mode, ...(partIn(hash) || getState().mode !== mode ? { part: partIn(hash) } : {}) });
+  if (hash !== said) history.replaceState(history.state, '', `#${hash}`);
+  setState({ mode, ...(partIn(hash) || getState().mode !== mode ? { part: partIn(hash), deep: deepIn(hash) } : {}) });
 });
 
 // The page itself can go: a reload, a closed tab, a phone that puts the app

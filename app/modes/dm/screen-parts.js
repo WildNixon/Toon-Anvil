@@ -9,7 +9,7 @@
  */
 
 import { el, getState, toast } from '../../core/store.js';
-import { offerFor, keepLine, dropLine, skipGap, dropDraft, linesOf, askWords, oddsOf, oddsWords } from '../../core/screen.js';
+import { HOLES, offerFor, keepLine, dropLine, skipGap, dropDraft, linesOf, askWords, oddsOf, oddsWords, noticedWaits, keepNoticed, dropNoticed } from '../../core/screen.js';
 import { newId } from '../../core/pages.js';
 import { asDraft, madeLine } from './draft-keys.js';
 
@@ -98,6 +98,17 @@ export function gapList(S, tab, kinds = null) {
     body.append(el('div', { class: 'btnrow' }, btn('Keep', keep, { kind: 'small', name: `Keep: ${text.slice(0, 60)}`, keep: `scr:gap:${g.id}` }),
       btn('Another', () => { view.turn.set(g.id, n + 1); S.redraw(); }, { name: `Another idea: if ${g.when}`, keep: `scr:another:${g.id}` }), ...more));
     return body;
+  });
+}
+
+/** What a model found missing when it read the book: a draft like the others. Kept, it is a thing that is open here. */
+export function noticedList(S, tab) {
+  if (S.run || !S.scene) return [];
+  return noticedWaits(S.scene).filter((x) => HOLES[x.kind].tab === tab).map((x) => {
+    const body = el('div', { class: 'scr-gap', 'data-noticed': x.kind }, el('p', { class: 'scr-when' }, HOLES[x.kind].name),
+      el('p', { class: 'scr-offer' }, el('span', { class: 'chip warn' }, 'A model noticed this'), ' ', x.text), ...[madeLine(x.made)].filter(Boolean),
+      fine('Kept, it is one more open thing here, for you or the helper to fill.'));
+    return asDraft(body, { key: x.id, name: x.text.slice(0, 60), keep: () => S.page((now) => keepNoticed(now, x.id)), drop: () => S.page((now) => dropNoticed(now, x.id)) });
   });
 }
 

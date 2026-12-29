@@ -607,7 +607,7 @@ class OnTheScreens(Screens):
         self.press(desk, "Back to the desk")
         self.assertEqual(desk.locator(".look-as").count(), 0)
         self.assertEqual(desk.evaluate("() => JSON.stringify(Object.entries(localStorage).sort())"), kept, "the desk is as it was")
-        self.assertEqual(desk.evaluate("() => [location.hash, document.querySelector('#app').inert]"), ["#dm-deck", False])
+        self.assertEqual(desk.evaluate("() => [location.hash, document.querySelector('#app').inert]"), ["#dm-screen/campaign/world", False])
         self.assertEqual(desk.crashed, [])
 
 
