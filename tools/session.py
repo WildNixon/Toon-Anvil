@@ -278,10 +278,15 @@ class Night:
         for _ in range(10):
             if not page.locator("#hp-amount").is_visible():
                 page.click(".rb-hp")
-            page.fill("#hp-amount", n)
-            if page.input_value("#hp-amount") == n:
-                return
+            try:
+                page.fill("#hp-amount", n, timeout=2000)
+                if page.input_value("#hp-amount", timeout=2000) == n:
+                    return
+            except Exception as err:                # noqa: BLE001 - Playwright's own, and it is not imported here
+                if type(err).__name__ != "TimeoutError":
+                    raise                           # each try met a redraw: a person types it again
             self.faults["typed again"] += 1
+        raise AssertionError(f"the box for hit points never took {n}")
 
     def shown(self, hid) -> list[str]:
         """The hit points at the top of the phone, where a player reads them."""
