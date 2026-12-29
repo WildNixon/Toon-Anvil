@@ -50,5 +50,43 @@ class ThroughATunnel(LiveServer):
                     self.assertEqual(res.status, 200, res.raw)
 
 
+class TheNameOfTheAdventure(LiveServer):
+    """B5: whoever has not joined does not learn what is played, by its name or by an id made of it."""
+
+    ID, NAME = "camp-the-amber-throne-1a2b", "The Amber Throne"
+
+    def setUp(self):
+        super().setUp()
+        keep = self.sandbox.write_record
+        keep("campaigns", self.ID, {"id": self.ID, "name": self.NAME, "active": True, "day": 3})
+        keep("characters", "ann", {"id": "ann", "name": "Ann", "campaignId": self.ID, "making": {"id": "m", "campaignId": self.ID}})
+        keep("maps", "m1", {"id": "m1", "name": "Coast", "campaignId": self.ID})
+        keep("shops", "s1", {"id": "s1", "name": "Smith", "campaignId": self.ID})
+        self.dm = table.open_table("DM", self.ID, self.NAME)
+        self.post("/api/events", {"id": "e1", "type": "roll", "payload": {}, "campaignId": self.ID}, token=self.dm["token"])
+        self.put(f"/api/campaigns/{self.ID}?changed=day", {"day": 4}, token=self.dm["token"])
+
+    ASKED = ("table", "changes?since=0", "events", "events?cursor=", *sorted(serve.KINDS), "characters/ann", "maps/m1", "shops/s1")
+
+    def test_a_stranger_does_not_hear_it(self):
+        for path in self.ASKED:
+            with self.subTest(path):
+                res = self.get(f"/api/{path}")
+                self.assertEqual(res.status, 200)
+                self.assertNotIn("amber", res.raw.decode().lower())
+        for res in (self.get("/api/campaigns").body[0], self.get(f"/api/campaigns/{self.ID}").body):
+            self.assertEqual((res["id"], res["name"], res["day"]), ("the-adventure", "The adventure", 4))
+        self.assertEqual(self.get("/api/characters/ann").body["name"], "Ann", "the heroes are there to choose from")
+        self.assertIn("campaigns", [c["kind"] for c in self.get("/api/changes?since=0").body["changes"]], "that something changed is said")
+
+    def test_a_seat_does(self):
+        token = self.join(self.dm["code"], "Kim")["token"]
+        said = self.get("/api/table", token=token).body
+        self.assertEqual((said["campaignName"], said["campaignId"]), (self.NAME, self.ID))
+        self.assertEqual(self.get("/api/campaigns", token=token).body[0]["name"], self.NAME)
+        self.assertEqual(self.get("/api/characters/ann", token=token).body["campaignId"], self.ID)
+        self.assertEqual(self.get("/api/events", token=token).body[0]["campaignId"], self.ID)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1803,6 +1803,8 @@ class Handler(SimpleHTTPRequestHandler):
         items = [c for c in items if c["kind"] not in (mod.DMS_OWN if mod else ())]
 
         def hidden(kind: str, rid: str | None) -> bool:
+            if kind == "campaigns" and rid and me.get("role") == "unseated":
+                return True                        # its id is made of its name
             if kind not in hides or not rid:
                 return False
             try:
@@ -4495,6 +4497,8 @@ class Handler(SimpleHTTPRequestHandler):
                               and mod.line_key(ev, ev) in changed else ev
                               for ev in events] if changed else events
                 events = mod.redact_events(events, me)
+                if me and me.get("role") == "unseated":
+                    return [mod.unnamed(ev) for ev in events]
                 # Who looks as a player is the DM, and a word is for the player.
                 return [mod.closed_word(ev) for ev in events] if self._as else events
 
@@ -4554,6 +4558,7 @@ class Handler(SimpleHTTPRequestHandler):
             if fn is None or fn == mod.OPEN:
                 fn = self._reads
 
+            stranger = bool(mod and me and me.get("role") == "unseated")
             light = query.get("light") == ["1"]
             read = read_page if parts[1] == "pages" else read_record
             if query.get("whole") == ["1"] and (me is None or me.get("role") == "dm"):
@@ -4586,7 +4591,7 @@ class Handler(SimpleHTTPRequestHandler):
                     raise
                 if out is None:
                     raise FileNotFoundError(path.name)
-                return out
+                return mod.unnamed(out) if stranger else out
 
             if len(parts) == 2:
                 records = []
