@@ -28,6 +28,7 @@ import * as perf from './core/perf.js';
 import { menuOf, partIn, placeOf, screenIn } from './core/places.js';
 import { icon } from './ui/icons.js';
 import { onTurned } from './ui/layers.js';
+import { watchPresses } from './ui/press.js';
 import { askForServer, askToCloseTab, offerAwayHeroes, serverAdvice, watchForServer } from './ui/noserver.js';
 
 /**
@@ -1190,6 +1191,7 @@ async function mountGates() {
     gate.mount({
       prefillCode: deepLinkCode,
       onDone: async (picked) => {
+        const from = getState().mode;
         await session.refresh();
         await refreshChrome();
         if (picked === 'new') return newHero();
@@ -1199,8 +1201,10 @@ async function mountGates() {
           // happened to be. This used to rely on the player shell's first
           // mode already being the sheet, so adding the lobby silently left
           // a player who had just picked a character sitting in the queue
-          // looking at it. You chose someone - here they are.
-          go('now');
+          // looking at it. You chose someone - here they are. The door is shut by
+          // now, though: who pressed a screen of their own meanwhile stays on it.
+          const at = getState().mode;
+          if (at === from || at === visibleModes()[0]?.id) go('now');
         }
         return renderMode();
       },
@@ -1607,6 +1611,7 @@ async function boot() {
   );
 }
 
+watchPresses();
 window.addEventListener('hashchange', () => {
   const hash = location.hash.replace('#', '');
   const mode = screenIn(hash);

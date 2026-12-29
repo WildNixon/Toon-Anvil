@@ -11,7 +11,7 @@ ART = ROOT / "app/assets/art"
 
 
 def node(code, given=None):
-    done = subprocess.run(["node", "--input-type=module", "-e", code], cwd=ROOT, input=json.dumps(given), capture_output=True, encoding="utf-8", timeout=60)
+    done = subprocess.run(["node", "--input-type=module", "-e", code], cwd=ROOT, input=json.dumps(given), capture_output=True, text=True, encoding="utf-8", timeout=60)
     if done.returncode:
         raise AssertionError(done.stderr)
     return json.loads(done.stdout)

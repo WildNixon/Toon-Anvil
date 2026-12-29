@@ -25,11 +25,14 @@ GUARD = {"id": "storm-guard", "name": "Storm Guard", "kind": "subclass", "class"
               "text": "You swore to the storm, and it listens.", "effects": [{"type": "narrative_only"}]}]}
 
 # A campaign as short as a sum: each point of armour class over 12 is worth a tenth.
+# The last line is what the written campaign counts, and the app measures in that one. Without its rule a subclass
+# stands a hair lower: one of 12 is level then, and is not one whose rule never did anything.
 QUICK = """
 export function runCampaign({ classId, subclassId, sources }) {
   const brew = sources.homebrew.find((h) => h.id === subclassId);
-  const ac = brew ? brew.features.flatMap((f) => f.effects).find((e) => e.type === 'ac_formula')?.base ?? 12 : 12;
-  const metrics = { stDpr: 10 * (1 + (ac - 12) * 0.35), dpr: 10, fallRate: 0.4, wipeRate: 0.02, cpa: 0, downRate: 0, encounters: 1 };
+  const ac = brew ? brew.features.flatMap((f) => f.effects).find((e) => e.type === 'ac_formula')?.base ?? 11.99 : 12;
+  const metrics = { stDpr: 10 * (1 + (ac - 12) * 0.35), dpr: 10, fallRate: 0.4, wipeRate: 0.02, cpa: 0, downRate: 0, encounters: 1,
+    hits: (1 + (ac - 12) * 0.35), hurt: 1, helps: 0.2 };
   return { metrics, violations: [] };
 }
 export const makeCharacter = () => { throw new Error('nobody pays for anything here'); };
@@ -91,6 +94,21 @@ class Bench(Screens):
 
 
 class Editor(Bench):
+    def test_the_form_offers_no_moment_that_no_fight_plays_and_the_chip_calls_it_not_live(self):
+        """"Hit Points back, When a friend is hurt" could be made, and "It counts in the test fights" stood beside it."""
+        hum = {"id": "hum", "level": 3, "name": "Hum", "mappingStatus": "hand", "text": "You hum.",
+               "effects": [{"type": "friend_help", "gives": "heal", "amount": "5", "to": 1, "when": "turn"}]}
+        self.keep("homebrew", {**GUARD, "features": [hum]})
+        page = self.bench()
+        self.edit(page)
+        chip = page.locator(".hb-feature summary .chip").first
+        self.assertEqual(chip.inner_text().lower(), "in the test fights only")
+        self.assertNotIn("ok", chip.get_attribute("class").split())
+        self.unfold(page, "Hum").get_by_text("Change", exact=True).click()
+        page.wait_for_selector(".rule-form [data-keep$=':when']")
+        shut = page.eval_on_selector_all(".rule-form [data-keep$=':when'] option", "(all) => all.filter((o) => o.disabled).map((o) => o.value).sort()")
+        self.assertEqual(shut, ["always", "failed", "hurt", "miss", "rest", "struck", "theirhit"])
+
     def test_a_wrong_guess_is_changed_and_the_sheet_follows(self):
         self.keep("homebrew", GUARD)
         self.assertIn("14", self.on_sheet())

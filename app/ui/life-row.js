@@ -49,6 +49,8 @@ const shown = () => Boolean(host?.isConnected) && !host.hidden;
 const tabNow = () => (getState().mode === 'dm-screen' ? getState().part || 'main' : 'elsewhere');
 /** What only the open Screen can do. A screen that was left has no hands. */
 const hands = () => (getState().mode === 'dm-screen' && told?.hands) || null;
+/** The Stage has the same fight, and does its own two steps. */
+const fightHere = () => hands() || (getState().mode === 'dm-stage' && told?.stage) || null;
 
 /** The row is on the page. Called with every change of the menu. */
 export function show(into) {
@@ -249,10 +251,9 @@ const DOES = {
   recap: () => writeRecap(),
   tab: (next) => go(`dm-screen/${next.tab}`),
   scene: (next) => (hands() ? hands().scene(next.scene) : go('dm-screen/main')),
-  // The fight's own ways to begin and to go on are the Screen's.
   foes: () => (hands() ? hands().foes() : go('dm-screen/combat')),
-  fight: () => (hands() ? hands().fight() : go('dm-screen/combat')),
-  turn: () => (hands() ? hands().turn() : go('dm-screen/combat')),
+  fight: () => (fightHere() ? fightHere().fight() : go('dm-screen/combat')),
+  turn: () => (fightHere() ? fightHere().turn() : go('dm-screen/combat')),
 };
 
 function showCode() {

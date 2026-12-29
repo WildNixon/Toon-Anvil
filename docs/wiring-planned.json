@@ -6,7 +6,7 @@
       "from": "Screen: Out of combat",
       "to": "core/checks.js",
       "file": "app/core/checks.js",
-      "how": "The Screen reads checks out of a page with checksIn() in core/screen.js. The coming asksIn() does the same for the Stage. Both already speak of a check as { skill, tool, ability, save }, so one can take the place of the other.",
+      "how": "The Screen reads checks out of a page with checksIn() in core/screen.js. asksIn() in core/checks.js does the same beside every other check. Both already speak of a check as { skill, tool, ability, save }, so one can take the place of the other.",
       "ready": "Same shape. Swap the reader, and keep what a failure costs, which only the Screen reads."
     },
     {
@@ -113,7 +113,7 @@
     ]
   ],
   "waiting": {
-    "app/homebrew/live.js": "It counts how much of a feature's words is carried out by rules. Its tests use it and no screen shows it yet: the homebrew bench is changed on another branch, so its place is chosen there.",
-    "app/homebrew/scraper.js: scrapeFile": "Four lines nobody uses. The homebrew files are being changed on another branch, so it goes there."
+    "app/homebrew/live.js": "It counts how much of a feature's words is carried out by rules. Its tests use it and no screen shows it yet: it waits for a place on the homebrew bench.",
+    "app/homebrew/scraper.js: scrapeFile": "Four lines nobody uses. It can go."
   }
 }

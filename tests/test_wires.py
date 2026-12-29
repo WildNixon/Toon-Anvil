@@ -287,7 +287,7 @@ class Measure(Screens):
         head = "export function runCampaign(cfg) {"
         self.assertIn(head, source)
         page.route("**/sim/campaign.js", lambda r: r.fulfill(content_type="text/javascript", body=source.replace(
-            head, head + " (globalThis.ran ||= []).push(JSON.stringify([cfg.subclassId, cfg.seed, cfg.ablate || null]));")))
+            head, head + " (globalThis.ran ||= []).push(JSON.stringify([cfg.campaign?.id || 1, cfg.subclassId, cfg.seed, cfg.ablate || null, (cfg.sources?.homebrew || []).filter((b) => b.id === cfg.subclassId)]));")))
         page.goto(f"{self.base}/#dm-setup")
         page.wait_for_selector("main button:visible")
         out = page.evaluate("async (raw) => {" + self.BREW + """
@@ -300,7 +300,8 @@ class Measure(Screens):
           const { compendia, dataFile } = await import('/core/db.js'); const { getState } = await import('/core/store.js');
           const c = await compendia('monsters', 'spells'); const { mechanics } = await dataFile('spell-mechanics.json');
           const sources = { ...getState().compendium, homebrew: [a.brew] };
-          const base = { sources, ...c, mechanics };
+          const campaign = await dataFile('test-campaign.json');
+          const base = { sources, ...c, mechanics, campaign };
           const run = (seed, ablate) => playFitted({ classId: a.brew.class, subclassId: a.brew.id, seed, maxLevel: 20, ...base,
             ...(ablate ? { ablate } : {}) }).metrics.dpr;
           const effects = a.ablations.map((x) => { const on = { brewId: a.brew.id, featureId: x.featureId, effectType: x.effectType };
@@ -309,12 +310,13 @@ class Measure(Screens):
           delete guide.generated; delete a.guide.generated;
           const sibling = a.analysis.sibling.metrics;
           const small = { brew: a.brew, ...base, seeds: 2, maxRounds: 1 };
-          const mine = Object.fromEntries(['stDpr', 'dpr', 'fallRate', 'wipeRate', 'cpa', 'downRate'].map((k) => [k, a.guide.metrics[k]]));
+          const mine = Object.fromEntries(['stDpr', 'dpr', 'fallRate', 'wipeRate', 'cpa', 'downRate', 'hits', 'hurt', 'helps'].map((k) => [k, a.guide.metrics[k]]));
           const same = Object.fromEntries(Object.keys(mine).map((k) => [k, sibling[k]]));
           return { ran, effects: [a.ablations.map((x) => x.dDpr), effects], guide: [JSON.stringify(a.guide), JSON.stringify(guide)],
             tuned: [JSON.stringify(await tune({ ...small, measured: { mine, sibling: same } })), JSON.stringify(await tune(small))] }; }""", self.RAW)
         self.assertGreater(len(out["effects"][0]), 2)
         self.assertEqual(len(out["ran"]), len(set(out["ran"])), "a campaign ran twice")
+        self.assertEqual({json.loads(x)[0] for x in out["ran"]}, {"written-1"}, "the bench measures in the standard campaign, and the guide is of it too")
         # The same sum taken in another order: its last digits are not the answer.
         self.assertEqual(*[[round(x, 9) for x in side] for side in out["effects"]], "effects")
         for what in ("guide", "tuned"):

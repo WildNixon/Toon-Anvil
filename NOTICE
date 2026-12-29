@@ -5,5 +5,6 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 Some things that ship with Toon Anvil are other people's work, under their own
 licences: the rules content (SRD 5.2.1, CC-BY-4.0), the typefaces (SIL Open Font
-License 1.1), the QR encoder (MIT) and the sound effects (CC0-1.0).
+License 1.1), the QR encoder (MIT) and the sound effects (CC0-1.0). The pictures
+were made with Retro Diffusion and are not under the Apache License.
 ATTRIBUTION.md says what each one is, where it is, and who made it.

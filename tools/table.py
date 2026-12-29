@@ -1012,7 +1012,7 @@ def redact_encounter(record: dict, profile: dict | None) -> dict | None:
     # start of a turn: a recharge is rolled there.
     # Which casts the DM has asked a save for says that a foe was asked, and
     # `casts` says which of them failed it. `near` says who stands by whom.
-    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck", "early", "near")}
+    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck", "early", "near", "givers")}
     heroes = {c.get("id") for c in record.get("combatants") or []
               if isinstance(c, dict) and c.get("kind") == "pc"}
     if isinstance(record.get("call"), dict):
@@ -2876,7 +2876,7 @@ EVERYBODY = {"id": "p-everybody", "name": "Everybody", "role": "player", "colour
 
 
 PLAYER_SEES = {
-    "characters": OPEN,          # a hero is on the table for all to read
+    "characters": OPEN,          # a hero is on the table for all to read, but for giving.veiled()
     "campaigns": redact_campaign,
     "npcs": redact_npc,
     "pages": redact_page,
@@ -3010,7 +3010,7 @@ def _campaign_subject_is_public(campaign_id, kind, payload, cache) -> bool:
 SESSION_GAP = 6 * 3600
 
 
-def stamp_events(events: list, profile: dict | None, idle: float) -> list:
+def stamp_events(events: list, profile: dict | None, idle: float, ours: bool = False) -> list:
     """Say which campaign, session and fight each new event belongs to.
 
     The server says it because the server is the one that knows. No screen
@@ -3021,13 +3021,24 @@ def stamp_events(events: list, profile: dict | None, idle: float) -> list:
     A player's own word for any of the three is replaced. The DM's campaign
     and fight are kept when given: they may be preparing another world, and
     their fight starts a moment before the shared record says so.
+
+    `unmet` comes as the rows of the DM's page that no player may know of, and
+    is kept as a mark on a line that tells of one: event_is_there(). With no
+    table too, for the log is read on phones once there is one. GIVER among
+    them: only who laid the effect is to be left out. A player's page has no
+    say in it, but what the server writes about a player's act (`ours`) has.
     """
+    try:
+        fight = read_record(ROOT / "data" / "encounters" / "current.json")
+    except (OSError, ValueError):
+        fight = None
+    lined = unmet(fight)
     if profile is None:
-        return events
+        return [_marked(ev, lined) for ev in events]
     with _lock:
         data = read()
         if not data.get("open"):
-            return events
+            return [_marked(ev, lined) for ev in events]
         # Closing up the morning after ends last night; it is not a new one.
         closing = all(e.get("type") == "session_end" for e in events)
         if not data.get("sessionId") or ((idle > SESSION_GAP or data.get("sessionOver")) and not closing):
@@ -3037,13 +3048,7 @@ def stamp_events(events: list, profile: dict | None, idle: float) -> list:
         elif idle > SESSION_GAP:
             data["sessionOver"] = True      # that was last night's end, a moment ago
             _write(data)
-    fight = None
-    try:
-        current = ROOT / "data" / "encounters" / "current.json"
-        fight = read_record(current)
-        fight_id = fight.get("fightId") if fight.get("started") else None
-    except (OSError, ValueError, AttributeError):
-        fight_id = None
+    fight_id = fight.get("fightId") if isinstance(fight, dict) and fight.get("started") else None
     dm = profile.get("role") == "dm"
     campaign = data.get("campaignId")
     out = []
@@ -3052,12 +3057,31 @@ def stamp_events(events: list, profile: dict | None, idle: float) -> list:
         if campaign and not (dm and ev.get("campaignId")):
             ev["campaignId"] = campaign
         ev["fightId"] = (dm and ev.get("fightId")) or fight_id
-        # Before the start a line may name somebody no player has met. It stays the DM's.
-        ev.pop("unmet", None)
-        if dm and not ev["fightId"] and _tells_of(ev, unmet(fight)):
-            ev["unmet"] = True
-        out.append(ev)
+        out.append(_marked(ev, lined) if dm else _marked(ev, []) if ours else {k: v for k, v in ev.items() if k != "unmet"})
     return out
+
+
+GIVER = "giver"
+
+
+def _marked(ev: dict, lined: list) -> dict:
+    """Before the start a line may name somebody no player has met. It stays the DM's."""
+    ev = dict(ev)
+    page = ev.pop("unmet", None)
+    veil = isinstance(page, list) and GIVER in page
+    if not ev.get("fightId") and _tells_of(_no_giver(ev) if veil else ev, [*lined, *_dicts(page)]):
+        ev["unmet"] = True
+    elif veil:
+        ev["unmet"] = GIVER
+    return ev
+
+
+def _no_giver(ev: dict) -> dict:
+    """The line of an effect as a player reads it, who has not met whoever laid it."""
+    import giving                                              # noqa: PLC0415
+    said = ev.get("payload")
+    return {**{k: v for k, v in ev.items() if k not in ("unmet", "summary")},
+            "payload": {**(said if isinstance(said, dict) else {}), "from": giving.NOBODY["name"]}}
 
 
 # What a fight writes about whoever has no sheet. Without a hero and before the
@@ -3074,7 +3098,10 @@ def _tells_of(ev: dict, rows: list) -> bool:
         return False
     if kind in _FIGHT_LINES and not ev.get("characterId"):
         return True
-    names = {c["name"] for c in rows if isinstance(c.get("name"), str)}
+    # A hero on the foes' side is known to their own player, whose line this is.
+    # A line has at most 60 letters of a name.
+    names = {n for c in rows if isinstance(c.get("name"), str) for n in (c["name"], c["name"][:60])
+             if not (c.get("kind") == "pc" and c.get("characterId") and c["characterId"] == ev.get("characterId"))}
     said = ev.get("payload")
     said = [x for v in said.values() for x in (v if isinstance(v, list) else [v])] if isinstance(said, dict) else []
     return any(isinstance(x, str) and x in names for x in said)
@@ -3853,7 +3880,7 @@ def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
     `seen` is one dict for each answer, so a campaign is read once."""
     if profile is None or profile.get("role") == "dm":
         return True
-    if ev.get("unmet"):               # said of a foe before the fight began
+    if ev.get("unmet") and ev["unmet"] != GIVER:               # said of a foe before the fight began
         return False
     kind = ev.get("type")
     if of_a_rule(ev):                 # by what is shown NOW: a rule hidden later takes its old lines with it
@@ -3944,6 +3971,8 @@ def _heard(events: list, profile: dict, seen: dict) -> list:
 
         if not event_is_there(ev, profile, seen):
             continue
+        if ev.get("unmet") == GIVER:
+            ev = _no_giver(ev)
         if kind in RULE_LINES:
             out.append(_rule_heard(ev))
             continue

@@ -11,9 +11,10 @@ import { el, cap, inWords } from '../core/store.js';
 import { derive } from '../core/derive.js';
 import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, slug, spellName } from '../core/rules2024.js';
 import {
-  ACTION_TYPES, EFFECT_TYPES, SUBSTITUTION_SCOPES, describeEffect, effectProblems,
+  ACTION_TYPES, EFFECT_TYPES, HELP_GIVES, HELP_LASTS, HELP_WHEN, SUBSTITUTION_SCOPES, describeEffect, effectProblems,
 } from './effects.js';
 import { settleNumbers } from './rules.js';
+import { helpPlays } from '../sim/executable.js';
 
 const DAMAGE = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing',
   'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
@@ -40,6 +41,8 @@ const LABELS = {
   trigger: 'It counts on', range: 'Critical from', mode: 'Way of moving', value: 'Feet', kind: 'In', values: 'Which ones',
   on: 'On', natRange: 'When the d20 shows', byLevel: 'Spells by level', entries: 'Results', options: 'Ways it can stand',
   rollTable: 'Table', response: 'What it does', replaces: 'In place of the pool of that name that the class has',
+  gives: 'What the friends get', amount: 'How much', to: 'How many friends', feet: 'Within this many feet', when: 'When it happens', lasts: 'How long it lasts',
+  react: "It takes the hero's Reaction", once: 'Only on the first hit of each turn', self: 'The hero gets it too', conc: 'Only while the hero concentrates on it',
 };
 const labelOf = (field, kind, type) => (kind === 'rollMode' ? 'The hero rolls with'
   : field === 'value' && type === 'ability_set' ? 'The score'
@@ -51,8 +54,16 @@ const HELP = {
   options: 'One on each line. A hero starts with the first',
   byLevel: 'One level on each line, such as 3: Magic Missile, Shield',
   natRange: 'One number, or some with a comma between them', on: 'Such as Stealth checks',
+  amount: 'Such as 1d6 + cha. For a number that grows: 1d8, 10: 1d10, 18: 1d12', to: 'A number, a sum such as pb, or the word all',
   range: '19 means on 19 and 20', cost: 'Using it takes this from the pool',
 };
+/** [[3, '1d8'], [10, '1d10']] as it is typed, "1d8, 10: 1d10", and back. */
+export const growsWords = (v) => (Array.isArray(v) ? v.map(([l, n], i) => (i ? `${l}: ${n}` : n)).join(', ') : v ?? '');
+export function readGrows(text, first = 1) {
+  const parts = String(text).split(',').map((s) => s.trim()).filter(Boolean);
+  if (parts.length < 2) return parts[0];
+  return parts.map((p, i) => { const m = /^(?:level )?(\d{1,2})\s*:\s*(.+)$/i.exec(p); return m ? [Number(m[1]), m[2]] : [i ? NaN : first, p]; });
+}
 const WIDE = new Set(['damageTypes', 'conditions', 'conditionsLower', 'scopeList', 'profValues', 'text', 'spellTable',
   'tableEntries', 'toggleOptions']);
 
@@ -127,6 +138,11 @@ export function idleWords(e, have) {
       const odd = Object.values(e.byLevel || {}).flat().filter((n) => !have.spells.has(spellName(n)));
       return odd.length && have.spells.size
         ? `Not in the book that comes with the app: ${inWords(odd.slice(0, 5))}. The sheet shows only the name` : null;
+    }
+    case 'friend_help': {
+      const only = 'The sheet does nothing with it. It counts in the test fights of "Measure balance" and "Balance all"';
+      if (e.gives === 'move') return 'The test fights have no map, so a move counts for nothing there, and the sheet does nothing with it';
+      return e.cost?.resource && !have.pools.includes(e.cost.resource) ? `There is no pool called ${e.cost.resource}, so in the test fights it never happens` : only;
     }
     default: return null;
   }
@@ -228,6 +244,12 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
       note.className = say ? 'is-wrong' : 'muted';
       if (say) control.setAttribute('aria-invalid', 'true'); else control.removeAttribute('aria-invalid');
     }
+    // Types of damage are asked where Resistance is given, and nowhere else.
+    if (e.type === 'friend_help') { const types = slots.get('types')?.control.parentElement; if (types) types.hidden = e.gives !== 'half' && e.when !== 'hurt';
+      const once = said.closest('.rule-form')?.querySelector(`[data-keep="rule:${id}:once"]`)?.closest('label');
+      if (once) once.hidden = e.when !== 'hit' && e.gives !== 'damage';
+      // What no fight plays at that moment cannot be chosen, but for what stands there already.
+      for (const o of slots.get('when')?.control.querySelectorAll('option') || []) o.disabled = e.gives !== 'move' && !helpPlays({ ...e, when: o.value }) && o.value !== e.when; }
     said.textContent = bad.size ? 'Not finished yet. See the notes beside the fields.' : ruleLine(e, have);
     idle.textContent = bad.size ? '' : idleWords(e, have) || '';
     idle.hidden = !idle.textContent;
@@ -283,6 +305,11 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
       case 'ability?': return opt(ABILITY, field === 'ability' ? 'The best the hero has' : 'None');
       case 'damageType?': return opt(pairs(DAMAGE), 'The same as the weapon');
       case 'recharge': return opt([['short', 'A short or long rest'], ['long', 'A long rest']]);
+      case 'helpGives': return opt(Object.entries(HELP_GIVES));
+      case 'helpWhen': return opt(Object.entries(HELP_WHEN));
+      case 'helpLasts': return select([['', 'As usual for it'], ...Object.entries(HELP_LASTS)], e.lasts, (v) => set('lasts', v || undefined));
+      case 'helpTo': return input({ value: e.to ?? '', autocapitalize: 'off' }, (v) => set('to', /^\d+$/.test(v.trim()) ? Number(v) : /^all$/i.test(v.trim()) ? 'all' : v.trim() || undefined));
+      case 'grows': return input({ value: growsWords(e[field]), autocapitalize: 'off', spellcheck: 'false' }, (v) => set(field, readGrows(v, Array.isArray(form.before?.[field]) ? form.before[field][0][0] : 1)));
       case 'actionType': return opt(Object.entries(ACTION_TYPES));
       case 'trigger': return opt(Object.entries(TRIGGERS));
       case 'reactionTrigger': return opt(Object.entries(REACTS), e[field] ? null : 'Choose one');

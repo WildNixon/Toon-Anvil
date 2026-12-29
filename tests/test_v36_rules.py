@@ -102,6 +102,34 @@ class Form(Bench):
         self.assertIn("disadvantage", self.on_sheet("[data-keep='hero:Initiative']", door=None))
 
 
+    def test_help_for_friends_is_written_in_plain_words(self):
+        """For the test fights alone, and the form says so. It is saved as it was typed."""
+        self.keep("homebrew", GUARD)
+        page = self.bench()
+        self.edit(page)
+        self.rule(page, "Help for friends")
+        form = ".rule-form"
+        self.shows(page, "The sheet does nothing with it. It counts in the test fights", form)
+        types = page.locator(f"{form} fieldset:has-text('Types of damage')")
+        self.assertFalse(types.is_visible(), "asked only where Resistance is given")
+        self.field(page, "gives").select_option(label="Resistance to damage")
+        self.assertTrue(types.is_visible())
+        self.field(page, "gives").select_option(label="An attack at once")
+        self.field(page, "amount").fill("1d8, 10: 1d10")
+        self.field(page, "when").select_option(label="In place of one of the hero's attacks")
+        self.field(page, "to").fill("some")
+        self.shows(page, 'A number, "all", or a sum such as pb', form)
+        self.field(page, "to").fill("2")
+        self.shows(page, "Help for up to 2 friends: An attack at once (1d8, 1d10 from level 10). In place of one of the hero's attacks", ".rule-live")
+        page.set_viewport_size({"width": 360, "height": 800})
+        self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), 360)
+        self.press(page, "Add this rule")
+        self.press(page, "Save changes")
+        self.came(lambda: [(e["gives"], e["amount"], e["to"], e["when"]) for e in self.effects(1) if e["type"] == "friend_help"],
+                  [("strike", [[1, "1d8"], [10, "1d10"]], 2, "forgo")])
+        self.assertEqual(page.crashed, [])
+
+
 class Sheet(Bench):
     def test_each_list_has_its_own_name(self):
         self.keep("homebrew", guard({"type": "advantage_rule", "mode": "disadvantage", "on": "Persuasion checks"},

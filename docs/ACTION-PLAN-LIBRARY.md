@@ -1,5 +1,8 @@
 # Action plan: what 138 real books showed
 
+**Status at 3.15.0: 103 rows. 67 fixed, 31 partly, 2 to do (LIB-53, LIB-56), 3 need a
+real sample (LIB-07, LIB-08, LIB-20).**
+
 A survey of the user's own library (136 different PDFs, counts and names only) was
 held against the PDF reader, and the open points of the reader, the spell pages and
 the 51 kinds of test document were added to it. Every weak spot has one number, and

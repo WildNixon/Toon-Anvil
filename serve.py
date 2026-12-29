@@ -670,7 +670,7 @@ def change_together(mod, who: dict | None, ident: str, records: dict, lines: lis
     told = [{"id": f"{ident}-{i}", "ts": now_iso(), "actor": "table", **ln} for i, ln in enumerate(lines)]
     if told and mod is not None:
         idle = time.time() - EVENT_LOG.stat().st_mtime if EVENT_LOG.exists() else 0
-        told = mod.stamp_events(told, who or {"role": "dm"}, idle)
+        told = mod.stamp_events(told, who or {"role": "dm"}, idle, ours=True)
     was = fight_kept() if ("encounters", "current") in records else None
     texts = together.run(DATA, ident, (who or {}).get("id") or "here", files, told, answer, append_events)
     for (kind, rid) in records:
@@ -710,8 +710,10 @@ def settle_effects(mod, who: dict | None, fight: dict | None, was: dict | None =
     (`ours`). Called under _write_lock after that change is saved. It only
     compares, so one that fails is made good by the next.
     Returns what changed, as {(kind, id)}."""
-    changed, now, lines = giving.settle_all(heroes_seen(), fight, was, day, timed, played_alone())
-    records = {("characters", hid): hero for hid, hero in changed.items()}
+    heroes = heroes_seen()
+    known = giving.meet(heroes, fight)
+    changed, now, lines = giving.settle_all({**heroes, **known}, fight, was, day, timed, played_alone())
+    records = {("characters", hid): hero for hid, hero in {**known, **changed}.items()}
     if ours and fight and now != fight:
         records[("encounters", "current")] = now
     if records:
@@ -1727,11 +1729,12 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _reads(self, rec, me):
         """A record nothing else is hidden in, as this reader may have it: a
-        link pasted into a hero or a shop is read as in any other text."""
+        link pasted into a hero or a shop is read as in any other text, and
+        a hero does not say which foe they have not met laid something on them."""
         mod = self._table()
         if mod is None or me is None or me.get("role") == "dm":
             return rec
-        return mod.without_links(rec, me, {})
+        return mod.without_links(giving.veiled(rec), me, {})
 
     def _changes(self, items: list[dict], client: str | None) -> list[dict]:
         """The change notices as this reader may have them.
@@ -1933,6 +1936,9 @@ class Handler(SimpleHTTPRequestHandler):
                 fight = fight_kept() if seated else self._own_fight(payload.get("fight"))
                 work = {"give": self._lay, "heal": self._heal}.get(do, self._lift)
                 records, lines, answer = work(payload, mod, who, dm, fight, heroes_seen(), ident)
+                if not seated:
+                    # That one screen's line-up. stamp_events makes a mark of it.
+                    lines = [{**ln, "unmet": [*table.unmet(fight), *ln.get("unmet", [])]} for ln in lines]
                 change_together(mod, who, ident, records, lines, answer)
         except together.Refused as no:
             return self._send_json({"error": no.words, **no.more}, no.status)
@@ -2075,14 +2081,11 @@ class Handler(SimpleHTTPRequestHandler):
         if clock.get("level"):
             ask = {**ask, "level": clock["level"]}    # a casting has the slot it was cast with
         entry, spec = giving.build(ask, dm, giver, _brew_kept)
-        source = {"name": "the DM", "dm": True}
-        known = self._known(rows, fight) if who else rows
+        source = giving.NOBODY
         if not dm:
-            rows = known
-        if by is not None and not giver and dm and by in rows and by not in known:
-            pass          # it stands on the hero's sheet: before the start nobody is named there
-        elif by is not None and not giver and dm and by in rows:
-            source = {"name": str(rows[by].get("name") or "somebody")[:60], "row": by}
+            rows = self._known(rows, fight)
+        if by is not None and not giver and dm and by in rows:
+            source = {"name": giving.row_name(rows[by]), "row": by}
         elif by is not None and not giver:
             raise Refused("That hero is not here.", 404)
         elif giver:
@@ -2169,8 +2172,10 @@ class Handler(SimpleHTTPRequestHandler):
                     now[hid] = less
                     lines += [giving.line("effect_ended", less, e, why="again") for e in off]
             lain = {r: [e for e in giving.sound(es) if not gone(r, e)] for r, es in lain.items()}
+        # On a sheet, which its player reads: who gave it is not theirs to know before the start.
+        unmet = {"unmet": True} if source.get("row") and not self._known({source["row"]: 1}, fight) else {}
         for i, hid in enumerate(heads):
-            one = {**day_of(heroes[hid]), **entry, "id": f"{ident}-{i}"}
+            one = {**day_of(heroes[hid]), **entry, "id": f"{ident}-{i}", **unmet}
             now[hid] = giving.lay_on_hero({**now[hid], "id": hid}, one, fight)
             if hid != by:
                 lines.append(giving.line("effect_gained", {"id": hid}, one))
@@ -2340,7 +2345,7 @@ class Handler(SimpleHTTPRequestHandler):
                 while left:
                     try:
                         piece = self.rfile.read(min(left, 1 << 20))
-                    except (TimeoutError, ConnectionError):
+                    except (TimeoutError, socket.timeout, ConnectionError):       # two names up to Python 3.9
                         return None, part
                     if left == n and piece[:5] != b"%PDF-":
                         return None, (({"error": "That is not a PDF."}, 400) if len(piece) >= min(n, 5) else part)
@@ -2690,7 +2695,7 @@ class Handler(SimpleHTTPRequestHandler):
                 # A player saves the hero as they were sent them.
                 linked, names = linked_letters(stored), {}
                 try:
-                    payload = links_put_back(payload, stored, seen, lambda t: mod.links_read(t, me, names))
+                    payload = giving.unveiled(links_put_back(payload, giving.veiled(stored), seen, lambda t: mod.links_read(t, me, names)), stored)
                 except TooLong:
                     return self._send_json(*self.TOO_LONG)
                 if isinstance(was, dict):
@@ -2765,6 +2770,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if rows:
                     payload["effects"] = rows
                     payload = giving.stop_rows(payload)
+                payload.pop("givers", None)          # no page's to say
             if parts[1] == "characters" and player:
                 giving.clock_from_page(payload, before)
                 giving.owed_from_page(payload, before)

@@ -1,7 +1,7 @@
 # Action plan: a desk for the DM, a phone for the player
 
 Written 2026-12-26, against 3.13.0 (`c06ab26`). Built as 3.14.0; what differs is at the end. It starts from your notes on cards, edge menus,
-hub and spoke, links in the text, and step by step. **Designed, not built.** The working drawings,
+hub and spoke, links in the text, and step by step. **Not in it:** level up in steps, and the quick button by hold and flick. The working drawings,
 the flows and the wiring are on the [design canvas](https://claude.ai/artifact/QBHmGr7AsbUHyguTNorDbX),
 which is private to you.
 
@@ -77,7 +77,7 @@ What comes to a player, from the button that sends it to the phone. All of it go
 | What | Kept or sent by | Heard by today | Ends today as | Then |
 |---|---|---|---|---|
 | A save the DM calls | `encounters` | `ui/components/fightside.js` | a panel on Play | card, at once |
-| A check the DM calls | `/api/events` (coming) | `checkside.js` (coming) | on its way | card, at once |
+| A check the DM calls | `/api/events` (since 3.15.0) | `checkside.js` | nothing, before 3.15.0 | card, at once |
 | A trade | `/api/trade` | `ui/trade.js` | a line at the foot | card |
 | A picture or a letter | `pages`, given | `ui/handout.js` | over the whole screen | card, tap for the whole screen |
 | A note from the DM | `pages`, shown | `modes/table/heard.js` | a line, gone in 4 seconds | card |
@@ -144,7 +144,7 @@ words stands under At the table, on the right of the desk, and not in Setup.
   road to the log as a third player and as the DM.
 - **Healing, and an effect that is laid on you,** are said in a line that goes by itself and not as a card: nothing is
   asked of you. An effect stands on Now.
-- **A check** has its place among the cards, and nothing sends one yet. "Call for a check" is made on another branch.
-- **Level up in steps** is not here. It is built on another branch. Resting and giving were sheets with their questions
+- **A check** has its place among the cards, and since 3.15.0 the DM's "Ask their phones" sends one.
+- **Level up in steps** is not here. It is built on the branch `claude/test-coverage-analysis-669thc`, which is not joined. Resting and giving were sheets with their questions
   in order already, and stay as they are.
 - **The day, the weather and how many are at the table** are not in the head of the desk. They stand on the Deck, the second part of Campaign.

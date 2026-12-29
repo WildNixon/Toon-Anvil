@@ -13,6 +13,7 @@ app/data/effects.json. A page sends a name out of that list, never a rule.
     over     {why, ...}: it does not count now, and may come back
     said     the DM chose its time
     longer   the time that had run out when its caster said it was extended
+    unmet    a foe laid it before the DM rolled initiative: no player is told who
     calmed   {stance: how it stood}: what the turn of nothing after it ended
 
 A rule with `next` counts for one roll: the page uses the effect up before the
@@ -175,6 +176,61 @@ def anchor(effect, fight, bearer) -> dict | None:
 def giver_of(effect) -> str | None:
     by = effect.get("from") or {}
     return f"hero:{by['hero']}" if by.get("hero") else by.get("row")
+
+
+# --------------------------------------------------------------------------
+# who laid it, before the players know them
+# --------------------------------------------------------------------------
+
+NOBODY = {"name": "the DM", "dm": True}
+
+
+def row_name(c) -> str:
+    return str(c.get("name") or "somebody")[:60]
+
+
+def _early(e) -> bool:
+    return isinstance(e, dict) and bool(e.get("unmet"))
+
+
+def _veil(e) -> dict:
+    return {**{k: v for k, v in e.items() if k not in ("unmet", "hold")}, "from": NOBODY} if _early(e) else e
+
+
+def veiled(hero):
+    """A hero as a player is sent them. What a foe laid before the DM rolled
+    initiative carries `unmet`: it is from the DM, until meet() takes the mark off.
+    The record keeps who it was, for the clock and for the DM."""
+    effects = hero.get("effects") if isinstance(hero, dict) else None
+    if not isinstance(effects, list) or not any(map(_early, effects)):
+        return hero
+    return {**hero, "effects": [_veil(e) for e in effects]}
+
+
+def unveiled(hero, stored) -> dict:
+    """The hero a player saves, who was sent veiled(stored), with what is stored."""
+    kept = [e for e in _effects_of(stored) if _early(e)]
+    if not kept or not isinstance(hero.get("effects"), list):
+        return hero
+    return {**hero, "effects": [next((k for k in kept if _veil(k) == e), e) for e in hero["effects"]]}
+
+
+def _effects_of(hero) -> list:
+    effects = None if hero is UNREAD else _dict(hero).get("effects")
+    return effects if isinstance(effects, list) else []
+
+
+def meet(heroes, fight) -> dict:
+    """{id: hero} of those on whom a giver is known now: the fight runs, and they
+    are in it. By the name too, for the number of a row that was taken out is
+    given again. Whoever is not in it was never met, and stays unnamed."""
+    here = {c["id"]: row_name(c) for c in _rows(fight) if _line(c.get("id"))} if running(fight) else {}
+
+    def met(e):
+        by = _dict(e.get("from")) if _early(e) else {}
+        return _line(by.get("row")) and by["row"] in here and here[by["row"]] == by.get("name")
+    return {hid: {**hero, "effects": [{k: v for k, v in e.items() if k != "unmet"} if met(e) else e for e in _effects_of(hero)]}
+            for hid, hero in heroes.items() if here and any(map(met, _effects_of(hero)))}
 
 
 # --------------------------------------------------------------------------
@@ -774,7 +830,7 @@ def _aftermath(effects, ended, back, fight, bearer) -> list:
         spec = catalogue().get(e.get("after") or "")
         if spec and here and not any(x.get("id") == f"{e['id']}-after" for x in out):
             new = {**_from_spec(e["after"], spec, {}), "id": f"{e['id']}-after",
-                   "from": e.get("from") or {}, "at": e.get("at")}
+                   "from": e.get("from") or {}, "at": e.get("at"), **({"unmet": True} if e.get("unmet") else {})}
             new["ends"] = anchor(new, fight, bearer)
             out.append(new)
     return out
@@ -782,7 +838,8 @@ def _aftermath(effects, ended, back, fight, bearer) -> list:
 
 def line(kind, hero, e, **more) -> dict:
     return {"type": kind, "characterId": hero.get("id"),
-            "payload": {"name": e.get("name"), "from": _dict(e.get("from")).get("name"), **more}}
+            "payload": {"name": e.get("name"), "from": _dict(e.get("from")).get("name"), **more},
+            **({"unmet": [table.GIVER]} if e.get("unmet") else {})}
 
 
 # --------------------------------------------------------------------------
@@ -1449,7 +1506,7 @@ def lay(effects, entry) -> list:
     return [*out, entry]
 
 
-_STRENGTH = ("name", "says", "rules", "level", "amount", "from")
+_STRENGTH = ("name", "says", "rules", "level", "amount", "from", "unmet")
 _LENGTH = ("time", "ends", "left", "day")
 
 

@@ -399,7 +399,8 @@ def _why(provider: str, exc: Exception, model: str | None = None) -> str:
         if code >= 500:
             return f"{who} has a problem of its own ({code}). Try again later."
         return f"{who} refused the request ({code}). The account there may have no credit."
-    if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+    late = (TimeoutError, socket.timeout)                    # two names up to Python 3.9
+    if isinstance(exc, late) or isinstance(getattr(exc, "reason", None), late):
         return f"{who} did not answer in time."
     if isinstance(exc, OSError):
         return f"{who} could not be reached. Is this computer online?" if provider in KEYS \
