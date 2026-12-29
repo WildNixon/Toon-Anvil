@@ -24,6 +24,7 @@ import hashlib
 import hmac
 import gzip
 import io
+import ipaddress
 import itertools
 import json
 import mimetypes
@@ -1524,6 +1525,11 @@ class Handler(SimpleHTTPRequestHandler):
         # ends up holding monsters.json under design.css's ETag.
         self._etag = None
         self._as = None                        # see _look_as
+        if ok and self._passed_on():
+            self.close_connection = True
+            self._drop_body()
+            self._send_json({"error": self.THROUGH}, 403)
+            return False
         if ok and self.command not in ("GET", "HEAD", "OPTIONS") and "as" in parse_qs(
                 urlparse(self.path).query, keep_blank_values=True):
             self.close_connection = True
@@ -1548,6 +1554,29 @@ class Handler(SimpleHTTPRequestHandler):
                 self.rfile.read(n)
         except (ValueError, OSError):
             pass
+
+    THROUGH = ("Toon Anvil does not play over the internet: this came through a tunnel or a proxy. "
+               "Use the address on your own wifi, or this computer.")
+
+    def _passed_on(self) -> bool:
+        """Did a tunnel or a proxy bring this?
+
+        One that runs on this computer calls from 127.0.0.1, and would be taken
+        for the DM. Most say so in a header. What a header claims is never
+        believed, only that it is there. One that says nothing still brings the
+        address that was typed: a caller from here who asked for an address on
+        the internet did not come from here. A tunnel that says nothing and
+        writes "localhost" as the address cannot be told from the DM.
+        """
+        if any(h.lower() in self.PASSING or h.lower().startswith(("x-forwarded", "cf-", "tailscale-"))
+               for h in self.headers):
+            return True
+        try:
+            asked = ipaddress.ip_address(split_host((self.headers.get("Host") or "").strip().lower())[0])
+            mine = ipaddress.ip_address(self.connection.getsockname()[0].partition("%")[0])
+        except (ValueError, OSError):
+            return False                       # a name: see _from_elsewhere
+        return asked.is_global and asked != mine and self._is_local()
 
     def _from_elsewhere(self) -> bool:
         """Was this sent by a web page that is not this app?
@@ -1677,7 +1706,8 @@ class Handler(SimpleHTTPRequestHandler):
         return None
 
     PASSED_ON = ("Forwarded", "Via", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip",
-                 "Cf-Connecting-Ip")
+                 "Cf-Connecting-Ip", "X-Client-Ip", "True-Client-Ip", "X-Original-Host")
+    PASSING = {h.lower() for h in PASSED_ON}
 
     def _client(self) -> str | None:
         """Which browser tab sent this. Absent for curl, which is fine."""

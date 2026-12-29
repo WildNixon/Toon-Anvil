@@ -15,6 +15,12 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Fixed
+- **A stranger behind a tunnel or a proxy is no longer taken for the DM.** A tunnel on your computer
+  looked like you, so whoever had its address could open a table or read everything. What comes
+  through one is now refused, with one sentence that says why. Your own wifi and this computer go on
+  as before. A tunnel that hides what it is cannot be told from you, so do not set one up.
+
 ## [3.15.2] - 2026-12-27
 
 Reload any page that is still open.
