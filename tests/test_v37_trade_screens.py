@@ -313,6 +313,16 @@ class AtTheTable(Trading):
         self.assertEqual(ann.evaluate("() => document.activeElement.innerText"), "Party chest")
 
 
+    def test_a_worn_thing_in_the_chest_says_so(self):
+        worn = {"id": "ax", "name": "Notched axe", "kind": "weapon", "qty": 1, "weight": "4 lb.", "marks": {"wear": 2}}
+        self.keep("chests", {"id": "c", "campaignId": "c", "inventory": [worn], "currency": {}})
+        self.request("PUT", "/api/campaigns/c", {**self.disk("campaigns", "c"), "tableRules": {"v": 1, "seen": 4, "set": {"wear": {"on": True}}, "own": []}}, token=self.dm)
+        bob = self.phone("bob")
+        self.until(bob, "async () => (await import('/core/store.js')).sources().tableRules?.get('wear')?.state.on")
+        self.press(bob, "Party chest")
+        self.shows(bob, "2 of 3 marks, \u22122 to attack rolls.", ".trade-thing:has-text('Notched axe')")
+        self.fits(bob)
+
     def test_loot_into_the_chest_and_the_players_story(self):
         dm = self.desk("dm-world")
         dm.get_by_role("tab", name="Treasure").click()

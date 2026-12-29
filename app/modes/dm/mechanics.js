@@ -487,7 +487,7 @@ function laterPart(r) {
 /** A ready one that others are made from: each that is made has a switch of its own. */
 function makesPart(r) {
   const made = desk.rules.list.filter((x) => x.like === r.id);
-  return part(made.length ? 'The ones you made' : 'Make one',
+  return part(made.length ? 'The ones you made' : 'Make one', says(r.acts),
     made.length ? el('div', { class: 'btnrow' }, made.map((x) => small(`${x.name}: ${stateSays(x).toLowerCase()}`, () => open(x.id)))) : null,
     button(made.length ? 'Make another' : 'Make one', () => make(r.id), ''));
 }

@@ -50,6 +50,17 @@ class AtTheDoor(Table):
         self.bitten(3, name="Cold breath")
         self.assertEqual(self.hp(), (13, 13), "another name is another harm")
 
+    def test_bites_of_foes_nobody_has_met_add_up_and_name_nobody(self):
+        self.fight(0, 0, started=False)
+        self.bitten(5, by="c1")
+        self.bitten(7, by="c4")
+        on = [e for e in self.disk("characters", "bob")["effects"] if not e.get("over")]
+        self.assertEqual([(e["from"], e["rules"][0]["value"]) for e in on], [({"name": "the DM", "dm": True}, 12)])
+        self.fight(1, 0)
+        self.assertEqual(self.hp(), (16, 16))
+        self.off()
+        self.assertEqual(self.hp(), (16, 28))
+
     def test_never_below_one(self):
         self.bitten(300)
         self.assertEqual(self.hp(), (1, 1))
@@ -129,6 +140,14 @@ class WithoutAServer(unittest.TestCase):
           return [...out, g.without(now, (e) => e.id === st.off, was).hero]; }));""", stories)
         for i, (st, theirs) in enumerate(zip(stories, got)):
             self.assertEqual(told(st), theirs, f"story {i}")
+
+    def test_a_night_where_the_table_heals_slowly(self):
+        """The maximum is whole again, and hit points are as the table's rule for a long rest has them."""
+        got = self.ask("""const { derive } = await import(app + '/core/derive.js'); const { longRest } = await import(app + '/core/engine.js'); const src = { classes: [{ id: 'fighter', hitDie: 10 }] };
+          const bitten = g.layOnHero({ id: 'k', classes: [{ class: 'fighter', level: 4 }], abilities: { con: 14 }, hp: { current: 36, max: 36 } }, { id: 'a', key: 'own:Bite', name: 'Bite', from: { name: 'the DM', dm: true }, time: { rest: 'long' }, rules: [{ type: 'hp_less', value: 12 }] }, null);
+          const whole = g.without(bitten, (e) => e.id === 'a').hero; const night = (rest) => { const r = longRest(whole, derive(whole, src), { rest }); return [r.patch.hp.current, derive({ ...whole, ...r.patch }, src).hp.max]; };
+          say([derive(bitten, src).hp.current, night({ hitPoints: 'none', hitDice: 'all' }), night({ hitPoints: 'all', hitDice: 'all' })])""")
+        self.assertEqual(got, [24, [24, 36], [36, 36]])
 
     def test_the_sheet_a_row_and_the_words(self):
         got = self.ask("""const { counted } = await import(app + '/core/laid.js'); const { derive } = await import(app + '/core/derive.js'); const { lowerWords } = await import(app + '/core/given.js');

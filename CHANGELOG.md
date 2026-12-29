@@ -39,9 +39,11 @@ and are left as they are.
   "Renown" is ready to be made from, and other rules that are not built yet offer the same form.
 - **Wear and repair.** Turned on, each weapon, armor and shield can get marks that take from its
   numbers until they are mended. How many, what they take, and whether a worn out thing still
-  works is yours to set. The marks go along in a trade and into the party chest.
+  works is yours to set. The marks go along in a trade and into the party chest, and whoever
+  looks at the thing there reads how worn it is.
 - **Things that grow.** Give one thing in somebody's pack a few heights with words and effects, and
-  raise it by a deed or when its bearer has the level. It counts while it is in use.
+  raise it by a deed or when its bearer has the level. The Screen says when the level is there.
+  It counts while it is in use.
 - **Points that a player spends.** "Action, luck and fate points" can be turned on, and you can make
   points of your own that come back at a rest, with a new level, or never.
 - **An effect can lower the most hit points.** "Give an effect", "Most hit points lowered by": hit

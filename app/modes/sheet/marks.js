@@ -5,7 +5,7 @@
  */
 
 import { el, getState, toast } from '../../core/store.js';
-import { canWear, wearOf } from '../../core/items.js';
+import { canWear, wearSays } from '../../core/items.js';
 import { isVeiled } from '../../core/veil.js';
 import { settingsOf } from '../../core/tablerules.js';
 import { doesAt, gone, heightAt, isGrowth, markOne, standOf, hasMark } from '../../core/trackers.js';
@@ -18,11 +18,8 @@ const plays = (it) => Boolean(rules()?.get('wear')?.state.on) && canWear(it);
 
 /** "2 of 3 marks, -2 to attack rolls", under the name of a thing that has any. */
 export function wearWords(it) {
-  if (!plays(it) || isVeiled(it)) return null;
-  const w = wearOf(it, rules());
-  if (!w) return null;
-  const off = w.broken ? ['of no use until it is mended'] : [w.attack ? `\u2212${w.attack} to attack rolls` : '', w.damage ? `\u2212${w.damage} to damage` : '', w.ac ? `\u2212${w.ac} to Armor Class` : ''].filter(Boolean);
-  return el('small', { class: 'item-worn' }, [`${w.n} of ${w.most} marks`, ...off].join(', '));
+  const said = wearSays(it, rules());
+  return said ? el('small', { class: 'item-worn' }, said) : null;
 }
 
 /** One mark more, one mended. Of a stack one is taken off for it. */

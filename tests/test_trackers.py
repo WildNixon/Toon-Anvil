@@ -255,6 +255,10 @@ class Wear(unittest.TestCase):
           say([text(V.derive(h, base)) === text(V.derive(h, by({}))), text(V.derive(h, base)) === text(V.derive(h, wear())), 'tablePools' in V.derive(h, wear())])""")
         self.assertEqual(got, [True, True, False])
 
+    def test_the_marks_are_said_wherever_the_thing_is_shown(self):
+        got = ask(WORN + "say([I.wearSays(m(sword, 2), wear().tableRules), I.wearSays(m(mail, 3), wear({ end: 'broken' }).tableRules), I.wearSays(m(sword, 2), by({}).tableRules), I.wearSays(sword, wear().tableRules), I.wearSays(m(sword, 2, { veil: 'v1' }), wear().tableRules)])")
+        self.assertEqual(got, ["2 of 3 marks, \u22122 to attack rolls", "3 of 3 marks, of no use until it is mended", "", "", ""])
+
     def test_one_of_a_stack_is_marked_alone(self):
         got = ask(WORN + """const h = { inventory: [{ ...sword, qty: 5 }] }; const one = K.markOne(h, 'ls', 'wear', (n) => n + 1, 'new'); const after = structuredClone(h.inventory);
           K.markOne(h, 'new', 'wear', (n) => n - 1, 'x'); say([one.id, after.map((i) => [i.id, i.qty, i.equipped, i.marks ?? null]), h.inventory.map((i) => [i.id, i.qty, i.marks ?? null]), K.markOne(h, 'gone', 'wear', () => 1, 'y')])""")
@@ -286,6 +290,12 @@ class Growing(unittest.TestCase):
           say([look(it(0)), look(it(1)), look(it(2)), look(it(2, {{ equipped: false }})), look(it(2, {{ attunement: true }})), look(it(2, {{ attunement: true, attuned: true }})), look(it(2), off), look(it(2, {{ veil: 'v' }})), T.rulesOnSheet(s.tableRules, 'kim', {{ counts: {{ 'own-pin001': {{ table: 2 }} }} }}).length])""")
         none, one, two = [12, 0, [], 30], [13, 0, [], 30], [13, 2, ["fire"], 30]
         self.assertEqual(got, [none, one, two, none, none, two, none, none, 0])
+
+    def test_which_can_become_more_by_level(self):
+        got = ask(WORN + f"""const pin = {json.dumps(PIN)}; pin.steps[1].level = 5; pin.steps[2].level = 6; const s = by({{ 'own-pin001': {{ on: true }} }}, [pin]); const off = by({{}}, [pin]);
+          const at = (n, src = s, level = 5) => K.readyThings(src.tableRules, [pin], [{{ ...kim([{{ id: 'p', name: 'Dawnpin', qty: 1, marks: {{ 'own-pin001': n }} }}, sword]), classes: [{{ class: 'fighter', level }}] }}]).map((x) => [x.item.id, x.level, x.height.says]);
+          say([at(0), at(1), at(2), at(2, s, 6), at(1, s, 4), at(1, off), K.readyThings(null, undefined, [])])""")
+        self.assertEqual(got, [[], [["p", 5, "Shining"]], [], [["p", 6, "PLANTED"]], [], [], []])
 
     def test_one_height_up_and_what_a_phone_is_then_sent(self):
         got = ask(MADE + f"""const pin = {json.dumps(PIN)}; for (const id of ['kim', 'bo']) await db.put('characters', {{ id, name: id, inventory: [{{ id: 'p-' + id, name: 'Dawnpin', equipped: true, qty: 1 }}] }});

@@ -22,6 +22,7 @@ import { eventsOf } from './days.js';
 import { lineOf } from '../../core/timeline.js';
 import { goTo, bookLink, named, openAt } from './shared.js';
 import { heroesHere } from '../../core/session.js';
+import { calledAt, readyThings } from '../../core/trackers.js';
 import { allCounts, press } from './counting.js';
 import { state as fight } from './runner.js';
 import { go } from '../../app.js';
@@ -67,6 +68,11 @@ function countsBox(S) {
   const step = (rule, hero, by) => press(S.campaign, rule, hero, by, { fight });
   const rows = allCounts(getState(), heroes, step, (rule) => (S.run ? null
     : btn('Change it', () => openAt('dm-mechanics', rule.own ? `change:${rule.id}` : rule.id), { name: `Change ${rule.name}` })));
+  // A thing that grows by level waits for the DM's press, and that is on Mechanics.
+  for (const { rule, hero, item, level, height } of readyThings(getState().tableRules, S.campaign.tableRules?.own, heroes)) {
+    rows.push(el('div', { class: 'count-row is-thing' }, el('span', { class: 'grow' }, `${hero.name || 'Unnamed'} is level ${level}: ${item.name} can become more. ${calledAt(height)}`),
+      btn('Open it', () => openAt('dm-mechanics', rule.id), { name: `Open ${rule.name}` })));
+  }
   if (S.run && !rows.length) return null;
   return box('Counts', rows.length ? rows : fine('You count nothing yet.'),
     S.run ? null : el('div', { class: 'btnrow' }, btn('Make a count', () => openAt('dm-mechanics', 'make'), { kind: 'small', keep: 'scr:makecount' })));

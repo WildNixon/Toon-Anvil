@@ -56,6 +56,15 @@ export function wearOf(item, rules) {
     ac: off(!weapon && s.armor === 'ac'), broken: s.end === 'broken' && n >= s.most };
 }
 
+/** "2 of 3 marks, -2 to attack rolls", for a thing that has any, or ''. */
+export function wearSays(item, rules) {
+  const w = wearOf(item, rules);
+  if (!w) return '';
+  const off = w.broken ? ['of no use until it is mended']
+    : [w.attack ? `\u2212${w.attack} to attack rolls` : '', w.damage ? `\u2212${w.damage} to damage` : '', w.ac ? `\u2212${w.ac} to Armor Class` : ''].filter(Boolean);
+  return [`${w.n} of ${w.most} marks`, ...off].join(', ');
+}
+
 /** The hero as the sheet counts them: what is worn out and may not be used so is not in use. The same hero when nothing is. */
 export const inUsableGear = (hero, rules) => (rules?.get('wear')?.state.on && (hero.inventory || []).some((it) => it.equipped && wearOf(it, rules)?.broken)
   ? { ...hero, inventory: hero.inventory.map((it) => (it.equipped && wearOf(it, rules)?.broken ? { ...it, equipped: false } : it)) } : hero);

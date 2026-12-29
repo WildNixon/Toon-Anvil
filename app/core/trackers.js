@@ -37,6 +37,19 @@ export const heights = (rule) => list(rule.steps).filter((s) => Number.isFinite(
 export const heightAt = (rule, n) => heights(rule).filter((s) => s.from <= n).at(-1) || null;
 /** The words of every height that is reached, for a thing that has grown. */
 export const gone = (rule, n) => heights(rule).filter((s) => s.from <= n && s.says).map((s) => s.says).join('\n\n');
+/**
+ * The things that can become more, for their bearer has the level the next
+ * height asks for: [{ rule, hero, item, level, height }]. `own` are the records
+ * the DM made: the rules in play have no height that is not reached.
+ */
+export const readyThings = (rules, own, heroes) => list(own).filter((r) => isGrowth({ ...r, own: true }) && rules?.get(r.id)?.state.on)
+  .flatMap((rule) => heroes.flatMap((hero) => {
+    const level = list(hero.classes).reduce((n, c) => n + (Number(c.level) || 0), 0);
+    return list(hero.inventory).filter((it) => hasMark(it, rule.id)).flatMap((item) => {
+      const height = heights(rule).find((s) => s.from > standOf(item, rule.id));
+      return height?.level && level >= height.level ? [{ rule, hero, item, level, height }] : [];
+    });
+  }));
 /** What a height is called: its words up to the colon. "Trusted: they lend you a boat" is "Trusted". */
 export const calledAt = (step) => String(step?.says || '').split(':')[0].trim().replace(/\.$/, '');
 

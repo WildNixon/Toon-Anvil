@@ -11,6 +11,7 @@ import { el, getState, inWords, setState, sources, toast } from '../core/store.j
 import { itemArt } from './art.js';
 import { db } from '../core/db.js';
 import { derive } from '../core/derive.js';
+import { wearSays } from '../core/items.js';
 import { fromCopper, pounds } from '../core/rules2024.js';
 import { settingsOf } from '../core/tablerules.js';
 import { activeCampaign } from '../core/campaign.js';
@@ -283,6 +284,7 @@ function picker(id, bag, name, had, changed) {
     box.append(el('div', { class: 'trade-thing' }, el('label', {}, tick, itemArt(it), el('span', {}, it.name || 'Something', has > 1 ? ` x${has}` : '',
       lost ? el('small', {}, ' Not there any more. Untick it to take it out.') : null,
       isVeiled(it) || it.veiled ? el('small', {}, ` ${UNSAID}.`) : null,
+      wearSays(it, sources().tableRules) ? el('small', { class: 'item-worn' }, ` ${wearSays(it, sources().tableRules)}.`) : null,
       worn ? el('small', {}, ` ${worn[0].toUpperCase()}${worn.slice(1)}. It arrives neither worn nor attuned.`) : null,
       !lost && seat() !== 'player' && worthOf(it) ? el('small', {}, ` ${fromCopper(worthOf(it))}${has > 1 ? ' each' : ''}`) : null)), n));
   }
