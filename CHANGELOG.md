@@ -183,6 +183,10 @@ and marked as old. Make a backup first, as before every update.
   built, open, or waits for you.
 
 ### Fixed
+- **A press on the DM's fight page is no longer lost.** When a hero's hit points changed at
+  the very moment you pressed Apply, Next turn, Hit, Heal or a player's hit, nothing happened
+  and nobody was told. The press counts now, once, as long as the button is still under your
+  finger and still means the same thing.
 - **Two quick presses about who is hidden both count.** Hide a hero and at once hide another,
   or say that one is found: the second press was dropped without a word while the first was
   still being saved. Now it waits for its turn.

@@ -2095,7 +2095,7 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
     if (isShared()) say.append(el('p', { class: 'fine', 'data-unmet': '' }, 'Players do not see the foes yet. They see them when you roll initiative.'));
   }
 
-  const controls = el('div', { class: 'btnrow' });
+  const controls = el('div', { class: 'btnrow', 'data-press': `turn|${state.fightId}|${state.round}|${upId()}|${state.combatants.length}` });
   if (!state.started && !empty) {
     controls.append(el('button', {
       class: 'act',
@@ -2557,7 +2557,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
       toggle.setAttribute('aria-expanded', String(now));
     },
   }, 'More');
-  row.append(el('div', { class: 'c-act' }, amount, dmgType,
+  row.append(el('div', { class: 'c-act', 'data-press': `blow|${state.fightId}|${c.id}` }, amount, dmgType,
     el('button', { class: 'act small', 'data-keep': `hit:${c.id}`, onClick: () => apply(-1) }, 'Hit'),
     el('button', { class: 'act ghost small', 'data-keep': `heal:${c.id}`, onClick: () => apply(+1) }, 'Heal'),
     toggle));

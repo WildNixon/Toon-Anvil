@@ -7,7 +7,8 @@
  *
  * Where numbers beside a button change all the time, the button can say what it
  * does in full in data-press: the fight, the turn, the target. Then that counts
- * in place of what stands around it. data-keep is not enough for this: it names
+ * in place of what stands around it. A box can say it for all the buttons in it,
+ * when no two of them read the same. data-keep is not enough for this: it names
  * a place for the focus, and "Next turn" has the same one on every turn.
  */
 
@@ -24,7 +25,7 @@ const about = (b) => {
   const set = [...box.querySelectorAll('input, select, textarea, [aria-pressed]')]
     .map((n) => n.getAttribute('aria-pressed') ?? (n.type === 'checkbox' || n.type === 'radio' ? n.checked : n.value));
   return { self: `${getState().character?.id}|${b.outerHTML}`,
-    around: b.dataset.press || JSON.stringify([r.left, r.top, r.width, r.height].map(Math.round).concat(box.textContent, set)) };
+    around: b.closest('[data-press]')?.dataset.press || JSON.stringify([r.left, r.top, r.width, r.height].map(Math.round).concat(box.textContent, set)) };
 };
 
 let down = null;        // { node, id, self, around } under the finger

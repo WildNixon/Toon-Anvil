@@ -56,7 +56,7 @@ const heroOf = (c, characters) => (c.kind === 'pc' && (characters || []).find((x
 /* ------------------------------------------------------------------ */
 
 function reactionLines(redraw) {
-  return runner.reactionCalls().map((r) => el('div', { class: 'react-call', role: 'alert' },
+  return runner.reactionCalls().map((r) => el('div', { class: 'react-call', role: 'alert', 'data-press': `react|${r.key}` },
     el('strong', {}, `${r.who} calls a reaction`), r.what ? el('span', {}, r.what) : null,
     el('span', { class: 'btnrow' },
       el('button', { class: 'act small', type: 'button', 'aria-label': `${r.who} reacts`,
@@ -96,12 +96,12 @@ function hitLines({ characters, redraw }) {
     const who = heroCalled(hit.characterId, characters);
     const said = `${who}'s ${hit.what}`;
     const reaches = (c) => (hit.total === null ? '' : hit.crit || hit.total >= runner.nowOf(c).ac ? 'hits' : 'misses');
-    return el('div', { class: 'react-call cast-call hit-call', role: 'group', 'aria-label': said },
+    return el('div', { class: 'react-call cast-call hit-call', role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}` },
       el('span', { class: 'cast-said' }, el('strong', {}, said),
         `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : ''}${hit.flank ? `, with Flanking (${hit.flank})` : ''}, `}${kindWords(hit.parts)}`),
       el('span', { class: 'btnrow' },
         foes.slice(0, FOES_SHOWN).map((c) => el('button', { type: 'button',
-          class: `act small${reaches(c) === 'misses' ? ' ghost' : ''}`, 'aria-label': `${said} lands on ${c.name}`,
+          class: `act small${reaches(c) === 'misses' ? ' ghost' : ''}`, 'aria-label': `${said} lands on ${c.name}`, 'data-press': `hit|${hit.id}|${c.id}`,
           onClick: () => strike(hit, c, who, redraw) }, c.name, reaches(c) ? el('small', {}, ` ${reaches(c)}`) : null)),
         el('button', { type: 'button', class: 'act ghost small', 'aria-label': `${said} is for somebody else`, onClick: async () => {
           const others = fight.combatants.filter((c) => !foes.slice(0, FOES_SHOWN).includes(c));
@@ -162,7 +162,7 @@ function castLines({ characters, sources, redraw }) {
     const who = heroCalled(open.characterId, characters);
     const { save, dc, targets } = open.ask;
     const other = sheetDc(open, characters, sources, redraw);
-    return el('div', { class: 'react-call cast-call', role: 'group', 'aria-label': `${open.spell}, cast by ${who}` },
+    return el('div', { class: 'react-call cast-call', role: 'group', 'aria-label': `${open.spell}, cast by ${who}`, 'data-press': `cast|${open.id}` },
       el('span', { class: 'cast-said' }, el('strong', {}, `${who} cast ${open.spell}`),
         `${open.early ? ' before the fight' : ''}: ${save.toUpperCase()} save DC ${dc}${targets ? `, ${plural(targets, 'target')}` : ''}`,
         other ? el('small', {}, ` ${who}'s sheet says DC ${other} now.`) : null,
@@ -189,7 +189,7 @@ function owedWords(who, { spell, ended }) {
 }
 const owedLines = ({ characters, redraw }) => runner.castsOwed().map((x) => {
   const who = heroCalled(x.characterId, characters);
-  return el('div', { class: 'btnrow cast-owed' }, el('span', { class: 'fine' }, owedWords(who, x)),
+  return el('div', { class: 'btnrow cast-owed', 'data-press': `owed|${x.id}` }, el('span', { class: 'fine' }, owedWords(who, x)),
     el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Put away what became of ${x.spell}, cast by ${who}`,
       onClick: () => { runner.putCastAway(x.id); redraw(); } }, 'Put it away'));
 });
@@ -375,7 +375,9 @@ function callPanel({ characters, sources, monsters, redraw }) {
   const call = runner.callShown();
   const busy = runner.isApplying();
   const waiting = callWaiting(call);
-  const box = el('div', { class: 'call call-open', role: 'group', 'aria-label': 'The save being asked' });
+  // What Apply does is this save with these answers, whatever else moves in the fight.
+  const box = el('div', { class: 'call call-open', role: 'group', 'aria-label': 'The save being asked',
+    'data-press': JSON.stringify(['save', call.id, call.targets, call.answers]) });
   const kinds = call.parts?.length > 1 ? call.parts.map((p) => `${p.amount} ${p.type || 'untyped'}`).join(' and ')
     : `${call.damage}${call.type ? ` ${call.type}` : ''}`;
   const puts = call.puts ? `${call.puts.names.join(' and ')} on a failure` : null;
@@ -400,7 +402,8 @@ function callPanel({ characters, sources, monsters, redraw }) {
     const sheet = hero && derive(hero, sources);
     const evades = Boolean(sheet) && heroEvades(call, sheet);
     const takes = callDamage(call, id, { evades });
-    const line = el('li', { class: `call-one${a ? (a.pass ? ' is-made' : ' is-failed') : ' is-waiting'}` },
+    const line = el('li', { class: `call-one${a ? (a.pass ? ' is-made' : ' is-failed') : ' is-waiting'}`,
+      'data-press': JSON.stringify(['save', call.id, id, a || null]) },
       el('strong', {}, c.name),
       el('span', { class: 'call-said' }, c.kind === 'pc' && !a && session.isOpen()
         ? 'asked on their phone' : answerWords(call, a)),
@@ -482,7 +485,7 @@ function callPanel({ characters, sources, monsters, redraw }) {
 }
 
 /** A blow of half a hero's hit points: the save is offered, and what a failure does is the DM's to say. */
-const shockLines = (redraw) => runner.shocksWaiting().map((x) => el('div', { class: 'react-call', role: 'group', 'aria-label': `System shock, ${x.name}` },
+const shockLines = (redraw) => runner.shocksWaiting().map((x) => el('div', { class: 'react-call', role: 'group', 'aria-label': `System shock, ${x.name}`, 'data-press': `shock|${x.id}` },
   el('span', {}, el('strong', {}, x.name), ` took ${x.amount} in one blow, half their hit points or more: system shock, Constitution DC ${x.dc}.`),
   el('span', { class: 'btnrow' },
     el('button', { class: 'act small', type: 'button', onClick: () => {
@@ -587,7 +590,7 @@ function swingLine(s, redraw, notSaved) {
   const total = s.parts.reduce((n, p) => n + p.amount, 0);
   const how = s.spared ? 'a natural 20, and a plain hit against a hero of that level' : s.roll.isCrit ? 'a critical hit' : s.roll.isFumble ? 'a natural 1, misses'
     : s.hit === null ? null : s.hit ? 'hits' : 'misses';
-  const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll.isCrit && !s.spared ? ' is-crit' : ''}${s.done ? ' is-done' : ''}` },
+  const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll.isCrit && !s.spared ? ' is-crit' : ''}${s.done ? ' is-done' : ''}`, 'data-press': `swing|${s.id}` },
     el('span', {}, el('strong', {}, s.name), ` ${s.roll.total} to hit`, s.flank ? ` with Flanking (${s.flank})` : '',
       target ? ` ${target.name}, AC ${runner.nowOf(target).ac}` : '', how ? `: ${how}` : '',
       s.hit === false ? '' : `. ${partsWords(s.parts)}`));
