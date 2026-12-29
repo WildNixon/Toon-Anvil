@@ -124,8 +124,23 @@ export const rulesMoved = (c) => getState().tableRules === undefined || placed.i
  * behind. A copy older than the one they were taken from changes nothing: a slow
  * read may land after a change. Throws when the file of rules cannot be read, and
  * leaves the store be.
+ *
+ * One that is overtaken waits for the one that overtook it. Whoever asked draws
+ * what is in the store then, and nobody tells them of what lands afterwards.
  */
 export async function placeRules(c) {
+  let job = layRules(c);
+  lastPlace = job;
+  let rules = await job;
+  while (job !== lastPlace) {
+    job = lastPlace;
+    rules = await job.catch(() => getState().tableRules); // eslint-disable-line no-await-in-loop
+  }
+  return rules;
+}
+let lastPlace = null;
+
+async function layRules(c) {
   if (c && c.id === placed.id && c.updatedAt < placed.at) return getState().tableRules;
   const mine = placing += 1;
   const stamp = session.current()?.rules || null;

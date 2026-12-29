@@ -320,7 +320,7 @@ class AtTheTable(Trading):
         bob = self.phone("bob")
         self.until(bob, "async () => (await import('/core/store.js')).sources().tableRules?.get('wear')?.state.on")
         self.press(bob, "Party chest")
-        self.shows(bob, "2 of 3 marks, \u22122 to attack rolls.", ".trade-thing:has-text('Notched axe')")
+        self.shows(bob, "2 of 3 marks, \u22122 to attack rolls.", ".trade-thing .item-worn")
         self.fits(bob)
 
     def test_loot_into_the_chest_and_the_players_story(self):

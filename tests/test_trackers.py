@@ -89,6 +89,13 @@ class Counting(unittest.TestCase):
           say([off, now('own-dread1', 'kim')])""")
         self.assertEqual(got, [[0, {"own-dread1": {"heroes": {"kim": 3}}}], 3])
 
+    def test_who_is_overtaken_hears_of_the_newer_count(self):
+        """The screen reads the counts to draw them. Another part of the page reads them a moment later, and is done later."""
+        got = ask(MADE + """await step('own-dread1', 'kim', 1); const rec = await db.get('rule-counts', 'camp'); await store.put('rule-counts', { ...rec, counts: { 'own-dread1': { heroes: { kim: 4 } } } });
+          const get = store.get.bind(store); let slow = 0; store.get = async (kind, id) => { if (kind === 'rule-counts') { slow += 1; await new Promise((r) => setTimeout(r, 30 * slow)); } return get(kind, id); };
+          await C.heardCounts(); const [first, second] = [C.placeRules(desk.campaign), C.placeRules(desk.campaign)]; await first; const seen = now('own-dread1', 'kim'); await second; say([seen, now('own-dread1', 'kim')])""")
+        self.assertEqual(got, [4, 4])
+
     def test_nothing_is_asked_for_where_nothing_is_counted(self):
         got = ask(DESK + """const asked = []; const get = store.get.bind(store); store.get = (kind, id) => { asked.push(kind); return get(kind, id); };
           desk = await D.changeRule(desk, 'flank', { on: true }); await C.heardCounts(); await C.placeRules(desk.campaign); say([asked.includes('rule-counts'), S.getState().ruleCounts])""")
