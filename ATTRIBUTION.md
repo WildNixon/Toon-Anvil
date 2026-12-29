@@ -30,8 +30,8 @@ Toon Anvil bundles rules content from the **System Reference Document 5.2.1**.
 > International License, available at
 > <https://creativecommons.org/licenses/by/4.0/legalcode>.
 
-This notice is required by CC-BY-4.0. It ships with the app in this file; a page for
-it inside the app is not built yet.
+This notice is required by CC-BY-4.0. It ships with the app in this file, and stands
+in the app at the end of Settings, under Credits.
 
 The markdown corpus was retrieved from
 <https://github.com/downfallx/dnd-5e-srd-markdown> (a verbatim CC-BY

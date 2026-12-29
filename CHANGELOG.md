@@ -42,8 +42,8 @@ and are left as they are.
   "Renown" is ready to be made from, and other rules that are not built yet offer the same form.
 - **Wear and repair.** Turned on, each weapon, armor and shield can get marks that take from its
   numbers until they are mended. How many, what they take, and whether a worn out thing still
-  works is yours to set. The marks go along in a trade and into the party chest, and whoever
-  looks at the thing there reads how worn it is.
+  works is yours to set. The marks go along in a trade and into the party chest. Whoever
+  is offered the thing reads how worn it is before they say yes, and so do you before you approve.
 - **Things that grow.** Give one thing in somebody's pack a few heights with words and effects, and
   raise it by a deed or when its bearer has the level. The Screen says when the level is there.
   It counts while it is in use.
@@ -66,7 +66,19 @@ and are left as they are.
   through one is now refused, with one sentence that says why. Your own wifi and this computer go on
   as before. A tunnel that hides what it is cannot be told from you, so do not set one up.
 - **Whoever has not joined does not see the name of your adventure,** in the campaign, in the heroes
-  or in the Story, nor from an old map or a damaged file. It shows once they have a seat.
+  or in the Story, nor from an old map or a damaged file. Nor do they see which book you play from,
+  your places and factions, or what your table counts. It shows once they have a seat.
+- **A new level under a bite is counted right.** When a bite held the most hit points at 1 and the
+  hero gained a level, the wrong maximum came back at its end, and with two bites a few hit points
+  for nothing.
+- **Before the press, a weapon that is worn out is one line:** "Longsword: of no use". It was a list
+  of words out of the program, and the next weapon could be taken for it.
+- **A thing that has left the pack gets no rule.** The form asks you to choose again. It made a rule
+  for nothing at each press before.
+- **The form "Change it" knows what your other screen did.** A rule that was removed there takes its
+  form along, and one that was changed there says so, with a button to start from it as it is now.
+- **Phones hear it at once when hidden rules are shown or hidden** by deleting them or by putting back
+  a daily copy, as they do when you press the button.
 - **One hero with impossible numbers no longer keeps a whole backup shut.** A level of 900 or a
   Strength of 99 is put right when the file is read, and you are told what was changed. A hero that
   cannot be read at all is left out, by name, and everything else comes back. Saving a backup says

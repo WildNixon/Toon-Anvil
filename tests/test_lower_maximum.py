@@ -236,6 +236,42 @@ class WithoutAServer(unittest.TestCase):
           say([derive(bitten, src).hp.current, night({ hitPoints: 'none', hitDice: 'all' }), night({ hitPoints: 'all', hitDice: 'all' })])""")
         self.assertEqual(got, [24, [24, 36], [36, 36]])
 
+    def test_what_follows_an_effect_is_as_unmet_as_the_effect_was(self):
+        """After Haste from a foe nobody has met comes a turn of nothing, and it is from that foe too."""
+        fight = {"fightId": "f", "started": True, "round": 1, "turn": 0, "combatants": [fighter(1), fighter(2, "bob")]}
+        for more in ({"unmet": True}, {}):
+            e = {"id": "e1", "key": "haste", "name": "Haste", "after": "haste-ends", "from": {"name": "Zorg", "row": "c1"}, "time": {"rounds": 3}, "rules": [], "at": "", "day": 1, **more}
+            now = giving.lay_on_hero({"id": "bob", "hp": {"max": 24, "current": 24}}, e, fight)
+            ours = giving.without(now, lambda x: True, fight)[0]
+            theirs = self.ask("""const [h, fight] = JSON.parse(text); await g.catalogue(); say(g.without(h, () => true, fight).hero);""", [now, fight])
+            self.assertEqual([x.get("unmet") for x in ours["effects"]], [more.get("unmet")])
+            self.assertEqual(theirs, ours)
+
+    SHEET = """const D = await import(app + '/core/derive.js'); const src = { classes: [{ id: 'fighter', hitDie: 10 }] };
+          const bite = (id, n) => ({ id, key: 'own:' + id, name: id, from: { name: 'the DM', dm: true }, time: { rest: 'long' }, rules: [{ type: 'hp_less', value: n }] });
+          const save = (h) => { const hp = D.hpInLine(h, D.derive(h, src).hp); return hp === h.hp ? h : { ...h, hp }; };       // as app.js does at every save
+          const at = (h, level) => save({ ...h, classes: [{ class: 'fighter', level }] }); const off = (h, id) => g.without(h, (e) => e.id === id).hero;
+          const bitten = (level, max, ...some) => some.reduce((h, [id, n]) => g.layOnHero(h, bite(id, n), null), at({ id: 'k', abilities: { con: 10 }, hp: { current: max, max } }, level));
+    """
+
+    def test_a_level_gained_while_a_bite_holds_the_maximum_at_one(self):
+        """The part of a bite that was not taken goes by the hero as they are now, so that what is saved at its end is right."""
+        got = self.ask(self.SHEET + """const one = at(bitten(1, 10, ['a', 40]), 3); const two = at(bitten(1, 10, ['a', 14], ['b', 18]), 3);
+          say([one.hp, off(one, 'a').hp, two.hp, off(two, 'a').hp, save(off(two, 'a')).hp, save(off(off(two, 'a'), 'b')).hp])""")
+        self.assertEqual(got, [{"current": 1, "max": 1, "under": 19}, {"current": 1, "max": 22}, {"current": 1, "max": 1, "under": 11},
+                               {"current": 1, "max": 4}, {"current": 1, "max": 4}, {"current": 1, "max": 22}])
+
+    def test_a_new_level_that_lifts_it_above_one_heals_nobody(self):
+        got = self.ask(self.SHEET + """say([at(bitten(1, 10, ['a', 14]), 3).hp, at(bitten(1, 10, ['a', 4]), 3).hp, at(bitten(1, 10), 3).hp,
+          at({ id: 'k', abilities: { con: 10 }, hp: { current: 1, max: 1 } }, 2).hp])""")
+        self.assertEqual(got, [{"current": 1, "max": 8}, {"current": 18, "max": 18}, {"current": 22, "max": 22}, {"current": 16, "max": 16}],
+                         "who was whole, with a bite that took less than there was, is whole after")
+
+    def test_what_is_in_line_is_left_as_it_is(self):
+        got = self.ask(self.SHEET + """const h = bitten(1, 10, ['a', 40]); const own = { ...at(h, 1), hp: { max: 1, current: 1, under: 9, override: 30 } };
+          const kept = save(own); say([save(h) === h, save(kept) === kept, kept.hp, off(kept, 'a').hp])""")
+        self.assertEqual(got, [True, True, {"max": 1, "current": 1, "under": 11, "override": 30}, {"max": 30, "current": 1, "override": 30}])
+
     def test_the_sheet_a_row_and_the_words(self):
         got = self.ask("""const { counted } = await import(app + '/core/laid.js'); const { derive } = await import(app + '/core/derive.js'); const { lowerWords } = await import(app + '/core/given.js');
           const e = (id, name, n, time = { rest: 'long' }) => ({ id, key: 'own:' + name, name, from: { name: 'the DM', dm: true }, time, rules: [{ type: 'hp_less', value: n }] });

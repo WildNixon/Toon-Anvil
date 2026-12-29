@@ -1878,8 +1878,14 @@ class Handler(SimpleHTTPRequestHandler):
             return mod is None or mod.hidden_from(me, kind, rec)
 
         # That others trade is not said either, nor what a hidden rule counts: it is what a hidden page's save is.
-        return [dict(c, id=None, kind="pages" if c["kind"] in ("trades", "rule-counts") else c["kind"]) if hidden(c["kind"], c["id"]) else c
-                for c in items]
+        def quietly(c: dict) -> str:
+            if c["kind"] == "rule-counts" and me.get("role") == "unseated" and not mod.hidden_from(
+                    mod.EVERYBODY, "rule-counts", mod._read_by_id("rule-counts", c["id"])):
+                # Its id is made of the campaign's name. That something is counted
+                # is no secret, and the stream, which has no seat, says it to the phones.
+                return "rule-counts"
+            return "pages" if c["kind"] in ("trades", "rule-counts") else c["kind"]
+        return [dict(c, id=None, kind=quietly(c)) if hidden(c["kind"], c["id"]) else c for c in items]
 
     TOO_LONG = ({"error": "Not saved: that text is too long. What was there is still there."}, 413)
     CLOSED = ({"error": "The table is closed.", "waiting": True}, 403)
@@ -2729,6 +2735,20 @@ class Handler(SimpleHTTPRequestHandler):
             self.path = "/index.html"
         return super().do_GET()
 
+    @staticmethod
+    def _rules_shown(kind: str) -> list | None:
+        """Which rules players may read, before the DM's own record of them is changed."""
+        return table.rules_in_sight() if kind == "rules-dm" else None
+
+    @staticmethod
+    def _rules_told(rid: str, before: list | None, client: str | None) -> None:
+        """A rule is no secret any more, or has become one. Nobody is told of
+        the DM's own record, and only now is the campaign another to read. So
+        it is said by every road that record changes on: saved, deleted, or a
+        copy of it put back."""
+        if before is not None and table.rules_in_sight() != before:
+            bump("campaigns", rid, client)
+
     @saves
     def do_PUT(self) -> None:
         parsed = urlparse(self.path)
@@ -2804,8 +2824,8 @@ class Handler(SimpleHTTPRequestHandler):
                     was = {k: stored[k] if k in stored and v == seen[k] else v for k, v in was.items()}
             before = copy.deepcopy(stored) if parts[1] in SETTLES else None
             # What players could read of the counts of rules: a secret rule's own is no news to them.
-            told = table.redact_rule_counts({**stored, "id": rid}, self.UNSEATED) if parts[1] == "rule-counts" and stored else None
-            shown = table.rules_in_sight() if parts[1] == "rules-dm" else None
+            told = table.redact_rule_counts({**stored, "id": rid}, table.EVERYBODY) if parts[1] == "rule-counts" and stored else None
+            shown = self._rules_shown(parts[1])
             picture = (stored or {}).get(PICTURE_FIELD.get(parts[1]))
             had_lore = lore_count(stored) if parts[1] == "campaigns" else 0
             if new and stored is not None:
@@ -2916,12 +2936,9 @@ class Handler(SimpleHTTPRequestHandler):
                 elif key not in mod._given and key != (old or {}).get("id"):
                     mod.just_given(payload)
         rev = bump(parts[1], rid, self._client(), unseen=parts[1] == "scenes" and not (live or _live_talk(parts[1], payload))
-                   or parts[1] == "rule-counts" and told == table.redact_rule_counts(payload, self.UNSEATED)
+                   or parts[1] == "rule-counts" and told == table.redact_rule_counts(payload, table.EVERYBODY)
                    or table.unsaid_fight(parts[1], before, payload))
-        if shown is not None and table.rules_in_sight() != shown:
-            # A rule is no secret any more, or has become one. Nobody is told of
-            # the DM's own record, and only now is the campaign another to read.
-            bump("campaigns", rid, self._client())
+        self._rules_told(rid, shown, self._client())
         if parts[1] == "characters":
             # A grant is a promise to reach a level; once the character is
             # there, the promise is kept and the gate closes again. Whoever
@@ -2990,6 +3007,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not isinstance(kind, str) or kind not in COPY_KINDS or not rid \
                     or not isinstance(day, str) or not DAY_RE.fullmatch(day):
                 return self._send_json({"error": "bad copy"}, 400)
+            shown = self._rules_shown(kind)
             try:
                 rec, was = restore_copy(kind, rid, day, clock)
             except FileNotFoundError:
@@ -2997,6 +3015,7 @@ class Handler(SimpleHTTPRequestHandler):
             except Damaged:
                 return self._send_json({"error": "that copy is damaged too"}, 409)
             # Authorless: every screen has to read it again, the asker's too.
+            self._rules_told(rid, shown, None)
             return self._send_json({"ok": True, "id": rid, "updatedAt": rec["updatedAt"],
                                     "rev": bump(kind, rid, None, unseen=kind == "scenes" and not (
                                         _live_talk(kind, was) or _live_talk(kind, rec)) or table.unsaid_fight(kind, was, rec))})
@@ -3847,7 +3866,7 @@ class Handler(SimpleHTTPRequestHandler):
             together.mend(DATA)
             if not path.exists():
                 return self._send_json({"error": "not found"}, 404)
-            gone = None
+            gone, shown = None, self._rules_shown(parts[1])
             try:
                 gone = read_record(path)
                 text, when = patiently(path.read_text, "utf-8"), path.stat().st_mtime
@@ -3857,6 +3876,7 @@ class Handler(SimpleHTTPRequestHandler):
                 set_aside(path, damaged_dir())
                 text = "{}"
             self._settle_after(parts[1], rid, plain_json(text), None, self._viewer())
+        self._rules_told(rid, shown, self._client())
         return self._send_json({"ok": True, "deleted": rid,
                                 "rev": bump(parts[1], rid, self._client(),
                                             unseen=parts[1] == "scenes" and not _live_talk(parts[1], gone)

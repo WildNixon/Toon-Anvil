@@ -67,13 +67,28 @@ class TheNameOfTheAdventure(LiveServer):
     def setUp(self):
         super().setUp()
         keep = self.sandbox.write_record
-        keep("campaigns", self.ID, {"id": self.ID, "name": self.NAME, "active": True, "day": 3})
+        rule = {"id": "own-stress1", "family": "minds", "name": "Stress", "kind": "tracker", "says": "It mounts.", "scope": "hero",
+                "source": {"from": "book", "file": f"{self.NAME}.pdf", "page": 4}, "steps": [{"from": 3, "says": "Shaken"}]}
+        keep("campaigns", self.ID, {"id": self.ID, "name": self.NAME, "active": True, "day": 3,
+                                    "sourceSlug": "the-amber-throne", "sourceName": self.NAME, "from": self.NAME,
+                                    "regions": [{"id": "r", "name": "The Amber Coast", "terrain": "coast"}], "currentRegionId": "r",
+                                    "tableRules": {"v": 1, "seen": 1, "set": {"own-stress1": {"on": True}}, "own": [rule]}})
+        keep("rule-counts", self.ID, {"id": self.ID, "counts": {"own-stress1": {"heroes": {"ann": 3}}}})
+        keep("custom-monsters", "eel", {"id": "eel", "name": "Eel", "book": "the-amber-throne", "source": {"document": self.NAME, "page": 9}})
         keep("characters", "ann", {"id": "ann", "name": "Ann", "campaignId": self.ID, "making": {"id": "m", "campaignId": self.ID}})
         keep("maps", "m1", {"id": "m1", "name": "Coast", "campaignId": self.ID})
         keep("shops", "s1", {"id": "s1", "name": "Smith", "campaignId": self.ID})
         self.dm = table.open_table("DM", self.ID, self.NAME)
-        self.post("/api/events", {"id": "e1", "type": "roll", "payload": {}, "campaignId": self.ID}, token=self.dm["token"])
+        self.post("/api/events", [{"id": "e1", "type": "roll", "payload": {}, "campaignId": self.ID},
+                                  {"id": "e2", "type": "campaign_founded", "campaignId": self.ID,       # as founding.js writes it
+                                   "payload": {"name": self.NAME, "source": self.NAME}, "summary": f"{self.NAME} begins, from {self.NAME}"}],
+                  token=self.dm["token"])
+        self.counted(4)
         self.put(f"/api/campaigns/{self.ID}?changed=day", {"day": 4}, token=self.dm["token"])
+
+    def counted(self, n):
+        res = self.put(f"/api/rule-counts/{self.ID}?changed=counts", {"counts": {"own-stress1": {"heroes": {"ann": n}}}}, token=self.dm["token"])
+        self.assertEqual(res.status, 200, res.raw)
 
     ASKED = ("table", "changes?since=0", "events", "events?cursor=", "health", "copies",
              *sorted(serve.KINDS), "characters/ann", "maps/m1", "shops/s1")
@@ -121,8 +136,34 @@ class TheNameOfTheAdventure(LiveServer):
         self.assertEqual(len(rows), 2)
         self.assertIn("camp-amber-broken", [r["id"] for r in self.get("/api/campaigns", token=self.dm["token"]).body])
 
+    def test_nor_from_what_stands_beside_it(self):
+        """The book it began from, what was founded, and the counts, which go by the campaign's id."""
+        for got in (self.get("/api/campaigns").body[0], self.get(f"/api/campaigns/{self.ID}").body):
+            self.assertLessEqual(set(got), {"id", "name", "active", "day", "seed", "tableRules", "regions", "factions", "clocks",
+                                            "createdAt", "updatedAt"}, "a new field is not told until it is on the list")
+            self.assertEqual([r["id"] for r in got["tableRules"]["own"]], ["own-stress1"])
+        for path in ("events", "events?limit=1"):
+            self.assertEqual([e["id"] for e in self.get(f"/api/{path}").body], ["e1"], "and it takes no place of another line")
+        self.assertEqual([e["id"] for e in self.get("/api/events?cursor=").body["events"]], ["e1"])
+        self.assertEqual(self.get("/api/rule-counts").body, [])
+        self.assertEqual(self.get(f"/api/rule-counts/{self.ID}").status, 404)
+        self.assertEqual(self.get("/api/custom-monsters").body, [{"id": "eel", "name": "Eel"}])
+
+    def test_a_seat_hears_that_a_count_moved(self):
+        token = self.join(self.dm["code"], "Kim")["token"]
+        rev = self.get("/api/changes?since=0", token=token).body["rev"]
+        self.counted(5)
+        self.assertEqual([(c["kind"], c["id"]) for c in self.get(f"/api/changes?since={rev}", token=token).body["changes"]],
+                         [("rule-counts", self.ID)])
+        self.assertEqual(self.get("/api/rule-counts", token=token).body[0]["counts"]["own-stress1"]["heroes"], {"ann": 5})
+        self.assertEqual([(c["kind"], c["id"]) for c in self.get(f"/api/changes?since={rev}").body["changes"]], [("rule-counts", None)],
+                         "the stream has no seat, and a phone reads the counts again when it says this")
+
     def test_a_seat_does(self):
         token = self.join(self.dm["code"], "Kim")["token"]
+        self.assertEqual({e["id"] for e in self.get("/api/events", token=token).body}, {"e1", "e2"})
+        self.assertEqual(self.get("/api/campaigns", token=token).body[0]["sourceName"], self.NAME)
+        self.assertEqual(self.get("/api/custom-monsters", token=token).body[0]["book"], "the-amber-throne")
         said = self.get("/api/table", token=token).body
         self.assertEqual((said["campaignName"], said["campaignId"]), (self.NAME, self.ID))
         self.assertEqual(self.get("/api/campaigns", token=token).body[0]["name"], self.NAME)
@@ -387,6 +428,7 @@ class Credits(LiveServer):
         """The licence of the SRD asks for these words, so they show with no server too."""
         code = (ROOT / "app/modes/settings/credits.js").read_text(encoding="utf-8")
         said = "".join(re.findall(r"'([^']*)'", code[code.index("RULES_NOTICE ="):code.index(";", code.index("RULES_NOTICE ="))]))
+        self.assertNotIn("not built", (ROOT / "ATTRIBUTION.md").read_text(encoding="utf-8"), "the page shows this file, so the page is there")
         asked = " ".join(line[1:].strip() for line in (ROOT / "ATTRIBUTION.md").read_text(encoding="utf-8").splitlines() if line.startswith(">"))
         self.assertEqual(said, asked)
 

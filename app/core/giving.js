@@ -207,7 +207,7 @@ function aftermath(effects, ended, back, fight, bearer) {
   for (const e of ended) {
     const spec = list?.[e.after];
     if (!spec || out.some((x) => x.id === `${e.id}-after`)) continue;
-    const one = { ...fromList(e.after, spec, {}), id: `${e.id}-after`, from: e.from || {}, at: e.at };
+    const one = { ...fromList(e.after, spec, {}), id: `${e.id}-after`, from: e.from || {}, at: e.at, ...(e.unmet ? { unmet: true } : {}) };
     one.ends = anchor(one, fight, bearer);
     out.push(one);
   }

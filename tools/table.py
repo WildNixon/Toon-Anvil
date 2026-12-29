@@ -1785,14 +1785,20 @@ def redact_rules_dm(record: dict, profile: dict | None) -> dict | None:
 
 
 def redact_rule_counts(record: dict, profile: dict | None) -> dict | None:
-    """The counts of the rules this campaign shows now, or None: there is none."""
+    """The counts of the rules this campaign shows now, or None: there is none.
+    Whoever has no seat is sent none: the record goes by the campaign's id."""
     if profile is None or profile.get("role") == "dm":
         return record
-    if not isinstance(record, dict) or not isinstance(record.get("counts"), dict):
+    if profile.get("role") == "unseated" or not isinstance(record, dict) or not isinstance(record.get("counts"), dict):
         return None
     shown = _shown(record.get("id"))[0]
     counts = {rid: c for rid in record["counts"] if rid in shown and (c := _counts_of(record, rid))}
     return {"id": record["id"], "counts": counts} if counts else None
+
+
+# All that somebody without a seat is sent of a campaign. A field that is not
+# here is not told: its book, its places and its factions say what is played.
+STRANGER_SEES = ("active", "day", "seed", "tableRules", "createdAt", "updatedAt")
 
 
 @reads_links
@@ -1811,9 +1817,13 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
         return record
     if profile is None or profile.get("role") == "dm":
         return record
-    out = dict(record)
     if profile.get("role") == "unseated":      # the name is for the table, and the id is made of it
-        out.update(id="the-adventure", name="The adventure")
+        out = {"id": "the-adventure", "name": "The adventure", "regions": [], "factions": [], "clocks": [],
+               **{k: record[k] for k in STRANGER_SEES if k in record}}
+        if "tableRules" in record:
+            out["tableRules"] = _rules_sent(record, profile, {})
+        return out
+    out = dict(record)
     out["factions"] = [
         {**{k: v for k, v in f.items() if k not in ("agenda", "ties")}, **_ties_for(f, profile)}
         for f in (record.get("factions") or [])
@@ -2491,10 +2501,12 @@ def redact_chest(record: dict, profile: dict | None) -> dict | None:
 def redact_custom(record: dict, profile: dict | None) -> dict | None:
     """The DM's own monsters, items and spells are everybody's to look up, but for
     those kept back (`dmOnly`), as what an adventure brought in is: their names
-    alone tell the story."""
+    alone tell the story. One without a seat is not told which book it is out of."""
     if profile is None or profile.get("role") == "dm":
         return record
-    return record if isinstance(record, dict) and not record.get("dmOnly") else None
+    if not isinstance(record, dict) or record.get("dmOnly"):
+        return None
+    return record if profile.get("role") != "unseated" else {k: v for k, v in record.items() if k not in ("book", "adventure", "source")}
 
 
 SPELL_BOOK = Path(__file__).resolve().parent.parent / "app" / "data" / "compendium" / "spells.json"
@@ -3839,6 +3851,8 @@ def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
         if not named or not all(isinstance(r, str) and r in shown for r in named):
             return False
     if kind in _WORLD_ONLY:
+        return False
+    if kind == "campaign_founded" and profile.get("role") == "unseated":      # it is the name, and the book's
         return False
     if kind == WORD:
         return word_for(ev, profile, seen)

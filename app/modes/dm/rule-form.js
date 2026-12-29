@@ -86,6 +86,9 @@ export function recordFrom(d) {
   return out;
 }
 
+/** Is this thing still in that pack, so that a rule can be given to it? */
+export const hasThing = (heroes, { hero, item }) => heroes.some((h) => h?.id === hero && (h.inventory || []).some((it) => it.id === item && !isVeiled(it)));
+
 /** What is still wrong with it, for the DM: words, or null. */
 export function wrongWith(d) {
   if (!d.name.trim()) return 'Give it a name first.';
@@ -117,7 +120,7 @@ export function formPart(d, { heroes, changed, redraw }) {
   const text = (key, words, more = {}, under = null) => {
     const box = el(more.rows ? 'textarea' : 'input', { ...(more.rows ? {} : { type: 'text' }), maxlength: more.rows ? 600 : 80, 'data-keep': `form:${key}`,
       ...more, ...(more.rows ? {} : { value: d[key] }), onInput: () => { d[key] = box.value; changed(); } });
-    if (more.rows) box.value = d[key];
+    if (more.rows) box.defaultValue = d[key];     // what stands here at first was not typed: keeping() in store.js asks
     return field(words, box, under);
   };
   const number = (at, key, name, least, most, step = 1) => {

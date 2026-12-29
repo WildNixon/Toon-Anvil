@@ -610,6 +610,24 @@ class Alone(Table):
         self.assertEqual(sorted(i["name"] for i in ann["inventory"]), ["A grey ring", "Ring of Tides", "Ring of Tides"])
         self.assertEqual([s[2] for s in theirs["said"]], [[], [], [], [], [], [], ["Red arrow"]])
 
+    def test_both_are_told_how_worn_a_thing_is(self):
+        """With one marked and one whole of the same name, the name alone does not say which."""
+        axe = {"id": "ax", "name": "Notched axe", "kind": "weapon", "base": "Battleaxe", "qty": 1, "marks": {"wear": 2, "own-grow1": 1}}
+        odd = [{**axe, "id": "a1", "marks": {"wear": 0}}, {**axe, "id": "a2", "marks": "two"}, {**axe, "id": "a3", "marks": {"wear": True}},
+               {**axe, "id": "a4", "veil": "u-0000000000000003", "name": "An old axe"}]
+        rec = self.disk("characters", "bob")
+        self.sandbox.write_record("characters", "bob", {**rec, "inventory": [*rec["inventory"], axe, *odd]})
+        self.before = self.sum()
+        t = self.offer("bob", "ann", sold(["ax", "a1", "a2", "a3", "a4"]))
+        tells = {"marks": {"wear": 2}, "kind": "weapon", "base": "Battleaxe"}
+        for who in ("ann", "bob", "dm"):
+            seen = next(x for x in self.request("GET", "/api/trades", token=self.seats.get(who, self.dm)).body if x["id"] == t["id"])
+            self.assertEqual([{k: i[k] for k in tells if k in i} for i in seen["sides"][0]["items"]], [tells, {}, {}, {}, {}], who)
+        with mock.patch.dict(HEROES["bob"], inventory=[*HEROES["bob"]["inventory"], axe, *odd]):
+            self.sandbox.write_record("characters", "bob", hero("bob"))
+            self.same([["offer", {"from": "bob", "to": "ann", "give": sold(["ax", "a1", "a3", "a4"])}],
+                       ["offer", {"from": "ann", "to": "bob", "give": sold([("arr", 1)])}], ["offer", {"from": "bob", "to": trading.CHEST, "give": sold(["a2"])}]])
+
     def same(self, steps):
         if not shutil.which("node"):
             self.skipTest("node is not installed")
@@ -689,7 +707,7 @@ class Alone(Table):
                          [[e["characterId"], e["summary"], e["payload"]] for e in self.lines()])
 
         def told(t):
-            return bare([t["kind"], t["state"], [[s["hero"], s["name"], s["worth"], s["coins"], [[i["name"], i["qty"], i["worth"], i.get("veiled")] for i in s["items"]]]
+            return bare([t["kind"], t["state"], [[s["hero"], s["name"], s["worth"], s["coins"], [[i["name"], i["qty"], i["worth"], i.get("veiled"), i.get("marks"), i.get("kind"), i.get("base")] for i in s["items"]]]
                                                  for s in t["sides"]], t["log"][-1]["what"], t["log"][-1].get("note"), t["log"][-1]["day"]])
         mine = [self.disk("trades", i) for i in ids if i and self.disk("trades", i)]
         self.assertEqual(sorted(map(json.dumps, map(told, theirs["trades"]))), sorted({json.dumps(told(t)) for t in mine}))

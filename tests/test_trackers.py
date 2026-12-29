@@ -418,14 +418,24 @@ class BeforeThePress(unittest.TestCase):
         self.assertEqual(got[0], ["Initiative from 2 to -1", "Passive Perception from 10 to 7", "Every attack, to hit: 2 lower", "All checks: 3 lower"])
         self.assertEqual(got[1], ["All saves: 2 higher"])
 
+    def test_a_weapon_that_goes_or_comes_back_is_one_line(self):
+        got = self.moved("""const [plain, broken] = [wear(), wear({ end: 'broken' })]; const bow = { ...sword, id: 'b', name: 'Dagger', damage: '1d4 piercing' }; const other = { ...sword, id: 'l2' };
+          const pts = { id: 'own-luck1', family: 'minds', name: 'Luck', kind: 'tracker', shape: 'points', range: [0, 3], starts: 3, back: 'long', carried: 'press', on: 'hero', whose: 'player', source: { from: 'own' }, says: 'x' };
+          const luck = by({ 'own-luck1': { on: true } }, [pts]); const go = (was, will, ...inv) => lines(was, will, [kim(inv)])[0];
+          say([go(plain, broken, m(sword, 3), bow), go(broken, plain, m(sword, 3), bow), go(plain, broken, other, m(sword, 3)), go(plain, broken, m(sword, 3), other), go(base, broken, m(sword, 3), m(bow, 1)), go(base, luck), go(luck, base)])""")
+        self.assertEqual(got[:4], [["Longsword: of no use"], ["Longsword: can be used"], ["Longsword: of no use"], ["Longsword: of no use"]], "and the next weapon is not taken for it")
+        self.assertEqual(got[4:], [["Longsword: of no use", "Dagger: to hit from 6 to 5"], ["Luck: 3 to spend"], ["Luck: none to spend"]])
+
     def test_no_line_is_in_the_programs_own_words(self):
         got = self.moved("""const all = ['attack_bonus', 'damage_bonus', 'ac_bonus', 'save_bonus', 'check_bonus'].map((type) => ({ type, each: -1 })).concat([{ type: 'speed_bonus', each: -5 }]);
           const laden = party.map((h) => ({ ...h, inventory: [...(h.inventory || []), { id: 'r', name: 'Rock', weight: 150, qty: 1 }] })); const worn = party.map((h) => ({ ...h, inventory: (h.inventory || []).map((it) => ({ ...it, marks: { wear: 3 } })) }));
           say([lines(base, counted(all, 2, party), party), lines(base, by({ 'carrying-by-steps': { on: true } }), laden), lines(base, wear({ end: 'broken' }), worn), lines(base, wear({ weapon: 'both' }), worn),
-            lines(base, by({ attunement: { on: true, settings: { limit: 5 } } }), party)])""")
+            lines(base, by({ attunement: { on: true, settings: { limit: 5 } } }), party), lines(wear({}), wear({ end: 'broken' }), worn), lines(wear({ end: 'broken' }), base, worn),
+            lines(base, by({ 'luck-points': { on: true } }), party), lines(by({ 'luck-points': { on: true } }), base, party)])""")
+        self.assertTrue(all(got), got)
         lines = [x for some in got for hero in some for x in hero]
         self.assertGreater(len(lines), 80)
-        self.assertEqual([x for x in lines if re.search(r"[a-z][A-Z]|from nothing to nothing|undefined|NaN|\b\d+ (to hit|attack)", x)], [])
+        self.assertEqual([x for x in lines if re.search(r"[a-z][A-Z]|(from|to) nothing|undefined|NaN|\b\d+ (to hit|attack)", x)], [])
 
 
 PIN = {"id": "own-pin001", "family": "magic-items", "name": "Dawnpin", "kind": "tracker", "source": {"from": "own"}, "says": "", "on": "item", "whose": "dm", "range": [0, 3], "starts": 0,

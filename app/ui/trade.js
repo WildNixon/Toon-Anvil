@@ -20,7 +20,7 @@ import * as session from '../core/session.js';
 import { isVeiled, UNSAID } from '../core/veil.js';
 import { askSheet, giveBack, holdFocus } from './kit.js';
 import { drop as dropCard, offer } from './cards.js';
-import { CHEST, DM, COINS, copperOf, countOf, readChest, readTrades, running, sideSays, sideWords, swapHere, trade, worthOf } from '../core/trade.js';
+import { CHEST, DM, COINS, copperOf, countOf, readChest, readTrades, running, sideSays, sideWords, swapHere, trade, wornIn, worthOf } from '../core/trade.js';
 
 /* ---- who is looking ---- */
 
@@ -99,6 +99,9 @@ async function afterwards() {
 
 /* ---- the card ---- */
 
+/** One side in words, with how worn a thing on it is where the table plays by that. */
+export const sideTells = (side) => sideSays(side, (i) => wearSays(i, sources().tableRules));
+
 const act = (words, onClick, look = '', keep = null) => el('button', { type: 'button', class: `act small ${look}`, 'data-keep': keep, onClick }, words);
 
 function stateWords(t) {
@@ -119,7 +122,7 @@ const unsaid = (s) => s.items.filter((i) => i.veiled)
   .map((i) => el('small', { class: 'trade-unsaid' }, ` ${s.items.length > 1 ? `${i.name}: ` : ''}${UNSAID}.`));
 
 /** What one side puts in; with its worth where the server gave that, which is to the DM. */
-const sideLine = (s, verb) => el('p', { class: 'trade-side' }, el('strong', {}, `${verb}: `), sideSays(s),
+const sideLine = (s, verb) => el('p', { class: 'trade-side' }, el('strong', {}, `${verb}: `), sideTells(s),
   s.worth && s.items.length ? el('small', {}, ` (worth ${fromCopper(s.worth)})`) : null, unsaid(s));
 
 /** Who would be slowed by it: ["Bob would be encumbered."]. The things are looked at as they are now. */
@@ -275,7 +278,7 @@ function picker(id, bag, name, had, changed) {
     const has = countOf(it);
     const n = has > 1 && !lost ? el('input', { type: 'number', min: '1', max: String(has), step: '1', inputmode: 'numeric', value: String(picked.get(it.id) || 1),
       'aria-label': `How many ${it.name}`, hidden: !picked.has(it.id), onInput: () => { picked.set(it.id, Number(n.value)); changed(); } }) : null;
-    const worn = [it.equipped && 'worn', it.attuned && 'attuned'].filter(Boolean).join(' and ');
+    const worn = [it.equipped && 'in use', it.attuned && 'attuned'].filter(Boolean).join(' and ');
     const tick = el('input', { type: 'checkbox', checked: picked.has(it.id), onChange: () => {
       if (tick.checked) picked.set(it.id, n ? Number(n.value) : lost ? has : 1); else picked.delete(it.id);
       if (n) n.hidden = !tick.checked;
@@ -285,7 +288,7 @@ function picker(id, bag, name, had, changed) {
       lost ? el('small', {}, ' Not there any more. Untick it to take it out.') : null,
       isVeiled(it) || it.veiled ? el('small', {}, ` ${UNSAID}.`) : null,
       wearSays(it, sources().tableRules) ? el('small', { class: 'item-worn' }, ` ${wearSays(it, sources().tableRules)}.`) : null,
-      worn ? el('small', {}, ` ${worn[0].toUpperCase()}${worn.slice(1)}. It arrives neither worn nor attuned.`) : null,
+      worn ? el('small', {}, ` ${worn[0].toUpperCase()}${worn.slice(1)}. It arrives neither in use nor attuned.`) : null,
       !lost && seat() !== 'player' && worthOf(it) ? el('small', {}, ` ${fromCopper(worthOf(it))}${has > 1 ? ' each' : ''}`) : null)), n));
   }
   const purse = bag.currency || {};
@@ -294,7 +297,10 @@ function picker(id, bag, name, had, changed) {
     el('input', { type: 'number', min: '0', step: '1', inputmode: 'numeric', value: coins[c] ? String(coins[c]) : '', placeholder: '0',
       'aria-label': `${c.toUpperCase()} from ${name}`, onInput: (e) => { coins[c] = Number(e.target.value); changed(); } })))));
   const side = () => ({ hero: id, name, coins: Object.fromEntries(Object.entries(coins).filter(([, v]) => v)),
-    items: [...picked].map(([tid, qty]) => ({ id: tid, qty, name: things.find((x) => x.id === tid)?.name || had?.items.find((x) => x.id === tid)?.name || 'Something' })) });
+    items: [...picked].map(([tid, qty]) => {
+      const there = things.find((x) => x.id === tid);
+      return { id: tid, qty, name: there?.name || had?.items.find((x) => x.id === tid)?.name || 'Something', ...(there ? wornIn(there) : {}) };
+    }) });
   return { box, side };
 }
 
@@ -335,7 +341,7 @@ export function builder({ from = null, to = null, trade: t = null }) {
       const some = sides.some((s) => sideWords(s).length);
       const heavy = some && !bad ? slowed(sides, bags) : [];
       const full = some && !bad ? chestFull(sides, bags) : '';
-      const lines = sides.map((s) => el('p', {}, el('strong', {}, `${s.name} gives: `), sideSays(s)));
+      const lines = sides.map((s) => el('p', {}, el('strong', {}, `${s.name} gives: `), sideTells(s)));
       say.replaceChildren(...lines, ...(bad ? [el('p', { class: 'trade-warn' }, bad)] : []),
         ...(heavy.length ? [el('p', { class: 'trade-warn' }, heavy.join(' '))] : []),
         ...(full ? [el('p', { class: 'trade-warn' }, at === 'player' ? `${full} The DM can still put it in.` : full)] : []));
@@ -368,7 +374,7 @@ export function builder({ from = null, to = null, trade: t = null }) {
         const name = nameOf(id, bags[i]);
         // At a table each player changes their own side and the DM both.
         if (t && at === 'player' && !speaksFor(id) && id !== CHEST) {
-          return { fixed: true, box: el('p', {}, sideSays(side)), side: () => ({ ...side, coins: side.coins || {} }) };
+          return { fixed: true, box: el('p', {}, sideTells(side)), side: () => ({ ...side, coins: side.coins || {} }) };
         }
         return picker(id, bags[i], name, side, sum);
       });

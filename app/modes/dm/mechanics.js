@@ -17,6 +17,7 @@
  */
 
 import { cap, el, getState, inWords, keeping, saveJson, sources, toast, watch } from '../../core/store.js';
+import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { query, RULE_STAMPED } from '../../core/events.js';
@@ -33,7 +34,7 @@ import { loadSheet, tabs } from '../../ui/kit.js';
 import { secondTap } from '../../ui/taps.js';
 import { go } from '../../app.js';
 import { countRows, press as pressCount } from './counting.js';
-import { draftOf as formOf, formPart, recordFrom, wrongWith } from './rule-form.js';
+import { draftOf as formOf, formPart, hasThing, recordFrom, wrongWith } from './rule-form.js';
 import { openAt, takeWanted } from './shared.js';
 
 export const title = 'Mechanics';
@@ -182,6 +183,19 @@ function dropForm() {
   for (const [from, x] of halfDone) if (x.form === form) halfDone.delete(from);
   form = null;
 }
+/** Is the rule that this form changes another by now, on some other screen of the DM's? */
+const changedSince = (d) => Boolean(d.id) && JSON.stringify(d.record) !== JSON.stringify(recordOf(desk, d.id));
+/** The form beside what is there now: a rule or a thing that is gone goes from it, and one nobody typed in is made anew. */
+function formInLine() {
+  if (form.thing && !hasThing(heroes().heroes, form.thing)) form.thing = null;
+  if (!form.id) return;
+  if (!desk.rules.get(form.id)) {
+    dropForm();
+    toast('This rule was removed on another screen.', 'warn');
+  } else if (changedSince(form) && [...halfDone.values()].some((x) => x.form === form && x.fresh === JSON.stringify(form))) {
+    startForm(form.id, true);
+  }
+}
 const make = (...how) => { if (view.at === null) view.listAt = window.scrollY; startForm(...how); open('form'); };
 
 const draftOf = (id) => drafts.get(id) || {};
@@ -252,6 +266,7 @@ function paint() {
       button('Open the Deck', () => go('dm-deck'), ''))];
   }
   const { rules } = desk;
+  if (view.at === 'form' && form) formInLine();
   if (view.at === 'form' && !form) view.at = null;
   if (!['sets', 'history', 'form', null].includes(view.at) && !rules.get(view.at)) view.at = null;
   view.tab ||= inUse(rules).length ? 'use' : 'all';
@@ -541,6 +556,9 @@ function formSide() {
   };
   const changed = () => paintDry();
   const out = [...headPart(d.id ? `Change ${desk.rules.get(d.id)?.name || 'it'}` : 'Make a count of your own'),
+    changedSince(d) ? el('div', { class: 'strip mech-behind mech-moved', role: 'group', 'aria-label': 'The rule was changed' },
+      el('span', { class: 'grow' }, 'This rule was changed since you began. Here is what you had typed. Saving puts it in the place of the change.'),
+      small('Start from the rule as it is now', () => { root.querySelector('.mech-form').remove(); dropForm(); make(d.id, true); })) : null,
     el('div', { class: 'mech-form' }, ...formPart(d, { heroes: heroes().heroes, changed, redraw: draw })), dry, foot];
   paintDry();
   return out;
@@ -570,8 +588,12 @@ function formDry(d) {
 function formFoot(d) {
   const shut = wrongWith(d) ? { disabled: true } : {};
   const save = (how, words) => act(async (now) => {
+    // Asked again at the press: another screen may have been faster than the news of it.
+    if (d.thing && !d.id && d.on === 'item' && !hasThing([await db.get('characters', d.thing.hero)], d.thing)) throw new Error('That thing is not in the pack any more.');
+    const here = d.id ? await readDesk() : now;
+    if (d.id && !here?.rules.get(d.id)) throw new Error('This rule was removed on another screen.');
     const record = { ...recordFrom(d), id: d.id || newOwnId() };
-    const next = await saveOwn(now, record, { fight, secret: d.secret, ...how });
+    const next = await saveOwn(here, record, { fight, secret: d.secret, ...how });
     if (d.thing && !d.id && record.on === 'item') await raiseThing(next.campaign, next.rules.get(record.id), d.thing.hero, d.thing.item, 0);
     dropForm();
     view.at = record.id;

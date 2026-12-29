@@ -169,6 +169,46 @@ class OnEveryScreen(Counts):
         page.click(".mech-top button:text-is('Make a count')")
         self.assertEqual((page.input_value("[data-keep='form:name']"), page.locator(".form-height").count()), ("", 0))
 
+    def elsewhere(self, page, change):
+        """The DM's other screen changes the rules of the campaign, and this one has heard of it."""
+        c = self.disk("campaigns", "c")
+        change(c["tableRules"])
+        self.assertEqual(self.request("PUT", "/api/campaigns/c", c, token=self.dm).status, 200)
+
+    def test_a_rule_that_is_removed_elsewhere_takes_its_form_along(self):
+        self.make("Dread", (2, "Shaken", None, None), top="5")
+        page = self.mech()
+        page.click(f"{SIDE} button:text-is('Change it')")
+        page.fill("[data-keep='form:name']", "Dread and woe")
+        self.elsewhere(page, lambda rules: rules.update(own=[], set={}))
+        page.wait_for_selector(".mech-form", state="detached")
+        self.shows(page, "This rule was removed on another screen.", "body")
+        self.assertEqual((self.own(), page.crashed), ([], []))
+
+    def test_a_form_begun_before_the_rule_changed_says_so(self):
+        self.make("Dread", (2, "Shaken", None, None), top="5")
+        page = self.mech()
+        page.click(f"{SIDE} button:text-is('Change it')")
+        self.elsewhere(page, lambda rules: rules["own"][0].update(says="It mounts."))
+        page.wait_for_function("() => document.querySelector(\"[data-keep='form:says']\").value === 'It mounts.'")
+        self.assertEqual(page.locator(".mech-moved").count(), 0, "nothing was typed, so it stands as the rule is now")
+        page.fill("[aria-label='It goes from 0 to']", "6")
+        page.click(".mech-top button:text-is('What changed')")
+        self.elsewhere(page, lambda rules: rules["own"][0].update(says="New words"))
+        page.click(".mech-tabs button >> nth=0")
+        page.click(".mech-row:has-text('Dread')")
+        self.shows(page, "New words", SIDE)
+        page.click(f"{SIDE} button:text-is('Change it')")
+        self.shows(page, "This rule was changed since you began. Here is what you had typed.", ".mech-moved")
+        self.assertEqual(page.input_value("[aria-label='It goes from 0 to']"), "6")
+        page.fill("[data-keep='form:name']", "Dread and woe")
+        self.tap(page, ".mech-moved button:text-is('Start from the rule as it is now')")
+        self.assertEqual((page.input_value("[aria-label='It goes from 0 to']"), page.input_value("[data-keep='form:says']"), page.locator(".mech-moved").count()), ("5", "New words", 0))
+        self.assertEqual(page.input_value("[data-keep='form:name']"), "Dread")
+        self.elsewhere(page, lambda rules: rules["own"][0].update(says="Newer words"))
+        page.wait_for_function("() => document.querySelector(\"[data-keep='form:says']\").value === 'Newer words'")
+        self.assertEqual(page.crashed, [])
+
     def test_change_remove_and_undo(self):
         self.make("Harbour Guild", (3, "Trusted: they lend you a boat", None, None), top="20")
         page, kim = self.mech(), self.phone()
@@ -257,6 +297,26 @@ class ThingsAndPoints(Counts):
         shoot(kim, "grow-pack")
         kim.click(".item input[type=checkbox]")
         self.until(kim, f"async () => (await import('/core/store.js')).getState().derived.ac === {ac}")
+
+    def test_a_thing_that_has_left_the_pack_makes_no_rule(self):
+        pin = {"id": "dp", "name": "Dawnpin", "kind": "gear", "equipped": True, "qty": 1}
+        kim = {**hero("kim", "Kim Ironhand"), "inventory": [pin, {"id": "x", "name": "Rope", "qty": 1}]}
+        self.keep("characters", kim)
+        page = self.mech()
+        page.click(".mech-top button:text-is('Make a count')")
+        page.fill("[data-keep='form:name']", "Dawnpin wakes")
+        page.click(".mech-form label:has-text(\"A thing in somebody's pack grows\")")
+        page.select_option("[data-keep='form:thing']", label="Dawnpin")
+        page.click("[data-keep='form:add']")
+        page.fill("[aria-label='Height 1: its words']", "Awake: it is warm")
+        # Gone from the disk, and this page has not heard of it yet.
+        self.sandbox.write_record("characters", "kim", {**kim, "inventory": kim["inventory"][1:]})
+        self.foot(page, "Make it and turn it on")
+        self.shows(page, "That thing is not in the pack any more.", "body")
+        self.assertEqual(self.own(), [])
+        self.request("PUT", "/api/characters/kim", {**kim, "inventory": kim["inventory"][1:]}, token=self.dm)
+        self.shows(page, "Choose the thing.", ".mech-dry")
+        self.assertEqual((page.is_disabled(".mech-foot button:text-is('Make it and turn it on')"), page.input_value("[data-keep='form:thing']")), (True, ""))
 
     def test_points_that_a_player_spends(self):
         page, kim = self.mech(), self.phone()

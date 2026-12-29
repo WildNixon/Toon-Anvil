@@ -187,8 +187,8 @@ export function leafSays(path, names = {}) {
   return names[`${group}.${key}`] ? said(names[`${group}.${key}`]) : inPlain(path.replace(/\./g, ' ')).replace(/^./, (c) => c.toUpperCase());
 }
 
-/** Every leaf of a sheet, by its path. A list of named things goes by the names, so that one more shifts none. */
-function leaves(x, path, out, names, seen) {
+/** Every leaf of a sheet, by its path. A list of named things goes by `keys`, so that one more shifts none. */
+function leaves(x, path, out, names, seen, keys = new Map()) {
   if (typeof x === 'function' || x === undefined) return;
   if (x === null || typeof x !== 'object') { out.set(path, x); return; }
   if (seen.has(x)) return;
@@ -196,21 +196,50 @@ function leaves(x, path, out, names, seen) {
   if (Array.isArray(x) && x.every((v) => v === null || typeof v !== 'object')) out.set(path, x.map(String).sort().join(', '));
   else if (Array.isArray(x)) {
     x.forEach((v, i) => {
-      const at = `${path}.${i}`;
+      const at = `${path}.${keys.get(v) ?? i}`;
       if (typeof v?.name === 'string') names[at] = v.name;
-      leaves(v, at, out, names, seen);
+      leaves(v, at, out, names, seen, keys);
     });
   } else {
-    for (const [k, v] of Object.entries(x)) if (!NOT_LEAVES.has(k)) leaves(v, path ? `${path}.${k}` : k, out, names, seen);
+    for (const [k, v] of Object.entries(x)) if (!NOT_LEAVES.has(k)) leaves(v, path ? `${path}.${k}` : k, out, names, seen, keys);
   }
   seen.delete(x);
 }
 
+const LISTS = ['attacks', 'tablePools'];
+/**
+ * Which attack, and which pool of the table, of two sheets is the same one: by
+ * the name, and of two swords of one name first those that are alike. Gives the
+ * key of each, and [{ list, key, one, there }] for those that only one sheet has.
+ */
+function pairUp(a, b) {
+  const [keys, alone] = [new Map(), []];
+  const looks = (x) => { const out = new Map(); leaves(x, '', out, {}, new Set()); return JSON.stringify([...out]); };
+  let n = 0;
+  for (const name of LISTS) {
+    const theirs = [...list(b[name])];
+    const left = [];
+    const pair = (x, at) => { n += 1; keys.set(x, `n${n}`); keys.set(theirs[at], `n${n}`); theirs.splice(at, 1); };
+    for (const x of list(a[name])) {
+      const at = theirs.findIndex((y) => y.name === x.name && looks(y) === looks(x));
+      if (at < 0) left.push(x); else pair(x, at);
+    }
+    for (const x of left) {
+      const at = theirs.findIndex((y) => y.name === x.name);
+      if (at >= 0) { pair(x, at); continue; }
+      n += 1; keys.set(x, `n${n}`); alone.push({ list: name, key: `n${n}`, one: x, there: false });
+    }
+    for (const y of theirs) { n += 1; keys.set(y, `n${n}`); alone.push({ list: name, key: `n${n}`, one: y, there: true }); }
+  }
+  return { keys, alone };
+}
+/** What is said of one that only one of the two sheets has: one line, and none of its fields. */
+const aloneSays = ({ list: name, one, there }) => (name === 'attacks' ? (there ? 'can be used' : 'of no use') : there ? `${one.max} to spend` : 'none to spend');
+
 /** A sheet and what it answers when it is asked for a roll, as leaves. */
-function wholeSheet(hero, sources) {
-  const d = derive(hero, sources);
+function wholeSheet(d, keys) {
   const [out, names] = [new Map(), {}];
-  leaves(d, '', out, names, new Set());
+  leaves(d, '', out, names, new Set(), keys);
   // Each check is worked out when it is asked for, so it is asked for.
   for (const skill of Object.keys(d.skills || {})) leaves(d.checkFor({ skill }), `skills.${skill}`, out, names, new Set());
   return { out, names };
@@ -267,24 +296,28 @@ function together(moves, keys) {
 
 const worth = (v, feet) => (v === null || v === '' ? 'nothing' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : `${v}${feet ? ' ft' : ''}`);
 /** "Speed from 30 ft to 20 ft", "All checks: 3 lower". */
-export const moveLine = (m) => (m.by !== undefined ? `${m.name}: ${Math.abs(m.by)} ${m.by < 0 ? 'lower' : 'higher'}`
+export const moveLine = (m) => (m.says ? `${m.name}: ${m.says}` : m.by !== undefined ? `${m.name}: ${Math.abs(m.by)} ${m.by < 0 ? 'lower' : 'higher'}`
   : `${m.name} from ${worth(m.was, m.feet)} to ${worth(m.now, m.feet)}`);
 
 /**
  * What would move. Each hero is worked out twice, with the sources as they are
  * and as they would be, and EVERY number and word of the two sheets is
  * compared: [{ hero, moves: [{ path, name, was, now, feet, by }] }], only heroes
- * for whom something moves. `by` is in a line for all of a kind that move alike. Foes are not counted, nor what happens to a roll.
+ * for whom something moves. `by` is in a line for all of a kind that move alike,
+ * and `says` in one for a weapon or a pool that only one of the two sheets has. Foes are not counted, nor what happens to a roll.
  *
  *   whatMoves(heroes, sources(), { ...sources(), tableRules: trial(desk, moves) })
  */
 export function whatMoves(heroes, was, will) {
   return heroes.flatMap((hero) => {
-    const [a, b] = [wholeSheet(hero, was), wholeSheet(hero, will)];
-    const keys = [...new Set([...a.out.keys(), ...b.out.keys()])];
-    const moves = together(keys.filter((k) => (a.out.get(k) ?? '') !== (b.out.get(k) ?? ''))
+    const sheets = [derive(hero, was), derive(hero, will)];
+    const { keys: which, alone } = pairUp(...sheets);
+    const [a, b] = sheets.map((d) => wholeSheet(d, which));
+    const only = alone.map((x) => ({ path: `${x.list}.${x.key}`, name: x.one.name, was: x.there ? null : x.one.max ?? null, now: x.there ? x.one.max ?? null : null, says: aloneSays(x) }));
+    const keys = [...new Set([...a.out.keys(), ...b.out.keys()])].filter((k) => !only.some((x) => k.startsWith(`${x.path}.`)));
+    const moves = only.concat(together(keys.filter((k) => (a.out.get(k) ?? '') !== (b.out.get(k) ?? ''))
       .map((path) => ({ path, name: leafSays(path, { ...a.names, ...b.names }), was: a.out.get(path) ?? null, now: b.out.get(path) ?? null,
-        ...(UNIT.test(path) ? { feet: true } : {}) })), keys)
+        ...(UNIT.test(path) ? { feet: true } : {}) })), keys))
       .sort((x, y) => rank(x) - rank(y));
     return moves.length ? [{ hero: { id: hero.id, name: hero.name }, moves }] : [];
   });

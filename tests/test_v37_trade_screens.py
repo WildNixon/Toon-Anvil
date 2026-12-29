@@ -87,7 +87,7 @@ class AtTheTable(Trading):
         self.press(ann, "Trade or give")
         ann.select_option(".trade-whos select", "bob")
         ann.wait_for_selector(".trade-cols section:nth-of-type(2)")
-        self.shows(ann, "Worn and attuned. It arrives neither worn nor attuned.", ".trade-cols")
+        self.shows(ann, "In use and attuned. It arrives neither in use nor attuned.", ".trade-cols")
         ann.click(".trade-thing label:has-text('Moonblade')")
         ann.click(".trade-thing label:has-text('Arrow')")
         ann.fill("[aria-label='How many Arrow']", "5")
@@ -322,6 +322,27 @@ class AtTheTable(Trading):
         self.press(bob, "Party chest")
         self.shows(bob, "2 of 3 marks, \u22122 to attack rolls.", ".trade-thing .item-worn")
         self.fits(bob)
+
+    def test_who_is_offered_a_worn_thing_reads_that_it_is(self):
+        axe = {"id": "ax", "name": "Notched axe", "kind": "weapon", "qty": 1, "weight": "4 lb.", "marks": {"wear": 2}, "equipped": True}
+        self.keep("characters", {**ANN, "inventory": [*ANN["inventory"], axe, {**axe, "id": "ay", "marks": {}, "equipped": False}]})
+        self.request("PUT", "/api/campaigns/c", {**self.disk("campaigns", "c"), "tableRules": {"v": 1, "seen": 4, "set": {"wear": {"on": True}}, "own": []}}, token=self.dm)
+        ann, bob, dm = self.phone("ann"), self.phone("bob", "rp"), self.desk("dm-stage")
+        self.press(ann, "Trade or give")
+        ann.select_option(".trade-whos select", "bob")
+        ann.wait_for_selector(".trade-cols section:nth-of-type(2)")
+        self.shows(ann, "In use. It arrives neither in use nor attuned.", ".trade-cols")
+        ann.click(".trade-thing:has(.item-worn) label")
+        says = "Notched axe (2 of 3 marks, \u22122 to attack rolls)"
+        self.shows(ann, f"Ann Vell gives: {says}", ".trade-sum")
+        self.press(ann, "Offer this gift")
+        self.shows(ann, says, ".trades")
+        self.press(bob, "Look")
+        self.shows(bob, f"You get: {says}", ".trade-one")
+        self.fits(bob)
+        self.press(bob, "Yes, trade")
+        self.press(dm, "Look")
+        self.shows(dm, f"Ann Vell gives: {says}", ".trade-one")
 
     def test_loot_into_the_chest_and_the_players_story(self):
         dm = self.desk("dm-world")

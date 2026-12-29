@@ -268,7 +268,7 @@ class HowTheyStand(unittest.TestCase):
           console.log(JSON.stringify([[heroes.length, ...[null, {}, { seen: 1 }, all].map((laid) => moves(laid).length)],
             moves({ set: { 'luck-points': { on: true } } }).map((h) => h.moves.map((m) => [m.name, m.was, m.now]))]))""")
         self.assertEqual(got[0], [8, 0, 0, 0, 0])
-        self.assertEqual(got[1], [[["Action, luck and fate points: the most", None, 3], ["Action, luck and fate points: left", None, 3]]] * 8)
+        self.assertEqual(got[1], [[["Action, luck and fate points", None, 3]]] * 8)
 
 
 @unittest.skipUnless(NODE, "needs node")

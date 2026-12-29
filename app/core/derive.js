@@ -721,7 +721,7 @@ export function derive(character, sources = {}) {
     slowed,
     untrained,
     hampered: ABILITIES.filter(hampers),
-    hp: hitPoints(ch, sources, modFor('con'), totalOf(byType('hp_bonus')), totalOf(byType('hp_max')) - totalOf(laid('hp_less'))),
+    hp: hitPoints(ch, sources, modFor('con'), totalOf(byType('hp_bonus')), totalOf(byType('hp_max')), totalOf(laid('hp_less'))),
     hitDice: hitDicePools(ch, sources),
     deathSaves: ch.deathSaves || { successes: 0, failures: 0 },
 
@@ -1334,8 +1334,11 @@ const LIST_WITH = { class: 'classes', subclass: 'homebrew', species: 'species', 
  * out a flat total - is not fought with. current/temp stay stored, because
  * those are play state and deriving them would undo every point of damage on
  * the next render.
+ *
+ * `less` is what bites take from it. It stays at 1 or more, and `under` is how
+ * much of them was not taken for that: core/giving.js gives that much less back.
  */
-export function hitPoints(ch, sources, conMod = 0, bonus = 0, more = 0) {
+export function hitPoints(ch, sources, conMod = 0, bonus = 0, more = 0, less = 0) {
   const kept = Number(ch.hp?.max || 0);
   const stored = {
     current: Number(ch.hp?.current ?? 0),
@@ -1363,7 +1366,10 @@ export function hitPoints(ch, sources, conMod = 0, bonus = 0, more = 0) {
   // the maximum that was saved stands, as app.js leaves it. A list nobody gave
   // is no list to miss a thing in.
   if (!override && kept > 0 && notHere(ch, sources, sources.homebrew).some((g) => sources[LIST_WITH[g.what]]?.length)) max = 0;
-  max = override || max ? Math.max(1, (override || max + bonus) + more) : Math.max(1, Number(ch.hp?.max || 0));
+  const known = Boolean(override || max);
+  const top = known ? (override || max + bonus) + more - less : Number(ch.hp?.max || 0);
+  max = Math.max(1, top);
+  const under = less > 0 ? (known ? 1 - top : Math.trunc(Number(ch.hp?.under))) || 0 : 0;
 
   // Current HP is play state, so it is taken as-is and only clamped to the
   // maximum. Nothing clever here on purpose: an earlier version tried to infer
@@ -1381,7 +1387,24 @@ export function hitPoints(ch, sources, conMod = 0, bonus = 0, more = 0) {
       : Math.max(0, Math.min(stored.current, max)),
     temp: stored.temp,
     derived: !override,
+    ...(less > 0 ? { less } : {}),
+    ...(under > 0 ? { under } : {}),
   };
+}
+
+/**
+ * The hit points to save for a hero whose sheet says `now` (derive().hp), or
+ * the very ones they have when those are right. Who was whole stays whole, and
+ * who was hurt stays hurt: 1 of 1 under a bite that took the rest is hurt.
+ */
+export function hpInLine(ch, now) {
+  const kept = ch.hp || {};
+  const max = Number(kept.max || 0);
+  if (max === now.max && (kept.under || 0) === (now.under || 0)) return ch.hp;
+  const held = max === 1 && (now.less || kept.under);
+  const whole = kept.current === undefined || (Number(kept.current) >= max && !held);
+  const { under: _, ...rest } = kept;
+  return { ...rest, max: now.max, current: whole ? now.max : Math.min(Number(kept.current), now.max), ...(now.under ? { under: now.under } : {}) };
 }
 
 /** Feet a turn, which the compendium has only in the species' own words. */

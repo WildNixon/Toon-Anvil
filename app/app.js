@@ -13,7 +13,7 @@ import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onLis
   from './core/store.js';
 import { setContext, subscribe as onEvent } from './core/events.js';
 import { activeCampaign, heardCounts, heardOwnRules, pickActive, placeRules, readCampaigns, rulesMoved } from './core/campaign.js';
-import { derive } from './core/derive.js';
+import { derive, hpInLine } from './core/derive.js';
 import { settleDeathSaves } from './core/engine.js';
 import * as session from './core/session.js';
 import { BACKUP_KINDS, contentsOf, countOf, keepIn, sandboxFile } from './core/transfer.js';
@@ -316,20 +316,8 @@ function reconcileHp(character, state = getState()) {
   if (homebrew?.some((h) => h._error)) return character;
   // So may a species or a feat that this screen does not have.
   if (notHere(character, listsHere(state), homebrew).length) return character;
-  const storedMax = Number(character.hp?.max || 0);
-  const d = derive(character, sources(state));
-  if (storedMax === d.hp.max) return character;
-
-  const wasFull = character.hp?.current === undefined
-    || Number(character.hp.current) >= storedMax;
-  return {
-    ...character,
-    hp: {
-      ...character.hp,
-      max: d.hp.max,
-      current: wasFull ? d.hp.max : Math.min(Number(character.hp.current), d.hp.max),
-    },
-  };
+  const hp = hpInLine(character, derive(character, sources(state)).hp);
+  return hp === character.hp ? character : { ...character, hp };
 }
 
 /**
