@@ -178,10 +178,15 @@ function playedNow(S) {
     at === 'main' ? null : el('div', { class: 'btnrow' }, btn(`Go to ${TABS[at]}`, () => S.go(at), { kind: 'small', keep: 'scr:play' })));
 }
 
+/** Once opened they stand open, also after a look at another tab. */
+let numbersOpen = false;
+
 /** Before the campaign is played Main is a board (ui/life-row.js says which), and all the rest stands folded under it. */
 export function mainTab(S) {
   if (!S.board) return el('div', {}, waitingLine(S), numbers(S));
-  return el('div', {}, ...(S.board === 'bring-in' ? [bringInBoard(S)] : [waitingLine(S), getReadyBoard(S)]), fold('numbers', S.scene ? 'This scene in numbers, the odds and the rules' : 'The party in numbers, the odds and the rules', numbers(S)));
+  const rest = fold('numbers', S.scene ? 'This scene in numbers, the odds and the rules' : 'The party in numbers, the odds and the rules', numbers(S), numbersOpen);
+  rest.addEventListener('toggle', () => { if (rest.isConnected) numbersOpen = rest.open; });
+  return el('div', {}, ...(S.board === 'bring-in' ? [bringInBoard(S)] : [waitingLine(S), getReadyBoard(S)]), rest);
 }
 
 function numbers(S) {
