@@ -183,7 +183,7 @@ of its own and none is started.
 | Order | Screen | What the measurement shows | What the frame asks |
 |---|---|---|---|
 | 1 | Hero | 4.8 screens long, 65 things to press, 13 sizes of letters | Laid out in section 6a |
-| 2 | Story | 2.5 screens | Newest first on one screen, older behind "Earlier" |
+| 2 | Story | 2.5 screens | Laid out in section 6b |
 | 3 | Now | 2.1 screens | The same four buttons and More as the fight room |
 | 4 | Roleplay | 2.0 screens | What you can say at the bottom, what was said above it |
 | 5 | Party | 1.7 screens, 9 sizes of letters | One screen |
@@ -249,6 +249,69 @@ where a thumb lands. "Tonight: your blows and your luck" moves to Story.
 
 **Wiring.** Nothing new is kept and nothing changes in who writes what. The forecast for a check
 is the same function as for an attack.
+
+## 6b. The Story screen
+
+Drawings 15 to 18 of the layout page.
+
+**Today, measured** at 360 by 740. The screen is 1,847 pixels long, two and a half screens,
+before a single thing has happened, and it grows with every one.
+
+| Panel | Starts at | Height | Things to press |
+|---|---|---|---|
+| The story so far | 128 | 265 | 1 |
+| Journal | 409 | 348 | 5 |
+| Open threads, and three ways to export | 772 | 335 | 3 |
+| Deeds | 1,123 | 261 | 0 |
+| Timeline | 1,400 | 291 and up | 9 |
+
+- **What happened is last.** The timeline is at the bottom, under four panels.
+- **The button to add a journal entry is under the menu** on the first screen.
+- **Nine filters in one row that scrolls sideways.** The research says a sideways drag is the
+  slowest way to reach a thing.
+- **Three export buttons** sit in the middle of the page, where a thumb passes on every scroll.
+
+**The hub.** One screen that does not scroll.
+
+| Band | Row | Height | What it holds |
+|---|---|---|---|
+| Read | The hero's bar | 56 | As everywhere |
+| Read | Where you are | 48 | Story, with Chronicle and Roleplay as today |
+| Look | Tonight | 286 and up | The newest four things, newest first, a deed shown on the thing that earned it. Then "Earlier" |
+| Do | Write | 54 | One long button. It opens the journal sheet |
+| Do | Four doors | 136 | Loose ends, Deeds, Your night, Whole story |
+| | The menu | 60 | Five places |
+
+| Door | What it says | Behind it | Today it is |
+|---|---|---|---|
+| Loose ends | How many, and the newest | Promises and people met, each with what was said | A panel on the second screen |
+| Deeds | How many, and the newest | Every deed with its badge and how hard it was | A panel on the second screen |
+| Your night | Hits, misses, best roll | Your blows and your luck, with the charts | The foot of the Hero screen, and a chart panel here |
+| Whole story | How many things | Everything by session, newest first, and Share | The timeline, and the export buttons |
+
+**Writing.** The sheet holds the words, who can read them as three choices side by side, and
+"Add to tonight". It stops above the phone's keyboard, so the button is never under it. "Mark
+session start" is used once a night, so it moves to the Whole story page.
+
+**Whole story.** Three switches in place of nine filters: Notable only, Kind, and whose story.
+Kind opens its nine choices in a sheet. Share holds the three exports.
+
+**Gamed up.** A deed appears on the thing that earned it, with its badge. Each session has a
+heading, so a campaign reads as chapters. Each kind of thing has its own mark, a shape as well as
+a colour.
+
+**Before and after.**
+
+| | Today | Planned |
+|---|---|---|
+| Length with nothing recorded | 2.5 screens | 1 |
+| Where the last thing that happened is | The bottom, 1,400 pixels down | The top of the first screen |
+| Taps to add a journal entry | Tap the box, type, scroll to find the button, tap | Write, type, Add |
+| Filters reached by a sideways drag | 9 | 0 |
+
+**Wiring.** Nothing new is kept and nothing changes in who writes what. Today only a player's
+phone can mark the start of a session. Letting the DM's page do it when the table opens would be
+a change of its own, and is not part of this.
 
 ## 7. How we will know it worked
 
