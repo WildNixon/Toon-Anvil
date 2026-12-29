@@ -1,5 +1,9 @@
 # Action plan: tools and skills
 
+**Status: built, and released in 3.15.0.** The name of this file is older than the
+releases: 3.13.0 became the DM's Screen and 3.14.0 the phone and the desk. Where
+this plan says 3.13 or 3.14 it means its own two steps.
+
 Written 2026-12-25. Proposed as 3.13 and 3.14, after 3.12.
 
 **This replaces a first draft that was wrong about where the app stands.** The
@@ -25,9 +29,8 @@ evening at the table.
 
 ## 0. Where it stands
 
-All fourteen are built, on the branch `claude/confident-hypatia-aaj15h`, joined
-with 3.12.0. It is not released: the version is still 3.12.0, and the changelog
-has it under "Unreleased" with what is not yet. Sections 1 to 7 are the plan as
+All fourteen are built and went out in 3.15.0. What is not yet stands in the
+changelog under that version. Sections 1 to 7 are the plan as
 it was written before that.
 
 | ID | Built | Where | Still to do |
@@ -58,9 +61,7 @@ The two sides together are tested in `tests/test_checks_together.py`. The desk
 alone is `tests/test_checks_phones.py` and `tests/test_checks_desk.py`, the
 phone alone `tests/test_checks_phone_side.py`, the server `tests/test_checks_core.py`.
 
-Not done before a release: the whole suite, the gym and `tools/session.py` on
-this tree, a review of `core/derive.js`, `serve.py` and `tools/table.py` by
-somebody who did not write them, and a night at a real table.
+Still not done: a night at a real table.
 
 Three reviews of the joined work were answered in `tests/test_checks_repair.py`
 and beside the older tests. What changed against the settled design: a roll for

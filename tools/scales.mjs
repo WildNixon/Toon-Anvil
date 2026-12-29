@@ -131,7 +131,7 @@ const ONLY = {
     halve: reaction({ kind: 'reduce_damage', halve: true }), shrug: reaction({ kind: 'reduce_damage', resist: true }), back: reaction({ kind: 'counterattack' }),
     steady: [{ type: 'advantage_rule', mode: 'advantage', on: 'Dexterity saving throws' }], calm: [{ type: 'condition_immunity', conditions: ['Frightened', 'Prone', 'Poisoned'] }],
     // For friends, one of each way it is played (friends.js).
-    ward: friend({ when: 'always', gives: 'ac', amount: 2, to: 'all' }), vow: friend({ when: 'always', gives: 'save', amount: 6, to: 'all' }), cheer: friend({ when: 'hit', gives: 'hit', amount: '1d4' }),
+    ward: friend({ when: 'always', gives: 'ac', amount: 2, to: 'all' }), vow: friend({ when: 'always', gives: 'save', amount: 6, to: 'all' }), cheer: friend({ when: 'hit', gives: 'hit', amount: '1d4', once: true }),
     order: bonus({ helps: { gives: 'strike', to: 1 } }), instead: bonus({ action: 'action', helps: { gives: 'strike', to: 1, amount: '1d8', forgo: true } }), gift: friend({ when: 'turn', gives: 'temp', amount: 'level', to: 1 }),
     mend: friend({ when: 'turn', gives: 'heal', amount: '1d6', to: 1 }), luck: friend({ when: 'turn', gives: 'roll', amount: '1d6', to: 1 }), foil: friend({ when: 'always', gives: 'foil', amount: '1d6' }),
     spare: [{ type: 'reaction_option', name: 'R', action: 'reaction', trigger: 'ally_damaged', response: { kind: 'reduce_damage', dice: '2d8' } }] },

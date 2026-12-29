@@ -1094,6 +1094,14 @@ export function suggestForFeature(feature, brew = {}, { spells = null } = {}) {
     }
   }
 
+  // Said of a friend, and not all of it understood: nothing of it is played, neither for them nor as the hero's own.
+  if (lent.theirs.length) {
+    for (const { effect: e } of out) {
+      if (e.type === 'action_option' && !e.save) delete e.expectedDamage;
+      if (e.type === 'reaction_option' && e.trigger === 'ally_damaged') e.response = { kind: 'other' };
+    }
+  }
+
   /* ---- damage riders ------------------------------------------------ */
   // Two orderings occur:
   //   "extra 2d8 Force damage"                 dice then type   (2024)
@@ -1105,7 +1113,7 @@ export function suggestForFeature(feature, brew = {}, { spells = null } = {}) {
     || new RegExp(`(\\d+d\\d+)\\s+extra\\s+(${DMG_RE})\\s+damage`, 'i').exec(text)
     || new RegExp(`additional\\s+(\\d+d\\d+)\\s+(${DMG_RE})\\s+damage`, 'i').exec(text)
     || new RegExp(`(?:extra|additional)\\s+(${DMG_RE})\\s+damage equal to\\s+(\\d+d\\d+)`, 'i').exec(text);
-  if (riderM && !lent.from.some((x) => x.includes(riderM[0])) && !NOT_BY_YOU.test(sentences[sentenceAt(riderM.index)]?.text || '')) {
+  if (riderM && ![...lent.from, ...lent.theirs].some((x) => x.includes(riderM[0])) && !NOT_BY_YOU.test(sentences[sentenceAt(riderM.index)]?.text || '')) {
     const [dice, type] = /^\d/.test(riderM[1]) ? [riderM[1], riderM[2]] : [riderM[2], riderM[1]];
     // Whole, when it is any hit with a weapon and nothing else about it.
     const hit = rx(`(?:(once (?:per turn|on each of your turns|a turn|during each of your turns),? )(?:when|if) |(?:when|whenever) )you hit (?:a creature|a target|an enemy|a foe|with) ?(?:with )?an? (?:weapon attack|attack with a weapon|attack roll using a weapon|attack using a weapon|weapon|attack|melee or ranged weapon attack),? (?:you (?:can )?(?:deal|cause)|(?:the|that) (?:attack|target|creature) (?:deals|takes)|you can cause the attack to (?:deal|do)) (?:it )?an (?:extra|additional) \\d+d\\d+ (?:${DMG_RE}) damage(?: to (?:it|the target|the creature|that creature))?(?= ?[.,;]|$)`).exec(text);

@@ -286,7 +286,7 @@ class Measure(Screens):
         head = "export function runCampaign(cfg) {"
         self.assertIn(head, source)
         page.route("**/sim/campaign.js", lambda r: r.fulfill(content_type="text/javascript", body=source.replace(
-            head, head + " (globalThis.ran ||= []).push(JSON.stringify([cfg.campaign?.id || 1, cfg.subclassId, cfg.seed, cfg.ablate || null]));")))
+            head, head + " (globalThis.ran ||= []).push(JSON.stringify([cfg.campaign?.id || 1, cfg.subclassId, cfg.seed, cfg.ablate || null, (cfg.sources?.homebrew || []).filter((b) => b.id === cfg.subclassId)]));")))
         page.goto(f"{self.base}/#dm-setup")
         page.wait_for_selector("main button:visible")
         out = page.evaluate("async (raw) => {" + self.BREW + """

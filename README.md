@@ -5,7 +5,7 @@ with the measurements to prove it — then sit down and play it, phones around
 the couch, from the same app.**
 
 **The workshop.** You wrote a subclass. You don't know if it's broken. Toon
-Anvil runs it through a few hundred simulated campaigns from level 1 to 20,
+Anvil runs it through dozens to hundreds of simulated campaigns from level 1 to 20,
 tells you which features actually do anything, proposes a fix for the ones
 that are too strong, and hands you a character sheet and a page you can send
 to your table.
@@ -18,9 +18,10 @@ enforcing who may see and change what.
 
 It runs entirely on your machine. No account, no upload, no network beyond
 your own wifi. Writing help, portraits and sound are optional connectors,
-priced and explained before you commit a key. Your own writing never leaves the
-machine, with two exceptions you confirm each time: the words for a portrait
-drawn by a paid service, and a recap, if you turn that on in Settings.
+priced and explained before you commit a key. What you write leaves the
+machine only when you choose a paid service for a job and say yes: a recap, a
+portrait, or the few words you type for a monster, an item, a map, a picture or a
+sound. Your homebrew and the pages of your books are not sent to a paid service.
 
 **On Windows:** [download the ZIP](https://github.com/WildNixon/Toon-Anvil/archive/refs/heads/main.zip),
 extract it, and double-click **1-INSTALL-Toon-Anvil**. On macOS and Linux:
@@ -36,7 +37,9 @@ folder per document. The parser classifies blocks by what they *say*, not by
 where they sit in the file, so it survives homebrew that doesn't follow a
 template. Subclasses, monsters, magic items and spells are all extracted;
 monsters and items you parse are saved alongside the SRD and badged **custom**
-everywhere they appear, so you always know what came from the book.
+everywhere they appear, so you always know what came from the book. Species, backgrounds,
+feats and whole classes are read too and can be used in Build. Goods, a book's own
+rules and class options can only be read.
 
 **Map.** Prose becomes mechanics. "you deal an extra 1d6 Fire damage" becomes a
 damage rider the engine can execute. Everything it *can't* map is listed rather
@@ -67,81 +70,41 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.15.2 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.16.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
-3.0 is the one that is ready for a table. Heroes follow the 2024 rules from
-level 1 to 20, every class has its own look, and the DM has a chart board. Bad
-wifi, a damaged file or a second screen no longer costs anybody their work. 3.5
-makes the World book the place where a campaign is written down, linked, found
-again and shown to players, and helps before and after the night. It has been
-tried with simulated game nights and not yet on real phones. **Make a backup
-before you update from 3.0.1:** it does not know what 3.5 hides.
+3.13 to 3.15 gave the DM one screen for the whole evening and the players an app
+with five places, made the fight open by itself on every phone, and let a table
+call for checks, use its own species and classes, and change some rules. It has
+been tried with simulated game nights. No table of people has played a night with
+it yet, and it has not been tried on real phones. **Make a backup before you
+update.**
 
-The tables below are the 1.0 release notes, kept as they were: everything in
-them was exercised by hand before that release — not "it renders", but "it
-does the thing". Everything since — the table half, the lobby, the cockpit,
-the connectors — is in the changelog, one dated entry per epic.
+What is not finished, in one list, with the order and how far each thing is:
+[docs/PROPOSAL-UNFINISHED.md](https://github.com/WildNixon/Toon-Anvil/blob/main/docs/PROPOSAL-UNFINISHED.md).
 
-**Working**
+**What works today**
 
-| Area | What was verified |
+| Area | What it does |
 |---|---|
 | **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance (one, or all of a book at once), play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
-| **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour. |
-| **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. |
+| **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour, once you have measured the reference corpus again (see the limits below). |
+| **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. Species, backgrounds, feats and whole classes of your own, and spells you make. |
 | **The encounter room** | Opens by itself on each phone when the DM rolls initiative, in the place of Now: the turn order, your hit points, attacks, spells, what you can spend, potions, checks and saves, your reaction, and what the DM asks. It says how the fight went and leads back. |
 | **Now and Hero** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. A thing the DM has not said the truth of is only its look. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. A card for the talk that is on. |
 | **Combat** | Encounters, initiative order, adding your character, SRD monsters, or custom combatants. |
 | **Market** | The shops the DM has opened, at SRD prices with per-shop variance. Only the DM makes a shop. Every thing says what it is and does. Goods that were sold come in again as the days pass, more often in a city than in a hamlet, and what the party buys up gets dearer for a while. A hero haggles by Persuasion, Intimidation or Deception, as far as the DM allows. A shop that likes the party charges less and shows what it keeps under the counter, and good custom can raise its regard by one step. |
 | **Roleplay** | Structured beats — promises, secrets, quests, choices, people met — recorded through an in-app form. |
 | **Chronicle** | Event log with export to Markdown, printable HTML and raw JSON, open-thread tracking, and Deeds - achievements in five difficulties, earned only from what the record says happened while the DM ran the game, and sent by the DM. |
-| **DM** | Seven tools: live encounter runner, party dashboard, treasure, improv generators, XP budgeter, bestiary, rules reference. All offline. Also: an adventure's PDF opened as pages, monsters, items and people; effects for anybody in a fight; and a say in every trade, with a log; and a talk with somebody, turn by turn. |
+| **DM** | The fight, the party, the bestiary, an encounter builder with an XP budget, treasure, shops, a drawer of made things, spells, improv generators and a rules reference. All offline. Calls for a check from every phone at once, with a DC you keep or tell. Also: an adventure's PDF opened as pages, monsters, items and people; effects for anybody in a fight; and a say in every trade, with a log; and a talk with somebody, turn by turn. |
 | **Sandbox** | Throwaway in-memory session with an export path back out. |
 | **Settings** | Storage mode, keys, who does each job, local ambience, the sound-effects switch (off until you tap it) and the volume, both remembered per device. |
-
-**The old to-do list — every item shipped**
-
-This section used to be the project's public list of what was not finished.
-Every item on it has since shipped, each behind the application gym and each
-judged by a ruler that lives in the repo:
-
-- **Spellbook in Build** — Learn/Prepare against the class table's own
-  budgets; Play casts by name, spends the lowest fitting slot, takes up
-  concentration, and the Chronicle records it. One sheet asks first when a
-  casting would end what you hold, use up a costly material, or be the second
-  slot of a turn, and nothing is paid until you agree. A prepared spell with
-  the tag has a Ritual button, which takes ten minutes more and no slot, and a
-  sorcerer trades points and slots with Font of Magic.
-- **Starting equipment in Build** — book packages grant items, equip armour,
-  and set the purse; skipping keeps the 15 GP stake.
-- **Ability-score methods enforce** — point buy blocks over-budget and
-  out-of-range; standard array assigns only unclaimed values; Manual stays
-  the named escape hatch.
-- **Rolled hit points** — Play → Max HP takes the table's number, marks the
-  tile *rolled*, and hands back to the rules on request.
-- **The bestiary browses by default** — thirty of 330 by challenge rating,
-  CR chips, an Open button per row.
-- **Reactions simulate** — a bounded trigger/response model; ten corpus
-  subclasses spend reactions in measurement.
-- **Corpus tie rate 27% → 17%** — feature actions are told apart by what they *do*
-  (conditions, saves, forced movement, parsed damage).
-- **Statblock yield 0.29 → 0.69** — column gutters, no-text-left-behind
-  blocking, statblock stitching, and name rescue across page breaks; the
-  2014 Monster Manual went from 72 creatures to 260, and the Deck's shelf
-  rows report what each book yields.
-- **Subclass grouping 0.40 → 0.76** — in-text names, anchor headings, and
-  name-shape classes, with **named / anchored / guessed** provenance on
-  every result; the 2026 playtest format assembles end to end, spell
-  tables included, and the small-caps letter salad is cured at the glyph
-  level (lines cluster on the true baseline, gated so clean books keep
-  their exact bytes).
 
 **Honest limits — what genuinely remains**
 
 These are the edges, not bugs. Nothing here is hidden at runtime; the app
 reports each one where it matters.
 
-1. **Some class features are still only words.** 108 of the 232 change the
+1. **Some class features are still only words.** About 110 of the 232 change the
    sheet or a pool; most of the rest are tactics or story, but about twenty
    (Relentless Rage, Disciple of Life, Deflect Attacks) have a number you
    still work out yourself. Metamagic does not spend Sorcery Points for you.
@@ -149,12 +112,15 @@ reports each one where it matters.
    hit, to spells, and to rolls stay inert, and the play guide names the
    reason per instance. Unparsed riders on a trigger ("before your first
    turn") are not honoured, so such a reaction over-fires in the simulator.
-3. **17% of the reference corpus measures as tied.** Payload parsing is
+3. **"Plays most like" says nothing until you measure again.** The numbers that
+   come with the app are from an older way of measuring, and the app does not use
+   them. Press **Rebuild corpus vectors** on `/sim/sim.html`; that needs the
+   optional reference corpus. By the older measure 17% of it was tied: payload parsing is
    regex-lossy: two subclasses whose features parse to the same payload
    measure identically, and "plays most like" says they can't be separated
    instead of inventing a resemblance.
 4. **Extraction has a floor.** Pages whose two columns interleaved mid-line
-   still refuse — about a third of that Monster Manual — a section heading
+   still refuse. How much is found differs a lot from book to book. A section heading
    is refused outright rather than parsed confidently from the first record
    inside it, and every refusal is kept in `unclassified.json`, never
    discarded. A bestiary row that reads "3 monsters" on the Deck is telling
@@ -172,6 +138,13 @@ reports each one where it matters.
    of them rolls it or says how it went, and a failed save can be taken back.
    The app ends a spell by itself only where the rules leave no choice: at
    0 hit points, when the holder cannot act, or when they take up another.
+8. **Most rules of the table cannot be switched yet.** The page Mechanics lists
+   215. Nine can be changed today; 180 say "Not built yet".
+9. **Magic items out of the rulebook mostly do nothing by themselves.** You read
+   them and do what they say. Things made in the drawer do work.
+10. **An attack with a save inside it asks for no save,** and a save repeated each
+    turn is the DM's to call.
+11. **A class of your own has no slot table and no Pact Magic.**
 
 **Not planned:** anything that reads D&D Beyond, and any bulk crawl of a
 homebrew site.
@@ -184,22 +157,22 @@ dark.
 The DM's desk is plain and quiet instead: slate, one typeface, more on the
 screen. Settings → Appearance switches light and dark, which otherwise follow
 your device, and can turn the class look off. Every font is SIL OFL and
-bundled as woff2, no CDN. `docs/DESIGN.md` is the guide the screens are built to.
+bundled as woff2, no CDN. [docs/DESIGN.md](https://github.com/WildNixon/Toon-Anvil/blob/main/docs/DESIGN.md) is the guide the screens are built to.
 
 **Two apps, one world.** The seat picks the whole app, and the **seat
 plaque** in the top bar says which at all times. Solo,
 clicking the plaque flips the app; at a table it is a lock, because the
 table decides. The Hero app has five places at the foot of a phone: **Now**, **Hero**,
 **Pack**, **Story** and **Party**. Build stands behind the hero's name when the
-forge is open or a level-up waits. The **hero ribbon** follows you everywhere: name, HP bar with quick damage/heal, AC,
+forge is open or a level-up waits. While the DM's fight is on, **Now** becomes **Fight**. Alone, **Combat** has the
+place of Party. The **hero ribbon** follows you everywhere: name, HP bar with quick damage/heal, AC,
 conditions, character switcher, its damage the same engine rule as the
-sheet's. The DM app is the captain's screens and nothing else.
+sheet's. The DM app is the DM's screens and nothing else.
 
 **Seats.** First run asks whether this device belongs to a player or the
 Dungeon Master, and remembers. A player's menu is about playing — no DM
-screen, no homebrew analyser — while Build and Play stay, because a player
-owns their character fully. Switch any time in Settings ("Take the DM's
-seat"). At a table, your seat there wins no matter what the device remembers.
+screen, no homebrew analyser. Switch any time behind the hero's name, or in
+Settings ("Take the DM's seat"). At a table, your seat there wins no matter what the device remembers.
 This tidies the menu, nothing more: the server decides what you may actually
 change, exactly as before.
 
@@ -244,7 +217,8 @@ app. To remove it all, delete the folder and the shortcuts.
 4. Type `python3 run.py` and press Enter.
 
 You should see a list of checks, most of them marked `OK`, and then your
-browser opens on the Lobby. A `NOTE` is fine: it names something extra that is
+browser opens on the Lobby. The first time it asks who holds this device: choose
+**Dungeon Master** if you run the game. A `NOTE` is fine: it names something extra that is
 off. Leave the terminal window open while you play. Next time, only steps 3
 and 4 are needed.
 
@@ -282,22 +256,23 @@ then step 3.
 
 ## Running a session
 
-The **DM app** is nine screens, built to stay open at the table, all of it
-working with no network. **Find** (Ctrl K or /) searches all of it from any
+The **DM app** has five places in the menu: **Main**, **Combat**, **Out of
+combat**, **Talk** and **Campaign**. What is done between sessions is in the
+**Workshop**. That is ten screens, all of them working with no network. **Find** (Ctrl K or /) searches all of it from any
 screen, and **See it as a player** shows what one player has on their phone.
 
 | Screen | What it shows |
 |---|---|
-| **Stage** | The cockpit: the fight holds the middle (one initiative list, party and monsters together, resistances applied by the engine, **ally/foe sides**, concentration that actually asks for the save), and one foldable rail beside it carries the **battle board** (tokens on the campaign map, dragged by the DM and watched by the players), party vitals, the **dice rail**, the **prepared-encounter drawer**, one-tap ambience, and a **voice changer** - hold to speak through a pitch shifter, saved per monster and NPC, all on the DM's own machine. Under the fight stands **a talk**. Plus the DM's levers: the forge, per-character and party-wide level-up grants, assigning characters. |
 | **Screen** | A whole evening on one screen, for any campaign, in five tabs. **Main** has the numbers: how the party stands, how the fight would go, who hits whom, what a check's chances are, and the rules at a glance. **Combat** has the fight and the foes of the scene. **Out of combat** has the words to read aloud, checks, traps, the road, treasure, a map and a sound. **Talk** has the talk and the people of the scene. **Campaign** has the chapters, clocks, counters and house rules. All of it is read out of the adventure you brought in. **Set up** shows what the book leaves open, with something to fill it, from the app or from a model on your computer. **Run** shows only what you kept. The switch stands beside "Dungeon Master" on every page. |
 | **Deck** | The campaign as a control panel. The in-game **day** and its **weather** (computed from the campaign's seed — deterministic, so every screen derives the same sky and any day is recomputable), **clocks** (pressure that fills a segment at a time — tie one to the calendar and every day advances it; public ones show on the players' strip, secret ones are stripped by the server), the **interactive map** (drop the setting's image; pan, zoom, pin locations, factions, quests and the party; reveal pins one by one), **factions** with standings set on the chart and named from Hostile to Revered, public toggles and SECRET agendas plus a standing-over-days chart; when one moves, the Deck asks whether those tied to it move too, and only the DM is asked, and the **economy**: a price per region, set on its chart, that the players' Market actually charges — change it and their open screens re-price, live. The **chart board** holds the charts of the campaign: the DM chooses what each one asks, and which the players can see. Also ingests a setting document: split by headings, file each section as a region, faction, NPC or lore with one click. |
-| **World** | The prep: bestiary, encounter builder, treasure hoards, shops for the party, the **drawer** of things you made, improv generators, rules reference — behind sub-tabs, each with its own search. Nothing here redraws off the live feed, so a half-typed search survives a player's die roll. |
-| **Prep** | The next session: a sheet of eight short steps that opens beside the fight on the Stage, a recap drafted from what players may know, and the date, with who is coming. |
+| **World** | The prep: bestiary, encounter builder, treasure hoards, shops for the party, the **drawer** of things you made, spells, improv generators, rules reference — behind sub-tabs, each with its own search. Nothing here redraws off the live feed, so a half-typed search survives a player's die roll. |
+| **Prep** | The next session: a sheet of eight short steps that opens beside the fight, a recap drafted from what players may know, and the date, with who is coming. |
 | **World book** | Everybody and everything written down: people, factions, places, lore, quests, handouts and events, linked to each other. Each text says who can read it, and **Reveal** shows it to everybody or to chosen heroes. New things start hidden. Also here: who knows whom, and the whole world out as Markdown notes and back in. |
 | **Story** | The whole party's event log as it happens — every roll, purchase and promise with the character's name on it — plus the open threads: promises unkept, secrets unused, NPCs met once. Headed by day and session, searchable, one campaign at a time, and exported whole as Markdown, a printable page or JSON. Read-only: the story is what the table did. |
-| **Mechanics** | The rules the table plays by, in twelve families: what is on, what was changed, and what the app cannot do yet. Open one and it says which numbers would move on which hero before anything is pressed. A change can wait for the fight to end, and the newest can be taken back. Whole sets, and rules in a file. Players read what they were shown as **House rules at this table**, from the sheet and from Settings. |
+| **Mechanics** | The rules the table plays by, in twelve families: what is on, what was changed, and what the app cannot do yet, which is most of the list. Open one and it says which numbers would move on which hero before anything is pressed. A change can wait for the fight to end, and the newest can be taken back. Whole sets, and rules in a file. Players read what they were shown as **House rules at this table**, from the sheet and from Settings. |
 | **Lobby** | Where a session starts, for both seats: the DM sets the campaign (resume one, begin from a book, drop a PDF, or start blank), opens the table — the code shows big, with a join link and QR, and only to the DM's seat — and everyone waits in one queue that shows who has arrived, what they picked, and what the room is playing. |
 | **Setup** | Before the campaign: forge a **quick party** of ready SRD heroes for the join gate, the forge toggle, and the homebrew workshop — homebrew is added and accepted by the DM here, before the start, and stays a DM-only tool after. Hosting itself lives in the Lobby; Setup keeps a status strip and Close for disaster recovery. |
+| **Stage** | The older cockpit. It has no button in the menu any more, and its old address still opens. All it holds is on Screen now: the fight on **Combat** (one initiative list, party and monsters together, resistances applied by the engine, **ally/foe sides**, concentration that asks for the save), the talk on **Talk**, and beside every tab the **battle board** (tokens on the campaign map, dragged by the DM and watched by the players), party vitals, the **dice rail**, the **prepared-encounter drawer**, one-tap ambience, and a **voice changer** - hold to speak through a pitch shifter, saved per monster and NPC, all on the DM's own machine. Under **At the table** are the DM's levers: the forge, per-character and party-wide level-up grants, assigning characters. |
 
 **The drawer is where you make a thing and keep it.** Choose what it is made
 on, one or two things it does and a quirk, or roll one. Its name, its rarity
@@ -310,10 +285,6 @@ place. You may say what it looks to be worth: a shop pays half of that for it,
 after asking the player once, and the drawer then says where it was sold.
 Treasure out of a hoard, or out of a book by its name, can be given veiled
 too.
-
-**Treasure and improv results still say where they came from** — SRD content
-is marked `SRD`, authored tables are marked `authored`, and a DM reading one
-aloud deserves to know which they are quoting.
 
 **Every generated result says where it came from.** Monsters, coin bands, gems
 and magic items are SRD and marked `SRD`. Names, traits, rumours, art objects
@@ -356,7 +327,8 @@ the session beginning - are seventeen CC0 recordings bundled with the app
 (see `ATTRIBUTION.md`), off until you tap the speaker in the ribbon or in
 Settings, and remembered on that device only. Nothing plays from a frame,
 nothing plays before you ask, and every moment also shows on screen for the
-devices that stay quiet.
+devices that stay quiet. There are 25 more places for a sound and ten more
+background beds; most stay silent until the DM adds a recording.
 
 The DM can put their own in place of them: Settings, Ambience, "Your own sounds".
 Those files stay in `data/sounds` on the DM's computer and reach the phones from there.
@@ -376,13 +348,14 @@ Three rules the server enforces rather than promises:
   open the machine running the server may spend, so solo play needs nothing.
   Each paid call names the service, the model and the price that was shown, and
   the server refuses it when any of them is no longer the DM's choice.
-- **Writing jobs that carry your own words go to a local model.** Homebrew
-  prose, book extracts, campaign lore and session recaps are marked
+- **Writing jobs that carry your own words go to a local model.** Pages of a book,
+  what was said in a talk, homebrew, lore and session recaps are marked
   `contentClass: 'user'` in the catalogue and are routed to Ollama. With no
   local model running, those capabilities *refuse with a reason* — they never
   quietly fall back to a hosted provider. Only the recap has a switch, off at
-  the start, that lets a service you choose do it. The promise elsewhere in this README
-  that your homebrew is never uploaded anywhere stays literally true.
+  the start, that lets a service you choose do it. One gap is known: "local" is
+  read from the address only, so an Ollama model that itself runs in the cloud, or
+  a system-wide proxy, would still carry the words away.
 - **Completion length is clamped.** An unclamped integer from a request body
   is how one call becomes a hundred dollars.
 
@@ -396,8 +369,11 @@ recorded. Set a cap in Settings (or `TOON_ANVIL_BUDGET_CENTS`) and the server
 refuses a paid call that may not fit under it, or whose price nobody gives. A
 call that costs more than its price said can still go over.
 
-Four of these jobs are built: a voice for an NPC, a smoother recap, a portrait,
-and a sound for the moment. The others are marked as not built yet.
+Nine of these jobs are built: a voice for an NPC, a smoother recap, a reaction
+said another way, a draft for what a scene leaves open, an idea for a monster, an
+item or a map, a portrait, a picture of a monster or an item, a drawn map, and a
+sound. Four are marked as not built yet: deeper tables, lore told back in two
+lines, effects read out of homebrew, and a spell in plain words.
 
 ## Playing together on one network
 
@@ -408,8 +384,8 @@ update while you are looking at them.
 python run.py --lan
 ```
 
-That is the only command that makes Toon Anvil reachable by other machines —
-without it nothing changes. It binds every interface, opens *your* browser on
+Without `--lan` (or `--solo-lan`, below) no other machine can reach Toon Anvil.
+It binds every interface, opens *your* browser on
 `127.0.0.1` (the server treats loopback as the DM's trusted seat — and once a
 table is open, the DM token counts as that seat too, so the join code follows
 you if you carry a laptop to the couch), and prints
@@ -446,17 +422,16 @@ again. Ending the table revokes every token at once.
 both of them under advantage with the used one marked, crits in gold — with a
 three-state Advantage/Disadvantage arm that spends itself after one roll, and
 saving throws get taps of their own. A shared **dice rail** on the players'
-Table and the DM's Stage shows everyone's rolls as they land, tinted by each
+Party screen and beside the DM's Screen shows everyone's rolls as they land, tinted by each
 player's **seat colour** (picked at the join gate, riding every list their
 name appears in). Your claimed character's turn puts a banner on your screen
-and buzzes your phone. At 0 HP the sheet becomes death-save pips; a level-up
-gets its moment; and the DM's Stage carries six one-tap ambience beds that
+and buzzes your phone, if it is one that lets a web page buzz (an iPhone does not). At 0 HP the sheet becomes death-save pips; a level-up
+gets its moment; and the DM has six one-tap ambience beds that
 play on the DM's speakers only.
 
-**And it runs like a strategy game for the DM.** The Stage is one cockpit:
-the fight in the middle with **ally/foe sides** and concentration that
-actually asks for the save when damage lands, and a foldable rail beside it
-holding the **battle board** (drag the fight's tokens onto the campaign map;
+**And it runs like a strategy game for the DM.** On the Screen the fight has
+**Combat**, with **ally/foe sides** and concentration that
+actually asks for the save when damage lands, and beside every tab stand the **battle board** (drag the fight's tokens onto the campaign map;
 the players watch it move on their own map tab), the **prepared-encounter
 drawer** (save tonight's roster, deploy it with freshly rolled hit points
 when the party opens the wrong door), party vitals, the dice rail and
@@ -477,22 +452,22 @@ open — session zero, everyone builds freely. When the campaign starts the DM
 closes it: sheets seal, and a player's name, species, abilities, classes,
 skills and feats are refused by the **server** — not hidden by the menu,
 refused on the wire. Levelling goes through **grants**: the DM grants a
-character (or the whole party) a level from the Stage, the player's Play
-screen shows the banner and Build walks back into their menu, they take the
-level, and the grant is consumed by arriving — Build leaves again. Play
-state — hit points, inventory, coin, prepared spells, conditions — never
-needs anybody's permission. That is playing, not building.
+character (or the whole party) a level under **At the table**, a card tells the
+player, and Build stands behind the hero's name until they take it. Play
+state — hit points, inventory, prepared spells, conditions — never needs
+anybody's permission. That is playing, not building. Coin that comes in is given
+by the DM; a player can write down coin that was spent or lost.
 
 **The fight is shared.** When a table is open, the DM's encounter runner
-publishes to the server after every change, and each player gets a **Party**
-screen: the initiative order, the round, whose turn it is, their own line
-marked — and the whole party's vitals beside it. It is the same renderer the DM uses, in read-only mode — two renderers
+publishes to the server after every change. On each phone the encounter room opens
+by itself, and the **Party** screen has the initiative order, the round, whose
+turn it is, their own line marked, and the whole party's vitals beside it. It is the same renderer the DM uses, in read-only mode — two renderers
 for one initiative order is how the two views end up disagreeing about whose
 turn it is. Until the DM rolls initiative the players see only the heroes who
 are lined up: the server sends them no foe and no helper, and nothing that tells
 of one.
 
-**The fight keeps the turn** (goes out with 3.9). Next turn ends what
+**The fight keeps the turn** (since 3.9). Next turn ends what
 ends and gives back what comes back. The DM calls for a save from many at once:
 foes roll, each phone is asked and answers with a tap or with the total of real
 dice, and one press applies it. A monster's attacks are on its own line with
@@ -500,9 +475,9 @@ the odds; legendary actions and recharge are kept for the DM. A phone says
 "you are next" a turn early, has a Reaction! button, and keeps what is left of
 the turn. A phone still never writes the fight: it says its piece as a line in
 the Story for its own hero, and the server refuses anything else. See
-`docs/COMBAT.md`.
+[docs/COMBAT.md](https://github.com/WildNixon/Toon-Anvil/blob/main/docs/COMBAT.md).
 
-**A talk with somebody** (goes out with 3.12). The DM picks who and what it is
+**A talk with somebody** (since 3.12). The DM picks who and what it is
 about, and opens it. The person has two clocks, how interested they are and how
 much patience is left, things they object to, and things that move them or put
 them off. A phone shows what they have said and how patient they are, and sends
@@ -542,7 +517,7 @@ no heroes, and cannot write or delete until the DM opens a table. Playing
 alone from a second device as well? Start with `python run.py --solo-lan`,
 only on a network you trust.
 
-A player's menu is about playing: Now, Hero, Pack, Story, Party — no DM screen,
+A player's menu is about playing: Now (Fight, while one is on), Hero, Pack, Story, Party — no DM screen,
 no homebrew analyser, no solo Combat tracker (the DM's runner IS the fight), and
 Build only when the forge or a grant opens it. The DM has five places too: Main,
 Combat, Out of combat, Talk and Campaign, all on one screen, and a **Workshop** for
@@ -569,15 +544,18 @@ live watcher never starts, because nothing else can change your data.
 **What a join code is and is not.** It stops somebody on the same wifi
 wandering into your game by accident. It is **not authentication**: nothing is
 encrypted, and anyone determined who is already on your network can get past
-it. Use this on a network you trust — your home, not cafe or hotel wifi. The
+it. Use this on a network you trust — your home, not cafe or hotel wifi. Do not put
+it on the internet through a tunnel or a proxy: it is not safe for that yet. The
 app says the same thing where you turn it on rather than burying it here.
 
-Enforcement is server-side without exception, because a player's browser can
-ask for anything and a hidden button proves nothing.
+Who may see and change what is held by the server, because a player's browser can
+ask for anything and a hidden button proves nothing. A few limits stand on the
+screen only: coin gained, and how many skills, feats and points Build lets you pick.
 
 ## Try things without saving them
 
-Press **Try a sandbox** in the hero ribbon. The whole app runs against an in-memory
+Press **Try a sandbox** in the menu behind the hero's name, or **Open a sandbox
+session** in Settings. The whole app runs against an in-memory
 store: characters, homebrew, NPCs and the event log live for exactly as long as
 the tab does, and your real library is untouched.
 
@@ -596,8 +574,8 @@ you've made. If you decide you want to keep something:
 - **Download** writes the same thing to a JSON file instead, which is how you
   move work to another machine. *Restore from a file* in Settings reads it back.
 
-A sandbox opens in the DM's seat — it exists to try everything — and its seat
-lives in memory only, so trying the DM screen today does not change what your
+A sandbox opens in the player's seat. Press the plaque at the top for the DM's
+desk. The seat lives in memory only, so trying the DM screen today does not change what your
 real session shows tomorrow.
 
 So a sandbox is somewhere you can change your mind, not only somewhere you lose
@@ -626,8 +604,12 @@ done, until an update brings a better reader: then the library says "Read by an
 older reader. Read it again." If you want to run it by hand:
 
 ```bash
-python tools/split_pdf.py
+python tools/split_pdf.py --all                  # everything in inbox/
+python tools/split_pdf.py inbox/your-book.pdf    # one book
 ```
+
+This and the other commands below need a clone. The ZIP leaves out most of `tools/`
+and all of `docs/` and `tests/`.
 
 Nothing is deleted, moved or edited in `inbox/`. Your originals stay yours.
 
@@ -648,7 +630,8 @@ the workshop under "From your PDFs". At a table, filing and refiling need the
 DM's token — same rule as the forge. Solo needs no login, same as everything
 else.
 
-To organise a folder of loose PDFs from the command line:
+To organise a folder of loose PDFs from the command line, stop the app first. It
+looks one folder deep, and `--apply` moves the files:
 
 ```bash
 python tools/shelf.py --dry  "D:\path\to\folder"   # verdicts only, no writes
@@ -683,7 +666,7 @@ the Story is not in them.
 python run.py
 ```
 
-Open **Homebrew**, drop in `examples/kindled-blade-fighter.html`, press
+Choose **Dungeon Master**, open **Workshop** and then **Setup**, drop in `examples/kindled-blade-fighter.html`, press
 **Analyse**. It's deliberately a little overtuned, so you'll see the balance
 verdict actually object to something, propose a change, and show you the
 measurement behind it.
@@ -718,13 +701,16 @@ those copies keep it.
 
 **Rules content: SRD 5.2.1**, used under
 [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Attribution is in
-[ATTRIBUTION.md](ATTRIBUTION.md) and in the app's credits. Toon Anvil is not
+[ATTRIBUTION.md](ATTRIBUTION.md). Toon Anvil is not
 affiliated with or endorsed by Wizards of the Coast.
 
 **Fonts:** Alegreya, Alegreya Sans, IBM Plex Mono, Cinzel, Almendra, Grenze
 Gotisch, IM Fell English SC, Metamorphous, Modern Antiqua, New Rocker and Pirata
 One, all under the SIL Open Font License 1.1. [ATTRIBUTION.md](ATTRIBUTION.md)
 says who made each one.
+
+**The rest:** the QR encoder is MIT, the sounds are CC0, and the pictures were made
+with Retro Diffusion and are not under Apache 2.0. ATTRIBUTION.md says more.
 
 **Your homebrew stays yours.** It's never uploaded anywhere, and `data/` — your
 characters, your event log, your subclasses — is gitignored so it can't
@@ -738,6 +724,9 @@ publish either.
 ---
 
 ## Rebuilding the data
+
+This part and the next need a clone of the repository; the ZIP has only what is
+needed to play.
 
 The committed compendium is built from the SRD by scripts that stay in the repo:
 
@@ -779,19 +768,21 @@ Four things run before a commit, and the same four run in CI on every push
 (`.github/workflows/checks.yml`). The times are of a computer with four cores:
 
 ```bash
-python tools/run_tests.py    # the Python side, about 4 minutes
+python tools/run_tests.py    # the Python side, 10 to 20 minutes
 python run.py --check        # the setup and the version mirrors, a second
-python tools/gym.py          # the app, headless, about 4 minutes
+python tools/gym.py          # the app, headless, 8 to 10 minutes
 python tools/session.py      # a DM and three phones on bad wifi, about 2 minutes
 ```
 
 While you work, `python tools/gym.py --logic --no-mutations` is the short form of
 the gym (20 seconds), and `python tools/run_tests.py table find` runs only those two
 files. `python -m unittest discover -s tests -t .` runs the same tests one file
-after another, which takes about 7 minutes.
+after another, which takes longer still.
 
 CI also runs the first two on Windows, macOS and Linux with no packages
-installed, and starts the app there (`python tools/smoke.py`).
+installed, and starts the app there (`python tools/smoke.py`). On 3.15.2 the
+checks on GitHub fail: some tests want packages those machines do not have, and there
+is more. Step 1 of docs/PROPOSAL-UNFINISHED.md has each of them.
 
 The unit tests cover what the browser cannot reach as a function call: the
 server's pure rules (the idle-stop ceiling, the change feed's gap semantics,
@@ -818,7 +809,7 @@ and the top released entry of `CHANGELOG.md` mirror it, and both
 `python run.py --check` and the gym's `release` suite fail when any of them
 disagree. Work lands in small commits under **Unreleased**. When an epic ends,
 bump the minor (2.1.0, 2.2.0), date the entry, move the mirrors in one commit,
-and tag it `vX.Y.Z`. A patch bump is for a fix shipped between epics; the
+and tag it `vX.Y.Z` (the last tag made is `v3.0.0`). A patch bump is for a fix shipped between epics; the
 major is for a new app on the old one, which is what 2.0 was. Commits before
 `v2.0.0` carry no version and stay as they are.
 

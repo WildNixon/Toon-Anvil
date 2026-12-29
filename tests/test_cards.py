@@ -83,6 +83,17 @@ class OnThePhone(AtTheTable):
         self.until(kim, "() => !document.querySelector('.card-up .save-ask')")
         self.assertEqual(kim.locator(".save-ask").count(), 1)
 
+    def test_nor_when_the_screen_is_slow_to_draw(self):
+        """The card looked once, a quarter of a second after the screen opened. On a slow phone the save then stood there twice."""
+        kim = self.open("pack", token=self.kim)
+        self.fight(call=CALL)
+        kim.wait_for_selector("main .save-ask")         # the room of the fight opened by itself
+        kim.wait_for_timeout(600)                       # what the card looks for by itself is over
+        kim.evaluate("() => { window.late = document.querySelector('main .save-ask'); window.at = window.late.parentNode; window.late.remove(); }")
+        self.until(kim, "() => Boolean(document.querySelector('.card-up .save-ask'))", timeout=4)
+        kim.evaluate("() => window.at.append(window.late)")
+        self.until(kim, "() => !document.querySelector('.card-up .save-ask')", timeout=4)
+
     def test_a_total_half_typed_stays_when_another_answers(self):
         self.fight()
         kim = self.open("sheet", token=self.kim)

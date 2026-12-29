@@ -17,6 +17,7 @@
 
 import { FORMULA_WORDS, oddWord } from '../core/formula.js';
 import { classFormula } from '../core/rules2024.js';
+import { helpPlays } from '../sim/executable.js';
 
 export { isActive, resolveFormula } from '../core/formula.js';
 
@@ -301,7 +302,7 @@ export function describeEffect(effect) {
     case 'friend_help': {
       const much = Array.isArray(effect.amount) ? effect.amount.map(([l, n], i) => (i ? `${n} from level ${l}` : n)).join(', ') : effect.amount;
       const who = effect.to === 'all' ? 'every friend near' : Number(effect.to) === 1 || !effect.to ? 'one friend' : `up to ${effect.to} friends`;
-      return `Help for ${who}${effect.self ? ' and the hero' : ''}: ${HELP_GIVES[effect.gives] || effect.gives}${much ? ` (${much})` : ''}${effect.types?.length ? ` (${effect.types.join(', ')})` : ''}. ${HELP_WHEN[effect.when] || effect.when}`
+      return `Help for ${who}${effect.self ? ' and the hero' : ''}: ${HELP_GIVES[effect.gives] || effect.gives}${much ? ` (${much}${effect.min ? `, at least ${effect.min}` : ''})` : ''}${effect.types?.length ? ` (${effect.types.join(', ')})` : ''}. ${HELP_WHEN[effect.when] || effect.when}`
         + (effect.react ? ', with a Reaction' : '') + (effect.cost ? ` - ${effect.cost.amount} ${effect.cost.resource}` : '');
     }
     case 'narrative_only':  return 'Text only';
@@ -414,6 +415,8 @@ export function effectProblems(effect, columns = []) {
     case 'friend_help': {
       if (need('gives', 'Choose what they get') && !Object.hasOwn(HELP_GIVES, e.gives)) bad('gives', 'Choose what they get');
       if (need('when', 'Choose when it happens') && !Object.hasOwn(HELP_WHEN, e.when)) bad('when', 'Choose when it happens');
+      // A move is known and named, though nothing plays it.
+      if (Object.hasOwn(HELP_GIVES, e.gives) && Object.hasOwn(HELP_WHEN, e.when) && e.gives !== 'move' && !helpPlays(e)) bad('when', 'No fight plays this gift at that moment. Choose another moment');
       const much = e.amount !== undefined && e.amount !== null && String(e.amount).trim() !== '';
       if (HELP_NEEDS.has(e.gives) && !much) bad('amount', 'Say how much, such as 1d6 or pb');
       else if (much && amountProblem(e.amount, columns, e.when === 'slot')) bad('amount', amountProblem(e.amount, columns, e.when === 'slot'));

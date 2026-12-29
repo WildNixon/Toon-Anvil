@@ -20,8 +20,11 @@
  *   when    'always' there, or it takes a part of the turn: 'action', 'magic', 'bonus', 'forgo' (one of
  *           the hero's attacks), or it comes of itself: 'hit', 'turn', 'cantrip', 'healing', 'slot',
  *           'initiative', 'rest', or when something befalls a friend: 'miss', 'theirhit', 'failed',
- *           'struck', 'hurt'. `react`: it takes the hero's Reaction. In the campaign's file `action` says it
- *   once    only on the first hit of each friend in a round
+ *           'struck', 'hurt' (with `types`, by that damage alone). `react`: it takes the hero's Reaction. In the campaign's file `action` says it
+ *           Which `gives` is played with which `when`: HELP_PLAYED in executable.js
+ *   cost    { resource, amount }: without the pool, or with it empty, nothing is given
+ *   once    only on the first hit of each friend in a round, and where `when` is 'hit' on the hero's first hit of a turn
+ *   min     the least the amount comes to, "minimum of 1"
  *   amount  may name `slot`, the level of the slot, where `when` is 'slot'
  *
  * The three friends have no sheet: each is the middle one of the twelve standard
@@ -30,7 +33,7 @@
 
 import { atSteps, classFormula } from '../core/rules2024.js';
 import { resolveFormula } from '../core/formula.js';
-import { economyOf, forFriend, GIVES } from './executable.js';
+import { economyOf, forFriend, helpPlays } from './executable.js';
 import { dice, reachOf } from './foes.js';
 
 const DICE = /\b\d*d\d+\b/g;
@@ -55,9 +58,10 @@ export function amountOf(said, { level, sheet, columns = null, min = null }) {
 
 /** One rule with its numbers, or null when it gives nothing that is played. */
 export function lendOf(h, at) {
-  if (!h || !GIVES.has(h.gives)) return null;
-  const slots = h.when === 'slot' ? Array.from({ length: 9 }, (_, i) => amountOf(String(h.amount ?? '').replace(/\bslot\b/g, i + 1), at)) : null;
-  const amount = slots ? slots[0] : amountOf(h.amount || undefined, at);
+  if (!h || !helpPlays(h)) return null;
+  const here = { ...at, min: h.min ?? null };
+  const slots = h.when === 'slot' && h.amount ? Array.from({ length: 9 }, (_, i) => amountOf(String(h.amount ?? '').replace(/\bslot\b/g, i + 1), here)) : null;
+  const amount = slots ? slots[0] : amountOf(h.amount || undefined, here);
   if (!amount && !PLAIN.has(h.gives)) return null;
   if (amount && !amount.mean && h.gives !== 'strike') return null;
   const feet = Array.isArray(h.feet) ? atSteps(h.feet, at.level) : h.feet;

@@ -700,7 +700,7 @@ export function restOver(kind) {
     },
     from(hero) { const out = g.without(hero, restEnds(kind)); off = [...first, ...out.off]; Object.assign(hero, out.hero); },
     async tell() {
-      for (const e of off) await logAfter('effect_ended', { name: e.name, from: e.from?.name, why: 'rest' }); // eslint-disable-line no-await-in-loop
+      for (const e of off) await logAfter('effect_ended', { name: e.name, from: e.from?.name, why: 'rest' }, { unmet: e.unmet }); // eslint-disable-line no-await-in-loop
       return off.length ? `. Over with it: ${inWords(off.map((e) => e.name))}` : '';
     },
   };

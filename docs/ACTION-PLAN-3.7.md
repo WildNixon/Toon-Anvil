@@ -1,5 +1,8 @@
 # Action plan: magic and money
 
+**Status at 3.15.0: built.** Section 2 was made as 3.7 and released with 3.8.0; the
+phases after it went out as 3.8.0 to 3.11.0. Not built: what stands under "Later".
+
 Written 2026-12-24, against 3.6.0 (`3d5b2b6`). It starts from two things the
 user handed over:
 
@@ -12,7 +15,7 @@ user handed over:
   inventory graph, reputation networks, two-axis alignment, a spellcasting
   engine, procedural items, a DM approval drawer, and declarative item effects.
 
-The notes are built, as 3.7.0. The research is checked against the code and
+The notes are built, made as 3.7 and released with 3.8.0. The research is checked against the code and
 the 2024 rules below, widened where it was thin, and put in an order.
 
 ## 1. What was wrong with the prices

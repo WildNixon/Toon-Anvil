@@ -37,9 +37,8 @@ import { downloadHtml } from './emit-html.js';
 import { noAnswer, nowReading, readAgain, readingWords, SAY_ELSE, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
 import { balanceButton, balancePanel, bookRead, howGoodFold, libraryRead, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
-import { cautionsOf, doubtsOf, isConfirmed, keyOf, notJudgedWords, offWords, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
-import { notWeighedWords } from '../sim/executable.js';
-import { byOf, nameOf, namedBy, STANDARD } from '../sim/measured.js';
+import { cautionsOf, doubtsOf, isConfirmed, keyOf, leftWords, notJudgedWords, offWords, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
+import { byOf, inPoints, nameOf, namedBy, STANDARD } from '../sim/measured.js';
 import { recompute, go } from '../app.js';
 
 export const title = 'Homebrew';
@@ -1021,7 +1020,7 @@ const analysisOf = (brew) => { const a = analyses.get(brew.id); return a?.of ===
  * quietly burning that on every ingest would make the app feel broken.
  */
 export async function analyse(rawBrew, { seeds: dice = null, autoBalance = false } = {}) {
-  const { HOW_WRITTEN, leftOut, score, SIBLING, tune, wordOf } = await import('../sim/tune.js');
+  const { HOW_WRITTEN, idleIn, leftOut, score, SIBLING, tune, wordOf } = await import('../sim/tune.js');
   const seeds = dice || HOW_WRITTEN.seeds;
   const saved = rules().homebrew;
   // One of a class of the user's own: measured by the level of that class, as "Balance all" does it.
@@ -1132,7 +1131,9 @@ export async function analyse(rawBrew, { seeds: dice = null, autoBalance = false
     corpus = await loadVectors();
   } catch { /* corpus optional */ }
 
-  const seen = sc && { brew: rawBrew, campaign, own, result: { against: sibling.name, before: sc.composite, after: sc.composite, axes: sc.axes, own: across, band: HOW_WRITTEN.band } };
+  // Which of its features changed nothing, as "Balance all" asks it. A class of the user's own is asked as a whole (across.js).
+  const idle = sc && !own ? await idleIn({ ...base, brew, runs: mine.runs }) : [];
+  const seen = sc && { brew: rawBrew, campaign, own, result: { against: sibling.name, before: sc.composite, after: sc.composite, axes: sc.axes, own: across, band: HOW_WRITTEN.band, idle } };
   const thin = sc ? thinWords(seen) : '';
   const cautions = sc ? cautionsOf(seen) : [];
   const guide = buildGuide({
@@ -1164,7 +1165,7 @@ export async function analyse(rawBrew, { seeds: dice = null, autoBalance = false
     if (changes.length) { balanced = result.variant; tuned = { applied: result.applied, variant: result.variant, by }; }
     if (result.check) {
       const found = { before: sc.composite, after: result.finalScore.composite, applied: result.applied, check: result.check, by, band: HOW_WRITTEN.band };
-      again = `Played again with other dice: ${offWords(result.check.before, left)} before, ${offWords(result.check.after, left)} after. ${isConfirmed(found)
+      again = `Played again with other dice: ${offWords(result.check.before, left, HOW_WRITTEN.band)} before, ${offWords(result.check.after, left, HOW_WRITTEN.band)} after. ${isConfirmed(found)
         ? doubtsOf({ brew: rawBrew, result: found, campaign, own }).join(' ') : 'So the change did no good there, and it was the dice that made it look better. Your own numbers are the safer choice.'}`;
     }
   }
@@ -1345,15 +1346,15 @@ function analysisSummary(res, rawBrew) {
     box.append(el('div', { style: 'display:flex;gap:9px;align-items:baseline;flex-wrap:wrap' },
       el('strong', {}, analysis.thin ? 'Too little was measured to say' : VERDICT[analysis.word]),
       el('span', { class: `chip ${analysis.inBand && !analysis.thin && !analysis.cautions.length ? 'ok' : 'warn'}` },
-        pct(analysis.composite)),
+        `${analysis.composite < 0 ? '-' : '+'}${inPoints(analysis.composite, analysis.band)}%`),
       el('span', { class: 'muted', style: 'font-size:13px' },
         `against ${analysis.sibling?.name || 'the one of the rules'} · ${nameOf(analysis.by)}, with ${seeds} sets of dice`)));
     box.append(el('div', { class: 'mono muted', style: 'font-size:12px;margin-top:5px' },
       `damage ${pct(analysis.axes.dDmg)} · toughness ${pct(analysis.axes.dSurv)} · help for its friends ${pct(analysis.axes.dCtl)}`));
     for (const words of [analysis.thin, ...analysis.cautions]) if (words) box.append(el('p', { class: 'fine is-warn', style: 'margin:8px 0 0' }, words));
-    if (analysis.left.length) {
+    if (leftWords(rawBrew, analysis.left)) {
       box.append(el('p', { class: 'fine hb-left', style: 'margin:8px 0 0' }, `${analysis.word === 'atleast'
-        ? `At least level with ${analysis.sibling?.name || 'its sibling'}, and ${offWords(analysis.composite)} without what is not weighed. ` : ''}${notWeighedWords(analysis.left)}`));
+        ? `At least level with ${analysis.sibling?.name || 'its sibling'}, and ${offWords(analysis.composite, [], analysis.band)} without what is not weighed. ` : ''}${leftWords(rawBrew, analysis.left)}`));
     }
     if (analysis.changes.length) {
       box.append(el('div', { class: 'eyebrow', style: 'margin-top:9px' }, 'Auto-balanced'));
@@ -1472,9 +1473,11 @@ function featureRow(brew, f, id, have, i) {
 
   f.suggestions ||= [];
   const accepted = f.suggestions.filter((s) => isOn(s));
+  // Help for friends is played in the test fights, and the sheet does nothing with it.
+  const live = accepted.filter((s) => s.effect.type !== 'friend_help');
   sum.append(el('span', {
-    class: `chip ${accepted.length ? 'ok' : ''}`, style: 'margin-left:8px',
-  }, accepted.length ? `${accepted.length} live` : 'text only'));
+    class: `chip ${live.length ? 'ok' : ''}`, style: 'margin-left:8px',
+  }, live.length ? `${live.length} live` : accepted.length ? 'in the test fights only' : 'text only'));
   if (isChanged(f)) sum.append(el('span', { class: 'chip accent', style: 'margin-left:8px' }, 'changed'));
   box.append(sum);
 

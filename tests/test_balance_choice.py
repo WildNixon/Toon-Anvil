@@ -152,6 +152,54 @@ out.armour = probe({ type: 'ac_bonus', value: 2 }, 'wizard') === go('wizard', nu
         for words in (*got["good"]["lines"], *got["good"]["missing"]):
             self.assertNotRegex(words, r"\b(sim|metric|composite|deadband|proof|SRD|sibling|seed)\b|undefined|NaN")
 
+    def test_a_subclass_none_of_whose_rules_was_ever_used_is_not_called_level(self):
+        """It scored as a hero with no subclass does, and that is inside 5 points of a standard one."""
+        got = rules("""
+const { judge } = await import(app + 'sim/judge.js');
+b.useSpells({ spells: await read('compendium/spells.json'), mechanics: (await read('spell-mechanics.json')).mechanics, notCast: campaign.notCast.spells });
+const says = async (br) => { const result = await judge(br, { campaign: W }); const it = { ...item(br), status: 'done', campaign: W, result }; return [b.groupOf(it), b.thinWords(it), b.seenWords(br, W, result.idle), result.idle ?? null, b.offWords(result.after, result.left)]; };
+const ac = (base, more = {}) => f(`Hide ${base}`, { type: 'ac_formula', base, ability: 'dex', ...more });
+const tough = f('Bark', { type: 'hp_bonus', value: 'level' });
+out.heal = await says(brew('q', 'fighter', f('Hum', { type: 'friend_help', gives: 'heal', amount: 5, to: 1, when: 'hurt' })));
+out.low = await says(brew('q', 'fighter', ac(5)));
+out.high = await says(brew('q', 'fighter', ac(17)));
+out.cleric = await says(brew('q', 'cleric', ac(15)));
+out.half = await says(brew('q', 'fighter', ac(5), tough));
+out.third = await says(brew('q', 'fighter', ac(5), ac(6), tough));
+out.named = await says(brew('q', 'fighter', { ...ac(5), name: 'Greatsword' }));
+out.rare = (await judge(brew('q', 'fighter', f('Awake', { type: 'condition_immunity', conditions: ['unconscious'] })), { campaign: W })).idle ?? null;
+out.twice = (await judge(brew('q', 'fighter', f('One', { type: 'hp_bonus', value: 'level' }), f('Two', { type: 'save_bonus', value: 6 })), { campaign: W })).idle ?? null;
+""", 500)
+        for name in ("low", "high", "cleric"):
+            group, thin, seen, idle, _ = got[name]
+            self.assertEqual((group, idle), ("thin", [0]), name)
+            self.assertIn("just as its class does without it", thin, name)
+            self.assertEqual(seen, "0 of its 1 features are in the measure. Left out: 1 that changed nothing in any fight.")
+        self.assertEqual(got["heal"][0], "thin", "and a rule that no fight plays")
+        self.assertEqual((got["named"][0], got["named"][3]), ("thin", [0]), "a weapon of that name was swung, the rule did nothing")
+        self.assertIsNone(got["rare"], "it counted in some of the fights, though not in the first 300 fights")
+        self.assertIsNone(got["twice"])
+        self.assertEqual(got["half"][2:4], ["1 of its 2 features is in the measure. Left out: 1 that changed nothing in any fight.", [0]])
+        self.assertEqual((got["third"][0], got["third"][3]), ("thin", [0, 1]), "less than half of it is left")
+
+    def test_near_the_band_a_number_says_on_which_side_it_is(self):
+        got = rules("out.say = [0.049, 0.0501, 0.052, 0.05, 0.08, -0.0512, 0.003].map((n) => b.offWords(n, [], 0.05)); out.plain = b.offWords(0.052);")
+        self.assertEqual(got["say"], ["4.9% over", "5.01% over", "5.2% over", "5% over", "8% over", "5.1% under", "level"])
+        self.assertEqual(got["plain"], "5% over")
+
+    def test_a_saved_one_says_that_a_new_rule_was_found(self):
+        """Saved before there was help for friends: the app said that no fight shows what it does."""
+        got = rules("""
+const old = (hand) => ({ id: 'q', name: 'Q', class: 'fighter', kind: 'subclass', features: [{ id: 'a', name: 'Barked Order', level: 3, effects: [{ type: 'action_option', name: 'Barked Order', action: 'bonus', cost: null }], ...(hand ? { mappingStatus: 'hand' } : {}),
+  text: 'As a Bonus Action, one ally within 30 feet of you can use its Reaction to make one weapon attack.' }] });
+const why = (one) => b.whyNot(one, t.SIBLING, null, W);
+out.why = why(r.reopen(old(false))); out.hand = why(r.reopen(old(true)));
+const ticked = r.reopen(old(false)); for (const s of ticked.features[0].suggestions) s.on = true; out.ticked = why(ticked);
+""")
+        self.assertEqual(got["why"], "A new rule was found for Barked Order: help for friends. Open it and tick it.")
+        self.assertNotIn("new rule", got["hand"])
+        self.assertIsNone(got["ticked"])
+
     def test_a_gift_to_the_weapons_of_a_caster_is_not_called_balanced(self):
         got = rules("""
 const { judge } = await import(app + 'sim/judge.js');
@@ -260,6 +308,25 @@ out.level = text(emitHtml({ brew: its, analysis: { ...near, cautions: [g.bareWor
         self.assertIn("Nothing was changed.", got["level"])
         self.assertIn("No changes were needed", got["sure"])
         self.assertNotIn("How good this measure is", got["plain"], "nothing was measured, so nothing is said of the measure")
+
+    def test_the_printed_page_calls_no_help_for_friends_live_and_a_dead_subclass_not_balanced(self):
+        got = rules("""
+const { emitHtml } = await import(app + 'homebrew/emit-html.js');
+const its = r.finished(brew('glow', 'fighter', f('Hum', { type: 'friend_help', gives: 'ac', amount: 1, to: 'all', when: 'always' }), plate));
+const text = (html) => html.slice(html.indexOf('<body>')).replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ');
+const say = (composite, more = {}) => text(emitHtml({ brew: its, analysis: { composite, axes: { dDmg: 0.1, dSurv: 0.08, dCtl: 0.03 }, sibling: { name: 'Champion' }, inBand: Math.abs(composite) <= 0.05, word: Math.abs(composite) <= 0.05 ? 'level' : 'over', left: [], changes: [], by: second, band: 0.05, thin: '', cautions: [], ...more } }));
+const low = brew('q', 'fighter', f('Hide', { type: 'ac_formula', base: 5, ability: 'dex' }));
+const thin = b.thinWords({ ...item(low), campaign: W, result: { ...written(-0.049), idle: [0] } });
+out.near = say(0.052); out.level = say(0.049); out.dead = say(-0.049, { thin });
+""")
+        self.assertNotIn("friend_help", got["near"])
+        self.assertIn("Help for friends: played in the test fights, not on the sheet", got["near"])
+        self.assertIn("1 live mechanic:", got["near"], "the armour is on the sheet")
+        self.assertIn("Composite +5.2%", got["near"])
+        self.assertIn("Composite +4.9%", got["level"])
+        self.assertIn("Too little was measured to say", got["dead"])
+        for words in ("No changes were needed", "No large difference seen"):
+            self.assertNotIn(words, got["dead"])
 
 
 OLD_ROW = {"against": "Champion", "before": 0.35, "after": 0.35, "axes": {"dDmg": 0.7, "dSurv": 0}, "check": None, "applied": [], "left": [], "by": FIRST}

@@ -1,5 +1,13 @@
 # Action plan: mechanics the DM can switch, adjust and see at work
 
+**Status at 3.15.2: P0, P1 and P2 are built and nine rules can be changed. P3 and P4
+are being built on a branch of their own, and P5 to P16 are not begun. What is open and
+what comes next: `docs/PROPOSAL-UNFINISHED.md`, PU-54 to PU-69.** "Today" in this text is 3.12.0, and so are the marks "has", "partly"
+and "lacks" in the tables of section 6: rows of P1 and P2 that say "lacks" are built.
+What P3, P10, P14 and P15 wait for (own species, own classes, the spell maker) is in
+3.15.0. Still open of the work named as under way: LOOT-b, part of FIGHT-A1, and "every
+feature live", which has no plan of its own in this repository.
+
 Written 2026-12-26. It answers this ask: add mechanics from a wide pile of D&D PDFs, find what the app lacks, plan how to catch as many as possible, and give the DM a page where each mechanic can be switched and adjusted, with what on and off do and who it is affecting right now.
 
 Read against the code at `f405e67` (3.12.0). **P0, P1 and P2 of section 7 are built since** (the server's guard, both pages, and nine rules that can be changed); each of the three says below what stays open. The rest is not. For the plan itself nothing was built and nothing was run: no test, no browser. The first draft of the design was read by two reviewers who had not written it, one trying to break it against the code and one trying to learn a secret as a player. What they found is worked in; section 10 says what nobody measured.
@@ -10,7 +18,7 @@ Words used here: **the Story** is the app's log of what happened. **A seat** is 
 
 ## The answer first
 
-1. **Today no rule of the game can be switched for a table.** The DM has three table switches that are about the table, not the game (who may build, giving, trading), and haggling limits for each shop.
+1. **At 3.12.0 no rule of the game could be switched for a table.** The DM has three table switches that are about the table, not the game (who may build, giving, trading), and haggling limits for each shop.
 2. **A mechanic becomes one small record with a switch**, and the rules of the book are records too. One page lists them all.
 3. **The page can be honest because of how the app is built.** It works each hero out twice, with the rule and without, and shows what differs, before you press. No tool the research found has this.
 4. **340 mechanics are listed.** Today the app has 59, has part of 97, and lacks 184. After every packet: 59 stay as they are, 49 would run by themselves, 107 by a press, 104 are tracked (the app keeps the words and the count; the table does the rest), 21 are not planned. 44 of the open ones belong to work already under way and are not redone here.

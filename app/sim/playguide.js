@@ -21,7 +21,7 @@ import { playFitted } from './fitted.js';
 import { leftOut, score, SIBLING, wordOf } from './tune.js';
 import { AXES, project, nearest, axisGaps, FAR } from './vectors.js';
 import { executableSplit, danglingCosts, notWeighedWords } from './executable.js';
-import { byOf, nameOf, rulesFor } from './measured.js';
+import { byOf, inPoints, nameOf, rulesFor } from './measured.js';
 import { inFight, spentBy } from './ownhero.js';
 
 const TIERS = [
@@ -325,7 +325,7 @@ function comparative(metrics, sibling, corpus, brew, left, { cannot = null, thin
       `Damage ${axis(s.axes.dDmg, 'higher', 'lower')}, `
       + `toughness ${axis(s.axes.dSurv, 'better', 'worse')}${'dCtl' in s.axes ? `, help for its friends ${axis(s.axes.dCtl, 'more', 'less')}` : ''}. `
       + `Measured in ${nameOf(byOf(campaign))}. `
-      + `Composite ${s.composite >= 0 ? '+' : ''}${(s.composite * 100).toFixed(0)}%, `
+      + `Composite ${s.composite >= 0 ? '+' : '-'}${inPoints(s.composite, band)}%, `
       + ({ level: `which is inside the ±${near}% band: no large difference was seen.`,
         atleast: 'without what is not weighed, so call it at least level and not weaker.' }[wordOf(s.composite, left, band)]
         || `which is outside the ±${near}% band - ${s.composite > 0 ? 'stronger' : 'weaker'} `

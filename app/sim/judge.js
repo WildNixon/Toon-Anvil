@@ -7,7 +7,7 @@
  */
 
 import { compendia, dataFile } from '../core/db.js';
-import { HOW, HOW_WRITTEN, OTHER, tune } from './tune.js';
+import { HOW, HOW_WRITTEN, idleIn, OTHER, runsBehind, tune } from './tune.js';
 import { measureOwn } from './across.js';
 import { byOf, idOf, isWritten, markOf, markOfBy, WRITTEN } from './measured.js';
 import { withClass } from './ownhero.js';
@@ -40,7 +40,7 @@ export async function theCampaign(campaign) {
  *
  * `campaign` is the id of the written campaign, or one that owncampaign.js made;
  * without it the first is played. Such an answer says in `band` how far off is
- * still level. An answer of one campaign is no `sibling` for another: such a one
+ * still level, and in `idle` which features, by their place, changed nothing in any fight. An answer of one campaign is no `sibling` for another: such a one
  * says in its own `by` where it was measured (the level of a class of the user's
  * own in its `mark`), and is refused anywhere else.
  *
@@ -59,10 +59,11 @@ export async function judge(brew, { sibling = null, pause = null, own = null, ca
   const got = await tune({ ...(played ? { ...HOW_WRITTEN, campaign: played } : HOW), ...rest, brew, sources: { ...sources, homebrew: [brew] }, pause,
     measured: sibling ? { sibling: sibling.a, siblingB: sibling.b, siblingC: sibling.c } : null });
   const cls = sources.classes.find((c) => c.id === got.classId);
+  const idle = played ? await idleIn({ ...rest, brew, runs: runsBehind(got), sources, campaign: played, pause }) : [];
   return {
     against: cls?.subclasses?.find((s) => s.id === got.siblingId)?.name || got.siblingId,
     before: got.baselineScore.composite, after: got.finalScore.composite, axes: got.finalScore.axes, check: got.check,
-    left: got.left, by: got.by, ...(played ? { band: got.band } : {}),
+    left: got.left, by: got.by, ...(idle.length ? { idle } : {}), ...(played ? { band: got.band } : {}),
     applied: got.applied.map(({ knob, from, to, at }) => ({ knob, from, to, at })),
     sibling: { a: got.sibling, b: got.siblingB, c: got.siblingC, ...(played ? { by: got.by } : {}) },
   };

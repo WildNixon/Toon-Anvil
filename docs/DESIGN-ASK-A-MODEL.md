@@ -1,5 +1,9 @@
 # Ask a model: what the app missed in a book, and in a balance
 
+**Status at 3.15.0: designed, not built (ASK-01 to ASK-14).** ASK-01 is a gap in the
+app as it is today and can be mended alone. The join that this waits for is done:
+start from 3.15.0, whose reader is version 12.
+
 The user asked: "we should add an ai model call button that can fix what we miss in the balancing and or the ingesting of files". Asked by which service, the user answered: "Local Ollama model".
 
 So this is written for a small model on the user's own computer. Paid services are the second case and use the same path. The user builds and tries it on their own computer. Nothing of it is built yet, and this document is all that is needed: section 20 says how to begin.

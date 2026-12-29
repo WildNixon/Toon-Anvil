@@ -9,8 +9,8 @@ The art is ours. It takes its feeling from tabletop fantasy: heraldry, spellbook
 | Part of the wiring | What it wears | Decided by |
 |---|---|---|
 | Shell, ribbon, screen heading (`app.js`, `ui/ribbon.js`) | the seat, then the active hero's class | `data-seat`, `data-class` on `<html>` |
-| Play, Build, Combat, Roleplay, Market, Chronicle, Party | the class | `ui/class-themes.css` |
-| Stage, Screen, Deck, World, World book, Story, Mechanics, Setup | the desk | `data-seat='dm'` in `ui/design.css` |
+| Now, the fight room, Hero, Pack, Market, Story, Party, Build and solo Combat | the class | `ui/class-themes.css` |
+| Stage, Screen, Deck, Prep, World, World book, Story, Mechanics, Setup | the desk | `data-seat='dm'` in `ui/design.css` |
 | Lobby, Settings, welcome, join gate | whichever seat is open; plain house style with no hero | the same two attributes |
 | Charts (`ui/charts/`) | the tokens of the page they sit on | CSS variables, never a colour in code |
 

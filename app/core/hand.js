@@ -21,7 +21,7 @@ export const newAct = () => `a-${Date.now().toString(36)}-${random()}${random()}
 
 /** What the clock and the door need of a fight, and the page of who is in it. The rows' own business stays here. */
 const bare = (f) => f && { fightId: f.fightId, started: f.started, round: f.round, turn: f.turn,
-  combatants: (f.combatants || []).map((c) => ({ id: c.id, name: c.name, side: c.side || null, characterId: c.characterId || null,
+  combatants: (f.combatants || []).map((c) => ({ id: c.id, kind: c.kind || (c.characterId ? 'pc' : null), name: c.name, side: c.side || null, characterId: c.characterId || null,
     concentrating: c.concentrating || null, concentrationId: c.concentrationId || null, concentrationLast: c.concentrationLast || null })) };
 
 const table = () => session.isOpen();

@@ -2,7 +2,7 @@
 
 > **Status, 27 December 2026: put in.** `app/assets/art` holds the pictures, `app/ui/art.js` draws them, and `docs/art-sources.json` keeps how each was asked for. Species outside the free rules were left out. The app icon is made from `docs/icon-mark.png` by `tools/make_icons.py`.
 
-For whoever makes the art and whoever puts it in. Written against 3.14.0. This is a list of places, not a change: no art has been made and no screen has been touched.
+For whoever makes the art and whoever puts it in. Written against 3.14.0. This was the plan before the art was made.
 
 The art is **fixed art that ships with the app**. It is made once, by us, checked by eye, and saved as files. No player or DM draws anything at the table, no key is needed to see it, and it works offline.
 
@@ -145,10 +145,10 @@ From their API page and guide, read on 26 December 2026. Prices change, so use t
 - **Settings:** `remove_bg` for everything but scenes, `input_palette`, a fixed `seed`, and `reference_images` with two or three kept pictures on every later order. That last one is what holds a set together.
 - **Small strips:** `rd_plus__environment` draws nothing under 64 px, so an A4 or A6 strip is drawn at 176x64 and cut to 48 high.
 - **Cost, if every picture takes four tries.** Set A, 296 tries: about $15 all on Lite, about $53 all on Pro. Set B, 312 tries: about $16 on Lite, $56 on Pro.
-- **Our own connection to Retro Diffusion is not enough as it is.** `_retro_image` in `tools/connectors.py` always asks for one 256x256 picture with a background. This job needs a small separate script (`tools/make_art.py`) that reads a list of pictures, checks the price first, and saves the files with their prompts and seeds.
+- **Our own connection to Retro Diffusion is not enough as it is.** `_retro_image` in `tools/connectors.py` always asks for one 256x256 picture with a background. This job needs a small separate script (called `tools/make_art.py` here; it was never added to the repository) that reads a list of pictures, checks the price first, and saves the files with their prompts and seeds.
 - **The key stays on your computer**, in the app's own key file. It never goes into the repo, and neither do rejected tries.
 
-**Check before any picture ships: the terms.** I could not read Retro Diffusion's terms page, and their API guide says nothing about who owns the pictures. The app is Apache 2.0, so the art must be ours to give away. Read the terms first, then write the answer as a new row in `ATTRIBUTION.md`.
+**Check before any picture ships: the terms.** **Done since:** they were read on 27 December 2026, and `ATTRIBUTION.md` says what they allow. When this was written I could not read Retro Diffusion's terms page, and their API guide says nothing about who owns the pictures. The app is Apache 2.0, so the art must be ours to give away. Read the terms first, then write the answer as a new row in `ATTRIBUTION.md`.
 
 ## 5. Pilot, then order of work
 

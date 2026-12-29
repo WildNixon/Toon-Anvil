@@ -1,5 +1,8 @@
 # What 18 of your books ask of the mechanics plan
 
+**Status at 3.15.0: research.** None of the 52 new mechanics below is built or listed
+in the app yet.
+
 Written 2026-12-26, beside `docs/ACTION-PLAN-MECHANICS.md` ("the plan"). Generic names only: no book is named and no book's words are used. Row numbers such as B1.27 are the plan's.
 
 ## The answer first

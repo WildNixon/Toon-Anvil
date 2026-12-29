@@ -99,6 +99,7 @@ export function executableSplit(brew, plays = null) {
   const executed = {};
   const unrun = {};
   const reactionNotes = [];
+  const moved = (brew.features || []).some((f) => (f.effects || []).some((e) => e.type === 'friend_help' && e.gives === 'move'));
   for (const f of brew.features || []) {
     for (const e of f.effects || []) {
       let runs;
@@ -125,7 +126,7 @@ export function executableSplit(brew, plays = null) {
       .map((t) => [t, NOT_EXECUTED[t]]),
   );
   if (unrun.action_option) reasons.action_option = `no fight shows what they do${plays ? '' : '; only damage to one foe is counted'}`;
-  if (unrun.friend_help) reasons.friend_help = plays ? 'there is no map, so a move given to a friend counts for nothing' : 'no friend is helped in these fights';
+  if (unrun.friend_help) reasons.friend_help = plays ? (moved ? 'there is no map, so a move given to a friend counts for nothing' : 'no fight gives a friend that at that moment') : 'no friend is helped in these fights';
   if (plays && unrun.condition_immunity) reasons.condition_immunity = 'no foe in these fights lays that condition on a hero';
   if (unrun.reaction_option) {
     // Per-instance honesty in the same {type: reason} shape the play
@@ -168,8 +169,23 @@ export function stateOf(names, immune = null) {
   return worst;
 }
 
-/** What a rule can give a friend that the written campaign plays (friends.js says what each is). Moving without being struck is not among it: there is no map. */
-export const GIVES = new Set(['strike', 'hit', 'edge', 'damage', 'ac', 'save', 'sure', 'roll', 'again', 'temp', 'heal', 'foil', 'less', 'half', 'ward']);
+const GIFTS = ['strike', 'hit', 'edge', 'damage', 'ac', 'save', 'sure', 'roll', 'temp', 'heal', 'half', 'ward'];
+const without = (...some) => GIFTS.filter((g) => !some.includes(g));
+/**
+ * What a rule can give a friend, by when: every pair that the written campaign plays, and no other
+ * (friends.js says what each is). The form, what is wrong with a rule, what is named as not weighed
+ * and the fight itself all go by this one table. A move is in none of it: there is no map.
+ */
+export const HELP_PLAYED = {
+  bonus: GIFTS, action: GIFTS, magic: GIFTS, forgo: GIFTS, hit: GIFTS, turn: GIFTS, cantrip: GIFTS, slot: GIFTS, initiative: GIFTS,
+  // Nobody fights at a rest, and what is healed there the rest heals.
+  rest: without('strike', 'heal'), always: [...without('strike', 'heal'), 'foil'], healing: ['heal'],
+  hurt: ['less', 'half'], struck: ['foil'], miss: ['roll'], theirhit: ['damage'], failed: ['roll', 'again'],
+};
+/** Every gift that is played at some moment. */
+export const GIVES = new Set(Object.values(HELP_PLAYED).flat());
+/** Is this gift played? One of a button has no `when`: the button says it. */
+export const helpPlays = (h) => Boolean(HELP_PLAYED[h?.when || 'action']?.includes(h?.gives));
 /** What a spell gives friends for as long as it is held, by its mechanics (Bless, Heroism), or null. */
 export function lendsOfSpell(mech) {
   const more = mech?.upcast?.kind === 'targets' ? mech.upcast.perLevel : 0;
@@ -199,13 +215,13 @@ export const economyOf = (e) => ({ action: 'action', magic: 'action', utility: '
  */
 export function inert(e, book = null, campaign = null) {
   if (e.type === 'reaction_option') return reactionVerdict(e).executable || (isWritten(campaign) && forFriend(e)) ? null : 'all';
-  if (e.type === 'friend_help') return isWritten(campaign) && GIVES.has(e.gives) ? null : 'all';
+  if (e.type === 'friend_help') return isWritten(campaign) && helpPlays(e) ? null : 'all';
   if (isWritten(campaign)) {
     if (e.type !== 'action_option') return null;
     const lends = [].concat(e.helps || []);
-    const lent = lends.some((h) => GIVES.has(h.gives));
+    const lent = lends.some(helpPlays);
     if (!economyOf(e) || !(e.expectedDamage || stateOf(e.conditions) || lent)) return 'all';
-    if (lends.some((h) => !GIVES.has(h.gives))) return 'more';
+    if (lends.some((h) => !helpPlays(h))) return 'more';
     return e.forcedMove || e.conditions?.some((c) => !stateNamed(c)) ? 'more' : null;
   }
   if (e.type === 'always_prepared_spells') {

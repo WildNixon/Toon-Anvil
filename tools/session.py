@@ -217,10 +217,14 @@ class Night:
         text = log.read_text(encoding="utf-8") if log.exists() else ""
         return text.count('"damage_taken"') + text.count('"healed"')
 
-    def settle(self, page, hid, want, seconds=2.0) -> int:
-        """Wait for the answer rather than for the clock."""
+    def settle(self, page, hid, want, lost, seconds=10.0) -> int:
+        """Wait for the answer rather than for the clock: late is not wrong, and eight
+        nights at once on a small machine are late. A request that was lost brings
+        nothing, so a second after it was, there is no more to wait for."""
         end = time.time() + seconds
-        while (got := self.hp(hid)) not in want and time.time() < end:
+        while (got := self.hp(hid)) != want and time.time() < end:
+            if lost():
+                end = min(end, time.time() + 1)
             page.wait_for_timeout(40)
         return got
 
@@ -244,9 +248,9 @@ class Night:
             page.reload()
             self.back(page, hid)
         landed = max(0, min(HP_MAX, now + sign * n))
-        got = self.settle(page, hid, {landed}, 1.0 if self.lossy else 2.0)
-        lost = self.faults["request lost"] > before["request lost"]
-        want = now if lost else landed
+        lost = lambda: self.faults["request lost"] > before["request lost"]  # noqa: E731
+        got = self.settle(page, hid, landed, lost)
+        want = now if lost() else landed
         if got != want:
             self.wrong.append(f"{hid}: {now} {sign * n:+d} should be {want}, is {got}")
 
@@ -274,10 +278,15 @@ class Night:
         for _ in range(10):
             if not page.locator("#hp-amount").is_visible():
                 page.click(".rb-hp")
-            page.fill("#hp-amount", n)
-            if page.input_value("#hp-amount") == n:
-                return
+            try:
+                page.fill("#hp-amount", n, timeout=2000)
+                if page.input_value("#hp-amount", timeout=2000) == n:
+                    return
+            except Exception as err:                # noqa: BLE001 - Playwright's own, and it is not imported here
+                if type(err).__name__ != "TimeoutError":
+                    raise                           # each try met a redraw: a person types it again
             self.faults["typed again"] += 1
+        raise AssertionError(f"the box for hit points never took {n}")
 
     def shown(self, hid) -> list[str]:
         """The hit points at the top of the phone, where a player reads them."""
