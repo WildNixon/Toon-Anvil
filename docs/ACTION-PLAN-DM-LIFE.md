@@ -145,6 +145,51 @@ keep; a file of this campaign alone. "Play on" puts everything back.
 picks from. It can be taken out again. Deleting for good is a separate step: it needs a saved
 file first and the campaign's name typed, and it says in numbers what goes and what stays.
 
+## 4a. Made for a PC
+
+The DM sits at a laptop or a desktop with a keyboard and a mouse. The player's phone has its own
+plan; none of its rules are carried over here. Drawing 9.
+
+**Today, measured, while a session runs.**
+
+| Screen | Main | Combat | Out of combat | Talk | Campaign |
+|---|---|---|---|---|---|
+| 1366 by 768, screens long | 2.5 | 1.9 | 1.2 | 1.2 | 1.3 |
+| 1920 by 1080, screens long | 1.3 | 1.0 | 1.0 | 1.0 | 1.0 |
+
+So a large screen is nearly right already, and the small laptop is where the DM scrolls in the
+middle of a fight. The app already has keys for the five tabs, next turn, harm, heal, conditions
+and calling a save.
+
+| For | The rule | Why |
+|---|---|---|
+| A small laptop, 1366 by 768 | While a session runs, every tab fits with no scrolling. This is the size the layout is drawn for | Scrolling in a fight hides the turn order or the button |
+| A screen 1920 wide | A third column opens for what is read: the book's words for the scene, the rule just looked up, the keys | The width is there, and reading matter is what the DM lacks room for |
+| Wider still | Three columns and no more. Lines of text stay under about 75 letters. The room left goes to the scene or the map | A fourth column would put things at the edge of sight |
+| A window made narrow | Under 1200 wide the side column goes under the work, as today | A DM with the book open beside the app |
+| The mouse | Rows are 32 pixels high, not the phone's 44, so more fit. Nothing is smaller than 24 | A pointer is exact where a finger is not |
+| Pointing | Resting the pointer on a name shows its numbers. A press shows the same, so nothing can be reached only by pointing | A second look without a press, and it still works on a touch laptop |
+| The right button | Opens the same small menu as a press on the row | DMs who know other tools try it first |
+| Dragging | A book is dropped anywhere on the Screen. A fighter is dragged from one place to another. Each also has a button | Dragging is quick with a mouse and never the only way |
+| The keyboard | Every button in the row and in the small menu has a key, shown on it. `?` lists them all. `/` finds anything. `Esc` closes what is open. No key works while somebody types | A hand on the keys is faster than any menu |
+| The columns | Their widths can be dragged, and the side column can be folded. The computer remembers both | One DM reads the book, another watches the party |
+| Staying put | Each tab keeps its place and what was open when the DM comes back to it | A look at the Campaign tab must not lose the fight |
+
+**The keys.** The ones the app has stay as they are. New ones:
+
+| Key | Does |
+|---|---|
+| `Space` | The button in the row: the next thing |
+| `T` | Opens the clock: ten minutes, an hour, a rest, a day |
+| `R` `M` `O` | Reaction, Move, Notes for the picked fighter |
+| `[` and `]` | The scene before and the next |
+| `/` | Find |
+| `?` | All the keys |
+
+**Not planned: a second window for the players.** Many DMs have a second screen or a television
+at the table. A window that shows only what the players may see, the map, a picture, the turn
+order, would use it. It is a piece of work of its own, so it is the sixth choice below.
+
 ## 5. What is kept, and who may see it
 
 | New | Where | Written by | Players get |
@@ -169,7 +214,8 @@ list and has a test that a player's copy lacks them.
 | D2 | Bring in and Get ready as boards on Main. One place to drop a book. The players' code on the Screen | The start of the road, where a new DM is lost today |
 | D3 | The Deck sorted into three heights of the Campaign tab | The largest page becomes three small ones |
 | D4 | The clock of the world and what comes due | Needs the hour, which D3's calendar shows |
-| D5 | The menu at the pointer, the bar under the fight, the picture in Talk | The fight and the talk, once the frame is right |
+| D5 | The menu at the pointer and on the right button, the bar under the fight, the picture in Talk, the new keys | The fight and the talk, once the frame is right |
+| D5a | Every tab fits 1366 by 768 while a session runs. The third column at 1920. Columns that can be dragged and folded | Measured again after D1 to D5 have moved things |
 | D6 | Wind down and Put away: finish, fates, last word, what players keep, one campaign as a file, rename, put away, take out, delete with everything that belongs to it | The end of the road. Deleting comes last and with the most tests |
 
 **What stays as it is.** Five tabs with their names. The Workshop and its order. Set up and Run.
@@ -190,3 +236,4 @@ files.
    big map, which costs more to build and is harder to steer.
 5. **The hour of the day.** Planned: the campaign keeps the hour as well as the day. The other way
    is to keep days only and leave minutes and hours to the fight.
+6. **A second window for the players**, for a second screen at the table. Planned: not now.
