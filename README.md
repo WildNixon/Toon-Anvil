@@ -778,16 +778,17 @@ Four things run before a commit, and the same four run in CI on every push
 (`.github/workflows/checks.yml`). The times are of a computer with four cores:
 
 ```bash
-python tools/run_tests.py    # the Python side, about 4 minutes
+python tools/run_tests.py    # the Python side, about 20 minutes
 python run.py --check        # the setup and the version mirrors, a second
-python tools/gym.py          # the app, headless, about 4 minutes
+python tools/gym.py          # the app, headless, about 10 minutes
 python tools/session.py      # a DM and three phones on bad wifi, about 2 minutes
 ```
 
 While you work, `python tools/gym.py --logic --no-mutations` is the short form of
 the gym (20 seconds), and `python tools/run_tests.py table find` runs only those two
 files. `python -m unittest discover -s tests -t .` runs the same tests one file
-after another, which takes about 7 minutes.
+after another, which takes much longer. CI runs it in two halves on two computers
+(`--part 1/2` and `--part 2/2`).
 
 CI also runs the first two on Windows, macOS and Linux with no packages
 installed, and starts the app there (`python tools/smoke.py`).

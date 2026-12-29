@@ -50,6 +50,11 @@ jobs:
           python tools/run_tests.py pdf_import
 
   fast:
+    # The Python suite in two halves on two computers: in one it takes longer than anybody should wait.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/2", "2/2"]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -62,7 +67,7 @@ jobs:
       - run: playwright install --with-deps chromium
       - name: Python tests
         # Two at a time: some tests measure how long a thing takes, and four browsers at once get in their way.
-        run: python tools/run_tests.py --jobs 2
+        run: python tools/run_tests.py --jobs 2 --part ${{ matrix.part }}
       - name: Setup check
         run: python run.py --check
       - name: Gym, logic tier
