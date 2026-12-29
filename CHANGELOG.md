@@ -33,6 +33,7 @@ and are left as they are.
   its id in other capitals.
 - **What is left of a refused request is thrown away.** The server read it as the next request, and
   did what it said.
+- **A player cannot send a line of 20 MB to the Story.** One MB at a time is the most.
 
 ## [3.15.2] - 2026-12-27
 

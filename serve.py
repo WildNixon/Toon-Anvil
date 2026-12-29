@@ -3618,6 +3618,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json(
                     {"error": "join the table first", "needsJoin": True}, 401)
             if who.get("role") != "dm":
+                if int(self.headers["Content-Length"]) > PLAYERS_MOST:
+                    # Everybody's Story holds it from then on, and every phone reads it.
+                    return self._send_json({"error": "Not saved: that is too long for the Story."}, 413)
                 forged = [e for e in events if e.get("type") in mod.WORLD_TYPES or mod.not_theirs(e, who)]
                 if forged:
                     return self._send_json(

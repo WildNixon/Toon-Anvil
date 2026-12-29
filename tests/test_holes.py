@@ -323,5 +323,20 @@ class TheRestOfARequest(LiveServer):
         self.assertEqual((res.status, res.headers.get("Connection")), (400, "close"))
 
 
+class ALineForTheStory(LiveServer):
+    def line(self, letters):
+        return {"id": "e1", "type": "journal", "payload": {"text": "x" * letters}}
+
+    def test_a_player_sends_no_20_mb(self):
+        dm = self.open_table()
+        kim = self.join(dm["code"], "Kim")["token"]
+        for body in (self.line(20_000_000), [{**self.line(400_000), "id": f"e{n}"} for n in range(3)]):
+            res = self.post("/api/events", body, token=kim)
+            self.assertEqual((res.status, res.body), (413, {"error": "Not saved: that is too long for the Story."}))
+        self.assertFalse(serve.EVENT_LOG.exists())
+        self.assertEqual(self.post("/api/events", self.line(200_000), token=kim).status, 200, "a long evening's notes go in")
+        self.assertEqual(self.post("/api/events", {**self.line(2_000_000), "id": "e2"}, token=dm["token"]).status, 200)
+
+
 if __name__ == "__main__":
     unittest.main()
