@@ -69,7 +69,8 @@ export function onDeck(fight) {
 // What this phone has sent and the DM's screen has not shown back yet.
 const sent = new Map();
 let wasAsked = false;
-const sentKey = (call, c) => `${call.id}|${c.id}`;
+// By the hero and not by the row: before the start a row has another id here than after it.
+const sentKey = (call, c) => `${call.id}|${c.characterId}`;
 
 // The app's roll for a save, from the moment it falls until it is sent. It is
 // their roll: when it cannot be sent it is sent again, and not rolled again,

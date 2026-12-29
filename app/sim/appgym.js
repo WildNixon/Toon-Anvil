@@ -10243,7 +10243,7 @@ export const SUITES = [
           const kim = await table.join(dm.code, 'Kim');
           if (!kim.ok) { c.ok(false, 'the player joined'); return; }
 
-          const body = (show) => ({ id: 'current', showMonsterHp: show,
+          const body = (show) => ({ id: 'current', started: true, showMonsterHp: show,
             combatants: [{ id: 'c1', kind: 'monster', name: 'Ogre',
               ac: 11, hp: 13, hpMax: 59 }] });
 
@@ -10396,6 +10396,7 @@ export const SUITES = [
           ];
           await table.put('encounters', 'current', {
             id: 'current',
+            started: true,
             showMonsterHp: false,
             combatants: cases.map((x, i) => ({
               id: `c${i}`, kind: 'monster', name: `M${i}`, ac: 10, ...x })),

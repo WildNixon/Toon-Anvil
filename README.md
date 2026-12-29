@@ -67,7 +67,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.15.1 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.15.2 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 3.0 is the one that is ready for a table. Heroes follow the 2024 rules from
 level 1 to 20, every class has its own look, and the DM has a chart board. Bad
@@ -488,7 +488,9 @@ publishes to the server after every change, and each player gets a **Party**
 screen: the initiative order, the round, whose turn it is, their own line
 marked — and the whole party's vitals beside it. It is the same renderer the DM uses, in read-only mode — two renderers
 for one initiative order is how the two views end up disagreeing about whose
-turn it is.
+turn it is. Until the DM rolls initiative the players see only the heroes who
+are lined up: the server sends them no foe and no helper, and nothing that tells
+of one.
 
 **The fight keeps the turn** (goes out with 3.9). Next turn ends what
 ends and gives back what comes back. The DM calls for a save from many at once:

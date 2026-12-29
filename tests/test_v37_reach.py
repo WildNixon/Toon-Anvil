@@ -146,7 +146,7 @@ class TheDoor(given.Table):
             self.assertEqual(status == 200, want == 200, who)
 
     def test_what_the_dm_has_seen_to_is_not_sent(self):
-        out = table.redact_encounter({"id": "current", "combatants": [], "struck": ["e-1"]}, {"id": "p", "role": "player", "characterIds": []})
+        out = table.redact_encounter({"id": "current", "started": True, "combatants": [], "struck": ["e-1"]}, {"id": "p", "role": "player", "characterIds": []})
         self.assertNotIn("struck", out)
 
 

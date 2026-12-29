@@ -58,8 +58,8 @@ class DamagedRecords(LiveServer):
                     self.assertEqual(self.put(f"/api/{kind}/good", {"id": "good", "name": "Good"}).status, 200)
 
     def test_insides_that_break_a_redactor_are_one_damaged_entry(self):
-        self.sandbox.write_record("encounters", "bad", {"id": "bad", "combatants": 7})
-        self.sandbox.write_record("encounters", "good", {"id": "good"})
+        self.sandbox.write_record("encounters", "bad", {"id": "bad", "started": True, "combatants": 7})
+        self.sandbox.write_record("encounters", "good", {"id": "good", "started": True})
         dm = self.open_table()
         kim = self.join(dm["code"], "Kim")
         rows = self.get("/api/encounters", token=kim["token"])
