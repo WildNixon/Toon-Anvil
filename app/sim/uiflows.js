@@ -1045,9 +1045,13 @@ export const FLOWS = [
       c.ok(!!before && before.max > 0, 'the character has hit points', JSON.stringify(before));
       if (!before) return;
 
+      // The wash stands for less than a second. A busy machine looks too seldom, so it is caught as it comes.
+      let washed = false;
+      const eye = new MutationObserver(() => { washed ||= ribbon.classList.contains('rb-hit'); });
+      eye.observe(ribbon, { attributes: true, attributeFilter: ['class'] });
       setField(amount, '1'); dmg.click();
-      const hit = await waitFor(() => (ribbon.classList.contains('rb-hit') ? true : null),
-        { timeout: 3000 });
+      const hit = await waitFor(() => washed || null, { timeout: 3000 });
+      eye.disconnect();
       c.ok(!!hit, 'a hit washes the ribbon');
       const cleared = await waitFor(() => (!ribbon.classList.contains('rb-hit') ? true : null),
         { timeout: 4000 });
