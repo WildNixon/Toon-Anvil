@@ -19,7 +19,7 @@ and are left as they are.
 - **The player's phone, laid out from research.** What reach, tap time and the cost of scrolling
   mean for a small screen, the app's player screens measured against it, and a frame of three
   bands: read at the top, look in the middle, do under the thumb. Nothing of it is built. See
-  `docs/ACTION-PLAN-PHONE.md` and `docs/PHONE-LAYOUT.html`.
+  `docs/ACTION-PLAN-PHONE.md`, `docs/PHONE-LAYOUT.html` and `docs/PHONE-WIRING.html`.
 - **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
   feet underneath, people moved by the attacks they make, and a talk drawn around the one person
   to win over. One look for the players and one for the DM, the wiring and the flows, and the

@@ -56,22 +56,69 @@
       "file": null,
       "how": "The card draws what the talk rules already keep. Three new things go to phones: which hero spoke last, the portrait of a person the players may see, and whether the talk is aside.",
       "ready": "Each of the three is named in the list of what a player may get, with a test. No rule of the talk changes."
+    },
+    {
+      "name": "The player's phone in three bands",
+      "from": "Every player screen",
+      "to": "core/forecast.js and the hero's pins",
+      "file": "app/ui/frame.js",
+      "how": "Each screen is rows in three bands: read, look, do. A command is made ready and shows its forecast before it is rolled. A hero keeps three pinned commands. The DM sets how much of the odds players see.",
+      "ready": "On a turn at 360 by 640, three commands, More and End turn are on the first screen. The forecast and the roll agree for every attack and spell. With odds hidden nothing sent lets a foe's numbers be worked out."
     }
   ],
   "mended": [
-    ["Monsters named in a scene stood in the fight", "A page that says somebody fled last week put them among the foes. Now they start at none and say \"Only named here\"."],
-    ["Monsters out of older books had no attacks", "Their attacks are written in plain words, and the fight read only the marked style. They hit for nothing and the odds were wrong. Both styles are read now, and \"one with its bite and two with its claws\" too."],
-    ["A day passed only on the Deck", "Turning a day, with the clocks and what comes due, could be done on one screen. The steps are shared now, and a day on the road is one save."],
-    ["No way from a scene to a talk", "The people of a scene can be made ready for a talk with one press."],
-    ["Checks, traps and what failing costs", "They were words on a page and joined to nothing. The Screen reads them and shows the party's chances."],
-    ["A key had nowhere to go in an adventure", "Monsters, magic items, maps and sounds each have a place in a scene, and each place asks the service chosen for it in Settings. Retro Diffusion is a new one."],
-    ["A model's failure was told on one tab only", "It is said wherever the button was pressed."],
-    ["This map was made by hand", "It said that nothing was loose in a version long gone. It is read out of the code now, and a test keeps it true."],
-    ["Calling for a check", "It went to the Stage, wherever it was pressed. Every check of a scene has a button now, and the Screen stays open."],
-    ["Crafts that are finished", "They landed only when the day was turned on the Deck. They land wherever it is turned."],
-    ["The chances on the Screen", "They were always the book's. A natural 20 or 1 that decides, and what a critical hit does, count in them as this table plays."],
-    ["Rules of the table in Find", "A search knew the rules of the book and not the table's own. The DM finds every rule and opens it, a player finds those they were shown."],
-    ["A great blow away from Combat", "The save it asks for stood on Combat only. It waits beside every tab of the Screen."]
+    [
+      "Monsters named in a scene stood in the fight",
+      "A page that says somebody fled last week put them among the foes. Now they start at none and say \"Only named here\"."
+    ],
+    [
+      "Monsters out of older books had no attacks",
+      "Their attacks are written in plain words, and the fight read only the marked style. They hit for nothing and the odds were wrong. Both styles are read now, and \"one with its bite and two with its claws\" too."
+    ],
+    [
+      "A day passed only on the Deck",
+      "Turning a day, with the clocks and what comes due, could be done on one screen. The steps are shared now, and a day on the road is one save."
+    ],
+    [
+      "No way from a scene to a talk",
+      "The people of a scene can be made ready for a talk with one press."
+    ],
+    [
+      "Checks, traps and what failing costs",
+      "They were words on a page and joined to nothing. The Screen reads them and shows the party's chances."
+    ],
+    [
+      "A key had nowhere to go in an adventure",
+      "Monsters, magic items, maps and sounds each have a place in a scene, and each place asks the service chosen for it in Settings. Retro Diffusion is a new one."
+    ],
+    [
+      "A model's failure was told on one tab only",
+      "It is said wherever the button was pressed."
+    ],
+    [
+      "This map was made by hand",
+      "It said that nothing was loose in a version long gone. It is read out of the code now, and a test keeps it true."
+    ],
+    [
+      "Calling for a check",
+      "It went to the Stage, wherever it was pressed. Every check of a scene has a button now, and the Screen stays open."
+    ],
+    [
+      "Crafts that are finished",
+      "They landed only when the day was turned on the Deck. They land wherever it is turned."
+    ],
+    [
+      "The chances on the Screen",
+      "They were always the book's. A natural 20 or 1 that decides, and what a critical hit does, count in them as this table plays."
+    ],
+    [
+      "Rules of the table in Find",
+      "A search knew the rules of the book and not the table's own. The DM finds every rule and opens it, a player finds those they were shown."
+    ],
+    [
+      "A great blow away from Combat",
+      "The save it asks for stood on Combat only. It waits beside every tab of the Screen."
+    ]
   ],
   "waiting": {
     "app/homebrew/live.js": "It counts how much of a feature's words is carried out by rules. Its tests use it and no screen shows it yet: the homebrew bench is changed on another branch, so its place is chosen there.",

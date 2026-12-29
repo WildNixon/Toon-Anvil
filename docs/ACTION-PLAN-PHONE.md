@@ -331,9 +331,10 @@ Drawings 19 to 22 of the layout page.
 
 - **The last row of spells is under the menu.** Burning Hands and Misty Step cannot be seen
   without scrolling.
-- **What the DM has just asked for is not here.** A check the DM calls for arrives as a notice,
-  and the screen itself does not change.
-- **A round button floats over the spells**, on top of Fireball.
+- **What waits on you lies over the buttons.** The app already shows a card for a check, a save,
+  a trade or a thing handed over. It sits at the foot of the screen, on top of whatever is there,
+  one at a time and with no count.
+- **The quick button floats over the spells**, on top of Fireball.
 
 **One frame for a fight and for the time between.** Now gets the fight room's rows, in the same
 places and at the same heights. When a fight begins the scene changes and End turn takes the
@@ -350,24 +351,25 @@ place of the bottom row; nothing else moves.
 | Do | Two buttons | 56 | A check, and Rest | End turn |
 | | The menu | 60 | Five places | The same |
 
-**What waits on you comes as a card.** A card lies on the scene, says what it is, and carries its
-own answer as buttons. Cards stack with the newest on top and a count. A card is answered with a
-button, never thrown away with a swipe, so nothing is dismissed by a slip of the thumb. "Later"
-puts it under the others; "See all" lists them.
+**The cards the app already has, moved onto the scene.** On Now and in the fight room a card
+lies on the scene, in the band for looking, and no longer over the buttons. It keeps its own
+answers as buttons, as today, and "Later" as today. New: a count, "1 of 3", and "See all". A card
+is answered with a button, never thrown away with a swipe. On the other screens a card stays at
+the foot, as today.
 
-| Card | Its buttons | Does the app send this today? |
+| Card | Its buttons | Today |
 |---|---|---|
-| The DM asks for a check | Roll, Later | Yes |
-| A deed is earned | See it | Yes |
-| Told by the DM | Read, and Keep in journal | Yes |
-| A fight begins | To the fight | Yes |
-| The DM hands you something | Take it | No. New, and later |
-| Another hero offers a trade | Accept, Decline | No. New, and later |
+| The DM asks for a check or a save | Roll, Later | There |
+| A trade to answer | Accept, Decline | There |
+| A thing came into your pack | See it | There |
+| A talk opens, a level to take, a word from someone | Go, Later | There |
+| A fight begins | To the fight | There, as its own screen |
 
 **What moves.** The second hit points box goes. The roll mode goes into the forecast. "What you
 can spend" is the dots on each command, and in full behind Powers. Conditions are marks on your
-own figure. Rest and a check get the bottom row. Inspiration stays on Hero. The floating round
-button goes: what it opened is the bottom row now.
+own figure. Rest and a check get the bottom row. Inspiration stays on Hero. The quick
+button is not drawn on Now or in the fight room, where the rows already do its work; on the
+other screens it stays, moved clear of the bottom row.
 
 **Before and after.**
 
@@ -375,12 +377,11 @@ button goes: what it opened is the bottom row now.
 |---|---|---|
 | Length | 2.1 screens | 1 |
 | Spells hidden under the menu | 2 of 8 | 0. Three pinned, the rest behind More |
-| What the DM asked for | A notice that passes | A card that stays until answered |
+| What waits on you | One card over the buttons, no count | Cards on the scene, with a count |
 | Same places as in a fight | No | Yes |
 
-**Wiring.** Nothing new is kept for the four cards the app already sends: each is drawn from a
-thing the phone already receives. A card "put off" is remembered on that phone only. The two new
-cards need new things sent and are not part of this.
+**Wiring.** Nothing new is kept and nothing new is sent. The cards are the ones `core/cards.js`
+already chooses; only where they are drawn changes.
 
 ## 6d. Roleplay
 
@@ -450,6 +451,31 @@ player sees what to save for.
 
 **Wiring for 6d to 6g.** Nothing new is kept and nothing changes in who writes what. Only the DM
 opens a shop, as now.
+
+## 6h. Wiring, and the order of building
+
+The diagram, the table of every connection with the test that proves it, a map of where
+everything is, and seven flows are in [PHONE-WIRING.html](PHONE-WIRING.html).
+
+**New files.** `app/ui/frame.js` for the three bands, the doors and the one sheet;
+`app/ui/commands.js` for your three, More and "ready, then roll"; `app/ui/forecast.js` to draw a
+forecast and a spell card; `app/core/forecast.js` for the sums, shared with the roll.
+
+**New things kept.** `pins` on the hero, written by that player only. `odds` in the table's
+rules, written by the DM. Odds for an aimed foe go out with the fight.
+
+**What it builds on, unchanged.** The cards (`core/cards.js`, `ui/cards.js`), the hero's bar
+(`ui/ribbon.js`), sheets (`ui/kit.js`), trades, shops and the Story.
+
+| Step | What | Shared with Fable design |
+|---|---|---|
+| P1 | The frame, the fight room and Now, cards on the scene | No. It goes with the arena's first step, which rebuilds the same room |
+| P2 | Your three, More, the forecast, the spell card | No |
+| P3 | Odds: the DM's switch, worked out on the DM's page | `modes/dm/runner.js` and `tools/table.py` |
+| P4 | Hero and Story | No |
+| P5 | Roleplay, Party, Pack, Market, the talk screen | No |
+
+The steps are an order, not version numbers. Nothing starts before 3.15 is on main.
 
 ## 7. How we will know it worked
 
