@@ -34,13 +34,15 @@ Room = collections.namedtuple("Room", "total used free")
 no_pdf = unittest.skipIf(extras.missing(extras.READ_PDF + extras.WRITE_PDF), "the PDF packages are not installed")
 
 
-class Line(Shelf):
+class Holds:
     def during(self, ctx):
         """Hold it until the test is over: enterContext() came with Python 3.11."""
         got = ctx.__enter__()
         self.addCleanup(ctx.__exit__, None, None, None)
         return got
 
+
+class Line(Holds, Shelf):
     def packages(self):
         """As if they were installed: the reading itself is played by the test."""
         self.during(mock.patch.object(extras, "missing", return_value=[]))
@@ -526,7 +528,7 @@ class Together(Line):
 
 
 @no_pdf
-class OnThePage(Bench):
+class OnThePage(Holds, Bench):
     """What the person sees between the drop and the answer."""
 
     def setUp(self):
