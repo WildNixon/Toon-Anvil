@@ -118,8 +118,8 @@ These come before more rules.
 | PU-39 | E3 | An item that counts for nothing says so | S | **open**, after PU-19, which makes most count |
 | PU-40 | E7 | The bar for a turn shows more than 8 spells and 6 attacks, or says what it leaves out | S | **open** |
 | PU-41 | E11 | An iPhone cannot buzz: show it in another way | S | **open** |
-| PU-42 | E12 | The XP of a fight is shown | S | **open** |
-| PU-43 | E13 | The DM can give Heroic Inspiration | S | **open** |
+| PU-42 | E12 | The XP of a fight is shown | S | **done**, not released |
+| PU-43 | E13 | The DM can give Heroic Inspiration | S | **done**, not released |
 | PU-44 | E14 | A foe's Armor Class is sent to the phones once the fight runs: a switch for it, **off for players** | S | **open** |
 | PU-45 | Checks | Hiding that ends by itself on the DM's side | S | **open** |
 | PU-46 | Checks | Halfling Luck and Indomitable Might counted in the chances. They are only named | S | **open** |
