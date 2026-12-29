@@ -72,6 +72,7 @@ const SHELL = [
   './ui/fight-begins.js',
   './ui/quick.js',
   './ui/cards.js',
+  './ui/press.js',
   './core/places.js',
   './core/words.js',
   './core/cards.js',

@@ -111,6 +111,86 @@ class OnThePhone(AtTheTable):
         self.came(lambda: [json.loads(x)["payload"]["total"] for x in (log.read_text(encoding="utf-8") if log.exists() else "").splitlines()
                            if '"save_rolled"' in x], [14])
 
+    def under_the_finger(self, page, button, redraw):
+        """Down on the button, the screen drawn again in between, and up."""
+        page.locator(button).wait_for()
+        page.wait_for_timeout(700)                      # what draws by itself is over
+        at = page.locator(button).bounding_box()
+        page.mouse.move(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2)
+        page.locator(button).evaluate("(n) => { window.old = n; }")
+        page.mouse.down()
+        page.evaluate(redraw)
+        self.until(page, "() => !window.old.isConnected")
+        page.mouse.up()
+
+    def saves(self):
+        log = self.sandbox.data / "events.jsonl"
+        return (log.read_text(encoding="utf-8") if log.exists() else "").count('"save_rolled"')
+
+    def test_a_tap_on_a_card_counts_when_it_is_redrawn_under_the_finger(self):
+        self.fight()
+        kim = self.open("sheet", token=self.kim)
+        kim.wait_for_selector("#modes [data-place='now']:has-text('Fight')")
+        kim.click("#modes [data-place='pack']")
+        self.fight(call=CALL)
+        self.under_the_finger(kim, f"{CARD} .save-ask button:text-matches('^Roll it')",
+                              "async () => (await import('/ui/cards.js')).paint()")
+        self.came(self.saves, 1)
+        kim.wait_for_timeout(600)
+        self.assertEqual(self.saves(), 1, "once")
+
+    def test_a_tap_goes_to_the_same_button_only_and_once(self):
+        kim = self.open("settings", token=self.kim)
+        kim.evaluate("""() => {
+          window.taps = [];
+          window.put = (words, mark) => {
+            document.querySelector('#tapbox')?.remove();
+            const box = document.createElement('div');
+            box.id = 'tapbox';
+            box.style.cssText = 'position:fixed;inset:80px auto auto 20px;z-index:99999;background:#fff';
+            const b = document.createElement('button');
+            b.textContent = 'Cast';
+            b.style.cssText = 'display:block;width:120px;height:50px';
+            b.onclick = () => window.taps.push(mark);
+            box.append(b, words);
+            document.body.append(box);
+          };
+        }""")
+
+        def tap(before, after=None):
+            kim.evaluate("(w) => { window.taps = []; window.put(w, 'old'); }", before)
+            at = kim.locator("#tapbox button").bounding_box()
+            kim.mouse.move(at["x"] + 20, at["y"] + 20)
+            kim.mouse.down()
+            if after:
+                kim.evaluate("(w) => window.put(w, 'new')", after)
+            kim.mouse.up()
+            kim.wait_for_timeout(500)
+            return kim.evaluate("() => window.taps")
+
+        self.assertEqual(tap("Bless"), ["old"])
+        self.assertEqual(tap("Bless", "Bless"), ["new"])
+        self.assertEqual(tap("Bless", "Bane"), [], "another spell stands there now")
+        kim.evaluate("() => { window.put('Bless', 'old'); window.taps = []; }")
+        kim.locator("#tapbox button").dblclick()
+        self.assertEqual(kim.evaluate("() => window.taps"), ["old", "old"])
+        # A real finger: the browser may bring its own click a moment after.
+        touch = kim.context.new_cdp_session(kim)
+        touch.send("Emulation.setTouchEmulationEnabled", {"enabled": True})
+        for after, want in ((None, ["old"]), ("Bless", ["new"]), ("Bane", 1)):
+            kim.evaluate("() => { window.put('Bless', 'old'); window.taps = []; }")
+            at = kim.locator("#tapbox button").bounding_box()
+            touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": at["x"] + 20, "y": at["y"] + 20}]})
+            if after:
+                kim.evaluate("(w) => window.put(w, 'new')", after)
+            touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            kim.wait_for_timeout(600)
+            taps = kim.evaluate("() => window.taps")
+            if want == 1:
+                self.assertLessEqual(len(taps), 1, "what the browser does by itself, and no more")
+            else:
+                self.assertEqual(taps, want)
+
     def test_a_tap_on_the_bar_counts_when_it_is_redrawn_under_the_finger(self):
         kim = self.open("pack", token=self.kim)
         at = kim.locator(".rb-hp").bounding_box()

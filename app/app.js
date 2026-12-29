@@ -27,6 +27,7 @@ import * as deedsDesk from './ui/deeds-desk.js';
 import * as perf from './core/perf.js';
 import { menuOf, partIn, placeOf, screenIn } from './core/places.js';
 import { icon } from './ui/icons.js';
+import { watchPresses } from './ui/press.js';
 import { askForServer, askToCloseTab, offerAwayHeroes, serverAdvice, watchForServer } from './ui/noserver.js';
 
 /**
@@ -1567,6 +1568,7 @@ async function boot() {
   );
 }
 
+watchPresses();
 window.addEventListener('hashchange', () => {
   const hash = location.hash.replace('#', '');
   const mode = screenIn(hash);
