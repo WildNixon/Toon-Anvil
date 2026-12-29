@@ -15,6 +15,8 @@ def on_phone(page) -> bool:
 
 def hub(page):
     """Back to the first screen of the Hero, from wherever in it."""
+    # A screen that is being drawn has neither yet, and a page that was open comes back with it.
+    page.wait_for_selector(".f-back, [data-door='checks']")
     if page.locator(".f-back").count():
         page.click(".f-back")
     page.wait_for_selector("[data-door='checks']")
