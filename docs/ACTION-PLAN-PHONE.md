@@ -135,6 +135,45 @@ set G of `docs/ART-HANDOFF.md`.
 **Wiring.** One new thing is kept: `pins` on the hero, a list of up to three, written only by
 that player's own phone. Nothing else changes in who writes what.
 
+## 5b. The forecast: what a command will do, before it is used
+
+You asked how one well-known computer game of these same rules shows odds, spell details and
+predicted results. Drawings 8 to 10 of the layout page.
+
+| What that game does | How players took it | What we take |
+|---|---|---|
+| A chance to hit, as a percentage, on the target before you commit | Liked and relied on. But players who miss "84%" several times stop trusting it, because the screen does not say it was 60% with Advantage | The chance, **and** the number needed on the die, **and** the reason for any Advantage or Disadvantage in words |
+| A box of facts for every spell: range, area, how long, save, Concentration, casting time | Works | A spell card with the same six facts in the same six places for every spell |
+| A mark when a spell is cast at a higher level | Works | A row of the slots you have left, each saying what it changes |
+| Numbers in the spell box that did not match what was rolled, for months | The press called it a major fumble. A wrong forecast is worse than none | **The forecast and the roll come from one piece of code**, with a test that runs every attack and spell through both |
+| The sum behind a roll, found only by hovering over the log | Players ask for it to be shown without hunting | The sum on the result itself: "14 + 7 = 21. Hit." |
+| Predicted damage and the chance of an effect | Missing from the game. Players built add-ons for it | The damage as lowest to highest and about how much. For an effect: what it does, the save, and what a save changes |
+| An add-on that hides all odds, and a setting that hides foes' health | Some tables want to play by feel | The DM chooses what players see |
+
+**Ready, then roll.** The first tap on a command readies it: the forecast takes the place of
+the words and the tabs, the scene shows who is inside a blast, and the button becomes "Roll" with
+"Back" beside it. The second tap rolls. Back spends nothing. This is one tap more than a bare
+button, and it is the tap that stops a spell slot spent on the wrong foe.
+
+**What the forecast holds, always.** These need nothing the player does not already know:
+to hit bonus, damage from lowest to highest and about how much, the save and its number, range
+and whether it reaches, who is inside an area with **friends named in red**, Advantage or
+Disadvantage with its reason, what it costs, and any warning: "ends your Concentration on
+Bless", "walking away draws a strike from Wolf 2".
+
+**What only the DM can let out.** A percentage is worked out from the foe's Armor Class or
+save, and a player who sees "64%" can work the Armor Class back out. So odds have three
+settings, chosen by the DM for the table: **hidden**, the default, where the forecast shows only
+the hero's own side; **words**, "Likely", "Even", "Unlikely"; and **numbers**. The DM's page
+works the odds out and sends only the answer, never the foe's numbers. A mark for "resists
+fire" appears only once the DM has shown it; the forecast never halves damage for a thing the
+player has not been shown.
+
+**Wiring.** One new function, kept with the arena rules, gives the forecast and is the same one
+the roll uses. One new switch on the table, `odds`, written by the DM's page. Odds for an aimed
+foe go out with the fight under a name players may read. Nothing else changes in who writes
+what.
+
 ## 6. The rest of the phone, later
 
 The same frame, screen by screen, worst first by the measurements above. Each is a piece of work
@@ -157,6 +196,8 @@ back:
 
 - On "Your turn!" at 360 by 640, three actions, More and End turn are on the first screen.
 - A pinned command keeps its slot whether or not it reaches.
+- For every attack and spell the app can run, the forecast and the roll agree.
+- With odds hidden, nothing a player's phone receives lets the foe's Armor Class or saves be worked out.
 - With less motion asked for, nothing moves or flashes, and every result still stands in words.
 - Nothing pressed on a turn is under 48 pixels, and nothing anywhere is under 44.
 - No sideways scrolling at 360 pixels.
@@ -166,3 +207,10 @@ back:
 
 1. **Three and More.** Decided 2026-12-29.
 2. **Each player pins their own three.** Decided 2026-12-29. The app fills empty slots by role.
+
+## 9. For you to decide
+
+1. **What should players see of the odds when the DM has not chosen?** The plan says hidden,
+   so nothing about a foe leaks by accident. The other way is numbers from the start, as in the
+   computer game, with the DM able to turn them down.
+
