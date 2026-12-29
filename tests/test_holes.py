@@ -22,7 +22,9 @@ class ThroughATunnel(LiveServer):
     """B7: a tunnel on the DM's computer calls from 127.0.0.1, like the DM."""
 
     def test_nothing_it_brings_is_answered(self):
-        for name in (*serve.Handler.PASSED_ON, "X-Forwarded-Proto", "Cf-Ray", "Tailscale-User-Login"):
+        for name in (*serve.Handler.PASSED_ON, "X-Forwarded-Proto", "Cf-Ray", "Tailscale-User-Login",
+                     "X-Cluster-Client-Ip", "Fastly-Client-IP", "X-Original-Forwarded-For", "X-Envoy-External-Address",
+                     "X-Azure-ClientIP", "Ngrok-Auth-User-Email"):
             for ask in (lambda h: self.post("/api/table/open", {"name": "me"}, headers=h),
                         lambda h: self.post("/api/table/join", {"code": "x", "name": "me"}, headers=h),
                         lambda h: self.get("/", headers=h), lambda h: self.get("/api/characters", headers=h)):
@@ -73,18 +75,51 @@ class TheNameOfTheAdventure(LiveServer):
         self.post("/api/events", {"id": "e1", "type": "roll", "payload": {}, "campaignId": self.ID}, token=self.dm["token"])
         self.put(f"/api/campaigns/{self.ID}?changed=day", {"day": 4}, token=self.dm["token"])
 
-    ASKED = ("table", "changes?since=0", "events", "events?cursor=", *sorted(serve.KINDS), "characters/ann", "maps/m1", "shops/s1")
+    ASKED = ("table", "changes?since=0", "events", "events?cursor=", "health", "copies",
+             *sorted(serve.KINDS), "characters/ann", "shops/s1")
 
     def test_a_stranger_does_not_hear_it(self):
         for path in self.ASKED:
             with self.subTest(path):
                 res = self.get(f"/api/{path}")
-                self.assertEqual(res.status, 200)
+                self.assertEqual(res.status, 401 if path == "copies" else 200)
                 self.assertNotIn("amber", res.raw.decode().lower())
         for res in (self.get("/api/campaigns").body[0], self.get(f"/api/campaigns/{self.ID}").body):
             self.assertEqual((res["id"], res["name"], res["day"]), ("the-adventure", "The adventure", 4))
         self.assertEqual(self.get("/api/characters/ann").body["name"], "Ann", "the heroes are there to choose from")
         self.assertIn("campaigns", [c["kind"] for c in self.get("/api/changes?since=0").body["changes"]], "that something changed is said")
+
+    def test_nor_by_the_map_of_an_older_campaign(self):
+        """The first map of a campaign was once called after it, and so it is still in old folders."""
+        old = f"map-{self.ID}"
+        self.sandbox.write_record("characters", "bo", {"id": "bo", "name": "Bo", "mapId": old})
+        self.put(f"/api/campaigns/{self.ID}?changed=mapId", {"mapId": old}, token=self.dm["token"])
+        for there in (False, True):                # a map that is gone tells the name as well
+            if there:
+                self.assertEqual(self.put(f"/api/maps/{old}", {"id": old, "name": "Coast", "shown": True, "campaignId": self.ID, "pins": []},
+                                          token=self.dm["token"]).status, 200)
+            for path in (*self.ASKED, f"campaigns/{self.ID}", "characters/bo", "maps?light=1"):
+                with self.subTest(path, there=there):
+                    self.assertNotIn("amber", self.get(f"/api/{path}").raw.decode().lower())
+        self.assertEqual(self.get("/api/maps").body, [])
+        for path in ("", "/picture"):
+            res, none = (self.get(f"/api/maps/{rid}{path}") for rid in (old, "map-none"))
+            self.assertEqual((res.status, res.raw), (none.status, none.raw), "whether it is there is not said")
+        self.assertIn("maps", [c["kind"] for c in self.get("/api/changes?since=0").body["changes"]], "that something changed is said")
+        token = self.join(self.dm["code"], "Kim")["token"]
+        self.assertEqual(self.get(f"/api/maps/{old}", token=token).body["id"], old)
+        self.assertEqual(self.get(f"/api/campaigns/{self.ID}", token=token).body["mapId"], old)
+        self.assertIn(old, [c["id"] for c in self.get("/api/changes?since=0", token=token).body["changes"]])
+
+    def test_nor_by_the_name_of_a_damaged_file(self):
+        (self.sandbox.data / "campaigns" / "camp-amber-broken.json").write_text('{"id": "camp-am', encoding="utf-8")
+        for path in self.ASKED:
+            with self.subTest(path):
+                self.assertNotIn("amber", self.get(f"/api/{path}").raw.decode().lower())
+        rows = self.get("/api/campaigns").body
+        self.assertIn({"id": "the-adventure", "name": "The adventure (damaged file)", "_error": "unreadable"}, rows)
+        self.assertEqual(len(rows), 2)
+        self.assertIn("camp-amber-broken", [r["id"] for r in self.get("/api/campaigns", token=self.dm["token"]).body])
 
     def test_a_seat_does(self):
         token = self.join(self.dm["code"], "Kim")["token"]
@@ -289,7 +324,7 @@ class TheRestOfARequest(LiveServer):
             try:
                 while piece := line.recv(1 << 16):
                     got += piece
-            except TimeoutError:
+            except (TimeoutError, socket.timeout):       # two classes up to Python 3.9
                 pass
         return [part[:3].decode() for part in got.split(b"HTTP/1.1 ")[1:]]
 

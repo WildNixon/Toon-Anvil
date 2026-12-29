@@ -2226,19 +2226,16 @@ def redact_map(record: dict, profile: dict | None) -> dict | None:
     to read. What a pin opens is named only when they can read that too.
 
     Serve.py asks this one who may have the picture as well: whoever is given
-    no `image` here is refused it there.
+    no `image` here is refused it there. Whoever has no seat is given no map.
     """
     if not isinstance(record, dict):
         return record
     if profile is None or profile.get("role") == "dm":
         return record
-    if record.get("shown", True) is not True:
-        return None
+    if record.get("shown", True) is not True or profile.get("role") == "unseated":
+        return None                            # a table's map is for the table, and an old one's id names the adventure
     # Its place in the DM's list: a gap in the numbers is a map nobody told them of.
     out = {k: v for k, v in record.items() if k != "order"}
-    if profile.get("role") == "unseated":
-        out.pop("image", None)                 # a table's map is for the table
-        out.pop("picture", None)
     cache: dict = {}
     out["pins"] = [
         {k: v for k, v in p.items() if k != "note"
@@ -2838,10 +2835,11 @@ def hidden_from(profile: dict | None, kind: str, record: dict | None) -> bool:
 
 
 def unnamed(value):
-    """`value` without the id of its campaign, at any depth, for whoever has no
-    seat: that id is made of the campaign's name."""
+    """`value` without the id of its campaign or of a map, at any depth, for
+    whoever has no seat: they are made of the campaign's name. The first map of
+    an older campaign is `map-<its id>`, and is named where it is gone, too."""
     if isinstance(value, dict):
-        return {k: unnamed(v) for k, v in value.items() if k != "campaignId"}
+        return {k: unnamed(v) for k, v in value.items() if k not in ("campaignId", "mapId")}
     return [unnamed(v) for v in value] if isinstance(value, list) else value
 
 

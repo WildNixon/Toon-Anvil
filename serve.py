@@ -1616,7 +1616,7 @@ class Handler(SimpleHTTPRequestHandler):
         the internet did not come from here. A tunnel that says nothing and
         writes "localhost" as the address cannot be told from the DM.
         """
-        if any(h.lower() in self.PASSING or h.lower().startswith(("x-forwarded", "cf-", "tailscale-"))
+        if any(h.lower() in self.PASSING or h.lower().startswith(self.PASSING_STARTS)
                for h in self.headers):
             return True
         try:
@@ -1764,8 +1764,10 @@ class Handler(SimpleHTTPRequestHandler):
         return None
 
     PASSED_ON = ("Forwarded", "Via", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip",
-                 "Cf-Connecting-Ip", "X-Client-Ip", "True-Client-Ip", "X-Original-Host")
+                 "Cf-Connecting-Ip", "X-Client-Ip", "True-Client-Ip", "X-Original-Host",
+                 "X-Cluster-Client-Ip", "Fastly-Client-Ip")
     PASSING = {h.lower() for h in PASSED_ON}
+    PASSING_STARTS = ("x-forwarded", "x-original-", "x-envoy-", "x-azure-", "cf-", "tailscale-", "ngrok-")
 
     def _client(self) -> str | None:
         """Which browser tab sent this. Absent for curl, which is fine."""
@@ -3967,10 +3969,14 @@ class Handler(SimpleHTTPRequestHandler):
         rid = safe_id(raw)
         if not rid:
             return self._send_json({"error": "bad id"}, 400)
+        me = self._viewer()
+        if kind == "maps" and me and me.get("role") == "unseated":
+            # Said of every map, there or not: its id may be made of the adventure's name.
+            return self._send_json({"error": "join the table to see the map"}, 403)
         try:
             rec = read_record(kind_dir(kind) / f"{rid}.json")
             mod, light = self._table(), light_record(kind, rec, rid)
-            seen = mod.PLAYER_SEES[kind](light, self._viewer()) if mod else light
+            seen = mod.PLAYER_SEES[kind](light, me) if mod else light
         except FileNotFoundError:
             return self._send_json({"error": "not found"}, 404)
         except FileBusy:
@@ -3981,8 +3987,6 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json({"error": "not found"}, 404)       # as if it were not there
         if not isinstance(seen.get("picture"), dict):
             # That a page has a picture somebody else may see is not said.
-            if kind == "maps" and isinstance(light.get("picture"), dict):
-                return self._send_json({"error": "join the table to see the map"}, 403)
             return self._send_json({"error": "not found"}, 404)
         ctype, body = picture_of(rec, PICTURE_FIELD[kind])
         now = light["picture"]["v"]
@@ -4688,8 +4692,9 @@ class Handler(SimpleHTTPRequestHandler):
                         # One that is in use cannot be asked whether it is this reader's.
                         if mod and mod.hidden_from(me, parts[1], None):
                             continue
-                        records.append({"id": p.stem, "name": f"{p.stem} (damaged file)",
-                                        "_error": "unreadable"})
+                        # The file of a campaign is named after it, and that is for the table.
+                        rid, name = ("the-adventure", "The adventure") if stranger and parts[1] == "campaigns" else (p.stem, p.stem)
+                        records.append({"id": rid, "name": f"{name} (damaged file)", "_error": "unreadable"})
                 if parts[1] == "pages" and query.get("tonight") == ["1"]:
                     # Pinned by the DM. No player is sent that word, so a
                     # player who asks has none.
