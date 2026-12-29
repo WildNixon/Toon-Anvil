@@ -218,6 +218,9 @@ list and has a test that a player's copy lacks them.
 | D5a | Every tab fits 1366 by 768 while a session runs. The third column at 1920. Columns that can be dragged and folded | Measured again after D1 to D5 have moved things |
 | D6 | Wind down and Put away: finish, fates, last word, what players keep, one campaign as a file, rename, put away, take out, delete with everything that belongs to it | The end of the road. Deleting comes last and with the most tests |
 
+**Helpers.** What a model or a free program can do at each step, and where it stands on the screen,
+is in [ACTION-PLAN-DM-HELPERS.md](ACTION-PLAN-DM-HELPERS.md). Its steps H1 to H6 join these.
+
 **What stays as it is.** Five tabs with their names. The Workshop and its order. Set up and Run.
 Only the DM makes things. The tests that hold these stay.
 
