@@ -14,6 +14,7 @@
 import { getState } from '../core/store.js';
 
 const WAIT = 60;        // ms: a browser that brings the click itself has done so by then
+const LATE = 1000;     // and a screen reader may click with no finger down: that one counts again
 
 const about = (b) => {
   const r = b.getBoundingClientRect();
@@ -51,13 +52,16 @@ export function watchPresses() {
       if (is.self !== was.self || is.around !== was.around) return;
       given = true;
       now.click();
+      timer = setTimeout(fresh, LATE);
     }, WAIT);
   }, true);
   window.addEventListener('click', (e) => {
-    if (!e.isTrusted || !e.detail) return;      // a key, or a click of the app's own
-    if (given) {                                // wherever it lands: the screen may be another one by now
+    if (!e.isTrusted) return;                   // the app's own
+    // A key has no detail, and is a press of its own. Any other is the tap that was given already,
+    // wherever it lands: the screen may be another one by now.
+    if (given && e.detail) {
       e.stopImmediatePropagation();
       e.preventDefault();
-    } else if (timer) fresh();                  // the browser brought it, so nothing is given
+    } else if (timer && !given) fresh();        // it came by itself, so nothing is given
   }, true);
 }
