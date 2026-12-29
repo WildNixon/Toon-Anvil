@@ -47,6 +47,8 @@ The app already has two: the hero's own book for a player, and a working desk fo
 | Movement | A step forward, a shake when hit. Off when the phone asks for less | None |
 | Fits | "Your turn" and the four attack buttons on the first screen | A fight with 4 heroes and 6 foes with no scrolling |
 
+How the rows of the players' screens are ordered, and why, is in `docs/ACTION-PLAN-PHONE.md`.
+
 The pictures the players' look will want are listed in `docs/ART-HANDOFF.md`, part 6: 35 to make
 first, 42 after. The sounds are in `docs/SFX-HANDOFF.md`, set E: 25. The stage works before any
 of them is made, with the class emblems and the land strips the app has.
