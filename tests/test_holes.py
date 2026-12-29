@@ -76,7 +76,7 @@ class TheNameOfTheAdventure(LiveServer):
         self.put(f"/api/campaigns/{self.ID}?changed=day", {"day": 4}, token=self.dm["token"])
 
     ASKED = ("table", "changes?since=0", "events", "events?cursor=", "health", "copies",
-             *sorted(serve.KINDS), "characters/ann", "shops/s1")
+             *sorted(serve.KINDS), "characters/ann", "maps/m1", "shops/s1")
 
     def test_a_stranger_does_not_hear_it(self):
         for path in self.ASKED:
@@ -101,7 +101,7 @@ class TheNameOfTheAdventure(LiveServer):
             for path in (*self.ASKED, f"campaigns/{self.ID}", "characters/bo", "maps?light=1"):
                 with self.subTest(path, there=there):
                     self.assertNotIn("amber", self.get(f"/api/{path}").raw.decode().lower())
-        self.assertEqual(self.get("/api/maps").body, [])
+        self.assertEqual([m["id"] for m in self.get("/api/maps").body], ["m1"])
         for path in ("", "/picture"):
             res, none = (self.get(f"/api/maps/{rid}{path}") for rid in (old, "map-none"))
             self.assertEqual((res.status, res.raw), (none.status, none.raw), "whether it is there is not said")
