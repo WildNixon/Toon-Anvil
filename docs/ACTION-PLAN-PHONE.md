@@ -163,8 +163,9 @@ Bless", "walking away draws a strike from Wolf 2".
 
 **What only the DM can let out.** A percentage is worked out from the foe's Armor Class or
 save, and a player who sees "64%" can work the Armor Class back out. So odds have three
-settings, chosen by the DM for the table: **hidden**, the default, where the forecast shows only
-the hero's own side; **words**, "Likely", "Even", "Unlikely"; and **numbers**. The DM's page
+settings, chosen by the DM for the table: **numbers**, the default; **words**, "Likely",
+"Even", "Unlikely"; and **hidden**, where the forecast shows only the hero's own side. The DM's
+page says plainly, beside the switch, that numbers let players work out a foe's Armor Class. The DM's page
 works the odds out and sends only the answer, never the foe's numbers. A mark for "resists
 fire" appears only once the DM has shown it; the forecast never halves damage for a thing the
 player has not been shown.
@@ -207,10 +208,5 @@ back:
 
 1. **Three and More.** Decided 2026-12-29.
 2. **Each player pins their own three.** Decided 2026-12-29. The app fills empty slots by role.
-
-## 9. For you to decide
-
-1. **What should players see of the odds when the DM has not chosen?** The plan says hidden,
-   so nothing about a foe leaks by accident. The other way is numbers from the start, as in the
-   computer game, with the DM able to turn them down.
-
+3. **Players see odds as numbers from the start; the DM can turn them down** to words or to
+   hidden. Decided 2026-12-29.
