@@ -101,7 +101,7 @@ function hitLines({ characters, redraw }) {
         `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : ''}${hit.flank ? `, with Flanking (${hit.flank})` : ''}, `}${kindWords(hit.parts)}`),
       el('span', { class: 'btnrow' },
         foes.slice(0, FOES_SHOWN).map((c) => el('button', { type: 'button',
-          class: `act small${reaches(c) === 'misses' ? ' ghost' : ''}`, 'aria-label': `${said} lands on ${c.name}`,
+          class: `act small${reaches(c) === 'misses' ? ' ghost' : ''}`, 'aria-label': `${said} lands on ${c.name}`, 'data-press': `hit|${hit.id}|${c.id}`,
           onClick: () => strike(hit, c, who, redraw) }, c.name, reaches(c) ? el('small', {}, ` ${reaches(c)}`) : null)),
         el('button', { type: 'button', class: 'act ghost small', 'aria-label': `${said} is for somebody else`, onClick: async () => {
           const others = fight.combatants.filter((c) => !foes.slice(0, FOES_SHOWN).includes(c));

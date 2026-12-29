@@ -222,6 +222,29 @@ class NewsUnderTheFinger(Fight):
         dm.click(APPLY)
         self.came(lambda: (self.hp("kim"), self.hp("ann")), (23, 18))
 
+    def test_a_hit_for_one_of_two_of_the_same_name_is_not_given_to_the_other(self):
+        dm = self.dm_page
+        for _ in range(2):
+            for what, value in (("name", "Bandit"), ("ac", "5"), ("hp", "15")):
+                dm.fill(f"[data-keep='custom-{what}']", value)
+            dm.click(".builder-line.is-custom button")
+        for _ in range(2):
+            dm.locator(".combatant:has-text('Bandit') button.chip:text-is('ally')").first.click()
+        self.fight(dm)
+        bandits = lambda: [c for c in self.shared()["combatants"] if c["name"] == "Bandit"]
+        self.came(lambda: [c.get("side") for c in bandits()], ["enemy"] * 2)
+        hit = {"weapon": "Longsword", "total": 15, "hit": True, "parts": [{"amount": 5, "type": "slashing"}]}
+        self.post("/api/events", [{"id": "ev-hit1", "type": "attack", "characterId": "ann", "fightId": self.shared()["fightId"], "payload": hit}], token=self.dm)
+        self.shows(dm, "Longsword", ".hit-call")
+        # The second falls while the finger is on it, and the first is all that stands there now.
+        second = bandits()[1]["id"]
+        dm.fill(f"[data-keep='amount:{second}']", "15")
+        self.under(".hit-call button >> nth=1", lambda: dm.evaluate("(id) => document.querySelector(`[data-keep='hit:${id}']`).click()", second))
+        self.came(lambda: [c["hp"] for c in bandits()], [15, 0])
+        dm.wait_for_timeout(600)
+        self.assertEqual([c["hp"] for c in bandits()], [15, 0])
+        self.shows(dm, "Longsword", ".hit-call")
+
 
 class TheTurn(Fight):
     def test_back_takes_the_step_back_and_nothing_else(self):
