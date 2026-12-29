@@ -21,6 +21,7 @@ let cards = [];
 let asked = false;              // the number was pressed
 let myTurn = () => false;
 let up = null;                  // { key, node }
+let painted = '';               // seenNow() as it was then
 
 /** Who knows whether it is their turn. */
 export const askTurn = (fn) => { myTurn = fn; };
@@ -45,7 +46,12 @@ export const dropKind = (kind) => { if (cards.some((c) => c.kind === kind)) { ca
 const done = (ids) => { cards = cards.filter((c) => !ids.includes(c.id)); if (!cards.length) asked = false; paint(); };
 const button = (words, onClick, look = '') => el('button', { type: 'button', class: `act small ${look}`, onClick }, words);
 
+/** Which of them stand on the screen anyway, as one word. */
+const seenNow = () => cards.map((c) => `${c.id}:${Boolean(c.seen?.())}`).join('|');
+
 export function paint() {
+  painted = seenNow();
+  if (cards.some((c) => c.seen)) screen.observe(document.body, { childList: true, subtree: true }); else screen.disconnect();
   const { up: card, waiting } = stack(cards.filter((c) => !c.seen?.()), { myTurn: myTurn(), asked });
   if (!card && !waiting) { up?.node.remove(); up = null; return; }
   const key = JSON.stringify([card?.ids, card?.title, card?.text, card?.lines, card?.sign, waiting]);
@@ -79,8 +85,15 @@ export function paint() {
   giveBack(back);
 }
 
-// The same thing may stand on the screen that opens now, or no longer.
+// The same thing may stand on the screen that opens now, or no longer. A slow
+// one draws it long after it opened, so the screen itself is watched too.
 let soon = null;
+let due = false;
+const screen = new MutationObserver(() => {
+  if (due) return;
+  due = true;
+  setTimeout(() => { due = false; if (cards.length && seenNow() !== painted) paint(); }, 100);
+});
 const lookAgain = () => { clearTimeout(soon); soon = setTimeout(() => { if (cards.length) paint(); }, 250); };
 for (const key of ['mode', 'part']) watch(key, lookAgain);
 export { lookAgain };

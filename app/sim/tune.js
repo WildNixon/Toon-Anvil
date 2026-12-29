@@ -204,8 +204,10 @@ async function measure(cfg, seeds, pause = null) {
 
 /** A feature is called idle when it changed no fight with any of the dice its answer comes from. */
 const SURE = HOW_WRITTEN.seeds;
-/** The first campaigns behind some means, for idleIn(). */
+/** The campaigns behind some means. They are no part of an answer, which is kept. */
 const runsOf = new WeakMap();
+/** Those of the subclass as it is, out of what tune() gave back, for idleIn(). */
+export const runsBehind = (answer) => runsOf.get(answer.baseline) || [];
 /**
  * The features of a subclass that a fight could show and that changed nothing in any, by their place: an
  * armour class for whoever wears better armour, a rule whose moment never came. A feature is taken out,
@@ -412,6 +414,6 @@ export async function tune(cfg) {
     sibling, siblingB, siblingC, check: checked, baseline: history[0].metrics, baselineScore: history[0].score,
     final: currentMetrics, finalScore: currentScore,
     converged, reason, applied, history, left, by,
-    variant: current, runs: runsOf.get(history[0].metrics) || [],
+    variant: current,
   };
 }

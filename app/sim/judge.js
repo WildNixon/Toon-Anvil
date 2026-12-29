@@ -7,7 +7,7 @@
  */
 
 import { compendia, dataFile } from '../core/db.js';
-import { HOW, HOW_WRITTEN, idleIn, OTHER, tune } from './tune.js';
+import { HOW, HOW_WRITTEN, idleIn, OTHER, runsBehind, tune } from './tune.js';
 import { measureOwn } from './across.js';
 import { byOf, idOf, isWritten, markOf, markOfBy, WRITTEN } from './measured.js';
 import { withClass } from './ownhero.js';
@@ -59,7 +59,7 @@ export async function judge(brew, { sibling = null, pause = null, own = null, ca
   const got = await tune({ ...(played ? { ...HOW_WRITTEN, campaign: played } : HOW), ...rest, brew, sources: { ...sources, homebrew: [brew] }, pause,
     measured: sibling ? { sibling: sibling.a, siblingB: sibling.b, siblingC: sibling.c } : null });
   const cls = sources.classes.find((c) => c.id === got.classId);
-  const idle = played ? await idleIn({ ...rest, brew, runs: got.runs, sources, campaign: played, pause }) : [];
+  const idle = played ? await idleIn({ ...rest, brew, runs: runsBehind(got), sources, campaign: played, pause }) : [];
   return {
     against: cls?.subclasses?.find((s) => s.id === got.siblingId)?.name || got.siblingId,
     before: got.baselineScore.composite, after: got.finalScore.composite, axes: got.finalScore.axes, check: got.check,

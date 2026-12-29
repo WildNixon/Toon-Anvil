@@ -117,6 +117,8 @@ and marked as old. Make a backup first, as before every update.
 - An effect a foe laid **before this update** can still name that foe. Take it off first.
 - A hero lined up on the foes' side hears what was done to them, and what heroes gave each
   other before you opened the table is in the players' Story.
+- **A save the DM asks for stands on a phone once.** A phone that was slow to open the fight room
+  showed it there and on the card at the foot of the screen as well.
 - **On Python 3.9, a wait that took too long is called by its name.** When the wifi drops while a
   book is sent, the app says that only a part arrived, and when a paid service stays silent it says
   that it did not answer in time. Both had other words before, on that Python only.
