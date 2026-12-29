@@ -91,6 +91,7 @@ const summed = (type) => (effects) => counting(effects).flatMap((e) => e.rules |
 const hpGiven = summed('hp_max');
 const hpLess = summed('hp_less');
 
+/** The maximum stays at 1 or more. `hp.under` is how much of a bite was not taken for that, so that no more comes back than went. */
 function keepHp(hero, before, ended, back) {
   const more = hpGiven(hero.effects) - hpGiven(before);
   const less = hpLess(hero.effects) - hpLess(before);
@@ -98,13 +99,19 @@ function keepHp(hero, before, ended, back) {
   hero.hp = { ...hero.hp };
   const { hp } = hero;
   const now = whole(hp.current);
-  if (Number.isFinite(hp.max)) hp.max = Math.max(1, hp.max + more - less);
+  const under = hp.max === 1 ? Math.max(0, whole(hp.under)) : 0;
+  delete hp.under;
+  if (Number.isFinite(hp.max)) {
+    const top = hp.max - under + more - less;
+    hp.max = Math.max(1, top);
+    if (top < 1 && hpLess(hero.effects)) hp.under = 1 - top;
+  }
   if (more > 0) {
     hp.current = now + (back.length ? back.reduce((n, e) => n + whole(e.over?.lost), 0) : more);
     if (now <= 0 && hp.current > 0) hero.deathSaves = upAgain(hero.deathSaves);
   }
   // A lower maximum takes hit points along, and gives none back when it ends.
-  if (less > 0 && Number.isFinite(hp.max)) hp.current = Math.min(whole(hp.current), hp.max);
+  if ((less > 0 || under) && Number.isFinite(hp.max)) hp.current = Math.min(whole(hp.current), hp.max);
   if (more >= 0) return;
   hp.current = Math.min(now, Number.isFinite(hp.max) ? hp.max : now);
   const one = ended.find((e) => (e.rules || []).some((r) => r.type === 'hp_max'));

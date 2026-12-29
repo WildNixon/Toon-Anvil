@@ -26,9 +26,13 @@ export function ruleSays(r, names = new Map()) {
   return { name: r.name, says: [...here, r.tells, only ? `Only for ${only}.` : '', not ? `Not for ${not}.` : ''].filter(Boolean).join(' ') };
 }
 
-/** Of a count: where everybody stands, and the heights that somebody has reached. A height nobody reached was not sent. */
+/** Of a thing that grows what it has become. Of a count: where everybody stands, and the heights that somebody has reached. A height nobody reached was not sent. */
 export function countSays(rules, r, heroes, counts) {
   const c = countsHere(rules, heroes, counts).find((x) => x.rule.id === r.id);
+  if (r.on === 'item' && r.own && r.state.on) {
+    const reached = heights(r).filter((s) => s.says);
+    return reached.length ? reached.map((s) => s.says) : r.says ? [] : ['A thing in somebody\'s pack that grows. It is asleep.'];
+  }
   if (!c) return [];
   const stand = c.rows.map((x) => `${x.hero?.name || 'The whole table'} ${x.n} of ${x.top}`);
   return [stand.length ? `${stand.join(', ')}.` : '', ...heights(r).filter((s) => s.says).map((s) => `From ${s.from}: ${s.says}`)].filter(Boolean);

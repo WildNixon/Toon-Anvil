@@ -24,7 +24,7 @@ import {
   bounded, byFamily, CARRIED, inUse, mayBeSecret, reaches, searchRules, stateSays, valueSays,
 } from '../../core/tablerules.js';
 import {
-  applyWaiting, changeRule, countsAt, dropSet, dropWaiting, filePlan, heroesHere, hideRule, history, lastChange, mayWait, moveSays, newOwnId, nextHeight,
+  applyWaiting, changeRule, countsAt, dropSet, dropWaiting, filePlan, heroesHere, hideRule, history, isCounted, lastChange, mayWait, moveLine, moveSays, newOwnId, nextHeight,
   noticeOutside, overAttuned, overTop, raiseThing, readDesk, recordOf, removeOwn, rulesFile, saveOwn, saveSet, setPlan, setsOf, showRule, standsInTheWay,
   stateAfter, takePlan, thingsOf, toBook, trial, trialOwn, undo, whatMoves, whoItIsAbout, whoseIsBehind,
 } from '../../core/ruledesk.js';
@@ -49,7 +49,8 @@ const view = { tab: null, text: '', show: 'all', far: '', at: null, listAt: 0, l
 const folds = new Map();          // what somebody opened or shut: '<tab>:<family>' -> open
 const drafts = new Map();         // rule -> { settings, not }, chosen and not pressed
 let form = null;                  // a count of the DM's own that is being made or changed: rule-form.js
-let removing = null;              // the id of a rule that is asked about before it goes
+const halfDone = new Map();       // what it was begun from -> { form, fresh }: a form that was left stays as it was typed
+let removing = null;              // the id of a rule that is asked about before it goes, or 'undo'
 let plan = null;                  // a set or a file that is being looked at
 let setName = '';
 let withSecret = false;
@@ -165,11 +166,21 @@ function place() {
 
 /** Open the form: at a rule of one's own that is changed, at one that another is made like, or with a name and nothing else. */
 function startForm(id = null, change = false, name = '') {
+  const from = JSON.stringify([desk.campaign.id, id, change, name]);
   const rule = id && desk.rules.get(id);
   const record = rule?.makes ? { ...rule.makes, like: rule.id } : (rule?.own && structuredClone(recordOf(desk, id))) || { name };
   if (rule?.own && !change) { delete record.id; record.name = ''; }
-  form = formOf(record, { id: change ? id : null });
+  const fresh = formOf(record, { id: change ? id : null });
+  const left = halfDone.get(from);
+  // One that nobody has typed in is made anew: the rule it was made from may be another by now.
+  form = left && JSON.stringify(left.form) !== left.fresh ? left.form : fresh;
+  if (form === fresh) halfDone.set(from, { form, fresh: JSON.stringify(fresh) });
   view.at = 'form';
+}
+/** It is saved, or the DM does not want it. */
+function dropForm() {
+  for (const [from, x] of halfDone) if (x.form === form) halfDone.delete(from);
+  form = null;
 }
 const make = (...how) => { if (view.at === null) view.listAt = window.scrollY; startForm(...how); open('form'); };
 
@@ -478,7 +489,7 @@ function laterPart(r) {
   const would = r.settings.map((s) => (s.options ? `${s.says}: ${s.options.map((o) => o.says).join(', or ')}.` : `${s.says}.`));
   return part('Not built yet',
     says(`The app cannot do this yet, so there is nothing to switch.${r.book?.on ? ' The 2024 rules have it.' : ''}`),
-    r.carried && r.carried !== 'later' ? says(`When it comes: ${CARRIED[r.carried].toLowerCase()}.`) : null,
+    r.carried && r.carried !== 'later' ? says(`When it comes: ${CARRIED[r.carried].replace(/^./, (c) => c.toLowerCase())}.`) : null,
     would.length ? says(`You would set: ${would.join(' ')}`) : null,
     r.asCount ? says('You can make this as a count of your own.') : null,
     r.asCount ? small('Make it as a count', () => make(null, false, r.name)) : null);
@@ -497,18 +508,21 @@ const heightsPart = (r) => part(heights(recordOf(desk, r.id)).length ? 'Its heig
   r.rules?.some((e) => e.each) ? el('li', {}, `For each point: ${doesAt({ rules: r.rules.filter((e) => e.each) }, 1).join(', ')}`) : null, heights(recordOf(desk, r.id)).map((s) => el('li', {}, `${isGrowth(r) ? 'Height' : 'From'} ${s.from}: ${s.says}`,
   s.rules?.length ? ` (${doesAt({ steps: [s] }, s.from).join(', ')})` : ''))), isCount(r) && fallsSays(r) ? says(fallsSays(r)) : null);
 
+/** Asked before a rule goes with what it has counted. `go_` is the press. */
+function askRemove(r, go_) {
+  const c = countsAt(desk).counts[r.id] || {};
+  const n = isGrowth(r) ? thingsOf(r, getState().characters || []).length : Object.values(c.heroes || {}).filter(Boolean).length;
+  const goes = isGrowth(r) ? (n ? `${many(n, 'thing grows', 'things grow')} by it. What they give goes with the rule.` : '')
+    : c.table ? `The table has a count of ${c.table}. It goes with the rule.` : n ? `${many(n, 'hero has a count. It goes', 'heroes have a count. It goes')} with the rule.` : '';
+  return el('div', { class: 'strip mech-behind', role: 'group', 'aria-label': `Remove ${r.name}` }, el('span', { class: 'grow' }, `Remove "${r.name}"? ${goes} One Undo brings it back.`.replace('  ', ' ')),
+    small('Remove it', () => { removing = null; act(go_, `${r.name} is removed.`); }),
+    small('Keep it', () => { removing = null; draw(); }));
+}
+
 /** Change it, make another, or take it away. */
 function ownPart(r) {
   const shaped = isCount(r) || isPool(r) || isGrowth(r);
-  if (removing === r.id) {
-    const c = countsAt(desk).counts[r.id] || {};
-    const n = isGrowth(r) ? thingsOf(r, getState().characters || []).length : Object.values(c.heroes || {}).filter(Boolean).length;
-    const goes = isGrowth(r) ? (n ? `${many(n, 'thing grows', 'things grow')} by it. What they give goes with the rule.` : '')
-      : c.table ? `The table has a count of ${c.table}. It goes with the rule.` : n ? `${many(n, 'hero has a count. It goes', 'heroes have a count. It goes')} with the rule.` : '';
-    return el('div', { class: 'strip mech-behind', role: 'group', 'aria-label': `Remove ${r.name}` }, el('span', { class: 'grow' }, `Remove "${r.name}"? ${goes} One Undo brings it back.`.replace('  ', ' ')),
-      small('Remove it', () => { removing = null; act((d) => removeOwn(d, r.id, { fight }), `${r.name} is removed.`); }),
-      small('Keep it', () => { removing = null; draw(); }));
-  }
+  if (removing === r.id) return askRemove(r, (d) => removeOwn(d, r.id, { fight }));
   return part('It is your own', el('div', { class: 'btnrow' },
     shaped ? small('Change it', () => make(r.id, true)) : null,
     shaped ? small('Make another like this', () => make(r.id)) : null,
@@ -559,11 +573,11 @@ function formFoot(d) {
     const record = { ...recordFrom(d), id: d.id || newOwnId() };
     const next = await saveOwn(now, record, { fight, secret: d.secret, ...how });
     if (d.thing && !d.id && record.on === 'item') await raiseThing(next.campaign, next.rules.get(record.id), d.thing.hero, d.thing.item, 0);
-    form = null;
+    dropForm();
     view.at = record.id;
     return next;
   }, words);
-  const leave = button(d.id ? 'Leave it as it was' : 'Never mind', () => open(d.id || null));
+  const leave = button(d.id ? 'Leave it as it was' : 'Never mind', () => { dropForm(); open(d.id || null); });
   if (d.id) {
     const over = overNow(d);
     return [over.length ? button(`Save, and put ${inWords(over.map((h) => h.name))} on ${d.top}`, () => save({ lower: true }, `${d.name} is changed.`), '', shut) : null,
@@ -643,9 +657,6 @@ function forWhomPart(r) {
 }
 
 /* ---------- before the press ---------- */
-
-const worth = (v, feet) => (v === null || v === '' ? 'nothing' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : `${v}${feet ? ' ft' : ''}`);
-const moveLine = (m) => `${m.name} from ${worth(m.was, m.feet)} to ${worth(m.now, m.feet)}`;
 
 /** Each hero for whom something moves, and in one line those for whom nothing does. `acts` is what changes where no number does. */
 function movesPart(moved, all, acts) {
@@ -823,8 +834,18 @@ function historyPart(id = null) {
       el('span', { class: 'mech-when' }, whenSays(e), e.undone ? ' · taken back' : ''),
       e.name ? el('strong', {}, e.name) : null, e.own?.secret ? el('span', { class: 'muted' }, ' (secret)') : null,
       ...historyMoves(e, id)),
-    e.id === last ? small(e.moves.length > 1 ? `Undo all ${e.moves.length}` : 'Undo', () => act((d) => undo(d, { fight }), 'Taken back. What was done meanwhile stays done.')) : null))),
+    e.id === last ? undoPart(e) : null))),
   lines.length > shown.length && !id ? small(`Show ${Math.min(HISTORY_PAGE, lines.length - shown.length)} more`, () => { view.lines += HISTORY_PAGE; draw(); }) : null].filter(Boolean);
+}
+
+/** Undo of "Made" is asked about when something has been counted since: it goes with the rule. */
+function undoPart(e) {
+  const made = e.own && !e.own.was && desk.rules.get(e.own.id);
+  if (made && isCounted(desk, made.id, getState().characters || [])) {
+    if (removing === 'undo') return askRemove(made, (d) => undo(d, { fight }));
+    return small('Undo', () => { removing = 'undo'; draw(); });
+  }
+  return small(e.moves.length > 1 ? `Undo all ${e.moves.length}` : 'Undo', () => act((d) => undo(d, { fight }), 'Taken back. What was done meanwhile stays done.'));
 }
 
 function historyMoves(e, id) {

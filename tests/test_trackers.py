@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import unittest
 
 from tests._harness import Sandbox, table
@@ -96,6 +97,31 @@ class Counting(unittest.TestCase):
           await C.heardCounts(); const [first, second] = [C.placeRules(desk.campaign), C.placeRules(desk.campaign)]; await first; const seen = now('own-dread1', 'kim'); await second; say([seen, now('own-dread1', 'kim')])""")
         self.assertEqual(got, [4, 4])
 
+    def test_an_old_read_of_the_campaign_does_not_bring_the_old_rules_back(self):
+        """A count that is shown is two saves. The phone reads the campaign twice, and the older read may come in while the newer one waits for the counts."""
+        got = ask(MADE + """const past = structuredClone(await db.get('campaigns', 'camp')); await new Promise((r) => setTimeout(r, 5)); desk = await D.saveOwn(desk, { ...guild, id: 'own-new001', name: 'Quay' }, { on: true });
+          await step('own-new001', 'kim', 3); const news = structuredClone(await db.get('campaigns', 'camp')); const out = []; out.push(past.updatedAt < news.updatedAt);
+          const has = () => [Boolean(S.getState().tableRules?.get('own-new001')), S.getState().ruleCounts?.counts['own-new001']?.heroes.kim ?? null];
+          const get = store.get.bind(store); store.get = async (kind, id) => { if (kind === 'rule-counts') await new Promise((r) => setTimeout(r, 30)); return get(kind, id); };
+          await C.placeRules(null); await C.heardCounts(); out.push(has());
+          const [first, second] = [C.placeRules(news), C.placeRules(past)]; await second; out.push(has()); await first; out.push(has());
+          await C.placeRules(null); await C.heardCounts(); const a = C.placeRules(news); await new Promise((r) => setTimeout(r, 10)); const b = C.placeRules(past); await C.heardCounts(await get('rule-counts', 'camp')); out.push(has()); await Promise.all([a, b]); out.push(has());
+          say(out)""")
+        self.assertEqual(got[0], True)
+        self.assertEqual(got[1:], [[False, None], [True, 3], [True, 3], [True, 3], [True, 3]])
+
+    def test_the_later_of_two_reads_counts_where_the_campaign_was_not_saved_between(self):
+        """A secret that is shown leaves the DM's own record last. A phone reads another campaign from then on, and its date is the same."""
+        got = ask(MADE + """const now_ = structuredClone(await db.get('campaigns', 'camp')); const then = structuredClone(now_); then.tableRules.own = then.tableRules.own.filter((r) => r.id !== 'own-guild1');
+          const has = () => Boolean(S.getState().tableRules?.get('own-guild1')); const list = store.list.bind(store); let n = 0;
+          store.list = async (kind) => { if (kind !== 'campaigns') return list(kind); n += 1; const [ms, c] = n % 2 ? [40, then] : [5, now_]; await new Promise((r) => setTimeout(r, ms)); return [structuredClone(c)]; };
+          const look = async () => C.placeRules(await C.pickActive(await C.readCampaigns())); const out = [];
+          await Promise.all([look(), look()]); out.push(has());
+          await Promise.all([C.activeCampaign(), C.activeCampaign()]); await new Promise((r) => setTimeout(r, 60)); out.push(has());
+          await look(); out.push(has()); await look(); out.push(has());
+          say([now_.updatedAt === then.updatedAt, ...out])""")
+        self.assertEqual(got, [True, True, True, False, True], "a later read that has it no more takes it away")
+
     def test_nothing_is_asked_for_where_nothing_is_counted(self):
         got = ask(DESK + """const asked = []; const get = store.get.bind(store); store.get = (kind, id) => { asked.push(kind); return get(kind, id); };
           desk = await D.changeRule(desk, 'flank', { on: true }); await C.heardCounts(); await C.placeRules(desk.campaign); say([asked.includes('rule-counts'), S.getState().ruleCounts])""")
@@ -123,6 +149,17 @@ class OnesOwn(unittest.TestCase):
         self.assertEqual(back, six)
         self.assertEqual(gone, [1, {}, False, 'Removed "Quay Guild"'])
         self.assertEqual((sorted(own), kept, state, n), ([["own-dread1", "Dread", 5], ["own-guild1", "Quay Guild", 4]], six, {"on": True}, 6), "one press brings the rule and its count back")
+
+    def test_undo_of_made_takes_what_was_counted_along_and_brings_it_back(self):
+        got = ask(MADE + """const E = { ...guild, id: 'own-new001', name: 'Quay' }; desk = await D.saveOwn(desk, E, { on: true }); await step('own-new001', 'kim', 6); await step('own-new001', 'bo', 4);
+          desk = await D.readDesk(); desk = await D.undo(desk); const gone = [desk.rules.get('own-new001') ?? null, (await kept())['own-new001'] ?? null, D.lastChange(desk)?.name];
+          desk = await D.undo(desk); say([gone, (await kept())['own-new001'], now('own-new001', 'kim')])""")
+        self.assertEqual(got, [[None, None, 'Removed "Quay"'], {"heroes": {"kim": 6, "bo": 4}}, 6])
+
+    def test_undo_of_made_with_nothing_counted_is_done_with(self):
+        got = ask(MADE + """desk = await D.saveOwn(desk, { ...guild, id: 'own-new001', name: 'Quay' }, { on: true }); desk = await D.undo(desk);
+          say([desk.rules.get('own-new001') ?? null, D.lastChange(desk).name])""")
+        self.assertEqual(got, [None, 'Made "The marsh wakes"'])
 
     def test_what_cannot_be_saved(self):
         got = ask(MADE + """const no = (r, o) => D.saveOwn(desk, r, o).then(() => 'saved', (e) => e.message);
@@ -165,6 +202,25 @@ class WhatAPhoneIsSent(Ruled):
                     self.assertNotIn(key, table._count_seen({key: value}))
         self.assertEqual(table._count_seen({"dice": ["d6", "d7", "d4"], "shape": "die"}), {"dice": ["d6", "d4"], "shape": "die"})
 
+    def test_a_phone_is_told_when_a_rule_stops_being_secret(self):
+        """It is in the campaign first and out of the DM's own record last, and only then may a player read it."""
+        laid = {"v": 1, "set": {DOOM["id"]: {"on": True}}, "own": [DOOM]}
+        dms = {"id": "camp", "hidden": {"set": laid["set"], "own": [DOOM]}, "counts": {DOOM["id"]: {"table": 3}}}
+        save = lambda kind, rec: lambda: self.put(f"/api/{kind}/camp", rec, token=self.dm)   # noqa: E731
+        save("campaigns", {"id": "camp", "name": "Camp"})()
+        self.assertEqual(self.heard(save("rules-dm", dms), self.kim), [], "a secret is made, and nobody hears")
+        self.assertEqual(self.heard(save("campaigns", {"id": "camp", "name": "Camp", "tableRules": laid}), self.kim), [("campaigns", "camp")])
+        self.assertEqual(self.sent(), [])
+        self.assertEqual(self.heard(save("rules-dm", {**dms, "counts": {DOOM["id"]: {"table": 4}}}), self.kim), [])
+        self.assertEqual(self.heard(save("rules-dm", {"id": "camp"}), self.kim), [("campaigns", "camp")])
+        self.assertEqual([r["name"] for r in self.sent()], ["The marsh wakes"])
+
+    def test_a_player_rests_for_their_own_hero_only(self):
+        """A count falls at a long rest, so a line about another's night would move another's count."""
+        line = {"type": "rest_long", "payload": {}, "campaignId": "camp"}
+        for who, status in (("bo", 403), (None, 403), ("kim", 200)):
+            self.assertEqual(self.post("/api/events", [{**line, "id": f"e-{who}", "ts": "2026-01-01T00:00:00Z", "characterId": who}], token=self.kim).status, status, who)
+
     def test_a_player_moves_none(self):
         self.lay(GUILD, counts={"own-guild1": {"heroes": {"kim": 3}}})
         for path in ("/api/rule-counts/camp?changed=counts", "/api/rule-counts/camp", "/api/rules-dm/camp?changed=counts"):
@@ -205,7 +261,58 @@ class Falling(unittest.TestCase):
           go([...two, rest('d', 'kim')], 9, off); go([...two, rest('d', 'kim')], 9);   // what came while it was off is not made up for
           say([out, rec.heard])""")
         self.assertEqual(got[0], [[0, 5, 1, 4], [3, 4, 0, 3], [0, 4, 0, 3], [1, 0, 0, 3], [0, 5, 0, 3], [0, 5, 0, 3]])
-        self.assertEqual(got[1], {"rests": ["a", "b", "c", "d"], "day": 9, "table": {"own-night1": 3}})
+        self.assertEqual({k: got[1][k] for k in ("rests", "day")}, {"rests": ["a", "b", "c", "d"], "day": 9})
+        self.assertEqual(sorted(got[1]["by"]), ["own-night1", "own-sleep1"])
+
+    FALL = f"""const F = await import(app + 'core/falls.js'); const [sleepy, nights] = {json.dumps([SLEEPY, NIGHTS])}.map((r) => ({{ ...r, state: {{ on: true, only: null, not: [] }} }}));
+          const rest = (id, characterId) => ({{ id, characterId }}); const heroes = [{{ id: 'kim' }}, {{ id: 'bo' }}]; """
+
+    def test_a_night_of_the_table_is_told_by_who_rests_and_not_by_the_day(self):
+        got = ask(DESK + self.FALL + """const rec = { id: 'camp', counts: { 'own-night1': { table: 9 } } }; const slept = []; const out = [];
+          const go = (day, ...who) => { for (const w of who) slept.push(rest('r' + slept.length, w)); F.fall(rec, [nights], { lines: [...slept], day, heroes }); out.push(rec.counts['own-night1'].table); };
+          go(3); go(3, 'kim'); go(3, 'kim'); go(3, 'kim');        // three nights, and the day was never turned
+          go(3, 'kim'); go(4, 'bo');                              // the day turns while half of them have slept
+          go(4, 'kim', 'bo', 'kim', 'bo');                        // two nights, heard together
+          go(9, 'bo'); go(20, 'kim');                             // days lie between: not the same night
+          say(out)""")
+        self.assertEqual(got, [9, 8, 7, 6, 5, 5, 3, 2, 1])
+
+    def test_a_count_pays_for_nothing_that_was_before_it_fell(self):
+        got = ask(DESK + self.FALL + """const rec = { id: 'camp', counts: { 'own-sleep1': { heroes: { kim: 30, bo: 30 } }, 'own-other1': { heroes: { kim: 30, bo: 30 } } } }; const slept = [];
+          const go = (rules, day, ...who) => { for (const w of who) slept.push(rest('r' + slept.length, w)); return F.fall(rec, rules, { lines: [...slept], day, heroes }).map((m) => [m.rule, m.hero, m.from, m.to]); };
+          const other = { ...sleepy, id: 'own-other1' }; go([sleepy], 4);
+          const late = [go([other], 20, 'kim', 'bo', 'kim'), go([other], 21, 'kim')];
+          const more = { ...other, lowers: [{ at: 'long', by: 5 }] }; say([late, go([more], 25, 'kim'), go([more], 25, 'kim')])""")
+        self.assertEqual(got[0], [[], [["own-other1", "kim", 30, 29], ["own-other1", "kim", 29, 27], ["own-other1", "bo", 30, 28]]])
+        self.assertEqual(got[1:], [[], [["own-other1", "kim", 27, 22]]], "its fall was just set: it begins there")
+
+    def test_removed_or_stopped_and_back_much_later(self):
+        got = ask(MADE + f"""const F = await import(app + 'core/falls.js'); const E = await import(app + 'core/events.js'); const sleepy = {json.dumps(SLEEPY)}; sleepy.range = [0, 40];
+          const night = () => E.log('rest_long', {{}}, {{ campaignId: 'camp', characterId: 'kim' }}); const day = async (n) => {{ desk.campaign = await C.changeCampaign(desk.campaign, (c) => {{ c.day = n; }}); }};
+          const n = async () => {{ await F.letFall(); return now('own-sleep1', 'kim'); }}; const out = [];
+          desk = await D.saveOwn(desk, sleepy, {{ on: true }}); await F.letFall(); await step('own-sleep1', 'kim', 30); desk = await D.readDesk();
+          desk = await D.removeOwn(desk, 'own-sleep1'); await day(20); await night(); await night(); desk = await D.undo(desk); out.push(await n());
+          await night(); out.push(await n());                                           // and from here on it falls
+          desk = await D.saveOwn(desk, {{ ...sleepy, lowers: [] }}); await night(); await night(); await n(); desk = await D.saveOwn(desk, sleepy); out.push(await n());
+          await night(); out.push(await n()); say(out)""")
+        self.assertEqual(got, [30, 29, 29, 28])
+
+    def test_kept_back_and_shown_again_much_later(self):
+        got = ask(MADE + f"""const F = await import(app + 'core/falls.js'); const E = await import(app + 'core/events.js'); const nights = {json.dumps(NIGHTS)}; nights.range = [0, 40];
+          const night = () => E.log('rest_long', {{}}, {{ campaignId: 'camp', characterId: 'kim' }}); const n = async () => {{ await F.letFall(); return now('own-night1', null); }}; const out = [];
+          desk = await D.saveOwn(desk, nights, {{ on: true }}); await F.letFall(); await step('own-night1', null, 30); desk = await D.readDesk();
+          desk = await D.hideRule(desk, 'own-night1'); await F.letFall(); await night(); out.push(await n()); desk = await D.readDesk();
+          desk = await D.showRule(desk, 'own-night1'); out.push(await n()); await night(); out.push(await n()); say(out)""")
+        self.assertEqual(got, [29, 29, 28])
+
+    def test_a_new_day_moves_nobody_of_another_campaign(self):
+        got = ask(MADE + f"""const F = await import(app + 'core/falls.js'); const sleepy = {json.dumps(SLEEPY)}; sleepy.starts = 5;
+          await db.put('campaigns', {{ id: 'far', name: 'Far' }});
+          S.setState({{ characters: [{{ id: 'kim', name: 'Kim', campaignId: 'camp' }}, {{ id: 'bo', name: 'Bo' }}, {{ id: 'zed', name: 'Zed', campaignId: 'far' }}, {{ id: 'ann', name: 'Ann', campaignId: 'a-name-she-typed' }}] }});
+          desk = await D.saveOwn(desk, sleepy, {{ on: true }}); await F.letFall(); await C.changeCampaign(desk.campaign, (c) => {{ c.day = 5; }}); await F.letFall();
+          say([(await kept())['own-sleep1'].heroes, (await lines()).filter(([p]) => 'to' in p).map((l) => l[1])])""")
+        self.assertEqual(got[0], {"kim": 3, "bo": 3, "ann": 3})
+        self.assertEqual(len(got[1]), 3)
 
     def test_the_dms_screen_lets_it_fall_and_two_screens_do_it_once(self):
         got = ask(MADE + f"""const F = await import(app + 'core/falls.js'); const E = await import(app + 'core/events.js');
@@ -257,6 +364,12 @@ class Wear(unittest.TestCase):
         self.assertEqual(got[9], [None, None, 12])
         self.assertTrue(got[10], "it is still in the hand")
 
+    def test_no_more_marks_count_than_the_table_has(self):
+        """The DM lowers the most: what is on the thing stays there, and counts no further than that."""
+        got = ask(WORN + """const w = I.wearOf(m(sword, 9), wear({ most: 3 }).tableRules);
+          say([w.n, w.attack, w.most, I.wearSays(m(sword, 9), wear({ most: 3 }).tableRules), see(kim([m(sword, 9), m(mail, 9)]), wear({ most: 3 })), I.wearOf(m(sword, 9), wear({ most: 3, end: 'broken' }).tableRules).broken])""")
+        self.assertEqual(got, [3, 3, 3, "3 of 3 marks, \u22123 to attack rolls", [3, 3, 13], True])
+
     def test_a_table_without_it_has_the_same_sheet_to_the_letter(self):
         got = ask(WORN + """const h = kim([sword, mail, shield]); const text = (x) => JSON.stringify(x, (k, v) => (typeof v === 'function' ? undefined : v));
           say([text(V.derive(h, base)) === text(V.derive(h, by({}))), text(V.derive(h, base)) === text(V.derive(h, wear())), 'tablePools' in V.derive(h, wear())])""")
@@ -282,6 +395,37 @@ class Wear(unittest.TestCase):
         self.assertIn("marks", trading.THING_FIELDS)
         got = ask("const { sameThing } = await import(app + 'core/trade.js'); console.log(JSON.stringify([sameThing(" + json.dumps(SWORD) + "," + json.dumps(worn) + "), sameThing(" + json.dumps(worn) + "," + json.dumps(worn) + ")]))")
         self.assertEqual(got, [False, True])
+
+
+@unittest.skipUnless(NODE, "needs node")
+class BeforeThePress(unittest.TestCase):
+    """What the page says a rule would move, in words for a DM."""
+
+    def moved(self, js):
+        return ask(WORN + f"""const D = await import(app + 'core/ruledesk.js'); const {{ forgeParty }} = await import(app + 'core/pregen.js'); const dread = {json.dumps(DREAD)};
+          const party = forgeParty(12, base, 7).map((h, i) => ({{ ...(h.character || h), id: 'h' + i, name: 'H' + i }})); const lines = (was, will, who = [kim([sword, mail, shield])]) => D.whatMoves(who, was, will).map((x) => x.moves.map(D.moveLine));
+          const counted = (rules, n, who) => {{ const s = by({{ 'own-dread1': {{ on: true }} }}, [{{ ...dread, steps: [], rules }}]); return {{ ...s, ruleCounts: {{ counts: {{ 'own-dread1': {{ heroes: Object.fromEntries(who.map((h) => [h.id, n])) }} }} }} }}; }};
+          {js}""")
+
+    def test_worn_out_armor_is_said_once(self):
+        got = self.moved("say(lines(wear({ end: 'broken' }), wear({ end: 'broken' }), [kim([m(mail, 3)])]).concat(lines(wear({ end: 'broken' }), base, [kim([m(mail, 3)])])))")
+        self.assertEqual(got[0][0], "Armor Class from 12 to 16")
+        self.assertFalse([x for x in got[0] if "narmored" in x], got[0])
+
+    def test_all_that_move_alike_are_one_line_and_the_attack_comes_before_a_skill(self):
+        got = self.moved("""const who = [kim([sword, mail, shield])];
+          say([lines(base, counted([{ type: 'check_bonus', each: -1 }, { type: 'attack_bonus', value: -2 }], 3, who), who)[0], lines(base, counted([{ type: 'save_bonus', each: 1 }], 2, who), who)[0]])""")
+        self.assertEqual(got[0], ["Initiative from 2 to -1", "Passive Perception from 10 to 7", "Every attack, to hit: 2 lower", "All checks: 3 lower"])
+        self.assertEqual(got[1], ["All saves: 2 higher"])
+
+    def test_no_line_is_in_the_programs_own_words(self):
+        got = self.moved("""const all = ['attack_bonus', 'damage_bonus', 'ac_bonus', 'save_bonus', 'check_bonus'].map((type) => ({ type, each: -1 })).concat([{ type: 'speed_bonus', each: -5 }]);
+          const laden = party.map((h) => ({ ...h, inventory: [...(h.inventory || []), { id: 'r', name: 'Rock', weight: 150, qty: 1 }] })); const worn = party.map((h) => ({ ...h, inventory: (h.inventory || []).map((it) => ({ ...it, marks: { wear: 3 } })) }));
+          say([lines(base, counted(all, 2, party), party), lines(base, by({ 'carrying-by-steps': { on: true } }), laden), lines(base, wear({ end: 'broken' }), worn), lines(base, wear({ weapon: 'both' }), worn),
+            lines(base, by({ attunement: { on: true, settings: { limit: 5 } } }), party)])""")
+        lines = [x for some in got for hero in some for x in hero]
+        self.assertGreater(len(lines), 80)
+        self.assertEqual([x for x in lines if re.search(r"[a-z][A-Z]|from nothing to nothing|undefined|NaN|\b\d+ (to hit|attack)", x)], [])
 
 
 PIN = {"id": "own-pin001", "family": "magic-items", "name": "Dawnpin", "kind": "tracker", "source": {"from": "own"}, "says": "", "on": "item", "whose": "dm", "range": [0, 3], "starts": 0,

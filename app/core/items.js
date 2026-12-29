@@ -47,9 +47,9 @@ export const canWear = (it) => it?.kind === 'weapon' || it?.kind === 'armor' || 
  */
 export function wearOf(item, rules) {
   const rule = rules?.get('wear');
-  const n = standOf(item, 'wear');
-  if (!rule?.state.on || !n || !canWear(item) || isVeiled(item)) return null;
+  if (!rule?.state.on || !standOf(item, 'wear') || !canWear(item) || isVeiled(item)) return null;
   const s = rule.state.settings;
+  const n = Math.min(standOf(item, 'wear'), s.most);       // the most may have come down since: the marks stay on the thing
   const off = (yes) => (yes ? n : 0);
   const weapon = item.kind === 'weapon';
   return { n, most: s.most, attack: off(weapon && ['attack', 'both'].includes(s.weapon)), damage: off(weapon && ['damage', 'both'].includes(s.weapon)),

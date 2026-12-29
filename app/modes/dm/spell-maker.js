@@ -475,7 +475,8 @@ function missingPanel(act, redraw) {
   const list = missingSpells(read.homebrew, read.spells, read.records);
   const box = el('section', { class: 'panel rivets', 'aria-label': 'Missing spells' }, el('h3', {}, `Missing spells (${list.length})`));
   if (!list.length) {
-    box.append(el('p', { class: 'empty' }, 'Every spell that your homebrew names is here.'));
+    const out = read.records.filter((r) => isName(r) && r.leftOut).length;
+    box.append(el('p', { class: 'empty' }, out ? `No spell is missing. ${out} ${out === 1 ? 'is' : 'are'} left out, see below.` : 'Every spell that your homebrew names is here.'));
     return box;
   }
   const names = (by) => { const said = by.slice(0, 3).map((b) => b.name); return by.length > 3 ? `${said.join(', ')} and ${by.length - 3} more` : inWords(said); };

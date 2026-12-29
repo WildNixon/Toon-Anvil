@@ -483,7 +483,7 @@ const TIMES = [['', 'As its text says'], ['r', 'Some rounds'], ['m1', '1 minute'
 const ROLLS = [['attack rolls', 'attack rolls'], ['saving throws', 'saving throws'], ['ability checks', 'ability checks'],
   ['attack rolls and saving throws', 'attack rolls and saves'], ['D20 Tests', 'every d20 roll']];
 const NUMBERS = [['ac_bonus', 'AC', 10], ['attack_bonus', 'To hit', 10], ['damage_bonus', 'Damage', 20], ['save_bonus', 'Saves', 10],
-  ['check_bonus', 'Checks', 10], ['speed_bonus', 'Speed, feet', 120], ['hp_max', 'Maximum HP', 200], ['hp_less', 'Most hit points lowered by', 999], ['temp_hp', 'Temporary HP', 500]];
+  ['check_bonus', 'Checks', 10], ['speed_bonus', 'Speed, feet', 120], ['hp_max', 'Most hit points raised by', 200], ['hp_less', 'Most hit points lowered by', 999], ['temp_hp', 'Temporary HP', 500]];
 
 const fresh = () => ({ key: '', name: '', says: '', numbers: {}, die: '', dieOn: ROLLS[3][0], lean: '', leanOn: ROLLS[0][0], resist: '',
   condition: '', time: '', rounds: '3', by: '', level: null, amount: null, choice: null });

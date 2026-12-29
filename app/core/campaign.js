@@ -25,11 +25,23 @@ export const CAMPAIGN_KEY = 'toonanvil.campaign';
 let lastList = [];
 let listIsNew = false;   // the last read landed
 
+/* Which read a campaign came from: they may land in another order than they were asked in. */
+let reads = 0;
+const readAs = new WeakMap();
+
+/** The campaigns as they are now. Throws when they cannot be read. */
+export async function readCampaigns() {
+  const n = reads += 1;
+  const list = await db.list('campaigns');
+  list.forEach((c) => readAs.set(c, n));
+  return list;
+}
+
 export async function listCampaigns() {
   // A read that fails is not an empty Deck. The last list that did arrive
   // stands in, so one dropped request does not tell a DM mid-session that
   // they have no campaign and offer to found one.
-  try { lastList = await db.list('campaigns'); listIsNew = true; } catch { listIsNew = false; /* the last list stands */ }
+  try { lastList = await readCampaigns(); listIsNew = true; } catch { listIsNew = false; /* the last list stands */ }
   return [...lastList];
 }
 
@@ -48,8 +60,15 @@ export async function activeCampaign(list = null) {
 
 /* The rules of the campaign being played, in the store as `tableRules`: see
    tablerules.js. Joined again only when they are other rules than before. */
-let placed = { id: undefined, laid: '', hidden: '', at: '', of: null };
+let placed = { id: undefined, laid: '', hidden: '', of: null };
 let placing = 0;
+/* The newest campaign whose rules are being put there, or are there. It is written down when that begins and not when
+   it is done: an older read may come in while the newer one still waits for the counts. */
+let newest = { id: undefined, at: '', of: null, read: 0 };
+/* Two copies of one date can differ: what a player is sent of a campaign goes by the DM's own record as well. Then the
+   one that was asked for first is the older. */
+const isOlder = (c) => Boolean(c) && c.id === newest.id
+  && (c.updatedAt < newest.at || c.updatedAt === newest.at && readAs.get(c) < newest.read);
 
 /* What the DM keeps to themselves plays on the DM's own screens too, so there the `rules-dm` record is laid
    over the campaign's. It is read once for a campaign and a seat, and again when somebody says that it changed. */
@@ -66,7 +85,7 @@ async function readOwn(c) {
 /** The DM's own record of the rules was saved here (`dm`), or on another screen (nothing: it is read again). */
 export async function heardOwnRules(dm = null) {
   own = { key: dm ? ownKey(dm) : '', dm };
-  if (dm && placed.id === dm.id) await placeRules(placed.of).catch(() => {});
+  if (dm && newest.id === dm.id) await placeRules(newest.of).catch(() => {});
 }
 
 /* The counts players may see are read once for a campaign and a seat, and again when somebody says that one
@@ -93,7 +112,7 @@ async function countsFor(c, rules) {
 /** The counts were saved here (`rec`), or moved on another screen (nothing: they are read again with the rules). */
 export async function heardCounts(rec = null) {
   tally = { key: rec ? tallyKey(rec) : '', rec };
-  if (rec && placed.id === rec.id) await placeRules(placed.of).catch(() => {});
+  if (rec && newest.id === rec.id) await placeRules(newest.of).catch(() => {});
 }
 
 /** The counts as this screen has them, for whoever is about to change one. */
@@ -121,7 +140,7 @@ export const rulesMoved = (c) => getState().tableRules === undefined || placed.i
  * Put the rules of a campaign in the store, null for one that has none or for
  * no campaign. The stamp the server gives them (`rules` of GET /api/table) goes
  * on this screen's rolls and rests from now on, so the DM can see whose phone is
- * behind. A copy older than the one they were taken from changes nothing: a slow
+ * behind. A copy older than one that was given before changes nothing: a slow
  * read may land after a change. Throws when the file of rules cannot be read, and
  * leaves the store be.
  *
@@ -129,8 +148,12 @@ export const rulesMoved = (c) => getState().tableRules === undefined || placed.i
  * what is in the store then, and nobody tells them of what lands afterwards.
  */
 export async function placeRules(c) {
-  let job = layRules(c);
-  lastPlace = job;
+  let job = lastPlace;
+  if (!job || !isOlder(c)) {
+    newest = { id: c?.id ?? null, at: c?.updatedAt || '', of: c || null, read: readAs.get(c) || 0 };
+    job = layRules(c);
+    lastPlace = job;
+  }
   let rules = await job;
   while (job !== lastPlace) {
     job = lastPlace;
@@ -141,7 +164,6 @@ export async function placeRules(c) {
 let lastPlace = null;
 
 async function layRules(c) {
-  if (c && c.id === placed.id && c.updatedAt < placed.at) return getState().tableRules;
   const mine = placing += 1;
   const stamp = session.current()?.rules || null;
   // The rules are as they were: only a count may have moved.
@@ -161,7 +183,7 @@ async function layRules(c) {
   const rules = c?.tableRules || secret ? joinRules(await dataFile(RULE_FILE), c.tableRules, { dm: secret }) : null;
   const counts = await countsFor(c, rules);
   if (mine !== placing) return getState().tableRules;
-  placed = { id: c?.id ?? null, laid: JSON.stringify(c?.tableRules ?? null), hidden, at: c?.updatedAt || '', of: c || null };
+  placed = { id: c?.id ?? null, laid: JSON.stringify(c?.tableRules ?? null), hidden, of: c || null };
   setContext({ rules: stamp });
   return lay(rules, counts);
 }

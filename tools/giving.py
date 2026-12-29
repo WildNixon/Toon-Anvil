@@ -301,20 +301,27 @@ def up_again(saves) -> dict:
 
 def keep_hp(hero, before, ended, back) -> None:
     """The maximum moved with the effects, `before` being those of a moment ago, and hit
-    points with it. Nobody is healed by one that ends and comes back, and nobody dies of it."""
+    points with it. Nobody is healed by one that ends and comes back, and nobody dies of it.
+    The maximum stays at 1 or more. `hp.under` is how much of a bite was not taken for that,
+    so that no more comes back than went."""
     more = hp_given(hero.get("effects")) - hp_given(before)
     less = hp_less(hero.get("effects")) - hp_less(before)
     if not (more or less) or not isinstance(hero.get("hp"), dict):
         return
     hp = hero["hp"] = dict(hero["hp"])
     now = _whole(hp.get("current"))
+    under = hp.pop("under", 0)
+    under = max(0, _whole(under)) if hp.get("max") == 1 else 0
     if _count(hp.get("max")):
-        hp["max"] = max(1, hp["max"] + more - less)
+        top = hp["max"] - under + more - less
+        hp["max"] = max(1, top)
+        if top < 1 and hp_less(hero.get("effects")):
+            hp["under"] = 1 - top
     if more > 0:
         hp["current"] = now + (sum(_whole(_dict(e.get("over")).get("lost")) for e in back) if back else more)
         if now <= 0 < hp["current"]:
             hero["deathSaves"] = up_again(hero.get("deathSaves"))
-    if less > 0 and _count(hp.get("max")):
+    if (less > 0 or under) and _count(hp.get("max")):
         hp["current"] = min(_whole(hp.get("current")), hp["max"])
     if more < 0:
         top = hp["max"] if _count(hp.get("max")) else now

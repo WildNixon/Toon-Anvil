@@ -2890,10 +2890,11 @@ WORLD_TYPES = {
 
 def not_theirs(ev: dict, profile: dict) -> bool:
     """What happened with an effect is the server's to write. Only that one
-    ended is also a player's to say, of their own hero: their rest did it."""
+    ended is also a player's to say, of their own hero: their rest did it. And
+    whose night it was is theirs to say of nobody else: a count may fall by it."""
     if ev.get("type") in ("effect_given", "effect_gained", "effect_back"):
         return True
-    return ev.get("type") == "effect_ended" and ev.get("characterId") not in (profile.get("characterIds") or [])
+    return ev.get("type") in ("effect_ended", "rest_long") and ev.get("characterId") not in (profile.get("characterIds") or [])
 
 
 def _campaign_subject_is_public(campaign_id, kind, payload, cache) -> bool:

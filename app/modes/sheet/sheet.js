@@ -2136,9 +2136,9 @@ function inventoryPanel(d) {
     el('div', {}, el('small', {}, 'Purse'), el('strong', {}, fromCopper(d.copper))),
     el('div', {}, el('small', {}, 'Carrying'), el('strong', {}, `${d.carried} of ${d.capacity} lb`), load,
       d.encumbrance && !/^(none|unencumbered|ok)$/i.test(d.encumbrance)
-        ? el('span', { class: 'fine' }, cap(d.encumbrance)) : null),
+        ? el('div', { class: 'fine' }, cap(d.encumbrance)) : null),
     el('div', {}, el('small', {}, 'Attuned'), el('strong', {}, `${d.attuned} of ${d.attunementLimit}`),
-      over > 0 ? el('span', { class: 'fine' }, `${over === 1 ? 'One' : over} more than this table allows. Nothing is taken off.`) : null)));
+      over > 0 ? el('div', { class: 'fine' }, `${over === 1 ? 'One' : over} more than this table allows. Nothing is taken off.`) : null)));
 
   if (getState().characterId) panel.append(tradesOf(getState().characterId));
   if (!d.inventory.length) panel.append(el('div', { class: 'art-none' }, scene('empty', 'empty-pack'), el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.')));

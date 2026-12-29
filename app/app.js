@@ -12,7 +12,7 @@ import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onLis
   classNamed, listsHere, notHere, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
 import { setContext, subscribe as onEvent } from './core/events.js';
-import { activeCampaign, heardCounts, heardOwnRules, pickActive, placeRules, rulesMoved } from './core/campaign.js';
+import { activeCampaign, heardCounts, heardOwnRules, pickActive, placeRules, readCampaigns, rulesMoved } from './core/campaign.js';
 import { derive } from './core/derive.js';
 import { settleDeathSaves } from './core/engine.js';
 import * as session from './core/session.js';
@@ -923,7 +923,7 @@ let rulesDrawn;
 let countsDrawn = null;
 async function readRules() {
   try {
-    const c = await pickActive(await again(() => db.list('campaigns')));
+    const c = await pickActive(await again(readCampaigns));
     if (rulesMoved(c) || getState().tableRules !== rulesDrawn) await session.refresh();
     await placeRules(c);
   } catch (err) {
@@ -975,7 +975,9 @@ async function watchTheTable() {
     // A seat can see heroes that a stranger at the door could not.
     const heroes = await listTogether('characters').catch(() => null);
     if (heroes) setState({ characters: heroes });
-    await readRules();     // a seat reads a campaign that a stranger may not
+    const others = await readRules();     // a seat reads a campaign that a stranger may not
+    // Nobody else draws them: whoever asks next hears that nothing has changed.
+    if (others && HERO_SCREENS.includes(getState().mode)) await renderMode();
     renderNav();
     if (!getState().ephemeral) await mountGates();
   });
@@ -1423,7 +1425,7 @@ async function findSeat() {
 /** The rules of the table before the first sheet is drawn. Lost for good after a few tries, the page opens without them and asks again. */
 async function findRules(seat) {
   try {
-    const list = await again(() => db.list('campaigns'));
+    const list = await again(readCampaigns);
     await seat;                // it brings the stamp of the rules
     await placeRules(await activeCampaign(list));
     ({ tableRules: rulesDrawn, ruleCounts: countsDrawn } = getState());

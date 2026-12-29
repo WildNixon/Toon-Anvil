@@ -185,7 +185,7 @@ export function formPart(d, { heroes, changed, redraw }) {
     } }, 'Add a height') : null));
   if (!thing) {
     out.push(legend('It falls by itself', el('div', { class: 'form-row' }, field('At a long rest, by', number(d, 'long', 'At a long rest, by', 0, COUNT_MOST)),
-      field('With each new day, by', number(d, 'day', 'With each new day, by', 0, COUNT_MOST))), el('p', { class: 'fine muted' }, '0: it does not.')));
+      field('With each new day, by', number(d, 'day', 'With each new day, by', 0, COUNT_MOST))), el('p', { class: 'fine muted' }, `0: it does not.${d.on === 'table' ? ' Heroes who rest together are one night.' : ''}`)));
   } else {
     out.push(el('label', { class: 'mech-tick' }, el('input', { type: 'checkbox', checked: d.more, onChange: (e) => { d.more = e.target.checked; changed(); } }),
       el('span', {}, 'Tell its bearer that it can become more')));

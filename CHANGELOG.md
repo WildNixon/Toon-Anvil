@@ -35,7 +35,10 @@ and are left as they are.
   You move it with plus and minus, there or on the Screen under Campaign, and it is live on every
   phone: on Now, Hero, in the encounter room, among the features and in House rules. A height that
   nobody has reached is never sent to a player, and one that is only words you can keep to
-  yourself. It can fall by itself at a long rest or with each new day. Every step is in the Story.
+  yourself. It can fall by itself at a long rest or with each new day; heroes who rest together
+  are one night of a count of the whole table. Every step is in the Story. A form you leave half
+  filled is still there when you come back, and Undo of a count you made asks first when somebody
+  has points in it.
   "Renown" is ready to be made from, and other rules that are not built yet offer the same form.
 - **Wear and repair.** Turned on, each weapon, armor and shield can get marks that take from its
   numbers until they are mended. How many, what they take, and whether a worn out thing still
@@ -48,7 +51,7 @@ and are left as they are.
   points of your own that come back at a rest, with a new level, or never.
 - **An effect can lower the most hit points.** "Give an effect", "Most hit points lowered by": hit
   points above the new maximum go with it, a second bite of the same name adds up, and it stays at
-  1 or more. A long rest gives the maximum back, unless you say that it lasts. The sheet and the
+  1 or more. A long rest gives back what was taken and no more, unless you say that it lasts. The sheet and the
   encounter room say what does it and for how long.
   A bite from a foe your players have not met adds up too, and never tells them whose it was.
 - **"Leave it out" for a missing spell.** World, Spells: a spell that your homebrew names and that

@@ -117,6 +117,38 @@ class AtTheDoor(Table):
         self.bitten(300)
         self.assertEqual(self.hp(), (1, 1))
 
+    def test_a_bite_that_takes_more_than_there_is_gives_back_what_it_took(self):
+        self.bitten(300)
+        self.off()
+        self.assertEqual(self.hp(), (1, 28))
+        self.assertNotIn("under", self.disk("characters", "bob")["hp"], "and leaves nothing behind")
+
+    def test_two_that_take_too_much_and_aid_on_top(self):
+        self.bitten(20)
+        self.bitten(20, name="Cold breath")
+        self.assertEqual(self.hp(), (1, 1))
+        self.give("ann", "aid", "bob")
+        self.assertEqual(self.hp(), (1, 1), "Aid cannot lift them while 40 are gone of 33")
+        self.off()
+        self.assertEqual(self.hp(), (1, 13))
+        self.off()
+        self.assertEqual(self.hp(), (1, 33))
+        self.off()                     # Aid is the last
+        self.assertEqual(self.hp(), (1, 28))
+
+    def test_two_of_one_name_that_take_too_much(self):
+        self.bitten(20)
+        self.bitten(20)
+        self.off()
+        self.assertEqual(self.hp(), (1, 28))
+
+    def test_a_copy_without_a_bite_that_took_too_much(self):
+        from tests._harness import table
+        self.bitten(300)
+        rec = self.disk("characters", "bob")
+        table.without_effects(rec)
+        self.assertEqual(rec["hp"], {"current": 1, "max": 28, "temp": 0})
+
     def test_beside_what_makes_it_higher(self):
         self.give("ann", "aid", "bob")
         self.assertEqual(self.hp(), (33, 33))
@@ -170,7 +202,7 @@ class WithoutAServer(unittest.TestCase):
             some = [{"id": f"e{i}", "key": f"{kind}:{name}", "name": name, "says": "", "at": "", "day": 1, "time": rng.choice([{}, {"rest": "long"}, {"rounds": rng.randint(1, 3)}, {"minutes": 60}]),
                      "from": rng.choice([{"name": "the DM", "dm": True}, {"name": "Goblin", "row": "c1"}]),
                      **rng.choice([{}, {}, {"unmet": True, "from": {"name": "Zorg", "row": "c9"}}]), "level": rng.randint(1, 3), **rng.choice([{}, {"one": True}]),
-                     "rules": rng.choice([[{"type": "hp_less", "value": rng.randint(1, 30)}], [{"type": "hp_less", "value": 4}, {"type": "hp_max", "value": 9}],
+                     "rules": rng.choice([[{"type": "hp_less", "value": rng.randint(1, 30)}], [{"type": "hp_less", "value": rng.randint(20, 300)}], [{"type": "hp_less", "value": 4}, {"type": "hp_max", "value": 9}],
                                           [{"type": "hp_max", "value": rng.randint(1, 9)}], [{"type": "ac_bonus", "value": -1}]])}
                     for i in range(rng.randint(1, 5)) for name in [rng.choice(["bite", "cold"])] for kind in [rng.choice(["own", "spell"])]]
             stories.append({"hp": {"max": 24, "current": rng.randint(0, 24)}, "some": some, "off": rng.choice(some)["id"],
@@ -185,14 +217,16 @@ class WithoutAServer(unittest.TestCase):
                 now = giving.settle_hero(now, f, {}.get, was, 1, True)[0] or now
                 out.append(now)
                 was = f
-            return [*out, giving.without(now, lambda e: e["id"] == st["off"], was)[0]]
+            return [*out, giving.without(now, lambda e: e["id"] == st["off"], was)[0], giving.without(now, lambda e: True, was)[0]]
 
         got = self.ask("""say(JSON.parse(text).map((st) => { let now = { id: 'bob', hp: st.hp }; const out = []; let was = null;
           for (const e of st.some) { now = g.layOnHero(now, e, st.fights[0]); out.push(now); }
           for (const f of st.fights) { now = g.settleHero(now, f, () => undefined, was, 1, true).hero || now; out.push(now); was = f; }
-          return [...out, g.without(now, (e) => e.id === st.off, was).hero]; }));""", stories)
+          return [...out, g.without(now, (e) => e.id === st.off, was).hero, g.without(now, () => true, was).hero]; }));""", stories)
         for i, (st, theirs) in enumerate(zip(stories, got)):
             self.assertEqual(told(st), theirs, f"story {i}")
+            self.assertTrue(all(1 <= x["hp"]["current"] <= x["hp"]["max"] or x["hp"]["current"] <= 0 for x in theirs), f"story {i}")
+            self.assertEqual(theirs[-1]["hp"], {"max": 24, "current": theirs[-1]["hp"]["current"]}, f"story {i}: with nothing on, all of it is back")
 
     def test_a_night_where_the_table_heals_slowly(self):
         """The maximum is whole again, and hit points are as the table's rule for a long rest has them."""
