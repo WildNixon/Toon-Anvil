@@ -346,10 +346,10 @@ function journalPanel() {
   const input = el('textarea', {
     onInput: (e) => journalDraft.keep(hero, { text: e.target.value }),
     placeholder: 'What will you want to remember?', 'aria-label': 'Journal entry',
-    'data-keep': 'chronicle:journal',
+    'data-keep': `chronicle:journal:${hero}`,        // the next hero in hand has words of their own
   }, begun.text);
   panel.append(input);
-  const readers = readersField({ keep: 'chronicle:readers', value: begun.for });
+  const readers = readersField({ keep: `chronicle:readers:${hero}`, value: begun.for });
   readers.select.addEventListener('change', () => journalDraft.keep(hero, { for: readers.select.value }));
   panel.append(el('label', { class: 'journal-readers' }, el('span', { class: 'eyebrow' }, 'Who can read it?'),
     readers.select, readers.note));
@@ -362,10 +362,10 @@ function journalPanel() {
         return record('journal', { text }, 'Added to the chronicle', () => {
           journalDraft.drop(hero);
           // The one on the screen now: a redraw may have replaced this one.
-          const field = container.querySelector('[data-keep="chronicle:journal"]');
+          const field = container.querySelector(`[data-keep="chronicle:journal:${hero}"]`);
           if (field) field.value = '';
           // A new line starts with you and the DM again, whatever this one was.
-          const choice = container.querySelector('[data-keep="chronicle:readers"]');
+          const choice = container.querySelector(`[data-keep="chronicle:readers:${hero}"]`);
           if (choice) choice.value = 'dm';
         }, { for: readers.select.value });
       },

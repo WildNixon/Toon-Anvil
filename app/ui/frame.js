@@ -107,7 +107,9 @@ export function focusOn(keep) {
   if (!keep) return;
   setTimeout(() => {
     const at = document.activeElement;
-    if (!isPhone() || (at && at !== document.body)) return;
+    // A sheet that shuts gives the focus to a heading when what opened it has gone.
+    const parked = at?.matches('h1, h2, h3, h4') && !at.closest('.sheet-backdrop');
+    if (!isPhone() || (at && at !== document.body && !parked)) return;
     document.querySelector(`main [data-keep="${CSS.escape(keep)}"]`)?.focus({ preventScroll: true });
   }, 0);
 }

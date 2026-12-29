@@ -186,6 +186,14 @@ class ThePack(Pack):
         self.shows(page, "Wick", ".is-shop")
         page.go_back()
         page.wait_for_selector(".is-market")
+        # Another shop on the wide screen is the one it goes on in.
+        page.click(".p-shop[data-shop='s1']")
+        page.wait_for_selector(".is-shop")
+        page.set_viewport_size({"width": 1200, "height": 820})
+        page.click("main button:has-text('The Green Jar')")
+        self.until(page, "() => document.querySelector('main [aria-pressed=true]')?.innerText.includes('Green Jar')")
+        page.set_viewport_size(SMALL)
+        self.shows(page, "The Green Jar", ".is-shop")
         self.assertEqual(page.crashed, [])
 
     def test_nothing_carried_yet(self):

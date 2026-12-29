@@ -26,11 +26,13 @@ let at = depthNow();
 let hash = globalThis.location?.hash;
 let walking = false;             // off a line that nobody uses, back to the screen under it
 
+/** The top one of this screen. One left open on another has no line here. */
+const deepest = () => Math.max(0, ...layers.map((x) => x.depth).filter(Number.isFinite));
+
 /** Put one on top. `shut` is called when Back takes it off. What this returns takes it off the list, and says nothing. */
 export function layer(shut) {
   if (!isPhone()) return () => {};
-  // One left open on another screen has no line here to stand on.
-  const top = Math.max(0, ...layers.map((x) => x.depth).filter(Number.isFinite));
+  const top = deepest();
   let depth = depthNow();
   if (depth <= top) {
     depth = top + 1;
@@ -46,7 +48,6 @@ globalThis.addEventListener?.('popstate', () => {
   const depth = depthNow();
   const was = at;
   at = depth;
-  const top = () => layers.at(-1)?.depth || 0;
   if (location.hash !== hash) {
     hash = location.hash;
     // Another screen. What is still open there belongs to no line of it.
@@ -55,14 +56,12 @@ globalThis.addEventListener?.('popstate', () => {
     return;
   }
   if (walking) {
-    walking = depth > top();
+    walking = depth > deepest();
     if (walking) history.back();
     return;
   }
-  // What lies on this screen first. What was left on another one goes only when nothing else does.
-  const over = layers.filter((x) => x.depth > depth);
-  const here = over.filter((x) => Number.isFinite(x.depth));
-  const off = (here.length ? here : over).reverse();
+  // What lies on this screen. What was left open on another one waits there, and takes no press here.
+  const off = layers.filter((x) => x.depth > depth && Number.isFinite(x.depth)).reverse();
   layers = layers.filter((x) => !off.includes(x));
   for (const one of off) one.shut();
   if (off.length) return;

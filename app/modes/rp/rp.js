@@ -189,7 +189,7 @@ function beatForm(spec) {
   spec.hero ??= getState().characterId || '';
   const was = unsaved.get(nameOf(spec));
   if (isPhone()) {
-    formSheet(!was ? spec : { ...spec, fields: spec.fields.map((f) => (f.type === 'select' || f.type === 'either' ? f : { ...f, value: was[f.key] || f.value, typed: true })) });
+    formSheet(!was ? spec : { ...spec, fields: spec.fields.map((f) => (f.typed || f.type === 'select' || f.type === 'either' ? f : { ...f, value: was[f.key] || f.value, typed: true })) });
     return;
   }
   openForm = !was ? spec : { ...spec, fields: spec.fields.map((f) => (

@@ -216,7 +216,9 @@ of the steps to this table, and this table to the code.
 | The DM asks | `app/ui/components/checkside.js` | `askCard` |
 | Roll it | `app/ui/components/checkside.js` | `askCard` |
 | Send | `app/ui/components/checkside.js` | `askCard` |
-| Help another hero | `app/modes/sheet/sheet.js` | `skillsPanel` |
+| Help another hero | `app/modes/sheet/sheet.js` | `helpButton` |
+| Checks | `app/modes/sheet/phone.js` | `hub` |
+| Tools | `app/ui/checks.js` | `PAGES` |
 | To the fight | `app/modes/dm/tonight.js` | `stagePrep` |
 | Everyone | `app/modes/dm/runner.js` | `builder` |
 | Roll initiative & start | `app/modes/dm/runner.js` | `runnerPanel` |

@@ -46,7 +46,7 @@ const draftOf = (id) => drafts.get(id) || { text: '', for: 'dm' };
 /** The same for the field of a wide screen, so that a tablet can be turned while somebody writes. */
 export const journalDraft = { of: draftOf, keep: (id, what) => { drafts.set(id, { ...draftOf(id), ...what }); }, drop: (id) => { drafts.delete(id); } };
 window.addEventListener('beforeunload', (e) => {
-  if (!isPhone() || ![...drafts.values()].some((d) => d.text.trim())) return;
+  if (![...drafts.values()].some((d) => d.text.trim())) return;
   e.preventDefault();
   e.returnValue = '';
 });

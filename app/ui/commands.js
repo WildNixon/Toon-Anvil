@@ -53,7 +53,7 @@ const picOf = (c) => (c.kind === 'spell' && art('schools', String(c.spell.school
 const levelOf = (s) => (s.level ? `Level ${s.level}` : 'Cantrip');
 /** What a way is, whatever stands before it: the list is made anew with every drawing, and a slot that comes back moves the rest. */
 const wayKey = ({ how: h, level }) => JSON.stringify([level, h.slot ? Boolean(h.slot.pact) : null, h.pool || null, Boolean(h.free), Boolean(h.ritual)]);
-const placeOf = (c) => Math.max(0, c.ways.findIndex((w) => wayKey(w) === ready?.way));
+const placeOf = (c) => (ready?.key === c.key && isReady() ? Math.max(0, c.ways.findIndex((w) => wayKey(w) === ready.way)) : 0);
 /** The way that was chosen. One that is gone leaves the first, and no tap that was meant for the other casts it. */
 function wayOf(c) {
   const way = c.ways[placeOf(c)];
@@ -159,6 +159,8 @@ function readyRows(c, { d, does, fight, at, foes, redraw, change }) {
   // With the slots gone a Ritual is still a way.
   const off = way?.how.ritual ? null : c.off;
   const go = el('button', { type: 'button', class: 'f-cmd is-go', 'data-keep': 'ready:go', disabled: Boolean(off),
+    // A key that is held down goes on pressing, and it is what made this ready.
+    onKeydown: (e) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); },
     onClick: () => { if (performance.now() - ready.at > BOUNCE_MS) run(c, way, does, redraw); } },
   el('span', { class: 'f-cmd-pic' }, picOf(c)), el('span', { class: 'f-cmd-words' }, el('strong', {}, `${yes} ${c.name}`), el('small', {}, off || (way?.how.ritual ? 'As a Ritual, no slot' : yes === 'Use' ? 'Tap again to use it' : `Tap again to ${yes.toLowerCase()}${way && isFree(way) ? ', free' : way?.how.pool ? `, ${way.words.split(', ').at(-1)}` : ''}`))));
   const back = el('button', { type: 'button', class: 'f-cmd', 'data-keep': 'ready:back', onClick: () => { const { place } = ready; unready(); redraw(); focusOn(place); } }, el('span', { class: 'f-cmd-words' }, el('strong', {}, 'Back'), el('small', {}, 'nothing is spent')));

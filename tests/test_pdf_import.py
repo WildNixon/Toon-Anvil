@@ -15,6 +15,7 @@ from unittest import mock
 from urllib.parse import quote
 
 from tests._harness import LiveServer, serve
+from tests.doors import hero_page
 from tests.test_v36_homebrew import Bench, setUpModule, tearDownModule  # noqa: F401
 import extras
 import pdf_guard
@@ -494,7 +495,7 @@ class FromDropToSheet(Bench):
             sheet = self.page(role="player", last="kim")
             sheet.goto(f"{self.base}/#sheet")
             sheet.wait_for_selector("main [data-rendered='sheet']")
-            sheet.get_by_role("button", name="Features", exact=True).or_(sheet.get_by_role("tab", name="Features", exact=True)).first.click()
+            hero_page(sheet, "features")
             self.shows(sheet, "Skin and Sinew")
             text = sheet.inner_text("main")
             for title, at, _ in want["features"]:

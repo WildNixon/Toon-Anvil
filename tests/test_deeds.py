@@ -117,6 +117,7 @@ class Sent(Screens):
         self.assertLessEqual(phone.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
         phone.wait_for_timeout(800)
         phone.click("#modes [data-place='story']")                       # the tap opens the Story and clears the card
+        phone.click("[data-door='deeds']")
         phone.wait_for_selector(".deeds li.is-hard .deed-badge:has-text('Hard')")
         self.assertEqual((card.count(), phone.locator(".deeds li").count()), (0, 1))
         desk.click("#deeds-desk button[aria-label='Do not give Kim Ironhand Natural twenty']")
@@ -124,6 +125,7 @@ class Sent(Screens):
         self.came(lambda: [e["payload"]["deed"] for e in self.story("deed_passed")], ["natural_twenty"])
         desk.reload()
         phone.reload()
+        phone.click("[data-door='deeds']")
         phone.wait_for_selector(".deeds")
         phone.wait_for_timeout(2800)
         self.assertEqual((card.count(), wait.is_visible()), (0, False))   # said once, asked once

@@ -193,6 +193,17 @@ class Ways(Play):
 
         enter("cmd:1", "ready:go")
         enter("ready:back", "cmd:1")
+        # The same where a sheet stood between: More, and the card of a spell.
+        page.focus("[data-keep='cmd:more']")
+        page.keyboard.press("Enter")
+        page.focus(".f-more-name:has(strong:text-is('Magic Missile'))")
+        page.keyboard.press("Enter")
+        self.until(page, f"() => ({FOCUS})() === 'ready:go'")
+        page.focus("[data-keep='ready:card']")
+        page.keyboard.press("Enter")
+        page.focus(".action-sheet .f-main")
+        page.keyboard.press("Enter")
+        self.until(page, f"() => ({FOCUS})() === 'cmd:more'")
         page.click("#modes [data-place='hero']")
         page.wait_for_selector("[data-door='checks']")
         enter("door:checks", "page:back")
@@ -215,6 +226,36 @@ class Ways(Play):
         page.go_back()
         page.wait_for_selector("[data-door='checks']")
         self.assertIn("#sheet", page.url)
+        page.go_back()
+        self.until(page, "() => location.hash === '#now'")
+
+    def test_a_key_held_down_casts_nothing(self):
+        self.caster()
+        page = self.phone("now", size=(360, 640))
+        page.focus("[data-keep='cmd:0']")
+        page.keyboard.down("Enter")
+        page.wait_for_selector(GO)
+        page.wait_for_timeout(400)
+        for _ in range(20):
+            page.keyboard.down("Enter")             # down again without up is a repeat
+            page.wait_for_timeout(33)
+        page.keyboard.up("Enter")
+        page.wait_for_timeout(300)
+        self.assertEqual(self.disk("characters", "kim").get("slotState", {}), {})
+        self.assertEqual(page.locator(GO).count(), 1)
+
+    def test_a_slot_chosen_for_one_spell_is_not_the_next_ones(self):
+        self.caster()
+        hero = self.disk("characters", "kim")
+        self.keep("characters", {**hero, "spells": {**hero["spells"], "prepared": ["magic-missile", "burning-hands"]}})
+        page = self.phone("now", size=(360, 640))
+        page.click("[data-keep='cmd:more']")
+        page.click(".f-more-name:has(strong:text-is('Magic Missile'))")
+        page.click(".f-ways button:has-text('Level 3')")
+        page.click("#modes [data-place='hero']")
+        page.click("[data-door='spells']")
+        page.click("[data-keep='spell:burning-hands']")
+        self.shows(page, "Cast at level 1", ".action-sheet .f-main")
 
     def test_a_page_opens_at_its_top(self):
         self.caster()
@@ -239,13 +280,53 @@ class Ways(Play):
         page.click(".sheet-x")
         page.set_viewport_size({"width": 1200, "height": 820})
         page.evaluate("() => { location.hash = 'chronicle'; }")
-        page.fill("main [data-keep='chronicle:journal']", "The bell is cracked")
+        page.fill("main [data-keep^='chronicle:journal']", "The bell is cracked")
         page.set_viewport_size({"width": 820, "height": 1180})
         self.shows(page, "The bell is cracked", "main .frame")
         page.set_viewport_size({"width": 1200, "height": 820})
         page.wait_for_selector("main .chron-side")
-        self.assertEqual(page.input_value("main [data-keep='chronicle:journal']"), "The bell is cracked")
+        self.assertEqual(page.input_value("main [data-keep^='chronicle:journal']"), "The bell is cracked")
         self.assertEqual(page.crashed, [])
+
+    def test_older_words_do_not_come_back_with_a_turn(self):
+        page = self.phone("rp", size=(820, 1180))
+        field = ".beat-form input[type=text]"
+        page.click("button:has-text('Made a promise')")
+        page.locator(field).first.fill("OLD")
+        page.click(".sheet-x")
+        page.set_viewport_size({"width": 1200, "height": 820})
+        page.wait_for_selector("main .beat-tiles")
+        page.click("button:has-text('Made a promise')")
+        page.wait_for_selector(f"main {field}")
+        self.assertEqual(page.locator(field).first.input_value(), "OLD")
+        page.locator(field).first.fill("NEW")
+        page.set_viewport_size({"width": 820, "height": 1180})
+        page.wait_for_selector(f".action-sheet {field}")
+        self.assertEqual(page.locator(field).first.input_value(), "NEW")
+
+    def test_a_journal_half_written_is_its_heros_own(self):
+        self.assertEqual(self.request("POST", "/api/table/close", {}, token=self.dm).status, 200)
+        page = self.phone("chronicle", size=(1200, 820))
+        field = "main [data-keep^='chronicle:journal']"
+
+        def to(who):
+            page.evaluate("() => { location.hash = 'sheet'; }")
+            page.wait_for_selector("main .hero-vitals")
+            page.evaluate("async (id) => { await (await import('/app.js')).selectCharacter(id); }", who)
+            page.evaluate("() => { location.hash = 'chronicle'; }")
+            page.wait_for_selector(f"main [data-keep='chronicle:journal:{who}']")
+            page.wait_for_timeout(200)
+            return page.input_value(field)
+
+        self.assertEqual(to("bo"), "")
+        page.fill(field, "BO DRAFT")
+        self.assertTrue(page.evaluate("() => !dispatchEvent(new Event('beforeunload', { cancelable: true }))"), "a reload asks first")
+        self.assertEqual(to("kim"), "")
+        self.assertEqual(to("bo"), "BO DRAFT")
+        page.click("button:text-is('Add entry')")
+        self.until(page, "() => document.querySelector(\"main [data-keep='chronicle:journal:bo']\").value === ''")
+        self.assertEqual((to("kim"), to("bo")), ("", ""))
+        self.assertFalse(page.evaluate("() => !dispatchEvent(new Event('beforeunload', { cancelable: true }))"))
 
     def test_the_words_of_a_wide_screen_are_the_whole_words(self):
         self.fight()

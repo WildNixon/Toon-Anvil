@@ -570,7 +570,7 @@ class AtTheTable(Screens):
     def test_a_journal_line_can_be_suggested(self):
         page = self.open("chronicle", token=self.kim)
         page.click(".s-write")
-        page.fill("[data-keep='chronicle:journal']", "The mill is empty at night")
+        page.fill("[data-keep^='chronicle:journal']", "The mill is empty at night")
         self.press(page, "Add to tonight")
         page.click(".s-thing:has-text('The mill is empty')")      # the line opens in a sheet
         page.click(".action-sheet .suggest summary")

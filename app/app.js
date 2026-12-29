@@ -422,9 +422,9 @@ let modeRoot = null;
 let glass = null;  // { mode, who, root } that somebody is looking at: not modeRoot while that one still reads
 let kept = null;   // { mode, fields } on their way from one repaint to the next
 
-// Words that wait for a button and not for the field to be left. Who may read
-// them goes with them.
-const FORMS = '.beat-form [data-keep], [data-keep="chronicle:journal"], [data-keep="chronicle:readers"], '
+// Words that wait for a button and not for the field to be left. The journal keeps
+// its own, by hero (modes/chronicle/phone.js).
+const FORMS = '.beat-form [data-keep], '
   + '[data-keep^="suggest:"], [data-keep^="fold:suggest:"], [data-keep^="prep:add:"], [data-keep^="next:"]';
 const waiting = new Map();   // mode -> the fields of a form it was left with
 
