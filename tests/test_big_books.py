@@ -35,6 +35,16 @@ no_pdf = unittest.skipIf(extras.missing(extras.READ_PDF + extras.WRITE_PDF), "th
 
 
 class Line(Shelf):
+    def during(self, ctx):
+        """Hold it until the test is over: enterContext() came with Python 3.11."""
+        got = ctx.__enter__()
+        self.addCleanup(ctx.__exit__, None, None, None)
+        return got
+
+    def packages(self):
+        """As if they were installed: the reading itself is played by the test."""
+        self.during(mock.patch.object(extras, "missing", return_value=[]))
+
     def kept(self):
         """Every file of the shelf, the hidden ones too."""
         return sorted(p.name for p in serve.SHELF.rglob("*") if p.is_file())
@@ -80,7 +90,7 @@ class Arrives(Line):
                 piece = bytes(min(left, 1 << 18))
                 left -= len(piece)
                 yield piece
-        self.enterContext(mock.patch.object(shelf, "shelve_file", filed))
+        self.during(mock.patch.object(shelf, "shelve_file", filed))
         tracemalloc.start()
         self.addCleanup(tracemalloc.stop)
         got = self.request("POST", "/api/shelf", raw=body(), headers={**HEAD, "Content-Length": str(size)})
@@ -148,6 +158,7 @@ class Arrives(Line):
 
     def test_the_disk_fills_before_the_book_is_written_down(self):
         """Moved home and on no list, the book took the room and no screen showed it."""
+        self.packages()
         data = b"%PDF-1.4\n" + bytes(1 << 20)
         pages = [(1, "a gazetteer")]
         for sniff in ({"return_value": pages}, {"side_effect": pdf_guard.Heavy("time")}):
@@ -172,7 +183,7 @@ class Arrives(Line):
             self.assertIsNone(self.get("/api/shelf/reading").body["room"])
 
     def test_names_and_kinds_are_refused_in_plain_words(self):
-        filed = self.enterContext(mock.patch.object(shelf, "shelve_file", side_effect=lambda *_a, name, **_k: {"file": name, "category": "options"}))
+        filed = self.during(mock.patch.object(shelf, "shelve_file", side_effect=lambda *_a, name, **_k: {"file": name, "category": "options"}))
         for name, kept in (("Vol..2.pdf", "Vol.2.pdf"), ("What now...pdf", "What now.pdf")):
             got = self.drop(b"%PDF-1.4\n" + name.encode(), name)
             self.assertEqual((got.status, got.body.get("name")), (200, kept), got.raw[:200])
@@ -227,6 +238,7 @@ class Arrives(Line):
         self.assertEqual((got.status, sorted(got.body)), (401, ["error", "needsJoin"]))
 
     def test_a_book_moved_to_another_part_never_takes_the_place_of_one_of_its_name(self):
+        self.packages()
         with mock.patch.object(shelf, "split", side_effect=lambda pdf, folder, digest: {"outputDir": str(folder), "written": {}, "pages": 1}):
             hashes = [self.request("POST", f"/api/shelf?category={part}", raw=b"%PDF-1.4\n" + part.encode(), headers={**HEAD, "X-Filename": "Same.pdf"}).body["hash"]
                       for part in ("settings", "adventures")]
@@ -308,8 +320,8 @@ for n in range(25):
 
     def test_the_server_stays_while_a_book_is_read_for_somebody_who_left(self):
         srv = mock.Mock()
-        self.enterContext(mock.patch.multiple(serve, IDLE_NAP=0.01, LAST_SEEN=time.time() - 9999))
-        self.enterContext(mock.patch.object(serve, "_overslept", return_value=False))
+        self.during(mock.patch.multiple(serve, IDLE_NAP=0.01, LAST_SEEN=time.time() - 9999))
+        self.during(mock.patch.object(serve, "_overslept", return_value=False))
         with mock.patch.object(pdf_guard, "reading", return_value=[{"hash": "a"}]) as asked:
             watch = threading.Thread(target=serve._idle_watch, args=(srv, 0.05), daemon=True)
             watch.start()
@@ -344,7 +356,7 @@ class Together(Line):
 
     def test_the_same_book_twice_is_read_once_and_the_second_can_follow(self):
         data = pdfs.CASES["word_like"]()[0]
-        readers = self.enterContext(mock.patch.object(pdf_guard, "_start", side_effect=pdf_guard._start))
+        readers = self.during(mock.patch.object(pdf_guard, "_start", side_effect=pdf_guard._start))
         got = sorted(self.both(data, data), key=lambda r: r.status)
         self.assertEqual([r.status for r in got], [200, 409])
         self.assertEqual(got[1].body["hash"], got[0].body["hash"])
@@ -354,7 +366,7 @@ class Together(Line):
         self.assertEqual(self.get("/api/shelf/book/nothing").status, 404)
 
     def test_the_table_plays_on_while_a_book_is_read(self):
-        self.enterContext(mock.patch.multiple(pdf_guard, SILENCE=4.0))
+        self.during(mock.patch.multiple(pdf_guard, SILENCE=4.0))
         got = []
         t = threading.Thread(target=lambda: got.append(self.request("POST", "/api/shelf", raw=pdfs.endless(), headers={**HEAD, "X-Upload": "mine"})))
         t.start()
@@ -404,7 +416,7 @@ class Together(Line):
             at.set()
             go.wait(20)
             return really(*a)
-        self.enterContext(mock.patch.object(pdf_guard, "_watched", slow))
+        self.during(mock.patch.object(pdf_guard, "_watched", slow))
         t = threading.Thread(target=lambda: self.post("/api/shelf/retry", {"hash": digest}))
         t.start()
         at.wait(10)
@@ -475,7 +487,7 @@ class Together(Line):
                 return really(job, ask, mine)
             finally:
                 seen.extend((r["job"], r["page"], r["pages"]) for r in pdf_guard.reading())
-        self.enterContext(mock.patch.object(pdf_guard, "_watched", watched))
+        self.during(mock.patch.object(pdf_guard, "_watched", watched))
         self.drop(pdfs.big_book(8)[0])
         job, page, pages = seen[-1]
         self.assertEqual((job, page), ("book", pages))
@@ -484,7 +496,7 @@ class Together(Line):
     def test_a_book_that_is_read_again_says_how_many_pages_there_are(self):
         """After a restart nobody looks what kind of book it is, and only the reader itself can say it."""
         digest = self.cut_off(pdfs.big_book(8)[0])
-        self.enterContext(mock.patch.object(pdf_guard, "_lengths", {}))
+        self.during(mock.patch.object(pdf_guard, "_lengths", {}))
         seen = []
         really = pdf_guard._watched
 
@@ -493,7 +505,7 @@ class Together(Line):
                 return really(job, ask, mine)
             finally:
                 seen.extend((r["job"], r["page"], r["pages"]) for r in pdf_guard.reading())
-        self.enterContext(mock.patch.object(pdf_guard, "_watched", watched))
+        self.during(mock.patch.object(pdf_guard, "_watched", watched))
         self.assertEqual(self.post("/api/shelf/retry", {"hash": digest}).body["error"], None)
         ((job, page, pages),) = seen
         self.assertEqual((job, page), ("book", pages))
@@ -542,12 +554,12 @@ class OnThePage(Bench):
             go.wait(30)
             pdf_guard._now.pop(digest, None)
             return really(pdf, folder, digest)
-        self.enterContext(mock.patch.object(shelf, "split", split))
+        self.during(mock.patch.object(shelf, "split", split))
         return go
 
     def test_the_stages_a_second_press_and_a_page_loaded_anew(self):
         go = self.slowly()
-        sent = self.enterContext(mock.patch.object(serve.Handler, "_receive_book", autospec=True, side_effect=serve.Handler._receive_book))
+        sent = self.during(mock.patch.object(serve.Handler, "_receive_book", autospec=True, side_effect=serve.Handler._receive_book))
         page = self.bench()
         data = pdfs.CASES["word_like"]()[0]
         self.drop_file(page, data, times=2)
@@ -611,7 +623,7 @@ class OnThePage(Bench):
         def slow(handler, n, put):
             gate.wait(20)
             return really(handler, n, put)
-        self.enterContext(mock.patch.object(serve.Handler, "_receive_book", slow))
+        self.during(mock.patch.object(serve.Handler, "_receive_book", slow))
         self.drop_file(page, b"%PDF-1.4\n" + bytes(24 << 20))
         page.locator("[data-on-its-way]", has_text=re.compile(r"^Sending it: \d+% of 25 MB\.$")).wait_for()
         page.get_by_role("button", name="Stop Volume.pdf").click()
