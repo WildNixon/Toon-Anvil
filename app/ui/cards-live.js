@@ -118,6 +118,7 @@ export function heroMoved(was, now) {
   if (!player() || !was || was.id !== now.id || !heroIds().includes(now.id)) return;
   const healed = (Number(now.hp?.current) || 0) - (Number(was.hp?.current) || 0);
   if (healed > 0 && was.hp?.max === now.hp?.max) toast(`${now.name || 'You'}: ${sign(healed)} hit points`, 'ok');
+  if (!was.inspiration !== !now.inspiration) toast(now.inspiration ? 'You have Heroic Inspiration' : 'Your Heroic Inspiration is gone', 'ok');
   heard(was, now);
   const had = new Set((was.inventory || []).map((i) => i?.id));
   for (const it of now.inventory || []) {

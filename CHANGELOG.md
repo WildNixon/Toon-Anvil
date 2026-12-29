@@ -16,6 +16,12 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **What a fight was worth in XP.** When the foes are out, and after the fight, the DM's screen says
+  the XP of the foes that were beaten and what that is for each hero. It names a foe with no XP
+  written, and says who was not beaten. The DM's Story keeps it. No player is sent it.
+- **The DM can give Heroic Inspiration** and take it back, under "Heroic Inspiration" in the party's
+  table. The hero's phone shows it at once, and it is in the Story. A hero who has it is not given a
+  second.
 - **Mechanics: magic items have a family of their own**, and 52 more rules stand in the list. They
   are not built yet and say so, with what a table can do for now. "Poison" and "disease" each
   find all the rules about both.

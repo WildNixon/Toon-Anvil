@@ -427,6 +427,9 @@ export function describe(type, p = {}) {
     case 'save_rolled': return `${p.who || 'Someone'} rolled ${p.total} on a save${p.by === 'hand' ? ', with real dice' : ''}`;
     case 'reaction_called': return `${p.who || 'Someone'} called a reaction${p.what ? `: ${p.what}` : ''}`;
     case 'rest_short':  return 'Took a short rest';
+    // The DM's hand: a hero who gets or spends it by themselves has the label.
+    case 'inspiration_gained': return p.by === 'dm' ? 'Got Heroic Inspiration from the DM' : EVENT_TYPES[type].label;
+    case 'inspiration_spent':  return p.by === 'dm' ? 'The DM took Heroic Inspiration back' : EVENT_TYPES[type].label;
     case 'effect_given':  return `Gave ${p.name} to ${inWords(p.to || [])}`;
     case 'effect_gained': return p.from ? givenWords({ name: p.name, from: { name: p.from } }) : `${p.name}`;
     case 'effect_ended':  return `${p.name} ${{ concentration: `ended: ${p.from || 'the giver'} stopped concentrating`,

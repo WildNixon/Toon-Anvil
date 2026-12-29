@@ -907,7 +907,8 @@ export function addMonsters(monster, count = 1) {
       ...(group ? { group } : {}),
       ...(legendary ? { legendary: { max: legendary, left: legendary } } : {}),
       ...(recharge.length ? { recharge: structuredClone(recharge) } : {}),
-      xp: monster.xp || CR_XP[monster.cr] || 0,
+      // Null where neither is written. A CR 0 creature may be worth 0, and that is an answer.
+      xp: monster.xp || (monster.cr === 0 && monster.xp === 0 ? 0 : CR_XP[monster.cr] ?? null),
       // Number from the BASE name. instantiate() already appends an index for
       // everything past the first, so reusing its name gave "Goblin Warrior 3 3"
       // - and left the first one unnumbered while its siblings were numbered.
@@ -954,7 +955,7 @@ export function remove(id) {
   const c = state.combatants.find((x) => x.id === id);
   // Untouched is a slip of the hand; hurt or down was part of the fight.
   if (state.started && c && (c.kind === 'pc' || c.hp < c.hpMax)) {
-    state.gone.push({ side: c.side, kind: c.kind, level: c.level, xp: c.xp, hp: c.hp });
+    state.gone.push({ side: c.side, kind: c.kind, level: c.level, xp: c.xp, hp: c.hp, name: c.name, characterId: c.characterId });
   }
   // A condition the fight was counting has nobody to count it now.
   const theirs = timedOn(state.timers.filter((t) => t.on === id));
@@ -991,6 +992,7 @@ export function rollInitiative() {
   state.started = true;
   state.fightId = `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   state.gone = [];
+  overXp = null;
   state.notes = null;
   state.asked = [];
   state.early = rules3.earlyOf(heardAt, Date.now());
@@ -1077,15 +1079,47 @@ export function fightReport() {
     down: party.filter(isDown).length,
     xp,
     // Foes typed in by hand have no challenge rating, so the answer is a floor.
-    unrated: foes.filter((c) => !c.xp).length,
+    unrated: foes.filter((c) => c.xp == null).length,
     difficulty: fightDifficulty(xp, party.map((c) => c.level).filter(Boolean)),
   };
+}
+
+/**
+ * What the fight is worth, from the XP of the foes that were beaten: { earned,
+ * heroes, each, up, more, none }. `up` foes are not beaten and hold `more`;
+ * `none` are the names of those with no XP written. Null when no foe was in it.
+ */
+export function fightXp() {
+  const all = [...state.combatants, ...state.gone];
+  const foes = all.filter((c) => c.side === 'enemy' && c.kind !== 'pc');
+  if (!foes.length) return null;
+  const sum = (some) => some.reduce((n, c) => n + (c.xp || 0), 0);
+  const [beaten, up] = [foes.filter((c) => (c.hp ?? 0) <= 0), foes.filter((c) => c.hp > 0)];
+  // Taken out and put back in, a hero is there twice and shares once.
+  const heroes = new Set(all.filter((c) => c.kind === 'pc').map((c) => c.characterId || c.name || c)).size;
+  const earned = sum(beaten);
+  return { earned, heroes, each: heroes ? Math.floor(earned / heroes) : null, up: up.length, more: sum(up),
+    none: [...new Set(foes.filter((c) => c.xp == null).map((c) => c.name || 'a foe'))] };
+}
+
+/** The XP of the last fight, on the DM's screen until the next one begins. The Story keeps it. */
+let overXp = null;
+
+/** The same in words, for the DM alone: runnerPanel draws it on no player's screen. */
+function xpLines(got, title) {
+  const n = (x) => x.toLocaleString();
+  const lines = [`${title}: ${n(got.earned)} XP${got.each === null ? '' : got.heroes === 1 ? ' for the one hero in it' : `, ${n(got.each)} for each of the ${got.heroes} heroes`}.`];
+  if (got.up) lines.push(`${got.up} not beaten and not counted${got.more ? `, worth ${n(got.more)} XP more` : ''}.`);
+  if (got.none.length) lines.push(`No XP is written for ${inWords(got.none)}, so that is not counted.`);
+  return el('div', { class: 'fight-xp', 'data-xp': '', role: 'status' }, el('p', {}, el('strong', {}, lines[0])),
+    el('p', { class: 'muted fine' }, [...lines.slice(1), 'Only you see this.'].join(' ')));
 }
 
 /** Over: write down how it went, then clear it here and on every phone. */
 export function endFight() {
   if (state.started) {
-    const report = fightReport();
+    overXp = fightXp();
+    const report = { ...fightReport(), ...(overXp && { earned: overXp.earned, heroes: overXp.heroes }) };
     if (report.outcome === 'won') sfx.play('fight-won');
     log('encounter_end', report, { characterId: null }).catch(() => {
       toast('How the fight ended could not be saved to the Story', 'bad');
@@ -2143,6 +2177,9 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   }
   head.append(say, controls);
   panel.append(head);
+  const foesOut = state.started && !state.combatants.some((c) => c.side === 'enemy' && c.kind !== 'pc' && c.hp > 0);
+  const xp = foesOut ? fightXp() : empty ? overXp : null;
+  if (xp) panel.append(xpLines(xp, foesOut ? 'The foes are out' : 'The last fight'));
 
   if (!empty) {
     // What the last step did, what a player is calling, and the save being
