@@ -177,17 +177,17 @@ what.
 
 ## 6. The rest of the phone, later
 
-The same frame, screen by screen, worst first by the measurements above. Each is a piece of work
-of its own and none is started.
+The same frame, screen by screen, worst first by the measurements above. All are now laid out,
+in sections 6a to 6g. Each is a piece of building work of its own and none is started.
 
 | Order | Screen | What the measurement shows | What the frame asks |
 |---|---|---|---|
 | 1 | Hero | 4.8 screens long, 65 things to press, 13 sizes of letters | Laid out in section 6a |
 | 2 | Story | 2.5 screens | Laid out in section 6b |
-| 3 | Now | 2.1 screens | The same four buttons and More as the fight room |
-| 4 | Roleplay | 2.0 screens | What you can say at the bottom, what was said above it |
-| 5 | Party | 1.7 screens, 9 sizes of letters | One screen |
-| 6 | Pack and Market | 1.5 screens, 4 things under 44 pixels | Make those four bigger |
+| 3 | Now | 2.1 screens | Laid out in section 6c |
+| 4 | Roleplay | 2.0 screens | Laid out in section 6d |
+| 5 | Party | 1.7 screens, 9 sizes of letters | Laid out in section 6e |
+| 6 | Pack and Market | 1.5 screens, 4 things under 44 pixels | Laid out in sections 6f and 6g |
 | 7 | Every screen | 16 sizes of letters in all | The six sizes of section 1 |
 
 ## 6a. The Hero screen
@@ -312,6 +312,144 @@ a colour.
 **Wiring.** Nothing new is kept and nothing changes in who writes what. Today only a player's
 phone can mark the start of a session. Letting the DM's page do it when the table opens would be
 a change of its own, and is not part of this.
+
+## 6c. The Now screen
+
+Drawings 19 to 22 of the layout page.
+
+**Today, measured** at 360 by 740. The screen is 1,557 pixels long, two screens.
+
+| Part | Starts at | Height | Things to press |
+|---|---|---|---|
+| The world: day, place, weather | 76 | 99 | 1 |
+| Hit points, a second time | 189 | 107 | 1 |
+| Roll mode | 320 | 70 | 3 |
+| What you can do | 403 | 336 | 9 |
+| What you can spend | 754 | 310 | 6 |
+| Conditions, rests, Inspiration | 1,080 | 203 | 20 |
+| Your rolls | 1,313 | 104 | 1 |
+
+- **The last row of spells is under the menu.** Burning Hands and Misty Step cannot be seen
+  without scrolling.
+- **What the DM has just asked for is not here.** A check the DM calls for arrives as a notice,
+  and the screen itself does not change.
+- **A round button floats over the spells**, on top of Fireball.
+
+**One frame for a fight and for the time between.** Now gets the fight room's rows, in the same
+places and at the same heights. When a fight begins the scene changes and End turn takes the
+place of the bottom row; nothing else moves.
+
+| Band | Row | Height | What it holds | In a fight this row is |
+|---|---|---|---|---|
+| Read | The hero's bar | 56 | As everywhere | The same |
+| Read | Where you are | 44 | Day, place, weather | Round and whose turn |
+| Look | The scene | 212 and up | The place, the party standing in it, and whatever waits on you | The four places |
+| Do | The words | 48 | Your last roll with its sum, or how many things wait | What a tap on a foe means |
+| Do | Tabs | 44 | Act, Powers, Items, Checks | The same |
+| Do | Your three, and More | 120 | The same pinned three | The same |
+| Do | Two buttons | 56 | A check, and Rest | End turn |
+| | The menu | 60 | Five places | The same |
+
+**What waits on you comes as a card.** A card lies on the scene, says what it is, and carries its
+own answer as buttons. Cards stack with the newest on top and a count. A card is answered with a
+button, never thrown away with a swipe, so nothing is dismissed by a slip of the thumb. "Later"
+puts it under the others; "See all" lists them.
+
+| Card | Its buttons | Does the app send this today? |
+|---|---|---|
+| The DM asks for a check | Roll, Later | Yes |
+| A deed is earned | See it | Yes |
+| Told by the DM | Read, and Keep in journal | Yes |
+| A fight begins | To the fight | Yes |
+| The DM hands you something | Take it | No. New, and later |
+| Another hero offers a trade | Accept, Decline | No. New, and later |
+
+**What moves.** The second hit points box goes. The roll mode goes into the forecast. "What you
+can spend" is the dots on each command, and in full behind Powers. Conditions are marks on your
+own figure. Rest and a check get the bottom row. Inspiration stays on Hero. The floating round
+button goes: what it opened is the bottom row now.
+
+**Before and after.**
+
+| | Today | Planned |
+|---|---|---|
+| Length | 2.1 screens | 1 |
+| Spells hidden under the menu | 2 of 8 | 0. Three pinned, the rest behind More |
+| What the DM asked for | A notice that passes | A card that stays until answered |
+| Same places as in a fight | No | Yes |
+
+**Wiring.** Nothing new is kept for the four cards the app already sends: each is drawn from a
+thing the phone already receives. A card "put off" is remembered on that phone only. The two new
+cards need new things sent and are not part of this.
+
+## 6d. Roleplay
+
+Drawing 23. Today: 2.0 screens, 19 things to press. The first screen is nine buttons for recording
+things, and what is still open starts under the menu.
+
+| Band | Row | Height | What it holds |
+|---|---|---|---|
+| Read | The hero's bar, then Story with Chronicle and Roleplay | 104 | As on Story |
+| Look | Loose ends | 240 and up | What is still open, newest first, each saying what kind it is and when |
+| Do | What just happened? | 236 | Six buttons, two by three: met someone, made a promise, learned a secret, quest progress, made a choice, went somewhere |
+
+**Settling is a tap on the thing settled.** Today three more buttons, "Kept a promise", "Used a
+secret" and "Finished a quest", sit beside the six, and each then asks which one. A tap on the
+loose end itself opens its sheet with the fitting answer. Nine buttons become six.
+
+## 6e. Party
+
+Drawing 24. Today: 1.7 screens, 11 things to press, 9 sizes of letters. A picture of the place
+fills the top of the screen, each hero has a hit point flask of their own, and two tabs follow.
+
+| Band | Row | Height | What it holds |
+|---|---|---|---|
+| Read | The hero's bar, then day, place and weather | 100 | The same line as on Now |
+| Look | The party | 68 each | One row for each hero: figure, name, class, a bar and a word for hit points, AC, conditions |
+| Do | A line of words | 48 | Whether a fight is running. In a fight it is a button that goes to the fight |
+| Do | Four doors | 136 | All numbers, Dice at the table, Party chest, Help a friend |
+
+Four heroes fit at 640 tall. With five or six the rows shrink to 56, which fits six at 740; on a
+shorter phone the list of heroes scrolls and the doors stay put.
+A tap on a hero opens what you can do for them: give something, or help.
+
+## 6f. Pack
+
+Drawings 25 and 26. Today: 1.5 screens with three things in the pack, 25 things to press, and
+three of them under 44 pixels: the "Equipped" boxes. Each thing takes about 150 pixels, because
+every row carries its own buttons.
+
+| Band | Row | Height | What it holds |
+|---|---|---|---|
+| Read | The hero's bar, then Carried and Market, and the purse | 104 | The purse is shown on both |
+| Read | Three numbers | 44 | Carrying, attuned, how many things |
+| Look | The things | 60 each | Picture, name, what it does in a few words, and a mark if it is in hand, worn or attuned |
+| Do | Along the bottom | 56 | All, Worn, To use, and "Give or trade" |
+
+**A tap on a thing opens it.** The sheet says what it would do right now ("you are at 20 of 20,
+so it would be wasted"), gives its one likeliest use as a big button, and puts Give, To the chest
+and Drop below. Six things show on a screen where two do today. The small "Equipped" boxes go:
+wearing or holding is a button in the sheet, 48 pixels high.
+
+## 6g. Market
+
+Drawings 27 and 28. Today: 1.5 screens, 18 things to press, one under 44 pixels. A picture of the
+place fills the middle of the first screen, and the buttons for selling run off its right edge.
+
+| Band | Row | Height | What it holds |
+|---|---|---|---|
+| Read | The hero's bar, then Carried and Market, and the purse | 104 | |
+| Read | Where you are | 36 | The place, and how its prices run |
+| Look | The shops | 84 each | Only shops the DM has opened. Each says what it sells and what you can afford there |
+| Do | Two doors | 72 | Sell, and the party chest |
+
+**Buying cannot overspend.** A tap on a thing opens a sheet with a count. The plus locks at what
+the purse and the shop allow, and the sheet says so. Under it: the cost, the purse after, the
+weight after. A thing the purse cannot reach stays listed with its price struck through, so a
+player sees what to save for.
+
+**Wiring for 6d to 6g.** Nothing new is kept and nothing changes in who writes what. Only the DM
+opens a shop, as now.
 
 ## 7. How we will know it worked
 
