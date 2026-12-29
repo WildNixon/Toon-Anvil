@@ -166,6 +166,8 @@ out.high = await says(brew('q', 'fighter', ac(17)));
 out.cleric = await says(brew('q', 'cleric', ac(15)));
 out.half = await says(brew('q', 'fighter', ac(5), tough));
 out.third = await says(brew('q', 'fighter', ac(5), ac(6), tough));
+out.named = await says(brew('q', 'fighter', { ...ac(5), name: 'Greatsword' }));
+out.rare = (await judge(brew('q', 'fighter', f('Awake', { type: 'condition_immunity', conditions: ['unconscious'] })), { campaign: W })).idle ?? null;
 out.twice = (await judge(brew('q', 'fighter', f('One', { type: 'hp_bonus', value: 'level' }), f('Two', { type: 'save_bonus', value: 6 })), { campaign: W })).idle ?? null;
 """, 500)
         for name in ("low", "high", "cleric"):
@@ -174,6 +176,8 @@ out.twice = (await judge(brew('q', 'fighter', f('One', { type: 'hp_bonus', value
             self.assertIn("just as its class does without it", thin, name)
             self.assertEqual(seen, "0 of its 1 features are in the measure. Left out: 1 that changed nothing in any fight.")
         self.assertEqual(got["heal"][0], "thin", "and a rule that no fight plays")
+        self.assertEqual((got["named"][0], got["named"][3]), ("thin", [0]), "a weapon of that name was swung, the rule did nothing")
+        self.assertIsNone(got["rare"], "it counted in some of the fights, though not in the first 300 fights")
         self.assertIsNone(got["twice"])
         self.assertEqual(got["half"][2:4], ["1 of its 2 features is in the measure. Left out: 1 that changed nothing in any fight.", [0]])
         self.assertEqual((got["third"][0], got["third"][3]), ("thin", [0, 1]), "less than half of it is left")

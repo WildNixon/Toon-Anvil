@@ -202,27 +202,26 @@ async function measure(cfg, seeds, pause = null) {
   return got;
 }
 
-/** With so many sets of dice a feature that never changed a fight is called idle: over 300 fights. */
-const SURE = 3;
+/** A feature is called idle when it changed no fight with any of the dice its answer comes from. */
+const SURE = HOW_WRITTEN.seeds;
 /** The first campaigns behind some means, for idleIn(). */
 const runsOf = new WeakMap();
 /**
  * The features of a subclass that a fight could show and that changed nothing in any, by their place: an
  * armour class for whoever wears better armour, a rule whose moment never came. A feature is taken out,
- * and the same dice are thrown again; one that was seen at work is not tried. What is idle stays out while the
- * next is tried, so of two that do the same thing one is at work. It costs a campaign for each that is
- * felt without being named in the first, and SURE for each idle one. `runs`: the first of the subclass as it is.
+ * its name with it, for some are played by their name, and the same dice are thrown again. What is idle stays
+ * out while the next is tried, so of two that do the same thing one is at work. It costs a campaign for each
+ * that is at work, more for one that is seldom felt, and SURE for each idle one.
  */
 export async function idleIn({ brew, runs = [], sources, monsters, spells, mechanics, maxLevel = 20, campaign = null, pause = null }) {
   const book = { spells, mechanics, notCast: campaign?.notCast?.spells };
   const spent = spentBy(brew.features, book, campaign);
-  const seen = runs[0]?.coverage?.features || {};
   const idle = [];
   const three = ({ metrics: m }) => JSON.stringify([m.hits, m.hurt, m.helps]);
   for (const [i, f] of brew.features.entries()) {
     const rules = (f.effects || []).filter((e) => e.type !== 'narrative_only');
-    if (!rules.some((e) => inFight(e, spent, book, campaign)) || [f.name, ...rules.map((e) => e.name)].some((name) => seen[name])) continue;
-    const less = { ...brew, features: brew.features.map((x, k) => (k === i || idle.includes(k) ? { ...x, effects: [] } : x)) };
+    if (!rules.some((e) => inFight(e, spent, book, campaign))) continue;
+    const less = { ...brew, features: brew.features.map((x, k) => (k === i || idle.includes(k) ? { ...x, name: `(${k + 1})`, effects: [] } : x)) };
     let same = runs.length > 0;
     for (let seed = 0; same && seed < Math.min(SURE, runs.length); seed += 1) {
       same = three(playFitted({ classId: String(brew.class).toLowerCase(), subclassId: brew.id, seed, maxLevel, monsters, spells, mechanics, campaign, sources: { ...sources, homebrew: [less] } })) === three(runs[seed]);
