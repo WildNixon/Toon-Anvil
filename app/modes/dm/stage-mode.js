@@ -18,7 +18,7 @@ import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { activeCampaign, changeCampaign, castOf } from '../../core/campaign.js';
 import { keepPages, moveLore } from '../../core/pages.js';
-import { recover, hearFight, hearTable } from './runner.js';
+import { recover, hearFight, hearTable, startFight, turn } from './runner.js';
 import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
 import * as stage from './stage.js';
@@ -38,8 +38,14 @@ let campaign = null;
 let npcs = [];
 const kept = keepPages();   // the pages, only for the row at the top
 let pagesRead = false;
+/** What the row does with the fight, here where it stands. */
+const inHand = {
+  fight: async () => { await startFight(); draw(); },
+  // The step is on the screen at once. What it ended on a hero is saved after it.
+  turn: async () => { const step = turn(1); draw(); await step; draw(); },
+};
 /** The row says what is next by these. Before the pages are here it would say that there is no scene. */
-const tellRow = () => { if (pagesRead && container.dataset.rendered === 'dm-stage') life.tell({ campaign, pages: kept.all() }); };
+const tellRow = () => { if (pagesRead && container.dataset.rendered === 'dm-stage') life.tell({ campaign, pages: kept.all(), stage: inHand }); };
 let lateQuests = false;   // they came after the first draw, so they stand last in the rail
 const AROUND_MS = 150;    // what a small world needs, and nobody sees
 

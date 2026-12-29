@@ -68,34 +68,6 @@ function watchLook(at) {
   eyes.observe(at);
 }
 
-/* ---------- a press that outlives a redraw ---------- */
-
-// The table moves on while a finger is down, and what was pressed is drawn anew
-// under it. The browser then makes no click of it. The same control, known by
-// its data-keep, still under the finger, takes the press.
-let down = null;                 // { node, keep, id, x, y }
-const listen = (what, fn) => globalThis.document?.addEventListener(what, fn, true);
-const controlAt = (node) => node?.closest?.('button[data-keep]');
-listen('pointerdown', (e) => {
-  const node = isPhone() && e.isPrimary ? controlAt(e.target) : null;
-  down = node && { node, keep: node.dataset.keep, id: e.pointerId, x: e.clientX, y: e.clientY };
-});
-listen('pointercancel', () => { down = null; });
-listen('pointerup', (e) => {
-  const was = down;
-  down = null;
-  if (!was || was.id !== e.pointerId || was.node.isConnected || Math.hypot(e.clientX - was.x, e.clientY - was.y) > 12) return;
-  const now = controlAt(document.elementFromPoint(e.clientX, e.clientY));
-  if (now?.dataset.keep !== was.keep) return;
-  let made = false;
-  const heard = () => { made = true; };
-  document.addEventListener('click', heard, true);
-  setTimeout(() => {
-    document.removeEventListener('click', heard, true);
-    if (!made && now.isConnected) now.click();
-  }, 40);
-});
-
 /* ---------- pages behind a door ---------- */
 
 /**

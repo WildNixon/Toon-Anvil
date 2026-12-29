@@ -754,7 +754,13 @@ class OpenForHours(Browser):
                         break
                     page.wait_for_timeout(50)
                 self.assertTrue(held, "nothing was read, so this proved nothing")
-                left = page.locator(thing).count()
+                # A read of something else may be held first, and until the hero's own record came the last one is in hand still.
+                self.until(page, "async (id) => (await import('/core/store.js')).getState().characterId === id", arg=other)
+                for _ in range(20):
+                    left = page.locator(thing).count()
+                    if not left:
+                        break
+                    page.wait_for_timeout(50)
                 page.unroute("**/api/**")
                 for r in held:
                     r.fallback()

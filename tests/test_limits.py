@@ -255,6 +255,7 @@ class SetUpAndRun(screen.Bell):
         self.shows(page, "Playing now")
         self.shows(page, screen.READ)
         page.click("[data-keep='scr:setup']")
+        page.click("[data-keep='scr:fold:numbers'] > summary")          # under the board, while it is got ready
         self.shows(page, "Still to do")
         self.assertEqual(page.crashed, [])
 

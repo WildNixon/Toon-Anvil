@@ -201,6 +201,7 @@ export const OF_A_RULE = ['rule_changed', 'rule_step', 'rule_roll'];
 const uid = () => `e-${[...crypto.getRandomValues(new Uint8Array(16))].map((b) => b % 10).join('')}`;
 
 function makeEvent(type, payload, opts) {
+  const unmet = [...(context.unmet?.() || []), ...(opts.unmet ? ['giver'] : [])];
   return {
     id: opts.id || uid(),
     ts: new Date().toISOString(),
@@ -217,6 +218,9 @@ function makeEvent(type, payload, opts) {
     summary: opts.summary || describe(type, payload),
     tags: opts.tags || [],
     ...(opts.for ? { for: opts.for } : {}),
+    // Who is lined up that no player has met. The server says if this line tells of one: stamp_events().
+    // 'giver': who laid the effect is one of them, whether or not they are lined up still.
+    ...(db.mode === 'server' && unmet.length ? { unmet } : {}),
     ...(context.rules && RULE_STAMPED.includes(type) ? { rules: context.rules } : {}),
     payload,
   };
@@ -245,6 +249,7 @@ export async function setReaders(line, to) {
  * @param {object} [opts]  {summary, tags, characterId, campaignId, actor, for, id}.
  *   characterId null means nobody's; left out, it is the hero in hand.
  *   `for` says who reads it, on the few types that have readers (READERS).
+ *   `unmet`: the effect it tells of was laid by a foe no player has met.
  */
 export async function log(type, payload = {}, opts = {}) {
   if (!EVENT_TYPES[type]) {

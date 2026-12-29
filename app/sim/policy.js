@@ -117,7 +117,7 @@ function slotToSpend(character, derived, level, over) {
  * free, or free while a pool lasts, is cast so. For the standard classes
  * everything is a slot, as it always was here.
  */
-function priceOf(ctx, entry, spell, over) {
+export function priceOf(ctx, entry, spell, over) {
   const { character, derived, own } = ctx;
   if (own && entry.pool && entry.pool !== own.points?.pool) {
     const pay = { resource: entry.pool, amount: 1 };

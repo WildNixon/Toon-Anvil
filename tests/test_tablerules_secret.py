@@ -110,8 +110,10 @@ class WhatASeatIsSent(Ruled):
             for path, res in self.fetched(token, more):
                 with self.subTest(who, path=path):
                     self.assertIsNotNone(res.status)
+                    # A cursor is 44 random bytes in hex, and those spelled 777123 once.
+                    told = re.sub(rb'"cursor": "[0-9a-f]{88}"', b'"cursor": ""', res.raw)
                     for word in SECRETS:
-                        self.assertNotIn(word.encode(), res.raw)
+                        self.assertNotIn(word.encode(), told)
                     self.assertNotIn(b"rules-dm", res.raw)
         whole = b"".join(res.raw for _, res in self.fetched(self.dm))
         self.assertEqual([w for w in SECRETS if w.encode() not in whole], ["Dread"], "the rest is there, and the DM reads it")
@@ -469,7 +471,14 @@ class ThePlacesThatAsk(unittest.TestCase):
         text = (ROOT / "app" / "homebrew" / "effects.js").read_text(encoding="utf-8")
         fields = {f for block in re.findall(r"(?:fields|measured): \{(.*?)\}", text, re.S) for f in re.findall(r"(\w+): '", block)}
         self.assertGreater(len(fields), 30)
-        self.assertEqual(fields - table.EFFECT_FIELDS, {"byLevel", "entries"}, "two tables, which no table rule has")
+        # Help for friends is played in the test fights of the DM's own screen. No table rule is of that kind, and no sheet reads it.
+        help_only = {"gives", "to", "feet", "lasts", "react", "self", "conc"}
+        block = re.search(r"\n  friend_help: \{.*?\n  \},", text, re.S)[0]
+        others = {f for part in re.findall(r"(?:fields|measured): \{(.*?)\}", text.replace(block, ""), re.S) for f in re.findall(r"(\w+): '", part)}
+        self.assertEqual(others & help_only, set(), "the day another kind has one of these, a phone has to be sent it")
+        self.assertEqual(fields - table.EFFECT_FIELDS - help_only, {"byLevel", "entries"}, "two tables, which no table rule has")
+        for path in ("app/core/derive.js", "app/core/tablerules.js", "app/core/ruledesk.js", "app/modes/dm/mechanics.js"):
+            self.assertNotIn("friend_help", (ROOT / path).read_text(encoding="utf-8"), path)
 
 
 if __name__ == "__main__":

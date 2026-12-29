@@ -2876,8 +2876,14 @@ export const SUITES = [
             proficiency: (d) => d.skills.acrobatics.mod, advantage_rule: (d) => d.advantages,
             always_prepared_spells: (d) => d.grantedSpells, roll_table: (d) => d.rollTables, toggle: (d) => d.toggles,
             trigger: (d) => d.triggers, reaction_option: (d) => d.reactions };
-          const kinds = Object.keys(effects.EFFECT_TYPES).filter((t) => t !== 'narrative_only');
-          c.eq(kinds.filter((t) => !reads[t]), [], 'each kind has a place on the sheet to look at');
+          // Help for friends has no place on the hero's own sheet. It is played in the test fights, and it says so before and after it is picked.
+          const { inert } = await import('./executable.js');
+          const help = begin('friend_help', feature, whatItHas(brew(), sources)).effect;
+          c.eq(effects.effectProblems(help), [], 'friend_help begins as a finished rule');
+          c.eq([inert(help, null, 'written-1'), JSON.stringify(sheet({}, help).actions) === JSON.stringify(plain.actions)], [null, true], 'it is played in the fights, and changes no sheet');
+          c.ok(/^The sheet does nothing with it/.test(idleWords(help, whatItHas(brew(), sources))) && /The sheet shows the words/.test(effects.EFFECT_TYPES.friend_help.hint), 'and the form and the list both say so');
+          const kinds = Object.keys(effects.EFFECT_TYPES).filter((t) => t !== 'narrative_only' && t !== 'friend_help');
+          c.eq(kinds.filter((t) => !reads[t]), [], 'each other kind has a place on the sheet to look at');
           for (const type of kinds) {
             const have = whatItHas(brew({ type: 'roll_table', name: 'T', die: 'd1', entries: [{ n: 1, text: 'x' }] }), sources);
             const { effect } = begin(type, feature, have);
@@ -6269,7 +6275,7 @@ export const SUITES = [
           const SOURCES = ['/modes/dm/panels.js', '/modes/settings/settings.js',
             '/modes/sheet/sheet.js', '/modes/dm/deck.js',
             '/core/portraits.js', '/core/providers.js', '/modes/dm/soundboard.js', '/modes/dm/prep.js', '/modes/dm/social.js',
-            '/modes/dm/screen-model.js', '/modes/dm/screen-things.js'];
+            '/modes/dm/screen-model.js', '/modes/dm/screen-things.js', '/modes/dm/helper-offers.js'];
           const src = (await Promise.all(SOURCES.map((u) => fetch(u)
             .then((r) => (r.ok ? r.text() : '')).catch(() => '')))).join(' ');
           for (const cap of cat.filter((x) => x.status === 'built')) {

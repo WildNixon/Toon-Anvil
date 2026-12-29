@@ -1,6 +1,6 @@
 # Sound handoff: custom sounds with an ElevenLabs key
 
-For whoever makes the sounds and whoever puts them in. Written against 3.14.0. This is a list of places, not a change: no sound has been made and nothing in the app has been touched.
+For whoever makes the sounds and whoever puts them in. Written against 3.14.0. This was the plan before it was built in.
 
 > **Status, 27 December 2026: built.** Unzip the pack so that the files stand in `data/sounds/` on the computer that runs the app, then open the app again on each phone. Settings, Ambience, "Your own sounds" lists all of A, B and C. Trimming is done when a sound plays (`start`, `length` and `volume` in the list), so the file stays as it was made. Set D is not built.
 
@@ -204,6 +204,8 @@ Add to the end of every short prompt: *single sound effect, dry close recording,
 About $3.50 for everything. On a monthly plan it comes out of the plan's credits, about 70,000 in all. Check their price page first; prices change.
 
 ## 4. What the app needs first
+
+**Built since, in 3.15.0.** What follows is as it was before.
 
 The key itself is ready: Settings, Sound, ElevenLabs. It stays on your computer. Today it makes one-off sounds for the DM's soundboard, and nothing can be put in place of a built-in sound. Missing:
 

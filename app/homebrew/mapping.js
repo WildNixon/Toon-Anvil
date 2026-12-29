@@ -23,6 +23,7 @@ import { average } from '../core/dice.js';
 import { CONDITIONS, SKILLS, spellName } from '../core/rules2024.js';
 import { readRolls } from '../core/tilts.js';
 import { listsHere } from '../core/store.js';
+import { friendWords, listed } from './friend-words.js';
 
 const ABIL = {
   strength: 'str', dexterity: 'dex', constitution: 'con',
@@ -749,6 +750,12 @@ const poolsThere = (brew) => new Set([...(brew.pools || []), ...(listsHere().cla
   .flatMap((f) => f.effects.filter((e) => e.type === 'resource').map((e) => e.name))].map((n) => bareName(n)));
 const bareName = (n) => String(n || '').toLowerCase().replace(/\s+(?:points?|dice|die|uses?)$/, '').replace(/s$/, '');
 
+/** The pool of these words as the page or the class calls it, "Grit Points" for "Grit Point", or as it was said. */
+const poolNamed = (words, brew) => [...(brew.features || []), ...(listsHere().classes.find((c) => c.custom && c.id === brew.class)?.features || [])]
+  .flatMap((f) => [...(f.effects || []), ...(f.suggestions || []).map((s) => s.effect)]).find((e) => e.type === 'resource' && bareName(e.name) === bareName(words))?.name || words;
+/** "An enemy that attacks one of your allies takes an extra 1d6": nothing the hero hits with. */
+const NOT_BY_YOU = rx("\\b(?:enem(?:y|ies)|foes?|attackers?|(?:hostile )?creatures?|all(?:y|ies)|companions?) (?:[^.,;]*? )?(?:that|who|which|when(?:ever)? (?:it|they)) (?:[a-z]+ )?(?:attacks?|hits?|targets?|damages?|harms?|moves?|starts?|ends?|enters?)\\b[^.]*\\b(?:takes?|suffers?)\\b");
+
 /**
  * Suggest effects for one feature. `spells` are those the app and the library have.
  * @returns {Suggestion[]}
@@ -1072,6 +1079,29 @@ export function suggestForFeature(feature, brew = {}, { spells = null } = {}) {
       text: feature.text?.slice(0, 400) || '' }, 0.75, text.slice(price.from, price.to), [[price.from, price.to]]);
   }
 
+  /* ---- help for friends -------------------------------------------- */
+  // For the test fights: a rule beside the button, which stays what it is.
+  const lent = friendWords(text, { level, limited: Boolean(own || price || marked), several: listed(feature.text) });
+  // Not the price of the friend's own Reaction, nor of one of several things.
+  const lentCost = lent.helps.length ? (own || price || marked ? priceFor() : lent.uses ? { resource: feature.name, amount: 1 } : lent.price && { ...lent.price, resource: poolNamed(lent.price.resource, brew) }) : null;
+  for (const h of lent.helps) add({ type: 'friend_help', ...h, ...(lentCost ? { cost: lentCost } : {}) }, 0.75, lent.from[0]);
+  if (lent.helps.length) {
+    if (lent.uses) add({ type: 'resource', name: feature.name, max: lent.uses.max, recharge: lent.uses.recharge }, 0.75, lent.from[0]);
+    for (const { effect: e } of out) {
+      if (e.type === 'action_option' && lent.uses && !e.cost) e.cost = { resource: feature.name, amount: 1 };
+      // Its dice are the friend's, and no harm the hero does.
+      if (e.type === 'action_option' && !e.save) delete e.expectedDamage;
+    }
+  }
+
+  // Said of a friend, and not all of it understood: nothing of it is played, neither for them nor as the hero's own.
+  if (lent.theirs.length) {
+    for (const { effect: e } of out) {
+      if (e.type === 'action_option' && !e.save) delete e.expectedDamage;
+      if (e.type === 'reaction_option' && e.trigger === 'ally_damaged') e.response = { kind: 'other' };
+    }
+  }
+
   /* ---- damage riders ------------------------------------------------ */
   // Two orderings occur:
   //   "extra 2d8 Force damage"                 dice then type   (2024)
@@ -1083,7 +1113,7 @@ export function suggestForFeature(feature, brew = {}, { spells = null } = {}) {
     || new RegExp(`(\\d+d\\d+)\\s+extra\\s+(${DMG_RE})\\s+damage`, 'i').exec(text)
     || new RegExp(`additional\\s+(\\d+d\\d+)\\s+(${DMG_RE})\\s+damage`, 'i').exec(text)
     || new RegExp(`(?:extra|additional)\\s+(${DMG_RE})\\s+damage equal to\\s+(\\d+d\\d+)`, 'i').exec(text);
-  if (riderM) {
+  if (riderM && ![...lent.from, ...lent.theirs].some((x) => x.includes(riderM[0])) && !NOT_BY_YOU.test(sentences[sentenceAt(riderM.index)]?.text || '')) {
     const [dice, type] = /^\d/.test(riderM[1]) ? [riderM[1], riderM[2]] : [riderM[2], riderM[1]];
     // Whole, when it is any hit with a weapon and nothing else about it.
     const hit = rx(`(?:(once (?:per turn|on each of your turns|a turn|during each of your turns),? )(?:when|if) |(?:when|whenever) )you hit (?:a creature|a target|an enemy|a foe|with) ?(?:with )?an? (?:weapon attack|attack with a weapon|attack roll using a weapon|attack using a weapon|weapon|attack|melee or ranged weapon attack),? (?:you (?:can )?(?:deal|cause)|(?:the|that) (?:attack|target|creature) (?:deals|takes)|you can cause the attack to (?:deal|do)) (?:it )?an (?:extra|additional) \\d+d\\d+ (?:${DMG_RE}) damage(?: to (?:it|the target|the creature|that creature))?(?= ?[.,;]|$)`).exec(text);

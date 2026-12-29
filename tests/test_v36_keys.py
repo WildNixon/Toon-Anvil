@@ -621,6 +621,15 @@ class WhoDoesWhat(Kept, LiveServer):
             self.assertIn("did not answer in time", self.pixels().body["error"])
         self.assertEqual([r["centsAreEstimate"] for r in self.ledger()], [True])
 
+    def test_a_silent_service_is_told_so_on_an_old_python_too(self):
+        """Up to Python 3.9 a socket that waited too long raises a class of its own, and not TimeoutError."""
+        class Old(OSError):
+            pass
+        with mock.patch.object(connectors.socket, "timeout", Old):
+            for exc in (Old("timed out"), OSError(), TimeoutError()):
+                said = connectors._why("openai", exc)
+                self.assertEqual("did not answer in time" in said, type(exc) is not OSError, said)
+
     def test_an_error_while_it_draws_is_no_money_back(self):
         self.box.task = {"status": "running", "error": {"code": 429}}
         with mock.patch.object(connectors, "RETRO_WAIT", .3):

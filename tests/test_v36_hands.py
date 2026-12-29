@@ -116,11 +116,12 @@ class Words(Screens):
     def test_without_the_little_file_the_words_are_still_named(self):
         self.fighter(SWORD)
         page = self.page(last="kim")
-        lost = self.drop(page, r"/modes/sheet/words\.js")
+        lost = self.drop(page, r"/modes/sheet/words\.js", times=99)      # a sheet drawn again asks again
         page.goto(f"{self.base}/#sheet")
         self.weapon(page, "Longsword")
         self.shows(page, "Sap (not practised), Versatile (1d10)", ".action-sheet")
-        self.assertEqual(len(lost), 1)
+        self.assertTrue(lost)
+        self.assertLess(len(lost), 10, "the page asks for it again and again")
         self.assertEqual(page.locator("button.weapon-word").count(), 0)
 
     def test_a_class_without_masteries_is_told_so(self):

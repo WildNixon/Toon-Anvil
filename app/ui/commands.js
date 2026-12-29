@@ -158,7 +158,7 @@ function readyRows(c, { d, does, fight, at, foes, redraw, change }) {
   const yes = c.kind === 'spell' ? 'Cast' : c.kind === 'attack' ? 'Roll' : 'Use';
   // With the slots gone a Ritual is still a way.
   const off = way?.how.ritual ? null : c.off;
-  const go = el('button', { type: 'button', class: 'f-cmd is-go', 'data-keep': 'ready:go', disabled: Boolean(off),
+  const go = el('button', { type: 'button', class: 'f-cmd is-go', 'data-keep': 'ready:go', 'data-press': pressOf(`go:${c.key}:${way ? wayKey(way) : ''}:${armed() || ''}`, { fight, at }), disabled: Boolean(off),
     // A key that is held down goes on pressing, and it is what made this ready.
     onKeydown: (e) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); },
     onClick: () => { if (performance.now() - ready.at > BOUNCE_MS) run(c, way, does, redraw); } },
@@ -167,10 +167,17 @@ function readyRows(c, { d, does, fight, at, foes, redraw, change }) {
   return { say: panel, act: [c.ways.length > 1 ? waysRow(c.ways, c.ways.indexOf(way), wordsFor(c, d), (i) => { ready.way = wayKey(c.ways[i]); redraw(); }) : null, el('div', { class: 'f-cmds is-ready' }, go, back)] };
 }
 
-function button(c, i, { d, redraw, used }) {
+/**
+ * What a press on this means, in full, for ui/press.js: a screen drawn anew under
+ * the finger gives the press on only when the hero, the fight, the turn and the foe are the same.
+ */
+const pressOf = (what, { fight, at }) => [getState().characterId, fight?.id, fight?.startedAt, fight?.round, fight?.turn, at?.id, what].map((x) => x ?? '').join('|');
+
+function button(c, i, ctx) {
+  const { d, redraw, used } = ctx;
   if (!c) return el('span', { class: 'f-cmd is-empty' }, el('span', { class: 'f-cmd-words' }, el('small', {}, 'Nothing here yet')));
   const spent = !c.off && used?.has(c.time) ? `${{ action: 'Action', bonus: 'Bonus action', reaction: 'Reaction' }[c.time]} used` : '';
-  return el('button', { type: 'button', class: `f-cmd${c.off || spent ? ' is-off' : ''}`, 'data-cmd': c.key, 'data-keep': `cmd:${i}`, onClick: () => {
+  return el('button', { type: 'button', class: `f-cmd${c.off || spent ? ' is-off' : ''}`, 'data-cmd': c.key, 'data-keep': `cmd:${i}`, 'data-press': pressOf(`cmd:${c.key}`, ctx), onClick: () => {
     if (c.kind === 'gone') { toast(`${c.name} is not ready now. Its place is kept: change it under More.`, 'info'); return; }
     makeReady(c, redraw, `cmd:${i}`);
   } }, el('span', { class: 'f-cmd-pic' }, picOf(c)), el('span', { class: 'f-cmd-words' }, el('strong', {}, c.name), el('small', {}, spent || under(c, d))),
@@ -228,6 +235,6 @@ export function commandRows(ctx) {
   const three = threeOf(ctx.pins, d, all, purpose(d));
   const rest = Math.max(0, all.length - three.filter((x) => x && x.kind !== 'gone').length);
   return { say: null, act: el('div', { class: 'f-cmds act-bar' }, three.map((x, i) => button(x, i, ctx)),
-    el('button', { type: 'button', class: 'f-cmd is-more', 'data-keep': 'cmd:more', 'aria-haspopup': 'dialog', onClick: () => openMore(ctx) },
+    el('button', { type: 'button', class: 'f-cmd is-more', 'data-keep': 'cmd:more', 'data-press': pressOf('more', ctx), 'aria-haspopup': 'dialog', onClick: () => openMore(ctx) },
       el('span', { class: 'f-cmd-pic', 'aria-hidden': 'true' }, '\u2026'), el('span', { class: 'f-cmd-words' }, el('strong', {}, 'More'), el('small', {}, rest ? `${rest} other${rest === 1 ? '' : 's'}, and pins` : 'Your pins')))) };
 }

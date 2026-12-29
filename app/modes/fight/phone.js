@@ -278,7 +278,7 @@ export function phone(parts) {
 
   let foot = null;
   if (mine && playing) {
-    foot = [el('button', { type: 'button', class: 'act end-turn', 'data-keep': 'end-turn', onClick: parts.endTurn }, 'End turn'), leftPanel(fight, redraw)];
+    foot = [el('button', { type: 'button', class: 'act end-turn', 'data-keep': 'end-turn', 'data-press': `end|${character?.id}|${fight?.id}|${fight?.startedAt}|${fight?.round}|${fight?.turn}`, onClick: parts.endTurn }, 'End turn'), leftPanel(fight, redraw)];
   } else if (fight) foot = betweenTurns(fight, redraw);
   else if (playing && !dying) {
     foot = [el('button', { type: 'button', class: 'act ghost', 'data-keep': 'now:check', onClick: () => { tab = 'checks'; unready(); redraw(); } }, icon('die', 20), 'A check'),

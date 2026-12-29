@@ -68,7 +68,15 @@ class Worker(Browser):
         self.write("data/compendium/feats.json", "[", "[ ")
         self.sent.clear()
         page.evaluate("async () => { await (await navigator.serviceWorker.getRegistration()).update(); }")
-        self.until(page, "async () => (await caches.keys()).join() === 'toon-anvil-v99.0.0'", timeout=60)
+        try:
+            self.until(page, "async () => (await caches.keys()).join() === 'toon-anvil-v99.0.0'", timeout=60)
+        except AssertionError:
+            # Seen once in some thirty full runs, never on its own: say where it stands.
+            self.fail("the update never took over: " + page.evaluate("""async () => { const n = {};
+              for (const v of await caches.keys()) n[v] = (await (await caches.open(v)).keys()).length;
+              const r = await navigator.serviceWorker.getRegistration();
+              return JSON.stringify([n, r.installing?.state, r.waiting?.state, r.active?.state]); }""")
+                + f", {len(self.sent)} answers, the last {self.sent[-3:]}")
         for path in ("core/rng.js", "modes/dm/loot.js", "data/compendium/feats.json"):
             self.assertEqual(self.kept(page, "toon-anvil-v99.0.0", f"/{path}"),
                              (self.app / path).read_text(encoding="utf-8"), path)

@@ -58,6 +58,122 @@ but the heroes, on any screen.
 - Back on a phone closes the sheet, the page or the ready command that is on top, one at a time.
 - Hit points stand once on a phone, in the bar at the top. The large flask is for wide screens.
 
+## [3.16.0] - 2026-12-29
+
+A new measure for "Balance all", with help for friends in it, and nothing of a lined-up foe on
+the players' phones. Reload any page that is still open. What you measured before is kept, apart
+and marked as old. Make a backup first, as before every update.
+
+### Changed
+- **What was measured stays when the app gets a new version.** Until now every answer was
+  thrown away then, and measured anew. An answer goes only when the measure it came from
+  is not used any more.
+- **Balance is measured in a written test campaign.** Every subclass now plays the same
+  adventures from level 1 to 20, and three things count: the damage it does, the harm the
+  hero takes, and the harm it keeps off its friends. A difference counts when it is more
+  than 5 points, where it was 10. "Balance all", the bench, the printed page and the play
+  guide all go by it and say so. One notice in the Workshop tells it once.
+- **Old answers are kept, and kept apart.** What was measured before stands folded at the
+  end of the list, marked with its test campaign. It is never part of "Keep all", and it is
+  measured again only when you press the button beside it. The same will hold when the standard
+  measure itself changes one day: its older answers stay, folded by themselves, with the
+  number of their measure and what counted as level then. When there is no more room for
+  answers on a device, the oldest of these go first.
+- **The app says how good its measure is.** A fold beside the numbers says what was found
+  when faults were planted on purpose: 71.5% of the biggest ones, where the target was 80%,
+  so the target was missed. Of large gifts to the hero's friends it finds 90.2% and of small
+  ones 59.8%, all but a bonus to saves, which it never finds. Those gifts were given to it as
+  rules: how well the app reads them out of a page is another matter. The fold also lists what
+  no fight shows, such as a push, or moving a friend.
+- **A weapon gift on a spellcaster is not called balanced.** A spellcaster casts spells in
+  these fights, so extra weapon damage is hardly seen. The list, the bench, the printed page
+  and the play guide say so, and when that is most of a subclass it stands under "Too little
+  was measured to say". A Monk, Rogue or Wizard that comes out level also
+  hears that it stood beside a hero with no subclass.
+- **"Not judged" says why,** in the list, on the bench and on the printed page, and that it
+  does not mean weak.
+- **"How long it takes"** goes by what this device took the last time.
+- **Help for friends is played in the test campaign.** Bardic Inspiration, Cutting Words, a
+  Paladin's aura, the healing of the Life Domain, Bless and Heroism are used in the fights.
+  Only what came of it is counted: damage that would not have been done, and harm that would
+  have landed. The Bard comes out about 16 points stronger for it and the Cleric about 5, so
+  subclasses of those two are set beside a stronger one.
+- **Your own subclass can help its friends too.** There is a new kind of rule, "Help for
+  friends": an attack at once, a bonus, Advantage, temporary Hit Points, healing, less damage,
+  and when it happens and what it costs. The app reads it out of the words where they say who
+  gets what, how much and when, and you can write it by hand or change it. Export and import
+  keep it. The sheet does nothing with it: it counts in "Measure balance" and "Balance all"
+  only. The reader misses wordings, and it makes no rule of a sentence it does not understand to
+  the last word: a limit such as "against Undead" or "in a tavern" was dropped before, and the
+  rule was wrong. On 20 new sentences, written by whoever mended it and tried once, it read 8 of
+  the 10 plain ones. Of the 10 with a limit or a trap it read one with its limit and left nine
+  alone. None came out wrong. "Balance all" counts the help but cannot change its numbers yet.
+- **Help for friends keeps to its limits.** A price is asked for every gift, also for one that
+  comes with a spell slot or with healing, or is always there. "Once a turn", the kind of
+  damage and "at least 1" are kept. Resistance is given once and not twice. The form offers only
+  the moments that a fight plays, and an older rule with another one is named as not weighed; one
+  of them stopped the whole measurement.
+- **What changed nothing is not called level.** An armour class of 5 for a Fighter in plate
+  came out "5% under" and "No large difference seen". Each feature that left no trace is taken
+  out and the same fights are played again. When nothing changes it is not counted, and with
+  too little left it says "Too little was measured to say".
+- **A subclass saved before this** says "A new rule was found. Open it and tick it." where its
+  words help a friend, and no longer that no fight shows it. Near the line a number has a decimal
+  ("5.2% over"), and help for friends is not called "live", for the sheet does nothing with it.
+- **"Keep all" leaves a strong Monk, Rogue or Wizard alone.** No fight shows what the standard
+  subclass of those three gives, so yours stood beside a hero with no subclass and looks
+  strong for that. The row says so, and you can still take the change by itself.
+- **What is guessed in that.** The three friends are all alike. A friend gives up nothing for a
+  Reaction spent on the hero's word. How many friends an area reaches is a rule of thumb. Foes
+  strike at a hero who heals as at one who helps in another way: by that the Druid stands 0.2
+  points lower and the Ranger 0.6. That the Bard gains so much is
+  accepted. The fold "How good this measure is" says so too.
+- **Foes do more of what their page says.** Their Bonus Actions that ask for a save are played,
+  and so are gazes and spells that do no harm but take a turn. A hero is asked for about twice
+  as many saves. Walls, curses and what comes only to somebody who is held are still left out.
+- **A hero carries what the subclass trains them with,** at each level where it is better than
+  what they had. Training with medium armour was worth nothing to a Wizard, a Druid, a Bard or
+  a Warlock. Now it is worth 4 to 7 points. Left as it is: better weapons are carried from level 1,
+  also when the training comes at level 3, and shields and single weapons give nothing more.
+- **A class of your own beside a standard one.** Where one standard class is clearly the
+  closest, more than 11% is a word about the class. Elsewhere it is 18%.
+- For whoever reads the numbers: the standard test campaign is now measure 2. No version that
+  went out had measure 1. The whole proof was played again for this, and `tools/scales.mjs`
+  has a row for gifts to friends, with its bar written down before the row was played. It no
+  longer ends with "Every bar is met" when that holds only with weapon gifts on spellcasters
+  counted apart (87.2%): it says that the bar is missed.
+- **The documents say what is there.** The README, the roadmap and every plan were
+  read against the code of 3.15.0. What was out of date is put right, and each plan says
+  at its top how much of it is built. All that is unfinished stands in one list,
+  `docs/PROPOSAL-UNFINISHED.md`: each row has a number and says whether it is done, being
+  built, open, or waits for you.
+
+### Fixed
+- **Two quick presses about who is hidden both count.** Hide a hero and at once hide another,
+  or say that one is found: the second press was dropped without a word while the first was
+  still being saved. Now it waits for its turn.
+- **Foes stay hidden in the corners too.** Until you roll initiative no player reads who a
+  lined-up foe is in a hero's sheet or in the Story, also when you lined up, gave effects or
+  ended them before you opened the table. What a foe laid on a hero says "the DM" to the
+  players, and the foe's name to you. With the roll the players read the name too. A foe you
+  take out before that is never named to them.
+- **What a foe lays on a hero before the start ends as it should:** by that foe's own turn once
+  the fight runs, and at once when the foe stops concentrating, is taken out, or the fight is
+  cleared or the table closed.
+- An effect a foe laid **before this update** can still name that foe. Take it off first.
+- A hero lined up on the foes' side hears what was done to them, and what heroes gave each
+  other before you opened the table is in the players' Story.
+- **A save the DM asks for stands on a phone once.** A phone that was slow to open the fight room
+  showed it there and on the card at the foot of the screen as well.
+- **A press counts when the screen is drawn again under the finger.** News from the table in the
+  very moment of a press could lose it: a save was then not sent, and nobody was told. The
+  press now goes to the new button, if it is surely the same one.
+- **Who joins and presses a screen at once stays there.** A moment later the app took them back to
+  Now, and the press was lost.
+- **On Python 3.9, a wait that took too long is called by its name.** When the wifi drops while a
+  book is sent, the app says that only a part arrived, and when a paid service stays silent it says
+  that it did not answer in time. Both had other words before, on that Python only.
+
 ## [3.15.2] - 2026-12-27
 
 Reload any page that is still open.
@@ -135,7 +251,7 @@ any page that is still open.
   the name stands in large letters. It says it once, never blocks a tap, and has its own
   place for a sound.
 - **Five difficulties for deeds**: Easy, Fair, Hard, Heroic and Legendary, each with its
-  own badge of set stones. Eleven new deeds fill the upper steps, from Slayer to Living legend.
+  own badge of set stones. Eleven new deeds, nine of them on the upper steps, from Slayer to Living legend.
 - **Build and the Market stop at the limit.** At the number of class skills, Expertise,
   cantrips or prepared spells the rest is locked until one is taken back. A spell above
   the hero's slots, a subclass before its level, a level past 20 or past the DM's grant,
@@ -157,7 +273,7 @@ any page that is still open.
   one. The price stands on the button. Files put in `data/sounds` by hand count too.
   Every phone at the table plays them, and the free one plays where one is missing or
   broken. They are never part of this repository.
-- **24 new places for a sound**, silent until the DM has one: a letter, coins, a
+- **24 new places for a sound**, most of them silent until the DM has one: a letter, coins, a
   trade offered, a condition, a fight won and more. Only the device it is about plays it,
   and none says how a check went.
 - **Ten more beds for the Ambience**, such as a forest, a town and a battle, when the DM
@@ -200,7 +316,14 @@ any page that is still open.
   says, who it touches, who knows, and what was changed when, with Undo. Sets change a
   whole table at once. Rules go out to a file and come in from one, and nothing is
   switched until you have seen what it would do. Nine rules can be changed today, the
-  ones below. The others say "Not built yet" or where their switch is.
+  ones below. Of the 215 listed, 180 say "Not built yet"; the rest say where their
+  switch is, or that they have none.
+- **The server's guard for the rules of a table.** Players are sent the rules you show them, field by field, and never the
+  setting that is yours, your book's file name, or a step nobody has reached. Rules
+  you keep secret, with their counts and their lines in the Story, reach no phone,
+  and nothing says that one was saved. A rule you hide later takes its old lines
+  with it. No rule of a table can change an ability score, a spell save DC or the
+  most hit points. A backup that holds such rules is refused by 3.14.0 and older.
 - **House rules at this table.** Players read the rules you changed, in the same
   families, from the sheet and from Settings: what the book says, and after it only
   what is different at this table. A secret one is never named there.
@@ -389,14 +512,6 @@ any page that is still open.
   writes them side by side for you to read. It tells a model that sent nothing
   from one that used up its room by thinking.
 
-- **The server's guard for the rules of a table**, before there is a page to switch
-  them on. Players are sent the rules you show them, field by field, and never the
-  setting that is yours, your book's file name, or a step nobody has reached. Rules
-  you keep secret, with their counts and their lines in the Story, reach no phone,
-  and nothing says that one was saved. A rule you hide later takes its old lines
-  with it. No rule of a table can change an ability score, a spell save DC or the
-  most hit points. A backup that holds such rules is refused by 3.14.0 and older.
-
 ### Changed
 - **The rules of the table reach the new screens.** Mechanics stands in the Workshop.
   Find knows the rules of the table: the DM finds every one, a player those they were
@@ -525,7 +640,6 @@ any page that is still open.
 - **What you keep from a PDF is what was read.** A spell keeps its classes and
   material, a creature its traits and experience. A creature without ability scores
   can be kept, and what is missing is named.
-- What three reviews of the joined checks found, each with a test, and False Life:
 - Eleven spells of the rules (Charm Monster, Clone, Dancing Lights, Demiplane, Heat
   Metal, Knock, Message, Moonbeam, Planar Binding, Resurrection, Simulacrum) carried
   the first paragraph of their text in the duration too. The table of Reincarnate
@@ -567,11 +681,14 @@ any page that is still open.
 - **The text of a PDF keeps its order.** Columns are no longer mixed, words broken
   at a line's end are whole, and titles, turned pages and the words typed into a
   form are kept. A book that writes a hyphen as several signs, as the open 2014
-  rules do, gives all its spells. Books read before are read again when opened.
+  rules do, gives all its spells. Which books are read again is said above.
 - **What the DM named or priced anew while the player's Market stood open is not
   sold at the old price.** The Market says "It is not as it was. Look again."
 
 ### Not yet
+- Of the 215 rules on the page Mechanics, 180 are not built, and six more work and
+  have no switch.
+- Goods, book rules and class options out of a PDF can be read and not used.
 - **"Something for everybody" sounds only on the DM's computer** when a fight is won or a
   quest is finished. Phones hear the start of a fight, not its end.
 - How much of a homebrew subclass the app carries out, rule by rule, is worked out

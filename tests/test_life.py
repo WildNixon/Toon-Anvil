@@ -283,6 +283,24 @@ class Row(Bell):
         self.came(lambda: self.disk("campaigns", "c")["screen"]["scene"], "fire")
         self.assertEqual(page.crashed, [])
 
+    def test_on_the_stage_the_row_begins_the_fight_and_moves_the_turn_on(self):
+        self.keep("campaigns", {**CAMPAIGN, "screen": {"scene": "cellar"}})
+        self.host()
+        page = self.desk("Main", token=self.dm)
+        self.says(page, "the scene is a fight", "Bring the foes in")
+        page.click(GO)
+        self.says(page, "in the fight", "Start the fight")
+        page.evaluate("() => { location.hash = '#dm-stage'; }")
+        self.until(page, "() => document.querySelector('#view').dataset.rendered === 'dm-stage'")
+        self.says(page, "in the fight", "Start the fight")
+        page.click(GO)
+        self.says(page, "'s turn", "Next turn")
+        for turn in (1, 2):
+            page.click(GO)
+            self.came(lambda: self.disk("encounters", "current").get("turn"), turn)
+        self.assertEqual(page.evaluate("location.hash"), "#dm-stage", "it stays where the DM is")
+        self.assertEqual(page.crashed, [])
+
     def test_space_is_only_the_rows_when_nothing_else_has_it(self):
         page = self.desk("Main")
         lines = lambda: len((self.disk("pages", "ch1").get("run") or {}).get("lines", []))

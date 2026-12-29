@@ -53,8 +53,7 @@
   "invariantTolerance": 0,
   "_invariantTolerance": "Any invariant violation is a defect. There is no acceptable non-zero count.",
 
-  "balanceBand": 0.10,
-  "_balanceBand": "A homebrew subclass should sit within +/-10% of its SRD sibling on the composite of damage and falls. Inside it means that no large difference was seen, not that there is none.",
+  "_balanceBand": "How far off its SRD sibling a homebrew subclass is still level stands in app/sim/scales/subclass-numbers.js and nowhere else, for each test campaign. It is 0.10 for the first one, as it was here. Inside it means that no large difference was seen, not that there is none.",
 
   "fallRateScale": 0.25,
   "_fallRateScale": "One unit of toughness difference = the hero goes down in 25 more or fewer of 100 fights. An absolute divisor, so the axis is defined at zero. The value is a first guess: with 0.15, 0.25 or 0.35 the same number of words changed on 60 homebrew subclasses.",

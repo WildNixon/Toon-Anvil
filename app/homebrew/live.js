@@ -167,7 +167,8 @@ export function tableFits(text) {
 /* the rules that stand on the sheet                                   */
 /* ------------------------------------------------------------------ */
 
-const live = (effects) => (effects || []).filter((e) => e && e.type !== 'narrative_only');
+// Help for friends is for the test fights: no rule of the sheet, so it makes no feature live.
+const live = (effects) => (effects || []).filter((e) => e && e.type !== 'narrative_only' && e.type !== 'friend_help');
 /** The rules of a feature that count: ticked on the bench, or saved. */
 const rulesOn = (f) => live(f.suggestions ? f.suggestions.filter((s) => isOn(s)).map((s) => s.effect) : f.effects);
 

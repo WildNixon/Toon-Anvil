@@ -1,13 +1,33 @@
 # Roadmap
 
+**What is not finished stands in one place:** [PROPOSAL-UNFINISHED.md](PROPOSAL-UNFINISHED.md),
+one list with a number, a size and a state for each row. This page says what each release was for.
+
+## 3.15: checks, rules of the table, and things of your own
+
+**Built and released as 3.15.0**, on its branch; it is not on `main` yet. 3.15.1 mended what an
+outside look found. Since 3.15.2 players do not see the foes until initiative is rolled.
+
+- **Checks.** A check for one hero, a group or every phone at once, with a DC that is
+  kept or told. Hiding, Help, and "Call it" beside each check of a scene. Making things
+  with a tool. Planned in `docs/ACTION-PLAN-3.13.md`, under an older number.
+- **Mechanics.** A page that lists 215 rules. Nine can be changed. Planned in
+  `docs/ACTION-PLAN-MECHANICS.md`: P0 to P2 of seventeen packets are built.
+- **Things of your own.** Species, backgrounds, feats, whole classes and spells.
+- **PDFs.** Big books, and a reader that finds more: `docs/ACTION-PLAN-LIBRARY.md`.
+- **The encounter room**, which opens by itself on each phone, and new deeds.
+
+**Next:** an evening at a real table, with `docs/PLAYTEST.md`.
+
 ## 3.14: a desk for the DM, a phone for the player
 
 **Built and released as 3.14.0.** Five places on each, one stack of cards for everything
 that comes to a player, words to one person, a quick button, and a right side of the desk
 with what waits for the DM on every tab. Planned in `docs/ACTION-PLAN-UI.md`.
 
-**Not in it:** a level-up in steps. Another branch builds that, so it is not built twice.
-A card for an ability check waits for "Call for a check", which is on its way too.
+**Not in it:** a level-up in steps. It is built on the branch
+`claude/test-coverage-analysis-669thc`, which is not joined. The card for an ability
+check came with 3.15.0.
 **Next:** one evening with real phones, before anything is moved again.
 
 ## 3.13: one screen for the evening
@@ -18,6 +38,9 @@ A card for an ability check waits for "Call for a check", which is on its way to
   Settings can make them.
 - **The wiring** is read out of the code: `python tools/wiring.py` writes
   [WIRING.html](WIRING.html). What is coming, and where it joins, stands there too.
+- **What a player does reaches the fight.** Hits wait for the DM to say who they were
+  for, healing heals others, and a called save carries its condition. `docs/COMBAT.md`,
+  last section, and `tests/test_v37_reach.py`.
 - Not tried yet: a real key at Retro Diffusion, and a whole evening on real books.
 
 ## 3.12: social scenes
@@ -58,7 +81,7 @@ in `docs/foundry/ROADMAP.md`.
 
 ## 3.9: the fight keeps the turn
 
-**Built, and goes out with 3.9.0.** Written 2026-12-24 as 3.7, against 3.6.0,
+**Built and released with 3.9.0.** Written 2026-12-24 as 3.7, against 3.6.0,
 before the market took that number. All thirteen rows
 are in and tested (`tests/test_v37_fight.py`). No table of people has played a
 night on them yet. The research and the
@@ -95,7 +118,8 @@ and README.
 
 - **The board with a scale**: squares, distances, a path tried before it is
   taken, areas drawn, cover, pings from players, a view that follows the turn.
-  The map is a picture with pins today. This is the next epic, and one piece.
+  The map is a picture with pins today. It is not planned: the README says so
+  too, under "Honest limits".
 - **Reactions set beforehand** ("Shield when a hit is within 4"). Possible
   once every attack on a hero goes through the app. Row 4 is the first half.
 - **A forecast for the fight** from the simulator, and a hint for which
@@ -103,12 +127,6 @@ and README.
 - **A screen for the television**, **loot as cards**, **a group as one
   card**, and solo Combat moved onto the same fight as the table's.
 - **Dice that tumble.** Real dice are on the table.
-
-## Unreleased: what a player does reaches the fight
-
-Hits wait for the DM to say who they were for, healing heals others, and a called
-save carries its condition. `docs/COMBAT.md`, last section, and
-`tests/test_v37_reach.py`.
 
 ## 3.8: items that do things
 

@@ -88,8 +88,8 @@ finding may become here:
 | Squares, paths, cover by ray | The map is a picture with pins, sized 0 to 1. A grid with a scale comes first | Later |
 | Chance to hit is a straight line | `hitChance()`: 5% to 95%, advantage as 1 − (1 − p)², with the natural 20 | **Build** |
 | Damage as a sum of dice, exactly | `spread()` adds the dice one at a time and keeps every total with its chance. No thousand throws | **Build** |
-| Monsters that choose well | The app shows the odds for each attack against the target. It does not choose for the DM | Later, as a hint |
-| The chance that everybody dies | The simulator in `app/sim/` plays whole fights already. Running it on the fight being set up is its own piece of work | Later |
+| Monsters that choose well | The app shows the odds for each attack against the target. Since 3.13 the Screen says who hits whom. It does not choose for the DM | Partly |
+| The chance that everybody dies | The simulator in `app/sim/` plays whole fights already. Since 3.13 the Screen works out who wins, in how many rounds and at what cost. It gives no chance in percent | Partly |
 
 ### 6. The DM's hands
 
@@ -113,8 +113,14 @@ finding may become here:
 | Push a save to the players | The heart of it. See "Many at once" | **Build** |
 | The phone changes with the turn | Off turn: you are next, your reaction, a save to answer. On turn: what you have left, attacks, spells, End turn | **Build** |
 | A buzzer for reactions | See "A way to break in" | **Build** |
-| Whispers and loot cards | Notes and handouts to one player exist (3.5). Loot as a card is its own work | Later |
+| Whispers and loot cards | Notes and handouts to one player exist (3.5). Since 3.14 words to one person and what is given come as cards | **Build** |
 | "I rolled a 19" | Every save the DM asks for takes a typed total beside "Roll it" | **Build** |
+
+**Since this was written.** 3.15 gave the phone one room for the fight
+(`app/modes/fight/room.js`), which opens by itself when initiative is rolled. Some rules
+of a fight can be changed on the page Mechanics: initiative, flanking, opportunity
+attacks, critical hits, dying, instant death and system shock. "Later" above is still
+open, and stands in `docs/PROPOSAL-UNFINISHED.md`.
 
 ## Decisions worth knowing
 
@@ -188,7 +194,7 @@ refused too for a hero another player holds. The other players hear of the cast
 without its save DC, and no phone is sent who among the foes was asked, how they rolled or why, which casts
 are settled and how their saves ended, or the damage waiting.
 
-## What a player does reaches the fight (unreleased)
+## What a player does reaches the fight (3.13)
 
 **A hit.** The line of an attack in the Story has its damage by kind (`parts`),
 and a cast that needs no save has its `hits`, one for each ray or dart.
