@@ -1,6 +1,9 @@
 # Action plan: bringing in a big PDF
 
-Written 2026-12-26. Not released: the version is still 3.12.0.
+**Status: built, and released in 3.15.0.** Work on the reader went on in
+`docs/ACTION-PLAN-LIBRARY.md`. The numbers below are of the day this was written.
+
+Written 2026-12-26.
 
 A person dropped a book of 500 MB and 308 pages, printed from a browser, and
 the page said "needs serve.py running" though it ran. A handoff told of a fix
@@ -147,7 +150,7 @@ change the reader. A book with no contents says that there is nothing to
 compare. The comparison knows names, classes and pages, not the text.
 
 A change to what comes out needs `VERSION` in `tools/split_pdf.py` one higher.
-It is 3 now, so **a book that is in the library already is read again when it is
+It was 3 then and is 12 at 3.15.0, so **a book that is in the library already is read again when it is
 opened.** The handoff said that its 48 books came out the same. Those books are
 not here, so that was not checked for this reader. A file somebody changed by
 hand is kept in the book's folder under `before`.
@@ -174,6 +177,8 @@ hand is kept in the book's folder under `before`.
 - All runs were on Linux. Windows and macOS were not tried.
 
 ## 7. Where it meets other work
+
+All three below are built and joined in 3.15.0. The text is as it was before.
 
 - **The checks build** (`docs/ACTION-PLAN-3.13.md`). `serve.py` changes here in
   the shelf's routes, in `_send_json` (it says when the line closes) and in
