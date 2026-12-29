@@ -80,6 +80,18 @@ class TheScript(unittest.TestCase):
         self.assertNotRegex(steps["6"], r"\*\*Somebody else\*\* once")
         self.assertRegex(steps["6"], r"\*\*Somebody else\*\* is for a hit on a hero or an ally, or when more than six foes stand")
 
+    def test_it_has_what_came_since(self):
+        """The fight room, the foes nobody sees yet, hiding, and a part for what is new that needs no table."""
+        steps = {m[1]: flat(m[0]) for m in re.finditer(r"^## Step (\d)\..*?(?=^## |\Z)", STEPS, re.M | re.S)}
+        fight = steps["6"]
+        at = [fight.find(w) for w in ("Players do not see the foes yet", "**Roll initiative & start**", "**A fight begins!**", "**Back to**")]
+        self.assertTrue(-1 not in at and at == sorted(at), at)
+        for word in ("would notice", "Roll Perception", "attacked or cast aloud"):
+            self.assertIn(f"**{word}**", fight)
+        new = flat(STEPS.split("## Another day")[1])
+        for word in ("Make a count", "One mark more", "Turn it on", "Give an effect", "Leave it out", "Balance all", "Credits"):
+            self.assertIn(word, new)
+
     def test_only_one_person_says_that_a_table_has_played_it(self):
         self.assertIn('Whether this was "a table has played it" is for you to say, and for nobody else.', flat(STEPS))
 

@@ -94,7 +94,7 @@ The script is `docs/PLAYTEST.md`, and `tools/tried.py` counts afterwards.
 | PU-22 | step 4 | `WHAT-WAS-TRIED.bat` on Windows | S | **waits for you** |
 | PU-23 | TALK-C | Real keys for paid services, and "Say it another way" with a real local model | S | **waits for you** |
 | PU-24 | step 4 | A background and a whole class out of a PDF, opened in the review; "Keep all spells" with a publisher's book | S | **waits for you** |
-| PU-25 | step 4 | The script has no word yet on the fight room that opens by itself, nor on hiding, nor on foes that stay hidden until initiative | S | **open** |
+| PU-25 | step 4 | The script has no word yet on the fight room that opens by itself, nor on hiding, nor on foes that stay hidden until initiative | S | **done**, not released (steps 4 and 6 of `docs/PLAYTEST.md`, and a part "Another day" for what is new) |
 
 ### Step 5. The fight and the table, small things · M
 
@@ -124,8 +124,8 @@ These come before more rules.
 | PU-45 | Checks | Hiding that ends by itself on the DM's side | S | **open** |
 | PU-46 | Checks | Halfling Luck and Indomitable Might counted in the chances. They are only named | S | **open** |
 | PU-47 | Checks | A second try for more than the open hero | S | **open** |
-| PU-48 | Words | The warning on leaving a sandbox names "Keep what I made". The button is called "Save to my library" | S | **open** |
-| PU-49 | Words | The start of the app looks for a `.json` example, and the one example is a web page, so it is never offered (`run.py`) | S | **open** |
+| PU-48 | Words | The warning on leaving a sandbox names "Keep what I made". The button is called "Save to my library" | S | **done**, not released (`leaveSandbox` in `app/app.js` says what the button says) |
+| PU-49 | Words | The start of the app looks for a `.json` example, and the one example is a web page, so it is never offered (`run.py`) | S | **done**, not released (`run.py` names it and where to press). Setup, "Open library", offered it already |
 | PU-50 | 3.15.2, Not yet | Foes stay hidden in the corners too: what was done before the table opened, effects of a lined-up foe, a hero on the foes' side | M | **done** in 3.16.0 |
 
 ### Step 6. Quicker on slow wifi · M
@@ -134,7 +134,7 @@ These come before more rules.
 |---|---|---|---|---|
 | PU-51 | D2 | One change is still read more than once: better than it was, and not measured again | M | **open** |
 | PU-52 | D3 | A reload asks for every file again. An unchanged one is answered with "not changed", but it is asked | S to M | **open** |
-| PU-53 | D4 | The full job on GitHub runs its parts one after another | S | **open** |
+| PU-53 | D4 | The full job on GitHub runs its parts one after another | S | **done**: measured, and left as it is. On 29 December `full` took 12 minutes, 10 of them the gym and 1.5 the game night, and `fast` beside it took 17.5. To split it makes nobody wait less |
 
 ### Step 7. The page Mechanics · L
 

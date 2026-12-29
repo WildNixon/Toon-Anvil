@@ -4,7 +4,8 @@ For Toon Anvil 3.16, with the checks.
 
 A script for the DM. Print it. Seven steps, about two and a half hours, in any
 order you like: a step that does not fit your evening is left out and written
-down as left out. Words in **bold** are on the screen as they are written here.
+down as left out. After them stands what is new, to try on another day without
+the players. Words in **bold** are on the screen as they are written here.
 Nothing leaves your computer: the app writes what happens as it always does,
 and one tool at the end counts it.
 
@@ -71,8 +72,10 @@ Beside every tab of your screen, in "The party", open "A check". Three times:
    **Tell them the DC** off, press **Ask their phones**. Each phone shows **The DM asks**;
    the card says it wherever they are, and on Now they press **Roll it**, or type what real dice came to and press **Send**. For a hero
    nobody plays, type the total and press **Count it**. Read the line that says whether
-   the group passes, then **Finish the check**. A total of 15 or more offers
-   **They are hidden, with** that number: take it once.
+   the group passes, then **Finish the check**. Before that, a total of 15 or more offers
+   **They are hidden, with** that number: take it once. That hero's own phone then says
+   Invisible, and which DC finds them. At your screen stands "Hidden", with their name.
+   They stay hidden until you say otherwise, so step 6 can use it.
 2. One hero alone, with a DC you do tell and with help. Choose the skill first and
    say it aloud: help is for one skill and lies unused at another. A player whose
    hero is proficient in it presses **Help another hero**, under the skills on
@@ -94,10 +97,19 @@ it. Then **End the talk**, **End it**.
 
 *Look for:* whether you would have done it without the app, and quicker.
 
-## Step 6. A fight (50 minutes)
+## Step 6. A fight (55 minutes)
 
-Press **To the fight**, or **Everyone** and add the foes. **Roll initiative & start**, then
-**Next turn** as you go. In it, at least once each:
+Press **To the fight**, or **Everyone** and add the foes. Wait a moment before you
+start. Your screen says "Players do not see the foes yet": look at two phones, and at
+Story on one of them. The heroes may stand there, and no foe. Ask one player to begin a word
+to somebody on Party and to leave it half written.
+
+Press **Roll initiative & start**. Each phone in the fight says **A fight begins!**, names the
+foes, says when its hero goes, and opens the room of the fight by itself. The one who was
+writing stays there, with the words still in the field, and gets a button **To the fight**.
+"Now" in the menu is "Fight" while it lasts.
+
+Then **Next turn** as you go. In it, at least once each:
 
 1. **A save.** **Call for a save**, choose who, type a DC and the damage, and pick a
    **Condition on a failure** with its end. Press **Ask**. The phones press **Roll it**, or type
@@ -112,10 +124,18 @@ Press **To the fight**, or **Everyone** and add the foes. **Roll initiative & st
    there loses the hit points.
 4. **Healing.** A healing spell on another hero: the phone asks who, then **Heal**. Then a
    potion with **Give to…**, or **Heal with Lay On Hands**.
+5. Hiding. If nobody is hidden from step 4, ask for a Stealth check in "A check" and take
+   it there. Under "Hidden" your screen says for each foe whether it **would notice** or
+   does not notice. Press **Roll Perception** for one of them: only you see what comes. When the hero
+   attacks, press **attacked or cast aloud**, or **is found** when a foe finds them. Invisible
+   goes from the phone. Nothing ends by itself.
 
-End it with **Clear**.
+End it with **Clear**. Each phone that is in the room says that the fight is over, and
+has a button **Back to** where that player was.
 
-*Look for:* a hit that landed twice, or not at all. A hero whose hit points are
+*Look for:* a foe's name on a phone, or in its Story, before you rolled. A phone that did not
+open the room, or a player who lost what they were writing. A foe's roll on a phone.
+A hit that landed twice, or not at all. A hero whose hit points are
 not what the table thinks. Something you did by hand because it was quicker.
 
 *Against the book:* "The result of a save is detailed in the effect that allowed it."
@@ -141,6 +161,45 @@ For another night, `--nights` lists them and `--night` with that id counts one.
 
 Whether this was "a table has played it" is for you to say, and for nobody else.
 
+## Another day: what is new (45 minutes, without the players)
+
+What came with 3.16 and after it, for you and one phone. Make a backup first, in Settings, and
+reload the phone. Open a table and let the phone join with a hero. Leave out what your
+table does not use. Put back what you changed: "What changed" on Mechanics has "Undo".
+
+1. A phone that has only opened the address, and not joined: nowhere the name of your adventure.
+   It shows after the join.
+2. Mechanics, "Attunement". Set the number lower than what a hero has attuned. The page names
+   that hero before you press **Change**. The pack then says "3 of 2", and nothing is taken off.
+3. Mechanics, "Wear and repair", **Turn it on**. In the pack a weapon has **One mark more**: press it,
+   and the attack on Hero is 1 lower. Offer it in a trade: the other side reads how worn it
+   is. **Mend one**, and the attack is as before.
+4. Mechanics, **Make a count**. Call it Stress, let it go to 5, add a height at 2 with a few words and an
+   effect, and press **Make it and turn it on**. Move it with plus, there or on the Screen
+   under Campaign. The phone shows the new number at once, and the words only
+   when the count is at 2.
+5. The same page has "Carrying by steps", "The party chest has a limit" and "Action, luck and
+   fate points", and in the form of a count "A thing in somebody's pack grows". Try
+   the one you would use. Before the press it says whom it changes.
+6. In the fight, **Give an effect**: a name, "Most hit points lowered by" 5, a hero, **Give it**. Then the
+   same again. The phone says 10 lower and what did it. After a long rest the hit points are back.
+   A foe on the phone says "AC ?" until you press **Enemy AC**. When the last foe is out, your
+   screen says what the fight was worth in XP, and the phone does not. In "The party", open
+   "Heroic Inspiration" and press **Give it to** that hero: the phone says so at once.
+7. World, "Spells", when something stands under "Missing spells": **Leave it out**. It is gone from the
+   list, and can be asked for again below.
+8. Setup, **Open library**. Beside a book with subclasses press **Balance all**, let a few be measured
+   and press **Stop**. Each has a number and words, or says why it is not judged. Open
+   **How good this measure is**. No number of yours is changed. Nothing in your inbox and no book:
+   the example is offered there, one press away.
+9. Settings, at the end: "Credits", with whose work ships with the app.
+
+*Look for:* a sentence you had to read twice. A number on the phone that is not the one on your
+screen. Anything you could not take back.
+
+What else is new cannot be seen from a chair: what the server refuses, and what
+it does with damaged files. `CHANGELOG.md` has it.
+
 <div style="page-break-before: always"></div>
 
 # Note sheet
@@ -156,10 +215,12 @@ No names of people. Tick one box, and write a sentence where it was not the firs
 | 4. A check, one hero, with help | | | | |
 | 4. A check, asked aloud | | | | |
 | 5. A talk in one roll | | | | |
+| 6. The start, on each phone | | | | |
 | 6. The save | | | | |
 | 6. The reaction | | | | |
 | 6. The hit | | | | |
 | 6. The healing | | | | |
+| 6. Hiding | | | | |
 | 7. The end | | | | |
 
 A red message on a screen, word for word:
@@ -220,6 +281,9 @@ of the steps to this table, and this table to the code.
 | To the fight | `app/modes/dm/tonight.js` | `stagePrep` |
 | Everyone | `app/modes/dm/runner.js` | `builder` |
 | Roll initiative & start | `app/modes/dm/runner.js` | `runnerPanel` |
+| A fight begins! | `app/ui/fight-begins.js` | `announce` |
+| To the fight | `app/ui/fight-begins.js` | `announce` |
+| Back to | `app/modes/fight/room.js` | `quiet` |
 | Next turn | `app/modes/dm/runner.js` | `runnerPanel` |
 | Clear | `app/modes/dm/runner.js` | `runnerPanel` |
 | Call for a save | `app/modes/dm/fightdesk.js` | `top` |
@@ -234,9 +298,28 @@ of the steps to this table, and this table to the code.
 | misses | `app/modes/dm/fightdesk.js` | `hitLines` |
 | Somebody else | `app/modes/dm/fightdesk.js` | `hitLines` |
 | Missed | `app/modes/dm/fightdesk.js` | `hitLines` |
+| would notice | `app/modes/dm/hidden.js` | `hiddenPanel` |
+| Roll Perception | `app/modes/dm/hidden.js` | `hiddenPanel` |
+| attacked or cast aloud | `app/modes/dm/hidden.js` | `hiddenPanel` |
+| is found | `app/modes/dm/hidden.js` | `hiddenPanel` |
 | Roll it | `app/ui/components/fightside.js` | `askCard` |
 | Send | `app/ui/components/fightside.js` | `askCard` |
 | Reaction! | `app/ui/components/fightside.js` | `reactBar` |
 | Heal | `app/ui/components/effects.js` | `healWho` |
 | Give to… | `app/modes/sheet/use.js` | `useRow` |
 | Heal with Lay On Hands | `app/modes/sheet/heal.js` | `handsButton` |
+| Change | `app/modes/dm/mechanics.js` | `pressOf` |
+| Turn it on | `app/modes/dm/mechanics.js` | `pressOf` |
+| One mark more | `app/modes/sheet/marks.js` | `wearRow` |
+| Mend one | `app/modes/sheet/marks.js` | `wearRow` |
+| Make a count | `app/modes/dm/mechanics.js` | `topPart` |
+| Make it and turn it on | `app/modes/dm/mechanics.js` | `formFoot` |
+| Give an effect | `app/modes/dm/runner.js` | `runnerPanel` |
+| Give it | `app/ui/components/effects.js` | `dmGive` |
+| Enemy AC | `app/modes/dm/runner.js` | `runnerPanel` |
+| Give it to | `app/modes/dm/party.js` | `inspiredFold` |
+| Leave it out | `app/modes/dm/spell-maker.js` | `missingPanel` |
+| Open library | `app/homebrew/homebrew-ui.js` | `importPanel` |
+| Balance all | `app/homebrew/balance-ui.js` | `balanceButton` |
+| Stop | `app/homebrew/balance-ui.js` | `paint` |
+| How good this measure is | `app/homebrew/balance-ui.js` | `howGoodFold` |
