@@ -15,6 +15,12 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Planned
+- **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
+  feet underneath, people moved by the attacks they make, and a talk drawn around the one person
+  to win over. Nothing of it is built. See `docs/ACTION-PLAN-ARENA.md` and
+  `docs/ARENA-DRAWINGS.html`.
+
 ## [3.15.2] - 2026-12-27
 
 Reload any page that is still open.

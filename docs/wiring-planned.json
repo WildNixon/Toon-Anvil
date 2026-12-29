@@ -40,6 +40,22 @@
       "file": null,
       "how": "It gives cleaner words and no new fields. The Screen reads its scenes out of those words.",
       "ready": "Nothing to do. Better words fill more of the Screen by themselves."
+    },
+    {
+      "name": "The arena: where people stand",
+      "from": "Fight room, and Screen: Combat",
+      "to": "core/arena.js",
+      "file": "app/core/arena.js",
+      "how": "Feet along one line on every row of a fight. The DM's page moves people by the attacks it hears and writes the fight. A phone draws four places from the feet and works out reach and cover for the foe its player aims at. The plan is docs/ACTION-PLAN-ARENA.md.",
+      "ready": "Places are in no list of what a phone gets before initiative, so they stay secret there by themselves. What only the DM may know goes under one name on the fight, and one line keeps it from the players."
+    },
+    {
+      "name": "A screen for talks",
+      "from": "A player's card for a talk",
+      "to": "core/social.js and tools/table.py",
+      "file": null,
+      "how": "The card draws what the talk rules already keep. Three new things go to phones: which hero spoke last, the portrait of a person the players may see, and whether the talk is aside.",
+      "ready": "Each of the three is named in the list of what a player may get, with a test. No rule of the talk changes."
     }
   ],
   "mended": [

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toon Anvil: drawings for the arena and the talk screen</title>
+<style>
+:root{--bg:#e2d8c3;--panel:#f9f4e7;--paper:#fefaf1;--ink:#2b2413;--muted:#57503e;--line:#8e8572;--red:#8e2a1c;--green:#245b4a;--gold:#8c6825;--chrome:#231b14;--chromeink:#f7eadf;--foe:#f3ddd6;--me:#dcebe4}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Georgia,"Times New Roman",serif}
+main{max-width:1180px;margin:0 auto;padding:24px 20px 60px}h1{font-size:28px;margin:0 0 4px}h2{font-size:21px;margin:44px 0 6px}
+p{margin:6px 0 12px;max-width:70ch}.muted{color:var(--muted)}.fine{font-size:14px}
+.row{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+.phone{width:360px;flex:none;background:var(--paper);border:3px solid var(--chrome);border-radius:26px;overflow:hidden;box-shadow:0 2px 6px rgba(28,21,5,.3)}
+.bar{background:var(--chrome);color:var(--chromeink);padding:8px 14px;font-size:14px;display:flex;justify-content:space-between}
+.head{padding:8px 12px;display:flex;gap:10px;align-items:baseline;border-bottom:1px solid var(--line)}.head strong{color:var(--red);font-size:17px}
+.order{display:flex;gap:5px;padding:8px 10px;border-bottom:1px solid var(--line);overflow:hidden}
+.chip{font-size:13px;padding:3px 7px;border:1px solid var(--line);border-radius:12px;background:var(--panel);white-space:nowrap}.chip.up{background:var(--chrome);color:var(--chromeink)}
+.stage{display:grid;grid-template-columns:repeat(4,82px);gap:4px;padding:8px 10px 4px;background:linear-gradient(#d9e3d2,#cdd6bd)}
+.place{background:rgba(254,250,241,.72);border:1px solid var(--line);border-radius:8px;min-height:176px;padding:4px 0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.place h4{margin:0 0 2px;font-size:13px;font-weight:normal;color:var(--muted)}
+.t{width:66px;text-align:center;font-size:13px;line-height:1.15}.face{width:52px;height:52px;border-radius:50%;border:2px solid var(--line);background:var(--panel);margin:0 auto 1px;display:grid;place-items:center;font-size:15px;font-weight:bold}
+.foe .face{border-radius:8px;background:var(--foe);border-color:var(--red)}.me .face{background:var(--me);border-color:var(--green);border-width:3px}
+.aim .face{outline:3px solid var(--gold);outline-offset:2px}.on{display:block;font-size:13px;color:var(--red)}.aim .face{margin-bottom:6px}
+.hp{display:block;height:5px;width:44px;margin:2px auto 0;background:#cfc6b0;border-radius:3px}.hp i{display:block;height:5px;border-radius:3px;background:var(--green)}
+.ruler{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);padding:0 12px 6px;background:#cdd6bd}
+.say{margin:8px 10px;padding:8px 10px;border:1px solid var(--gold);border-radius:8px;background:var(--panel);font-size:14px}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:0 10px 12px}.act{border:1px solid var(--line);border-radius:8px;padding:7px 8px;background:var(--panel);font-size:15px}
+.act small{display:block;font-size:13px;color:var(--green)}.act.bad small{color:var(--red)}.act.go{background:var(--red);color:#fffaf0;border-color:var(--red)}.act.go small{color:#fffaf0}
+.cap{font-size:14px;color:var(--muted);max-width:360px;margin:8px 2px}
+.desk{flex:1 1 640px;min-width:560px;background:var(--paper);border:3px solid var(--chrome);border-radius:10px;overflow:hidden}
+.desk .stage{grid-template-columns:repeat(4,1fr);gap:8px}.desk .t{width:96px}.dm{font-size:13px;color:var(--muted)}
+.cols{display:grid;grid-template-columns:1.4fr 1fr;gap:0}.side{border-left:1px solid var(--line);padding:10px 12px;font-size:14px}
+.side h4{margin:0 0 6px;font-size:15px}.offer{border:1px solid var(--red);border-radius:8px;padding:6px 8px;margin:0 0 8px;background:var(--foe)}
+.btn{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:2px 8px;background:var(--panel);font-size:13px;margin:3px 4px 0 0}
+table{border-collapse:collapse;font-size:14px;background:var(--paper)}td,th{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}th{background:var(--panel)}
+.setup{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}.pick{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--panel);font-size:14px}
+.pick small{display:block;font-size:13px;color:var(--muted)}.pick.sel{border:2px solid var(--red)}
+.talk{padding:14px 12px 16px;background:#e9e2d0;text-align:center}.big .face{width:92px;height:92px;font-size:16px;border-color:var(--green);border-width:3px}
+.around{display:flex;justify-content:space-between;align-items:flex-start}.obj{margin:10px 8px;padding:10px;border:1px solid var(--line);background:var(--paper);border-radius:6px;font-size:16px}
+.steps{display:flex;justify-content:center;gap:8px;margin:10px 0 2px}.steps i{width:16px;height:16px;border-radius:50%;border:2px solid var(--line);background:var(--paper)}.steps i.f{background:var(--green);border-color:var(--green)}
+.flow{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:980px}.lane{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.lane h4{margin:0 0 6px;font-size:15px}.box{border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:6px 8px;margin:6px 0;font-size:14px}.box b{color:var(--red)}
+.box.new{border:2px solid var(--green)}.key{font-size:14px;color:var(--muted)}
+</style></head><body><main>
+<h1>The arena, and a screen for talks</h1>
+<p class="muted">Drawings for the plan in ACTION-PLAN-ARENA.md, against version 3.15.2. Nothing here is built. The names are made up for the example.</p>
+
+<h2>1. The fight room on a phone, as a fight starts</h2>
+<p>Cass has tapped Wolf 2. The line under the stage says what that means, and each attack button says whether it reaches.</p>
+<div class="row"><div><div class="phone">
+<div class="bar"><span>Toon Anvil</span><span>Fight</span></div>
+<div class="head"><span>Round 1</span><strong>Cass: your turn!</strong></div>
+<div class="order"><span class="chip up">Cass</span><span class="chip">Wolf 1</span><span class="chip">Borin</span><span class="chip">Goblin</span><span class="chip">Wen</span><span class="chip">Wolf 2</span></div>
+<div class="stage">
+ <div class="place"><h4>Their back</h4><div class="t foe"><div class="face">G</div>Goblin<span class="hp"><i style="width:100%"></i></span></div></div>
+ <div class="place"><h4>Their front</h4><div class="t foe"><div class="face">W</div>Wolf 1<span class="hp"><i style="width:100%"></i></span></div><div class="t foe aim"><div class="face">W</div>Wolf 2<span class="hp"><i style="width:100%"></i></span></div></div>
+ <div class="place"><h4>Your front</h4><div class="t"><div class="face">Bo</div>Borin<span class="hp"><i style="width:90%"></i></span></div><div class="t"><div class="face">Mi</div>Mira<span class="hp"><i style="width:100%"></i></span></div></div>
+ <div class="place"><h4>Your back</h4><div class="t me"><div class="face">Ca</div>Cass, you<span class="hp"><i style="width:100%"></i></span></div><div class="t"><div class="face">We</div>Wen<span class="hp"><i style="width:70%"></i></span></div></div>
+</div>
+<div class="ruler"><span>90 feet</span><span>60 feet</span><span>30 feet</span><span>you</span></div>
+<div class="say"><strong>Wolf 2</strong> is 60 feet away, far. No cover: nobody of theirs stands in front of it.</div>
+<div class="acts"><div class="act go">Shortbow<small>reaches, 80 feet</small></div><div class="act bad">Dagger, thrown<small>Disadvantage past 20 feet</small></div><div class="act bad">Shortsword<small>25 feet short. Dash?</small></div><div class="act">Hide<small>bonus action</small></div></div>
+</div><p class="cap">The turn order stays on top, as today. A foe is a square, a hero a circle, so nobody reads sides by colour alone.</p></div>
+
+<div><div class="phone">
+<div class="bar"><span>Toon Anvil</span><span>Fight</span></div>
+<div class="head"><span>Round 1</span><strong>Wen: your turn!</strong></div>
+<div class="order"><span class="chip up">Wen</span><span class="chip">Wolf 2</span><span class="chip">Cass</span><span class="chip">Wolf 1</span><span class="chip">Borin</span></div>
+<div class="stage">
+ <div class="place"><h4>Their back</h4><div class="t foe"><div class="face">G</div>Goblin<span class="hp"><i style="width:100%"></i></span></div></div>
+ <div class="place"><h4>Their front</h4></div>
+ <div class="place"><h4>Your front</h4><div class="t"><div class="face">Bo</div>Borin<span class="hp"><i style="width:60%"></i></span></div><div class="t foe"><div class="face">W</div>Wolf 1<span class="on">on Borin</span></div><div class="t"><div class="face">Mi</div>Mira<span class="hp"><i style="width:100%"></i></span></div></div>
+ <div class="place"><h4>Your back</h4><div class="t me"><div class="face">We</div>Wen, you<span class="hp"><i style="width:45%"></i></span></div><div class="t foe aim"><div class="face">W</div>Wolf 2<span class="on">on you</span></div><div class="t"><div class="face">Ca</div>Cass<span class="hp"><i style="width:100%"></i></span></div></div>
+</div>
+<div class="ruler"><span>80 feet</span><span></span><span>30 feet</span><span>you</span></div>
+<div class="say"><strong>A foe is on you:</strong> Disadvantage on ranged attacks. <strong>Wolf 2</strong> is 5 feet away, close.</div>
+<div class="acts"><div class="act go">Burning Hands<small>15 foot Cone: Wolf 2 only</small></div><div class="act bad">Fire Bolt<small>Disadvantage, a foe is on you</small></div><div class="act">Misty Step<small>away, and no strike</small></div><div class="act bad">Walk away<small>Wolf 2 may strike</small></div></div>
+</div><p class="cap">2. Later in the round. Both wolves walked up, so they are drawn beside whoever they fight. The spell says who its area catches before it is cast.</p></div></div>
+
+<h2>3. The DM's stage on a laptop</h2>
+<p>The same picture, with what only the DM may know: speeds, feet left, reactions, and the strikes the app offers. Every move the app made can be undone.</p>
+<div class="desk"><div class="bar"><span>Dungeon Master · Combat</span><span>Round 1 · Wolf 2 is up</span></div><div class="cols"><div>
+<div class="stage">
+ <div class="place"><h4>Their back</h4><div class="t foe"><div class="face">G</div>Goblin<div class="dm">speed 30 · ranged</div></div></div>
+ <div class="place"><h4>Their front</h4></div>
+ <div class="place"><h4>Your front</h4><div class="t"><div class="face">Bo</div>Borin<div class="dm">tank · reaction</div></div><div class="t foe"><div class="face">W</div>Wolf 1<div class="dm">on Borin</div></div><div class="t"><div class="face">Mi</div>Mira<div class="dm">reaction</div></div></div>
+ <div class="place"><h4>Your back</h4><div class="t"><div class="face">We</div>Wen</div><div class="t foe aim"><div class="face">W</div>Wolf 2<div class="dm">walked 55 of 80, Dash</div></div><div class="t"><div class="face">Ca</div>Cass</div></div>
+</div><div class="ruler"><span>Their back 80 feet</span><span>30 feet between the lines</span><span>Your back 0</span></div>
+<p class="fine muted" style="padding:0 12px">Players do not see speeds, feet walked or roles. Tap a toon and then a place to move it by hand.</p></div>
+<div class="side"><h4>The app did</h4>
+<div class="offer"><strong>Wolf 2 runs past your front</strong> to Wen: 55 feet, with a Dash.<br>May strike as it passes:<br><span class="btn">Borin strikes</span><span class="btn">Mira strikes</span><span class="btn">Nobody</span></div>
+<div class="box">Wolf 1 walked 25 feet to Borin. <span class="btn">Undo</span></div>
+<div class="box">Goblin stepped up 10 feet to shoot Wen. Half cover, +2. <span class="btn">No cover</span></div>
+<p class="key">"about 10 feet" marks a guess: the app knows the line, not side to side.</p></div></div></div>
+
+<h2>4. Starting a fight</h2>
+<p>One sheet on the Combat tab. Two taps start a prepared fight in any setup. The word under each setup says how it changes the fight.</p>
+<div class="desk" style="padding:12px 14px"><strong>Wolves at the ford</strong> <span class="muted fine">2 wolves, 1 goblin</span>
+<div class="setup"><div class="pick sel">Face to face<small>30 feet apart</small></div><div class="pick">Across a field<small>easier for the party</small></div><div class="pick">Caught off guard<small>a little harder</small></div><div class="pick">Surrounded<small>harder</small></div><div class="pick">Caught and surrounded<small>much harder</small></div><div class="pick">You spring it<small>a little easier</small></div><div class="pick">Narrow hall<small>easier, two side by side</small></div><div class="pick">One door<small>easier, one at a time</small></div></div>
+<p class="fine">How far apart: <span class="btn">30 feet</span><span class="btn">60</span><span class="btn">120</span><span class="btn">Roll it for forest</span> &nbsp; Where: <span class="btn">On land</span><span class="btn">In water</span><span class="btn">In the air</span></p>
+<p class="fine">Goal: <span class="btn">Beat them</span><span class="btn">Hold out</span><span class="btn">Protect somebody</span><span class="btn">Stop a ritual</span> &nbsp; Surprised: nobody ticked</p>
+<table><tr><th>Who</th><th>Role, the app's guess</th><th>Starts</th></tr><tr><td>Wolf 1, Wolf 2</td><td>Melee damage</td><td>Their front</td></tr><tr><td>Goblin</td><td>Ranged damage</td><td>Their back</td></tr><tr><td>Borin</td><td>Tank</td><td>Your front</td></tr><tr><td>Wen</td><td>Ranged damage</td><td>Your back</td></tr></table>
+<p class="fine muted">A role says where a toon starts and what is suggested first. It never changes a number.</p></div>
+
+<h2>5. The talk screen on a phone</h2>
+<div class="row"><div><div class="phone"><div class="bar"><span>Toon Anvil</span><span>Talk</span></div>
+<div class="talk"><div class="around"><div class="t"><div class="face">Gu</div>Guard<br><span class="muted">listens</span></div><div class="t big" style="width:120px"><div class="face">Guild master</div><span class="muted">Patience wearing thin</span></div><div class="t"><div class="face">Gu</div>Guard<br><span class="muted">listens</span></div></div>
+<div class="obj">"And who pays if this goes wrong?"</div>
+<div class="steps"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></div><div class="fine muted">Interest, 3 of 5</div>
+<div class="around" style="margin-top:14px;align-items:flex-end"><div class="t"><div class="face">Bo</div>Borin</div><div class="t"><div class="face">Ca</div>Cass</div><div class="t me" style="width:84px"><div class="face" style="width:68px;height:68px">Mira</div>speaks</div><div class="t"><div class="face">We</div>Wen</div></div></div>
+<div class="acts" style="padding-top:10px"><div class="act go">Bargain<small>your role: Face</small></div><div class="act">Appeal</div><div class="act">Probe</div><div class="act">More ways</div></div></div>
+<p class="cap">The five steps are left out, not drawn empty, when the DM does not show Interest. A role only puts a hero's best ways on top.</p></div>
+<div style="flex:1 1 320px"><table><tr><th>On the picture</th><th>Comes from</th></tr><tr><td>Who is in the middle</td><td>The speaker, sent today</td></tr><tr><td>How they hold themselves</td><td>Patience: plenty, thin, last. Sent today</td></tr><tr><td>The objection</td><td>The first one shown and not answered. Sent today</td></tr><tr><td>The five steps</td><td>Interest, only where the DM shows it</td></tr><tr><td>Which hero speaks</td><td>New: the hero of the last turn</td></tr><tr><td>The portrait</td><td>New: only of people the players may see</td></tr><tr><td>Take them aside</td><td>New: set by the DM. Listeners stop reacting</td></tr></table></div></div>
+
+<h2>6. Who writes what</h2>
+<p>Only the DM's page writes where people stand, as the server demands today. Green frames are new.</p>
+<div class="flow">
+<div class="lane"><h4>A player's phone</h4><div class="box new">Tap a foe: <b>aim</b>. Works out distance, reach and cover from the places it was sent</div><div class="box">Roll the attack. It goes into the Story <span class="key">(new: with the aim, hit or miss)</span></div><div class="box">Draws the stage from the fight it is sent</div></div>
+<div class="lane"><h4>The DM's page</h4><div class="box new">Hears the attack, moves the hero: <b>core/arena.js</b></div><div class="box">A hit comes with the foe filled in. One press lands it</div><div class="box new">A foe's attack moves the foe, and offers strikes</div><div class="box">Writes the fight. Back and Undo put places back</div></div>
+<div class="lane"><h4>The server</h4><div class="box new">Drops an aim at a row this player was not sent</div><div class="box">Before initiative: sends the heroes and nobody else</div><div class="box new">After it: sends places, and nothing kept under <b>arenaDm</b></div><div class="box">Only the DM may write the fight</div></div>
+</div>
+</main></body></html>
