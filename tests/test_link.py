@@ -142,6 +142,16 @@ def close_browser():
         _pw.stop()
 
 
+def place(page, selector):
+    """Where it stands. A page that draws it anew just then has no box to give for a moment."""
+    end = time.monotonic() + 8
+    while not (box := page.locator(selector).bounding_box()):
+        if time.monotonic() > end:
+            raise AssertionError(f"{selector} has no place on the page")
+        page.wait_for_timeout(50)
+    return box
+
+
 def hero(hid, name, hp=30):
     return {"id": hid, "name": name, "ruleset": "2024", "species": "human",
             "classes": [{"class": "fighter", "subclass": None, "level": 3}],

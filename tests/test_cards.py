@@ -6,6 +6,7 @@ import unittest
 
 from tests.test_evening import FIGHT
 import tests.test_handouts as handouts
+import tests.test_link as link
 import tests.test_words as words
 
 setUpModule, tearDownModule = handouts.setUpModule, handouts.tearDownModule
@@ -115,7 +116,7 @@ class OnThePhone(AtTheTable):
         """Down on the button, the screen drawn again in between, and up."""
         page.locator(button).wait_for()
         page.wait_for_timeout(700)                      # what draws by itself is over
-        at = page.locator(button).bounding_box()
+        at = link.place(page, button)
         page.mouse.move(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2)
         page.locator(button).evaluate("(n) => { window.old = n; }")
         page.mouse.down()
