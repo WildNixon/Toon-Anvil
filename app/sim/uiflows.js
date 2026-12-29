@@ -4436,10 +4436,12 @@ export async function runLevelUpFlow(CheckClass) {
     frame.contentWindow.location.reload();
     await new Promise((r) => { frame.onload = r; setTimeout(r, 15000); });
     const doc = frame.contentDocument;
+    // With what is behind the hero's name, where Build would be: that is drawn last.
     await waitFor(() => (doc.querySelector('main') && doorTo(doc, 'Hero')
-      ? true : null), { timeout: 15000 });
+      && doc.querySelector('#rb-menu [data-mode]') ? true : null), { timeout: 15000 });
 
     const labels = () => menu(doc);
+    check.ok(doc.querySelector('#rb-menu [data-mode]'), "the menu behind the hero's name is there");
     check.ok(!labels().includes('Build'),
       'a sealed sheet means no Build in the nav', labels().join(', '));
 
@@ -4754,8 +4756,9 @@ export async function runPlayerView(CheckClass) {
       'nor the solo tracker - the DM\'s runner is the fight');
     check.ok(navLabels().includes('Hero'),
       'their own sheet is - a player owns their character fully');
-    check.ok(navLabels().includes('Build'),
-      'and Build is offered because the forge is open on a fresh table');
+    // It is behind the hero's name, and that part of the top bar is drawn last.
+    const buildThere = await waitFor(() => (navLabels().includes('Build') ? true : null), { timeout: 8000 });
+    check.ok(!!buildThere, 'and Build is offered because the forge is open on a fresh table', navLabels().join(', '));
 
     // The forge closing must take Build away while they watch.
     await fetch('/api/table/forge', {
