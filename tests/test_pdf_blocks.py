@@ -25,8 +25,8 @@ def sheet(seed, **more):
     return Sheet(seed, **{"size": 10, "edge": 54, "cols": 2, **more})
 
 
-def small(p, text, font=SANS, size=8.5):
-    p.words([(text, font)], size=size)
+def small(p, text, font=None, size=8.5):
+    p.words([(text, font or SANS)], size=size)
 
 
 def top(p, name, kind="Medium humanoid, neutral", ac="12", hp="22 (4d8 + 4)", cr="1 (200 XP)", size=15):

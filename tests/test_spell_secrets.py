@@ -94,7 +94,7 @@ class ARename(Seated):
         with tempfile.TemporaryDirectory() as there:
             script = Path(there) / "keep.mjs"
             script.write_text(KEEPS, encoding="utf-8")
-            done = subprocess.run([NODE, "--experimental-default-type=module", str(script), (ROOT / "app").as_uri(), str(self.port), self.dm, self.kim,
+            done = subprocess.run([NODE, str(script), (ROOT / "app").as_uri(), str(self.port), self.dm, self.kim,
                                    json.dumps({"old": old, "now": now, "say": say})], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         return json.loads(done.stdout.splitlines()[-1])

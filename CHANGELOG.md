@@ -38,6 +38,9 @@ and are left as they are.
 - **What is left of a refused request is thrown away.** The server read it as the next request, and
   did what it said.
 - **A player cannot send a line of 20 MB to the Story.** One MB at a time is the most.
+- **On Python 3.9, a wait that took too long is called by its name.** When the wifi drops while a
+  book is sent, the app says that only a part arrived, and when a paid service stays silent it says
+  that it did not answer in time. Both had other words before, on that Python only.
 
 ## [3.15.2] - 2026-12-27
 

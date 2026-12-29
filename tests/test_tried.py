@@ -486,6 +486,8 @@ class AnEvening(crew.Fight):
         ann.click(".react-bar button:text-is('Reaction!')")
         self.press(dm, "They react", ".react-call")
         ann.evaluate(scenes.FALLS, 0.99)
+        # Dice are drawn in blocks. A 1 left over in the block at hand would be no hit.
+        ann.evaluate("async () => { const { defaultRng } = await import('/core/rng.js'); for (let i = 0; i < 256; i += 1) defaultRng.float(); }")
         ann.click("#modes [data-place='hero']")
         ann.click(".attack button.act")
         dm.wait_for_selector(".hit-call")

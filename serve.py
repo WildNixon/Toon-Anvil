@@ -2436,7 +2436,7 @@ class Handler(SimpleHTTPRequestHandler):
                 while left:
                     try:
                         piece = self.rfile.read(min(left, 1 << 20))
-                    except (TimeoutError, ConnectionError):
+                    except (TimeoutError, socket.timeout, ConnectionError):       # two names up to Python 3.9
                         return None, part
                     if left == n and piece[:5] != b"%PDF-":
                         return None, (({"error": "That is not a PDF."}, 400) if len(piece) >= min(n, 5) else part)
