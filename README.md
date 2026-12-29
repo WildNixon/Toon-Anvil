@@ -66,7 +66,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.15.2 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.17.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 3.0 is the one that is ready for a table. Heroes follow the 2024 rules from
 level 1 to 20, every class has its own look, and the DM has a chart board. Bad
@@ -88,7 +88,7 @@ the connectors — is in the changelog, one dated entry per epic.
 | **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance (one, or all of a book at once), play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
 | **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour. |
 | **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. |
-| **The encounter room** | Opens by itself on each phone when the DM rolls initiative, in the place of Now: the turn order, your hit points, attacks, spells, what you can spend, potions, checks and saves, your reaction, and what the DM asks. It says how the fight went and leads back. |
+| **The encounter room** | Opens by itself on each phone when the DM rolls initiative, in the place of Now: the turn order, everybody in one scene, your three commands with what each will do, your odds against the foe you aim at as far as the DM shows them, what you can spend, potions, checks and saves, your reaction, and what the DM asks. It says how the fight went and leads back. |
 | **Now and Hero** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. A thing the DM has not said the truth of is only its look. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. A card for the talk that is on. |
 | **Combat** | Encounters, initiative order, adding your character, SRD monsters, or custom combatants. |
 | **Market** | The shops the DM has opened, at SRD prices with per-shop variance. Only the DM makes a shop. Every thing says what it is and does. Goods that were sold come in again as the days pass, more often in a city than in a hamlet, and what the party buys up gets dearer for a while. A hero haggles by Persuasion, Intimidation or Deception, as far as the DM allows. A shop that likes the party charges less and shows what it keeps under the counter, and good custom can raise its regard by one step. |
@@ -189,7 +189,7 @@ bundled as woff2, no CDN. `docs/DESIGN.md` is the guide the screens are built to
 plaque** in the top bar says which at all times. Solo,
 clicking the plaque flips the app; at a table it is a lock, because the
 table decides. The Hero app has five places at the foot of a phone: **Now**, **Hero**,
-**Pack**, **Story** and **Party**. Build stands behind the hero's name when the
+**Pack**, **Story** and **Party**. On a phone each is one screen that does not scroll away, with the rest behind doors, and a command is made ready before it is rolled. Build stands behind the hero's name when the
 forge is open or a level-up waits. The **hero ribbon** follows you everywhere: name, HP bar with quick damage/heal, AC,
 conditions, character switcher, its damage the same engine rule as the
 sheet's. The DM app is the captain's screens and nothing else.

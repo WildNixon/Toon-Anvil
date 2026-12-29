@@ -380,7 +380,7 @@ const SOUND = {
   name: 'word', speed: 'plain', acBonus: 'plain', initiativeBonus: 'plain', exhaustion: 'plain',
   spellcastingAbility: 'plain',
   classes: [{ class: 'word', subclass: 'word', level: 'plain' }],
-  skills: ['word'], expertise: ['word'], savingThrows: ['word'], conditions: ['word'], feats: ['any'],
+  skills: ['word'], expertise: ['word'], savingThrows: ['word'], conditions: ['word'], feats: ['any'], pins: ['word'],
   inventory: [{ name: 'word', damage: 'word', qty: 'plain', effects: [RULE] }],
   customFeatures: [{ name: 'word', text: 'word', effects: [RULE] }],
   effects: [{}],

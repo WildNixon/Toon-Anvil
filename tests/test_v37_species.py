@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 
 import tests.test_words as words
+from tests.doors import check_page, hero_page
 from tests.test_link import hero
 from tests.test_words import Screens
 
@@ -33,6 +34,13 @@ class SpeciesSkills(Screens):
         at = page.locator("#level-guide")
         return at.inner_text() if at.count() else ""
 
+    def from_whom(self, page, skill, who):
+        """The Hero says that they are trained in it, and by what."""
+        hero_page(page, "checks")
+        check_page(page, "Skills")
+        page.click(f"button.skill.is-prof:has-text('{skill}')")
+        self.shows(page, f"Trained in it by {who}.", ".action-sheet")
+
     def row(self, page, skill):
         box = page.locator(".skill-pick", has_text=skill)
         return box.locator("input").is_checked(), box.locator("input").is_disabled(), "from Human" in box.inner_text()
@@ -61,7 +69,7 @@ class SpeciesSkills(Screens):
         self.assertEqual(self.kim()["skills"], ["perception", "insight"])
         self.shoot(page, "class-skills", ".skill-pick:has-text('Survival')")
         page.click("#modes [data-place='hero']")
-        page.wait_for_selector("button.skill.is-prof:has-text('Survival'):has-text('from Human')")
+        self.from_whom(page, "Survival", "Human")
         self.shoot(page, "sheet", "button.skill:has-text('Survival')")
         self.assertEqual(page.crashed, [])
 
@@ -128,7 +136,7 @@ class SpeciesSkills(Screens):
         box = page.locator(".skill-pick", has_text="Arcana")
         self.assertTrue("from Learned" in box.inner_text() and box.locator("input").is_disabled())
         page.click("#modes [data-place='hero']")
-        page.wait_for_selector("button.skill.is-prof:has-text('Arcana'):has-text('from Learned')")
+        self.from_whom(page, "Arcana", "Learned")
         self.assertEqual(page.crashed, [])
 
     def test_nothing_left_to_name_says_why(self):
@@ -140,6 +148,7 @@ class SpeciesSkills(Screens):
         self.assertIn("Skill from Elf", self.guide(page))
         self.shoot(page, "nothing-left", ELF)
         page.click("#modes [data-place='hero']")
+        hero_page(page, "choices")
         page.wait_for_selector(".choice:has-text('Skill from Elf')", state="attached")
         self.assertIn("The rules give no other skill",
                       page.locator(".choice", has_text="Skill from Elf").first.text_content())
@@ -161,7 +170,7 @@ class SpeciesSkills(Screens):
         page = self.build(choices={"feat:species": "skilled", "feat:species:pick-1": "Stealth"})
         page.wait_for_selector(".skill-pick:has-text('Stealth'):has-text('from Skilled')")
         page.click("#modes [data-place='hero']")
-        page.wait_for_selector("button.skill.is-prof:has-text('Stealth'):has-text('from Skilled')")
+        self.from_whom(page, "Stealth", "Skilled")
 
     def test_answered_at_the_table_with_the_forge_closed(self):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "background": "soldier",
@@ -170,20 +179,21 @@ class SpeciesSkills(Screens):
         token = self.seat("Ann", claim="kim")
         self.post("/api/table/forge", {"open": False}, token=self.dm)
         page = self.open("sheet", token=token)
+        hero_page(page, "choices")
         pick = page.locator("select[aria-label='Skill from Human']")
         pick.wait_for(state="attached")
         page.evaluate("() => document.querySelectorAll('details').forEach((d) => { d.open = true; })")
         pick.select_option("survival")
         self.assertIn("Survival (already ticked)", pick.locator("option").all_text_contents())
         page.locator(".choice", has=pick).locator("button:text-is('Choose')").click()
-        page.wait_for_selector("button.skill:has-text('Survival'):has-text('from Human')")
         self.came(lambda: self.kim().get("choices"), {"species:skillful": "survival"})
+        self.from_whom(page, "Survival", "Human")
         self.assertEqual(self.kim()["skills"], ["perception", "insight", "survival"])
         self.assertEqual(page.crashed, [])
 
     def lines(self, page):
-        page.wait_for_selector("#still-to-choose", state="attached")
-        return page.locator("#still-to-choose .owed").all_text_contents()
+        page.wait_for_selector(".is-hero-choices .accent", state="attached")
+        return page.locator(".is-hero-choices .owed").all_text_contents()
 
     def test_taken_back_when_the_class_is_full(self):
         page = self.build(skills=["perception", "insight", "survival"], choices={"species:skillful": "perception"})
@@ -213,8 +223,9 @@ class SpeciesSkills(Screens):
         page.wait_for_selector("[data-choice='feat:species:pick-1']:has-text('Religion is taken twice. It counts once.')")
         self.shoot(page, "twice", "#level-guide")
         page.click("#modes [data-place='hero']")
+        hero_page(page, "choices")
         self.assertEqual(self.lines(page), ["Religion is taken twice (Skilled: skill or tool 1)"])
-        self.shoot(page, "twice-play", "#still-to-choose .owed")
+        self.shoot(page, "twice-play", ".is-hero-choices .owed")
 
     def test_play_says_what_build_owes_with_the_forge_closed(self):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "species": "elf", "background": "acolyte",
@@ -224,14 +235,15 @@ class SpeciesSkills(Screens):
         token = self.seat("Ann", claim="kim")
         self.post("/api/table/forge", {"open": False}, token=self.dm)
         page = self.open("sheet", token=token)
+        hero_page(page, "choices")
         pick = page.locator("select[aria-label='Skill from Elf']")
         pick.wait_for(state="attached")
         self.assertEqual(self.lines(page), [])
         page.evaluate("() => document.querySelectorAll('details').forEach((d) => { d.open = true; })")
         pick.select_option("perception")
         page.locator(".choice", has=pick).locator("button:text-is('Choose')").click()
-        page.wait_for_selector("#still-to-choose .owed:text-is('1 more skill')")
-        self.assertIn("Build does this when the DM opens it.", page.locator("#still-to-choose").inner_text())
+        page.wait_for_selector(".is-hero-choices .owed:text-is('1 more skill')")
+        self.assertIn("Build does this when the DM opens it.", page.inner_text(".is-hero-choices"))
         self.assertEqual(page.locator("#rb-menu button:text-is('Build')").count(), 0)
-        self.shoot(page, "play-owed", "#still-to-choose .owed")
+        self.shoot(page, "play-owed", ".is-hero-choices .owed")
         self.assertEqual(page.crashed, [])

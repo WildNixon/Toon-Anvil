@@ -46,7 +46,10 @@ const done = (ids) => { cards = cards.filter((c) => !ids.includes(c.id)); if (!c
 const button = (words, onClick, look = '') => el('button', { type: 'button', class: `act small ${look}`, onClick }, words);
 
 export function paint() {
-  const { up: card, waiting } = stack(cards.filter((c) => !c.seen?.()), { myTurn: myTurn(), asked });
+  const now = stack(cards.filter((c) => !c.seen?.()), { myTurn: myTurn(), asked });
+  // On a phone what the DM asks lies on the scene, where a card would lie on top of it: that one waits as a number.
+  const under = now.up && !asked && !now.up.body && document.querySelector('main .frame-asks');
+  const { up: card, waiting } = under ? { up: null, waiting: now.waiting + 1 } : now;
   if (!card && !waiting) { up?.node.remove(); up = null; return; }
   const key = JSON.stringify([card?.ids, card?.title, card?.text, card?.lines, card?.sign, waiting]);
   if (up?.key === key && up.node.isConnected && !card?.body) return;

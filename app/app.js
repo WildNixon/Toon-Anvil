@@ -27,6 +27,7 @@ import * as deedsDesk from './ui/deeds-desk.js';
 import * as perf from './core/perf.js';
 import { menuOf, partIn, placeOf, screenIn } from './core/places.js';
 import { icon } from './ui/icons.js';
+import { onTurned } from './ui/layers.js';
 import { askForServer, askToCloseTab, offerAwayHeroes, serverAdvice, watchForServer } from './ui/noserver.js';
 
 /**
@@ -1361,6 +1362,8 @@ watch('toast', (state) => {
 
 // The ribbon watches the store itself; nothing else needs these hooks now.
 watch('mode', () => { newest = renderMode(); });
+// A phone and a wide screen have layouts of their own, and somebody may turn a tablet or drag a window.
+onTurned(() => { if (!session.isDm()) renderMode(); });
 
 /* ------------------------------------------------------------------ */
 /* the level-up moment                                                 */

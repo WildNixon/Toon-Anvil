@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import unittest
 
+from tests.doors import hero_page
 from tests.test_link import hero
 from tests.test_words import Screens, setUpModule, tearDownModule  # noqa: F401
 
@@ -72,10 +73,13 @@ class Bench(Screens):
         page.click("button[aria-label='Edit Storm Guard']")
         page.wait_for_selector(".hb-review")
 
-    def on_sheet(self, where=".is-ac", local=None):
-        """What Kim's own sheet says, on a screen that is opened now."""
+    def on_sheet(self, where=".f-lead:has-text('Armor Class')", local=None, door="defences"):
+        """What Kim's own sheet says behind a door, or on its first screen, opened now."""
         page = local or self.page(role="player", last="kim")
         page.goto(f"{self.base}/#sheet")
+        page.wait_for_selector("main [data-rendered='sheet'] .hero-vitals")
+        if door:
+            hero_page(page, door)
         page.wait_for_selector(f"main [data-rendered='sheet'] {where}")
         out = page.locator(f"main {where}").first.inner_text()
         if not local:
@@ -163,7 +167,7 @@ class Editor(Bench):
         self.press(page, "Add this rule")
         self.press(page, "Save changes")
         self.told(page, "Saved Storm Guard")
-        self.assertIn("Old Oath", self.on_sheet("#play-spend, .stones"))
+        self.assertIn("Old Oath", self.on_sheet("#play-spend, .stones", door="features"))
 
     def test_taken_back_removed_and_discarded(self):
         self.keep("homebrew", {**GUARD, "features": [GUARD["features"][0], {**GUARD["features"][1], "mappingStatus": "hand",

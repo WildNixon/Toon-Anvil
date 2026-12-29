@@ -20,6 +20,7 @@ import unittest
 import tests.test_checks_desk as at
 import tests.test_checks_phone_side as side
 import tests.test_crafting as crafting
+from tests.doors import check_page, hero_page, you
 from tests.test_checks_desk import DC, FOLD, WHAT
 from tests.test_checks_phones import ADA, KIM, TALLY, Asked
 from tests.test_items import NODE, ask
@@ -173,8 +174,9 @@ class OnThePhone(side.Phone):
         page = self.table(side.Hiding.ROGUE)
         out = self.post("/api/give", {"act": "act-hide-0001", "do": "give", "to": [{"hero": "kim"}], "time": {}, "own": self.HIDE}, token=self.dm)
         self.assertEqual(out.status, 200, out.body)
-        self.shows(page, "It takes a DC 18 Wisdom (Perception) check to find you.", ".effects")
         self.told(page, "Hidden, as the DM says")
+        you(page)
+        self.shows(page, "It takes a DC 18 Wisdom (Perception) check to find you.", ".effects")
         self.assertEqual([s for s in page.evaluate("() => window.said") if "Hidden from" in s], [])
         box = page.inner_text(".effects")
         self.assertNotIn("from the DM", box)
@@ -274,6 +276,8 @@ class OnTheDeck(crafting.Making):
 class OnTheSheet(crafting.Making):
     def test_the_focus_stays_when_a_job_is_put_aside_and_taken_up(self):
         page = self.sheet(crafting.SMITH, making={**crafting.JOB, "since": 12}, currency={"gp": 23, "sp": 5})
+        hero_page(page, "checks")
+        check_page(page, "Tools")
         self.shows(page, "Making a Longsword, 0 of 2 days", crafting.MAKING)
         page.focus(f"{crafting.MAKING} button:text-is('Put it aside')")
         page.keyboard.press("Enter")

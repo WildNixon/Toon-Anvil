@@ -53,7 +53,7 @@ function saves() {
 function checks() {
   if (!player() || !wantsCheck()) { dropKind('check'); return; }
   knock();
-  offer({ id: 'check', kind: 'check', title: 'The DM asks for a check', seen: () => !wantsCheck() || getState().mode === 'now' || onScreen('[data-check]'),
+  offer({ id: 'check', kind: 'check', title: 'The DM asks for a check', seen: () => !wantsCheck() || ['now', 'fight'].includes(getState().mode) || onScreen('[data-check]'),
     yes: { label: 'Show it', run: () => go('now') } });
 }
 

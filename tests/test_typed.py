@@ -177,15 +177,21 @@ class Typed(Screens):
 
     def test_a_form_left_half_written_is_there_on_the_way_back(self):
         page = self.open("chronicle")
+        page.click(".s-write")                                   # on a phone it is written in a sheet
         page.fill("[data-keep='chronicle:journal']", "Nobody else may know")
-        page.select_option("[data-keep='chronicle:readers']", "me")
+        page.click(".action-sheet button:text-is('Only me')")
+        self.press(page, "Back", ".action-sheet")
         self.away(page, "rp")
         self.press(page, "Made a promise")
         page.locator(".beat-form input").first.fill("Bring the bell home")
+        self.press(page, "Back", ".action-sheet")
         self.away(page, "chronicle")
+        page.click(".s-write")
         self.assertEqual(page.input_value("[data-keep='chronicle:journal']"), "Nobody else may know")
-        self.assertEqual(page.input_value("[data-keep='chronicle:readers']"), "me", "and still for nobody else")
+        self.assertEqual(page.locator(".action-sheet [aria-pressed='true']").all_inner_texts(), ["Only me"], "and still for nobody else")
+        self.press(page, "Back", ".action-sheet")
         self.away(page, "rp")
+        self.press(page, "Made a promise")
         self.assertEqual(page.locator(".beat-form input").first.input_value(), "Bring the bell home")
         self.assertEqual(self.story("journal"), [])
 

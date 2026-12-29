@@ -12,7 +12,9 @@ import unittest
 import tests.test_v37_crew as crew
 import tests.test_v37_given as given
 import tests.test_words as words
+from tests import _phone_pack as pack
 from tests._harness import ROOT, table
+from tests.doors import hero_page, spell_card
 from tests.test_scene_screens import FALLS       # the dice only: an id stays its own
 from tests.test_items import NODE
 
@@ -153,8 +155,14 @@ class TheDoor(given.Table):
 class OnTheDesk(Fight):
     def phone(self, token, hid):
         page = self.open("sheet", token=token)
+        hero_page(page, "attacks")
         page.wait_for_selector(".attack")
         return page
+
+    def swing(self, page):
+        """The first attack of the page: made ready, and rolled."""
+        page.locator("main .attack").first.click()
+        page.click(".action-sheet .f-main")
 
     def foe_hp(self, name="Ogre"):
         return next(c["hp"] for c in self.shared()["combatants"] if c["name"] == name)
@@ -165,7 +173,7 @@ class OnTheDesk(Fight):
         was = self.foe_hp()
         ann = self.phone(self.ann, "ann")
         ann.evaluate(FALLS, 0.99)
-        ann.click(".attack button.act")
+        self.swing(ann)
         self.shows(dm, "a critical hit", ".hit-call")
         self.shows(dm, "Ann Ashdown", ".hit-call")
         self.assertEqual(self.foe_hp(), was, "nobody is hurt until the DM presses")
@@ -189,7 +197,7 @@ class OnTheDesk(Fight):
         ann = self.phone(self.ann, "ann")
         ann.evaluate(FALLS, 0.99)
         for n in range(1, 6):
-            ann.click(".attack button.act")
+            self.swing(ann)
             self.came(lambda: len(self.story("attack")), n)
         self.shows(dm, "Put all 5 hits away", "main")
         self.assertEqual(dm.locator(".hit-call").count(), 4)
@@ -263,16 +271,18 @@ class Healing(Fight):
         page.locator(f".action-sheet .give-one:has-text('{name}') input").check()
         page.click(".action-sheet button:text-is('Heal')")
 
-    def cast(self, page, name):
-        page.click("main .tabs button:text-is('Spells')")
-        page.locator("main .spell-row, main li, main .panel div", has_text=name).locator("button:text-is('Cast')").last.click()
+    def cast(self, page, name, level=None):
+        hero_page(page, "spells")
+        spell_card(page, name)
+        if level:
+            page.click(f".action-sheet .f-ways button:has-text('Level {level}')")
+        page.click(".action-sheet .f-main")
 
     def test_a_spell_heals_who_it_was_for_out_of_a_fight(self):
         self.hurt("ann", 28, **self.CLERIC)
         self.hurt("kim", 4)
         ann = self.open("sheet", token=self.ann)
-        self.cast(ann, "Cure Wounds")
-        ann.click(".action-sheet button:has-text('Level 1')")
+        self.cast(ann, "Cure Wounds", 1)
         self.shows(ann, "Kim Ironhand, 4 of", ".action-sheet")
         self.assertFalse(self.disk("characters", "ann").get("slotState"), "asked before it is paid for")
         self.pick(ann, "Kim Ironhand")
@@ -292,8 +302,7 @@ class Healing(Fight):
         row = lambda: next(c for c in self.shared()["combatants"] if c["name"] == "Dretch")  # noqa: E731
         self.came(lambda: (row()["side"], row()["hp"]), ("ally", 3))
         ann = self.open("sheet", token=self.ann)
-        self.cast(ann, "Cure Wounds")
-        ann.click(".action-sheet button:has-text('Level 1')")
+        self.cast(ann, "Cure Wounds", 1)
         ann.wait_for_selector(".give-one:has-text('Dretch')")
         self.assertEqual(ann.locator(".give-one:has-text('Ogre')").count(), 0, "no foe is offered")
         self.pick(ann, "Dretch")
@@ -306,8 +315,7 @@ class Healing(Fight):
     def test_called_off_it_costs_nothing(self):
         self.hurt("ann", 28, **self.CLERIC)
         ann = self.open("sheet", token=self.ann)
-        self.cast(ann, "Cure Wounds")
-        ann.click(".action-sheet button:has-text('Level 1')")
+        self.cast(ann, "Cure Wounds", 1)
         ann.wait_for_selector(".give-who")
         ann.keyboard.press("Escape")
         ann.wait_for_timeout(400)
@@ -318,6 +326,7 @@ class Healing(Fight):
                   inventory=[{"id": "p", "name": "Potion of Healing", "qty": 1, "kind": "potion"}])
         self.hurt("kim", 0, deathSaves={"successes": 0, "failures": 2})
         ann = self.open("sheet", token=self.ann)
+        hero_page(ann, "features")
         ann.wait_for_selector(".lay-on-hands")
         ann.click(".lay-on-hands")
         ann.fill(".action-sheet input[type=number]", "4")
@@ -326,7 +335,7 @@ class Healing(Fight):
         self.came(lambda: self.disk("characters", "ann")["resourceState"], {"Lay On Hands": 11})
         self.assertEqual(self.disk("characters", "kim")["deathSaves"], {"successes": 0, "failures": 0})
         ann.click("#modes [data-place='pack']")
-        ann.click("button[aria-label='Give Potion of Healing to somebody to drink']")
+        pack.thing(ann, "Potion of Healing", "Give Potion of Healing to somebody to drink")
         self.pick(ann, "Kim Ironhand")
         self.came(lambda: self.hp("kim") >= 8, True)
         self.assertEqual((self.hp("ann"), self.disk("characters", "ann")["inventory"]), (10, []))

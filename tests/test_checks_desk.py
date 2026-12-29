@@ -327,7 +327,7 @@ class AtTheTable(Table):
 
     def test_the_players_party_screen_has_none_of_it(self):
         phone = self.opened("table", self.kim, "player")
-        self.press(phone, "Everyone's numbers")
+        phone.click("[data-door='numbers']")
         phone.wait_for_selector(".party-now")
         self.assertEqual(phone.locator(".party select, .party [data-keep^='party:check'], .party [data-keep='party:passive']").count(), 0)
         self.assertNotIn("A check", phone.inner_text(".party"))

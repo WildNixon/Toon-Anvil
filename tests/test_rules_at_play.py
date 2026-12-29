@@ -11,6 +11,7 @@ import json
 import unittest
 
 from tests._harness import ROOT
+from tests.doors import hero_page
 from tests.test_items import NODE, ask, data
 from tests.test_link import Browser, hero
 from tests.test_tablerules import setUpModule, tearDownModule  # noqa: F401  (the browser is lent)
@@ -385,8 +386,9 @@ class TheFightOnScreens(Browser):
         kim = self.seat("Kim", "kim")
         page = self.page(token=kim, last="kim")
         page.goto(self.base + "/#sheet")
-        short = page.locator("#view button:text-is('Short rest')").first
-        said = page.locator("#view .hero-rests-said").first
+        page.click("[data-door='rest']")
+        short = page.locator(".action-sheet .hero-rests button:text-is('Short rest')")
+        said = page.locator(".action-sheet .hero-rests-said")
         said.wait_for()
         self.assertEqual(said.inner_text(), "The table allows 1 short rest a day.")
         short.click()
@@ -394,13 +396,13 @@ class TheFightOnScreens(Browser):
         sheet.wait_for()
         self.assertIn("A short rest takes a night at this table.", page.locator("body").inner_text())
         sheet.click()
-        page.wait_for_function("() => /You have taken it/.test(document.querySelector('#view .hero-rests-said')?.textContent || '')")
+        page.wait_for_function("() => /You have taken it/.test(document.querySelector('.action-sheet .hero-rests-said')?.textContent || '')")
         self.assertTrue(short.is_disabled())
         # The day turns: it is there again, on the phone that heard of it.
         self.post("/api/events", [{"id": "d2", "type": "day_advanced", "ts": "2026-01-01T00:00:00.000Z", "characterId": None, "campaignId": "camp", "payload": {"day": 2}}], token=self.dm)
         self.lay({"rests": {"settings": {"shortRests": 1, "hitPoints": "none", "length": "slow"}}}, day=2)
-        page.wait_for_function("() => ![...document.querySelectorAll('#view button')].find((b) => b.textContent === 'Short rest').disabled")
-        page.locator("#view button:text-is('Long rest')").first.click()
+        page.wait_for_function("() => ![...document.querySelectorAll('.action-sheet button')].find((b) => b.textContent === 'Short rest').disabled")
+        page.click(".action-sheet .hero-rests button:text-is('Long rest')")
         sheet.wait_for()
         text = page.locator("body").inner_text()
         self.assertIn("A long rest takes a week at this table.", text)
@@ -413,10 +415,12 @@ class TheFightOnScreens(Browser):
         page = self.page(token=kim, last="kim")
         page.goto(self.base + "/#sheet")
         page.wait_for_selector("#view [data-rendered='sheet']")
-        box = page.locator("#view input[type=checkbox][aria-label='Flanking']").first
+        hero_page(page, "attacks")
+        page.click("main button[aria-label='Roll Unarmed Strike']")
+        box = page.locator(".action-sheet input[type=checkbox][aria-label='Flanking']")
         box.wait_for(state="attached")
         self.assertFalse(box.is_checked())
-        page.evaluate("""() => { const b = document.querySelector("#view input[type=checkbox][aria-label='Flanking']"); b.click(); }""")
+        box.check()
         page.evaluate("""async () => { const x = await import('/modes/sheet/extras.js'); const { getState } = await import('/core/store.js');
           const d = getState().derived; const res = await x.swing(d.attacks.find((a) => a.melee || a.kind === 'unarmed'), d);
           const { log } = await import('/core/events.js'); for (const e of res.events) await log(e.type, e.payload); }""")

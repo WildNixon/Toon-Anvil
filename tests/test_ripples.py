@@ -185,6 +185,7 @@ class OnTheDeck(Screens):
         bar = page.locator("[role='slider'][aria-label='Harbour Watch standing']")
         self.assertEqual(bar.get_attribute("aria-valuetext"), "Hostile (-7)")
         seat = self.open("table", token=self.seat("Kim", claim="kim"))
+        seat.click("[data-door='world']")
         self.shows(seat, "Salt Guild: Friendly (+4)")
         self.shows(seat, "Harbour Watch: Hostile (-7)")
         self.assertNotIn(KNIVES, seat.inner_text("body"))
@@ -198,7 +199,7 @@ class OnTheDeck(Screens):
                                    "payload": {"factionId": "watch", "public": True, "value": -7, "day": 3}}], token=self.dm)
         kim = self.seat("Kim", claim="kim")
         seat = self.open("table", token=kim)
-        seat.locator("button:text-is('The map')").first.click()
+        seat.click("[data-door='map']")
         seat.locator(".map-pin").first.press("Enter")
         self.shows(seat, "Regard for the party: Hostile (-7)")
         sheet = self.open("sheet", token=kim)
@@ -229,6 +230,7 @@ class OnTheDeck(Screens):
         book.locator(".book-row", has_text=long).first.click()
         self.shows(book, "Friendly (+4)", ".book-pane .book-step")
         self.shows(desk, "Leave it", ".ripples")
+        seat.click("[data-door='world']")
         self.shows(seat, f"{long}: Friendly (+4)")
         for width in (390, 360):
             for name, page, part in (("deck", desk, ".ripples"), ("party", seat, ".world-factions"), ("book", book, ".book-stand")):

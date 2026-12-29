@@ -16,16 +16,46 @@ and are left as they are.
 ## [Unreleased]
 
 ### Planned
-- **The player's phone, laid out from research.** What reach, tap time and the cost of scrolling
-  mean for a small screen, the app's player screens measured against it, and a frame of three
-  bands: read at the top, look in the middle, do under the thumb. Nothing of it is built. See
-  `docs/ACTION-PLAN-PHONE.md`, `docs/PHONE-LAYOUT.html` and `docs/PHONE-WIRING.html`.
 - **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
   feet underneath, people moved by the attacks they make, and a talk drawn around the one person
   to win over. One look for the players and one for the DM, the wiring and the flows, and the
   pictures and sounds the players' screens will want. Nothing of it is built. See
   `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
   `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
+
+## [3.17.0] - 2026-12-29
+
+Reload any page that is still open. Wide screens and the DM's page look as they did, but for the
+new rule about odds.
+
+### Added
+- **A new player's phone.** Every player screen is now one frame that does not scroll away: what
+  you read stands at the top, what you look at in the middle, and what you press under the thumb.
+  It fits a small phone of 360 by 640. A fight changes the scene and nothing else moves.
+- **Three commands and More.** What your hero does most stands on Now and in the fight room. Pin
+  your own three under More: a pin keeps its place, also when its slot is spent or the thing is put
+  away, and then says why. An empty place is filled by what your hero is.
+- **Ready, then roll.** The first tap shows what a command will do, and the second one rolls it.
+  You see the number to hit, the least, the most and the usual damage, a critical hit, and for a
+  spell its area, its save and what a higher slot adds. Back spends nothing. What is promised comes
+  from the same sums as the roll.
+- **Your odds against a foe.** Aim at one, and the phone shows the chance and the number you need.
+  The DM decides how much players see under Mechanics, *Odds players see*: numbers, words, or
+  nothing. It starts with numbers.
+- **The Hero in six doors.** Checks, Attacks, Spells, Features, Defences and Rest, each saying what
+  is behind it. A check is made ready the same way, with the DC the DM said.
+- **Story, Party, Pack and Market in the same frame.** Tonight's newest things first with the rest
+  behind a door, a row for each hero, a sheet for each thing you carry, and a way to buy that stops
+  at your purse. A talk has a screen of its own.
+- **Keep a monster from the players.** The stat block of a monster of your own has the button *Keep
+  it from the players*. Until now a player who asked the server for your monsters could read them,
+  whatever the odds were set to. No screen of theirs shows them. Putting new words over a monster
+  leaves it kept back.
+
+### Changed
+- On a phone, what the table wants of you lies on the scene and never on a button, with a count.
+- Back on a phone closes the sheet, the page or the ready command that is on top, one at a time.
+- Hit points stand once on a phone, in the bar at the top. The large flask is for wide screens.
 
 ## [3.15.2] - 2026-12-27
 

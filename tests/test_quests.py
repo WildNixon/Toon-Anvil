@@ -173,7 +173,7 @@ class Board(Screens):
 
     def test_an_older_quest_is_adopted_once_and_closing_it_closes_theirs(self):
         phone = self.open("rp", token=self.kim)
-        self.shows(phone, "Lost keeper", ".thread-cols")
+        self.shows(phone, "Lost keeper", "[data-threads]")
         page, other = self.desk(), self.desk()
         self.assertEqual(self.offers(page).count(), 3)
         self.offers(other)
@@ -182,11 +182,13 @@ class Board(Screens):
         self.came(lambda: [(q["name"], q["shown"], q["told"]) for q in self.quests()], [("Lost keeper", False, ["state"])])
         self.until(page, "() => document.querySelectorAll('.quest-offer').length === 2")
         page.get_by_role("button", name="Show to players: Lost keeper").click()
-        self.until(phone, "() => /Lost keeper/.test(document.querySelector('.thread-cols').innerText)")
+        self.until(phone, "() => /Lost keeper/.test(document.querySelector('[data-threads]').innerText)")
         page.get_by_role("button", name="Done: Lost keeper").click()
-        self.until(phone, "() => /1 settled/.test(document.querySelector('.thread-cols').innerText)")
-        phone.locator(".threads details summary").first.click()
-        self.shows(phone, "Finished", ".thread-cols .is-over")
+        self.until(phone, "() => /1 settled/.test(document.querySelector('[data-door=past]').innerText)")
+        self.assertNotIn("Lost keeper", phone.locator("[data-threads]").inner_text())
+        phone.click("[data-door='past']")                        # what is settled has a page of its own on a phone
+        self.shows(phone, "Lost keeper", ".is-over")
+        self.shows(phone, "Finished", ".is-over")
         self.came(lambda: [e["payload"]["state"] for e in self.story("quest_state")], ["done"])
         self.assertNotIn("Lost keeper", json.dumps(self.story("quest_state")))
         self.assertEqual((page.crashed, phone.crashed, other.crashed), ([], [], []))
@@ -203,8 +205,9 @@ class Board(Screens):
             "quest Lost keeper: Found the boat", "quest The light: Bring lamp oil",
             "secret The keeper drowned (only they and you can read this)"])
         page.locator(".quest-step", has_text="Bring lamp oil").click()
-        self.until(phone, "() => /A step of The light/.test(document.querySelector('.thread-cols').textContent)")
-        self.assertEqual(phone.locator(".thread-cols ul:not(.is-over)", has_text="Bring lamp oil").count(), 0)
+        self.until(phone, "() => !/Bring lamp oil/.test(document.querySelector('[data-threads]').textContent)")
+        phone.click("[data-door='past']")
+        self.shows(phone, "A step of The light", ".is-over")
         self.assertTrue(self.quests()[0]["steps"][0]["done"])
         self.came(lambda: [t.split()[1:] for t in open_()][1], ["The", "light"])
 
@@ -235,6 +238,7 @@ class Board(Screens):
                          steps=[{"id": "st-a", "text": "Climb up", "done": True, "shown": True},
                                 {"id": "st-b", "text": "Kill the ghost", "done": False, "shown": False}])
         page = self.open("table", token=self.kim)
+        page.click("[data-door='notes']")
         page.locator(".party-quests summary").click()
         said = page.locator(".party-quests").text_content()
         for word in ("The light", "Open", "From: Ilse", "Climb up", "(done)"):

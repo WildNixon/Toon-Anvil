@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 
 import tests.test_words as words
+from tests.doors import check_page, hero_page, hub
 from tests.test_link import hero
 from tests.test_words import Screens
 
@@ -73,7 +74,8 @@ class Rests(Screens):
     def rest(self, kind):
         page = self.open("sheet")
         page.set_viewport_size({"width": 390, "height": 844})
-        page.click(f"main button:text-is('{kind}')")
+        page.click("[data-door='rest']")
+        page.click(f".action-sheet button:text-is('{kind}')")
         page.wait_for_selector(".rest-over")
         if os.environ.get("DEATH_SHOTS"):
             page.wait_for_timeout(300)
@@ -125,6 +127,7 @@ class Conditions(Screens):
     def test_a_tap_on_the_sheet_changes_the_rolls(self):
         page = self.open("sheet")
         page.set_viewport_size({"width": 390, "height": 844})
+        hero_page(page, "defences")
         page.locator("summary:has-text('Conditions')").click()
         for name in ("Poisoned", "Restrained", "Stunned"):
             page.click(f"details button:text-is('{name}')")
@@ -132,13 +135,22 @@ class Conditions(Screens):
         page.locator(".condition-note").first.scroll_into_view_if_needed()
         if os.environ.get("DEATH_SHOTS"):
             page.screenshot(path=f"{os.environ['DEATH_SHOTS']}/conditions.png")
-        self.assertIn("restrained", page.locator(".is-speed").inner_text().lower())
-        page.locator("button.skill:has-text('Stealth')").click()
+        hub(page)
+        self.assertIn("restrained", page.locator(".h-number:has-text('Speed')").inner_text().lower())
+        hero_page(page, "checks")
+        page.click("[data-keep='skill:stealth']")
+        # What is on them is in the forecast already.
+        self.shows(page, "Poisoned", ".action-sheet")
+        self.shows(page, "Disadvantage", ".action-sheet .f-cast-words")
+        page.click(".action-sheet .f-main")
         page.locator("#rollcards .rollcard:has-text('Poisoned'):has-text('disadvantage')").first.wait_for()
         rolls = lambda: [e["payload"] for e in self.story("roll")]
         self.came(lambda: [(r["disadvantage"], len(r["faces"])) for r in rolls()], [(True, 2)])
         # Stunned: the save is not rolled at all.
-        page.locator("button.ability-save[aria-label^='Strength']").click()
+        check_page(page, "Saves")
+        page.click("[data-keep='save:str']")
+        self.shows(page, "Stunned", ".action-sheet")
+        page.click(".action-sheet .f-main")
         self.came(lambda: [e["payload"]["text"] for e in self.story("journal") if "fails" in e["payload"]["text"]],
                   ["Strength save fails: Stunned"])
         self.assertEqual(len(rolls()), 1)

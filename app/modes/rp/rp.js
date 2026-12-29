@@ -16,6 +16,11 @@ import * as session from '../../core/session.js';
 import { activeCampaign, castOf, writePerson } from '../../core/campaign.js';
 import { mark } from '../chronicle/marks.js';
 import { readersField } from '../chronicle/readers.js';
+import { isHeard } from '../chronicle/recap.js';
+import { liveSheet, sheetToo, switcher } from '../../ui/frame.js';
+import { isPhone } from '../../ui/layers.js';
+import { overTheKeys } from '../chronicle/phone.js';
+import { rolePhone } from './phone.js';
 
 export const title = 'Roleplay';
 
@@ -36,17 +41,21 @@ export async function render(root) {
   unsubscribe = live.subscribe(['npcs', 'pages'], async (news) => {
     const left = () => container.dataset.rendered !== 'rp';
     if (left()) { unsubscribe?.(); unsubscribe = null; return; }
+    // A gap does not say what was missed: on a phone the loose ends are read again too.
+    if (news.gap && isPhone()) { await again(); return; }
     if (news.gap || news.changes.some((c) => c.kind === 'pages')) {
       const now = await shownQuests(campaign).catch(() => quests);
       if (left()) return;
       quests = now;
-      const old = container.querySelector('[data-threads]');
-      if (old) keeping(container, () => old.replaceWith(threadPanel()));
+      const old = !isPhone() && container.querySelector('[data-threads]');
+      if (isPhone()) draw();
+      else if (old) keeping(container, () => old.replaceWith(threadPanel()));
     }
     if (!news.gap && !news.changes.some((c) => c.kind === 'npcs')) return;
     const known = await db.list('npcs').catch(() => null);
     if (!known || left()) return;
     npcs = met(known);
+    if (isPhone()) { draw(); return; }
     container.querySelector('[data-people]')?.replaceWith(npcPanel());
   });
 }
@@ -71,8 +80,7 @@ async function reload() {
   campaign = now;
   quests = await shownQuests(campaign).catch(() => quests);
   npcs = met(people);
-  const heard = (e) => e.type === 'rumour_heard' && (!campaign || !e.campaignId || e.campaignId === campaign.id);
-  events = all.filter((e) => (e.type === 'rumour_heard' ? heard(e) : !characterId || e.characterId === characterId));
+  events = all.filter((e) => (e.type === 'rumour_heard' ? isHeard(e, campaign) : !characterId || e.characterId === characterId));
   draw();
 }
 
@@ -82,6 +90,12 @@ const again = () => reload().catch(() => draw());
 function draw() { keeping(container, paint); }
 
 function paint() {
+  if (isPhone()) {
+    container.replaceChildren(rolePhone(phoneParts()));
+    // A tablet that was turned: the form goes on in a sheet.
+    if (openForm) { const spec = openForm; openForm = null; queueMicrotask(() => beatForm(spec)); }
+    return;
+  }
   container.innerHTML = '';
   container.append(actionsPanel());
   // The beat form sits directly under the buttons that opened it, rather than
@@ -92,6 +106,18 @@ function paint() {
   container.append(npcPanel());
   container.append(beatsPanel());
 }
+
+/** For phone.js, which lays the same things out for a phone. */
+const phoneParts = () => ({
+  redraw: draw,
+  threads: openThreads(events, quests).reverse(),
+  over: settled(),
+  people: people(),
+  beats: [['npc_met', 'Met someone', metSomeone], ['promise_made', 'Made a promise', madePromise], ['secret_learned', 'Learned a secret', learnedSecret],
+    ['quest_step', 'Quest progress', () => questStep()], ['choice_made', 'Made a choice', madeChoice], ['location_visited', 'Visited somewhere', visited]],
+  settle: (t) => (t.kind === 'npc' ? talkTo(people().find((n) => n.name === t.key) || { name: t.key }) : COLUMNS.find((c) => c.kind === t.kind)?.close?.(t.key)),
+  npcPanel, beatsPanel, day,
+});
 
 /* ------------------------------------------------------------------ */
 
@@ -105,7 +131,7 @@ function actionsPanel() {
     tile('npc_met', 'Met someone', metSomeone),
     tile('promise_made', 'Made a promise', madePromise),
     tile('secret_learned', 'Learned a secret', learnedSecret),
-    tile('quest_step', 'Quest progress', questStep),
+    tile('quest_step', 'Quest progress', () => questStep()),
     tile('choice_made', 'Made a choice', madeChoice),
     tile('location_visited', 'Visited somewhere', visited)));
   panel.append(el('div', { class: 'beat-close' }, el('span', {}, 'Settle something:'),
@@ -133,11 +159,39 @@ function actionsPanel() {
  * saves, and returns what to say about it; the form closes when it has.
  */
 let openForm = null;
-// What was typed and could not be saved, by the title of its form.
+// What was typed and could not be saved, by its hero and the title of its form.
+// On a phone also what was typed in a form that was shut.
 const unsaved = new Map();
+const nameOf = (spec) => `${spec.hero}|${spec.id || spec.title}`;
+window.addEventListener('beforeunload', (e) => {
+  if (!isPhone() || ![...unsaved.values(), ...(inSheet ? [typedIn(inSheet)] : [])].some((v) => v && Object.values(v).some(Boolean))) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
+
+let inSheet = null;            // the form of a phone, while its sheet is up
+/** What somebody typed in it, or null. */
+const typedIn = (spec) => (spec.fields.some((f) => f.typed) ? Object.fromEntries(spec.fields.map((f) => [f.key, f.value || null])) : null);
+
+/** On a phone the same form is in a sheet, over what it is about. */
+function formSheet(spec) {
+  inSheet = spec;
+  const sheet = liveSheet(spec.title, (done) => { spec.done = done; return formPanel(spec, true); });
+  document.querySelector('.action-sheet .beat-form input:not([type="hidden"])')?.focus();
+  overTheKeys(sheet).then((saved) => {
+    if (inSheet === spec) inSheet = null;
+    const words = !saved && typedIn(spec);
+    if (words) unsaved.set(nameOf(spec), words);
+  });
+}
 
 function beatForm(spec) {
-  const was = unsaved.get(spec.title);
+  spec.hero ??= getState().characterId || '';
+  const was = unsaved.get(nameOf(spec));
+  if (isPhone()) {
+    formSheet(!was ? spec : { ...spec, fields: spec.fields.map((f) => (f.type === 'select' || f.type === 'either' ? f : { ...f, value: was[f.key] || f.value, typed: true })) });
+    return;
+  }
   openForm = !was ? spec : { ...spec, fields: spec.fields.map((f) => (
     f.type === 'select' ? f : { ...f, value: was[f.key] || f.value })) };
   draw();
@@ -149,28 +203,32 @@ function beatForm(spec) {
 }
 
 function closeForm() {
-  unsaved.delete(openForm?.title);
+  if (openForm) unsaved.delete(nameOf(openForm));
   openForm = null;
   draw();
 }
 
-function formPanel(spec) {
-  const panel = el('div', { class: 'panel rivets beat-form' });
-  panel.append(el('h3', {}, spec.title));
+/** `sheet`: it stands in one, which has the title and the way back. */
+function formPanel(spec, sheet = false) {
+  const panel = el('div', { class: sheet ? 'beat-form' : 'panel rivets beat-form' });
+  if (!sheet) panel.append(el('h3', {}, spec.title));
   if (spec.hint) panel.append(el('p', { class: 'muted' }, spec.hint));
 
   const inputs = [];
   const form = el('form', {});
 
   for (const f of spec.fields) {
-    const wrap = el('label', {});
+    const wrap = el(f.type === 'either' ? 'div' : 'label', {});
     wrap.append(el('span', { class: 'eyebrow' },
-      f.label + (f.required || f.type === 'readers' ? '' : ' (optional)')));
+      f.label + (f.required || f.type === 'readers' || f.type === 'either' ? '' : ' (optional)')));
     let input;
     if (f.type === 'readers') {
       const { select, note } = readersField({ keep: `beat:${spec.title}:${f.key}`, value: f.value });
       input = select;
       wrap.append(select, note);
+    } else if (f.type === 'either') {
+      input = el('input', { type: 'hidden', value: f.value || f.options[0].value });
+      wrap.append(switcher(f.label, f.options.map((o) => [o.value, o.label]), input.value, (to) => { f.value = to; sheetToo(); }), input);
     } else if (f.type === 'select') {
       input = el('select', {});
       for (const o of f.options) {
@@ -187,6 +245,8 @@ function formPanel(spec) {
     }
     input.dataset.keep = `beat:${spec.title}:${f.key}`;
     if (!input.parentNode) wrap.append(input);
+    // A sheet can be shut by a slip of the thumb, and is filled again with every drawing.
+    if (sheet) input.addEventListener('input', () => { if (input.value !== (f.value || '')) { f.value = input.value; f.typed = true; } });
     form.append(wrap);
     inputs.push({ f, input });
   }
@@ -195,11 +255,15 @@ function formPanel(spec) {
   form.append(err);
 
   const row = el('div', { class: 'btnrow' });
-  const submit = el('button', { type: 'submit', class: 'act' }, spec.submit || 'Record');
+  const submit = el('button', { type: 'submit', class: `act${sheet ? ' f-main' : ''}`, disabled: Boolean(spec.busy) }, spec.submit || 'Record');
   row.append(submit);
-  row.append(el('button', {
-    type: 'button', class: 'act ghost', onClick: closeForm,
-  }, 'Cancel'));
+  if (!sheet) {
+    row.append(el('button', {
+      type: 'button', class: 'act ghost', onClick: closeForm,
+    }, 'Cancel'));
+  } else if (spec.instead) {
+    row.append(el('button', { type: 'button', class: 'act ghost f-main', onClick: () => { spec.done(null); spec.instead[1](); } }, spec.instead[0]));
+  }
   form.append(row);
 
   form.addEventListener('submit', async (e) => {
@@ -218,20 +282,21 @@ function formPanel(spec) {
     let said;
     try { said = await spec.onSubmit(out); } catch (fault) {
       // The form stays as it is, with the reason under it.
-      unsaved.set(spec.title, out);
+      unsaved.set(nameOf(spec), out);
       spec.failed = notSaved(fault);
       spec.busy = false;
-      if (openForm === spec) draw(); else toast(spec.failed, 'bad');
+      if (openForm === spec) draw(); else if (inSheet === spec) sheetToo(); else toast(spec.failed, 'bad');
       return;
     }
-    unsaved.delete(spec.title);
+    unsaved.delete(nameOf(spec));
     if (openForm === spec) openForm = null;
+    spec.done?.(true);
     if (said) toast(...said);
     await again();
   });
 
   // Escape cancels, the way every other dialog on earth behaves.
-  form.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeForm(); });
+  if (!sheet) form.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeForm(); });
 
   panel.append(form);
   return panel;
@@ -273,6 +338,11 @@ const ledger = (err, name) => (err.refused ? null
 
 /** Which of the open ones a form starts on. */
 const pick = (open, key) => String(Math.max(0, open.findIndex((t) => t.key === key)));
+/** On a phone a press on the thing itself says which one it is: { id, hint, one } for its form, and there is no list to pick from. */
+const only = (open, key, title) => {
+  const one = isPhone() && key !== null ? open.find((t) => t.key === key) : null;
+  return one ? { one, id: `${title}:${key}`, hint: one.summary || key } : {};
+};
 
 function madePromise() {
   beatForm({
@@ -298,19 +368,21 @@ function keptPromise(key = null) {
   if (!open.length) return toast('No open promises', 'warn');
   // Choosing from a list beats "type the number of the promise you mean",
   // which is what the prompt() version asked for.
+  const { one, ...about } = only(open, key, 'Close a promise');
   beatForm({
     title: 'Close a promise',
     submit: 'Close it',
+    ...about,
     fields: [
-      { key: 'which', label: 'Which promise?', type: 'select',
+      !one && { key: 'which', label: 'Which promise?', type: 'select',
         value: pick(open, key),
         options: open.map((t, i) => ({ value: String(i), label: t.summary || t.key })) },
-      { key: 'outcome', label: 'How did it end?', type: 'select',
+      { key: 'outcome', label: 'How did it end?', type: one ? 'either' : 'select',
         options: [{ value: 'kept', label: 'Kept it' },
           { value: 'broken', label: 'Broke it' }] },
-    ],
+    ].filter(Boolean),
     async onSubmit({ which, outcome }) {
-      const chosen = open[Number(which)];
+      const chosen = one || open[Number(which)];
       if (!chosen) return;
       const kept = outcome === 'kept';
       await log(kept ? 'promise_kept' : 'promise_broken', {
@@ -344,18 +416,20 @@ function learnedSecret() {
 function usedSecret(key = null) {
   const open = openThreads(events, quests).filter((t) => t.kind === 'secret');
   if (!open.length) return toast('No open secrets', 'warn');
+  const { one, ...about } = only(open, key, 'Use a secret');
   beatForm({
     title: 'Use a secret',
     submit: 'Close it',
+    ...about,
     fields: [
-      { key: 'which', label: 'Which secret?', type: 'select',
+      !one && { key: 'which', label: 'Which secret?', type: 'select',
         value: pick(open, key),
         options: open.map((t, i) => ({ value: String(i), label: t.summary || t.key })) },
       { key: 'how', label: 'What did you do with it?',
         placeholder: 'Told the harbourmaster we know' },
-    ],
+    ].filter(Boolean),
     async onSubmit({ which, how }) {
-      const chosen = open[Number(which)];
+      const chosen = one || open[Number(which)];
       if (!chosen) return;
       const what = chosen.payload?.what || chosen.key;
       await log('secret_used', { what, how, threadKey: chosen.key },
@@ -384,13 +458,15 @@ function madeChoice() {
 
 const openQuests = () => openThreads(events, quests).filter((t) => t.kind === 'quest');
 
-function questStep() {
+/** `quest` is the one it is about, when it was opened from there. */
+function questStep(quest = '') {
   beatForm({
     title: 'Quest progress',
     hint: 'A quest stays on your open threads until you finish it.',
+    ...(quest ? { id: `Quest progress:${quest}` } : {}),
     fields: [
       { key: 'quest', label: 'Which quest?', required: true,
-        placeholder: 'The missing lighthouse keeper',
+        placeholder: 'The missing lighthouse keeper', value: quest,
         suggest: openQuests().map((t) => t.payload.quest) },
       { key: 'step', label: 'What happened?', required: true,
         placeholder: 'Found the keeper\'s boat' },
@@ -405,17 +481,20 @@ function questStep() {
 function questDone(key = null) {
   const open = openQuests();
   if (!open.length) return toast('No open quests', 'warn');
+  const { one, ...about } = only(open, key, 'Finish a quest');
   beatForm({
     title: 'Finish a quest',
     submit: 'Finish it',
+    ...about,
+    ...(one ? { instead: ['Not over: note a step', () => questStep(one.payload.quest)] } : {}),
     fields: [
-      { key: 'which', label: 'Which quest?', type: 'select',
+      !one && { key: 'which', label: 'Which quest?', type: 'select',
         value: pick(open, key),
         options: open.map((t, i) => ({ value: String(i), label: t.payload.quest })) },
       { key: 'how', label: 'How did it end?', placeholder: 'The keeper is home' },
-    ],
+    ].filter(Boolean),
     async onSubmit({ which, how }) {
-      const chosen = open[Number(which)];
+      const chosen = one || open[Number(which)];
       if (!chosen) return;
       await log('quest_complete', { quest: chosen.payload.quest, how, threadKey: chosen.key });
       return ['Quest finished', 'ok'];

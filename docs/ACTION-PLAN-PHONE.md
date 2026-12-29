@@ -1,10 +1,10 @@
 # Action plan: the player's phone, laid out from the research
 
 Written 2026-12-29, against 3.15.2 (`d928533`). It starts from your research notes on how a small
-screen is laid out, reached and read. **Designed, not built.** The drawings are in
-[PHONE-LAYOUT.html](PHONE-LAYOUT.html). The fight and the talk screen come first, because they are
-the next thing to be built (`docs/ACTION-PLAN-ARENA.md`). The other player screens follow the
-same frame later, in the order of section 6.
+screen is laid out, reached and read. **Built in 3.17.0**, but for the four places and the feet of the arena
+(`docs/ACTION-PLAN-ARENA.md`), which the scene has room for. The drawings are in
+[PHONE-LAYOUT.html](PHONE-LAYOUT.html). The fight and the talk screen come first, and the
+other player screens follow the same frame, in the order of section 6.
 
 ## 1. What the research says, and what it means here
 
@@ -475,7 +475,7 @@ rules, written by the DM. Odds for an aimed foe go out with the fight.
 | P4 | Hero and Story | No |
 | P5 | Roleplay, Party, Pack, Market, the talk screen | No |
 
-The steps are an order, not version numbers. Nothing starts before 3.15 is on main.
+The steps are an order, not version numbers. All five were built together, on 2026-12-29, and came out as 3.17.0.
 
 ## 7. How we will know it worked
 

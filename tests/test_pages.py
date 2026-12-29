@@ -228,6 +228,7 @@ class OnTheScreens(Screens):
         self.host()
         self.keep("pages", {**PAGE, "shown": False})
         phone, page = self.open("table", token=self.seat("Kim", "kim")), self.desk(token=self.dm)
+        phone.click("[data-door='notes']")
         self.press(page, "Pages 1")
         page.click(".book-row:has-text('The Weir')")
         page.evaluate(LATE, [2400, "/api/"])
@@ -242,6 +243,7 @@ class OnTheScreens(Screens):
         self.host()
         kim = self.seat("Kim", "kim")
         phone = self.open("table", token=kim)
+        phone.click("[data-door='notes']")
         self.assertNotIn("Notes from the DM", phone.inner_text("main"))
         page = self.desk(token=self.dm)
         self.press(page, "Pages 0")
@@ -289,12 +291,12 @@ class OnTheScreens(Screens):
     def test_a_hidden_page_saved_does_not_redraw_a_phone(self):
         self.host()
         phone = self.open("table", token=self.seat("Kim", "kim"))
-        phone.evaluate("() => { document.querySelector('.hero-grid').dataset.mine = '1'; }")
+        phone.evaluate("() => { document.querySelector('.p-heroes').dataset.mine = '1'; }")
         with phone.expect_response("**/api/pages") as asked:
             self.put("/api/pages/pg-h", {"kind": "lore", "name": "H", "shown": False, "parts": []}, token=self.dm)
         self.assertEqual(asked.value.json(), [])
         phone.wait_for_timeout(300)
-        self.assertEqual(phone.locator(".hero-grid[data-mine]").count(), 1)
+        self.assertEqual(phone.locator(".p-heroes[data-mine]").count(), 1)
 
     def test_two_screens_write_in_two_parts(self):
         self.keep("pages", {"id": "pg-1", "campaignId": "c", "kind": "lore", "name": "The Flood", "shown": False,

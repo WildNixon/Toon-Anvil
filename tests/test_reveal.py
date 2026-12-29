@@ -443,6 +443,8 @@ class OnTheScreens(Screens):
                          ["Only Ann Ashdown can see this"] * 3, "no field she reads is called the DM's alone")
         self.came(lambda: [e["for"] for e in self.story("note_shown")], [["ann"]])
         ann.evaluate("() => { location.hash = 'table'; }")
+        self.shows(ann, "1 new", "[data-door='notes']")
+        ann.click("[data-door='notes']")
         self.shows(ann, "New", ".dm-notes")
         ann.click(".dm-notes summary")
         self.shows(ann, SECRET, ".dm-notes")
@@ -452,6 +454,8 @@ class OnTheScreens(Screens):
         self.shows(ann, "From the DM: The Bell", "main")
         kim.wait_for_timeout(1500)
         self.assertEqual(kim.evaluate("() => window.said"), [])
+        self.assertNotIn("new", kim.inner_text("[data-door='notes']"))
+        kim.click("[data-door='notes']")
         self.assertNotIn("Notes from the DM", kim.inner_text("main"))
         for r in heard:
             for word in ("pg-x", "Bell", "note_shown", "hollow"):
@@ -461,6 +465,7 @@ class OnTheScreens(Screens):
     def test_undo_and_hide_again(self):
         self.bell(parts=[part("pt-a", SECRET, tonight=True)])
         ann, desk = self.open("table", token=self.ann), self.desk()
+        ann.click("[data-door='notes']")
         desk.click("[aria-label='Reveal text']")
         self.press(desk, "Reveal to everybody")
         self.shows(ann, "Notes from the DM", "main")

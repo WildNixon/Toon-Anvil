@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.15.2';
+const VERSION = 'toon-anvil-v3.17.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -43,6 +43,11 @@ const SHELL = [
   './ui/classes.js',
   './ui/theme.js',
   './ui/kit.js',
+  './ui/layers.js',
+  './ui/frame.js',
+  './ui/forecast.js',
+  './ui/commands.js',
+  './ui/checks.js',
   './ui/art.js',
   './core/itemkind.js',
   './ui/prose.js',
@@ -54,6 +59,16 @@ const SHELL = [
   './ui/charts/charts.css',
   './modes/sheet/sheet.css',
   './modes/fight/fight.css',
+  './ui/frame.css',
+  './ui/frame-story.css',
+  './ui/frame-party.css',
+  './ui/frame-pack.css',
+  './modes/sheet/phone.js',
+  './modes/chronicle/phone.js',
+  './modes/rp/phone.js',
+  './modes/table/phone.js',
+  './modes/pack/phone.js',
+  './modes/shop/phone.js',
   './modes/build/build.css',
   './modes/combat/combat.css',
   './ui/charts/index.js',
@@ -180,6 +195,10 @@ const SHELL = [
   './modes/now/now.js',
   './modes/fight/fight.js',
   './modes/fight/room.js',
+  './modes/fight/phone.js',
+  './core/forecast.js',
+  './core/commands.js',
+  './core/foeodds.js',
   './modes/pack/pack.js',
   './modes/sheet/sheet.js',
   './modes/sheet/houserules.js',
@@ -290,6 +309,7 @@ const SHELL = [
   './modes/table/table.js',
   './modes/table/board.js',
   './modes/table/notes.js',
+  './modes/table/bounce.js',
   './modes/table/timeline.js',
   './ui/timeline.js',
   './modes/table/heard.js',

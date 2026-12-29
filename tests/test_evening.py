@@ -55,9 +55,15 @@ class Evening(_Table):
                 "init": 12, "conditions": ["Prone"]}
         self.keep("encounters", {**FIGHT, "combatants": [hero, {**FOE, "ac": 13}]})
         bo = self.open("table", token=self.bo)
-        bo.wait_for_selector(".order .combatant.is-yours")
         for size in ({"width": 390, "height": 844}, {"width": 1280, "height": 900}):
             bo.set_viewport_size(size)
+            if size["width"] == 390:                       # on a phone they stand in the fight, behind the round
+                bo.click("[data-door='fight']")
+                bo.click(".f-round")
+            else:
+                bo.keyboard.press("Escape")
+                bo.evaluate("() => { location.hash = '#table'; }")
+            bo.wait_for_selector(".order .combatant.is-yours")
             rows = bo.evaluate("""() => [...document.querySelectorAll('.order .combatant')].map((r) => {
                 const at = (q) => { const b = r.querySelector(q).getBoundingClientRect(); return b.top + b.height / 2; };
                 const mid = r.getBoundingClientRect(); const all = ['.c-init', '.c-mark', '.c-who', '.c-hp', '.c-ac'].map(at);

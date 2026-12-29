@@ -9,6 +9,7 @@ from __future__ import annotations
 import unittest
 
 from tests._harness import hurt
+from tests.doors import hero_page, you
 from tests.test_items import NODE, ask
 from tests.test_link import hero
 from tests.test_rules_at_play import DICE
@@ -88,12 +89,20 @@ class OnThePhone(Table):
         page = self.open("now", token=self.kim)
         for at in ("now", "hero", "now"):
             page.click(f"#modes [data-place='{at}']")
-            self.shows(page, "The table allows 1 short rest a day.", "main")
-            self.shows(page, "2 failed death saves still count, until a long rest.", "main")
-        short = page.locator("main button:text-is('Short rest')")
+            if at == "now":
+                you(page)
+            else:
+                hero_page(page, "defences")
+            self.shows(page, "2 failed death saves still count, until a long rest.", ".action-sheet" if at == "now" else "main")
+            page.click(".action-sheet button:text-is('Back')" if at == "now" else ".f-back")
+            page.click("[data-keep='now:rest']" if at == "now" else "[data-door='rest']")
+            self.shows(page, "The table allows 1 short rest a day.", ".action-sheet")
+            page.click(".action-sheet button:text-is('Back')")
+        page.click("[data-keep='now:rest']")
+        short = page.locator(".action-sheet .hero-rests button:text-is('Short rest')")
         short.click()
         page.click("button:text-is('Take the rest')")
-        self.shows(page, "You have taken it.", "main")
+        self.shows(page, "You have taken it.", ".action-sheet")
         self.assertTrue(short.is_disabled())
         self.assertEqual(page.crashed, [])
 

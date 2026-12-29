@@ -77,7 +77,7 @@ One chart kit, drawn as SVG with the page's own colours. Charts answer a questio
 - No data gives one friendly sentence that says what will fill it. A chart never draws made-up points.
 - The kit's palettes pass the colour-blind check on every surface they are used on.
 
-**What players see** (fun first, readable at a glance on a phone): a health flask, resources as gems that empty as they are spent, the six abilities as one shape with the numbers on it, how their d20s have landed against an even die, damage dealt, taken and healed tonight, coin over the days, and the party side by side.
+**What players see** (fun first, readable at a glance on a phone): a health flask on a wide screen and the bar at the top on a phone, resources as gems that empty as they are spent, the six abilities as one shape with the numbers on it, how their d20s have landed against an even die, damage dealt, taken and healed tonight, coin over the days, and the party side by side.
 
 **What the DM controls.** Where a chart shows a value the DM owns, the DM changes it on the chart: a faction's standing, a clock, a price dial, a hero's or foe's hit points. The drag, the arrow keys and the typed number all go through the same save the old control used, so the Story and every phone follow.
 
@@ -119,4 +119,5 @@ CSS variables every surface defines: the existing tokens, plus `--heading-face`,
 - A test computes every text and control pair for the house style, the desk and all twelve classes, light and dark: 4.5 to 1 for text, 3 to 1 for controls and marks.
 - Touch targets are 44 px on a phone. Focus is always visible. Motion stops under "reduce motion".
 - No screen scrolls sideways at 360 px.
+- A player's phone is one frame (`ui/frame.js`): read at the top, look in the middle, do under the thumb. At 360 by 640 the page itself does not scroll, what is pressed on a turn is 48 px, and letters have six sizes: 13, 15, 18, 22, 27 and 34 px (`tests/test_phone_play.py`). Text boxes are 18 px there.
 - Every existing test still passes. Button words, field order and `data-` hooks that the tests use stay as they are.

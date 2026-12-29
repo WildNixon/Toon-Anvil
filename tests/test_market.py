@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 import tests.test_link as link
+from tests import _phone_pack as pack
 from tests._harness import LiveServer
 from tests.test_link import Browser, hero
 from tools import table
@@ -248,12 +249,16 @@ class Screens(Browser):
         page.wait_for_selector(f"main [data-rendered='{mode}'] button:visible")
         return page
 
-    def counter(self, shop=None):
+    def counter(self, shop=None, wide=False):
         if shop:
             self.keep("shops", shop)
         page = self.open("shop")
-        self.press(page, "Wick's")
-        page.wait_for_selector(".stall")
+        if wide:
+            page.set_viewport_size({"width": 1300, "height": 900})
+            self.press(page, "Wick's")
+            page.wait_for_selector(".stall")
+        else:
+            pack.shop(page, "Wick's")
         return page
 
     def came(self, ask, want):
@@ -265,61 +270,78 @@ class Screens(Browser):
 
 class AtTheCounter(Screens):
     def test_a_price_is_in_gold_and_a_thing_says_what_it_is(self):
-        page = self.counter()
-        self.shows(page, "1,500 GP", ".goods")
-        self.assertNotIn(" PP", page.inner_text(".goods"))
-        self.assertNotIn("Cloak of Protection", page.inner_text(".goods"))
-        page.click(".goods-about summary:has-text('Plate Armor')")
-        self.shows(page, "Armor Class 18", ".goods")
-        self.shows(page, "Disadvantage on Stealth", ".goods")
-        self.assertEqual(page.crashed, [])
+        for wide in (False, True):
+            with self.subTest(wide=wide):
+                page = self.counter(wide=wide)
+                shelf = ".goods" if wide else ".goods-rows"
+                self.shows(page, "1,500 GP", shelf)
+                self.assertNotIn(" PP", page.inner_text(shelf))
+                self.assertNotIn("Cloak of Protection", page.inner_text(shelf))
+                if not wide:
+                    pack.ware(page, "Plate Armor")
+                    shelf = pack.OWN
+                page.click(f"{shelf} .item-about summary:has-text('Plate Armor')")
+                self.shows(page, "Armor Class 18", f"{shelf} .item-about[open]")
+                self.shows(page, "Disadvantage on Stealth", f"{shelf} .item-about[open]")
+                self.assertEqual(page.crashed, [])
 
     def test_haggling_ends_where_the_dm_said(self):
         page = self.counter({**SHOP, "haggle": {"on": True, "tries": 1, "most": 5}})
+        self.shows(page, "1 try left today", "[data-door='haggle']")
+        pack.haggle(page)
         self.shows(page, "1 try left today", ".haggle")
         page.click(".haggle button[data-way='persuasion']")
         self.came(lambda: len(self.story("haggle")), 1)
         said = self.story("haggle")[0]["payload"]
         self.assertLessEqual(said["attitude"], 5)
         self.assertEqual(said["day"], 12)
-        page.wait_for_selector(".haggle button", state="detached")
+        page.wait_for_selector(".haggle", state="detached")
+        self.until(page, "() => /As low as it goes|No more today/.test(document.querySelector(\"[data-door='haggle']\").innerText)")
+        pack.haggle(page)
+        self.assertEqual(page.locator(".haggle button").count(), 0)
         self.assertRegex(page.inner_text(".haggle"), r"heard enough for today|no lower than 5% off")
         self.assertEqual(page.crashed, [])
 
     def test_a_shop_that_does_not_haggle_says_so(self):
         page = self.counter({**SHOP, "haggle": {"on": False}})
+        pack.haggle(page)
         self.shows(page, "Tobias does not haggle", ".haggle")
         self.assertEqual(page.locator(".haggle button").count(), 0)
 
     def test_friends_pay_less_and_see_under_the_counter(self):
         page = self.counter({**SHOP, "standing": 3})
         self.shows(page, "Friendly", ".stall-regard")
-        self.shows(page, "Cloak of Protection", ".goods")
-        self.shows(page, "From under the counter", ".goods")
-        self.shows(page, "9 SP, 5 CP", ".goods")
+        self.shows(page, "Cloak of Protection", ".goods-rows")
+        self.shows(page, "From under the counter", ".goods-rows")
+        self.shows(page, "9 SP, 5 CP", ".goods-rows")
+        pack.ware(page, "Rope")
+        self.assertEqual(self.story("purchase"), [], "a tap on the shelf buys nothing")
         page.click("button[aria-label='Buy Rope for 9 SP, 5 CP']")
         self.came(lambda: [e["payload"]["priceCp"] for e in self.story("purchase")], [95])
 
     def test_the_unfriendly_pay_more_and_may_not_haggle(self):
         page = self.counter({**SHOP, "standing": -3})
-        self.shows(page, "1 GP, 1 SP", ".goods")
+        self.shows(page, "1 GP, 1 SP", ".goods-rows")
+        pack.haggle(page)
         self.shows(page, "will not hear an offer", ".haggle")
         self.assertEqual(page.locator(".haggle button").count(), 0)
 
     def test_the_hostile_are_not_served(self):
         page = self.counter({**SHOP, "standing": -8})
         self.shows(page, "will not serve you", ".stall-regard")
+        pack.ware(page, "Rope")
         self.assertTrue(page.is_disabled("button[aria-label^='Buy Rope']"))
 
     def test_the_dm_changes_a_rule_and_the_counter_follows(self):
         page = self.counter()
+        pack.haggle(page)
         self.shows(page, "3 tries left today", ".haggle")
         desk = self.open("dm-world", role="dm")
         desk.evaluate("""async () => { const { db } = await import('/core/db.js');
           const shop = (await db.list('shops')).find((s) => s.id === 's1');
           await db.put('shops', { ...shop, standing: 2, haggle: { on: true, tries: 5, most: 10 } }); }""")
         self.shows(page, "5 tries left today", ".haggle")
-        self.shows(page, "Cloak of Protection", ".goods")
+        self.shows(page, "Cloak of Protection", ".goods-rows")
 
 
 class AtAnOpenTable(Screens):
@@ -329,11 +351,13 @@ class AtAnOpenTable(Screens):
         page = self.page(token=self.seat("Kim", claim="kim"), last="kim")
         page.goto(f"{self.base}/#shop")
         page.wait_for_selector("main [data-rendered='shop'] button:visible")
-        self.press(page, "Wick's")
-        page.wait_for_selector(".stall")
-        self.shows(page, "Cloak of Protection", ".goods")
+        pack.shop(page, "Wick's")
+        self.shows(page, "Cloak of Protection", ".goods-rows")
+        pack.ware(page, "Rope")
         page.click("button[aria-label='Buy Rope for 9 SP, 5 CP']")
         self.came(lambda: [e["payload"]["stockKey"] for e in self.story("purchase")], ["k1"])
+        page.wait_for_selector(".action-sheet", state="detached")
+        pack.haggle(page)
         page.click(".haggle button[data-way='persuasion']")
         self.came(lambda: len(self.story("haggle")), 1)
         said = self.story("haggle")[0]
@@ -392,7 +416,16 @@ class ALookIsSold(Screens):
         self.keep("characters", {**self.disk("characters", "kim"), "inventory": list(things)})
 
     def row(self, page, words=LOOK["name"]):
-        return page.locator(".pack-lines li", has_text=words)
+        """The thing in the list of what can be sold to this shop, and its sheet."""
+        pack.shut(page)
+        if not page.locator(".is-sell").count():
+            page.click("[data-door='sell-here']")
+        return page.locator(".sell-rows .p-ware", has_text=words)
+
+    def asked(self, page, words=LOOK["name"]):
+        self.row(page, words).click()
+        page.wait_for_selector(pack.OWN)
+        return page.locator(f"{pack.OWN} .f-main")
 
     def has(self):
         return [i["name"] for i in self.disk("characters", "kim")["inventory"]]
@@ -401,19 +434,18 @@ class ALookIsSold(Screens):
         self.pack(LOOK)
         page = self.counter()
         self.assertIn(UNSAID, self.row(page).inner_text())
-        press = self.row(page).locator("button")
-        self.assertEqual(press.all_inner_texts(), ["Sell as it looks for 7 GP, 5 SP"])
-        press.click()
+        press = self.asked(page)
+        self.assertEqual([b.get_attribute("aria-label") for b in press.all()], ["Sell Old sword as it looks for 7 GP, 5 SP"])
         self.shows(page, UNSAID, ".action-sheet")
         self.assertEqual((self.has(), self.story("sale")), (["Old sword"], []), "one press sells nothing")
         self.press(page, "Keep it", ".action-sheet")
         page.wait_for_timeout(300)
         self.assertEqual((self.has(), self.story("sale")), (["Old sword"], []))
-        press.click()
+        press = self.asked(page)
         for width in (390, 360):
             page.set_viewport_size({"width": width, "height": 844})
             self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), width)
-        self.press(page, "Sell it", ".action-sheet")
+        press.click()
         self.came(lambda: len(self.story("sale")), 1)
         now = self.disk("characters", "kim")
         worth = {"pp": 1000, "gp": 100, "sp": 10, "cp": 1}
@@ -429,16 +461,15 @@ class ALookIsSold(Screens):
             with self.subTest(now["name"], cost=now["costCp"]):
                 self.pack(LOOK)
                 page = self.counter()
-                self.row(page).locator("button").click()
-                page.wait_for_selector(".action-sheet")
+                press = self.asked(page)
                 for way in ("**/api/changes**", "**/api/stream**"):
                     page.route(way, lambda r: r.abort())
                 self.pack(now)
-                self.press(page, "Sell it", ".action-sheet")
+                press.click()
                 self.shows(page, "It is not as it was. Look again.")
                 self.assertEqual(self.disk("characters", "kim")["inventory"], [now])
                 self.assertEqual((self.disk("characters", "kim")["currency"], self.story("sale")), ({"gp": 50}, []))
-                self.shows(page, now["name"], ".pack-lines")
+                self.shows(page, now["name"], ".sell-rows")
                 self.assertEqual(page.crashed, [])
 
     def test_a_look_worth_nothing_has_no_button(self):
@@ -446,30 +477,32 @@ class ALookIsSold(Screens):
                   {"id": "key", "name": "A silver key", "kind": "gear", "qty": 1})
         page = self.counter()
         for name in ("Grey ring", "Bent pin"):
-            self.assertEqual(self.row(page, name).locator("button").count(), 0)
-            self.assertIn(f"{UNSAID} It does not look worth anything to a shop.", self.row(page, name).inner_text())
-        self.assertEqual(self.row(page, "A silver key").locator("button").count(), 1, "a named thing is as it was")
+            self.assertEqual(self.asked(page, name).count(), 0)
+            self.shows(page, f"{UNSAID} It does not look worth anything to a shop.", pack.OWN)
+        self.assertEqual(self.asked(page, "A silver key").count(), 1, "a named thing is as it was")
 
     def test_what_has_a_name_is_sold_at_one_press_and_names_the_shop(self):
-        page = self.counter()
-        page.click("button[aria-label='Sell one Javelin for 2 SP, 5 CP']")
-        self.came(lambda: len(self.story("sale")), 1)
-        said = self.story("sale")[0]["payload"]
-        self.assertEqual(("veil" in said, said["vendor"], page.locator(".action-sheet").count()), (False, "Wick's", 0))
+        for n, wide in enumerate((False, True), 1):
+            with self.subTest(wide=wide):
+                page = self.counter(wide=wide)
+                if not wide:
+                    self.row(page, "Javelin").click()
+                page.click(f"button[aria-label='Sell {'' if wide else 'one '}Javelin for 2 SP, 5 CP']")
+                self.came(lambda: len(self.story("sale")), n)
+                page.wait_for_selector(".action-sheet", state="detached")
+                said = self.story("sale")[-1]["payload"]
+                self.assertEqual(("veil" in said, said["vendor"]), (False, "Wick's"))
 
 
 class InThePack(Screens):
     def test_a_thing_in_the_pack_says_what_it_is_and_keeps_a_note(self):
         page = self.open("sheet")
         page.click("#modes [data-place='pack']")
-        page.click(".item:has-text('Javelin') summary")
-        self.shows(page, "1d6 Piercing", "main")
-        page.click(".item:has-text('Cloak of Protection') summary")
-        self.shows(page, "bonus to Armor Class and saving throws", "main")
-        page.click(".item:has-text('A silver key') summary")
-        self.shows(page, "No book says what this is", "main")
+        for name, words in (("Javelin", "1d6 Piercing"), ("Cloak of Protection", "bonus to Armor Class and saving throws"), ("A silver key", "No book says what this is")):
+            pack.thing(page, name).locator("summary").click()
+            self.shows(page, words, f"{pack.OWN} .item-about[open]")
         page.fill("textarea[aria-label='Your note on A silver key']", "Opens the vault under the mill.")
-        self.press(page, "Keep my note", ".item:has-text('A silver key')")
+        self.press(page, "Keep my note", pack.OWN)
         self.came(lambda: self.disk("characters", "kim")["inventory"][2].get("note"), "Opens the vault under the mill.")
         self.shows(page, "Opens the vault under the mill.", ".item-note")
         self.assertEqual(page.crashed, [])

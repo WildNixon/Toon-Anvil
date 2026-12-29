@@ -11,7 +11,9 @@ import unittest
 
 import tests.test_v37_given as given
 import tests.test_words as words
+from tests import _phone_pack as pack
 from tests._harness import serve
+from tests.doors import check_page, hero_page, hub
 import giving
 from tests.test_checks_sheet import CARDS, FALL
 from tests.test_items import NODE, ask
@@ -259,6 +261,7 @@ class TwoPhones(Screens):
         ann, kim = self.seat("Ann", "ann"), self.seat("Kim", "kim")
         phone = self.page(token=ann, role="player", last="ann")
         phone.goto(f"{self.base}/#sheet")
+        self.checks(phone, "Tools")
         phone.wait_for_selector("[data-keep='check:help']")
         return phone, self.open("sheet", token=kim)
 
@@ -272,8 +275,30 @@ class TwoPhones(Screens):
     def rolled(self):
         return [(e["payload"]["label"], e["payload"]["advantage"], e["payload"]["faces"]) for e in self.story("roll")]
 
+    def checks(self, page, which="Skills"):
+        hero_page(page, "checks")
+        check_page(page, which)
+
     def skill(self, page, name):
         return page.locator("button.skill", has_text=name)
+
+    def ready(self, page, name):
+        """The sheet that makes a skill ready. Its button rolls."""
+        self.checks(page)
+        self.skill(page, name).click()
+        return page.locator(".action-sheet .f-main")
+
+    def tool(self, page, name="Thieves' Tools"):
+        self.checks(page, "Tools")
+        fold = page.locator(f"details[data-keep=\"tool:{name}\"]")
+        if not fold.evaluate("(d) => d.open"):
+            fold.locator("summary").first.click()
+        fold.locator(".tool-roll button").click()
+        return page.locator(".action-sheet .f-main")
+
+    def on_them(self, page):
+        """Where what lies on a hero stands."""
+        hero_page(page, "defences")
 
     def fall(self, page, *faces):
         page.evaluate(FALL, list(faces))
@@ -298,27 +323,34 @@ class TwoPhones(Screens):
             ann.locator(".give-who label", has_text="Kim").click()
         self.assertNotIn("Ann", ann.inner_text(".give-who"))
         ann.click("button:text-is('Give it')")
+        self.on_them(kim)
         self.shows(kim, "Help: Stealth", ".effects")
         self.shows(kim, "from Ann Reed", ".effects")
         self.shows(kim, "for 10 minutes", ".effects")
-        self.shows(kim, "advantage", "main .skills")
+        self.checks(kim)
+        self.shows(kim, "advantage", "main .f-checks")
         self.assertIn("advantage", self.skill(kim, "Stealth").inner_text())
         if os.environ.get("HELP_SHOTS"):
-            kim.locator("[data-keep='check:help']").scroll_into_view_if_needed()
             kim.screenshot(path=f"{os.environ['HELP_SHOTS']}/kim.png")
         # Another check leaves it, and so does a save.
         self.fall(kim, 11, 8, 4, 17, 3)
-        self.skill(kim, "Athletics").click()
+        self.ready(kim, "Athletics").click()
+        self.came(lambda: len(self.rolled()), 1)
+        self.checks(kim, "Saves")
         kim.locator(".ability-save").first.click()
+        kim.click(".action-sheet .f-main")
         self.came(lambda: len(self.rolled()), 2)
         self.assertEqual(self.has(), ["Help: Stealth"])
         # Two presses are one roll: it is used up, and then two dice fall.
-        self.skill(kim, "Stealth").evaluate("(b) => { b.click(); b.click(); }")
+        go = self.ready(kim, "Stealth")
+        self.shows(kim, "Advantage: Help: Stealth", ".action-sheet")
+        go.evaluate("(b) => { b.click(); b.click(); }")
         self.shows(kim, "Help: Stealth", CARDS)
         self.came(lambda: self.rolled()[2:], [("Stealth", True, [4, 17])])
         self.assertEqual(self.has(), [])
+        self.on_them(kim)
         self.until(kim, "() => !document.querySelector('main .effects')")
-        self.skill(kim, "Stealth").click()
+        self.ready(kim, "Stealth").click()
         self.came(lambda: self.rolled()[3:], [("Stealth", False, [3])])
         self.assertEqual([e["payload"]["why"] for e in self.story("effect_ended")], ["used"])
         self.assertEqual(kim.crashed, [])
@@ -338,22 +370,21 @@ class TwoPhones(Screens):
         if not ann.locator(".give-who input").first.is_checked():
             ann.locator(".give-who label", has_text="Kim").click()
         ann.click("button:text-is('Give it')")
+        self.on_them(kim)
         self.shows(kim, "Help: Thieves' Tools", ".effects")
         # A skill alone is another check, and leaves it.
         self.fall(kim, 11, 4, 17, 3)
-        self.skill(kim, "Sleight of hand").click()
+        self.ready(kim, "Sleight of hand").click()
         self.came(lambda: len(self.rolled()), 1)
         self.assertEqual(self.has(), ["Help: Thieves' Tools"])
-        tool = kim.locator("details[data-keep=\"tool:Thieves' Tools\"]")
-        tool.locator("summary").first.click()
-        tool.locator(".tool-roll button").click()
+        go = self.tool(kim)
+        self.shows(kim, "Advantage: Help: Thieves' Tools", ".action-sheet")
+        go.click()
         self.came(lambda: self.rolled()[1:], [("Thieves' Tools", True, [4, 17])])
         self.came(self.has, [])
+        self.on_them(kim)
         self.until(kim, "() => !document.querySelector('main .effects')")
-        tool = kim.locator("details[data-keep=\"tool:Thieves' Tools\"]")
-        if not tool.evaluate("(d) => d.open"):
-            tool.locator("summary").first.click()
-        tool.locator(".tool-roll button").click()
+        self.tool(kim).click()
         self.came(lambda: self.rolled()[2:], [("Thieves' Tools", False, [3])])
         self.assertEqual(ann.crashed if hasattr(ann, "crashed") else [], [])
         self.assertEqual(kim.crashed, [])
@@ -369,16 +400,18 @@ class TwoPhones(Screens):
     def test_another_hero_picked_up_meanwhile_does_not_get_the_roll(self):
         kim = self.open("sheet")
         self.lend("ann", "kim")
+        self.on_them(kim)
         self.until(kim, "async () => { await (await import('/core/hand.js')).readHeroes(); return document.querySelector('main .effects'); }")
         held = []
         kim.route("**/api/give", lambda r: held.append(r))
         self.fall(kim, 4, 17)
-        self.skill(kim, "Stealth").click()
+        self.ready(kim, "Stealth").click()
         for _ in range(100):
             if held:
                 break
             kim.wait_for_timeout(50)
         kim.evaluate("async () => { await (await import('/app.js')).selectCharacter('ann'); }")
+        hub(kim)
         self.shows(kim, "Ann Reed", "main")
         held[0].continue_()
         self.shows(kim, "Stealth", CARDS)
@@ -389,10 +422,11 @@ class TwoPhones(Screens):
     def test_no_answer_rolls_nothing_and_one_that_had_ended_gives_nothing(self):
         kim = self.open("sheet")
         self.lend("ann", "kim")
+        self.on_them(kim)
         self.until(kim, "async () => { await (await import('/core/hand.js')).readHeroes(); return document.querySelector('main .effects'); }")
         self.cut(kim)
         self.fall(kim, 6)
-        self.skill(kim, "Stealth").click()
+        self.ready(kim, "Stealth").click()
         kim.click("button:text-is('Cancel')")
         self.told(kim, "Not rolled")
         self.assertEqual((self.rolled(), self.has()), ([], ["Help: Stealth"]))
@@ -401,7 +435,7 @@ class TwoPhones(Screens):
         # Taken off elsewhere, and this page has not heard.
         rec = self.disk("characters", "kim")
         self.keep("characters", {**rec, "effects": []})
-        self.skill(kim, "Stealth").click()
+        self.ready(kim, "Stealth").click()
         self.came(self.rolled, [("Stealth", False, [6])])
 
     def test_ten_minutes_end_it_where_no_turn_does(self):
@@ -410,6 +444,7 @@ class TwoPhones(Screens):
         # A minute is a tenth of a second here.
         page.add_init_script("{ const real = window.setTimeout; window.setTimeout = (f, ms, ...a) => { if (ms >= 60000) (window.long ??= []).push(ms); return real(f, ms >= 60000 ? ms / 600 : ms, ...a); }; }")
         page.goto(f"{self.base}/#sheet")
+        self.on_them(page)
         self.shows(page, "Help: Stealth", ".effects")
         self.assertGreater(page.evaluate("() => Math.max(...window.long)"), 9 * 60000)
         self.came(self.has, [])
@@ -428,7 +463,8 @@ class TwoPhones(Screens):
     def test_haggling_uses_it_up_too(self):
         self.lend("ann", "kim", "persuasion")
         page = self.open("shop")
-        page.click("main .shop-sign button")
+        pack.shop(page)
+        pack.haggle(page)
         way = page.locator("[data-way='persuasion']")
         way.wait_for()
         self.assertIn("with advantage", way.inner_text())
@@ -443,7 +479,8 @@ class TwoPhones(Screens):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "classes": [{"class": "rogue", "subclass": None, "level": 7}],
                                  "abilities": {"str": 10, "dex": 14, "con": 12, "int": 10, "wis": 10, "cha": 14}, "skills": ["persuasion"], "campaignId": "c"})
         page = self.open("shop")
-        page.click("main .shop-sign button")
+        pack.shop(page)
+        pack.haggle(page)
         way = page.locator("[data-way='persuasion']")
         way.wait_for()
         self.fall(page, 2)
@@ -455,7 +492,8 @@ class TwoPhones(Screens):
     def test_one_hero_alone_is_offered_nothing(self):
         (self.sandbox.data / "characters" / "ann.json").unlink()
         page = self.open("sheet")
-        page.wait_for_selector(".check-line")
+        self.checks(page, "Tools")
+        page.wait_for_selector("main .f-checks-page")
         self.assertEqual(page.locator("[data-keep='check:help']").count(), 0)
 
 

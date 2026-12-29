@@ -11,6 +11,7 @@ import re
 import unittest
 
 import tests.test_link as link
+from tests import _phone_pack as pack
 from tests.test_items import NODE, ROOT, ask, data
 from tests.test_link import hero
 from tests.test_market import SHOP, Screens as Shown
@@ -437,11 +438,13 @@ class AtTheCounter(Shown):
         for width in (390, 360):
             page.set_viewport_size({"width": width, "height": 800})
             self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), width)
-        page.click(".goods-about summary >> nth=0")
-        self.shows(page, "Candles lean toward it.", ".goods")
+        pack.ware(page, self.RING["name"]).locator("summary").click()
+        self.shows(page, "Candles lean toward it.", f"{pack.OWN} .item-about[open]")
         for row in (self.RING, self.SASH):
-            page.click(f".goods button[aria-label^={json.dumps('Buy ' + row['name'])}]")
+            pack.ware(page, row["name"])
+            page.click(f"{pack.OWN} button[aria-label^={json.dumps('Buy ' + row['name'])}]")
             self.came(lambda: row["name"] in self.pack(), True)
+            page.wait_for_selector(".action-sheet", state="detached")
         for row in (self.RING, self.SASH):
             got = self.pack()[row["name"]]
             self.assertEqual((got["text"], got["effects"], got.get("made"), got.get("base")),
@@ -449,10 +452,10 @@ class AtTheCounter(Shown):
             self.assertEqual({"key", "priceCp", "reserve"} & set(got), set())
         # The market's days are counted here, so a plain Uncommon thing would say "It may come back".
         # The counter reads its stock again once the Story has the purchase.
-        self.until(page, "() => document.querySelectorAll('.goods tr.is-gone').length === 2")
-        self.shows(page, "There was only the one", ".goods")
-        self.assertIn("There was only the one", page.inner_text(".goods tr:has(button):has-text('Watchful Ring')"))
-        self.assertIn("It may come back", page.inner_text(".goods tr:has(button):has-text('Moon Sash')"))
+        self.until(page, "() => document.querySelectorAll('.goods-rows .is-gone').length === 2")
+        self.shows(page, "There was only the one", ".goods-rows")
+        self.assertIn("There was only the one", page.inner_text(".p-ware:has-text('Watchful Ring')"))
+        self.assertIn("It may come back", page.inner_text(".p-ware:has-text('Moon Sash')"))
         self.assertEqual(page.crashed, [])
 
 

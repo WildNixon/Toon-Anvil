@@ -12,6 +12,7 @@ import { db, listTogether } from '../../core/db.js';
 import { hasPicture, lookAt, pagesOf, partsOf, recapsIn, sorter } from '../../core/pages.js';
 import { asSeen, STATES, stepsOf } from '../../core/quests.js';
 import { readMine, suggestForm, suggestedList } from '../../ui/suggest.js';
+import { isPhone } from '../../ui/layers.js';
 import { isNew, opened } from './heard.js';
 
 let shown = [];
@@ -54,6 +55,15 @@ export const shownRecaps = (campaign) => recapsIn(pagesOf(shown, campaign));
 
 const KIND = { lore: 'Lore', place: 'Place', quest: 'Quest', handout: 'Handout' };
 
+/** How many of them hold something this player has not opened yet. */
+export const newNotes = (campaign) => pagesOf(shown, campaign).filter((p) => !['event', 'recap'].includes(p.kind) && isNew(p.id)).length;
+
+/** The page of a phone's Party a shown page of the World book stands on. Null for a recap, which stands in the Chronicle. */
+export function whereShown(id) {
+  const { kind } = shown.find((p) => p.id === id) || {};
+  return kind === 'recap' ? null : kind === 'event' ? 'world' : 'notes';
+}
+
 /** The events of the timeline the DM has shown. */
 export const shownEvents = (campaign) => pagesOf(shown, campaign).filter((p) => p.kind === 'event');
 
@@ -71,8 +81,10 @@ export function questsPanel(campaign) {
       const place = [shown.find((p) => p.id === q.placeId)?.name,
         (campaign?.regions || []).find((r) => r.id === q.regionId)?.name].filter(Boolean).join(', ');
       const facts = [['From', giverOf(q)], ['Where', place], ['Reward', q.reward && plainLinks(q.reward)]].filter(([, x]) => x);
-      return el('details', { 'data-keep': `note:${q.id}`, 'data-opened': 'false', 'data-quest': q.id },
-        el('summary', {}, q.name || 'No name', el('small', {}, STATES[q.state] || '')),
+      return el('details', { 'data-keep': `note:${q.id}`, 'data-opened': 'false', 'data-quest': q.id,
+        onToggle: (e) => { if (e.target.open) opened(q.id); } },
+        // The door of a phone counts it, so there it says which one is meant.
+        el('summary', {}, q.name || 'No name', el('small', {}, STATES[q.state] || ''), ...(isPhone() && isNew(q.id) ? [' ', el('span', { class: 'chip accent' }, 'New')] : [])),
         el('div', { class: 'note-text' },
           facts.map(([label, x]) => el('p', {}, el('strong', {}, `${label}: `), x)),
           steps.length ? el('ul', { class: 'quest-list' }, steps.map((s) => el('li', { class: s.done === true ? 'is-done' : '' },

@@ -16,6 +16,12 @@
  * Both screens of a player ask for the card at every notice. What is typed is
  * kept here by talk and hero, and the card is handed back as it is when nothing
  * about it changed: a thumb is not left on a field that is gone.
+ *
+ * ON A PHONE the talk is a screen of its own (talkFrame): the person on the scene,
+ * three ways to speak and More, and behind a way what goes with it and the roll.
+ * Whoever leaves it finds one line of it on the scene of Now (talkDoor), and that
+ * line is the way back. In a fight it begins as that line, and so it does for a hero
+ * at 0 hit points: the fight and the death saves come first, and who is down only listens.
  */
 
 import { cap, el, getState, inWords, keeping, sign, sources, toast } from '../../core/store.js';
@@ -27,7 +33,15 @@ import * as live from '../../core/live.js';
 import { cryptoRng } from '../../core/rng.js';
 import * as session from '../../core/session.js';
 import { handOf, lift, ownRoll, sendMove } from '../../core/scenes.js';
+import { opens } from '../../modes/table/bounce.js';
 import { newTap, oneAtATime, secondTap } from '../taps.js';
+import { currentRegion } from '../../core/campaign.js';
+import { art, landScene } from '../art.js';
+import { classOf, crest } from '../classes.js';
+import { frame, liveSheet, scroller, sheetToo } from '../frame.js';
+import { icon } from '../icons.js';
+import { layer } from '../layers.js';
+import { liveCampaign } from './liveside.js';
 
 let rules = null;
 /** The words of the ways and manners. Without them there is no card. */
@@ -49,6 +63,7 @@ const randomText = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b)
 const drafts = new Map();     // <talk>|<hero> -> what they have put together so far
 const opened = new Map();     // <talk> -> whether they opened or shut it
 const speaking = new Map();   // <talk> -> which hero, for a seat with several
+const speech = new Set();     // <talk>|<hero> whose way is picked on a phone, with its page open
 const said = new Map();       // <talk>|<hero> -> what became of the last move, as it was last drawn
 
 const fresh = () => ({ say: '', approach: '', stance: 'sincere', find: 'motivation', skill: '', help: false,
@@ -187,23 +202,39 @@ const lateNote = (thrown) => (thrown?.late?.why ? el('p', { class: 'talk-late', 
 
 let card = null;              // { sig, node }: the last one, handed back while it is still true
 
-/** The card for the talk that is on, or null. `fight`: one is on, and it comes first. */
-export function scenePanel(scene, redraw, { fight = false } = {}) {
-  if (!scene || !rules) { card = null; return null; }
+/** Whose turn is prepared here, with what became of the last one: { hero, d, key }. */
+function whose(scene) {
   const hero = heroFor(scene);
   const d = hero && sheetOf(hero);
   const key = hero ? `${scene.id}|${hero.id}` : scene.id;
-  const now = hero ? [fate(kept[key], scene), fate(kept[prepKey(key)], scene)].join() : '';
-  // Used or put aside while it was shut: that is news, so it opens.
-  if (said.has(key) && said.get(key) !== now && /used|older|aside/.test(now)) opened.set(scene.id, true);
-  // Said and done: the same words do not go with the next turn too.
-  if (said.has(key) && said.get(key) !== now && fate(kept[key], scene) === 'used') {
-    const draft = draftOf(key);
-    for (const part of ['say', 'claim']) if (draft[part].trim() && draft[part].trim() === kept[key].move?.[part]) draft[part] = '';
+  const how = hero ? fate(kept[key], scene) : '';
+  const all = hero ? [how, fate(kept[prepKey(key)], scene)].join() : '';
+  // With the throw: used and used again are two.
+  const now = `${all}|${kept[key]?.throw || ''}`;
+  const was = said.get(key);
+  if (was !== undefined && was !== now) {
+    // Used or put aside while it was shut: that is news, so it opens.
+    if (/used|older|aside/.test(all)) opened.set(scene.id, true);
+    // On a phone what the person says now is back on the scene.
+    if (/used|older|aside/.test(how)) speech.delete(key);
+    // Said and done: the same words do not go with the next turn too.
+    if (how === 'used') {
+      const draft = draftOf(key);
+      for (const part of ['say', 'claim']) if (draft[part].trim() && draft[part].trim() === kept[key].move?.[part]) draft[part] = '';
+    }
   }
   said.set(key, now);
-  const { updatedAt, ...told } = scene;
-  const sig = JSON.stringify([told, key, heroesHere().map((h) => [h.id, h.name]), fight, opened.get(scene.id), d && [d.skills, (d.offers || []).map((o) => o.one)]]);
+  return { hero, d, key };
+}
+
+/** What a drawing of it hangs on. */
+const signOf = ({ updatedAt, ...told }, { key, d }, ...more) => JSON.stringify([told, key, heroesHere().map((h) => [h.id, h.name]), ...more, d && [d.skills, (d.offers || []).map((o) => o.one)]]);
+
+/** The card for the talk that is on, or null. `fight`: one is on, and it comes first. */
+export function scenePanel(scene, redraw, { fight = false } = {}) {
+  if (!scene || !rules) { card = null; return null; }
+  const { hero, d, key } = whose(scene);
+  const sig = signOf(scene, { key, d }, fight, opened.get(scene.id));
   if (card?.sig === sig) { card.redraw = redraw; return card.node; }
   const mine = { sig, node: null, redraw };
   const at = { scene, hero, d, key, fight, redraw: () => mine.redraw(), paint: () => mine.paint() };
@@ -240,20 +271,25 @@ function body(at) {
   const cast = scene.cast || [];
   const who = cast.find((p) => p.speaking);
   const rest = cast.filter((p) => p !== who).map((p) => p.name);
-  const found = (scene.found || []).map((f) => el('li', {}, el('strong', {}, `${rules.approaches[f.approach]?.name || 'Something'} ${
-    f.kind === 'pitfall' ? 'puts them off' : 'works on them'}: `), stop(text(f.text))));
   const heard = scene.objections || [];
   return [
-    who || rest.length ? el('p', { class: 'talk-people' }, who ? ['You are talking to ', el('strong', {}, who.name), '.'] : null,
-      rest.length ? ` ${cap(inWords(rest))} listen${rest.length === 1 ? 's' : ''}.` : null) : null,
+    who || rest.length ? withWhom(who, rest) : null,
     patience(scene),
     heard.length ? el('h4', {}, 'What they said') : null,
-    heard.length ? el('ul', { class: 'talk-said' }, heard.map((o) => el('li', { class: o.answered ? 'is-answered' : null },
-      o.answered ? el('s', {}, text(o.text)) : text(o.text), o.answered ? ' ' : null, o.answered ? el('span', { class: 'chip ok' }, 'Answered') : null))) : null,
-    found.length ? el('h4', {}, 'What you know') : null,
-    found.length ? el('ul', { class: 'talk-known' }, found) : null,
+    heard.length ? theySaid(heard) : null,
+    ...known(scene),
     ...(hero ? yourTurn(at) : []),
   ].filter(Boolean);
+}
+
+const withWhom = (who, rest) => el('p', { class: 'talk-people' }, who ? ['You are talking to ', el('strong', {}, who.name), '.'] : null,
+  rest.length ? ` ${cap(inWords(rest))} listen${rest.length === 1 ? 's' : ''}.` : null);
+const theySaid = (heard) => el('ul', { class: 'talk-said' }, heard.map((o) => el('li', { class: o.answered ? 'is-answered' : null },
+  o.answered ? el('s', {}, text(o.text)) : text(o.text), o.answered ? ' ' : null, o.answered ? el('span', { class: 'chip ok' }, 'Answered') : null)));
+function known(scene) {
+  const found = (scene.found || []).map((f) => el('li', {}, el('strong', {}, `${rules.approaches[f.approach]?.name || 'Something'} ${
+    f.kind === 'pitfall' ? 'puts them off' : 'works on them'}: `), stop(text(f.text))));
+  return found.length ? [el('h4', {}, 'What you know'), el('ul', { class: 'talk-known' }, found)] : [];
 }
 
 const press = (words, on, more, onClick) => el('button', { type: 'button', class: 'talk-pick', 'aria-pressed': String(on), onClick },
@@ -265,34 +301,39 @@ function line(at, name, label, placeholder = '') {
     'data-keep': `talk:${name}:${at.key}`, onInput: (e) => { draft[name] = e.target.value; } }));
 }
 
-function yourTurn(at) {
-  const { scene, hero, d, key } = at;
+/** Everything a turn is put together from, each by its name: the card has it in one column, a phone in its rows. */
+function pieces(at) {
+  const { scene, hero, key } = at;
   const draft = draftOf(key);
   const set = (patch) => () => { Object.assign(draft, patch); at.paint(); };
-  const ways = Object.entries(rules.approaches).filter(([id]) => !(scene.simple && id === 'probe'));
   const probe = draft.approach === 'probe';
   const all = heroesHere();
-  return [
-    el('h4', {}, 'Your turn'),
-    all.length > 1 ? el('label', { class: 'talk-line' }, 'Who speaks', el('select', { 'data-keep': `talk:hero:${scene.id}`,
+  return {
+    who: () => (all.length > 1 ? el('label', { class: 'talk-line' }, 'Who speaks', el('select', { 'data-keep': `talk:hero:${scene.id}`,
       onChange: (e) => { speaking.set(scene.id, e.target.value); at.redraw(); } },
-    all.map((c) => el('option', { value: c.id, selected: c.id === hero.id }, c.name || 'Unnamed')))) : null,
-    line(at, 'say', 'What do you say?', 'You can say it out loud instead'),
-    el('div', { class: 'talk-ways', role: 'group', 'aria-label': 'How you go about it' },
-      ways.map(([id, w]) => press(w.name, draft.approach === id, w.does, set({ approach: id, skill: '' })))),
-    probe ? el('div', { class: 'talk-row', role: 'group', 'aria-label': 'What are you after?' }, el('span', { class: 'talk-ask' }, 'What are you after?'),
-      FINDS.map(([id, words]) => press(words, draft.find === id, '', set({ find: id })))) : null,
-    draft.approach === 'deceive' && !scene.simple ? line(at, 'claim', 'What do you claim?', 'The thing that is not so') : null,
-    scene.simple ? el('p', { class: 'fine' }, 'One roll decides this one.')
+    all.map((c) => el('option', { value: c.id, selected: c.id === hero.id }, c.name || 'Unnamed')))) : null),
+    say: () => line(at, 'say', 'What do you say?', 'You can say it out loud instead'),
+    ways: () => el('div', { class: 'talk-ways', role: 'group', 'aria-label': 'How you go about it' },
+      waysOf(scene).map(([id, w]) => press(w.name, draft.approach === id, w.does, set({ approach: id, skill: '' })))),
+    after: () => (probe ? el('div', { class: 'talk-row', role: 'group', 'aria-label': 'What are you after?' }, el('span', { class: 'talk-ask' }, 'What are you after?'),
+      FINDS.map(([id, words]) => press(words, draft.find === id, '', set({ find: id })))) : null),
+    claim: () => (draft.approach === 'deceive' && !scene.simple ? line(at, 'claim', 'What do you claim?', 'The thing that is not so') : null),
+    manner: () => (scene.simple ? el('p', { class: 'fine' }, 'One roll decides this one.')
       : el('div', { class: 'talk-row is-manner', role: 'group', 'aria-label': 'Your manner' },
         Object.entries(rules.stances).map(([id, s]) => press(s.name, draft.stance === id, '', set({ stance: id }))),
-        el('p', { class: 'fine' }, rules.stances[draft.stance]?.does)),
-    scene.simple || probe ? null : hand(at),
-    scene.helped ? null : el('label', { class: 'talk-tick' }, el('input', { type: 'checkbox', checked: draft.help, 'data-keep': `talk:help:${key}`,
-      onChange: (e) => { draft.help = e.target.checked; } }), 'Somebody helps me', el('small', {}, 'Once in a talk')),
-    draft.approach ? rolling(at, d) : el('p', { class: 'fine' }, 'Pick a way to go on.'),
-    prepared(at),
-  ];
+        el('p', { class: 'fine' }, rules.stances[draft.stance]?.does))),
+    play: () => (scene.simple || probe ? null : hand(at)),
+    help: () => (scene.helped ? null : el('label', { class: 'talk-tick' }, el('input', { type: 'checkbox', checked: draft.help, 'data-keep': `talk:help:${key}`,
+      onChange: (e) => { draft.help = e.target.checked; } }), 'Somebody helps me', el('small', {}, 'Once in a talk'))),
+  };
+}
+const waysOf = (scene) => Object.entries(rules.approaches).filter(([id]) => !(scene.simple && id === 'probe'));
+
+function yourTurn(at) {
+  const is = pieces(at);
+  return [el('h4', {}, 'Your turn'), is.who(), is.say(), is.ways(), is.after(), is.claim(), is.manner(), is.play(), is.help(),
+    draftOf(at.key).approach ? rolling(at, at.d) : el('p', { class: 'fine' }, 'Pick a way to go on.'),
+    prepared(at)];
 }
 
 /* ---- the roll ---- */
@@ -304,6 +345,9 @@ function leans(own) {
 }
 
 const SAYS = { waits: 'Sent. The DM has it.', used: 'The DM used it.', aside: 'The DM put it aside.' };
+
+/** What became of what was sent, in words. */
+const noteOf = (thrown, how) => (how === 'older' ? ['The DM used the one before your last change.', thrown.die ? `Your ${thrown.die.what} was not in it.` : ''].filter(Boolean).join(' ') : SAYS[how]);
 
 function rolling(at, d) {
   const { scene, hero, key } = at;
@@ -344,8 +388,7 @@ function rolling(at, d) {
         added.parts.filter((p) => p.n).map((p) => `, and ${p.n} from ${p.from}`).join(''), '.']));
     if (low.length && lies.total === null) box.append(el('p', { class: 'fine' }, `${[...new Set(low)].join(' and ')} counts as ${own.floor.at}: ${own.floor.from}.`));
   }
-  const older = how === 'older' && ['The DM used the one before your last change.', thrown.die ? `Your ${thrown.die.what} was not in it.` : ''].filter(Boolean).join(' ');
-  const note = older || SAYS[how];
+  const note = noteOf(thrown, how);
   if (note) box.append(el('p', { class: 'talk-note', role: 'status' }, note));
   const late = lateNote(thrown);
   if (late) box.append(late);
@@ -475,4 +518,207 @@ function prepared(at) {
     el('summary', {}, 'I prepared for this'), field,
     SAYS[how] ? el('p', { class: 'talk-note', role: 'status' }, { ...SAYS, used: 'The DM allowed it. It is under "Play something".' }[how]) : null, lateNote(thrown),
     el('button', { type: 'button', class: 'act ghost', onClick: go }, thrown?.late?.why ? 'Try again' : 'Send it to the DM'));
+}
+
+/* ------------------------------------------------------------------ */
+/* a screen of its own, on a phone                                     */
+/* ------------------------------------------------------------------ */
+
+const isDown = (d) => d?.hp?.max > 0 && d.hp.current === 0;
+/** What comes before the talk, if anything does: 'fight', 'down' (the hero in hand, or the one who speaks), or both. */
+function before(scene, fight) {
+  const { characterId, derived } = getState();
+  const hero = heroFor(scene);
+  const down = (hero && isDown(sheetOf(hero))) || (heroesHere().some((c) => c.id === characterId) && isDown(derived));
+  return [fight && 'fight', down && 'down'].filter(Boolean).join();
+}
+const inFull = new Map();     // <talk>|<what comes first> -> whether it has the whole screen
+const isFull = (scene, first) => inFull.get(`${scene.id}|${first}`) ?? !first;
+const setFull = (scene, first, on) => inFull.set(`${scene.id}|${first}`, on);
+/** Whoever comes from the Party for this talk sees it, and not the line that opens it. */
+export const joinTalk = (id) => setFull({ id }, before({ id }, false), true);
+
+let full = null;              // { sig, node, at }: the last one, handed back while it is still true
+let turns = 0;                // each way that is picked begins at the top of its page
+let backs = {};               // what the Back of the phone takes off: the way that is picked, then the talk
+/** Back stands where the screen stands. Asked for with every drawing. */
+function holdBacks({ scene, first, key }) {
+  backs.talk ??= layer(() => { backs.talk = null; leave(scene, first); });
+  if (speech.has(key)) backs.way ??= layer(() => { backs.way = null; speech.delete(key); full?.at.paint(); });
+  else { backs.way?.(); backs.way = null; }
+}
+function dropBacks() { backs.way?.(); backs.talk?.(); backs = {}; }
+// Another address, another line of Back. One that is still on the screen then takes its own again.
+window.addEventListener('hashchange', () => { dropBacks(); setTimeout(() => { if (full?.node.isConnected) holdBacks(full.at); }); });
+
+function leave(scene, first) {
+  setFull(scene, first, false);
+  const { redraw } = full?.at || {};
+  dropBacks();
+  full = null;
+  redraw?.();
+}
+
+/** Who has left the talk, or has a fight on: one line that opens it. Null while it has the screen. */
+export function talkDoor(scene, redraw, { fight = false } = {}) {
+  const first = scene && rules && before(scene, fight);
+  if (!scene || !rules || isFull(scene, first)) return null;
+  const { key } = whose(scene);
+  const news = noteOf(kept[key], fate(kept[key], scene));
+  const open = (e) => { e.preventDefault(); setFull(scene, first, true); redraw(); };
+  return el('details', { class: 'panel talk-card talk-door', 'data-talk-card': scene.id },
+    el('summary', { 'data-keep': 'talk:open', onClick: open }, el('span', { class: 'talk-title' }, `A talk: ${text(scene.title) || 'no name'}`),
+      el('small', {}, news || `${BANDS[scene.patienceBand] || 'It goes on'}.`), el('span', { class: 'talk-go', 'aria-hidden': 'true' }, '\u203a')));
+}
+
+/**
+ * The whole screen of a phone for the talk that is on, or null: none is, or the
+ * player has left it. `back` is what the way out is called, and `asks` what the
+ * table wants meanwhile: a save lies over the talk as it lies over a fight.
+ */
+export function talkFrame(scene, redraw, { fight = false, back = 'Now', asks = null } = {}) {
+  const first = scene && rules && before(scene, fight);
+  if (!scene || !rules || !isFull(scene, first)) { full = null; dropBacks(); return null; }
+  const { hero, d, key } = whose(scene);
+  const down = isDown(d);
+  if (down) speech.delete(key);
+  const sig = signOf(scene, { key, d }, first, down, speech.has(key), back, partyHere().map((c) => [c.id, c.name]));
+  if (full?.sig !== sig) {
+    const at = { scene, hero: down ? null : hero, down, d, key, first, back, over: el('div', { class: 'talk-over' }), redraw, paint: () => paintFull(at) };
+    full = { sig, at, node: drawFull(at) };
+  } else {
+    // It was off the page for a moment, and that takes a list back to its top.
+    const lists = [...full.node.querySelectorAll('.f-scroll')].map((n) => [n, n.scrollTop]);
+    queueMicrotask(() => { for (const [n, top] of lists) n.scrollTop = top; });
+  }
+  full.at.redraw = redraw;
+  full.at.over.replaceChildren(asks || '');
+  holdBacks(full.at);
+  queueMicrotask(sheetToo);
+  return full.node;
+}
+
+function drawFull(at) {
+  const node = at.hero && speech.has(at.key) ? wayFrame(at) : sceneFrame(at);
+  node.classList.add('talk-card');
+  node.dataset.talkCard = at.scene.id;
+  return node;
+}
+/** Something was picked or sent. The rest of the page stays as it is. */
+function paintFull(at) {
+  // News came while it was on its way: the page that stands there now is drawn by its screen.
+  if (full?.at !== at) { if (full) full.sig = null; at.redraw(); return; }
+  const { parentNode } = full.node;
+  const node = drawFull(at);
+  if (parentNode) keeping(parentNode, () => full.node.replaceWith(node));
+  // What was picked since is in it, so the next news compares with nothing older.
+  Object.assign(full, { node, sig: null });
+  holdBacks(at);
+  sheetToo();
+}
+
+const backTo = (words, keep, onClick) => el('button', { type: 'button', class: 'f-back', 'data-keep': keep, onClick: opens(onClick) }, el('span', { 'aria-hidden': 'true' }, '\u2039 '), words);
+
+/** Every hero somebody plays tonight, the one who speaks among them. */
+function partyHere() {
+  const taken = new Set((session.current()?.profiles || []).flatMap((p) => p.characterIds || []));
+  return (getState().characters || []).filter((c) => taken.has(c.id)).slice(0, 6);
+}
+
+function person(p, big) {
+  return el('li', { class: big ? 'is-speaking' : null }, el('span', { class: 'talk-figure' }, icon('hero', big ? 56 : 32)), el('span', { class: 'talk-name' }, p.name));
+}
+
+/** The person, what they said and what is known of them, over the place it happens in. */
+function stageOf({ scene, hero }) {
+  const cast = scene.cast || [];
+  const who = cast.find((p) => p.speaking);
+  const rest = cast.filter((p) => p !== who);
+  const near = rest.slice(0, who ? 2 : 3);
+  const heard = scene.objections || [];
+  const party = partyHere();
+  return el('div', { class: 'talk-stage' }, landScene(currentRegion(liveCampaign())?.terrain) || landScene('town'),
+    scroller(`talk:${scene.id}`, { class: 'talk-look' },
+      cast.length ? el('ul', { class: 'talk-cast', 'aria-label': 'Who you talk to' }, [near[0] && person(near[0]), who && person(who, true), ...near.slice(1).map((p) => person(p))].filter(Boolean)) : null,
+      patience(scene),
+      heard.length ? theySaid(heard) : null,
+      known(scene).length ? el('div', { class: 'talk-found' }, known(scene)) : null,
+      party.length ? el('ul', { class: 'talk-party', 'aria-label': 'Your side' }, party.map((c) => {
+        const id = classOf(c);
+        return el('li', { class: c.id === hero?.id ? 'is-speaking' : null }, (id && (art('class', id, 32) || crest(id, { size: 32 }))) || icon('hero', 32),
+          el('span', { class: 'talk-name' }, c.id === hero?.id ? `${c.name || 'Unnamed'}, you` : c.name || 'Unnamed'));
+      })) : null));
+}
+
+/** The best a hero can roll for each way, the best first: [id, the way, skill, bonus]. The order moves only when the hero does. */
+const likeliest = ({ scene, d }) => waysOf(scene).map(([id, w]) => {
+  const [skill, mod] = w.skills.map((s) => [s, ownRoll(d, s).mod]).sort((a, b) => b[1] - a[1])[0];
+  return [id, w, skill, mod];
+}).sort((a, b) => b[3] - a[3]);
+
+function pickWay(at, id) {
+  const draft = draftOf(at.key);
+  if (draft.approach !== id) Object.assign(draft, { approach: id, skill: '' });
+  if (!speech.has(at.key)) turns += 1;
+  speech.add(at.key);
+  at.paint();
+}
+const FOUND = { motivation: 'Works on them', pitfall: 'Puts them off' };
+function wayButton(at, [id, w, skill, mod], does = false, first = null) {
+  const found = (at.scene.found || []).find((f) => f.approach === id);
+  return el('button', { type: 'button', class: 'talk-pick', 'data-keep': `talk:way:${id}`, onClick: opens(() => { first?.(); pickWay(at, id); }) },
+    el('strong', {}, w.name), el('small', {}, `${cap(skill)} ${sign(mod)}`), found && FOUND[found.kind] ? el('small', { class: 'talk-knows' }, FOUND[found.kind]) : null, does ? el('small', {}, w.does) : null);
+}
+
+const moreSheet = () => liveSheet('More ways to speak', (done) => {
+  const at = full?.at;
+  // The talk is over, or a fight or a death save has the screen now. What was typed here is kept.
+  if (!at?.hero) { queueMicrotask(() => done(null)); return null; }
+  return [el('div', { class: 'talk-ways is-list', role: 'group', 'aria-label': 'How you go about it' }, likeliest(at).slice(3).map((x) => wayButton(at, x, true, () => done()))),
+    prepared(at)];
+});
+
+function sceneFrame(at) {
+  const { scene, hero, key } = at;
+  const cast = scene.cast || [];
+  const who = cast.find((p) => p.speaking);
+  const rest = cast.filter((p) => p !== who).map((p) => p.name);
+  const how = hero ? fate(kept[key], scene) : '';
+  const note = hero && noteOf(kept[key], how);
+  const late = hero && lateNote(kept[key]);
+  const own = hero && draftOf(key).approach;
+  const more = hero ? likeliest(at).length - 3 : 0;
+  const ready = hero && { waits: 'What you prepared: sent', used: 'What you prepared: allowed', aside: 'What you prepared: put aside' }[fate(kept[prepKey(key)], scene)];
+  return frame('talk', { label: 'The talk', scroll: false,
+    top: [backTo(at.back, 'talk:leave', () => leave(scene, at.first)), el('h2', { class: 'f-title' }, `A talk: ${text(scene.title) || 'no name'}`)],
+    look: [stageOf(at), at.over],
+    say: [el('div', {}, late || (note ? el('p', { class: 'talk-note', role: 'status' }, note) : null), hero && (who || rest.length) ? withWhom(who, rest) : null,
+      hero ? null : el('p', {}, `You are listening${who ? ` to ${who.name}` : ''}. ${at.down ? 'You are down, so somebody else has to speak now.' : 'A hero of your own could speak here.'}`)),
+    (late || how === 'waits') && own ? el('button', { type: 'button', class: 'f-link', 'data-keep': 'talk:see', onClick: opens(() => pickWay(at, own)) }, 'See it') : null],
+    act: hero ? [pieces(at).who(), el('div', { class: 'talk-ways is-four', role: 'group', 'aria-label': 'How you go about it' }, likeliest(at).slice(0, 3).map((x) => wayButton(at, x)),
+      el('button', { type: 'button', class: 'talk-pick is-more', 'data-keep': 'talk:more', 'aria-haspopup': 'dialog', onClick: opens(() => moreSheet()) }, el('strong', {}, 'More'),
+        el('small', {}, ready || `${more} other way${more === 1 ? '' : 's'}${scene.simple ? '' : ', and what you prepared'}`)))] : null,
+  });
+}
+
+/** One way that is picked: what goes with it, and under the thumb the roll. */
+function wayFrame(at) {
+  const { scene, d, key } = at;
+  const is = pieces(at);
+  const lies = lying(key, scene);
+  const box = rolling(at, d);
+  const send = box.querySelector('.talk-send');
+  // The dice and what became of them stand in the line over the button. What the DM used before is told on the scene.
+  const told = [...box.querySelectorAll(':scope > :is(p.talk-dice, p.talk-note, p.talk-late, p.fine, p:not([class]))')];
+  for (const n of told) n.remove();
+  const words = told.filter((n) => lies || !n.matches('.talk-note'));
+  const last = (scene.objections || []).filter((o) => !o.answered).at(-1);
+  // A die that can still be put to the roll stands over the rest.
+  return frame('talk-way', { label: 'Your turn to speak', scroll: false,
+    top: [backTo('The talk', 'talk:back', () => { speech.delete(key); at.paint(); }), el('h2', { class: 'f-title' }, rules.approaches[draftOf(key).approach].name)],
+    look: [scroller(`talk-way:${turns}`, { class: 'talk-turn' }, lies ? box : null, el('p', { class: 'fine' }, rules.approaches[draftOf(key).approach].does, '.'), patience(scene),
+      last ? el('p', { class: 'talk-last' }, `They said: "${text(last.text)}"`) : null,
+      is.say(), is.after(), is.claim(), is.manner(), is.play(), is.help(), lies ? null : box), at.over],
+    say: el('div', {}, words, lies ? null : el('p', { class: 'fine' }, 'Nothing is sent until you press the button.')),
+    foot: send });
 }

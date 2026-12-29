@@ -8,4 +8,4 @@
  * these out of step - a mirror that drifts is how an update ships under last
  * month's number.
  */
-export const VERSION = '3.15.2';
+export const VERSION = '3.17.0';

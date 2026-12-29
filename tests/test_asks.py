@@ -13,6 +13,7 @@ import time
 import unittest
 from unittest import mock
 
+from tests.doors import hero_page, spell_card
 import tests.test_words as words
 from tests._harness import LiveServer, table
 from tests.test_items import NODE, READER, ROOT
@@ -710,6 +711,8 @@ class TheDesk(Table):
         self.came(lambda: self.disk("characters", "ann")["hp"]["current"], 18)
         shown = self.shared()
         self.assertEqual(len(shown["call"]["targets"]), 2)
+        # It did something there: a write with nothing new in it takes no place.
+        next(c for c in shown["combatants"] if c["name"] == "Ogre")["conditions"] = ["Prone"]
         self.assertEqual(self.put("/api/encounters/current", {**shown, "edit": shown["edit"] + 1, "by": "other"}, token=self.dm).status // 100, 2)
         dm.unroute(away)
         self.shows(dm, "Apply to 1", ".call-open")                  # the ogre's blow was in the fight that was lost
@@ -866,8 +869,12 @@ class TheDesk(Table):
 class FromTheSheet(Table):
     """The whole way, nothing posted by hand: a phone casts, the desk asks, the foes roll, it lands."""
 
-    def tap(self, page, spell, button="Cast"):
-        page.locator("main .spell", has=page.locator(f"summary strong:text-is('{spell}')")).locator(f"button:text-is('{button}')").click()
+    def tap(self, page, spell, way=None):
+        """The card of the spell on the Spells page, a way to pay for it, and its button."""
+        spell_card(page, spell)
+        if way:
+            page.click(f".action-sheet .f-ways button:has-text('{way}')")
+        page.click(".action-sheet .f-main")
 
     def test_a_wizard_casts_and_the_foes_take_it(self):
         self.keep("characters", wizard(spells={"known": [], "prepared": ["fireball", "hold-person", "detect-magic"]}))
@@ -878,7 +885,7 @@ class FromTheSheet(Table):
         kim.set_viewport_size({"width": 390, "height": 844})
         kim.evaluate(FALLS, MID)                                 # each d6 a 4: 32 fire
         ann = self.open("now", token=self.ann)
-        kim.click("main .tabs button:text-is('Spells')")
+        hero_page(kim, "spells")
         self.tap(kim, "Fireball")
         self.shows(kim, "The DM is asked: DEX save DC 14")
         shoot(kim, "whole-phone-cast")
@@ -904,14 +911,14 @@ class FromTheSheet(Table):
         self.came(lambda: [e["payload"]["name"] for e in self.story("kill")], ["Zombie"])
         shoot(dm, "whole-desk-landed")
         # Ann's phone names the spell and its dice, and not the DC.
+        ann.click("[data-keep='room:fight']")
         self.shows(ann, "Fireball, DEX save", ".dice-rail")
         self.assertNotIn("DC", ann.inner_text(".dice-rail"))
         shoot(kim, "whole-phone-landed")
         # A second slot on this very turn is asked about, by the desk's own mark. The
         # ids of the Story are dealt by the same dice, so those have to fall another way.
         kim.evaluate(FALLS, LOW)
-        self.tap(kim, "Hold Person")
-        kim.click(".action-sheet button:has-text('Level 3')")
+        self.tap(kim, "Hold Person", "Level 3")
         kim.wait_for_selector(".action-sheet .cast-asks")
         self.assertEqual(kim.locator(".cast-asks li").all_inner_texts(),
                          ["You cast Fireball with a slot this turn. The 2024 rule is one spell slot a turn."])
@@ -925,7 +932,7 @@ class FromTheSheet(Table):
         self.press(kim, "Nobody: it missed, or they saved", ".action-sheet")
         # A Ritual on the phone is a note on the desk.
         kim.evaluate(FALLS, HIGH)
-        kim.locator("main .spell", has=kim.locator("summary strong:text-is('Detect Magic')")).locator(".cast-ritual").click()
+        self.tap(kim, "Detect Magic", "Ritual, 10 minutes")
         self.press(kim, "Cast it, and let Hold Person go", ".action-sheet")
         self.shows(dm, "Kim Ironhand casts Detect Magic as a Ritual. 10 minutes pass.", ".ritual-note")
         shoot(dm, "whole-desk-ritual")

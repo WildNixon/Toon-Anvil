@@ -56,14 +56,6 @@
       "file": null,
       "how": "The card draws what the talk rules already keep. Three new things go to phones: which hero spoke last, the portrait of a person the players may see, and whether the talk is aside.",
       "ready": "Each of the three is named in the list of what a player may get, with a test. No rule of the talk changes."
-    },
-    {
-      "name": "The player's phone in three bands",
-      "from": "Every player screen",
-      "to": "core/forecast.js and the hero's pins",
-      "file": "app/ui/frame.js",
-      "how": "Each screen is rows in three bands: read, look, do. A command is made ready and shows its forecast before it is rolled. A hero keeps three pinned commands. The DM sets how much of the odds players see.",
-      "ready": "On a turn at 360 by 640, three commands, More and End turn are on the first screen. The forecast and the roll agree for every attack and spell. With odds hidden nothing sent lets a foe's numbers be worked out."
     }
   ],
   "mended": [

@@ -115,6 +115,7 @@ class Phones(Prep):
         desk = self.desk()
         for hold in (0, 120, 700):
             phone = self.open("table", token=self.kim)
+            phone.click("[data-door='next']")
             self.press(phone, "Coming")
             self.shows(desk, "Kim Ironhand coming", ".next-answers")
             phone.locator(".next-own [aria-pressed=true]").wait_for()
@@ -134,6 +135,7 @@ class Phones(Prep):
 
     def test_every_press_is_sent_and_the_last_one_last(self):
         phone = self.open("table", token=self.kim)
+        phone.click("[data-door='next']")
         phone.evaluate("""() => { const real = window.fetch; window.fetch = async (u, o) => {
           if (o?.method === 'POST' && String(u).includes('/api/events')) await new Promise((r) => setTimeout(r, 300));
           return real(u, o); }; }""")
@@ -148,6 +150,7 @@ class Phones(Prep):
 
     def test_a_press_that_was_let_go_elsewhere_still_sends_the_word(self):
         phone = self.open("table", token=self.kim)
+        phone.click("[data-door='next']")
         self.press(phone, "Coming")
         phone.locator(".next-own [aria-pressed=true]").wait_for()
         phone.locator(".next-own input").click()
@@ -169,6 +172,8 @@ class Phones(Prep):
         shop = self.disk("shops", "s1")
         self.keep("shops", {**shop, "stock": [*shop["stock"], {"key": "k2", "name": "Lantern", "kind": "gear", "priceCp": 200, "qty": 3}]})
         phone = self.open("shop", token=self.kim)
+        # Two buttons at once are on a wide screen; the phone has one thing in its sheet, and tests/test_phone_pack.py presses that twice.
+        phone.set_viewport_size({"width": 1300, "height": 900})
         phone.click("main .shop-sign button")
         phone.locator("[aria-label^='Buy Rope']").wait_for()
         phone.evaluate("() => { for (const name of ['Rope', 'Lantern', 'Lantern']) document.querySelector(`[aria-label^=\"Buy ${name}\"]`).click(); }")

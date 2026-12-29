@@ -185,6 +185,12 @@ async function readTalk() {
 export const talkPanel = (redraw) => (session.isOpen() && !session.isDm()
   ? sceneside?.scenePanel(talk, redraw, { fight: fightIsOn() }) || null : null);
 
+/** On a phone: the talk with the whole screen, or null, and then the line that opens it. `how` is { back, asks }. */
+export const talkScreen = (redraw, how) => (session.isOpen() && !session.isDm()
+  ? sceneside?.talkFrame(talk, redraw, { ...how, fight: fightIsOn() }) || null : null);
+export const talkDoor = (redraw) => (session.isOpen() && !session.isDm()
+  ? sceneside?.talkDoor(talk, redraw, { fight: fightIsOn() }) || null : null);
+
 async function readMap() {
   const id = looking || tableMap;
   const [rec, list] = await Promise.all([db.get('maps', id), listMaps(campaign)]);
@@ -285,6 +291,14 @@ export function fightPanel(redraw) {
 
 export function dicePanel() {
   return diceRail(getState().characters || []);
+}
+
+/** The day, the place and the sky, as { day, place, sky }, or null with no campaign. */
+export function worldNow() {
+  if (!campaign) return null;
+  const region = currentRegion(campaign);
+  const sky = region && weatherFor(dmTables, { seed: campaign.seed, day: campaign.day, region });
+  return { day: dayWords(calendarOf(campaign), campaign.day), place: region?.name || campaign.name, terrain: region?.terrain, sky: sky?.summary?.toLowerCase() || '' };
 }
 
 /**

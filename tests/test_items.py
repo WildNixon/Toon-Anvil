@@ -19,6 +19,8 @@ import unittest
 from pathlib import Path
 
 import tests.test_link as link
+from tests import _phone_pack as pack
+from tests.doors import hero_page
 from tests.test_link import Browser, hero
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -899,14 +901,30 @@ class Screens(Browser):
 class OnTheSheet(Screens):
     def test_a_worn_cloak_is_in_the_armor_class_and_the_row_says_so(self):
         page = self.open("sheet")
-        self.shows(page, "12", ".is-ac")                        # 10 + 1 Dexterity + 1 cloak, once
+        hero_page(page, "defences")
+        self.shows(page, "Armor Class 12", "main")                        # 10 + 1 Dexterity + 1 cloak, once
         page.click("#modes [data-place='pack']")
+        page.wait_for_selector(".p-thing:has-text('Counted once')")
+        self.assertEqual(page.locator(".p-thing:has-text('Attune to count it')").count(), 1)
+        self.assertEqual(pack.thing(page, "A silver key").locator("button:text-is('Attune')").count(), 0)
+        self.assertEqual(pack.thing(page, "Ring of Protection").locator("button:text-is('Attune')").count(), 1)
+        self.assertNotIn("without", pack.thing(page, "Cloak of Protection").inner_text(), "with two of them, neither alone changes anything")
+        pack.shut(page)
+        page.set_viewport_size({"width": 1300, "height": 900})
         page.wait_for_selector(".item:has-text('Cloak of Protection') .item-counted")
         said = page.locator(".item .item-counted").all_inner_texts()
         self.assertEqual(said, ["counted", "Counted once", "Attune to count it"])
         self.assertEqual(page.locator(".item:has-text('A silver key') .item-counted").count(), 0)
         self.assertEqual(page.locator(".item:has-text('A silver key') button:text-is('Attune')").count(), 0)
         self.assertEqual(page.locator(".item:has-text('Ring of Protection') button:text-is('Attune')").count(), 1)
+        # One of the two laid off, the other says what it is worth.
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.click(".p-thing[data-thing='cloak2']")
+        self.press(page, "Take it off", ".action-sheet .p-own")
+        self.came(lambda: self.disk("characters", "kim")["inventory"][1]["equipped"], False)
+        pack.shut(page)
+        page.click(".p-thing[data-thing='cloak']")
+        self.shows(page, "Armor Class 12 with it, 11 without", ".action-sheet")
         self.assertEqual(page.crashed, [])
 
     def test_boots_of_elvenkind_put_two_dice_in_a_stealth_check(self):
@@ -914,13 +932,16 @@ class OnTheSheet(Screens):
             thing("b", "Boots of Elvenkind", attunement=False, equipped=True),
             thing("m", "Mantle of Spell Resistance", equipped=True, attuned=True)]})
         page = self.open("sheet")
-        page.locator("button.skill:has-text('Stealth')").click()
+        hero_page(page, "checks")
+        page.click("button.skill:has-text('Stealth')")
+        self.shows(page, "Advantage: Boots of Elvenkind", ".action-sheet")
+        page.click(".action-sheet .f-main")
         page.locator("#rollcards .rollcard:has-text('Stealth'):has-text('Boots of Elvenkind')").first.wait_for()
         log = self.sandbox.data / "events.jsonl"
         self.came(lambda: [(e["payload"]["advantage"], len(e["payload"]["faces"])) for e in map(json.loads,
                   log.read_text(encoding="utf-8").splitlines()) if e["type"] == "roll"] if log.exists() else [], [(True, 2)])
         # What no roll can know of stays in words.
-        self.press(page, "Features")
+        hero_page(page, "features")
         self.shows(page, "saving throws against spells")
         page.click("#modes [data-place='pack']")
         self.shows(page, "You say when it counts")
@@ -929,9 +950,9 @@ class OnTheSheet(Screens):
     def test_attuning_to_the_gauntlets_makes_strength_19(self):
         page = self.open("sheet")
         page.click("#modes [data-place='pack']")
-        page.click(".item:has-text('Gauntlets of Ogre Power') button:text-is('Attune')")
+        pack.thing(page, "Gauntlets of Ogre Power", "Attune")
         self.came(lambda: self.attuned("gaunt"), True)
-        page.wait_for_selector(".item:has-text('Gauntlets of Ogre Power') .item-counted:text-is('counted')")
+        self.shows(page, "Attuned", ".p-thing[data-thing='gaunt'] .p-marks")
         self.assertEqual(page.evaluate(
             "async () => (await import('./core/store.js')).getState().derived.abilities.str"), 19)
         self.assertEqual(page.crashed, [])
@@ -939,9 +960,9 @@ class OnTheSheet(Screens):
     def test_a_fighter_is_told_who_may_attune_and_is_not_attuned(self):
         page = self.open("sheet")
         page.click("#modes [data-place='pack']")
-        page.click(".item:has-text('Holy Avenger') button:text-is('Attune')")
+        pack.thing(page, "Holy Avenger", "Attune")
         self.shows(page, "Only a Paladin can attune to Holy Avenger.")
-        page.click(".item:has-text('Wand of Web') button:text-is('Attune')")
+        pack.thing(page, "Wand of Web", "Attune")
         self.shows(page, "Only a spellcaster can attune to Wand of Web.")
         self.assertEqual((self.attuned("sword"), self.attuned("wand")), (False, False))
         self.assertEqual(page.crashed, [])
@@ -952,12 +973,12 @@ class OnTheSheet(Screens):
         self.keep("characters", kim)
         page = self.open("sheet")
         page.click("#modes [data-place='pack']")
-        page.click(".item:has-text('Holy Avenger') button:text-is('Attune')")
+        pack.thing(page, "Holy Avenger", "Attune")
         self.came(lambda: self.attuned("sword"), True)
         # Three now. A fourth is refused for the number, and one may still be ended.
-        page.click(".item:has-text('Gauntlets of Ogre Power') button:text-is('Attune')")
+        pack.thing(page, "Gauntlets of Ogre Power", "Attune")
         self.shows(page, "Attuned to 3 things already. End one first.")
-        page.click(".item:has-text('Holy Avenger') button:text-is('Attuned')")
+        pack.thing(page, "Holy Avenger", "End attunement")
         self.came(lambda: self.attuned("sword"), False)
         self.assertEqual(page.crashed, [])
 

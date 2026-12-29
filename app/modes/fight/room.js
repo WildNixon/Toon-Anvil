@@ -38,19 +38,21 @@ let show = 'act';         // which of the hero's four panels a phone shows
 let picked = null;        // whose line stands open under the order
 let last = null;          // the fight that was on when this was last drawn
 let report = null;        // how it ended, once the Story has said so
+/** The phone's screen draws the fight itself, and this file its end. */
+export const remember = (fight) => { last = fight; };
 
-const isMine = (c) => Boolean(c.kind === 'pc' && session.ownedCharacterIds()?.has?.(c.characterId));
+export const isMine = (c) => Boolean(c.kind === 'pc' && session.ownedCharacterIds()?.has?.(c.characterId));
 const heroOf = (c) => (getState().characters || []).find((x) => x.id === c.characterId) || null;
 const BANDS = { unhurt: ['Unhurt', 1, 'good'], hurt: ['Hurt', 0.75, 'good'], bloodied: ['Bloodied', 0.4, 'warn'], down: ['Down', 0, 'bad'] };
 
 /** How somebody is doing, as much as this phone was told: { word, part, status }. */
-function shape(c) {
+export function shape(c) {
   if (c.hpHidden) { const [word, part, status] = BANDS[c.band] || BANDS.unhurt; return { word, part, status }; }
   const { word, status } = hurt(c.hp, c.hpMax);
   return { word: `${c.hp}/${c.hpMax}`, said: word, part: Math.max(0, Math.min(1, c.hp / (c.hpMax || 1))), status };
 }
 
-function face(c) {
+export function face(c) {
   if (c.kind === 'pc') {
     const id = classOf(heroOf(c));
     return (id && (art('class', id, 32) || crest(id, { size: 30 }))) || el('span', { class: 'room-letter' }, c.name.trim().charAt(0));
@@ -133,7 +135,7 @@ function you({ d, character, hpFlask, focusLine, effectsPanel, keptFailures, con
 
 const panelOf = (id, ...inside) => el('div', { class: 'room-panel', 'data-room': id }, ...inside.filter(Boolean));
 
-function itemsPanel(d, redraw) {
+export function itemsPanel(d, redraw) {
   const things = (d.inventory || []).filter((it) => !isVeiled(it) && (chargeSpec(it) || consumable(it)));
   return things.length ? el('div', { class: 'panel rivets' }, el('h3', {}, 'What you can use'), things.map((it) => el('div', { class: 'item' }, itemArt(it),
     el('div', { class: 'item-name' }, el('strong', {}, it.name), (it.qty || 1) > 1 ? ` x${it.qty}` : ''), useRow(it, d, redraw)))) : null;

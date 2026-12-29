@@ -13,6 +13,8 @@ import unittest
 
 import tests.test_link as link
 from tests._harness import hp_box, hurt
+from tests import _phone_pack as pack
+from tests.doors import cast, hero_page, spell_card
 from tests.test_link import Browser, hero
 
 SILENT = "Not saved: the server is not answering. Try again."
@@ -102,13 +104,15 @@ class Refused(Screens):
         self.cut(page)
         self.press(page, "Record the promise")
         self.shows(page, SILENT, ".beat-form")
-        # Off to another form and back: the words are still there.
+        # Off to another form and back: the words are still there. Each is a sheet on a phone.
+        self.press(page, "Back", ".action-sheet")
         self.press(page, "Made a choice")
+        self.press(page, "Back", ".action-sheet")
         self.press(page, "Made a promise")
         self.assertEqual(page.input_value(".beat-form label:nth-of-type(2) input"), "Bring the ledger back")
         self.mend(page)
         self.press(page, "Record the promise")
-        self.shows(page, "Bring the ledger back", ".thread-cols")
+        self.shows(page, "Bring the ledger back", "[data-threads]")
         self.assertEqual(page.locator(".beat-form").count(), 0)
         self.came(lambda: [e["payload"]["to"] for e in self.story("promise_made")], ["Ilse"])
         self.press(page, "Made a promise")
@@ -132,15 +136,18 @@ class Refused(Screens):
 
     def test_chronicle_keeps_the_journal(self):
         page = self.open("chronicle")
-        page.fill("main textarea", "We lost the mule")
+        page.click(".s-write")                                   # on a phone the journal is a sheet
+        page.fill(".action-sheet textarea", "We lost the mule")
         self.cut(page)
-        self.press(page, "Add entry")
+        self.press(page, "Add to tonight")
         self.told(page, SILENT)
-        self.assertEqual(page.input_value("main textarea"), "We lost the mule")
+        self.assertEqual(page.input_value(".action-sheet textarea"), "We lost the mule")
         self.mend(page)
-        self.press(page, "Add entry")
-        self.shows(page, "We lost the mule", ".timeline")
-        self.assertEqual(page.input_value("main textarea"), "")
+        self.press(page, "Add to tonight")
+        self.shows(page, "We lost the mule", ".s-thing")
+        self.assertEqual(page.locator(".action-sheet").count(), 0)
+        page.click(".s-write")
+        self.assertEqual(page.input_value(".action-sheet textarea"), "")
         self.came(lambda: len(self.story("journal")), 1)
 
     def test_build_says_a_new_hero_was_not_made(self):
@@ -219,19 +226,24 @@ class Refused(Screens):
 
     def test_market_says_nothing_was_bought(self):
         page = self.open("shop")
-        page.click("main .shop-sign button")
+        pack.shop(page)
+        pack.ware(page, "Rope")
         self.cut(page)
-        page.click("main button[aria-label^='Buy Rope']")
+        page.click(f"{pack.OWN} button[aria-label^='Buy Rope']")
         self.told(page, SILENT)
         self.assertFalse([s for s in page.evaluate("() => window.said") if "Bought" in s])
 
     def test_the_story_missed_it_but_the_purse_did_not(self):
         page = self.open("shop")
-        page.click("main .shop-sign button")
+        pack.shop(page)
+        pack.ware(page, "Rope")
         self.drop(page, "/api/events", method="POST")
-        page.click("main button[aria-label^='Buy Rope']")
+        page.click(f"{pack.OWN} button[aria-label^='Buy Rope']")
         self.told(page, "Not saved in the Story: the server is not answering.")
-        self.shows(page, "4 PP\n9 GP", ".purse-bar")
+        page.wait_for_selector(".action-sheet", state="detached")
+        self.shows(page, "49 GP", ".p-purse")
+        page.click(".p-purse")
+        self.shows(page, "4 PP\n9 GP", ".purse-held")
 
     def test_a_refusal_is_a_sentence(self):
         self.keep("characters", hero("ren", "Ren"))
@@ -302,11 +314,17 @@ class People(Screens):
 class Selling(Screens):
     def test_one_of_a_stack_and_then_all_of_it(self):
         page = self.open("shop")
-        self.shows(page, "Javelin ×8", ".pack-lines")
+        page.click("[data-door='sell']")
+        self.shows(page, "Javelin ×8", ".sell-rows")
         # Half of 5 SP is 2 SP 5 CP for one, and 2 GP for eight.
+        page.click(".sell-rows .p-ware")
+        self.assertEqual(self.story("sale"), [], "a tap in the list sells nothing")
         page.click("button[aria-label='Sell one Javelin for 2 SP, 5 CP']")
-        self.shows(page, "Javelin ×7", ".pack-lines")
+        self.shows(page, "Javelin ×7", ".sell-rows")
         self.came(lambda: self.disk("characters", "kim")["inventory"][0]["qty"], 7)
+        page.wait_for_selector(".action-sheet", state="detached")
+        page.click(".sell-rows .p-ware")
+        self.press(page, "All of them", pack.OWN)
         page.click("button[aria-label='Sell all Javelin for 1 GP, 7 SP, 5 CP']")
         self.shows(page, "Your pack is empty", "main")
         now = self.disk("characters", "kim")
@@ -396,26 +414,52 @@ class Paid(Screens):
           at().click(); await new Promise((r) => { setTimeout(r, 600); }); at()?.click(); }""", where)
         page.wait_for_timeout(700)
 
+    def bounce(self, page, where):
+        """The same with a real thumb, that lands on one spot whatever stands there by then."""
+        box = page.locator(where).bounding_box()
+        for _ in range(2):
+            page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            page.wait_for_timeout(150)
+        page.wait_for_timeout(700)
+
+    def attack(self, page, name="Unarmed Strike"):
+        """The sheet of an attack, where what goes with it is ticked."""
+        hero_page(page, "attacks")
+        page.click(f"main button[aria-label='Roll {name}']")
+        page.wait_for_selector(".action-sheet .f-main")
+
     def test_a_smite_the_story_missed_is_still_rolled(self):
         page = self.caster("paladin", 5, ["divine-smite"])
-        page.locator("main .extra", has_text="Divine Smite").locator("input").check()
+        self.attack(page)
+        page.locator(".action-sheet .extra", has_text="Divine Smite").locator("input").check()
         page.route("**/api/events", lambda r: r.abort() if r.request.method == "POST" else r.fallback())
-        page.locator("main .attack", has_text="Unarmed Strike").locator("button").last.click()
+        page.click(".action-sheet .f-main")
         self.shows(page, "Unarmed Strike to hit")
-        self.until(page, "() => !document.querySelector(\"main .extra input[aria-label='Divine Smite']\").checked")
+        self.attack(page)
+        self.until(page, "() => !document.querySelector(\".action-sheet .extra input[aria-label='Divine Smite']\").checked")
         self.assertEqual(self.disk("characters", "kim")["resourceState"], {"Free Divine Smite": 0})
 
     def test_a_double_tap_pays_once(self):
         page = self.caster("wizard", 5, ["fireball"])
-        page.click("main .tabs button:has-text('Spells')")
-        page.wait_for_selector("main .spell:has-text('Fireball') button.act")
-        self.twice(page, "main .spell button.act")
+        hero_page(page, "spells")
+        spell_card(page, "Fireball")
+        self.bounce(page, ".action-sheet .f-main")
         self.came(lambda: len(self.story("spell_cast")), 1)
         self.assertEqual(self.disk("characters", "kim")["slotState"], {"3": 1})
+        # And from the commands of Now, where the first tap only makes it ready.
+        page.keyboard.press("Escape")
+        page.click("#modes [data-place='now']")
+        page.locator(".f-cmd", has_text="Fireball").wait_for()
+        self.bounce(page, ".f-cmd:has-text('Fireball')")
+        self.assertEqual(len(self.story("spell_cast")), 1, "a bounce makes it ready and does not cast it")
+        self.bounce(page, "[data-keep='ready:go']")
+        self.came(lambda: len(self.story("spell_cast")), 2)
+        self.assertEqual(self.disk("characters", "kim")["slotState"], {"3": 2})
 
     def test_a_double_tap_on_rage_stays_raging(self):
         page = self.caster("barbarian", 3, [])
-        rage = "main .extra input[aria-label='Rage']"
+        rage = ".action-sheet .extra input[aria-label='Rage']"
+        self.attack(page)
         self.twice(page, rage)
         # Paid for and in the Story: the first tap is all done, and the second changed nothing.
         self.came(lambda: len(self.story("resource_spent")), 1)
@@ -426,17 +470,15 @@ class Paid(Screens):
 
     def test_a_smite_can_wait_for_the_hit(self):
         page = self.caster("paladin", 5, ["divine-smite"])
-        page.click("main .tabs button:has-text('Spells')")
-        page.locator("main .spell", has_text="Divine Smite").locator("button.act").first.click()
-        if page.locator(".action-sheet").count():
-            page.click(".action-sheet button:has-text('2d8')")
+        hero_page(page, "spells")
+        cast(page, "Divine Smite")
         self.came(lambda: ["radiant damage" in e["payload"].get("result", "") for e in self.story("spell_cast")], [True])
 
     def test_dice_that_did_not_load_are_owned_up_to(self):
         page = self.caster("wizard", 5, ["fireball"])
         page.route("**/spell-mechanics.json*", lambda r: r.abort())
-        page.click("main .tabs button:has-text('Spells')")
-        page.click("main .spell:has-text('Fireball') button.act")
+        hero_page(page, "spells")
+        cast(page, "Fireball")
         self.told(page, "Roll it by hand from its text.")
 
 
@@ -455,6 +497,8 @@ class Doors(Screens):
         self.keep("npcs", {"id": "npc-old-tom", "name": "Old Tom", "disposition": 4, "notes": []})
         page = self.open("rp")
         People.meet(self, page, "old tom", "The docks")
+        self.shows(page, "1 you know. Newest: Old Tom", "main")
+        page.click("[data-door='people']")
         self.shows(page, "1 person you know", "main")
 
     def test_the_end_of_the_night_is_written_once(self):
@@ -522,7 +566,7 @@ class LongLog(Screens):
     def visit(self, page, mode):
         page.asked.clear()
         page.evaluate("(m) => { location.hash = m; }", mode)
-        page.wait_for_selector(f"main [data-rendered='{mode}'] .panel:visible")
+        page.wait_for_selector(f"main [data-rendered='{mode}'] :is(.panel, .frame):visible")
         page.wait_for_timeout(400)         # the feed is a request that never ends
         # The dice rail asks for its own twenty.
         return sum(n for url, n in page.asked if "limit=20" not in url)
@@ -550,11 +594,12 @@ class LongLog(Screens):
         self.post("/api/events", {"id": "hit", "ts": now, "type": "damage_dealt", "cat": "combat", "v": 2,
                                   "characterId": "kim", "campaignId": "c", "sessionId": "tonight",
                                   "summary": "Dealt 17", "payload": {"amount": 17}})
-        page = self.open("sheet")
+        page = self.open("chronicle")                            # a phone has the night behind a door of the Story
         # The opening asks by itself which deeds were given (ui/moments.js). On a busy machine that came after the click.
         self.until(page, "() => Array.isArray(JSON.parse(localStorage.getItem('toonanvil.deeds') || '{}').kim)")
+        page.wait_for_timeout(400)
         self.watch(page)
-        page.click("main summary:has-text('Tonight')")
+        page.click("[data-door='night']")
         self.shows(page, "17", ".tonight-body")
         page.wait_for_timeout(400)              # a second read would be here by now
         read = [n for url, n in page.asked if "limit=20" not in url]

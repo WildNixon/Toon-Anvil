@@ -237,7 +237,7 @@ function leftFor(fight, c) {
   } };
 }
 
-const PARTS = [['action', 'Action'], ['bonus', 'Bonus action'], ['move', 'Movement'], ['reaction', 'Reaction']];
+const PARTS = [['action', 'Action'], ['bonus', 'Bonus'], ['move', 'Move'], ['reaction', 'Reaction']];
 
 /**
  * The spells this hero has cast from a slot this turn, for the bar to say. It
@@ -249,6 +249,22 @@ function slotSaid(fight, c) {
   const { slotTurn } = [character, ...(characters || [])].find((x) => x?.id === c.characterId) || {};
   const spells = slotTurn && slotTurn.turn === turnKeyOf(fight) ? slotTurn.spells || [] : [];
   return spells.length ? el('span', { class: 'left-slot' }, `Spell slot: used on ${inWords(spells)}`) : null;
+}
+
+/** What the hero in hand has used by now: 'action', 'bonus', 'move', 'reaction'. Nothing outside their turn but the reaction. */
+export function usedNow(fight, heroId) {
+  const c = fight?.started ? (fight.combatants || []).find((x) => isMine(x) && x.characterId === heroId) : null;
+  if (!c) return new Set();
+  const { used } = leftFor(fight, c);
+  if (c.reacted) used.add('reaction');
+  return c === upNow(fight) ? used : new Set(used.has('reaction') ? ['reaction'] : []);
+}
+/** They did something that takes it. A tap on the row still gives it back. */
+export function useUp(fight, heroId, id) {
+  const c = fight?.started ? upNow(fight) : null;
+  if (!c || !isMine(c) || c.characterId !== heroId) return;
+  const { used, flip } = leftFor(fight, c);
+  if (!used.has(id)) flip(id);
 }
 
 /** What is left of this turn, to tap as it is spent. */

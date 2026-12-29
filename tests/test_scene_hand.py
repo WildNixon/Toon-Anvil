@@ -170,8 +170,11 @@ class OnRoleplay(words.Screens):
         self.assertEqual(self.post("/api/events", self.log).status, 200)
         page = self.page(role="player", last="kim")
         page.goto(f"{self.base}/#rp")
-        page.wait_for_selector("text=Rumours")
-        self.assertEqual(page.locator("text=Word is that Maren took them in").count() > 0, True)
+        # A phone has one list, and each row of it says what it is.
+        page.wait_for_selector("[data-end='rumour']")
+        rows = page.locator("[data-end]:has-text('Word is that Maren took them in')")
+        self.assertEqual((rows.count(), rows.first.get_attribute("data-end")), (1, "rumour"))
+        self.assertIn("A rumour", rows.first.inner_text())
 
 
 if __name__ == "__main__":

@@ -222,8 +222,8 @@ class ThePhone(Fight):
         self.fight(dm, ("Ogre", 1))
         ann = self.open("now", token=self.ann)
         ann.set_viewport_size(PHONE)
-        self.shows(ann, "You are next", ".on-deck")
-        for part in (".on-deck", ".react-bar .react"):
+        self.shows(ann, "You are next", ".f-top")
+        for part in (".f-top .room-up", ".react-bar .react"):
             box = ann.locator(part).bounding_box()
             self.assertLess(box["y"] + box["height"], PHONE["height"], part)
         crew.fight.shoot(ann, "first-screen")
@@ -245,15 +245,18 @@ class ThePhone(Fight):
         self.press(dm, "Drop it")
         # Ann reacts on her own turn. Bo's turn gives Bo's back, and not hers.
         self.press(dm, "Next turn")
-        self.shows(page, "Used", ".left-bar")
+        self.shows(page, "Reaction", ".left-bar")
         page.click(".left-bar button:text-is('Reaction')")
         while self.shared()["combatants"][self.shared()["turn"]]["name"] != "Bo Reed":
             at = self.shared()["turn"]
             self.press(dm, "Next turn")
             self.came(lambda: self.shared()["turn"] != at, True)
         self.came(lambda: page.locator(".react-bar .react").all_inner_texts(), ["Ann Ashdown: Reaction!"])
-        self.shows(page, "Used", ".left-bar")
         self.assertTrue(bar("Ann Ashdown").locator(".react").is_disabled())
+        # Ann is in hand, so what Bo has left is one press away, and all of it is there.
+        self.press(page, "Play Bo Reed", ".frame-asks")
+        page.wait_for_selector(".left-bar")
+        self.assertEqual(page.locator(".left-bar button").evaluate_all("(all) => all.map((b) => b.ariaPressed)"), ["false"] * 4)
 
 
 class OnTheSheet(Screens):

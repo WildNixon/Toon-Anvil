@@ -5993,7 +5993,7 @@ export async function runPhoneLayout(CheckClass) {
         String(doc.documentElement.scrollWidth));
     };
 
-    check.ok(await goToMode(doc, 'Play', 'Abilities'), 'the sheet opens');
+    check.ok(await goToMode(doc, 'Play', 'Proficiency'), 'the sheet opens');
     // A narrow window with the side column open: the card is slimmer than the
     // screen says, and its buttons once lay across the next column.
     frame.style.width = '1000px';
@@ -6006,6 +6006,17 @@ export async function runPhoneLayout(CheckClass) {
     frame.style.width = '390px';
     await waitUntilSettled(doc);
     noSideScroll('the sheet');
+    // The Hero is one screen on a phone, and what it holds stands behind six doors.
+    check.ok(!!await waitFor(() => doc.querySelectorAll('main .f-door').length === 6), 'the hero has six doors');
+    check.ok(doc.documentElement.scrollHeight <= 844, 'and does not scroll', String(doc.documentElement.scrollHeight));
+    doc.querySelector("[data-door='checks']")?.click();
+    check.ok(!!await waitFor(() => doc.querySelectorAll('main .skill').length === 18), 'behind Checks stand all the skills');
+    doc.querySelector("[data-keep='skill:stealth']")?.click();
+    const dc = await waitFor(() => doc.querySelector(".action-sheet [data-keep='check:dc']"));
+    check.ok(!!dc && parseFloat(win.getComputedStyle(dc).fontSize) >= 16, 'inputs are 16px or more - under that iOS zooms the page on focus');
+    doc.querySelector('.sheet-x')?.click();
+    doc.querySelector('.f-back')?.click();
+    await waitUntilSettled(doc);
 
     // Five places in sight, and one short row over the page.
     const places = [...doc.querySelectorAll('#modes .place:not(.is-quiet)')].map((b) => b.getBoundingClientRect());
@@ -6016,9 +6027,8 @@ export async function runPhoneLayout(CheckClass) {
     check.ok(!!doc.querySelector('#modehead h2')?.textContent, 'a reader still hears which screen it is');
     doc.querySelector('.rb-hp')?.click();
 
-    const anyInput = doc.querySelector('main input[type=number], main input[type=text]');
-    check.eq(anyInput ? win.getComputedStyle(anyInput).fontSize : 'none',
-      '16px', 'inputs are 16px - under that iOS zooms the page on focus');
+    const typed = doc.querySelector('#hp-amount');
+    check.ok(!!typed && parseFloat(win.getComputedStyle(typed).fontSize) >= 16, 'and so is the box for hit points');
 
     const adjust = [...doc.querySelectorAll('.rb-adjust button')];
     check.ok(adjust.length >= 3, 'a tap on the hit points opens the way to change them');

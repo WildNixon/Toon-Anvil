@@ -94,6 +94,15 @@ function ownAnswer(next, id, redraw, campaign) {
         'aria-pressed': String(now?.answer === answer), 'data-keep': `next:${answer}:${id}`, onClick: () => say(answer) }, label))), word);
 }
 
+/** The same in a line, for a phone: { when, asks }, and `asks` while a hero of this seat has not answered. Null without one. */
+export function nextLine(campaign) {
+  const next = nextOf(campaign);
+  if (!next) return null;
+  const own = session.isOpen() && !session.isDm() ? [...session.ownedCharacterIds() || []] : [];
+  const all = answersTo(next, said);
+  return { when: whenWords(next).when, asks: own.some((id) => !all.has(id)) };
+}
+
 /** The panel, or null when there is no next session or it is over. */
 export function nextPanel(campaign, redraw) {
   const next = nextOf(campaign);

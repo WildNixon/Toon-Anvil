@@ -126,6 +126,19 @@ SMALL = """(at) => [...document.querySelectorAll(`${at} :is(button, select, summ
 NAMELESS = """(at) => [...document.querySelectorAll(`${at} button`)].filter((n) => !(n.getAttribute('aria-label') || n.textContent).trim()).length"""
 
 
+def speak(page, name):
+    """On a phone each way to speak has a page of its own: the likeliest three from the talk, the rest behind More."""
+    page.wait_for_selector(".frame.talk-card")
+    if page.locator(".frame.is-talk-way").count():
+        page.click("[data-keep='talk:back']")
+        page.wait_for_selector(".frame.is-talk")
+    way = f".talk-pick:has(strong:text-is('{name}'))"
+    if not page.locator(f".frame {way}").count():
+        page.click("[data-keep='talk:more']")
+    page.click(f":is(.frame, .action-sheet) {way}")
+    page.wait_for_selector(".frame.is-talk-way")
+
+
 def shoot(page, name, where):
     folder = os.environ.get("TALK_SHOTS")
     if folder:
@@ -155,6 +168,9 @@ class Evening(Screens):
 
     def scene(self):
         return self.disk("scenes", TALK["id"])
+
+    def way(self, page, name):
+        speak(page, name)
 
     def opened(self, **more):
         self.keep("scenes", {**TALK, **more})
@@ -332,7 +348,7 @@ class ThePhone(Evening):
         self.shows(page, "A talk: The toll at the bridge", ".talk-card")
         self.shows(page, "Plenty of patience", ".talk-card")
         page.evaluate(FALLS, 0.6)
-        page.click(".talk-card .talk-pick:has-text('Appeal')")
+        self.way(page, "Appeal")
         page.check(".talk-card [data-keep^='talk:help:']")
         page.evaluate("() => { const b = document.querySelector('.talk-send'); b.click(); b.click(); }")
         self.shows(page, "Sent. The DM has it.", ".talk-card")
@@ -342,12 +358,12 @@ class ThePhone(Evening):
         self.shows(dm, "Kim Ironhand", "[data-talk-move]")
         # Another way is another move with the same dice, after a reload too.
         page.evaluate(FALLS, 0.1)
-        page.click(".talk-card .talk-pick:has-text('Bargain')")
+        self.way(page, "Bargain")
         self.press(page, "Send this instead")
         self.came(lambda: len(self.moves()), 2)
         page.reload()
         page.wait_for_selector(".talk-card")
-        page.click(".talk-card .talk-pick:has-text('Appeal')")
+        self.way(page, "Appeal")
         self.press(page, "Send this instead")
         self.came(lambda: len(self.moves()), 3)
         self.assertEqual([m["help"] for m in self.moves()[:2]], [True, True], "who helps is still there with another way")
@@ -363,6 +379,7 @@ class ThePhone(Evening):
         self.shows(page, "Patience wearing thin", ".talk-card")
         # The next press throws anew.
         page.evaluate(FALLS, 0.1)
+        self.way(page, "Appeal")
         self.press(page, "Roll and send", ".talk-card")
         self.came(lambda: len(self.moves()), 4)
         self.assertNotEqual(self.moves()[3]["throw"], first["throw"])
@@ -373,7 +390,7 @@ class ThePhone(Evening):
         got = self.sent(page)
         page.reload()
         page.wait_for_selector(".talk-card")
-        page.click(".talk-card .talk-pick:has-text('Appeal')")
+        self.way(page, "Appeal")
         self.press(page, "Roll and send", ".talk-card")
         self.shows(page, "Sent. The DM has it.", ".talk-card")
         self.assertGreater(len(got), 5)
@@ -400,7 +417,8 @@ class ThePhone(Evening):
         self.assertTrue(above)
         self.assertTrue(page.evaluate("() => document.querySelector('.talk-card').getBoundingClientRect().top < document.querySelector('.act-bar').getBoundingClientRect().top"))
         page.click(".talk-card > summary")
-        page.click(".talk-card .talk-pick:has-text('Deceive')")
+        self.assertEqual(page.evaluate(WIDE, ".talk-card") + page.evaluate(SMALL, ".talk-card"), [], "the talk itself")
+        self.way(page, "Deceive")
         page.evaluate("() => document.querySelectorAll('.talk-card details').forEach((d) => { d.open = true; })")
         for width in (390, 360):
             page.set_viewport_size({"width": width, "height": 800})
@@ -415,7 +433,7 @@ class ThePhone(Evening):
         self.opened()
         page = self.phone()
         page.wait_for_selector(".talk-card")
-        page.click(".talk-card .talk-pick:has-text('Appeal')")
+        self.way(page, "Appeal")
         page.fill(".talk-card [data-keep^='talk:say:']", "Let us through")
 
         self.cut(page)
@@ -491,7 +509,7 @@ class TheDmDecides(Evening):
         self.came(lambda: [t["text"] for t in self.scene()["tokens"]], ["An oath before a judge"])
         page = self.phone()
         page.wait_for_selector(".talk-card")
-        page.click(".talk-card .talk-pick:has-text('Appeal')")
+        self.way(page, "Appeal")
         page.click(".talk-card summary:has-text('Play something')")
         page.click(".talk-card .talk-pick:has-text('An oath before a judge')")
         self.press(page, "Roll and send", ".talk-card")
@@ -798,7 +816,7 @@ class ALongSecret(Evening):
         self.opened()
         page = self.phone()
         page.wait_for_selector(".talk-card")
-        page.click(".talk-card .talk-pick:has-text('Appeal')")
+        self.way(page, "Appeal")
         page.click(".talk-card summary:has-text('Play something')")
         page.click(".talk-card .talk-hand .talk-pick:has-text('is the key')")
         self.press(page, "Roll and send", ".talk-card")
