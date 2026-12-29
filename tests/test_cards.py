@@ -143,13 +143,14 @@ class OnThePhone(AtTheTable):
         kim = self.open("settings", token=self.kim)
         kim.evaluate("""() => {
           window.taps = [];
-          window.put = (words, mark) => {
+          window.put = (words, mark, keep = '', own = 'Cast') => {
             document.querySelector('#tapbox')?.remove();
             const box = document.createElement('div');
             box.id = 'tapbox';
             box.style.cssText = 'position:fixed;inset:80px auto auto 20px;z-index:99999;background:#fff';
             const b = document.createElement('button');
-            b.textContent = 'Cast';
+            b.textContent = own;
+            if (keep) b.dataset.keep = keep;
             b.style.cssText = 'display:block;width:120px;height:50px';
             b.onclick = () => window.taps.push(mark);
             box.append(b, words);
@@ -171,6 +172,21 @@ class OnThePhone(AtTheTable):
         self.assertEqual(tap("Bless"), ["old"])
         self.assertEqual(tap("Bless", "Bless"), ["new"])
         self.assertEqual(tap("Bless", "Bane"), [], "another spell stands there now")
+        for own, want in (("Cast", ["new"]), ("Dodge", [])):      # a name for the place is not enough: another command may stand there
+            kim.evaluate("() => { window.put('12 of 20', 'old', 'cmd:0'); window.taps = []; }")
+            at = kim.locator("#tapbox button").bounding_box()
+            kim.mouse.move(at["x"] + 20, at["y"] + 20)
+            kim.mouse.down()
+            kim.evaluate("(own) => window.put('9 of 20', 'new', 'cmd:0', own)", own)
+            kim.mouse.up()
+            self.assertEqual(kim.evaluate("() => window.taps"), want, own)
+        kim.evaluate("() => { window.put('Bless', 'old'); window.taps = []; }")
+        kim.mouse.move(at["x"] + 20, at["y"] + 20)
+        kim.mouse.down()
+        kim.evaluate("() => window.put('Bless', 'new')")
+        kim.mouse.move(at["x"] + 20, at["y"] + 300)
+        kim.mouse.up()
+        self.assertEqual(kim.evaluate("() => window.taps"), [], "the finger slid away")
         kim.evaluate("() => { window.put('Bless', 'old'); window.taps = []; }")
         kim.locator("#tapbox button").dblclick()
         self.assertEqual(kim.evaluate("() => window.taps"), ["old", "old"])

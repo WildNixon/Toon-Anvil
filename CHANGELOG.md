@@ -121,7 +121,7 @@ and marked as old. Make a backup first, as before every update.
   showed it there and on the card at the foot of the screen as well.
 - **A press counts when the screen is drawn again under the finger.** News from the table in the
   very moment of a press could lose it: a save was then not sent, and nobody was told. The
-  press now goes to the new button, if it is the same one in the same place.
+  press now goes to the new button, if it is surely the same one.
 - **Who joins and presses a screen at once stays there.** A moment later the app took them back to
   Now, and the press was lost.
 - **On Python 3.9, a wait that took too long is called by its name.** When the wifi drops while a

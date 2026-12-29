@@ -2,8 +2,8 @@
  * A tap is down and up on the same button. Drawn again in between, by news from
  * the table, the browser drops the tap: the save was never sent, and nobody was
  * told. Here the tap goes to the new button, but only when it is the same one
- * for certain: in the same place, with the same words in and around it, and
- * with the same hero in hand.
+ * for certain, with the same hero in hand: the same words on it, and either the
+ * name the screen gave it (data-keep) or the same place and words around it.
  */
 
 import { getState } from '../core/store.js';
@@ -15,11 +15,12 @@ const about = (b) => {
   // Four up: the words around it say whose it is. "Cast" stands beside many a spell.
   let box = b;
   for (let i = 0; i < 4 && box.parentElement && box.parentElement !== document.body; i += 1) box = box.parentElement;
-  return { place: [r.left, r.top, r.width, r.height].map(Math.round).join(), words: [getState().character?.id, b.outerHTML, box.textContent].join('|') };
+  return { place: [r.left, r.top, r.width, r.height].map(Math.round).join(), around: box.textContent,
+    self: `${getState().character?.id}|${b.outerHTML}`, named: Boolean(b.dataset.keep) };
 };
 const buttonAt = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest('button');
 
-let down = null;        // { node, id, place, words } under the finger
+let down = null;        // { node, id, place, around, self } under the finger
 let gave = null;        // the new button that was given the tap
 let timer = 0;
 
@@ -38,7 +39,8 @@ export function watchPresses() {
     const now = buttonAt(e);
     if (!now || now.disabled) return;
     const is = about(now);
-    if (is.place !== was.place || is.words !== was.words) return;
+    // Its data-keep is part of the button itself. The numbers beside a command change all through a fight.
+    if (is.self !== was.self || !(is.named || (is.place === was.place && is.around === was.around))) return;
     gave = now;
     timer = setTimeout(() => { gave = null; }, LATE);
     now.click();
