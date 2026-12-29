@@ -735,7 +735,12 @@ class OpenForHours(Browser):
                         break
                     page.wait_for_timeout(50)
                 self.assertTrue(held, "nothing was read, so this proved nothing")
-                left = page.locator(thing).count()
+                # What is held may be another read than the new hero's. While it is held nothing new is drawn.
+                for _ in range(20):
+                    left = page.locator(thing).count()
+                    if not left:
+                        break
+                    page.wait_for_timeout(50)
                 page.unroute("**/api/**")
                 for r in held:
                     r.fallback()

@@ -435,6 +435,7 @@ class TheDesk(Table):
         self.assertEqual(ticked, ["Ogre"])
         dm.click(".call-form button:text-is('Ask 1')")
         self.assertEqual(dm.locator(".cast-call").count(), 0)
+        self.came(lambda: bool(self.shared().get("call")), True)    # saved, so that the None below is the drop and not the time before
         self.press(dm, "Drop it")                                # nothing was applied: it waits again
         self.shows(dm, "Kim Ironhand cast Hold Person: WIS save DC 13, 2 targets", ".cast-call")
         self.came(lambda: self.shared().get("call"), None)       # a page that reloads takes its last save with it
