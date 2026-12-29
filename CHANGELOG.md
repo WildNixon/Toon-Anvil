@@ -94,10 +94,16 @@ and are left as they are.
   counted apart (87.2%): it says that the bar is missed.
 
 ### Fixed
-- **Foes stay hidden in the corners too.** What you did to a lined-up foe before you opened the
-  table stays out of the players' Story. An effect a foe lays on a hero before the start ends by
-  that foe's own turn and concentration once the fight runs. A hero lined up on the foes' side
-  hears what was done to them.
+- **Foes stay hidden in the corners too.** Until you roll initiative no player reads who a
+  lined-up foe is in a hero's sheet or in the Story, also when you lined up, gave effects or
+  ended them before you opened the table. What a foe laid on a hero says "the DM" to the
+  players, and the foe's name to you. With the roll the players read the name too. A foe you
+  take out before that is never named to them.
+- **What a foe lays on a hero before the start ends as it should:** by that foe's own turn once
+  the fight runs, and at once when the foe stops concentrating, is taken out, or the fight is
+  cleared or the table closed.
+- A hero lined up on the foes' side hears what was done to them, and what heroes gave each
+  other before you opened the table is in the players' Story.
 
 ## [3.15.2] - 2026-12-27
 

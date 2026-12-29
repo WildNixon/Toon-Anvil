@@ -670,7 +670,7 @@ def change_together(mod, who: dict | None, ident: str, records: dict, lines: lis
     told = [{"id": f"{ident}-{i}", "ts": now_iso(), "actor": "table", **ln} for i, ln in enumerate(lines)]
     if told and mod is not None:
         idle = time.time() - EVENT_LOG.stat().st_mtime if EVENT_LOG.exists() else 0
-        told = mod.stamp_events(told, who or {"role": "dm"}, idle)
+        told = mod.stamp_events(told, who or {"role": "dm"}, idle, ours=True)
     was = fight_kept() if ("encounters", "current") in records else None
     texts = together.run(DATA, ident, (who or {}).get("id") or "here", files, told, answer, append_events)
     for (kind, rid) in records:
@@ -710,17 +710,11 @@ def settle_effects(mod, who: dict | None, fight: dict | None, was: dict | None =
     (`ours`). Called under _write_lock after that change is saved. It only
     compares, so one that fails is made good by the next.
     Returns what changed, as {(kind, id)}."""
-    heroes, known, kept = heroes_seen(), {}, fight
-    if ours and fight:
-        # Until the start a sheet names nobody its player has not met; from then on it does.
-        early = [c.get("id") for c in table.unmet(fight)]
-        if early:
-            known, fight = giving.unnamed(heroes, fight, early)
-        elif giving.running(fight) and "givers" in fight:
-            known, fight = giving.named(heroes, fight)
+    heroes = heroes_seen()
+    known = giving.meet(heroes, fight)
     changed, now, lines = giving.settle_all({**heroes, **known}, fight, was, day, timed, played_alone())
     records = {("characters", hid): hero for hid, hero in {**known, **changed}.items()}
-    if ours and fight and now != kept:
+    if ours and fight and now != fight:
         records[("encounters", "current")] = now
     if records:
         try:
@@ -1735,11 +1729,12 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _reads(self, rec, me):
         """A record nothing else is hidden in, as this reader may have it: a
-        link pasted into a hero or a shop is read as in any other text."""
+        link pasted into a hero or a shop is read as in any other text, and
+        a hero does not say which foe they have not met laid something on them."""
         mod = self._table()
         if mod is None or me is None or me.get("role") == "dm":
             return rec
-        return mod.without_links(rec, me, {})
+        return mod.without_links(giving.veiled(rec), me, {})
 
     def _changes(self, items: list[dict], client: str | None) -> list[dict]:
         """The change notices as this reader may have them.
@@ -1943,7 +1938,7 @@ class Handler(SimpleHTTPRequestHandler):
                 records, lines, answer = work(payload, mod, who, dm, fight, heroes_seen(), ident)
                 if not seated:
                     # That one screen's line-up. stamp_events makes a mark of it.
-                    lines = [{**ln, "unmet": table.unmet(fight)} for ln in lines]
+                    lines = [{**ln, "unmet": [*table.unmet(fight), *ln.get("unmet", [])]} for ln in lines]
                 change_together(mod, who, ident, records, lines, answer)
         except together.Refused as no:
             return self._send_json({"error": no.words, **no.more}, no.status)
@@ -2071,10 +2066,6 @@ class Handler(SimpleHTTPRequestHandler):
         rows, was = {c["id"]: c for c in (fight or {}).get("combatants") or []
                      if isinstance(c, dict) and isinstance(c.get("id"), str)}, fight
         unread, heroes = heroes, {h: rec for h, rec in heroes.items() if rec is not giving.UNREAD}
-        early = [r for r in rows if r not in self._known(rows, fight)] if who else []
-        if early and fight.get("givers"):
-            met, fight = giving.named(heroes, fight)      # to be compared by who gave it; put away again below
-            heroes.update(met)
         by = ask.get("by")
         giver = heroes.get(by) if isinstance(by, str) else None
         if giver and not dm and by not in (who.get("characterIds") or []):
@@ -2094,7 +2085,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not dm:
             rows = self._known(rows, fight)
         if by is not None and not giver and dm and by in rows:
-            source = {"name": str(rows[by].get("name") or "somebody")[:60], "row": by}
+            source = {"name": giving.row_name(rows[by]), "row": by}
         elif by is not None and not giver:
             raise Refused("That hero is not here.", 404)
         elif giver:
@@ -2152,7 +2143,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return {"day": day} if isinstance(day, int) and not isinstance(day, bool) else {}
             return {}
 
-        now, lines = {**unread, **heroes}, []
+        now, lines = dict(unread), []
         if giver and entry.get("hold"):
             clock = clock or giving.new_clock({**giver, "concentrationId": entry["hold"]["id"]}, entry.get("level"))
             if clock:
@@ -2181,20 +2172,18 @@ class Handler(SimpleHTTPRequestHandler):
                     now[hid] = less
                     lines += [giving.line("effect_ended", less, e, why="again") for e in off]
             lain = {r: [e for e in giving.sound(es) if not gone(r, e)] for r, es in lain.items()}
+        # On a sheet, which its player reads: who gave it is not theirs to know before the start.
+        unmet = {"unmet": True} if source.get("row") and not self._known({source["row"]: 1}, fight) else {}
         for i, hid in enumerate(heads):
-            one = {**day_of(heroes[hid]), **entry, "id": f"{ident}-{i}"}
+            one = {**day_of(heroes[hid]), **entry, "id": f"{ident}-{i}", **unmet}
             now[hid] = giving.lay_on_hero({**now[hid], "id": hid}, one, fight)
             if hid != by:
-                lines.append(giving.line("effect_gained", {"id": hid}, {**one, "from": giving.NOBODY} if source.get("row") in early else one))
+                lines.append(giving.line("effect_gained", {"id": hid}, one))
         if feet or gone:
             lain = dict(lain)
             for i, rid in enumerate(feet):
                 lain[rid] = giving.lay_on_row(lain.get(rid), {**day_of({}), **entry, "id": f"{ident}-r{i}"}, fight, rid)
             fight = giving.stop_rows({**fight, "effects": lain}) if fight and who else fight
-        if early:                     # it stands on the hero's sheet: before the start nobody is named there
-            veiled, fight = giving.unnamed(now, fight, early)
-            now = {h: unread[h] if rec == unread[h] else rec for h, rec in {**now, **veiled}.items()}
-            fight = was if fight == was else fight
         names = [str(heroes[h].get("name") or "somebody") for h in heads] \
             + [str(rows[r].get("name") or "somebody") for r in feet]
         if giver:
@@ -2706,7 +2695,7 @@ class Handler(SimpleHTTPRequestHandler):
                 # A player saves the hero as they were sent them.
                 linked, names = linked_letters(stored), {}
                 try:
-                    payload = links_put_back(payload, stored, seen, lambda t: mod.links_read(t, me, names))
+                    payload = giving.unveiled(links_put_back(payload, giving.veiled(stored), seen, lambda t: mod.links_read(t, me, names)), stored)
                 except TooLong:
                     return self._send_json(*self.TOO_LONG)
                 if isinstance(was, dict):
@@ -2781,10 +2770,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if rows:
                     payload["effects"] = rows
                     payload = giving.stop_rows(payload)
-                if "restore" not in query:     # who laid what, before the start: giving.unnamed()
-                    payload.pop("givers", None)
-                    if isinstance((before or {}).get("givers"), dict):
-                        payload["givers"] = before["givers"]
+                payload.pop("givers", None)          # no page's to say
             if parts[1] == "characters" and player:
                 giving.clock_from_page(payload, before)
                 giving.owed_from_page(payload, before)
