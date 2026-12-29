@@ -5156,6 +5156,9 @@ export async function runChartBoard(CheckClass) {
 
     // A phone changes a hero while the DM is in the middle of something.
     await waitUntilSettled(doc);
+    // The campaign is new, so what is used now and then is still folded away.
+    await unfoldAll(doc);
+    await waitUntilSettled(doc);
     const disk = async () => (await asDm('/api/campaigns/gym-board-camp')).body;
     const news = async () => {
       const was = doc.querySelector('.faction-row');
