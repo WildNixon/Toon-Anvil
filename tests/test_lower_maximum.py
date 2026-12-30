@@ -9,6 +9,7 @@ import subprocess
 import unittest
 
 from tests._harness import ROOT
+from tests.doors import hero_page
 from tests.test_v37_given import Table, fighter
 from tests.test_link import hero
 from tests.test_trackers_played import Counts
@@ -308,13 +309,15 @@ class Played(Counts):
         self.assertTrue(dm.is_visible("text=Laid again under the same name"))
         dm.click(".action-sheet button:text-is('Give it')")
         words = "Most hit points 12 lower: Grave bite. Until a long rest."
-        self.shows(kim, words, "body")
         self.shows(kim, "16/16", "body")
+        hero_page(kim, "defences")
+        self.shows(kim, words, "main")
         self.laid(dm, {"own": bite(3, "Cold breath"), "time": {}})
         self.shows(kim, "13/13", "body")
         kim.evaluate("() => { location.hash = '#now'; }")
         self.shows(kim, words, "body")
-        kim.click("button:text-is('Long rest')")
+        kim.click("main button:text-is('Rest')")
+        kim.click(".action-sheet button:text-is('Long rest')")
         self.shows(kim, "25/25", "body")
         self.came(lambda: [self.disk("characters", "kim")["hp"][k] for k in ("current", "max")], [25, 25])
         kim.wait_for_function("(w) => !document.body.innerText.includes(w)", arg=words)

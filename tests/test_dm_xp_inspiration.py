@@ -64,6 +64,7 @@ class AtTheTable(desk.Table):
         page.goto(f"{self.base}/#dm-story")
         self.shows(page, "at least 7,734 XP, 3,867 for each hero", "main")
         phone.goto(f"{self.base}/#chronicle")
+        phone.click("[data-door='night']")
         self.shows(phone, "A fight well won", "main")
         for word in self.reached(phone):
             for told in ("7734", "3867", "7,734", "earned"):
@@ -87,12 +88,12 @@ class AtTheTable(desk.Table):
         self.shows(page, "Heroic Inspiration: nobody", FOLD)
         self.press(page, "Give it to Kim Ironhand", FOLD)
         self.shows(phone, "Kim Ironhand: You have Heroic Inspiration")
-        self.shows(phone, "Use it", ".hero-inspired")
+        self.shows(phone, "Use it", ".h-inspired")
         self.shows(page, "Heroic Inspiration: Kim Ironhand", FOLD)
         self.shows(page, "can pass it on", FOLD)
         self.assertTrue(self.disk("characters", "kim")["inspiration"])
         self.press(page, "Take it back from Kim Ironhand", FOLD)
-        self.shows(phone, "Gain it", ".hero-inspired")
+        self.shows(phone, "Gain it", ".h-inspired")
         self.shows(page, "Heroic Inspiration: nobody", FOLD)
         self.came(lambda: [(e["type"], e["characterId"], e["summary"]) for e in self.story("inspiration_")], [
             ("inspiration_gained", "kim", "Got Heroic Inspiration from the DM"),
