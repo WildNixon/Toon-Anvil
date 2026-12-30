@@ -19,6 +19,7 @@ export const KINDS = {
   note: { together: (n) => `${n} things from the DM` },
   item: { together: (n) => `${n} things for your pack` },
   level: {},
+  hero: {},
   talk: {},
   word: { together: (n) => `${n} words for you` },
 };

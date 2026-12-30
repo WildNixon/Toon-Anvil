@@ -16,6 +16,9 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **Both phones are told when a hero changes hands.** When the DM gives a hero to another player, a card
+  says so to the one who has it now, with "Show me", and to the one who had it, with who plays it
+  now. Whoever is left with no hero is shown the way to the Lobby. It stays until it is read.
 - **"Your turn!" on every screen of a player.** On Market, Story, Roleplay, Build and Settings, and on a
   phone also on Hero and Pack, a card says so when the turn comes, with "To the fight". It buzzes and
   sounds once for each turn, whatever screen is open. Whoever saw the fight in this turn gets no card;

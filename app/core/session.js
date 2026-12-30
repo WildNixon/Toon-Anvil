@@ -398,12 +398,17 @@ export async function leave() {
   return out;
 }
 
+/** The heroes this page is asking for itself: nobody has to be told of those (ui/cards-live.js). */
+export const tookMyself = new Set();
+
 /** Bind a character to a profile - mine, or anyone's if I am the DM. */
 export async function claim(characterId, profileId = null) {
+  if (!profileId) tookMyself.add(characterId);
   const out = await api('/api/table/claim', {
     method: 'POST', body: JSON.stringify({ characterId, profileId }),
   });
   await settled();
+  tookMyself.delete(characterId);
   return out;
 }
 

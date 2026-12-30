@@ -7,13 +7,14 @@
 
 import { el, getState, setState, sign, toast, watch } from '../core/store.js';
 import * as sfx from '../core/sfx.js';
-import { itemArt } from './art.js';
+import { art, itemArt } from './art.js';
 import { go, selectCharacter } from '../app.js';
 import { listTogether } from '../core/db.js';
 import { turnKeyOf } from '../core/fight.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { forMe, namesOf } from '../core/words.js';
+import { classOf } from './classes.js';
 import { askTurn, drop, dropKind, has, lookAgain, offer } from './cards.js';
 import { knock, onChecks, readChecks, wantsCheck } from './components/checkside.js';
 import * as fightside from './components/fightside.js';
@@ -104,6 +105,29 @@ function levels() {
   }
 }
 
+let held = null;                  // { seat, ids }: the heroes of this seat when it was last asked
+/** The DM gave a hero to another player: both are told. `say` is false for what this page did itself. */
+function hands(say = true) {
+  const was = held;
+  const me = player() ? session.me() : null;
+  held = me && { seat: me.id, ids: [...heroIds()] };
+  if (!me || was?.seat !== me.id) { dropKind('hero'); return; }
+  const { characters = [] } = getState();
+  const card = (id, more) => {
+    const hero = characters.find((c) => c.id === id);
+    drop(`hero:${id}`);
+    if (say && hero) offer({ id: `hero:${id}`, kind: 'hero', art: () => art('class', classOf(hero), 32), ...more(hero.name || 'A hero') });
+  };
+  for (const id of held.ids.filter((x) => !was.ids.includes(x) && !session.tookMyself.has(x))) {
+    card(id, (name) => ({ title: `${name} is yours to play now.`, yes: { label: 'Show me', run: async () => { await selectCharacter(id); go('sheet'); } } }));
+  }
+  for (const id of was.ids.filter((x) => !held.ids.includes(x))) {
+    const to = (session.current()?.profiles || []).find((p) => p.characterIds?.includes(id));
+    card(id, (name) => ({ title: to ? `${to.role === 'dm' ? 'The DM' : to.name || 'Another player'} plays ${name} now.` : `You do not play ${name} any more.`,
+      ...(held.ids.length ? {} : { text: 'You have no hero now.', yes: { label: 'To the Lobby', run: () => go('lobby') } }) }));
+  }
+}
+
 const heardOf = new Set();        // talks that were said, one card each
 async function talks() {
   if (!player()) { dropKind('talk'); return; }
@@ -162,18 +186,19 @@ export function heroMoved(was, now) {
 
 export function listen() {
   onChecks(checks);
+  hands();
   const all = () => { readFight(); readChecks(); levels(); talks(); words(); };
   all();
   watch('characters', levels);
   watch('mode', turn);
-  session.onOwnChange(readFight);
+  session.onOwnChange(() => { hands(false); return readFight(); });
   live.subscribe(['encounters', 'table', 'scenes', 'events', 'pages'], async (news) => {
     const { changes, gap } = news;
     const of = (...kinds) => gap || changes.some((c) => kinds.includes(c.kind));
     if (of('table')) await session.refresh().catch(() => {});
     if (of('encounters', 'table')) readFight();
     readChecks(news);             // it says itself which news is worth a read
-    if (of('table')) levels();
+    if (of('table')) { hands(); levels(); }
     if (of('scenes', 'table')) talks();
     // The stream does not know who listens: a word goes by as a page that is not there.
     if (of('events', 'pages', 'table')) words();

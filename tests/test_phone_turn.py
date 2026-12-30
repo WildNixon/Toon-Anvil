@@ -199,5 +199,57 @@ class OnEveryScreen(Turn):
         self.assertEqual(page.evaluate("async () => (await import('/core/store.js')).getState().characterId"), "bo")
 
 
+class Hands(Turn):
+    """The DM gives a hero to another player: both phones say so, and stay until it was read."""
+    HAND = f"{CARD}[data-kind='hero']"
+
+    def give(self, hid, token):
+        me = self.get("/api/table", token=token).body["me"]["id"]
+        self.assertEqual(self.post("/api/table/claim", {"characterId": hid, "profileId": me}, token=self.dm).status, 200)
+
+    def test_both_phones_are_told_and_no_other(self):
+        self.keep("characters", cards.words.hero("ada", "Ada Reed"))
+        ada = self.seat("Ada", "ada")
+        kim, bo, other = (self.phone(m, token=t) for m, t in (("shop", self.kim), ("chronicle", self.bo), ("pack", ada)))
+        self.give("bo", self.kim)
+        self.shows(bo, "Kim plays Bo Reed now.", self.HAND)
+        self.shows(bo, "You have no hero now.", self.HAND)
+        self.shows(kim, "Bo Reed is yours to play now.", self.HAND)
+        self.heard_all(other)
+        other.wait_for_timeout(300)
+        self.assertEqual(other.locator(CARD).count(), 0)
+        self.press(kim, "Show me", self.HAND)
+        self.until(kim, "async () => (await import('/core/store.js')).getState().characterId === 'bo' && location.hash === '#sheet'")
+        self.press(bo, "To the Lobby", self.HAND)
+        self.until(bo, "() => location.hash === '#lobby'")
+        # And back again: with a hero left, there is only the word of it.
+        self.give("bo", self.bo)
+        self.shows(kim, "Bo plays Bo Reed now.", self.HAND)
+        self.assertNotIn("no hero", kim.inner_text(self.HAND))
+        self.press(kim, "Good", self.HAND)
+        self.shows(bo, "Bo Reed is yours to play now.", self.HAND)
+        self.assertEqual(kim.crashed + bo.crashed + other.crashed, [])
+
+    def test_who_takes_one_themselves_is_not_told_so(self):
+        self.keep("characters", cards.words.hero("ada", "Ada Reed"))
+        kim = self.phone("lobby")
+        held = []
+        # The seat is theirs already, and somebody else's news comes before the answer does.
+        kim.route("**/api/table/claim", lambda r: held.append((r, r.fetch())))
+        kim.evaluate("() => { import('/core/session.js').then((s) => s.claim('ada')); }")
+        self.until(kim, "() => true")
+        for _ in range(100):
+            if held:
+                break
+            kim.wait_for_timeout(20)
+        self.post("/api/table/words", {"open": False}, token=self.dm)
+        self.until(kim, "async () => (await import('/core/session.js')).me().characterIds.includes('ada')")
+        kim.wait_for_timeout(300)
+        held[0][0].fulfill(response=held[0][1])
+        self.heard_all(kim)
+        kim.wait_for_timeout(300)
+        self.assertEqual(kim.locator(self.HAND).count(), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
