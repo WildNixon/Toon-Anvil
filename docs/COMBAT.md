@@ -129,7 +129,7 @@ open, and stands in `docs/PROPOSAL-UNFINISHED.md`.
   number, as at most tables. The DM can say the DC, and then it is sent.
 - **Who decides a save.** The total decides, against the DC, on the DM's
   screen. The DM can turn any answer over with one tap before applying, which
-  is also how Legendary Resistance and a natural 20 house rule are played.
+  is also how a natural 20 house rule is played. Legendary Resistance has its own button.
 - **Damage is applied once, by one press.** Until then the call can be
   changed or dropped and nobody has lost a hit point. While it is under way
   the button says Applying, and a second press does nothing. The fight goes to
@@ -180,7 +180,7 @@ sent it. **For a spell only:** Magic Resistance, and the few spells whose own wo
 kind of creature.
 
 **What it leaves to the DM and names on the foe's line**, "Yours to settle":
-Legendary Resistance, Greater Magic Resistance, Misty Escape, a troll at 0 hit
+Greater Magic Resistance, Misty Escape, a troll at 0 hit
 points, an aura nobody was put in, and Magic Resistance in a save called by hand.
 For Enthrall, Animal Messenger, Geas and Scrying the card shows the spell's own
 words, and nothing is rolled until the DM presses.
@@ -219,6 +219,15 @@ text, with its end. What hangs on something ("If the target is Large or smaller"
 is left empty for the DM. It lands with Apply, on whoever failed, and ends by itself
 like any other timer. Who cannot have it is said on their line before they roll. For a spell whose caster says on the phone who has it, the
 form says so and fills nothing in, so nobody gets it twice.
+
+**So often a day, and a foe's spells.** `core/foemagic.js` reads both out of the stat
+block. What was used is a count on the foe's row (`used`), so it is saved with the fight
+and `redact_encounter` sends no player a word of it. The maximum is not kept: it is read
+again. "3/Day, or 4/Day in Lair" is three, and the DM presses for the fourth. A use of
+Legendary Resistance is taken when its button is pressed beside a failed save, and is back
+when that answer is turned over again. A spell of theirs goes by `planSpell()`, the caster's
+own, with the DC and the bonus of the stat block and at the level it names. Its use is taken
+when the save is asked or the attack rolled, not when the form is opened.
 
 **Not in it:** Goodberry, Mass Heal and Power Word Heal have no dice to roll and are
 still played from their text. Lay On Hands does not end Poisoned by itself. A weapon's

@@ -1591,6 +1591,18 @@ export function setRecharge(id, name, ready) {
   if (c?.recharge) c.recharge = c.recharge.map((r) => (r.name === name ? { ...r, ready: Boolean(ready) } : r));
 }
 
+/**
+ * It used one of what it has only so often a day (+1), or the DM gives one back
+ * (-1). `used` on the row is how many are gone. In its lair it may have one more
+ * than the day gives, and then that is below nothing. No player is sent it.
+ */
+export function useUp(id, { key, max, lair = 0 }, by = 1) {
+  const c = find(id);
+  if (!c) return;
+  const n = Math.max(-lair, Math.min(max, (c.used?.[key] || 0) + by));
+  c.used = { ...c.used, [key]: n };
+}
+
 /** Their reaction is spent until their own turn begins. */
 export function setReacted(id, on) {
   const c = find(id);
@@ -1628,6 +1640,16 @@ export function closeCall() { state.call = null; }
 
 /** The DM says how one of them did, or turns their answer over. */
 export function decideCall(id, pass) { if (state.call) rules3.decideCall(state.call, id, pass); }
+
+/** It failed, and its Legendary Resistance (`use`) makes that a success. Turned over again, the use is back. */
+export function resistCall(id, use, on = true) {
+  const a = state.call?.answers[id];
+  if (!a || Boolean(a.resisted) === on) return;
+  useUp(id, use, on ? 1 : -1);
+  const { resisted, why, ...was } = a;
+  state.call.answers[id] = on ? { ...a, pass: true, resisted: true, why: [why, 'Legendary Resistance'].filter(Boolean).join(', ') }
+    : { ...was, pass: false, ...(why && why !== 'Legendary Resistance' ? { why: why.replace(/, Legendary Resistance$/, '') } : {}) };
+}
 
 /** A total for one of them, rolled here or read off real dice by the DM. */
 export function answerCall(id, answer) { return Boolean(state.call) && rules3.answerCall(state.call, id, answer); }

@@ -32,6 +32,7 @@ import {
   ABILITY_NAMES, BY_THE_DM, QUICK_FOES, auraKeepers, callDamage, callFrom, callWaiting, critsOn, flankGives, foeEdge, heroEvades,
   hitChance, leftToDm, multiattack, readActions, rollEdge, saveMod, spread, timerWords, traitEdge, usualDamage,
 } from '../../core/fight.js';
+import { castsOf, damageOf, dayUses, resists, spellNamed, spellPuts, sureOf, usesLeft, workOf } from '../../core/foemagic.js';
 import * as runner from './runner.js';
 
 const fight = runner.state;
@@ -217,6 +218,9 @@ const newDraft = (more = {}) => ({ n: (drafts += 1), fight: fight.fightId, abili
   half: true, label: '', said: false, open: null, ...more });
 const MOST_KINDS = 3;
 
+/** When a condition ends, as the form has it: "end|self|10". `by` is whoever lays it. */
+const endsOf = (ends, by) => (ends ? `${ends.at}|${ends.whose === 'source' ? by : 'self'}|${ends.turns}` : '');
+
 /** Start asking, filled in from a monster's own action when there is one. */
 function ask(more = {}, redraw) {
   if (fight.call) {
@@ -390,7 +394,7 @@ function callForm({ characters, monsters, redraw }) {
           ...(draft.parts ? { parts } : { damage: parts[0].amount || null, type: parts[0].type }) };
         runner.openCall(spec, (c) => saveMod(stat(c), spec.ability),
           (c, call) => foeEdge(c, call, { rows: fight.combatants, statOf: stat, lain: runner.lain }));
-        if (draft.spends) runner.setRecharge(draft.spends.id, draft.spends.name, false);
+        if (draft.spends) spend(draft.spends);
         draft = null;
         redraw();
       } }, draft.targets.size ? `Ask ${draft.targets.size}` : 'Ask'),
@@ -446,6 +450,11 @@ function callPanel({ characters, sources, monsters, redraw }) {
       takes === null ? null : el('span', { class: 'call-takes' }, 
         `${takes ? `takes ${takes}` : 'takes nothing'}${evades ? ' (Evasion)' : ''}`));
     const acts = el('span', { class: 'btnrow' });
+    const resist = c.kind === 'pc' ? null : resists(c, stat(c));
+    if (a && !a.pass && resist?.left > 0) {
+      acts.append(el('button', { class: 'act small', type: 'button', 'aria-label': `${c.name} uses Legendary Resistance`, title: 'It makes the save after all, and one use is gone',
+        onClick: () => { runner.resistCall(id, resist.use); redraw(); } }, `Legendary Resistance, ${resist.left} left`));
+    }
     if (!a) {
       // The app can roll for anybody whose bonus it knows.
       const save = sheet?.saves?.[call.ability] || null;
@@ -468,10 +477,12 @@ function callPanel({ characters, sources, monsters, redraw }) {
           onClick: () => { runner.decideCall(id, false); redraw(); } }, 'Failed'));
     } else {
       acts.append(el('button', { class: 'act ghost small', type: 'button',
-        'aria-label': `Turn it over for ${c.name}`, title: 'Legendary Resistance, a reroll, or your own ruling',
-        onClick: () => { runner.decideCall(id, !a.pass); redraw(); } }, a.pass ? 'Fails after all' : 'Makes it after all'));
+        'aria-label': `Turn it over for ${c.name}`, title: a.resisted ? 'It gets its use of Legendary Resistance back' : 'A reroll, or your own ruling',
+        onClick: () => { if (a.resisted) runner.resistCall(id, resist.use, false); else runner.decideCall(id, !a.pass); redraw(); } }, a.pass ? 'Fails after all' : 'Makes it after all'));
     }
-    const yours = c.kind === 'pc' ? [] : leftToDm(c, call, about);
+    // Legendary Resistance is counted, and has a button while there is one left.
+    const yours = c.kind === 'pc' ? [] : leftToDm(c, call, about).filter((x) => !resist || !x.startsWith(resist.use.name));
+    if (a && !a.pass && resist && resist.left <= 0) line.append(el('span', { class: 'call-yours' }, 'Its Legendary Resistance is used up'));
     if (yours.length) line.append(el('span', { class: 'call-yours' }, `Yours to settle: ${yours.join(', ')}`));
     const names = (call.puts?.names || []).filter((n) => runner.cannotHave(c, stat(c)).includes(n.toLowerCase()));
     if (names.length) line.append(el('span', { class: 'call-yours' }, `${c.name} cannot be ${names.join(' or ')}`));
@@ -614,9 +625,17 @@ function swing(c, act, monsters) {
   const r = rollOwn(plainly(c, act), { advantage: mode === 'adv', disadvantage: mode === 'dis' }, rng);
   const crits = critsBy(c, target);
   const parts = act.parts.map((p) => ({ type: p.type, amount: Math.max(0, roll(p.dice, { crit: r.isCrit, crits, rng }).total) }));
-  swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, name: act.name, roll: r, parts, flank: flankOf(c, act)?.words, spared: r.isCrit && crits === 'none',
+  swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, name: act.name, roll: r, parts, flank: flankOf(c, act)?.words, spared: r.isCrit && crits === 'none', note: act.note,
     target: target?.id || null,
     hit: r.isCrit ? true : r.isFumble ? false : target ? r.total >= runner.nowOf(target).ac : null });
+}
+
+/** A spell that hits without a roll: each dart is a line of its own. */
+function lands(c, name, work) {
+  const target = find(aims.get(c.id));
+  for (const parts of sureOf(work)) {
+    swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, name, roll: null, parts, target: target?.id || null, hit: true, note: work.plan.note });
+  }
 }
 
 const partsWords = (parts) => parts.map((p) => `${p.amount} ${p.type}`).join(' + ');
@@ -624,12 +643,12 @@ const partsWords = (parts) => parts.map((p) => `${p.amount} ${p.type}`).join(' +
 function swingLine(s, redraw, notSaved) {
   const target = find(s.target);
   const total = s.parts.reduce((n, p) => n + p.amount, 0);
-  const how = s.spared ? 'a natural 20, and a plain hit against a hero of that level' : s.roll.isCrit ? 'a critical hit' : s.roll.isFumble ? 'a natural 1, misses'
+  const how = !s.roll ? null : s.spared ? 'a natural 20, and a plain hit against a hero of that level' : s.roll.isCrit ? 'a critical hit' : s.roll.isFumble ? 'a natural 1, misses'
     : s.hit === null ? null : s.hit ? 'hits' : 'misses';
-  const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll.isCrit && !s.spared ? ' is-crit' : ''}${s.done ? ' is-done' : ''}`, 'data-press': `swing|${s.id}` },
-    el('span', {}, el('strong', {}, s.name), ` ${s.roll.total} to hit`, s.flank ? ` with Flanking (${s.flank})` : '',
-      target ? ` ${target.name}, AC ${runner.nowOf(target).ac}` : '', how ? `: ${how}` : '',
-      s.hit === false ? '' : `. ${partsWords(s.parts)}`));
+  const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll?.isCrit && !s.spared ? ' is-crit' : ''}${s.done ? ' is-done' : ''}`, 'data-press': `swing|${s.id}` },
+    el('span', {}, el('strong', {}, s.name), s.roll ? ` ${s.roll.total} to hit` : ' hits without a roll', s.flank ? ` with Flanking (${s.flank})` : '',
+      target ? ` ${target.name}${s.roll ? `, AC ${runner.nowOf(target).ac}` : ''}` : '', how ? `: ${how}` : '',
+      s.hit === false ? '' : `. ${partsWords(s.parts)}${s.note ? `, ${s.note}` : ''}`));
   const acts = el('span', { class: 'btnrow' });
   if (s.done) acts.append(el('span', { class: 'muted fine' }, s.done));
   else if (target && s.hit) {
@@ -647,7 +666,7 @@ function swingLine(s, redraw, notSaved) {
           redraw();
         } catch (err) { s.done = null; notSaved(err); }
       } }, `Apply ${total} to ${target.name}`));
-  } else if (target && s.hit === false && !s.roll.isFumble) {
+  } else if (target && s.hit === false && !s.roll?.isFumble) {
     acts.append(el('button', { class: 'act ghost small', type: 'button', 'aria-label': `${s.name} hits after all`,
       onClick: () => { s.hit = true; redraw(); } }, 'It hits after all'));
   }
@@ -669,6 +688,87 @@ function oddsWords(c, act, target, mode) {
   return `${pct(hitChance(bonus, ac, m).hit)} to hit, about ${usualDamage({ ...act, bonus }, ac, m).toFixed(1)} a swing`;
 }
 
+/* ---------- what it costs, and its spells ---------- */
+
+/** What an action of theirs takes: { id, recharge, use }, or null for one it can take on every turn. */
+function costOf(c, act, stat) {
+  const use = dayUses(stat).find((x) => x.key === act.name) || null;
+  return act.recharge || use ? { id: c.id, recharge: act.recharge ? act.name : null, use } : null;
+}
+/** It took that. `holds` is a spell it has to concentrate on from now. */
+function spend(cost) {
+  if (!cost) return;
+  if (cost.recharge) runner.setRecharge(cost.id, cost.recharge, false);
+  if (cost.use) runner.useUp(cost.id, cost.use, 1);
+  if (cost.holds) runner.setConcentration(cost.id, cost.holds);
+}
+/** " 1 left today", " not back yet", or nothing. */
+function leftWords(c, cost) {
+  if (cost?.recharge && c.recharge?.some((r) => r.name === cost.recharge && !r.ready)) return ' not back yet';
+  if (!cost?.use) return '';
+  const left = usesLeft(c, cost.use);
+  return left > 0 ? ` ${left} left today` : ' none left today';
+}
+
+/** The spells its stat block names, with what a press on each does. None before the fight, or while the book of spells is on its way. */
+function spellsOf(c, stat, redraw) {
+  const all = fight.started ? castsOf(stat) : [];
+  if (!all.length) return [];
+  if (!spellBook.numbers) {
+    readSpells();
+    spellBook.reading?.then(() => { if (spellBook.numbers) redraw(); });
+    return [];
+  }
+  return all.map((one) => {
+    const spell = spellNamed(one.name, spellBook.spells);
+    return { one, spell, work: workOf(one, stat, spell, spellBook.numbers),
+      cost: { id: c.id, recharge: one.recharge, use: one.use, holds: spell?.concentration ? spell.name : null } };
+  });
+}
+
+/** A press on one of its spells: the save is asked for, or the attack is rolled. Any other is its words, and is counted. */
+function castFoe(c, { one, spell, work, cost }, { monsters, redraw }) {
+  const by = c.id;
+  if (work.kind === 'save') {
+    const parts = damageOf(work).map((p) => ({ damage: String(p.amount), type: p.type || '' }));
+    const puts = spellPuts(spell);
+    ask({ ability: work.save, dc: String(work.dc), parts: parts.length ? parts : null, half: work.half, label: spell.name, by, spends: cost, targets: new Set([aims.get(by)].filter(find)),
+      ...(puts ? { puts: puts.names, ends: endsOf(puts.ends, by) } : {}) }, redraw);
+    return;
+  }
+  if (work.kind === 'attack') {
+    const { plan } = work;
+    const act = { name: one.name, bonus: plan.toHit, text: '', note: plan.note, parts: [plan, plan.also].filter(Boolean).map((p) => ({ dice: p.dice, type: p.type || 'untyped' })) };
+    for (let i = 0; i < plan.times; i += 1) swing(c, act, monsters);
+  } else if (work.kind === 'sure') lands(c, one.name, work);
+  else toast(`${c.name} casts ${one.name}. ${spell ? 'What it does is in its words.' : 'The app does not have that spell.'}`, 'ok');
+  spend(cost);
+  redraw();
+}
+
+function spellRow(c, spells, ctx) {
+  // Those that roll or ask are what a turn is made of. The others are folded.
+  const box = el('div', { class: 'acts-spells', role: 'group', 'aria-label': `Spells of ${c.name}` });
+  const rows = [false, true].map(() => el('div', { class: 'btnrow acts-list' }));
+  for (const s of spells) {
+    const { one, work, spell } = s;
+    const name = one.from && one.from !== one.name ? `${one.from}: ${one.name}` : one.name;
+    const does = work.kind === 'save' ? `, DC ${work.dc} ${ABILITY_NAMES[work.save].slice(0, 3)}` : work.kind === 'attack' ? ` ${sign(work.plan.toHit)}` : '';
+    const left = leftWords(c, s.cost);
+    rows[work.kind === 'words' ? 1 : 0].append(el('button', { class: 'act ghost small', type: 'button', 'data-press': `foe-spell|${c.id}|${one.from || ''}|${one.name}`,
+      title: [spell?.level ? `Level ${work.level}` : 'Cantrip', spell?.concentration ? 'Concentration' : ''].filter(Boolean).join(', '),
+      'aria-label': `${name}: ${{ save: 'ask for the save', attack: 'roll the attack', sure: 'roll the damage', words: 'say it is cast' }[work.kind]}`,
+      onClick: () => castFoe(c, s, ctx) }, `${name}${does}`, left ? el('small', { class: 'acts-odds' }, left) : null));
+  }
+  const [does, says] = rows;
+  if (does.children.length) box.append(el('span', { class: 'fine' }, 'Spells'), does);
+  if (says.children.length) {
+    box.append(el('details', { class: 'acts-all', 'data-keep': `acts-spells:${c.id}`, 'data-opened': 'false' },
+      el('summary', {}, does.children.length ? 'Its other spells' : 'Its spells'), says));
+  }
+  return box;
+}
+
 export function actsRow(c, { monsters, redraw, notSaved }) {
   const stat = statOf(c, monsters);
   if (!stat) return null;
@@ -678,7 +778,8 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
 
   const attacks = acts.filter((a) => a.kind === 'attack');
   const target = find(aims.get(c.id));
-  if (attacks.length) {
+  const spells = spellsOf(c, stat, redraw);
+  if (attacks.length || spells.some((s) => ['attack', 'sure'].includes(s.work.kind))) {
     // A button and a sheet, not a list in the line: a line holds its own
     // name and nobody else's until the DM puts one there.
     const aim = el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Who ${c.name} attacks`,
@@ -724,11 +825,11 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
   for (const a of attacks) {
     buttons.append(el('button', { class: 'act ghost small', type: 'button', title: oddsWords(c, a, target, modeOf(c, monsters, a)),
       'aria-label': `${a.name}, ${sign(a.bonus)} to hit`,
-      onClick: () => { swing(c, a, monsters); redraw(); } },
-    `${a.name} ${sign(a.bonus)}`, el('small', { class: 'acts-odds' }, ` ${oddsWords(c, a, target, modeOf(c, monsters, a))}`)));
+      onClick: () => { swing(c, a, monsters); spend(costOf(c, a, stat)); redraw(); } },
+    `${a.name} ${sign(a.bonus)}`, el('small', { class: 'acts-odds' }, ` ${oddsWords(c, a, target, modeOf(c, monsters, a))}${leftWords(c, costOf(c, a, stat))}`)));
   }
   for (const a of acts.filter((x) => x.kind === 'save')) {
-    const spent = c.recharge?.find((r) => r.name === a.name && !r.ready);
+    const cost = costOf(c, a, stat);
     buttons.append(el('button', { class: 'act ghost small', type: 'button',
       'aria-label': `${a.name}: ask for the save`,
       onClick: () => {
@@ -737,13 +838,13 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
         const up = fight.combatants.filter((x) => x.id !== c.id && !isDown(x) && sideOf(x) !== sideOf(c));
         ask({ ability: a.ability, dc: String(a.dc), parts: parts.length ? parts : null,
           half: a.half || !a.parts.length, label: a.name, targets: new Set(up.map((x) => x.id)),
-          ...(a.puts ? { puts: a.puts.names, ends: a.puts.ends
-            ? `${a.puts.ends.at}|${a.puts.ends.whose === 'source' ? c.id : 'self'}|${a.puts.ends.turns}` : '' } : {}), by: c.id,
-          spends: a.recharge ? { id: c.id, name: a.name } : null }, redraw);
+          ...(a.puts ? { puts: a.puts.names, ends: endsOf(a.puts.ends, c.id) } : {}), by: c.id,
+          spends: cost }, redraw);
       } }, `${a.name}, DC ${a.dc} ${ABILITY_NAMES[a.ability].slice(0, 3)}`,
-    spent ? el('small', { class: 'acts-odds' }, ' not back yet') : null));
+    leftWords(c, cost) ? el('small', { class: 'acts-odds' }, leftWords(c, cost)) : null));
   }
   if (buttons.children.length) box.append(buttons);
+  if (spells.length) box.append(spellRow(c, spells, { monsters, redraw }));
 
   const mine = swingsNow().filter((s) => s.by === c.id);
   if (mine.length) {
@@ -764,9 +865,13 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
   return box;
 }
 
-/** Legendary actions as pips, and what must come back on a die. */
-function usesRow(c, { redraw }) {
-  if (!c.legendary && !c.recharge?.length) return null;
+/** Legendary actions as pips, what it has so often a day, and what must come back on a die. */
+function usesRow(c, { monsters, redraw }) {
+  const stat = c.kind === 'pc' ? null : statOf(c, monsters);
+  const daily = stat ? dayUses(stat) : [];
+  // A spell shows what is left on its own button, and stands here once it was cast.
+  const cast = Object.entries(c.used || {}).filter(([key, n]) => n > 0 && key.startsWith('spell:'));
+  if (!c.legendary && !c.recharge?.length && !daily.length && !cast.length) return null;
   const box = el('div', { class: 'uses' });
   if (c.legendary) {
     const { max, left } = c.legendary;
@@ -779,6 +884,22 @@ function usesRow(c, { redraw }) {
       left < max ? el('button', { class: 'act ghost small', type: 'button',
         'aria-label': `Give ${c.name} a legendary action back`,
         onClick: () => { runner.useLegendary(c.id, 1); redraw(); } }, 'Give back') : null));
+  }
+  for (const use of daily) {
+    const left = usesLeft(c, use);
+    const pips = el('span', { class: 'pips', role: 'img', 'aria-label': `${left} of ${use.max} left: ${use.name}` },
+      Array.from({ length: Math.max(use.max, left) }, (_, i) => el('span', { class: `pip${i < left ? ' is-left' : ''}` })));
+    box.append(el('span', { class: 'uses-one' }, el('span', {}, use.name), pips,
+      el('button', { class: 'act ghost small', type: 'button', disabled: left <= 0, 'data-keep': `use:${c.id}:${use.key}`,
+        'aria-label': `${c.name} uses ${use.name}`, onClick: () => { runner.useUp(c.id, use, 1); redraw(); } }, 'Spend one'),
+      left < use.max + use.lair ? el('button', { class: 'act ghost small', type: 'button', 'data-keep': `unuse:${c.id}:${use.key}`,
+        'aria-label': left < use.max ? `Give ${c.name} a use of ${use.name} back` : `${c.name} is in its lair: one more use of ${use.name}`,
+        onClick: () => { runner.useUp(c.id, use, -1); redraw(); } }, left < use.max ? 'Give one back' : 'In its lair, one more') : null));
+  }
+  for (const [key, n] of cast) {
+    const name = key.slice('spell:'.length);
+    box.append(el('button', { class: 'chip warn', type: 'button', 'data-keep': `unuse:${c.id}:${key}`, title: 'Tap to give one back',
+      'aria-label': `Give ${c.name} a casting of ${name} back`, onClick: () => { runner.useUp(c.id, { key, max: n }, -1); redraw(); } }, `${name}: cast ${n > 1 ? `${n} times` : 'once'}`));
   }
   for (const r of c.recharge || []) {
     box.append(el('button', { class: `chip ${r.ready ? 'ok' : 'warn'}`, type: 'button', 'aria-pressed': String(r.ready),

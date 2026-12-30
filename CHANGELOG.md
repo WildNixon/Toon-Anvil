@@ -16,6 +16,15 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **A foe's uses are counted.** What a stat block has "3/Day" stands on the foe's line as dots, like
+  its legendary actions, with "Spend one" and "Give one back", and one more in its lair where the
+  block says so. A reload keeps them, and no player is sent them. A foe that fails a save has the
+  button **Legendary Resistance** beside its answer: one press makes it a success and takes a use.
+- **A foe's spells have buttons.** On its turn a caster shows them under what it can do: Fireball asks
+  for the save with its DC and the damage rolled at the level the stat block gives, and with the
+  condition where the spell leaves one; Scorching Ray rolls its attacks at the target. What it casts
+  so often a day is counted, and a spell it has to concentrate on is noted. The others are under "Its other
+  spells": a press says it is cast and counts it.
 - **What a fight was worth in XP.** When the foes are out, and after the fight, the DM's screen says
   the XP of the foes that were beaten and what that is for each hero. It names a foe with no XP
   written, and says who was not beaten. The DM's Story keeps it. No player is sent it.

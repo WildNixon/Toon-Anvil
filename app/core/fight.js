@@ -219,7 +219,7 @@ const after = (text, mark) => {
 function nameAndUse(raw) {
   const m = /^(.*?)\s*\(([^)]*)\)\s*$/.exec(raw || '');
   if (!m) return { name: raw || '', recharge: null, note: null };
-  const r = /Recharge\s+(\d)(?:\s*-\s*\d)?$/i.exec(m[2]);
+  const r = /Recharge\s+(\d)(?:\s*[-\u2013]\s*\d)?$/i.exec(m[2]);
   return { name: m[1], recharge: r ? { min: Number(r[1]) } : null, note: r ? null : m[2] };
 }
 
