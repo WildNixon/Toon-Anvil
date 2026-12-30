@@ -144,7 +144,8 @@ function stageAll(brews) {
     const open = list.find((b) => b._from === brew);
     if (open) { first ||= open; continue; }
     // The words of the reading stay as they were, so that it can be opened again.
-    const next = { ...stage(structuredClone(brew), savedOf(brew)), _from: brew, ...(brew._otherClass ? { _otherClass: classTitle(brew._otherClass) } : {}) };
+    // A page's own word stays as it is. One that a book brings may have capitals in the wrong places.
+    const next = { ...stage(structuredClone(brew), savedOf(brew)), _from: brew, ...(/\p{Lu}/u.test(brew._otherClass || '') ? { _otherClass: classTitle(brew._otherClass) } : {}) };
     if (brew._blank) Object.assign(next, { _uid: 'by-hand', features: next.features.map(({ _key, _was, ...f }, i) => ({ ...f, ...brew.features[i] })) });
     for (const f of next.features) if (f._guess) f._edit = false;
     const same = list.find((b) => !b._blank && !brew._blank && b._uid === next._uid);
