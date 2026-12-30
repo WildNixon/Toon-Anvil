@@ -8,8 +8,8 @@ import { el, getState, inWords, sign } from '../../core/store.js';
 import { go } from '../../app.js';
 import { commandsOf } from '../../core/commands.js';
 import { otherSpeeds } from '../../core/derive.js';
-import { ABILITIES, columnsOf } from '../../core/rules2024.js';
-import { settingsOf, shownRules } from '../../core/tablerules.js';
+import { ABILITIES, columnsOf, leapSays } from '../../core/rules2024.js';
+import { isOn, settingsOf, shownRules } from '../../core/tablerules.js';
 import { art } from '../../ui/art.js';
 import { checksBoard } from '../../ui/checks.js';
 import { classOf, crest } from '../../ui/classes.js';
@@ -60,7 +60,7 @@ function hub({ d, character, redraw, classLine, inspire, choicesLeft, does, gran
   const id = classOf(character);
   const top = Math.max(...ABILITIES.map((a) => d.mods[a]));
   const who = () => liveSheet(d.name || 'Your hero', () => [el('p', {}, [classLine(d), character.pronouns].filter(Boolean).join(', ')),
-    [...otherSpeeds(d).map((x) => `Speed ${x} feet`), ...columnsOf(d).map((c) => `${c.name} ${c.value}`)].map((x) => el('p', { class: 'fine' }, x)), character.blurb ? el('p', { class: 'hero-blurb' }, character.blurb) : null,
+    [...otherSpeeds(d).map((x) => `Speed ${x} feet`), isOn(getState().tableRules, 'hard-ground', true) ? leapSays(d) : null, ...columnsOf(d).map((c) => `${c.name} ${c.value}`)].filter(Boolean).map((x) => el('p', { class: 'fine' }, x)), character.blurb ? el('p', { class: 'hero-blurb' }, character.blurb) : null,
     ...heroNotes(d), ...houseRulesLine(), rareFold(d, getState().character)]);
   const rules = shownRules(getState().tableRules).length;
   const page = el('div', { class: 'h-page' },

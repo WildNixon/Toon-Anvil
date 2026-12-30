@@ -1538,7 +1538,8 @@ def _own_rule_seen(r: dict, reached) -> dict | None:
         return None
     out = {"id": r["id"], "name": r["name"][:80], "kind": r["kind"]}
     out.update((k, r[k]) for k in ("family", "scope") if isinstance(r.get(k), str) and _RULE_WORD.match(r[k]))
-    out.update((k, r[k][:600]) for k in ("says", "onSays", "offSays") if isinstance(r.get(k), str))
+    # A rule that is nothing but words may be a page long: wordsMost() in app/core/tablerules.js.
+    out.update((k, r[k][:3000 if k == "says" and r["kind"] == "words" else 600]) for k in ("says", "onSays", "offSays") if isinstance(r.get(k), str))
     if isinstance(r.get("source"), dict) and isinstance(r["source"].get("from"), str) and r["source"]["from"] in RULE_SOURCES:
         out["source"] = {"from": r["source"]["from"]}       # never the file's name or its page
     if isinstance(r.get("hooks"), list):

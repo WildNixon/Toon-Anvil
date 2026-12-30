@@ -167,10 +167,10 @@ function place() {
 /* ---------- a count of one's own ---------- */
 
 /** Open the form: at a rule of one's own that is changed, at one that another is made like, or with a name and nothing else. */
-function startForm(id = null, change = false, name = '') {
-  const from = JSON.stringify([desk.campaign.id, id, change, name]);
+function startForm(id = null, change = false, name = '', words = false) {
+  const from = JSON.stringify([desk.campaign.id, id, change, name, words]);
   const rule = id && desk.rules.get(id);
-  const record = rule?.makes ? { ...rule.makes, like: rule.id } : (rule?.own && structuredClone(recordOf(desk, id))) || { name };
+  const record = rule?.makes ? { ...rule.makes, like: rule.id } : (rule?.own && structuredClone(recordOf(desk, id))) || { name, ...(words ? { kind: 'words' } : {}) };
   if (rule?.own && !change) { delete record.id; record.name = ''; }
   const fresh = formOf(record, { id: change ? id : null });
   const left = halfDone.get(from);
@@ -285,7 +285,8 @@ function topPart(rules) {
     el('div', { class: 'mech-line' },
       el('p', { class: 'mech-sum' }, el('strong', {}, n ? `As the 2024 rules, with ${many(n, 'change')}` : 'As the 2024 rules'),
         secret ? `, ${secret} secret` : ''),
-      small('Make a count', () => make(), { 'aria-pressed': String(view.at === 'form') }),
+      small('Make a count', () => make(), { 'aria-pressed': String(view.at === 'form' && !form?.words) }),
+      small('Write a rule', () => make(null, false, '', true), { 'aria-pressed': String(view.at === 'form' && Boolean(form?.words)) }),
       small('Sets', () => open('sets'), { 'aria-pressed': String(view.at === 'sets') }),
       small('What changed', () => open('history'), { 'aria-pressed': String(view.at === 'history') })),
     fight ? el('div', { class: 'strip mech-fight' },
@@ -424,6 +425,8 @@ function restPart() {
   return [el('h3', {}, 'What changed'), ...historyPart(),
     part('A count of your own', says('Stress, a standing, a doom that comes nearer: say what it is called, how far it goes, and what happens on the way.'),
       small('Make a count of your own', () => make())),
+    part('A rule of your own, in words', says('What your table does and no book says. It stands on the players\' page, or only here.'),
+      small('Write a rule of your own', () => make(null, false, '', true))),
     part('How this page works',
       says('Open a rule to read it. What it would change is worked out before you press anything.'),
       el('dl', { class: 'mech-words' }, ...[
@@ -484,7 +487,7 @@ function rulePart(r) {
     // What the DM comes back for stands first: the counts and their buttons.
     canPress(r) && r.state.on && (isCount(r) || isGrowth(r)) ? nowPart(r) : null,
     r.own && (heights(recordOf(desk, r.id)).length || r.rules?.length) ? heightsPart(r) : null,
-    canPress(r) && ['effect', 'tracker'].includes(r.kind) && r.on !== 'table' && r.on !== 'item' && r.id !== 'wear' ? forWhomPart(r) : null,
+    canPress(r) && (['effect', 'tracker'].includes(r.kind) || (r.own && r.kind === 'words')) && r.on !== 'table' && r.on !== 'item' && r.id !== 'wear' ? forWhomPart(r) : null,
     canPress(r) ? dry : null,
     canPress(r) && r.state.on && !(isCount(r) || isGrowth(r)) ? nowPart(r) : null,
     canPress(r) ? knowsPart(r) : null,
@@ -537,7 +540,7 @@ function askRemove(r, go_) {
 
 /** Change it, make another, or take it away. */
 function ownPart(r) {
-  const shaped = isCount(r) || isPool(r) || isGrowth(r);
+  const shaped = r.kind === 'words' || isCount(r) || isPool(r) || isGrowth(r);
   if (removing === r.id) return askRemove(r, (d) => removeOwn(d, r.id, { fight }));
   return part('It is your own', el('div', { class: 'btnrow' },
     shaped ? small('Change it', () => make(r.id, true)) : null,
@@ -556,7 +559,7 @@ function formSide() {
     foot.replaceChildren(...formFoot(d).filter(Boolean));
   };
   const changed = () => paintDry();
-  const out = [...headPart(d.id ? `Change ${desk.rules.get(d.id)?.name || 'it'}` : 'Make a count of your own'),
+  const out = [...headPart(d.id ? `Change ${desk.rules.get(d.id)?.name || 'it'}` : d.words ? 'Write a rule of your own' : 'Make a count of your own'),
     changedSince(d) ? el('div', { class: 'strip mech-behind mech-moved', role: 'group', 'aria-label': 'The rule was changed' },
       el('span', { class: 'grow' }, 'This rule was changed since you began. Here is what you had typed. Saving puts it in the place of the change.'),
       small('Start from the rule as it is now', () => { root.querySelector('.mech-form').remove(); dropForm(); make(d.id, true); })) : null,
@@ -577,9 +580,10 @@ function formDry(d) {
   const { heroes: all } = heroes();
   const over = overNow(d);
   const moved = d.secret ? [] : whatMoves(all, withRules(desk.rules), withRules(trialOwn(desk, record, on)));
-  const acts = d.on === 'item' && !d.spent ? 'No number changes yet. It begins asleep, and you give it the first height.'
+  const acts = d.words ? 'No number changes. The app says these words, and the table plays them.' : d.on === 'item' && !d.spent ? 'No number changes yet. It begins asleep, and you give it the first height.'
     : 'No number changes now. It starts below everything it does.';
   return [el('h4', {}, d.id ? 'If you save this' : 'If you turn it on'),
+    d.words && on && !d.secret ? says(`Players read it on their page, "House rules at this table".`) : null,
     over.length ? says(`${inWords(over.map((h) => `${h.name} stands at ${h.n}`))}. The new top is ${d.top}.`, 'mech-no') : null,
     !on ? says('It is off, so nothing changes now.') : d.secret ? says('Nobody is told, and no number on a sheet changes.') : null,
     ...(on && !d.secret ? movesPart(moved, all, acts) : []),

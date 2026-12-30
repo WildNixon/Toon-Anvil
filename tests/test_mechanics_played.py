@@ -426,6 +426,41 @@ class WhatPlayersSee(Played):
         self.shows(kim, "Players see: Words: Likely, Even or Unlikely", ".house")
 
 
+class WhatIsSaid(Played):
+    def test_better_and_worse_passes(self):
+        """The desk and the phone say it of a check with a DC that was told, and of no save."""
+        self.change("degrees", "The table", "Turn it on", price=2, well=5)
+        kim = self.open("now", token=self.kim)
+
+        def asked(call, total, **more):
+            pay = {"call": call, "skill": "stealth", "tool": None, "ability": "", "save": None, "said": True, "dc": 15, "group": False, **more}
+            self.assertEqual(self.post("/api/events", [{"id": f"{call}.kim", "type": "check_called", "characterId": "kim", "payload": pay}], token=self.dm).status, 200)
+            kim.wait_for_selector(".check-ask input")
+            kim.fill(".check-ask input", str(total))
+            kim.click(".check-ask button:text-is('Send')")
+        for n, (total, words) in enumerate(((13, "13, failed by a little: it can pass at a price."), (12, "12, failed."), (19, "19, made it."), (20, "20, made it well."))):
+            asked(f"chk-00000000000{n}", total)
+            self.shows(kim, words, ".check-said")
+            self.post("/api/events", [{"id": f"chk-00000000000{n}.kim.end", "type": "check_closed", "characterId": "kim", "payload": {"call": f"chk-00000000000{n}"}}], token=self.dm)
+            kim.wait_for_selector(".check-said", state="detached")
+        asked("chk-000000000009", 14, skill=None, save="con")
+        self.shows(kim, "14, failed.", ".check-said")
+
+    def test_hard_ground(self):
+        """The leap stands with Speed, for everybody, until the table does without."""
+        kim = self.phone()
+        read = "async () => { const s = (await import('/core/store.js')).getState(); return (await import('/core/rules2024.js')).leapSays(s.derived); }"
+        leap = kim.evaluate(read)
+        self.assertRegex(leap, r"^Jump: \d+ feet long, \d+ feet high\.")
+        kim.click("[data-keep='hero:who']")
+        self.shows(kim, leap, ".f-sheet")
+        self.change("hard-ground", "Journey and world", "Turn it off")
+        self.until(kim, "(w) => !document.body.innerText.includes(w)", leap)
+        pack.shut(kim)
+        self.house(kim)
+        self.shows(kim, "Hard ground costs nothing more", ".house")
+
+
 class ZNothingLeftOut(unittest.TestCase):
     """Last in the file, so that every test before it has run."""
 

@@ -32,7 +32,7 @@ import { derive } from './derive.js';
 import { logAfter, logAll, RULE_STAMPED } from './events.js';
 import * as session from './session.js';
 import { getState, isObject, setState, toast } from './store.js';
-import { bounded, changesAScore, isOwn, joinRules, mayBeSecret, ruleLine, RULE_FILE, valueSays } from './tablerules.js';
+import { bounded, changesAScore, isOwn, joinRules, mayBeSecret, ruleLine, RULE_FILE, valueSays, wordsMost } from './tablerules.js';
 import { hasMark, heights, markOne, moveIn, standOf, topOf } from './trackers.js';
 
 const LOG_MOST = 200;
@@ -899,7 +899,7 @@ const SAID = ['name', 'says', 'onSays', 'offSays', 'note'];
 function cleanOwn(r) {
   const out = { id: r.id };
   for (const k of PLAIN) if (typeof r[k] === 'string' && /^[A-Za-z0-9:_-]{1,60}$/.test(r[k])) out[k] = r[k];
-  for (const k of SAID) if (typeof r[k] === 'string') out[k] = r[k].slice(0, k === 'name' ? 80 : TEXT_MOST);
+  for (const k of SAID) if (typeof r[k] === 'string') out[k] = r[k].slice(0, k === 'name' ? 80 : k === 'says' ? wordsMost(r.kind) : TEXT_MOST);
   if (isObject(r.source)) out.source = { from: ['srd', 'house', 'book', 'own'].includes(r.source.from) ? r.source.from : 'own' };
   for (const k of ['settings', 'rules', 'steps', 'hooks', 'also', 'range', 'dice', 'raises', 'lowers', 'spend']) {
     if (Array.isArray(r[k])) out[k] = structuredClone(r[k]).slice(0, 40);
