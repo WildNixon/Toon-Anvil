@@ -13,7 +13,7 @@
  */
 
 import { slug } from '../core/rules2024.js';
-import { listsHere } from '../core/store.js';
+import { inWords, listsHere } from '../core/store.js';
 import { digits, headOf, inRange, levelLine, levelOpens, levelSaid, nameAndLevel, WORD } from './levels.js';
 import { plain, wordsOf } from './blocks.js';
 import { parseContent } from './parse-content.js';
@@ -66,8 +66,16 @@ const CALLED = [new RegExp(`\\bfor (?:the|an?) (${NAME}) [Cc]lass\\b`, 'u'), new
 /** Words before "archetype" or "class" that say what sort it is, and name no class. */
 const SORT = /^(?:the|an?|this|that|these|your|my|our|his|her|their|its|each|every|any|some|one|new|homebrew|custom|official|unofficial|original|optional|additional|alternate|alternative|expanded|revised|unearthed|arcana|playtest|player|character|hero|prestige|base|main|whole|same|other|another|martial|roguish|primal|sacred|divine|arcane|monastic|bardic|druidic|sorcerous|otherworldly|fifth|edition|dungeons?|dragons?|for|as|is|with|when|choose|and|or|in|at|by|from)$/i;
 const TWELVE = new RegExp(`^(?:${CLASS_NAMES.join('|')}|${Object.values(ONE_OF).map((x) => x.abroad.source).join('|')})(?:'?s)?$`, 'i');
-/** The class a page's head calls by a name that is none of the twelve, or null. The page's own title before "archetype" is no class. */
-function classCalled(title, head) {
+const close = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+/**
+ * The class a page's head calls by a name that is none of the twelve: { name, sure }, or null.
+ * "For the Reaver class" is sure of it, and so is a title such as "Ash Walk (Reaver Archetype)" or
+ * a text that counts Reaver levels. "A Gothic Horror Archetype" may only say what sort it is. The
+ * page's own title before "archetype", in whichever spelling, is no class.
+ */
+function classCalled(title, head, all) {
+  let maybe = null;
+  const own = [title, cleanTitle(title).name].map(close).filter((t) => t.length > 3);
   for (const [i, re] of CALLED.entries()) {
     for (const line of head.split('\n')) {
       const words = (re.exec(line)?.[1] || '').split(' ');
@@ -75,16 +83,17 @@ function classCalled(title, head) {
       const name = words.join(' ');
       if (!name || words.some((w) => TWELVE.test(w) || SORT.test(w))) continue;
       // "Gloomblade" or "The Gloomblade Archetype" is what the page is about; "Ash Walker (Reaver Archetype)" and "Reaver Archetype: Ash Walker" say whose it is.
-      const at = title.toLowerCase().indexOf(name.toLowerCase());
       const apart = new RegExp(`(?:[(:|,\u2013\u2014]|\\s-)\\s*(?:the |an? )?${name}\\s+(?:archetype|sub-?class)|^${name}\\s+(?:archetype|sub-?class)\\s*[:|\u2013\u2014-]`, 'i').test(title);
-      if (i && at >= 0 && !apart) continue;
-      return name;
+      if (i && !apart && own.some((t) => t.includes(close(name)) || close(name).includes(t))) continue;
+      const counted = new RegExp(`(?<![\\p{L}'])${name} levels?(?![\\p{L}])|\\blevel(?: \\d+)? ${name} feature`, 'iu').test(all);
+      if (!i || apart || counted) return { name, sure: true };
+      maybe ||= { name, sure: false };
     }
   }
-  return null;
+  return maybe;
 }
 
-/** Every sign of a class, weighed: { class, sure, other }. */
+/** Every sign of a class, weighed: { class, sure, other, named }. `named` is what may be a class of the page's own, and may be none. */
 export function findClass({ title = '', head = '', all = '', file = '' }) {
   const score = Object.fromEntries(CLASS_NAMES.map((c) => [c, 0]));
   const count = (re, s) => (s.match(new RegExp(re, 'gi')) || []).length;
@@ -111,9 +120,11 @@ export function findClass({ title = '', head = '', all = '', file = '' }) {
   if (other && score[best] < 40) return { class: null, sure: false, other };
   const sure = most >= 25 && most >= next * 1.5;
   // A class that is called by its name counts for more than one guessed by its words: "Reaver archetype" over "Second Wind".
-  const called = sure ? null : classCalled(title, head);
-  if (called || most < 5 || most === next) return { class: null, sure: false, other: called || other };
-  return { class: best, sure, other };
+  const called = sure ? null : classCalled(title, head, all);
+  if (called?.sure) return { class: null, sure: false, other: called.name };
+  const named = called?.name || null;
+  if (most < 5 || most === next) return { class: null, sure: false, other, named };
+  return { class: best, sure, other, named };
 }
 
 export function findEdition(all) {
@@ -208,6 +219,67 @@ function ownLevel(s) {
   const prose = body.find((b) => b.t === 'p');
   return { level: prose ? levelSaid(prose.lead ? prose.rest : prose.text) : null, body };
 }
+
+/* ------------------------------------------------------------------ */
+/* what a hero picks one of                                            */
+/* ------------------------------------------------------------------ */
+
+const SOME = '(?:one|two|three|four|five|\\d)';
+const THESE = '(?:option|choice|style|benefit|path|form|effect|feature|power|boon|gift|legac(?:y|ie)|lineage|ancestr(?:y|ie)|trait|technique|discipline)s?';
+const OFFER = new RegExp([`\\b${SOME} (?:[\\w'-]+ ){0,3}?(?:of|from|among|between) the following\\b[^:]*`, '\\b(?:choose|pick|select|adopt)\\b[^:]*\\b(?:(?:of|from|among|between) the following|the following [\\w\'-]+s|that follow)\\b[^:]*',
+  `\\b(?:choose|pick|select|adopt)\\b[^:]*\\b(?:below|(?:listed|given|described|shown|presented|found) below\\b[^:]*)`, `\\b${SOME} of these(?: ${THESE})?(?: of your choice)?`,
+  `\\b(?:choose|pick|select) ${SOME}(?: ${THESE})?`].map((x) => `${x}[:.]?$`).join('|'), 'i');
+const ELSEWHERE = /\bat the end of\b|\blater in\b|\bchapter\b|\bappendix\b|\bpage \d|\btable\b/i;
+/** Does this text end by sending a hero to what stands below it: "Choose one of the following options."? One that names them itself does not. */
+export function offersBelow(text) {
+  const last = plain(text).split(/\n{2,}/).slice(-2);
+  return last.some((p, i) => {
+    if (/^\u2022|\|/m.test(p) || ELSEWHERE.test(last.slice(i).join(' ')) || (last[i + 1] || '').length > 200 || /^\u2022|\|/m.test(last[i + 1] || '')) return false;
+    const said = p.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/);
+    // "You can't take one more than once" may come after it.
+    return said.slice(-3).some((s) => OFFER.test(s.slice(-300)));
+  });
+}
+
+/**
+ * Titles of one height give no sign that some are only what a feature lets a
+ * hero choose from. After "choose one of the following" those below go into that
+ * feature, up to one that says a level of its own or that `ends` knows. A rule
+ * that counts for every hero by mistake is worse than one long feature.
+ * Gives { list, kept: [{ name, under: [names] }] }.
+ */
+export function choicesInOne(sections, { flat = false, ends = () => false } = {}) {
+  const list = [];
+  const kept = [];
+  // "At 5th level, ..." opens a feature. In a later sentence it tells how a thing to choose grows.
+  const opening = (t) => String(t || '').split(/(?<=[.!?])\s/)[0].slice(0, 90);
+  for (let i = 0; i < sections.length; i += 1) {
+    const s = sections[i];
+    list.push(s);
+    if (!s.name || s.group || !(flat || s.level >= 7) || s.body.some((b) => b.lead || b.t === 'table') || !offersBelow(s.body.map(wordsOf).join('\n\n'))) continue;
+    const closes = (x) => x.level < s.level || (x.level === s.level && (x.said || x.group || SECTION.test(x.name) || ends(x.name)
+      || ownLevel({ ...x, body: x.body.slice(0, 1).map((b) => ({ ...b, text: opening(b.text), rest: opening(b.rest) })) }).level));
+    let end = i + 1;
+    // With titles of a lower height below it, it has its own already.
+    if (sections[end]?.level > s.level) continue;
+    while (end < sections.length && !closes(sections[end])) end += 1;
+    const below = sections.slice(i + 1, end);
+    if (!below.length) continue;
+    const own = ownLevel(s);
+    list[list.length - 1] = { ...s, said: own.level, body: [...own.body, ...below.flatMap(asLead)] };
+    kept.push({ name: s.name, under: below.map((x) => x.name) });
+    i = end - 1;
+  }
+  return { list, kept };
+}
+/** A section as a part of the one above it. */
+function asLead({ name, body }) {
+  const [first, ...rest] = body;
+  return first?.t === 'p' && !first.lead ? [{ t: 'p', lead: name, rest: first.text, text: `${name}. ${first.text}` }, ...rest] : [{ t: 'h', level: 7, text: name }, ...body];
+}
+/** What the review says of them, where nothing told how far the choice goes. */
+export const choiceWords = ({ name, under }) => `"${name}" lets a hero choose, so what the page has below it is kept inside it and is given to nobody by itself: ${inWords(under)}. `
+  + `The page does not say where the choices end. If ${under.length > 1 ? 'one of these' : 'this'} is a part of its own, take it out and add it.`;
 
 /* ------------------------------------------------------------------ */
 /* monsters, items, spells                                             */
@@ -434,9 +506,7 @@ export function featuresOf(list, { cls, ruleset, start = firstLevel(cls, ruleset
     for (const x of inside) {
       if (kids.some((k) => k.i === x.i || (x.i > k.i && x.i < k.end))) continue;
       taken.add(x.i);
-      const [first, ...rest] = x.body;
-      if (first?.t === 'p' && !first.lead) body.push({ t: 'p', lead: x.s.name, rest: first.text, text: `${x.s.name}. ${first.text}` }, ...rest);
-      else body.push({ t: 'h', level: 7, text: x.s.name }, ...x.body);
+      body.push(...asLead({ name: x.s.name, body: x.body }));
     }
     add(r.s.name, body, r.level);
   }
@@ -499,6 +569,7 @@ function subclass(list, meta, wide = '') {
     mapped: false,
     _classSure: got.sure,
     ...(got.other && !got.class ? { _otherClass: got.other } : {}),
+    ...(got.named ? { _named: got.named } : {}),
   };
 }
 

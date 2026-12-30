@@ -23,7 +23,6 @@ import { acceptSuggestions, isOn } from './mapping.js';
 import { cap, inWords, ownOf } from '../core/store.js';
 import { fingerprint, numberName, readAt, same, withOwnNumbers, writeAt } from './rules.js';
 import { notWeighed, notWeighedWords } from '../sim/executable.js';
-import { slug } from '../core/rules2024.js';
 import { bandOf, byOfKey, idOf, inPoints, isKeptKey, isOlder, isWritten, markOf, olderMarks, rulesFor, WRITTEN } from '../sim/measured.js';
 import { hashString } from '../core/rng.js';
 import { mainAbilities, traitsOf } from '../sim/closest.js';
@@ -121,19 +120,32 @@ export function whyNoClass(brew, siblings, own = null) {
   if (!brew.class && !other) return 'Its class is not known. Open it and choose the class.';
   if (own && !mainAbilities(own.cls).length) return `Its class ${own.cls.name} does not say its main ability, so nobody can play it.`;
   if (!own && !siblings[String(other || brew.class).toLowerCase()]) {
-    return `Its class is ${cap(String(other || brew.class))}, and the rules of the app have no subclass of that class to measure it against.`;
+    return `Its class is ${other ? classTitle(other) : cap(String(brew.class))}, and the rules of the app have no subclass of that class to measure it against.`;
   }
   return null;
 }
 
+/** A class's name without its article, its capitals and its marks, in any letters. */
+const bareClass = (s) => String(s || '').normalize('NFC').toLowerCase().replace(/^\s*the\s+/, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 /** Is this name, as a book writes it, that of this class? "The Soot Reaver" and `soot-reaver` are one. */
-export const isThatClass = (name, cls) => { const bare = (s) => slug(String(s || '').replace(/^the\s+/i, '')); return Boolean(bare(name)) && [cls?.id, cls?.name, cls?.title].some((x) => x && bare(x) === bare(name)); };
+export const isThatClass = (name, cls) => Boolean(bareClass(name)) && [cls?.id, cls?.name, cls?.title].some((x) => x && bareClass(x) === bareClass(name));
+/**
+ * The name of a missing class as people read it: the title it has in its book, or else the
+ * name the subclass gives with one capital to each word. That one may come from door.js as "King'S Hand".
+ */
+export function classTitle(name, rows = []) {
+  const row = rows.find((c) => c && isThatClass(name, c));
+  const said = String(row?.title || row?.name || name || '').normalize('NFC').trim();
+  if (row) return cap(said.replace(/^the\s+/i, ''));
+  return said.replace(/(?<=\p{L}['\u2019])[A-Z](?!\p{L})|(?<=(?![A-Za-z])\p{L})[A-Z](?!\p{Lu})/gu, (c) => c.toLowerCase())
+    .replace(/(?<![\p{L}\p{N}'\u2019])\p{Ll}/gu, (c) => c.toUpperCase());
+}
 /** Those a list could not measure because the app does not have their class: [{ name, doc, items }], one for each class of each book. */
 export function missingClasses(items) {
   const all = new Map();
   for (const x of items.filter((i) => i.status === 'cannot' && i.whyCode === 'class')) {
-    const key = `${slug(x.brew._otherClass)}|${x.doc || ''}`;
-    if (!all.has(key)) all.set(key, { name: cap(x.brew._otherClass), doc: x.doc || null, items: [] });
+    const key = `${bareClass(x.brew._otherClass)}|${x.doc || ''}`;
+    if (!all.has(key)) all.set(key, { name: classTitle(x.brew._otherClass, [x.classRow]), doc: x.doc || null, items: [] });
     all.get(key).items.push(x);
   }
   return [...all.values()];
@@ -169,10 +181,14 @@ export function keyOf(brew) {
 /**
  * The user's own class with this name or id, or null: the record as Build and
  * the sheet have it (store.js ownOf), so that what is measured is what is played.
- * One with the id of a class of the rules is none of the user's own.
+ * One with the id of a class of the rules is none of the user's own. The very name
+ * comes first, and then one that isThatClass() takes for it.
  */
-export const ownClassOf = (name, homebrew) => (name && ownOf((homebrew || []).filter((h) => h?.features), 'class')
-  .find((h) => [h.id, String(h.name).toLowerCase()].includes(String(name).toLowerCase()))) || null;
+export function ownClassOf(name, homebrew) {
+  if (!name) return null;
+  const mine = ownOf((homebrew || []).filter((h) => h?.features), 'class');
+  return mine.find((h) => [h.id, String(h.name).toLowerCase()].includes(String(name).toLowerCase())) || mine.find((h) => isThatClass(name, h)) || null;
+}
 
 /**
  * A subclass of a class of the user's own is measured by the level of that

@@ -15,7 +15,7 @@ import { cap, el, inWords, md, NEW_KINDS } from '../core/store.js';
 import { KIND_NEEDS, toolNames } from '../core/feats.js';
 import { ABILITIES, ABILITY_NAMES, SIZES, SKILLS, slug } from '../core/rules2024.js';
 import { fromBookPart, fromMarkdown, fromText, plain, wordsOf } from './blocks.js';
-import { cleanTitle, findEdition, idFor } from './reader.js';
+import { choiceWords, cleanTitle, findEdition, idFor, offersBelow } from './reader.js';
 import { entries, entry, untag } from './read-json.js';
 import { validateEffect } from './effects.js';
 import { acceptSuggestions } from './mapping.js';
@@ -219,10 +219,27 @@ function readSpecies(record, sections, all) {
   // Nothing here counts an age or a language: they are words about the people.
   for (const p of parts.filter((x) => /^(?:age|alignment|languages?)$/i.test(x.name))) intro.push(under(p));
   record.about = joined(intro);
-  const traits = parts.filter((p) => !/^(?:age|alignment|languages?)$/i.test(p.name));
+  const traits = pickedFrom(record, parts.filter((p) => !/^(?:age|alignment|languages?)$/i.test(p.name)));
   // "30 feet, and you can swim as fast" is more than a number.
   if (/\b(?:fly|swim|climb|burrow)/i.test(speed || '')) traits.unshift({ name: 'Speed', text: speed });
   return traits;
+}
+
+/** "Choose one of the following legacies": those below are no traits of everybody. They go into that one, and the review says so. */
+function pickedFrom(record, parts) {
+  const out = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const p = parts[i];
+    out.push(p);
+    if (!offersBelow(p.text) || !parts[i + 1]) continue;
+    let end = i + 2;
+    while (end < parts.length && Boolean(parts[end].head) === Boolean(parts[i + 1].head)) end += 1;
+    const below = parts.slice(i + 1, end);
+    out[out.length - 1] = { ...p, text: joined([p.text, ...below.map(under)]) };
+    (record._warn ||= []).push(choiceWords({ name: p.name, under: below.map((x) => x.name) }));
+    i = end - 1;
+  }
+  return out;
 }
 
 function readBackground(record, sections, all) {
@@ -380,7 +397,7 @@ export function originLacks(record, lists, homebrew, subclasses) {
 
 /** What is not by the rules for making one (SRD 5.2.1, "Creating a Background"), or was not found: said, and never refused. */
 export function originWarns(record, lists) {
-  const out = [];
+  const out = [...(record._warn || [])];
   const g = record._guess || {};
   if (record.kind === 'species') {
     if (g.speed) out.push(`No speed was found, so it says ${record.speed} feet. Put it right if it is another.`);

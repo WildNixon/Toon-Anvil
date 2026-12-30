@@ -30,7 +30,7 @@ const EACH = 'toonanvil.balanceEach';     // how long one took here the last tim
 const MOST = 1500;                        // answers that are kept; one is about 300 letters
 
 /** What the bench gives: { draw, onScreen(), booksOf(doc), bench(), keep(item, books), back(item), open(item),
- *  withOwn(items, siblings), hasClass(name), openBook(doc), openClass(doc, name), blankClass(name), missingOf(book), waitFor(cls, docs) }: withOwn gives those of a class
+ *  withOwn(items, siblings), hasClass(name), ownClass(name), openBook(doc), openClass(doc, name), blankClass(name), missingOf(book), waitFor(cls, docs) }: withOwn gives those of a class
  *  of the user's own their class; those after it are for a class the app does not have. */
 let app = null;
 export function useBalance(hooks) { app = hooks; }
@@ -263,6 +263,8 @@ const classButton = ({ name, doc, row }, cls = 'act small') => (row ? el('button
 
 /** The lines about it, over the list and in no fold. */
 const missingLines = () => missingClasses(run.items).map((m) => {
+  const cls = app.ownClass(m.name);
+  if (cls) return waitingLine(cls, m);
   const row = m.items.find((x) => x.classRow)?.classRow;
   const [n, one] = [m.items.length, m.items.length === 1];
   return el('div', { class: 'hb-noclass', role: 'group', 'aria-label': `The class ${m.name} is missing` },
@@ -270,6 +272,16 @@ const missingLines = () => missingClasses(run.items).map((m) => {
     el('p', { class: 'fine' }, row ? 'The book has this class. Look it over and save it first.' : m.doc ? 'The class is not in this book. Drop the file that has it, or make it yourself.' : 'Drop the page or the book that has the class, or make it yourself.'),
     el('div', { class: 'btnrow' }, classButton({ ...m, row })));
 });
+
+/** The class was saved since, and "Not now" was said, or it came from another screen. */
+const waitingLine = (cls, m) => el('div', { class: 'hb-noclass', role: 'group', 'aria-label': `The class ${cls.name} is saved` },
+  el('p', {}, el('strong', {}, `${cls.name} is saved.`), ` ${m.items.length === 1 ? 'One subclass' : `${m.items.length} subclasses`} waited for it and can be measured now.`),
+  el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act small', onClick: async () => {
+    let items = [];
+    try { items = await app.waitFor(cls, m.doc ? [m.doc] : []); } catch { /* no server */ }
+    if (items.length) await begin(`the subclasses of ${cls.name}`, async () => items);
+    else toast(`The subclasses of ${cls.name} could not be read again. Balance them from their book.`, 'warn');
+  } }, `Balance its ${m.items.length === 1 ? 'subclass' : `${m.items.length} subclasses`}`)));
 
 let ready = null;         // { cls, items }: a class was saved, and these had waited for it
 /** A whole class was saved for the first time: may those that waited for it be measured now? */
