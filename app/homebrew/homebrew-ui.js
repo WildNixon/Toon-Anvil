@@ -1899,7 +1899,7 @@ let own = [];   // [{ store, rows }], only the kinds there are any of
 let itemRules = null;   // { id, picking, form }: the item whose rules are open, and the rule being written
 
 // An item has no pools, stances or tables of its own for a rule to lean on.
-const ITEM_HAS = { classPools: [], pools: [], toggles: [], unarmoured: new Set(), tables: [], tools: null,
+const ITEM_HAS = { thing: true, classPools: [], pools: [], toggles: [], unarmoured: new Set(), tables: [], tools: null,
   weapons: [], spells: new Set() };
 
 /**

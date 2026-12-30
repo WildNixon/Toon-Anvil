@@ -525,7 +525,7 @@ export function derive(character, sources = {}) {
   // worth 2-4x a martial's entire damage output. Reading it off the feature
   // list keeps it in one place rather than special-cased in the simulator.
   const extra = (weapons) => Math.max(1, ...byType('extra_attacks')
-    .filter((e) => e.weapons === weapons).map((e) => e.value));
+    .filter((e) => e.weapons === weapons).map((e) => Number(e.value) || 1));
   let attacksPerAction = extra(undefined);
   for (const f of features) {
     if (f.origin !== 'Table rule' && /^((Two|Three) )?Extra Attacks?\b/i.test(f.name)) {
@@ -716,7 +716,7 @@ export function derive(character, sources = {}) {
     initiativeTilt: first.tilt,
     initiativeDice: first.dice,
     initiative: checkBonus + modFor('dex', 'initiative') + Number(ch.initiativeBonus || 0) + d20Penalty
-      + byType('initiative_bonus').reduce((n, e) => n + resolveFormula(e.value, ctx), 0),
+      + totalOf(byType('initiative_bonus')),
     speeds,
     slowed,
     untrained,

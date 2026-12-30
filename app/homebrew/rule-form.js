@@ -11,7 +11,7 @@ import { el, cap, inWords } from '../core/store.js';
 import { derive } from '../core/derive.js';
 import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, slug, spellName } from '../core/rules2024.js';
 import {
-  ACTION_TYPES, EFFECT_TYPES, HELP_GIVES, HELP_LASTS, HELP_WHEN, SUBSTITUTION_SCOPES, describeEffect, effectProblems,
+  ACTION_TYPES, EFFECT_TYPES, HELP_GIVES, HELP_LASTS, HELP_WHEN, SUBSTITUTION_SCOPES, UNLESS_WORN, WEAPONS_FOR, describeEffect, effectProblems,
 } from './effects.js';
 import { settleNumbers } from './rules.js';
 import { helpPlays } from '../sim/executable.js';
@@ -43,10 +43,12 @@ const LABELS = {
   rollTable: 'Table', response: 'What it does', replaces: 'In place of the pool of that name that the class has',
   gives: 'What the friends get', amount: 'How much', to: 'How many friends', feet: 'Within this many feet', when: 'When it happens', lasts: 'How long it lasts',
   react: "It takes the hero's Reaction", once: 'Only on the first hit of each turn', self: 'The hero gets it too', conc: 'Only while the hero concentrates on it',
+  abilities: 'Only these saves. None ticked means all', weapons: 'For', unless: 'Only when',
 };
 const labelOf = (field, kind, type) => (kind === 'rollMode' ? 'The hero rolls with'
   : field === 'value' && type === 'ability_set' ? 'The score'
-    : field === 'value' && (type === 'ac_bonus' || type === 'save_bonus') ? 'How much' : LABELS[field]);
+    : field === 'value' && type === 'extra_attacks' ? 'Attacks'
+      : field === 'value' && /_bonus$|^spell_dc$/.test(type) ? (type === 'speed_bonus' ? 'Feet' : 'How much') : LABELS[field]);
 const HELP = {
   max: 'A number, or level, pb (proficiency bonus), str to cha, with + - * /',
   die: 'Such as 1d8. Write 1 to leave the die as it is', dice: 'Such as 1d6',
@@ -64,7 +66,7 @@ export function readGrows(text, first = 1) {
   if (parts.length < 2) return parts[0];
   return parts.map((p, i) => { const m = /^(?:level )?(\d{1,2})\s*:\s*(.+)$/i.exec(p); return m ? [Number(m[1]), m[2]] : [i ? NaN : first, p]; });
 }
-const WIDE = new Set(['damageTypes', 'conditions', 'conditionsLower', 'scopeList', 'profValues', 'text', 'spellTable',
+const WIDE = new Set(['damageTypes', 'abilities', 'conditions', 'conditionsLower', 'scopeList', 'profValues', 'text', 'spellTable',
   'tableEntries', 'toggleOptions']);
 
 /* ------------------------------------------------------------------ */
@@ -83,6 +85,8 @@ export function whatItHas(brew, sources) {
     // What a class of the table's own has by level.
     columns: (sources.classes || []).find((c) => c.id === brew.class)?.columns || [],
     classPools: base.resources.map((r) => r.name),
+    // Does its class ask for a saving throw anywhere?
+    saveDc: base.saveDcs.length > 0,
     pools: [...new Set([...base.resources, ...of('resource')].map((r) => r.name))],
     toggles: [...base.toggles, ...of('toggle')],
     // Each ability an armour class without armour is worked out from.
@@ -128,6 +132,10 @@ export function idleWords(e, have) {
     }
     case 'action_option': return e.cost?.resource && !have.pools.includes(e.cost.resource)
       ? `There is no pool called ${e.cost.resource}, so using it costs nothing` : null;
+    // No sheet and no fight takes a price of these yet. Said, or a price would look paid.
+    case 'damage_rider': return e.cost ? `Nothing takes the price yet. The damage is there on every hit, so take the ${e.cost.resource} off yourself` : null;
+    case 'spell_dc': return have.saveDc ? null : 'This class has no save DC of its own, so it counts only where the hero gets spells of this class';
+    case 'toggle': return e.cost ? `Nothing takes the price yet, so take the ${e.cost.resource} off yourself` : null;
     case 'resource': return have.classPools.includes(e.name) && !e.replaces
       ? `This class has ${e.name} already, so the sheet would show it twice` : e.replaces && !have.classPools.includes(e.name)
       ? `This class has no pool called ${e.name}, so it is a new one` : null;
@@ -217,6 +225,7 @@ export function readNumbers(text) {
 export function ruleForm(form, { id, have, isNew, done, cancel }) {
   const e = form.effect;
   const spec = EFFECT_TYPES[e.type];
+  const asked = (have.thing && spec.thing) || spec.fields;     // a thing of the DM's own takes plain numbers (core/items.js)
   const typed = form.typed;
   const slots = new Map();       // field -> { control, note }
   const box = el('form', { class: 'rule-form', novalidate: true, 'aria-label': spec.label });
@@ -225,7 +234,7 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
 
   /** The columns of the class that this field may name. */
   const columnHelp = (field) => {
-    const some = (have.columns || []).filter((c) => (field === 'max' ? c.kind === 'number' : /^dic?e$/.test(field) && c.kind === 'die')).map((c) => c.key);
+    const some = (have.columns || []).filter((c) => (field === 'max' || (field === 'value' && asked.value === 'formula') ? c.kind === 'number' : /^dic?e$/.test(field) && c.kind === 'die')).map((c) => c.key);
     return some.length ? `Of this class: ${some.join(', ')}` : '';
   };
   const wrongs = () => {
@@ -240,7 +249,7 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
     const bad = wrongs();
     for (const [field, { control, note }] of slots) {
       const say = bad.get(field);
-      note.textContent = say || [HELP[field], columnHelp(field)].filter(Boolean).join('. ') || '';
+      note.textContent = say || [field === 'value' && asked.value === 'formula' ? HELP.max : HELP[field], columnHelp(field)].filter(Boolean).join('. ') || '';
       note.className = say ? 'is-wrong' : 'muted';
       if (say) control.setAttribute('aria-invalid', 'true'); else control.removeAttribute('aria-invalid');
     }
@@ -349,7 +358,10 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
       case 'scopeList': return checks(Object.entries(SUBSTITUTION_SCOPES), e.scope || Object.keys(SUBSTITUTION_SCOPES),
         (v) => set('scope', v), LABELS.scope);
       case 'die': case 'dice': case 'formula':
-        return input({ value: e[field] ?? '', autocapitalize: 'off', spellcheck: 'false' }, (v) => set(field, v.trim()));
+        return input({ value: e[field] ?? '', autocapitalize: 'off', spellcheck: 'false' }, (v) => set(field, field === 'value' && /^\d+$/.test(v.trim()) ? Number(v) : v.trim()));
+      case 'weaponsFor': return select(Object.entries(WEAPONS_FOR), e.weapons, (v) => set('weapons', v || undefined));
+      case 'unlessWorn': return select([['', 'Always'], ...Object.entries(UNLESS_WORN).map(([k, name]) => [k, cap(name)])], e.unless, (v) => set('unless', v || undefined));
+      case 'abilities': return checks(ABILITY, e.abilities, (v) => set('abilities', v.length ? v : undefined), LABELS.abilities);
       case 'text': return el('textarea', { rows: 3, onInput: (ev) => set(field, ev.target.value) }, e[field] || '');
       case 'save': return select([['', 'Nothing'], ...ABILITY], e.save?.ability,
         (v) => set('save', v ? { dc: 'spell', ...(e.save || {}), ability: v } : null));
@@ -435,7 +447,7 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
     e.on = `${e.on} ${e.when}`.trim();
     e.when = '';
   }
-  const fields = el('div', { class: 'rule-fields' }, Object.entries(spec.fields).map(([f, kind]) => place(f, kind)));
+  const fields = el('div', { class: 'rule-fields' }, Object.entries(asked).map(([f, kind]) => place(f, kind)));
   if (!spec.always && (have.toggles.length || e.requiresToggle)) {
     const waits = have.toggles.flatMap((t) => (t.options || []).map((o) => [`${t.key}:${o.key}`, `Only while ${t.name} stands on ${o.label}`]));
     fields.append(el('div', {}, el('label', { class: 'field', for: `rule:${id}:when` }, 'When it counts'),

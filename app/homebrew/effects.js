@@ -26,7 +26,10 @@ export { isActive, resolveFormula } from '../core/formula.js';
 // `fields` says what the editor asks for, by kind of field (rule-form.js). Only
 // what the sheet or the play screens act on is here; what counts in the balance
 // measure alone is under `measured`. Every rule may also hang on a stance
-// (requiresToggle), except the ones marked `always`.
+// (requiresToggle), except the ones marked `always`. A price on extra damage or
+// on a stance (`cost`), what a stance takes of the turn (`action`) and that it
+// ends on a rest (`endsOnRest`) are checked below and are in no form yet.
+// `thing` is what the form asks for on an item, where that is less.
 export const EFFECT_TYPES = {
   ac_formula: {
     label: 'Armour class without armour',
@@ -43,9 +46,52 @@ export const EFFECT_TYPES = {
   },
   save_bonus: {
     label: 'Bonus to saving throws',
-    hint: 'A number added to every saving throw',
-    fields: { value: 'number' },
+    hint: 'A number, or an ability such as cha, added to saving throws: to all of them, or to the ones you choose',
+    fields: { value: 'formula', abilities: 'abilities' },
+    thing: { value: 'number' },
     example: { value: 1 },
+  },
+  initiative_bonus: {
+    label: 'Bonus to Initiative',
+    hint: 'A number, pb or an ability such as wis, added to the roll at the start of a fight',
+    fields: { value: 'formula' },
+    example: { value: 'pb' },
+  },
+  extra_attacks: {
+    label: 'More attacks with one action',
+    hint: 'How often the hero attacks with the Attack action. The most the hero has counts, so two of these do not add up',
+    fields: { value: 'number' },
+    example: { value: 2 },
+  },
+  attack_bonus: {
+    label: 'Bonus to attack rolls',
+    hint: 'A number or an ability added to the attack rolls you choose. Attack rolls of spells stay as they are',
+    fields: { value: 'formula', weapons: 'weaponsFor' },
+    example: { value: 1, weapons: 'any' },
+  },
+  damage_bonus: {
+    label: 'Bonus to damage',
+    hint: 'A number or an ability added to every hit, of the same type as the weapon. Without dice',
+    fields: { value: 'formula', weapons: 'weaponsFor' },
+    example: { value: 1, weapons: 'any' },
+  },
+  hp_bonus: {
+    label: 'More Hit Points',
+    hint: 'Added to the most Hit Points the hero can have, such as level for 1 at each level',
+    fields: { value: 'formula' },
+    example: { value: 'level' },
+  },
+  spell_dc: {
+    label: 'Bonus to the spell save DC',
+    hint: 'Foes save against a higher number. Attack rolls of spells stay as they are',
+    fields: { value: 'formula' },
+    example: { value: 1 },
+  },
+  speed_bonus: {
+    label: 'More speed',
+    hint: 'Feet added to the walking speed',
+    fields: { value: 'formula', unless: 'unlessWorn' },
+    example: { value: 10 },
   },
   ability_set: {
     label: 'An ability score that is set',
@@ -246,6 +292,15 @@ export function formulaProblem(formula, columns = []) {
   } catch { return 'This does not add up. Try "pb + cha" or "level / 2"'; }
 }
 
+/** Which attacks a bonus is for. Without one it is fists too. */
+export const WEAPONS_FOR = { any: 'Attacks with a weapon', melee: 'Melee attacks with a weapon', ranged: 'Ranged attacks with a weapon', '': 'Attacks with a weapon or a fist' };
+const WITH = { any: ' with a weapon', melee: ' with a melee weapon', ranged: ' with a ranged weapon' };
+/** What must not be worn, by the names derive() knows. */
+export const UNLESS_WORN = { heavy: 'not in heavy armour', armor: 'not in armour', 'armor or shield': 'without armour and shield' };
+/** "+2", "+wis (at least 1)", or "+10 from level 2, 20 from level 6". */
+const plus = ({ value, min }) => (Array.isArray(value) ? `+${value.map((s) => [].concat(s)).map(([l, n]) => `${n} from level ${l}`).join(', ')}` : `${/^-/.test(value) ? '' : '+'}${value}`)
+  + (min !== undefined ? ` (at least ${min})` : '');
+
 /** A one-line human description of an effect, for the mapping editor. */
 export function describeEffect(effect) {
   const t = EFFECT_TYPES[effect.type];
@@ -257,7 +312,14 @@ export function describeEffect(effect) {
         + (effect.allowShield ? ' (shield allowed)' : '');
     case 'ac_bonus':
       return `+${effect.value} to Armor Class${effect.needsArmor === false ? '' : ' while armour is worn'}`;
-    case 'save_bonus': return `+${effect.value} to saving throws`;
+    case 'save_bonus': return `${plus(effect)} to ${effect.abilities?.length ? `${effect.abilities.map((a) => a.toUpperCase()).join(', ')} ` : ''}saving throws`;
+    case 'initiative_bonus': return `${plus(effect)} to Initiative`;
+    case 'extra_attacks': return `${effect.value} attacks with the Attack action`;
+    case 'attack_bonus': return `${plus(effect)} to attack rolls${WITH[effect.weapons] || ''}`;
+    case 'damage_bonus': return `${plus(effect)} to damage${WITH[effect.weapons] || ''}`;
+    case 'hp_bonus': return `${plus(effect)} Hit Points`;
+    case 'spell_dc': return `${plus(effect)} to the spell save DC`;
+    case 'speed_bonus': return `${Array.isArray(effect.value) ? `Feet of speed: ${plus(effect)}` : `${plus(effect)} feet of speed`}${effect.unless ? `, ${UNLESS_WORN[effect.unless] || effect.unless}` : ''}`;
     case 'ability_set':
       return `${(effect.ability || '').toUpperCase()} becomes ${effect.value} when it was lower`;
     case 'unarmed_strike':
@@ -274,7 +336,7 @@ export function describeEffect(effect) {
         + (effect.cost ? ` - ${effect.cost.amount} ${effect.cost.resource}` : '');
     case 'damage_rider':
       return `+${effect.dice} ${effect.damageType || 'weapon'} damage ${effect.trigger === 'unarmed_hit' ? 'on an unarmed hit'
-        : 'on a hit'}${effect.oncePerTurn ? ', once a turn' : ''}`;
+        : 'on a hit'}${effect.oncePerTurn ? ', once a turn' : ''}${effect.cost ? ` - ${effect.cost.amount} ${effect.cost.resource}` : ''}`;
     case 'crit_range':
       return `Critical hit on ${effect.range}-20`;
     case 'resistance':  return `Resistance to ${(effect.types || []).join(', ')}`;
@@ -324,6 +386,16 @@ const ABILITY = /^(str|dex|con|int|wis|cha)$/;
 const DIE = /^[1-9]\d?d[1-9]\d{0,2}$/;
 /** "spark_die", or "2 spark_die". */
 const isDieColumn = (said, columns) => (columns || []).some((c) => c.kind === 'die' && c.key === /^(?:[1-9]\d? )?([a-z_]+)$/.exec(said)?.[1]);
+/** What is wrong with a bonus: a whole number up to `most`, a sum such as "pb + cha", or [[level, number], ...]. */
+function bonusProblem(said, most, columns) {
+  if (Array.isArray(said)) {
+    if (!said.length || !said.every((s, i) => Array.isArray(s) && isWhole(s[0], 1, 20) && (!i || s[0] > said[i - 1][0]))) return 'Levels from 1 to 20, the lowest first';
+    return said.map(([, v]) => bonusProblem(v, most, columns)).find(Boolean) || null;
+  }
+  if (/^[+-]?[\d.]+$/.test(String(said).trim())) return isWhole(Number(said), 1, most) ? null : `A whole number from 1 to ${most}`;
+  return typeof said === 'string' ? formulaProblem(said, columns) : 'A number, or a sum such as pb';
+}
+const MOST = { save_bonus: 5, initiative_bonus: 20, attack_bonus: 10, damage_bonus: 20, hp_bonus: 200, spell_dc: 5, speed_bonus: 120 };
 const isWhole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 
 /**
@@ -341,12 +413,27 @@ export function effectProblems(effect, columns = []) {
     return false;
   };
   const some = (field, say) => { if (!(e[field] || []).length) bad(field, say); };
+  // A pool by its name, and a whole number of it.
+  const priced = () => { if (e.cost && !(e.cost.resource && typeof e.cost.resource === 'string' && isWhole(e.cost.amount, 1, 20))) bad('cost', 'Say what it costs and how many, 1 or more'); };
   switch (e.type) {
     case 'ac_formula':
       if (need('base', 'Say the number it starts from') && !isWhole(e.base, 1, 30)) bad('base', 'A whole number from 1 to 30');
       if (need('ability', 'Choose an ability') && !ABILITY.test(e.ability)) bad('ability', 'Choose an ability');
       break;
-    case 'ac_bonus': case 'save_bonus':
+    case 'save_bonus': case 'initiative_bonus': case 'attack_bonus': case 'damage_bonus': case 'hp_bonus': case 'spell_dc': case 'speed_bonus': {
+      const wrong = need('value', 'Say how much') && bonusProblem(e.value, MOST[e.type], columns);
+      if (wrong) bad('value', wrong);
+      if (e.min !== undefined && !isWhole(e.min, 0, 20)) bad('value', 'The least it gives is a whole number');
+      if (e.abilities !== undefined && !(Array.isArray(e.abilities) && e.abilities.length && e.abilities.every((a) => ABILITY.test(a)))) bad('abilities', 'Choose at least one ability');
+      if (e.weapons !== undefined && !(e.weapons && Object.hasOwn(WEAPONS_FOR, e.weapons))) bad('weapons', 'Choose which attacks');
+      if (e.unless !== undefined && !Object.hasOwn(UNLESS_WORN, e.unless)) bad('unless', 'Choose what must not be worn');
+      break;
+    }
+    case 'extra_attacks':
+      if (need('value', 'Say how many') && !isWhole(e.value, 2, 4)) bad('value', 'A whole number from 2 to 4');
+      if (e.weapons !== undefined && e.weapons !== 'pact') bad('weapons', 'It counts for every attack');
+      break;
+    case 'ac_bonus':
       if (need('value', 'Say how much') && !isWhole(e.value, 1, 5)) bad('value', 'A whole number from 1 to 5');
       break;
     case 'ability_set':
@@ -376,6 +463,7 @@ export function effectProblems(effect, columns = []) {
       if (need('dice', 'Say the dice, such as 1d6') && !/^[1-9]\d?d[1-9]\d{0,2}(\s*[+-]\s*(\d+|[1-9]\d?d[1-9]\d{0,2}))*$/i.test(e.dice)
         && classFormula(e.dice) === null && !isDieColumn(e.dice, columns)) bad('dice', 'Dice such as 1d6, 2d8 or 1d8+2');
       need('trigger', 'Choose when it counts');
+      priced();
       break;
     case 'crit_range':
       if (need('range', 'Say the lowest roll that is critical') && !isWhole(Number(e.range), 2, 19)) bad('range', 'A whole number from 2 to 19');
@@ -406,6 +494,9 @@ export function effectProblems(effect, columns = []) {
     case 'toggle':
       need('key', 'Give it a name');
       if (!(e.options || []).length) bad('options', 'Write at least two ways it can stand', 'toggle: needs options');
+      priced();
+      if (e.action !== undefined && !/^(?:bonus|action|magic|free)$/.test(e.action)) bad('action', 'Choose what it takes: a Bonus Action, an action or nothing');
+      if (e.endsOnRest !== undefined && typeof e.endsOnRest !== 'boolean') bad('endsOnRest', 'Yes or no');
       break;
     case 'trigger':
       need('on', 'Say when it happens');

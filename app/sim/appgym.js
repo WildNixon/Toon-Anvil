@@ -2864,9 +2864,9 @@ export const SUITES = [
           const feature = { id: 'gift', name: 'Gift', level: 3, text: 'A gift.' };
           const brew = (...list) => ({ id: 'gym-rules', name: 'Gym Rules', class: 'fighter',
             features: [{ ...feature, effects: list }] });
-          const sheet = (toggles, ...list) => derive(makeChar({ toggles,
+          const sheet = ({ cls = 'fighter', ...toggles }, ...list) => derive(makeChar({ toggles,
             abilities: { str: 10, dex: 14, con: 10, int: 10, wis: 10, cha: 18 },
-            classes: [{ class: 'fighter', level: 5, subclass: 'gym-rules' }] }), { ...sources, homebrew: [brew(...list)] });
+            classes: [{ class: cls, level: 5, subclass: 'gym-rules' }] }), { ...sources, homebrew: [{ ...brew(...list), class: cls }] });
           const plain = sheet({});
           const reads = { ac_bonus: (d) => d.ac, save_bonus: (d) => d.saves.wis.mod, ability_set: (d) => d.abilities.str,
             ac_formula: (d) => d.ac, unarmed_strike: (d) => [d.attacks[0].damage, d.attacks[0].damageBonus],
@@ -2875,7 +2875,9 @@ export const SUITES = [
             immunity: (d) => d.immunities, condition_immunity: (d) => d.conditionImmunities, speed_grant: (d) => d.speeds.walk,
             proficiency: (d) => d.skills.acrobatics.mod, advantage_rule: (d) => d.advantages,
             always_prepared_spells: (d) => d.grantedSpells, roll_table: (d) => d.rollTables, toggle: (d) => d.toggles,
-            trigger: (d) => d.triggers, reaction_option: (d) => d.reactions };
+            trigger: (d) => d.triggers, reaction_option: (d) => d.reactions, initiative_bonus: (d) => d.initiative, extra_attacks: (d) => d.attacksPerAction,
+            attack_bonus: (d) => d.attacks[0].attackBonus, damage_bonus: (d) => d.attacks[0].damageBonus, hp_bonus: (d) => d.hp.max,
+            spell_dc: (d) => d.saveDcs[0].saveDc, speed_bonus: (d) => d.speeds.walk };
           // Help for friends has no place on the hero's own sheet. It is played in the test fights, and it says so before and after it is picked.
           const { inert } = await import('./executable.js');
           const help = begin('friend_help', feature, whatItHas(brew(), sources)).effect;
@@ -2885,13 +2887,17 @@ export const SUITES = [
           const kinds = Object.keys(effects.EFFECT_TYPES).filter((t) => t !== 'narrative_only' && t !== 'friend_help');
           c.eq(kinds.filter((t) => !reads[t]), [], 'each other kind has a place on the sheet to look at');
           for (const type of kinds) {
-            const have = whatItHas(brew({ type: 'roll_table', name: 'T', die: 'd1', entries: [{ n: 1, text: 'x' }] }), sources);
+            const have = whatItHas({ ...brew({ type: 'roll_table', name: 'T', die: 'd1', entries: [{ n: 1, text: 'x' }] }), class: type === 'spell_dc' ? 'wizard' : 'fighter' }, sources);
             const { effect } = begin(type, feature, have);
             if (type === 'roll_table') Object.assign(effect, { die: 'd1', entries: [{ n: 1, text: 'x' }] });
+            if (type === 'extra_attacks') effect.value = 3;           // a fighter of level 5 has two
+            if (/^(?:attack|damage)_bonus$/.test(type)) delete effect.weapons;   // this hero has only fists
             if (type === 'ability_substitution') Object.assign(effect, { replace: 'dex', with: 'cha', scope: ['initiative'] });
             c.eq(effects.effectProblems(effect), [], `${type} begins as a finished rule`);
             c.eq(idleWords(effect, have), null, `${type}: and nothing says it is idle`);
-            c.ok(JSON.stringify(reads[type](sheet({}, effect))) !== JSON.stringify(reads[type](plain)), `${type} changes the sheet`);
+            // A save DC of spells is seen on somebody who casts.
+            const on = type === 'spell_dc' ? { cls: 'wizard' } : {};
+            c.ok(JSON.stringify(reads[type](sheet(on, effect))) !== JSON.stringify(reads[type](type === 'spell_dc' ? sheet(on) : plain)), `${type} changes the sheet`);
           }
           for (const e of [{ type: 'proficiency', kind: 'language', values: ['Elvish'] },
             { type: 'trigger', on: 'nat_save', natRange: [1] }, { type: 'resistance', types: ['cold'], requiresToggle: 'gone:on' }]) {
@@ -2917,6 +2923,8 @@ export const SUITES = [
           const tool = { type: 'proficiency', kind: 'tool', values: ['Lute'] };
           c.eq(idleWords(tool, whatItHas(brew(), sources)) === null, Array.isArray(plain.tools), 'a tool is offered when the sheet lists tools');
 
+          const priced = { type: 'damage_rider', trigger: 'on_hit', dice: '1d6', cost: { resource: 'Embers', amount: 1 } };
+          c.ok(/^Nothing takes the price yet/.test(idleWords(priced, whatItHas(brew(), sources))) && /no save DC/.test(idleWords({ type: 'spell_dc', value: 1 }, whatItHas(brew(), sources))), 'a price nobody takes and a DC nobody has say so');
           c.eq(readSpells('3: magic missile, Shield\n5 fireball').byLevel, { 3: ['Magic Missile', 'Shield'], 5: ['Fireball'] }, 'spells by level');
           c.ok(Boolean(readSpells('Shield').wrong), 'a line without a level is refused');
         },

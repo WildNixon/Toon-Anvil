@@ -4,7 +4,7 @@
     "Hand-written, like srd-effects.json: srd_convert.py overwrites compendium/ and must not know this file.",
     "'needs' is the prerequisite line, which the converted feats.json leaves empty: level is the hero's level when the feat is taken.",
     "'increase' asks which score goes up. 'spells' and 'picks' ask for Magic Initiate's spells and Skilled's three.",
-    "'effects' use the vocabulary in homebrew/effects.js, plus two only bundled rules may use: ability_increase and initiative_bonus.",
+    "'effects' use the vocabulary in homebrew/effects.js, plus one only bundled rules may use: ability_increase.",
     "A feat with none of those is situational. Its text is shown as it stands, and nothing here pretends otherwise.",
     "'spellLists' repeats names from spells.json because derive() is not given the spells; the gym checks the two agree."
   ],

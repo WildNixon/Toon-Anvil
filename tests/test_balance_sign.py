@@ -259,7 +259,8 @@ const { EFFECT_TYPES } = await import(app + 'homebrew/effects.js'); const { inFi
 // Strong enough to be seen in one campaign. What is not here is its own example.
 const strong = { ac_formula: { base: 18, ability: 'dex' }, ac_bonus: { value: 4, needsArmor: false }, save_bonus: { value: 8 }, ability_set: { ability: 'con', value: 26 }, crit_range: { range: 10 }, unarmed_strike: { die: '4d12', types: ['force'] },
   ability_substitution: { replace: 'int', with: 'dex', scope: ['save_dc', 'spell_attack'] }, resistance: { types: ['slashing', 'piercing', 'bludgeoning'] }, immunity: { types: ['slashing', 'piercing', 'bludgeoning'] }, advantage_rule: { mode: 'advantage', on: 'Dexterity saving throws' },
-  action_option: { action: 'bonus', expectedDamage: 9 }, reaction_option: { trigger: 'takes_damage', response: { kind: 'reduce_damage', halve: true } }, always_prepared_spells: { byLevel: { 3: ['Scorching Ray'], 5: ['Fireball'] } }, damage_rider: { trigger: 'on_hit', dice: '3d6', damageType: 'force' } };
+  action_option: { action: 'bonus', expectedDamage: 9 }, reaction_option: { trigger: 'takes_damage', response: { kind: 'reduce_damage', halve: true } }, always_prepared_spells: { byLevel: { 3: ['Scorching Ray'], 5: ['Fireball'] } }, damage_rider: { trigger: 'on_hit', dice: '3d6', damageType: 'force' },
+  initiative_bonus: { value: 20 }, extra_attacks: { value: 4 }, attack_bonus: { value: 10 }, damage_bonus: { value: 10 }, hp_bonus: { value: '5 * level' }, spell_dc: { value: 5 }, speed_bonus: { value: 30 } };
 const run = (k, effects) => { const brew = planted(k, effects); const { metrics } = playFitted({ ...rules, sources: { ...lists, srdEffects, homebrew: [brew] }, classId: k, subclassId: brew.id, seed: 0, maxLevel: 12 }); return JSON.stringify([metrics.dpr, metrics.fallRate]); };
 const plain = { fighter: run('fighter', []), wizard: run('wizard', []), cleric: run('cleric', []) };
 for (const type of Object.keys(EFFECT_TYPES)) {
