@@ -14,6 +14,7 @@ import { art } from '../../ui/art.js';
 import { checksBoard } from '../../ui/checks.js';
 import { classOf, crest } from '../../ui/classes.js';
 import { openSpell, readyAttack } from '../../ui/commands.js';
+import { countsOf, countsPanel } from '../../ui/counts.js';
 import { pips } from '../../ui/forecast.js';
 import { door, doors, frame, liveSheet, openPage, pageOf, pageTop, sheetToo } from '../../ui/frame.js';
 import { liveRecord } from '../../ui/components/liveside.js';
@@ -44,6 +45,14 @@ function howInitiative(d) {
 /** Advantage that nobody can see is a wrong roll, and a save that is due may be given it here. */
 const modeBar = (wanted) => (armed() || wanted ? el('div', { class: 'h-mode' }, rollModeBar()) : null);
 
+/** What the table counts, in as few words as it goes, and the whole of it a tap away. */
+function countsLine(heroId) {
+  const list = countsOf(heroId);
+  return list.length ? el('button', { type: 'button', class: 'act ghost small h-counts', 'data-keep': 'counts',
+    onClick: () => liveSheet('Counts', () => countsPanel(heroId, 'f-counts') || el('p', { role: 'status' }, 'The table counts nothing now.')) },
+  list.map((c) => `${c.rule.name} ${c.n} of ${c.top}`).join(', ')) : null;
+}
+
 const number = (label, sub, value, onClick = null) => el(onClick ? 'button' : 'div', { class: 'h-number', ...(onClick ? { type: 'button', 'data-keep': `hero:${label}`, onClick } : {}) },
   el('span', {}, label, el('small', {}, sub)), el('strong', {}, String(value)));
 
@@ -67,15 +76,16 @@ function hub({ d, character, redraw, classLine, inspire, choicesLeft, does, gran
   const atk = [...d.attacks].sort((a, b) => Number(a.kind === 'unarmed') - Number(b.kind === 'unarmed'))[0];
   const sc = d.spellcasting;
   const slots = sc ? sc.slots.reduce((n, most, i) => [n[0] + Math.max(0, most - (sc.slotState[i + 1] || 0)), n[1] + most], sc.pact ? [sc.pact.n - (sc.pact.used || 0), sc.pact.n] : [0, 0]) : [0, 0];
-  const pools = d.resources.reduce((n, r) => [n[0] + r.current, n[1] + r.max], [0, 0]);
+  const pools = [...d.resources, ...(d.tablePools || [])].reduce((n, r) => [n[0] + r.current, n[1] + r.max], [0, 0]);
   const dice = d.hitDice.pools.reduce((n, p) => [n[0] + p.left, n[1] + p.max], [0, 0]);
   const on = onThem(character, d);
   const to = (page_) => () => openPage('sheet', page_, redraw);
+  const counts = countsLine(character.id);
   return frame('hero', { label: 'Hero',
     top: [el('h2', { class: 'f-title' }, d.name || 'Unnamed', ' ', el('small', {}, classLine(d))),
       el('button', { type: 'button', class: `f-quiet h-inspired${character.inspiration ? ' is-lit' : ''}`, 'data-keep': 'inspire', 'aria-label': character.inspiration ? 'Heroic Inspiration: ready. Use it' : 'Gain Heroic Inspiration', onClick: () => inspire(!character.inspiration) }, art('rolls', 'inspiration', 32), character.inspiration ? 'Use it' : 'Gain it')],
     look: [wants, page, rules ? el('p', { class: 'fine h-rules' }, houseRulesLine()) : null],
-    say: left ? el('button', { type: 'button', class: 'h-choices', 'data-door': 'choices', 'data-keep': 'door:choices', onClick: to('choices') }, el('strong', {}, `${left} choice${left === 1 ? '' : 's'} to make`), ' ', el('small', {}, 'It is part of who they are')) : null,
+    say: [left ? el('button', { type: 'button', class: 'h-choices', 'data-door': 'choices', 'data-keep': 'door:choices', onClick: to('choices') }, el('strong', {}, `${left} choice${left === 1 ? '' : 's'} to make`), ' ', counts ? null : el('small', {}, 'It is part of who they are')) : null, counts],
     act: doors(
       door({ id: 'checks', label: 'Checks', pic: 'die', sub: `Best: ${cap(skill)} ${sign(bonus)}`, onClick: to('checks') }),
       door({ id: 'attacks', label: 'Attacks', pic: 'combat', sub: atk ? `${atk.name} ${sign(atk.attackBonus)}` : 'Nothing in hand', onClick: to('attacks') }),
@@ -118,7 +128,7 @@ const PAGES = {
   checks: ['Checks', ({ d, does, redraw }) => checksBoard('sheet:checks', d, does, redraw)],
   attacks: ['Attacks', attacks],
   spells: ['Spells', spells],
-  features: ['Features', (p) => [p.d.resources.length || p.d.toggles.length ? p.powers(p.d) : null, p.kitPanel(p.d), p.readinessPanel(p.d), p.madeChoicesPanel(p.d), p.featuresPanel(p.d)]],
+  features: ['Features', (p) => [p.d.resources.length || p.d.tablePools || p.d.toggles.length ? p.powers(p.d) : null, p.kitPanel(p.d), p.readinessPanel(p.d), p.madeChoicesPanel(p.d), p.featuresPanel(p.d)]],
   defences: ['Defences', (p) => [p.effectsPanel(), p.keptFailures(p.d), p.d.concentration || p.character.concentrationLast ? p.focusLine(p.d) : null, ...p.heroNotes(p.d), p.conditionsFold(p.d),
     el('p', { class: 'fine f-lead' }, `Armor Class ${p.d.ac}${p.d.acSource ? `, from ${p.d.acSource}` : ''}.`), p.defencesPanel(p.d)]],
   choices: ['To choose', (p) => [p.choices(p.character, p.d), ...p.subclassPanels()]],

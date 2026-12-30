@@ -27,6 +27,9 @@ const lost = () => (document.activeElement || document.body) === document.body;
 const CONTROLS = 'button, input, select, textarea, summary, a[href]';
 const HEADS = 'h1, h2, h3, h4';
 
+/** On the page itself, which a sheet lies over. */
+const behind = (node) => Boolean(node?.closest?.('main, #modes'));
+
 /**
  * Remember who has the focus. What this returns gives it back when it was lost
  * by then: to them, to the control drawn in their place, or to the nearest that
@@ -63,7 +66,8 @@ export function holdFocus(at = document.activeElement) {
         to ||= all.find((n) => n.tagName === at.tagName && nameOf(n) === name) || all[0];
       }
     }
-    to?.focus({ preventScroll: true });
+    // Not to the page behind a sheet: the keys belong to the sheet while it is up.
+    if (to && !(document.querySelector('.sheet-backdrop') && behind(to))) to.focus({ preventScroll: true });
   };
 }
 
@@ -126,8 +130,8 @@ function openSheet(title, fill, first = '.sheet-act') {
     const backdrop = el('div', { class: 'sheet-backdrop' });
     let off = () => {};
     const done = (v) => { off(); document.removeEventListener('keydown', keys); backdrop.remove(); giveBack(back); resolve(v); };
-    // With the focus nowhere, Escape still belongs to the sheet on top.
-    const keys = (e) => { if (e.key === 'Escape' && lost() && !backdrop.nextElementSibling?.matches('.sheet-backdrop')) done(null); };
+    // With the focus nowhere, or fallen to the page behind, Escape still belongs to the sheet on top.
+    const keys = (e) => { if (e.key === 'Escape' && (lost() || behind(document.activeElement)) && !backdrop.nextElementSibling?.matches('.sheet-backdrop')) done(null); };
     document.addEventListener('keydown', keys);
     backdrop.addEventListener('click', (e) => { if (e.target === backdrop) done(null); });
     const sheet = el('div', { class: 'action-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },

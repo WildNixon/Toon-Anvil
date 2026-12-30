@@ -1,7 +1,8 @@
 # Action plan: mechanics the DM can switch, adjust and see at work
 
-**Status at 3.15.2: P0, P1 and P2 are built and nine rules can be changed. P3 and P4
-are being built on a branch of their own, and P5 to P16 are not begun. What is open and
+**Status with 3.16.0: P0, P1 and P2 are released, with nine rules that can be changed. P3 and P4
+are built, joined with 3.16.0 on the branch `mechanics-next` and read by two reviewers, and no
+release has them yet. P5 to P16 are not begun, but for one part of P9. What is open and
 what comes next: `docs/PROPOSAL-UNFINISHED.md`, PU-54 to PU-69.** "Today" in this text is 3.12.0, and so are the marks "has", "partly"
 and "lacks" in the tables of section 6: rows of P1 and P2 that say "lacks" are built.
 What P3, P10, P14 and P15 wait for (own species, own classes, the spell maker) is in
@@ -10,7 +11,7 @@ feature live", which has no plan of its own in this repository.
 
 Written 2026-12-26. It answers this ask: add mechanics from a wide pile of D&D PDFs, find what the app lacks, plan how to catch as many as possible, and give the DM a page where each mechanic can be switched and adjusted, with what on and off do and who it is affecting right now.
 
-Read against the code at `f405e67` (3.12.0). **P0, P1 and P2 of section 7 are built since** (the server's guard, both pages, and nine rules that can be changed); each of the three says below what stays open. The rest is not. For the plan itself nothing was built and nothing was run: no test, no browser. The first draft of the design was read by two reviewers who had not written it, one trying to break it against the code and one trying to learn a secret as a player. What they found is worked in; section 10 says what nobody measured.
+Read against the code at `f405e67` (3.12.0). **P0, P1 and P2 of section 7 are built since** (the server's guard, both pages, and nine rules that can be changed); each of the three says below what stays open. P3 and P4 are built on `mechanics-next`, and say the same. The rest is not. For the plan itself nothing was built and nothing was run: no test, no browser. The first draft of the design was read by two reviewers who had not written it, one trying to break it against the code and one trying to learn a secret as a player. What they found is worked in; section 10 says what nobody measured.
 
 Your PDFs were not seen. They are on your own computer. What is known of them is a survey of counts and kinds (138 files). The checked research is `docs/research/MECHANICS-RESEARCH.md`. The drawings are `docs/MECHANICS-WIRING.html`.
 
@@ -728,7 +729,7 @@ Sanity or honour "as a seventh ability score" is a tracker with words and a tilt
 | E1 | A stat block read and fought | has | as now | none |
 | E2 | Recharge on a die | has | as now | none |
 | E3 | Legendary actions, more in the lair (2024) | has | as now | none |
-| E4 | Legendary resistance | partly | press | P13 |
+| E4 | Legendary resistance | has | press | P13 |
 | E5 | Lair actions on a fixed count (2014) | partly | press | P13 |
 | E6 | Regional effects | partly | tracked | P5 |
 | E7 | Mythic actions (a second phase with its own actions) | partly | press | P13 |
@@ -738,7 +739,7 @@ Sanity or honour "as a seventh ability score" is a tracker with words and a tilt
 | E11 | Swarms (many as one; halved when bloodied; cannot be healed) | partly | tracked | P13 |
 | E12 | Monster auras and nearby-ally traits | partly | press | designed: FIGHT-A2 |
 | E13 | Spellcasting monsters (2014 slot lists; 2024 uses a day) | partly | tracked | P13 |
-| E14 | A failed save lays a condition by itself | partly | runs itself | designed: FIGHT-A1 |
+| E14 | A failed save lays a condition by itself | has | as now | FIGHT-A1 |
 | E15 | Templates laid on a stat block (undead, half-something, elite, weak) | lacks | press | P13 |
 | E16 | Scaling a monster to a level or a party | lacks | not planned | none |
 | E17 | Making a monster from scratch by a CR table | partly | not planned | none |
@@ -861,7 +862,7 @@ The page exists and four rules can be switched, none of which enters the sheet's
   - Some rules that change nothing on a sheet say so in words of their own ("The chances beside checks and saves do").
   - With a table open the page counts the heroes of the seats and of the fight, and names the heroes it does not count.
   - A secret rule in a file comes in secret, or it is refused and the plan says why.
-- **Open:** tried in a browser only, not on a real phone at a real table. "Moves a number now" finds nothing yet, because no rule that is built moves a number on a sheet before P3. Whose phone is behind is known only after that phone has rolled or rested. The page's part "From your books" has nothing in it before P5.
+- **Open:** tried in a browser only, not on a real phone at a real table. Whose phone is behind is known only after that phone has rolled or rested. The page's part "From your books" has nothing in it before P5.
 
 ### P2. The hard-wired rules, one at a time · middle (four hand-ins) · rows: 12 · waits for P1
 
@@ -869,19 +870,27 @@ The page exists and four rules can be switched, none of which enters the sheet's
 - **Files:** `app/core/engine.js`, `dice.js`, `checks.js`, `fight.js`, `heroacts.js`, `app/modes/dm/runner.js`, the sheet's rest panel.
 - **Tests:** each rule, on and off, changes what its dry run said and nothing else; every measure of the simulator is the same whatever the table's rules; a campaign from before has instant death off and is offered it once; a third short rest is not offered.
 - **Built**, all of them. Two things are other than planned: Instant death cannot be secret, because the players' Damage button plays it, and the sixth level of exhaustion for dropping to 0 is said and counted as death.
-- **Open:** the screen for playing Combat alone rolls initiative as before. Initiative, concentration by hand and haggling do not know the natural 20 and 1. A total typed from real dice has no face. What a failed System shock does is said by the DM. The limit of attunement waits for P3, and the switches that say so wait for the packet they name. The server holds nobody to a rest, a critical hit or a death save (section 9).
+- **Open:** the screen for playing Combat alone rolls initiative as before. Initiative, concentration by hand and haggling do not know the natural 20 and 1. A total typed from real dice has no face. What a failed System shock does is said by the DM. The switches that say so wait for the packet they name. The server holds nobody to a rest, a critical hit or a death save (section 9).
 
 ### P3. The layer in the sheet's sums · middle · rows: 2 · waits for P1, then own species, then step 1 of "every feature live"
 
 - **Does:** a table rule's effects count on a sheet and are named there; **Carrying by steps**; **Attunement**; the line "Opportunity Attack" under Reactions follows its switch.
 - **Files:** `app/core/derive.js` **(H)**, `rules2024.js`, `items.js`, `tablerules.js`, the sheet's "why".
 - **Tests:** off after on gives the first sheet back, number for number; a hasted, loaded hero is slowed before the doubling; a hero held at Speed 0 stays there; a feature that raises attunement outlives a lower table number; a rule that names the most hit points never reaches the sums.
+- **Built.** Other than planned: the line "Opportunity Attack" fell away, for the app draws no such line. "Heavily slowed" can also mean Disadvantage on Strength, Dexterity and Constitution, with a switch of its own. The family "Magic items" came with it, with the 52 rows found in the library (M-01 to M-52); of those M-31 is built, "The party chest has a limit".
+- **Open:** a limit of attunement by proficiency bonus (the other half of B4.13). Counts came with P4. The limit of the chest is held on a player's screen, and the server does not check it.
+- **Mended after two reviews:** what a rule would move is said in words and not in names of the code; all that move alike are one line, and attacks come before single skills.
 
 ### P4. Trackers · large · rows: 35 · waits for P3
 
 - **Does:** the tracker and its form; counts on a hero, the party, an item, a foe's row; heights with words and numbers; pools a player spends; clocks tied to the campaign's clocks; a rest clears only the pools that come back on a rest.
 - **Files:** new `app/core/trackers.js`; `tablerules.js`, `app/modes/dm/mechanics.js`, the sheet (a part "Counts"), `runner.js`, `app/core/engine.js` (the long rest), `items.js`.
 - **Tests:** a count stays in bounds; a height's numbers count only from that height; a pool whose rule was off overnight is still spent; a count falls when the DM's screen hears the rest; pressing a secret count sends no notice; an item's tier moves its numbers; the simulator's measures are unchanged by the new long rest.
+- **Built:** the form ("Make a count") for a count on each hero or the whole table, a thing in a pack that grows, and points a player spends; plus and minus on Mechanics and on the Screen under Campaign; what is reached on Now, Hero, in the encounter room, on the fight's rows, in the party, in House rules, in Find and in the Story; on the Screen, that a thing can become more because its bearer has the level; the marks of a worn thing, also where a trade or the party chest shows it; the fall at a long rest or with a new day; "Wear and repair"; "Action, luck and fate points"; renown, growing items and "once in a level" as forms that are ready to be made from. A height that is not reached is sent to no player.
+- **Other than planned:** a player's points stand beside the class's own pools and not among them, so that no feature of a class meets them by name. The rows that only bring a form have no switch: what is made from them has one. A phone is sent by how much a count falls, so that it can say so.
+- **How a count falls:** a night of the whole table is told by who rests, not by the day: everybody who rests until somebody rests again is one night, and two days further on it is another in any case. So two nights on which two different halves of the party sleep, one day apart, count as one. A count pays only for what came after its fall was set, also when it is removed, stopped or hidden and comes back. A new day moves no hero of another campaign.
+- **Mended after two reviews:** a secret count that is shown reaches a slow phone (the server says so when the rule has left the DM's own record, and of two reads of a campaign the later one counts); Undo of "Made" asks when something was counted, and can be taken back; a half-filled form is kept; no more marks of wear count than the table has; a player can write a long rest for their own hero only.
+- **Open:** counts on a foe's row (P13); a clock's shape and a tie to the campaign's clocks; a skill challenge as one card with its own end (P5); firearms and special ammunition (P10); once a day by a deed; mutations; a list with a count (M-30). The rows whose rule would roll or act by itself (B5.9, B6.17, B7.9 and their like) are counted by hand and say so. The server checks no limit of marks. The fall is worked out by a screen of the DM: with none open it waits until one is. A rule that is made and left off is sent to the phones with its name, though no page of a player shows it: whether it should be is not decided. Tried in one browser only, on no real phone.
 
 ### P5. Rules as words, and catching them from books · large · rows: 36 · waits for P1, the PDF reader under way, and the "workshop" of "every feature live"
 
@@ -911,6 +920,7 @@ A table rolled at a moment (a critical hit, a natural 1, dropping to 0, a cast).
 A lasting thing with stages and a save at each rest or day: lasting poisons, diseases, a weapon's coating, a bite that changes the hero.
 - **Files:** `app/core/trackers.js`, `strikes.js`, `tools/giving.py`.
 - **Test:** a stage that lowers the most hit points is an effect that is laid, and the server books it.
+- **Built early, of E27:** "Give an effect" can lower the most hit points. Bites of one name add up, a long rest gives the maximum back unless the DM says that it lasts, and it stays at 1 or more. What it could not take for that does not come back either. **Open of E27:** a score that is drained, years, and reading the amount out of a stat block.
 
 ### P10. Creatures and vehicles tied to a hero · large · rows: 12 · waits for own classes
 

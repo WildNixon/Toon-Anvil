@@ -3,9 +3,9 @@
  * is, what the book says, who is there, and the chapters. Getting ready is the
  * app's lines for all that the book leaves open, or a model that writes them.
  *
- * And three parts of the world that the Deck did not have: what comes if nobody
- * stops it, the house rules, and the counters many campaigns want. deck.js puts
- * them where they belong.
+ * And four parts of the world that the Deck did not have: what comes if nobody
+ * stops it, what the table counts, the house rules, and the counters many
+ * campaigns want. deck.js puts them where they belong.
  */
 
 import { el, getState, giveBack, keepsPlace, toast } from '../../core/store.js';
@@ -24,7 +24,11 @@ import { along } from './voice.js';
 import { openQuests, stageQuests } from './quests.js';
 import { eventsOf } from './days.js';
 import { lineOf } from '../../core/timeline.js';
-import { goTo, bookLink, named, openOnDeck } from './shared.js';
+import { goTo, bookLink, named, openAt, openOnDeck } from './shared.js';
+import { heroesHere } from '../../core/session.js';
+import { calledAt, readyThings } from '../../core/trackers.js';
+import { allCounts, press } from './counting.js';
+import { state as fight } from './runner.js';
 import { goHeight } from './heights.js';
 import { personRow } from './region.js';
 import { fits, listed, tuck, work } from './desk-fit.js';
@@ -46,6 +50,29 @@ const COUNTERS = [['Water', 8], ['Food', 8], ['Suspicion', 6], ['Riders behind t
 export function counterButtons(clocks, add) {
   return el('div', { class: 'btnrow counters' }, el('span', { class: 'muted fine' }, 'Or one that many campaigns count:'),
     COUNTERS.filter(([n]) => !clocks.some((c) => c.label === n)).map(([n, size]) => btn(n, () => add(n, size), { name: `Count ${n.toLowerCase()}`, keep: `scr:count:${n}` })));
+}
+
+/* ------------------------------------------------------------------ */
+/* what the table counts                                               */
+/* ------------------------------------------------------------------ */
+
+/** Stress, a standing, a doom: rules of the table that hold a number. They are made on the page Mechanics.
+ * On the world, and while the session runs on the place as well. */
+export function countsBox(S) {
+  const inFight = fight.started ? (fight.combatants || []).map((c) => c.characterId).filter(Boolean) : [];
+  const { heroes } = heroesHere(getState().characters || [], inFight);
+  const step = (rule, hero, by) => press(S.campaign, rule, hero, by, { fight });
+  const rows = allCounts(getState(), heroes, step, (rule) => (S.run ? null
+    : btn('Change it', () => openAt('dm-mechanics', rule.own ? `change:${rule.id}` : rule.id), { name: `Change ${rule.name}` })));
+  // A thing that grows by level waits for the DM's press, and that is on Mechanics.
+  for (const { rule, hero, item, level, height } of readyThings(getState().tableRules, S.campaign.tableRules?.own, heroes)) {
+    rows.push(el('div', { class: 'count-row is-thing' }, el('span', { class: 'grow' }, `${hero.name || 'Unnamed'} is level ${level}: ${item.name} can become more. ${calledAt(height)}`),
+      btn('Open it', () => openAt('dm-mechanics', rule.id), { name: `Open ${rule.name}` })));
+  }
+  // Where nothing is counted there is nothing to press: the first one is made on Mechanics.
+  if (!rows.length) return null;
+  return box('Counts', rows,
+    S.run ? null : el('div', { class: 'btnrow' }, btn('Make a count', () => openAt('dm-mechanics', 'make'), { kind: 'small', keep: 'scr:makecount' })));
 }
 
 /* ------------------------------------------------------------------ */
@@ -253,12 +280,13 @@ export function placeTab(S, desk) {
   const its = box('Its people', people.length ? people.slice(0, 8).map((p) => personRow(S, p)) : fine('Nobody is named here.'),
     others.length ? fold('place-others', `Everybody else (${others.length})`, [...others.slice(0, MANY).map((p) => personRow(S, p)), others.length > MANY ? fine(`And ${others.length - MANY} more in the World book.`) : null]) : null);
   const quests = openQuests(S.campaign, of) ? stageQuests(S.campaign, of) : null;
+  const counts = S.run ? countsBox(S) : null;
   const only = secrets.length ? box('What only you know', secrets.slice(0, MANY).map((p) => el('p', { class: 'scr-said' }, bookLink('pages', p.id, p.name || 'No name')))) : null;
   if (fits(S)) {
-    return work('place', { about: S.scene?.id, left: [placeHead(S, desk), book], right: [its, quests, mapsBox(S, desk)], folds: [
+    return work('place', { about: S.scene?.id, left: [placeHead(S, desk), book], right: [its, counts, quests, mapsBox(S, desk)], folds: [
       tuck('chapters', 'Chapters', S.chapter.top ? `${S.chapter.top.name || 'No name'}, and every other scene` : 'Every scene of the adventure', chaptersBox(S)),
       only && tuck('secrets', 'What only you know', listed(secrets.map((p) => p.name || 'No name'), 2), only)] });
   }
   return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, placeHead(S, desk), S.run ? null : readyBox(S), book),
-    el('div', { class: 'cockpit-rail' }, its, mapsBox(S, desk), quests, chaptersBox(S), only));
+    el('div', { class: 'cockpit-rail' }, its, counts, mapsBox(S, desk), quests, chaptersBox(S), only));
 }

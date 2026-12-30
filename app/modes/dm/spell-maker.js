@@ -20,7 +20,7 @@ import {
 import { copyForm, readSpell, recordForm } from '../../core/spellread.js';
 import { HOW_GOOD, spellPower, spellPowers } from '../../homebrew/spell-power.js';
 import {
-  KIND, isName, keyOf, lookAtPack, missingSpells, namesSpell, otherName, packFile, readPack, spellCalled, spellsNamedBy,
+  KIND, isName, keyOf, leaveOut, lookAtPack, missingSpells, namesSpell, otherName, packFile, readPack, spellCalled, spellsNamedBy,
 } from '../../core/spellshelf.js';
 import { askSheet, field } from '../../ui/kit.js';
 
@@ -214,6 +214,13 @@ export async function callIt(name, target) {
   const { record, say } = otherName(name, target, read.spells);
   if (!record) return bad(say, 'warn');
   try { await db.put(KIND, record); return good(`${record.name} is ${record.sameAs} from now on`); } catch (err) { return bad(notSaved(err)); }
+}
+
+/** A missing spell that this table does without: nothing that names it waits for it any more. */
+export async function leaveItOut(name) {
+  const { record, say } = leaveOut(name, read.spells);
+  if (!record) return bad(say, 'warn');
+  try { await db.put(KIND, record); return good(`${record.name} is left out. No feature waits for it any more`); } catch (err) { return bad(notSaved(err)); }
 }
 
 /** Whether the players see a spell that is here is never changed by a file (lookAtPack() in core/spellshelf.js): it may have been shown or kept back since. */
@@ -468,11 +475,12 @@ function missingPanel(act, redraw) {
   const list = missingSpells(read.homebrew, read.spells, read.records);
   const box = el('section', { class: 'panel rivets', 'aria-label': 'Missing spells' }, el('h3', {}, `Missing spells (${list.length})`));
   if (!list.length) {
-    box.append(el('p', { class: 'empty' }, 'Every spell that your homebrew names is here.'));
+    const out = read.records.filter((r) => isName(r) && r.leftOut).length;
+    box.append(el('p', { class: 'empty' }, out ? `No spell is missing. ${out} ${out === 1 ? 'is' : 'are'} left out, see below.` : 'Every spell that your homebrew names is here.'));
     return box;
   }
   const names = (by) => { const said = by.slice(0, 3).map((b) => b.name); return by.length > 3 ? `${said.join(', ')} and ${by.length - 3} more` : inWords(said); };
-  box.append(el('p', { class: 'muted' }, 'Your homebrew names these, and no book here has them. A hero who should have one cannot cast it yet.'),
+  box.append(el('p', { class: 'muted' }, 'Your homebrew names these, and no book here has them. A hero who should have one cannot cast it yet. One that you leave out is gone from their sheets, and you can ask for it again below.'),
     el('ul', { class: 'drawer-list' }, list.map((m) => el('li', { class: 'drawer-thing', 'data-missing': m.name }, el('h4', {}, m.name), el('p', { class: 'muted' }, `Named by ${names(m.by)}.`),
       el('div', { class: 'btnrow' }, button('Make it', m.name, async () => { if (await mayLeave()) { start({ ...blankForm(), name: m.name }); toMaker(redraw); } }),
         button('It is called ...', m.name, async () => {
@@ -483,7 +491,7 @@ function missingPanel(act, redraw) {
               el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(box_.value) }, 'That is the one')];
           });
           if (target) act(`call:${m.name}`, () => callIt(m.name, target));
-        }))))));
+        }), button('Leave it out', m.name, () => act(`call:${m.name}`, () => leaveItOut(m.name))))))));
   return box;
 }
 
@@ -492,7 +500,8 @@ const comesOut = (where) => `The players do not know this name. Once it is gone,
 
 function ownPanel(act, redraw) {
   const own = read.records.filter((r) => !isName(r)).sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
-  const names = read.records.filter(isName);
+  const names = read.records.filter((r) => isName(r) && !r.leftOut);
+  const gone = read.records.filter((r) => isName(r) && r.leftOut);
   const box = el('section', { class: 'panel rivets', 'aria-label': 'Your spells' }, el('h3', {}, `Your spells (${own.length})`));
   if (!own.length) box.append(el('p', { class: 'empty' }, 'You have made none yet. A spell you keep is in every list where the book\'s are.'));
   box.append(el('ul', { class: 'drawer-list' }, own.map((r) => (r._error ? el('li', { class: 'drawer-thing' }, el('h4', {}, 'A spell that cannot be read'), el('p', {}, `Its file (${r.id}) is damaged. A daily copy can be put back in Settings.`))
@@ -524,6 +533,10 @@ function ownPanel(act, redraw) {
           el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(true) }, 'Forget it')], 'Leave it');
         if (yes) act(n.id, () => removeSpell(n));
       }))))));
+  }
+  if (gone.length) {
+    box.append(el('h4', {}, 'Left out for good'), el('ul', { class: 'drawer-list' }, gone.map((n) => el('li', { class: 'drawer-thing' }, el('p', {}, el('strong', {}, n.name)),
+      el('div', { class: 'btnrow' }, button('Ask for it again', n.name, () => act(n.id, async () => { const out = await removeSpell(n); return out.ok ? good(`${n.name} is asked for again`) : out; })))))));
   }
   return box;
 }

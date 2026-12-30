@@ -402,6 +402,28 @@ class Shelf(unittest.TestCase):
           say([at(one), at(two), at(none), shelf.withNames(none, [], all) === none, none[1] === brew[1]]);""")
         self.assertEqual(got, ["Fireball", "Burning Hands", "Old Fire", True, True])
 
+    def test_one_that_is_left_out_is_asked_for_no_more(self):
+        got = self.shelf("""const gone = shelf.leaveOut('Old Fire', all).record; const rec = [made.buff, gone];
+          const now = shelf.withNames(brew, rec, all); const at = (b) => b[1].features[0].effects[0].byLevel['3'];
+          const fire = { ...made.words, id: 'old-fire', name: 'Old Fire' };
+          say([gone, shelf.isName(gone), shelf.missingSpells(brew, all, rec).map((m) => m.name), at(now), shelf.withNames(now, rec, all) === now, now[0] === brew[0], at(brew),
+            at(shelf.withNames(now, [], all)), at(shelf.withNames(brew, [...rec, fire], [...all, fire])), shelf.leftOut(rec), shelf.leaveOut('Fireball', all).say, shelf.leaveOut(' ', all).say]);""")
+        self.assertEqual(got[0], {"id": "called-old-fire", "name": "Old Fire", "sameAs": "Old Fire", "leftOut": True, "custom": True})
+        self.assertEqual(got[1:3], [True, ["Moss Bed"]])
+        self.assertNotIn("Old Fire", got[3])
+        self.assertEqual(len(got[3]), 1)
+        self.assertEqual(got[4:6], [True, True])
+        for still in got[6:9]:
+            self.assertIn("Old Fire", still, "nothing is saved, it can be asked for again, and a spell of that name comes first")
+        self.assertEqual(got[9], ["Old Fire"])
+        self.assertTrue(got[10] and got[11])
+
+    def test_one_that_is_left_out_goes_along_in_a_pack(self):
+        got = self.shelf("""const gone = shelf.leaveOut('Old Fire', all).record; const { rows } = shelf.readPack(JSON.stringify(shelf.packFile([made.attack, gone])));
+          const look = (own, r = rows) => shelf.lookAtPack(r, { books: spells, own }).map((x) => [x.state, x.record.leftOut === true]);
+          say([look([]), look([gone]), look([{ id: 'called-old-fire', name: 'Old Fire', sameAs: 'Fireball', custom: true }]), look([], [{ ...gone, name: 'Fireball' }, { ...gone, evil: 1 }])]);""")
+        self.assertEqual(got, [[["new", False], ["new", True]], [["new", False], ["same", True]], [["new", False], ["differs", True]], [["no", False], ["new", True]]])
+
     def test_whether_it_comes_again_is_kept_only_where_it_can(self):
         got = self.shelf("""const f = { ...work.blankForm(), ...base, ...FORMS.half, lasts: 'minutes', lastsN: '1' };
           const how = (more) => work.recordOf({ ...f, ...more }).how;

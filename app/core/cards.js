@@ -11,14 +11,15 @@
 export const KINDS = {
   save: { now: true },
   check: { now: true },
-  turn: { now: true },
   // Behind a save: the save is in that fight.
+  turn: { now: true, second: true },
   fight: { now: true, second: true },
   trade: {},
   letter: {},
   note: { together: (n) => `${n} things from the DM` },
   item: { together: (n) => `${n} things for your pack` },
   level: {},
+  hero: {},
   talk: {},
   word: { together: (n) => `${n} words for you` },
 };
@@ -44,7 +45,8 @@ export function later(cards, id) {
  * number: then what was put off, or held back, comes up all the same.
  */
 export function stack(cards, { myTurn = false, asked = false } = {}) {
-  const order = [...cards].sort((a, b) => rank(b) - rank(a) || (a.late || 0) - (b.late || 0));
+  // The number pressed under a card that is up puts that one behind the others, also when it is urgent.
+  const order = [...cards].sort((a, b) => (asked ? Boolean(a.late) - Boolean(b.late) : 0) || rank(b) - rank(a) || (a.late || 0) - (b.late || 0));
   const may = order.filter((c) => asked || isUrgent(c) && !c.late || !myTurn && !c.late);
   const first = may[0];
   if (!first) return { up: null, waiting: cards.length };

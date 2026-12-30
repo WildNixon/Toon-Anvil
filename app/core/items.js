@@ -11,6 +11,8 @@
 
 import { ABILITIES, slug } from './rules2024.js';
 import { dataFile } from './db.js';
+import { effectsFor } from './tablerules.js';
+import { gone, standOf } from './trackers.js';
 import { readRolls } from './tilts.js';
 import { isVeiled } from './veil.js';
 
@@ -32,7 +34,46 @@ const ASKS = new Set(ITEM_RULES.attunement || []);
 export const needsAttunement = (item) => !isVeiled(item) && Boolean(item?.attunement ?? ASKS.has(itemKey(item)));
 
 /** Is it in use the way its rules ask: equipped, and attuned to where it needs that? */
-const inUse = (it) => Boolean(it.equipped && (!needsAttunement(it) || it.attuned));
+export const inUse = (it) => Boolean(it.equipped && (!needsAttunement(it) || it.attuned));
+
+/* ---------- what the table counts on a thing ---------- */
+
+/** What marks of wear are laid on: weapons, armor and shields. */
+export const canWear = (it) => it?.kind === 'weapon' || it?.kind === 'armor' || isShield(it || {});
+
+/**
+ * What the marks on a thing take off it, or null while the table does not play
+ * by wear or nothing is marked: { n, most, attack, damage, ac, broken }.
+ */
+export function wearOf(item, rules) {
+  const rule = rules?.get('wear');
+  if (!rule?.state.on || !standOf(item, 'wear') || !canWear(item) || isVeiled(item)) return null;
+  const s = rule.state.settings;
+  const n = Math.min(standOf(item, 'wear'), s.most);       // the most may have come down since: the marks stay on the thing
+  const off = (yes) => (yes ? n : 0);
+  const weapon = item.kind === 'weapon';
+  return { n, most: s.most, attack: off(weapon && ['attack', 'both'].includes(s.weapon)), damage: off(weapon && ['damage', 'both'].includes(s.weapon)),
+    ac: off(!weapon && s.armor === 'ac'), broken: s.end === 'broken' && n >= s.most };
+}
+
+/** "2 of 3 marks, -2 to attack rolls", for a thing that has any, or ''. */
+export function wearSays(item, rules) {
+  const w = wearOf(item, rules);
+  if (!w) return '';
+  const off = w.broken ? ['of no use until it is mended']
+    : [w.attack ? `\u2212${w.attack} to attack rolls` : '', w.damage ? `\u2212${w.damage} to damage` : '', w.ac ? `\u2212${w.ac} to Armor Class` : ''].filter(Boolean);
+  return [`${w.n} of ${w.most} marks`, ...off].join(', ');
+}
+
+/** The hero as the sheet counts them: what is worn out and may not be used so is not in use. The same hero when nothing is. */
+export const inUsableGear = (hero, rules) => (rules?.get('wear')?.state.on && (hero.inventory || []).some((it) => it.equipped && wearOf(it, rules)?.broken)
+  ? { ...hero, inventory: hero.inventory.map((it) => (it.equipped && wearOf(it, rules)?.broken ? { ...it, equipped: false } : it)) } : hero);
+
+/** What things that grow give their bearer now: one feature for each thing and each of its rules. */
+export const grownThings = (hero, rules) => (rules?.list || []).filter((r) => r.on === 'item' && r.own && r.state.on && !r.secret)
+  .flatMap((r) => (hero.inventory || []).filter((it) => inUse(it) && !isVeiled(it) && standOf(it, r.id))
+    .map((it) => ({ id: `rule:${r.id}:${it.id}`, name: it.name, text: gone(r, standOf(it, r.id)), effects: effectsFor(r, standOf(it, r.id)) })))
+  .filter((f) => f.effects.length);
 
 /**
  * Every named thing in the pack, once, with whether its rules count.
@@ -209,7 +250,8 @@ export function canAttune(character, item, derived, note = '') {
   const have = Number(derived?.attuned) || 0;
   const limit = Number(derived?.attunementLimit) || 3;
   if (have >= limit) {
-    return { ok: false, reason: 'limit', says: `Attuned to ${have} things already. End one first.` };
+    return { ok: false, reason: 'limit', says: have > limit
+      ? `Attuned to ${have} things already, and this table allows ${limit}. End ${have - limit + 1} first.` : `Attuned to ${have} things already. End one first.` };
   }
   return { ok: true, reason: 'ok', says: '' };
 }

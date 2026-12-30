@@ -12,6 +12,7 @@ import re
 import unittest
 
 import tests.test_link as link
+from tests._harness import without_chance
 from tests.doors import hero_page, roll_check
 from tests.test_items import NODE, Screens, ask
 from tests.test_link import hero
@@ -161,7 +162,7 @@ window.EventSource = class extends Own { constructor(...a) { super(...a); this.a
         """Every word the server sent this page, by request and by stream."""
         words = page.evaluate("() => window.streamed")
         self.assertTrue(words, "this reads what the page is sent")
-        return words + [r.text() for r in page.sent if r.status == 200]
+        return [without_chance(w) for w in words + [r.text() for r in page.sent if r.status == 200]]
 
     def desk(self):
         page = self.opened("dm-stage", self.dm, "dm")

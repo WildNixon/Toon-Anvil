@@ -14,7 +14,7 @@
  * player's.
  */
 
-import { classNamed, el, getState, inWords, keeping, sign, toast } from '../../core/store.js';
+import { classNamed, el, getState, inTurn, inWords, keeping, sign, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
 import { countedWords } from '../../core/items.js';
 import { ABILITIES, ABILITY_NAMES, SKILLS, fromCopper, slug, toCopper } from '../../core/rules2024.js';
@@ -24,7 +24,10 @@ import {
   CHECK_TYPES, askWords, callLines, chanceOf, closeLine, heroCheck, isCheck, madeIt, newCall, readCalls, takeCheckRolls, tally, usualAbility,
 } from '../../core/checks.js';
 import { tiltWords } from '../../core/tilts.js';
-import { logAll, logOf, query, subscribe as onLogged } from '../../core/events.js';
+import { standingAt } from '../../core/trackers.js';
+import { changeRecord, db } from '../../core/db.js';
+import { readHeroes } from '../../core/hand.js';
+import { logAfter, logAll, logOf, query, subscribe as onLogged } from '../../core/events.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { isVeiled } from '../../core/veil.js';
@@ -121,8 +124,11 @@ export function partyPanel(characters, sources, { packs = false, saves: open = t
     const fill = el('span', { class: `hp-fill is-${state}` });
     fill.style.width = `${Math.max(0, Math.min(100, frac * 100))}%`;
     const said = [...r.conditions, r.exhaustion ? `exhaustion ${r.exhaustion}` : null].filter(Boolean);
+    const stands = standingAt(getState().tableRules, r.id, getState().ruleCounts);
     const who = heroCell(characters[i], r);
     if (said.length) who.append(el('div', { class: 'party-said' }, said.join(', ')));
+    // What they stand at may be a good thing, so it is not in the colour of harm.
+    if (stands.length) who.append(el('div', { class: 'party-stands muted' }, stands.join(', ')));
     main.append(el('tr', {}, who,
       el('td', { class: 'party-hp' }, el('span', { class: `mono hp-${state}` }, `${r.hp.current}/${r.hp.max}`),
         el('span', { class: 'hp-track is-still', 'aria-hidden': 'true' }, fill)),
@@ -145,7 +151,7 @@ export function partyPanel(characters, sources, { packs = false, saves: open = t
   }
   panel.append(el('details', { class: 'desk-fold', open: open || null, 'data-keep': 'party:saves', 'data-opened': String(open) },
     el('summary', {}, 'Saving throws'), saves));
-  if (packs) panel.append(checkFold(party, sources?.equipment));
+  if (packs) panel.append(checkFold(party, sources?.equipment), inspiredFold(characters));
 
   const about = el('dl', { class: 'party-about' });
   for (const r of rows) {
@@ -159,6 +165,43 @@ export function partyPanel(characters, sources, { packs = false, saves: open = t
   // For the DM's desk. The players' Party screen draws this panel too.
   if (packs) panel.append(packsFold(characters));
   return panel;
+}
+
+const oneByOne = inTurn();
+/** Heroic Inspiration from the DM's hand. The hero is read as they are now: a phone may have moved first. */
+async function inspire(id, give) {
+  let moved = false;
+  const next = await changeRecord('characters', { id }, (c) => {
+    moved = Boolean(c.inspiration) !== give;
+    return { ...c, inspiration: give };
+  }, { sure: ['inspiration'], read: async () => {
+    const now = await db.get('characters', id);
+    if (!now) throw new Error('That hero is not here any more.');
+    return now;
+  } });
+  if (moved) await logAfter(give ? 'inspiration_gained' : 'inspiration_spent', { by: 'dm' }, { characterId: id });
+  await readHeroes();
+  if (!moved) toast(give ? `${next.name} has it already, and can have only one` : `${next.name} has none any more`, 'warn');
+}
+
+/** Who has Heroic Inspiration, with a button for each to give it or take it back. */
+function inspiredFold(heroes) {
+  const fold = el('details', { class: 'desk-fold', 'data-keep': 'party:inspired', 'data-opened': 'false' });
+  const draw = () => {
+    const now = heroes.map((h) => heroOf(h.id) || h);
+    const [have, lack] = [now.filter((h) => h.inspiration), now.filter((h) => !h.inspiration)];
+    const name = (h) => h.name || 'Unnamed';
+    fold.replaceChildren(el('summary', {}, `Heroic Inspiration: ${have.length ? inWords(have.map(name)) : 'nobody'}`),
+      el('div', { class: 'btnrow' }, now.map((h) => el('button', { class: 'act ghost small', type: 'button', 'data-keep': `party:inspire:${h.id}`,
+        onClick: () => press(h, !h.inspiration) }, h.inspiration ? `Take it back from ${name(h)}` : `Give it to ${name(h)}`))),
+      ...(have.length && lack.length ? [el('p', { class: 'fine' }, 'A hero can have only one. Who would get a second can pass it on to a hero who has none.')] : []));
+  };
+  const press = async (h, give) => {
+    try { await oneByOne(() => inspire(h.id, give), h.id); } catch (err) { toast(`Nothing changed for ${h.name || 'that hero'}. ${err.message}`, 'bad'); }
+    if (fold.isConnected) keeping(fold, draw);
+  };
+  draw();
+  return fold;
 }
 
 /**

@@ -440,3 +440,8 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
 .rest-over input { flex: none; width: 22px; height: 22px; margin: 0; }
 :where([data-seat='player']) .hero-inspired:not(.is-lit) .pixel-art { filter: grayscale(1); opacity: .45; }
 :where([data-seat='player']) .spell-name > summary > .pixel-art { vertical-align: middle; margin-right: 8px; }
+.item-marks { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+:where([data-seat='player']) .item-name .item-worn { color: var(--ink); font-weight: 600; }
+:where([data-seat='player']) .item-name .item-grown, :where([data-seat='player']) .item-name .item-grown-does { color: var(--ink); }
+.room-counts { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--etch); }
+:where([data-seat='player']) .count-note { margin: 4px 0; }

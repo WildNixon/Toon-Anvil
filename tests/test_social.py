@@ -469,6 +469,52 @@ class AMove(Talks):
         self.assertEqual(set(words["tokens"]), set(table.TOKEN_KINDS))
 
 
+class TheAppsOwnWords(Talks):
+    """What a kind of person says, wants and will not hear is in the app's own files: the DM's half is the DM's."""
+    DMS = "/data/social-dm.json"
+
+    def test_a_player_is_not_given_the_dms_words(self):
+        for who, token in (("a player", self.ann), ("nobody seated", None), ("a token that is none", "x" * 40)):
+            for how in ("GET", "HEAD"):
+                res = self.request(how, self.DMS, token=token)
+                self.assertEqual(res.status, 404, f"{who}, {how}")
+                self.assertNotIn(b"archetypes", res.raw, who)
+                self.assertNotIn("ETag", res.headers, who)
+        res = self.get(self.DMS, token=self.dm)
+        self.assertEqual(res.status, 200)
+        self.assertIn("keeper", res.body["archetypes"])
+
+    def test_no_spelling_gets_round_it(self):
+        self.assertTrue((ROOT / "app" / "data" / "social-dm.json").is_file())
+        for path in (f"{self.DMS}?v=1", "/data/./social-dm.json", "//data/social-dm.json", "/data/social%2ddm.json", "/data/x/../social-dm.json",
+                     "/data/%2e%2e/data/social-dm.json", "/DATA/SOCIAL-DM.JSON", "/data/social-dm.json.", "/data/social-dm.json/",
+                     "/data/social-dm.json%20", "/data/", "/examples/../app/data/social-dm.json", "/samples/../app/data/social-dm.json",
+                     "/library/../app/data/social-dm.json"):
+            res = self.get(path, token=self.ann)
+            self.assertNotIn(b"archetypes", res.raw, path)
+            self.assertNotIn(b"oathkeeper", res.raw, path)
+        self.assertEqual(self.get(self.DMS, token=self.ann, headers={"Range": "bytes=0-99"}).status, 404)
+
+    def test_asking_whether_it_is_still_good_gets_nothing(self):
+        mark = {"If-None-Match": self.get(self.DMS, token=self.dm).headers["ETag"]}
+        self.assertEqual(self.get(self.DMS, token=self.dm, headers=mark).status, 304)
+        self.assertEqual(self.get(self.DMS, token=self.ann, headers=mark).status, 404)
+
+    def test_with_no_table_it_is_this_computers(self):
+        self.assertEqual(self.get(self.DMS).status, 404, "a table is open: here too it takes the seat")
+        self.post("/api/table/close", {}, token=self.dm)
+        self.assertEqual(self.get(self.DMS).status, 200)
+        with mock.patch.object(serve.Handler, "_is_local", lambda h: False):
+            self.assertEqual(self.get(self.DMS).status, 404, "a phone that waits for the table")
+
+    def test_what_everybody_gets_holds_no_kind_of_person(self):
+        res = self.get("/data/social.json", token=self.ann)
+        self.assertEqual(sorted(res.body), ["about", "approaches", "stances", "tokens", "v"])
+        for kind in RULES["archetypes"].values():
+            for said in (*kind["objections"], *kind["motivations"], *kind["pitfalls"]):
+                self.assertNotIn(said["text"].encode(), res.raw)
+
+
 class WhatItLeaves(Talks):
     def used(self, i, to, hero="ann"):
         return {"id": f"scn-abc:s{i}", "ts": AT, "type": "secret_used", "characterId": hero, "for": to,

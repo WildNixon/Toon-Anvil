@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.18.1';
+const VERSION = 'toon-anvil-v3.19.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -95,6 +95,7 @@ const SHELL = [
   './ui/fight-begins.js',
   './ui/quick.js',
   './ui/cards.js',
+  './ui/buzz.js',
   './ui/press.js',
   './core/places.js',
   './core/heights.js',
@@ -123,6 +124,8 @@ const SHELL = [
   './modes/dm/social.js',
   './ui/components/sceneside.js',
   './data/social.json',
+  // The DM's: at an open table it is refused here, and a DM's page brings it (keepDmsFiles in core/db.js).
+  './data/social-dm.json',
   './core/veil.js',
   './ui/trade.js',
   './modes/dm/trades.js',
@@ -154,6 +157,7 @@ const SHELL = [
   './ui/taps.js',
   './modes/sheet/words.js',
   './modes/sheet/use.js',
+  './modes/sheet/marks.js',
   './core/session.js',
   './core/live.js',
   './core/rng.js',
@@ -165,6 +169,9 @@ const SHELL = [
   './core/awake.js',
   './core/spoken.js',
   './core/tablerules.js',
+  './core/trackers.js',
+  './core/falls.js',
+  './ui/counts.js',
   './core/ruledesk.js',
   './core/charges.js',
   './core/adventure.js',
@@ -216,6 +223,7 @@ const SHELL = [
   './modes/fight/phone.js',
   './core/forecast.js',
   './core/commands.js',
+  './core/foemagic.js',
   './core/foeodds.js',
   './modes/pack/pack.js',
   './modes/sheet/sheet.js',
@@ -261,6 +269,8 @@ const SHELL = [
   './modes/dm/setup-mode.js',
   './modes/dm/dm.css',
   './modes/dm/mechanics.js',
+  './modes/dm/rule-form.js',
+  './modes/dm/counting.js',
   './modes/dm/mechanics.css',
   './modes/dm/deck.js',
   './modes/dm/heights.js',
@@ -364,6 +374,7 @@ const SHELL = [
   './modes/dm/whose-people.js',
   './modes/dm/generators.js',
   './modes/settings/settings.js',
+  './modes/settings/credits.js',
   './modes/settings/sounds.js',
   './modes/table/table.js',
   './modes/table/board.js',

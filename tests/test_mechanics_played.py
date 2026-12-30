@@ -11,6 +11,7 @@ import json
 import unittest
 
 from tests._harness import hurt
+from tests import _phone_pack as pack
 from tests.doors import hero_page, hub
 from tests.test_items import data
 from tests.test_link import hero
@@ -273,6 +274,145 @@ class TheRest(Played):
         self.assertEqual((now["hitDice"]["spent"], now["hp"]["current"]), ({"fighter": 3}, 4 + 6 + 2))
 
 
+class ThePack(Played):
+    def test_the_limit_of_attunement(self):
+        rings = [{"id": f"i{n}", "name": f"Ring {n}", "qty": 1, "kind": "magic", "attunement": True, "attuned": n < 3} for n in range(4)]
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "inventory": rings})
+        kim = self.open("pack", token=self.kim)
+        self.shows(kim, "3 of 3", ".is-pack")
+        page = self.mech()
+        page.click(".mech-tabs button:text-is('All rules')")
+        self.rule(page, "attunement", "Magic items")
+        page.fill(".mech-number input", "2")
+        self.shows(page, "Kim Ironhand has 3 items attuned, and 2 is the most. Nothing is taken off.", ".mech-dry")
+        self.assertIn("Items they may attune to from 3 to 2", self.side(page))
+        self.change("attunement", "Magic items", limit=2)
+        self.shows(kim, "3 of 2", ".is-pack")
+        self.shows(kim, "One more than this table allows. Nothing is taken off.", ".is-pack")
+        self.assertEqual([i["attuned"] for i in self.disk("characters", "kim")["inventory"]], [True, True, True, False])
+        self.change("attunement", "Magic items", limit=4)
+        self.shows(kim, "3 of 4", ".is-pack")
+        self.assertNotIn("Nothing is taken off", kim.inner_text(".is-pack"))
+
+
+    def test_carrying_by_steps(self):
+        # Strength 16: 240 pounds is the most, a third is 80 and two thirds are 160.
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "inventory": [
+            {"id": "ls", "name": "Longsword", "kind": "weapon", "category": "Martial Melee Weapons", "damage": "1d8 slashing", "equipped": True, "qty": 1, "weight": "3 lb."},
+            {"id": "an", "name": "Anvil", "kind": "gear", "qty": 1, "weight": "100 lb."}]})
+        kim = self.phone(MID)
+        speed = ".h-number:has-text('Speed') strong"
+        self.assertEqual(kim.inner_text(speed), "30")
+        page = self.mech()
+        page.click(".mech-tabs button:text-is('All rules')")
+        self.rule(page, "carrying-by-steps", "Gear and loads")
+        self.shows(page, "Kim Ironhand: Speed from 30 ft to 20 ft; The load from encumbered to slowed", ".mech-dry")
+        self.change("carrying-by-steps", "Gear and loads", "Turn it on")
+        self.shows(kim, "feet, slowed", "main .hero-vitals")
+        self.assertEqual(kim.inner_text(speed), "20")
+        hero_page(kim, "defences")
+        self.shows(kim, "Carrying by steps: speed -10 feet", "main")
+        self.house(kim)
+        self.shows(kim, "Lay something down and your Speed is back.", ".house")
+        kim.click(".action-sheet button:text-is('Close')")
+        hero_page(kim, "defences")
+        self.change("carrying-by-steps", "Gear and loads", first="quarter", firstBy=5, second="half", secondBy=10)
+        self.shows(kim, "Carrying by steps: speed -5 feet", "main")
+        rec = self.disk("characters", "kim")
+        rec["inventory"][1]["weight"] = "125 lb."
+        self.put("/api/characters/kim?changed=inventory", rec, token=self.dm)
+        self.shows(kim, "Carrying by steps: speed -10 feet, and disadvantage on Strength, Dexterity and Constitution rolls", "main")
+        self.assertTrue(self.attack(kim)["disadvantage"])
+        self.shows(kim, "a heavy load", "#rollcards")
+        hero_page(kim, "defences")
+        self.change("carrying-by-steps", "Gear and loads", harder=False)
+        self.until(kim, "() => { const t = document.querySelector('main').innerText; return t.includes('speed -10 feet') && !t.includes('feet, and disadvantage'); }")
+        kim = self.open("pack", token=self.kim)
+        self.shows(kim, "Heavily slowed", ".is-pack")
+        self.change("carrying-by-steps", "Gear and loads", "Turn it off")
+        self.shows(kim, "Encumbered", ".is-pack")
+
+
+    def chest(self, kim):
+        pack.trades(kim)
+        self.press(kim, "Party chest")
+
+    def test_the_party_chest_has_a_limit(self):
+        # Kim and Ann can each carry 240 pounds, and Kim has 600.
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "inventory": [{"id": "an", "name": "Anvil", "kind": "gear", "qty": 3, "weight": "200 lb."}]})
+        self.change("chest-limit", "Gear and loads", "Turn it on")
+        kim = self.open("pack", token=self.kim)
+        self.chest(kim)
+        self.shows(kim, "Holds 0 of 240 lb.", ".trade-cols")
+        kim.click(".trade-thing label:has-text('Anvil')")
+        go = kim.locator(".action-sheet button.sheet-act").first
+        kim.fill("[aria-label='How many Anvil']", "3")
+        self.shows(kim, "The party chest would hold 600 lb, and all heroes together can still carry 480 lb. The DM can still put it in.", ".trade-sum")
+        self.assertTrue(go.is_disabled())
+        kim.fill("[aria-label='How many Anvil']", "1")               # 200 in it, and Ann's 240 are free
+        self.until(kim, "() => !document.querySelector('.trade-sum').innerText.includes('would hold')")
+        self.assertFalse(go.is_disabled())
+        kim.click(".action-sheet button:text-is('Close')")
+        self.change("chest-limit", "Gear and loads", "Turn it off")
+        self.until(kim, "async () => !(await import('/core/store.js')).sources().tableRules.get('chest-limit').state.on")
+        self.chest(kim)
+        kim.wait_for_selector(".trade-thing")
+        self.assertNotIn("Holds", kim.inner_text(".trade-cols"))
+
+
+class WhatIsCounted(Played):
+    """The counts a DM makes are in tests/test_trackers_played.py. These two are ready."""
+
+    def sheet(self, kim):
+        return kim.evaluate("""async () => { const d = (await import('/core/store.js')).getState().derived;
+            const w = d.attacks.find((a) => a.name === 'Longsword'); return [w?.attackBonus ?? null, w?.damageBonus ?? null, d.ac]; }""")
+
+    def test_wear_and_repair(self):
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "inventory": [
+            {"id": "ls", "name": "Longsword", "kind": "weapon", "category": "Martial Melee Weapons", "damage": "1d8 slashing", "equipped": True, "qty": 1},
+            {"id": "cm", "name": "Chain Mail", "kind": "armor", "category": "Heavy Armor", "ac": "16", "equipped": True, "qty": 1}]})
+        kim = self.open("pack", token=self.kim)
+        kim.wait_for_selector(".p-thing")
+        pack.thing(kim, "Longsword")
+        self.assertEqual(kim.locator(".item-marks").count(), 0)
+        hit, harm, ac = self.sheet(kim)
+        self.change("wear", "Gear and loads", "Turn it on")
+        more = "button[aria-label='Longsword: one mark more']"
+        kim.wait_for_selector(more)
+        for n in (1, 2):
+            kim.evaluate("async () => (await import('/ui/taps.js')).newTap('wear:ls:1')")
+            kim.click(more)
+            self.shows(kim, f"{n} of 3 marks, \u2212{n} to attack rolls", ".action-sheet .p-own")
+            self.shows(kim, f"{n} of 3 marks, \u2212{n} to attack rolls", ".p-thing.is-on")
+        pack.thing(kim, "Chain Mail")
+        kim.click("button[aria-label='Chain Mail: one mark more']")
+        self.shows(kim, "1 of 3 marks, \u22121 to Armor Class", ".action-sheet .p-own")
+        self.assertEqual(self.sheet(kim), [hit - 2, harm, ac - 1])
+        self.shows(self.mech(), "Kim Ironhand: Armor Class from", ".mech-side")
+        self.change("wear", "Gear and loads", most=2, weapon="both", armor="none", end="broken")
+        self.shows(kim, "2 of 2 marks, of no use until it is mended", ".p-thing.is-on")
+        self.assertEqual(self.sheet(kim), [None, None, ac])
+        pack.thing(kim, "Longsword")
+        kim.click("button[aria-label='Longsword: mend one']")
+        self.shows(kim, "1 of 2 marks, \u22121 to attack rolls, \u22121 to damage", ".p-thing.is-on")
+        self.assertEqual(self.sheet(kim), [hit - 1, harm - 1, ac])
+        self.change("wear", "Gear and loads", "Turn it off")
+        self.until(kim, "() => !document.querySelector('.item-marks') && !document.querySelector('.item-worn')")
+        self.assertEqual(self.sheet(kim), [hit, harm, ac])
+        self.assertEqual(self.disk("characters", "kim")["inventory"][0]["marks"], {"wear": 1}, "what is on it stays")
+
+    def test_luck_points(self):
+        kim = self.phone()
+        door = "[data-door='features']"
+        was = int(kim.inner_text(door).split(" to spend")[0].split()[-1])
+        self.change("luck-points", "Minds, souls and standing", "Turn it on", most=2, back="short")
+        self.shows(kim, f"{was + 2} of {was + 2} to spend", door)
+        hero_page(kim, "features")
+        self.shows(kim, "Action, luck and fate points", "main")
+        kim.click("main .stone-line:has-text('Action, luck and fate points') button >> nth=0")
+        self.came(lambda: self.disk("characters", "kim").get("resourceState"), {"rule:luck-points": 1})
+        self.shows(kim, "roll once more, or have a foe roll once more", "body")
+
 class WhatPlayersSee(Played):
     def test_the_odds(self):
         """What is then sent is in tests/test_odds.py. Here: the DM reads what it costs, and the players what they get."""
@@ -293,7 +433,7 @@ class ZNothingLeftOut(unittest.TestCase):
         if len(PLAYED) < 9:
             self.skipTest("only some of this file was run")
         press = {r["id"]: {s["key"] for s in r.get("settings", []) if not s.get("waits")} for r in RULES.values()
-                 if not r.get("waits") and not r.get("kept") and r.get("lock") != "always" and not r.get("switchWaits")}
+                 if not r.get("waits") and not r.get("kept") and not r.get("makes") and r.get("lock") != "always" and not r.get("switchWaits")}
         press = {rid: keys for rid, keys in press.items() if keys or not RULES[rid].get("lock")}
         self.assertEqual(PLAYED, press)
 

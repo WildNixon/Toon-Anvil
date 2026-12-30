@@ -170,6 +170,16 @@ console.log(JSON.stringify([of(['Arcane Hand']), of([{ name: 'Arcane Hand' }, { 
 """)
         self.assertEqual(out, [["Arcane Hand", 1], ["Bigby's Hand", 1], 1])
 
+    def test_a_spell_the_dm_left_out_holds_no_feature_back(self):
+        out = ask("""
+const { liveCount } = await import(app + 'homebrew/live.js');
+const { suggestAll, acceptSuggestions } = await import(app + 'homebrew/mapping.js');
+const brew = acceptSuggestions(suggestAll({ class: 'fighter', features: [{ name: 'Gift', level: 3, text: 'You always have the Old Fire spell prepared.' }] }));
+const of = (more) => { const c = liveCount(brew, { spells: ['Bless'], ...more }); return [c.live, c.left.flatMap((l) => l.spells || [])]; };
+console.log(JSON.stringify([of({}), of({ leftOut: ['old fire'] }), of({ leftOut: ['Bless'] })]));
+""")
+        self.assertEqual(out, [[0, ["Old Fire"]], [1, []], [0, ["Old Fire"]]])
+
     def test_a_rule_nobody_ticked_waits_and_one_that_cannot_act_is_not_live(self):
         out = ask("""
 const { liveCount } = await import(app + 'homebrew/live.js');

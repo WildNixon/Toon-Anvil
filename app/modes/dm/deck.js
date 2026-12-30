@@ -17,7 +17,7 @@
  * from the campaign's seed.
  */
 
-import { getState, setState, plainLinks, el, toast, keeping, captureFields, restoreFields, drafts, whenTyped, giveBack, bothWordings, savedField, sources } from '../../core/store.js';
+import { getState, setState, plainLinks, el, toast, keeping, captureFields, restoreFields, drafts, whenTyped, giveBack, bothWordings, savedField, sources, watch } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { forCampaign, logAfter, wholeLog } from '../../core/events.js';
@@ -50,7 +50,7 @@ import { worldButton } from './world-bring.js';
 import { fits, listed, sideBySide, tuck, work } from './desk-fit.js';
 import { allOpen, goHeight, heightNow, heightsBar, isOpen, setOpen, settle, unfold } from './heights.js';
 import { pactLines, regionTab, regionsView } from './region.js';
-import { comingBox, counterButtons, houseBox, placeTab } from './screen-campaign.js';
+import { comingBox, counterButtons, countsBox, houseBox, placeTab } from './screen-campaign.js';
 import { fold } from './screen-parts.js';
 import { mustFind } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
@@ -224,6 +224,9 @@ function draw() {
   for (const key of mine) if (typed.has(key) && !there.has(key)) waiting.set(key, { ...typed.get(key), focused: false, untouched: false });
 }
 const deckDraw = () => { if (here()) draw(); };
+// The counts of the table stand on the world, and a press on one moves no campaign.
+watch('ruleCounts', () => mapIdle().then(deckDraw));
+watch('tableRules', () => mapIdle().then(deckDraw));
 
 /**
  * The screen around this one was drawn. `now` is its campaign. This is drawn
@@ -303,7 +306,7 @@ function world(S) {
   // A part that is open, or a book that is filed, is the work then, and takes the length it needs.
   if (fits(S) && !bench() && !rooms.some(([key]) => isOpen(key))) {
     return [work('world', { top: [fresh, lostWords({ campaign, map: mapRecord, maps, redraw: draw }), campaign.sourceSlug && !broughtIn(campaign, pagesOf(pagesHere, campaign)) ? bookNudge() : null, dialsPanel()],
-      left: regionsPanel(), right: [sideBySide(clocksPanel(), comingBox(S)), readyList(campaign, { always: true })],
+      left: regionsPanel(), right: [sideBySide(clocksPanel(), comingBox(S)), countsBox(S), readyList(campaign, { always: true })],
       folds: [tuck('factions', 'Who holds power', listed((campaign.factions || []).map((f) => f.name || 'No name')) || 'Nobody yet', factionsPanel()), roomKeys(rooms)] })];
   }
   return [fresh, lostWords({ campaign, map: mapRecord, maps, redraw: draw }),
@@ -313,7 +316,7 @@ function world(S) {
     roomKeys(rooms),
     ...rooms.filter(([key]) => isOpen(key)).flatMap(([key, , make]) => make().map((panel) => { panel.dataset.room = key; return panel; })),
     regionsPanel(),
-    pair(clocksPanel(), [comingBox(S), readyList(campaign, { always: true })]), factionsPanel()];
+    pair([clocksPanel(), countsBox(S)], [comingBox(S), readyList(campaign, { always: true })]), factionsPanel()];
 }
 
 /** What a region is changed with: the ways this file has already. */

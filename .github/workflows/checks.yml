@@ -5,10 +5,12 @@
 # Linux takes the oldest Python the README allows, the other two a new one.
 #
 # The other two jobs are split on purpose. `fast` is the gate a pull request
-# waits on: the Python suite, the setup check, and the gym's logic tier, some
-# minutes. `full` adds the UI journeys, the mutation check, the offline reload
+# waits on: the Python suite, the setup check, and the gym's logic tier.
+# `full` adds the UI journeys, the mutation check, the offline reload
 # and the fuzz sweep, which together take a quarter of an hour, so it runs
 # alongside rather than in front.
+# `full` is one job on purpose too: the game night at its end is 1.5 minutes
+# of 12, and `fast` ends later (17, measured on 29 December 2026).
 name: checks
 
 on:

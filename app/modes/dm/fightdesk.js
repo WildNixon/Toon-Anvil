@@ -27,11 +27,13 @@ import * as sfx from '../../core/sfx.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { conditionRules } from '../../core/conditions.js';
 import { bends } from '../../core/laid.js';
+import { howItWorks } from '../../core/spellwork.js';
 import { oddsDesk } from '../../core/foeodds.js';
 import {
   ABILITY_NAMES, BY_THE_DM, QUICK_FOES, auraKeepers, callDamage, callFrom, callWaiting, critsOn, flankGives, foeEdge, heroEvades,
   hitChance, leftToDm, multiattack, readActions, rollEdge, saveMod, spread, timerWords, traitEdge, usualDamage,
 } from '../../core/fight.js';
+import { castsOf, damageOf, dayUses, resists, spellNamed, spellPuts, sureOf, usesLeft, workOf } from '../../core/foemagic.js';
 import * as runner from './runner.js';
 
 const fight = runner.state;
@@ -134,14 +136,34 @@ const heroCalled = (id, characters) => (id && ((characters || []).find((x) => x.
 // most fights open without them.
 let book = null;
 
-// The spells that lay an effect on somebody: their caster says who has it.
+// The spells that lay an effect on somebody: { [spell id]: { key, spec, onFail } }.
 let laying = null;
+const readLaying = () => import('../../core/giving.js').then(async (m) => {
+  const all = Object.entries(await m.catalogue()).filter(([, spec]) => spec.spell);
+  laying = new Map(all.map(([key, spec]) => [spec.spell, { key, spec, onFail: m.byTheSave(key, spec) }]));
+});
 function gives(spellId, redraw) {
   if (!laying) {
-    laying = new Set();
-    import('../../core/giving.js').then((m) => m.catalogue()).then((all) => { laying = new Set(Object.values(all).map((x) => x.spell).filter(Boolean)); redraw(); }, () => { laying = null; });
+    laying = new Map();
+    readLaying().then(redraw, () => { laying = null; });
   }
-  return Boolean(spellId) && Boolean(laying?.has(spellId));
+  return (spellId && laying?.get(spellId)) || null;
+}
+const condsOf = (spec) => (spec.rules || []).filter((r) => r.type === 'condition').map((r) => r.condition);
+
+/**
+ * What whoever fails this form's save gets from the caster, or null: { key,
+ * name, conds, act, by, level, held }. Only of a spell whose failed save is the
+ * effect, and not when the DM took the tick away.
+ */
+function laysOf(d, redraw) {
+  const from = d.open ? d.open.act && { spellId: d.open.ask.spellId, act: d.open.act, by: d.open.characterId, level: d.open.level } : d.cast;
+  const it = from && gives(from.spellId, redraw);
+  if (!it?.onFail) return null;
+  const { spec, key } = it;
+  const level = Math.max(spec.level || 0, from.level || 0);
+  return { key, name: spec.name, conds: condsOf(spec), act: from.act || null, by: from.by, ...(level ? { level } : {}), ...(spec.only ? { only: spec.only } : {}),
+    held: Boolean(spec.concentration) && !(spec.freeFrom && level >= spec.freeFrom) };
 }
 
 /** The DC on the caster's own sheet, when it is another than the one asked with. */
@@ -161,6 +183,7 @@ function sheetDc(open, characters, sources, redraw) {
 function castLines({ characters, sources, redraw }) {
   const busy = runner.callShown() || draft ? 'One save is asked at a time: finish this one first.' : null;
   return runner.castsWaiting().filter((open) => open.id !== draft?.open?.id).map((open) => {
+    gives(open.ask.spellId, redraw);
     const who = heroCalled(open.characterId, characters);
     const { save, dc, targets } = open.ask;
     const other = sheetDc(open, characters, sources, redraw);
@@ -214,8 +237,14 @@ function askFor(open, redraw) {
 let draft = null;
 let drafts = 0;               // each form has fields of its own: what was typed in one is not for the next
 const newDraft = (more = {}) => ({ n: (drafts += 1), fight: fight.fightId, ability: 'dex', targets: new Set(), dc: '', parts: null, typed: {}, puts: [''], ends: '', by: null,
-  half: true, label: '', said: false, open: null, ...more });
+  half: true, label: '', said: false, open: null, cast: null, lay: true, repeats: false, next: null, ...more });
 const MOST_KINDS = 3;
+
+/** When a condition ends, as the form has it: "end|self|10". `by` is whoever lays it. */
+const endsOf = (ends, by) => (ends ? `${ends.at}|${ends.whose === 'source' ? by : 'self'}|${ends.turns}` : '');
+
+/** What a failed save puts on them, as failureDoes() and spellPuts() have it, for the form. */
+const putsOf = (puts, by) => (puts ? { puts: puts.names, ends: endsOf(puts.ends, by), repeats: Boolean(puts.again) && !puts.again.next, next: puts.again?.next || null } : {});
 
 /** Start asking, filled in from a monster's own action when there is one. */
 function ask(more = {}, redraw) {
@@ -269,7 +298,7 @@ function readSpells() {
   if (spellBook.fight === fight.fightId || spellBook.reading) return;
   const { fightId } = fight;
   const news = spellNews;
-  spellBook.reading = Promise.all([compendiumWithCustom('spells'), dataFile('spell-mechanics.json')])
+  spellBook.reading = Promise.all([compendiumWithCustom('spells'), dataFile('spell-mechanics.json'), readLaying()])
     .then(([spells, { mechanics }]) => { spellBook = { fight: news === spellNews ? fightId : null, reading: null, spells, numbers: mechanics }; return runner.publish(); })
     // The next redraw asks again.
     .catch(() => { spellBook.reading = null; });
@@ -286,6 +315,12 @@ runner.oddsBy({
       statOf: (c) => statOf(c, monsters), modOf: saveMod });
   },
 });
+
+/** Ask, and roll at once for everybody the app rolls for. */
+function openSave(spec, monsters) {
+  const stat = (c) => statOf(c, monsters);
+  runner.openCall(spec, (c) => saveMod(stat(c), spec.ability), (c, call) => foeEdge(c, call, { rows: fight.combatants, statOf: stat, lain: runner.lain }));
+}
 
 function callForm({ characters, monsters, redraw }) {
   const box = el('div', { class: 'call call-form', role: 'group', 'aria-label': 'Call for a save' });
@@ -326,7 +361,7 @@ function callForm({ characters, monsters, redraw }) {
   const taken = draft.puts;
   const conds = taken.map((was, i) => el('select', { 'data-keep': `call:cond${i || ''}:${draft.n}`,
     'aria-label': `Condition on a failure${i ? ` ${i + 1}` : ''}`,
-    onChange: (e) => { taken[i] = e.target.value; redraw(); } },
+    onChange: (e) => { taken[i] = e.target.value; draft.next = null; if (e.target.value) draft.lay = false; redraw(); } },
   el('option', { value: '' }, 'none'),
   ...CONDITIONS.filter((x) => x !== 'Exhaustion').map((x) => el('option', { value: x, selected: x === was || null }, x))));
   const by = find(draft.by);
@@ -337,8 +372,19 @@ function callForm({ characters, monsters, redraw }) {
     ['end|self|10', 'a minute (10 of their turns)']]
     .map(([v, words]) => el('option', { value: v, selected: v === draft.ends || null }, words)));
   box.append(el('div', { class: 'call-line' }, conds.map((c, i) => el('label', {}, i ? 'And' : 'Condition on a failure', c)),
-    taken.some(Boolean) ? el('label', {}, 'It ends', ends) : null));
-  if (draft.open && gives(draft.open.ask.spellId, redraw)) {
+    taken.some(Boolean) ? el('label', {}, 'It ends', ends) : null,
+    taken.some(Boolean) && !draft.next ? el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: draft.repeats || null, 'data-keep': `call:repeats:${draft.n}`,
+      onChange: (e) => { draft.repeats = e.target.checked; } }), 'They save again at the end of each of their turns') : null));
+  if (draft.next) {
+    box.append(el('p', { class: 'fine' }, `At the end of their next turn they save again, and a second failure is ${draft.next.names.join(' and ')}.`));
+  }
+  const lays = laysOf(draft, redraw);
+  if (lays) {
+    const from = draft.open ? heroCalled(draft.open.characterId, characters) : find(lays.by)?.name || 'its caster';
+    box.append(el('div', { class: 'call-line' }, el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: draft.lay || null, 'data-keep': `call:lays:${draft.n}`,
+      onChange: (e) => { draft.lay = e.target.checked; if (draft.lay) draft.puts = ['']; redraw(); } }),
+    `Whoever fails has ${lays.name} from ${from}${lays.conds.length ? `: ${lays.conds.join(' and ')}` : ''}`)));
+  } else if (draft.open && gives(draft.open.ask.spellId, redraw)) {
     box.append(el('p', { class: 'fine' }, `${heroCalled(draft.open.characterId, characters)} says on their phone who has ${draft.open.spell}, and it is put on them there.`));
   }
 
@@ -386,11 +432,13 @@ function callForm({ characters, monsters, redraw }) {
         // What the DM typed over holds, for a cast as for any other.
         const spec = { ...(draft.open ? callFrom(draft.open, { targets, inAura }) : { label: draft.label, targets, inAura }),
           ability: draft.ability, dc: Number(dc.value) || 13, half: half.checked, showDc: said.checked,
-          puts: names.length ? { names, ends: draft.ends ? { at, whose, turns: Number(turns) } : null } : null,
+          puts: names.length ? { names, ends: draft.ends ? { at, whose, turns: Number(turns) } : null,
+            ...(draft.next ? { again: { next: draft.next } } : draft.repeats ? { again: { next: null } } : {}) } : null,
+          lays: draft.lay ? laysOf(draft, redraw) : null,
+          ...(draft.again ? { again: draft.again } : {}),
           ...(draft.parts ? { parts } : { damage: parts[0].amount || null, type: parts[0].type }) };
-        runner.openCall(spec, (c) => saveMod(stat(c), spec.ability),
-          (c, call) => foeEdge(c, call, { rows: fight.combatants, statOf: stat, lain: runner.lain }));
-        if (draft.spends) runner.setRecharge(draft.spends.id, draft.spends.name, false);
+        openSave(spec, monsters);
+        if (draft.spends) spend(draft.spends);
         draft = null;
         redraw();
       } }, draft.targets.size ? `Ask ${draft.targets.size}` : 'Ask'),
@@ -416,7 +464,7 @@ function callPanel({ characters, sources, monsters, redraw }) {
     'data-press': JSON.stringify(['save', call.id, call.targets, call.answers]) });
   const kinds = call.parts?.length > 1 ? call.parts.map((p) => `${p.amount} ${p.type || 'untyped'}`).join(' and ')
     : `${call.damage}${call.type ? ` ${call.type}` : ''}`;
-  const puts = call.puts ? `${call.puts.names.join(' and ')} on a failure` : null;
+  const puts = call.puts ? `${call.puts.names.join(' and ')} on a failure` : call.lays ? `${call.lays.name} on a failure` : call.again ? `${call.again.label} is over for who makes it` : null;
   const hurts = call.damage ? `${kinds}${call.half ? ', half on a save' : ', none on a save'}` : null;
   box.append(el('h4', {}, `${ABILITY_NAMES[call.ability]} save, DC ${call.dc}${call.label ? `: ${call.label}` : ''}`),
     el('p', { class: 'muted fine' }, [hurts, puts, session.isOpen()
@@ -446,6 +494,11 @@ function callPanel({ characters, sources, monsters, redraw }) {
       takes === null ? null : el('span', { class: 'call-takes' }, 
         `${takes ? `takes ${takes}` : 'takes nothing'}${evades ? ' (Evasion)' : ''}`));
     const acts = el('span', { class: 'btnrow' });
+    const resist = c.kind === 'pc' ? null : resists(c, stat(c));
+    if (a && !a.pass && resist?.left > 0) {
+      acts.append(el('button', { class: 'act small', type: 'button', 'aria-label': `${c.name} uses Legendary Resistance`, title: 'It makes the save after all, and one use is gone',
+        onClick: () => { runner.resistCall(id, resist.use); redraw(); } }, `Legendary Resistance, ${resist.left} left`));
+    }
     if (!a) {
       // The app can roll for anybody whose bonus it knows.
       const save = sheet?.saves?.[call.ability] || null;
@@ -468,12 +521,15 @@ function callPanel({ characters, sources, monsters, redraw }) {
           onClick: () => { runner.decideCall(id, false); redraw(); } }, 'Failed'));
     } else {
       acts.append(el('button', { class: 'act ghost small', type: 'button',
-        'aria-label': `Turn it over for ${c.name}`, title: 'Legendary Resistance, a reroll, or your own ruling',
-        onClick: () => { runner.decideCall(id, !a.pass); redraw(); } }, a.pass ? 'Fails after all' : 'Makes it after all'));
+        'aria-label': `Turn it over for ${c.name}`, title: a.resisted ? 'It gets its use of Legendary Resistance back' : 'A reroll, or your own ruling',
+        onClick: () => { if (a.resisted) runner.resistCall(id, resist.use, false); else runner.decideCall(id, !a.pass); redraw(); } }, a.pass ? 'Fails after all' : 'Makes it after all'));
     }
-    const yours = c.kind === 'pc' ? [] : leftToDm(c, call, about);
+    // Legendary Resistance is counted, and has a button while there is one left.
+    const yours = c.kind === 'pc' ? [] : leftToDm(c, call, about).filter((x) => !resist || !x.startsWith(resist.use.name));
+    if (a && !a.pass && resist && resist.left <= 0) line.append(el('span', { class: 'call-yours' }, 'Its Legendary Resistance is used up'));
     if (yours.length) line.append(el('span', { class: 'call-yours' }, `Yours to settle: ${yours.join(', ')}`));
-    const names = (call.puts?.names || []).filter((n) => runner.cannotHave(c, stat(c)).includes(n.toLowerCase()));
+    const names = (call.puts?.names || call.lays?.conds || []).filter((n) => runner.cannotHave(c, stat(c)).includes(n.toLowerCase()));
+    if (runner.notForIt(call.lays, c, stat(c))) line.append(el('span', { class: 'call-yours' }, `${call.lays.name} is only for a ${call.lays.only}, and does nothing to ${c.name}`));
     if (names.length) line.append(el('span', { class: 'call-yours' }, `${c.name} cannot be ${names.join(' or ')}`));
     // What is being applied is not changed any more.
     if (!a || !busy) line.append(acts);
@@ -497,6 +553,8 @@ function callPanel({ characters, sources, monsters, redraw }) {
         const never = done.filter((d) => d.puts?.never.length);
         const said = [failed.length ? `Failed: ${some(failed)}. ${made} made it` : made === 1 ? `${done[0].name} made it` : `All ${made} made it`,
           ...(call.puts?.names || []).map((name) => { const n = done.filter((d) => d.puts?.got.includes(name)).length; return n && `${name}: ${n}`; }),
+          ...(call.lays && done.some((d) => d.laid) ? [`${call.lays.name}: ${done.filter((d) => d.laid).length}`] : []),
+          ...done.filter((d) => d.ends).map((d) => `${d.ends} is over for ${d.name}`),
           ...never.map((d) => `${d.name} cannot be ${d.puts.never.join(' or ')}`),
           fell.length && `Down: ${fell.length > 4 ? `${fell.slice(0, 3).join(', ')} and ${fell.length - 3} more` : fell.join(', ')}`,
           ...done.filter((d) => d.healed > 0).map((d) => `${d.name} regains ${d.healed}`),
@@ -510,7 +568,7 @@ function callPanel({ characters, sources, monsters, redraw }) {
         redraw();
       }, (err) => { toast(String(err.message || err), 'bad'); redraw(); });
       redraw();
-    } }, busy ? 'Applying' : call.damage || call.puts ? `Apply to ${ready}` : 'Done'),
+    } }, busy ? 'Applying' : call.damage || call.puts || call.lays ? `Apply to ${ready}` : 'Done'),
   el('button', { class: 'act ghost', type: 'button', title: 'Nobody takes anything', disabled: busy,
     onClick: () => { runner.closeCall(); redraw(); } }, 'Drop it'));
   if (waiting.length && ready) {
@@ -518,6 +576,49 @@ function callPanel({ characters, sources, monsters, redraw }) {
   }
   box.append(foot);
   return box;
+}
+
+/** The save against that one: { ability, dc }, by the sheet or the stat block of who laid it. Nothing where the app cannot tell. */
+function saveAgainst(e, { characters, sources, monsters }, redraw) {
+  const spellId = [...(laying || [])].find(([, x]) => x.key === e.key)?.[0];
+  const spell = spellId && spellBook.spells?.find((s) => s.id === spellId);
+  const ability = spell && howItWorks(spell, spellBook.numbers)?.save?.ability;
+  if (!spellBook.spells) { readSpells(); spellBook.reading?.then(() => { if (spellBook.spells) redraw(); }); }
+  if (!ability) return {};
+  const hero = e.from?.hero && (characters || []).find((x) => x.id === e.from.hero);
+  if (hero) {
+    sheetDc({ characterId: hero.id, ask: { spellId, dc: 0 } }, characters, sources, redraw);
+    return { ability, dc: book?.castingFor?.(derive(hero, sources), spell)?.saveDc };
+  }
+  const foe = e.from?.row && find(e.from.row);
+  const dc = foe && castsOf(statOf(foe, monsters)).find((x) => spellNamed(x.name, [spell]))?.dc;
+  return { ability, dc };
+}
+
+/** Whose turn ended and who saves again: one press asks, and who makes it is rid of it. */
+function againLines(ctx) {
+  const { redraw, monsters } = ctx;
+  const busy = runner.callShown() || draft ? 'One save is asked at a time: finish this one first.' : null;
+  return runner.savesAgain().filter((x) => draft?.again?.id !== x.id).map((x) => {
+    const c = find(x.on);
+    const { ability, dc } = x.effect ? saveAgainst(x.of, ctx, redraw) : x;
+    const known = ability && Number.isFinite(dc);
+    const more = [x.next && `A failure is ${x.next.names.join(' and ')}.`, busy].filter(Boolean).join(' ');
+    const again = { id: x.id, label: x.label, timers: x.timers || [], effect: x.effect || null, on: x.on };
+    return el('div', { class: 'react-call cast-call again-call', role: 'group', 'aria-label': `${c.name} saves again against ${x.label}`, 'data-press': `again|${x.id}` },
+      el('span', { class: 'cast-said' }, el('strong', {}, `${c.name} saves again`), ` against ${x.label}${known ? `: ${ability.toUpperCase()} save DC ${dc}` : ''}`,
+        more ? el('small', {}, `. ${more}`) : null),
+      el('span', { class: 'btnrow' },
+        el('button', { class: 'act small', type: 'button', disabled: Boolean(busy), title: busy, 'aria-label': `Ask ${c.name} for the save against ${x.label}`,
+          onClick: () => {
+            const spec = { label: x.label, targets: [x.on], half: false, again };
+            if (known) openSave({ ...spec, ability, dc, puts: x.next || null }, monsters);
+            else { ask({ ...spec, targets: new Set([x.on]), ...(ability ? { ability } : {}) }, redraw); return; }
+            redraw();
+          } }, 'Ask for the save'),
+        el('button', { class: 'act ghost small', type: 'button', 'aria-label': `No save for ${c.name} against ${x.label}`,
+          onClick: () => { runner.dropAgain(x.id); redraw(); } }, 'Not this time')));
+  });
 }
 
 /** A blow of half a hero's hit points: the save is offered, and what a failure does is the DM's to say. */
@@ -550,7 +651,7 @@ export function top(ctx) {
     draft.targets = new Set([...draft.targets].filter(find));
     if (draft.fight && draft.fight !== fight.fightId) draft = null;
   }
-  const out = [...phoneLines(ctx), ...shockLines(ctx.redraw), ...reactionLines(ctx.redraw), ...hitLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
+  const out = [...phoneLines(ctx), ...shockLines(ctx.redraw), ...reactionLines(ctx.redraw), ...hitLines(ctx), ...againLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
   if (runner.callShown()) out.push(callPanel(ctx));
   else if (draft) out.push(callForm(ctx));
   else {
@@ -614,9 +715,26 @@ function swing(c, act, monsters) {
   const r = rollOwn(plainly(c, act), { advantage: mode === 'adv', disadvantage: mode === 'dis' }, rng);
   const crits = critsBy(c, target);
   const parts = act.parts.map((p) => ({ type: p.type, amount: Math.max(0, roll(p.dice, { crit: r.isCrit, crits, rng }).total) }));
-  swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, name: act.name, roll: r, parts, flank: flankOf(c, act)?.words, spared: r.isCrit && crits === 'none',
+  swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, name: act.name, roll: r, parts, flank: flankOf(c, act)?.words, spared: r.isCrit && crits === 'none', note: act.note, then: act.then,
     target: target?.id || null,
     hit: r.isCrit ? true : r.isFumble ? false : target ? r.total >= runner.nowOf(target).ac : null });
+}
+
+/** A spell that hits without a roll: each dart is a line of its own. */
+function lands(c, name, work) {
+  const target = find(aims.get(c.id));
+  for (const parts of sureOf(work)) {
+    swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, name, roll: null, parts, target: target?.id || null, hit: true, note: work.plan.note });
+  }
+}
+
+/** The save inside an attack, for the one it hit. */
+function askInside(s, target, redraw) {
+  const rng = cryptoRng('monster');
+  const { ability, dc, half, puts } = s.then;
+  const parts = s.then.parts.map((p) => ({ damage: String(Math.max(0, roll(p.dice, { rng }).total)), type: p.type || '' }));
+  ask({ ability, dc: String(dc), half, label: s.name, by: s.by, parts: parts.length ? parts : null, targets: new Set(target ? [target.id] : []),
+    ...putsOf(puts, s.by), spends: { swing: s } }, redraw);
 }
 
 const partsWords = (parts) => parts.map((p) => `${p.amount} ${p.type}`).join(' + ');
@@ -624,12 +742,12 @@ const partsWords = (parts) => parts.map((p) => `${p.amount} ${p.type}`).join(' +
 function swingLine(s, redraw, notSaved) {
   const target = find(s.target);
   const total = s.parts.reduce((n, p) => n + p.amount, 0);
-  const how = s.spared ? 'a natural 20, and a plain hit against a hero of that level' : s.roll.isCrit ? 'a critical hit' : s.roll.isFumble ? 'a natural 1, misses'
+  const how = !s.roll ? null : s.spared ? 'a natural 20, and a plain hit against a hero of that level' : s.roll.isCrit ? 'a critical hit' : s.roll.isFumble ? 'a natural 1, misses'
     : s.hit === null ? null : s.hit ? 'hits' : 'misses';
-  const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll.isCrit && !s.spared ? ' is-crit' : ''}${s.done ? ' is-done' : ''}`, 'data-press': `swing|${s.id}` },
-    el('span', {}, el('strong', {}, s.name), ` ${s.roll.total} to hit`, s.flank ? ` with Flanking (${s.flank})` : '',
-      target ? ` ${target.name}, AC ${runner.nowOf(target).ac}` : '', how ? `: ${how}` : '',
-      s.hit === false ? '' : `. ${partsWords(s.parts)}`));
+  const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll?.isCrit && !s.spared ? ' is-crit' : ''}${s.done ? ' is-done' : ''}`, 'data-press': `swing|${s.id}` },
+    el('span', {}, el('strong', {}, s.name), s.roll ? ` ${s.roll.total} to hit` : ' hits without a roll', s.flank ? ` with Flanking (${s.flank})` : '',
+      target ? ` ${target.name}${s.roll ? `, AC ${runner.nowOf(target).ac}` : ''}` : '', how ? `: ${how}` : '',
+      s.hit === false ? '' : `. ${partsWords(s.parts)}${s.note ? `, ${s.note}` : ''}`));
   const acts = el('span', { class: 'btnrow' });
   if (s.done) acts.append(el('span', { class: 'muted fine' }, s.done));
   else if (target && s.hit) {
@@ -647,9 +765,15 @@ function swingLine(s, redraw, notSaved) {
           redraw();
         } catch (err) { s.done = null; notSaved(err); }
       } }, `Apply ${total} to ${target.name}`));
-  } else if (target && s.hit === false && !s.roll.isFumble) {
+  } else if (target && s.hit === false && !s.roll?.isFumble) {
     acts.append(el('button', { class: 'act ghost small', type: 'button', 'aria-label': `${s.name} hits after all`,
       onClick: () => { s.hit = true; redraw(); } }, 'It hits after all'));
+  }
+  // Whoever is hit saves against the rest of it. Ice Knife asks also when it misses.
+  if (s.then && (s.then.always || s.hit !== false)) {
+    const { ability, dc } = s.then;
+    acts.append(el('button', { class: `act ${s.asked ? 'ghost ' : ''}small`, type: 'button', 'aria-label': `Ask ${target?.name || 'who was hit'} for the save against ${s.name}`,
+      onClick: () => { askInside(s, target, redraw); } }, `${s.asked ? 'Asked. Again' : 'Save'}: DC ${dc} ${ABILITY_NAMES[ability].slice(0, 3)}`));
   }
   acts.append(el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Put away the ${s.name} roll`,
     onClick: () => { swings.list = swings.list.filter((x) => x !== s); redraw(); } }, '×'));
@@ -669,6 +793,91 @@ function oddsWords(c, act, target, mode) {
   return `${pct(hitChance(bonus, ac, m).hit)} to hit, about ${usualDamage({ ...act, bonus }, ac, m).toFixed(1)} a swing`;
 }
 
+/* ---------- what it costs, and its spells ---------- */
+
+/** What an action of theirs takes: { id, recharge, use }, or null for one it can take on every turn. */
+function costOf(c, act, stat) {
+  const use = dayUses(stat).find((x) => x.key === act.name) || null;
+  return act.recharge || use ? { id: c.id, recharge: act.recharge ? act.name : null, use } : null;
+}
+/** It took that. `holds` is a spell it has to concentrate on from now. */
+function spend(cost) {
+  if (!cost) return;
+  if (cost.swing) { cost.swing.asked = true; return; }
+  if (cost.recharge) runner.setRecharge(cost.id, cost.recharge, false);
+  if (cost.use) runner.useUp(cost.id, cost.use, 1);
+  if (cost.holds) runner.setConcentration(cost.id, cost.holds);
+}
+/** " 1 left today", " not back yet", or nothing. */
+function leftWords(c, cost) {
+  if (cost?.recharge && c.recharge?.some((r) => r.name === cost.recharge && !r.ready)) return ' not back yet';
+  if (!cost?.use) return '';
+  const left = usesLeft(c, cost.use);
+  return left > 0 ? ` ${left} left today` : ' none left today';
+}
+
+/** The spells its stat block names, with what a press on each does. None before the fight, or while the book of spells is on its way. */
+function spellsOf(c, stat, redraw) {
+  const all = fight.started ? castsOf(stat) : [];
+  if (!all.length) return [];
+  if (!spellBook.numbers) {
+    readSpells();
+    spellBook.reading?.then(() => { if (spellBook.numbers) redraw(); });
+    return [];
+  }
+  return all.map((one) => {
+    const spell = spellNamed(one.name, spellBook.spells);
+    return { one, spell, work: workOf(one, stat, spell, spellBook.numbers),
+      cost: { id: c.id, recharge: one.recharge, use: one.use, holds: spell?.concentration ? spell.name : null } };
+  });
+}
+
+/** A press on one of its spells: the save is asked for, or the attack is rolled. Any other is its words, and is counted. */
+function castFoe(c, { one, spell, work, cost }, { monsters, redraw }) {
+  const by = c.id;
+  if (work.kind === 'save') {
+    const parts = damageOf(work).map((p) => ({ damage: String(p.amount), type: p.type || '' }));
+    // A spell whose failed save is the effect is laid as one, held by its caster's Concentration.
+    const cast = { spellId: spell.id, by, level: work.level };
+    const puts = laysOf({ cast }, redraw) ? null : spellPuts(spell);
+    ask({ ability: work.save, dc: String(work.dc), parts: parts.length ? parts : null, half: work.half, label: spell.name, by, spends: cost, targets: new Set([aims.get(by)].filter(find)),
+      cast, ...putsOf(puts, by) }, redraw);
+    return;
+  }
+  if (work.kind === 'attack') {
+    const { plan } = work;
+    const act = { name: one.name, bonus: plan.toHit, text: '', note: plan.note, parts: [plan, plan.also].filter(Boolean).map((p) => ({ dice: p.dice, type: p.type || 'untyped' })),
+      ...(plan.then ? { then: { always: true, ability: plan.then.save, dc: plan.then.dc, half: false, puts: null, parts: [{ dice: plan.then.dice, type: plan.then.type }] } } : {}) };
+    for (let i = 0; i < plan.times; i += 1) swing(c, act, monsters);
+  } else if (work.kind === 'sure') lands(c, one.name, work);
+  else toast(`${c.name} casts ${one.name}. ${spell ? 'What it does is in its words.' : 'The app does not have that spell.'}`, 'ok');
+  spend(cost);
+  redraw();
+}
+
+function spellRow(c, spells, ctx) {
+  // Those that roll or ask are what a turn is made of. The others are folded.
+  const box = el('div', { class: 'acts-spells', role: 'group', 'aria-label': `Spells of ${c.name}` });
+  const rows = [false, true].map(() => el('div', { class: 'btnrow acts-list' }));
+  for (const s of spells) {
+    const { one, work, spell } = s;
+    const name = one.from && one.from !== one.name ? `${one.from}: ${one.name}` : one.name;
+    const does = work.kind === 'save' ? `, DC ${work.dc} ${ABILITY_NAMES[work.save].slice(0, 3)}` : work.kind === 'attack' ? ` ${sign(work.plan.toHit)}` : '';
+    const left = leftWords(c, s.cost);
+    rows[work.kind === 'words' ? 1 : 0].append(el('button', { class: 'act ghost small', type: 'button', 'data-press': `foe-spell|${c.id}|${one.from || ''}|${one.name}`,
+      title: [spell?.level ? `Level ${work.level}` : 'Cantrip', spell?.concentration ? 'Concentration' : ''].filter(Boolean).join(', '),
+      'aria-label': `${name}: ${{ save: 'ask for the save', attack: 'roll the attack', sure: 'roll the damage', words: 'say it is cast' }[work.kind]}`,
+      onClick: () => castFoe(c, s, ctx) }, `${name}${does}`, left ? el('small', { class: 'acts-odds' }, left) : null));
+  }
+  const [does, says] = rows;
+  if (does.children.length) box.append(el('span', { class: 'fine' }, 'Spells'), does);
+  if (says.children.length) {
+    box.append(el('details', { class: 'acts-all', 'data-keep': `acts-spells:${c.id}`, 'data-opened': 'false' },
+      el('summary', {}, does.children.length ? 'Its other spells' : 'Its spells'), says));
+  }
+  return box;
+}
+
 export function actsRow(c, { monsters, redraw, notSaved }) {
   const stat = statOf(c, monsters);
   if (!stat) return null;
@@ -678,7 +887,8 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
 
   const attacks = acts.filter((a) => a.kind === 'attack');
   const target = find(aims.get(c.id));
-  if (attacks.length) {
+  const spells = spellsOf(c, stat, redraw);
+  if (attacks.length || spells.some((s) => ['attack', 'sure'].includes(s.work.kind))) {
     // A button and a sheet, not a list in the line: a line holds its own
     // name and nobody else's until the DM puts one there.
     const aim = el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Who ${c.name} attacks`,
@@ -724,11 +934,11 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
   for (const a of attacks) {
     buttons.append(el('button', { class: 'act ghost small', type: 'button', title: oddsWords(c, a, target, modeOf(c, monsters, a)),
       'aria-label': `${a.name}, ${sign(a.bonus)} to hit`,
-      onClick: () => { swing(c, a, monsters); redraw(); } },
-    `${a.name} ${sign(a.bonus)}`, el('small', { class: 'acts-odds' }, ` ${oddsWords(c, a, target, modeOf(c, monsters, a))}`)));
+      onClick: () => { swing(c, a, monsters); spend(costOf(c, a, stat)); redraw(); } },
+    `${a.name} ${sign(a.bonus)}`, el('small', { class: 'acts-odds' }, ` ${oddsWords(c, a, target, modeOf(c, monsters, a))}${leftWords(c, costOf(c, a, stat))}`)));
   }
   for (const a of acts.filter((x) => x.kind === 'save')) {
-    const spent = c.recharge?.find((r) => r.name === a.name && !r.ready);
+    const cost = costOf(c, a, stat);
     buttons.append(el('button', { class: 'act ghost small', type: 'button',
       'aria-label': `${a.name}: ask for the save`,
       onClick: () => {
@@ -737,15 +947,15 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
         const up = fight.combatants.filter((x) => x.id !== c.id && !isDown(x) && sideOf(x) !== sideOf(c));
         ask({ ability: a.ability, dc: String(a.dc), parts: parts.length ? parts : null,
           half: a.half || !a.parts.length, label: a.name, targets: new Set(up.map((x) => x.id)),
-          ...(a.puts ? { puts: a.puts.names, ends: a.puts.ends
-            ? `${a.puts.ends.at}|${a.puts.ends.whose === 'source' ? c.id : 'self'}|${a.puts.ends.turns}` : '' } : {}), by: c.id,
-          spends: a.recharge ? { id: c.id, name: a.name } : null }, redraw);
+          ...putsOf(a.puts, c.id), by: c.id,
+          spends: cost }, redraw);
       } }, `${a.name}, DC ${a.dc} ${ABILITY_NAMES[a.ability].slice(0, 3)}`,
-    spent ? el('small', { class: 'acts-odds' }, ' not back yet') : null));
+    leftWords(c, cost) ? el('small', { class: 'acts-odds' }, leftWords(c, cost)) : null));
   }
   // A press on an attack is about who swings, at whom and how, and not about the numbers that stand around.
   box.dataset.press = JSON.stringify(['acts', fight.fightId, c.id, target?.id || null, edges.get(c.id) || '', flanks.has(c.id), nearNow(monsters).includes(c.id)]);
   if (buttons.children.length) box.append(buttons);
+  if (spells.length) box.append(spellRow(c, spells, { monsters, redraw }));
 
   const mine = swingsNow().filter((s) => s.by === c.id);
   if (mine.length) {
@@ -766,9 +976,13 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
   return box;
 }
 
-/** Legendary actions as pips, and what must come back on a die. */
-function usesRow(c, { redraw }) {
-  if (!c.legendary && !c.recharge?.length) return null;
+/** Legendary actions as pips, what it has so often a day, and what must come back on a die. */
+function usesRow(c, { monsters, redraw }) {
+  const stat = c.kind === 'pc' ? null : statOf(c, monsters);
+  const daily = stat ? dayUses(stat) : [];
+  // A spell shows what is left on its own button, and stands here once it was cast.
+  const cast = Object.entries(c.used || {}).filter(([key, n]) => n > 0 && key.startsWith('spell:'));
+  if (!c.legendary && !c.recharge?.length && !daily.length && !cast.length) return null;
   const box = el('div', { class: 'uses' });
   if (c.legendary) {
     const { max, left } = c.legendary;
@@ -781,6 +995,22 @@ function usesRow(c, { redraw }) {
       left < max ? el('button', { class: 'act ghost small', type: 'button',
         'aria-label': `Give ${c.name} a legendary action back`,
         onClick: () => { runner.useLegendary(c.id, 1); redraw(); } }, 'Give back') : null));
+  }
+  for (const use of daily) {
+    const left = usesLeft(c, use);
+    const pips = el('span', { class: 'pips', role: 'img', 'aria-label': `${left} of ${use.max} left: ${use.name}` },
+      Array.from({ length: Math.max(use.max, left) }, (_, i) => el('span', { class: `pip${i < left ? ' is-left' : ''}` })));
+    box.append(el('span', { class: 'uses-one' }, el('span', {}, use.name), pips,
+      el('button', { class: 'act ghost small', type: 'button', disabled: left <= 0, 'data-keep': `use:${c.id}:${use.key}`,
+        'aria-label': `${c.name} uses ${use.name}`, onClick: () => { runner.useUp(c.id, use, 1); redraw(); } }, 'Spend one'),
+      left < use.max + use.lair ? el('button', { class: 'act ghost small', type: 'button', 'data-keep': `unuse:${c.id}:${use.key}`,
+        'aria-label': left < use.max ? `Give ${c.name} a use of ${use.name} back` : `${c.name} is in its lair: one more use of ${use.name}`,
+        onClick: () => { runner.useUp(c.id, use, -1); redraw(); } }, left < use.max ? 'Give one back' : 'In its lair, one more') : null));
+  }
+  for (const [key, n] of cast) {
+    const name = key.slice('spell:'.length);
+    box.append(el('button', { class: 'chip warn', type: 'button', 'data-keep': `unuse:${c.id}:${key}`, title: 'Tap to give one back',
+      'aria-label': `Give ${c.name} a casting of ${name} back`, onClick: () => { runner.useUp(c.id, { key, max: n }, -1); redraw(); } }, `${name}: cast ${n > 1 ? `${n} times` : 'once'}`));
   }
   for (const r of c.recharge || []) {
     box.append(el('button', { class: `chip ${r.ready ? 'ok' : 'warn'}`, type: 'button', 'aria-pressed': String(r.ready),

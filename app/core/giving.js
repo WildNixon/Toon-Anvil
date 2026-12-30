@@ -86,21 +86,33 @@ export function anchor(e, fight, bearer) {
   return ends(at, time.turn, (t < at ? 0 : 1) + whole(time.more));
 }
 
-const hpGiven = (effects) => counting(effects).flatMap((e) => e.rules || [])
-  .reduce((n, r) => n + (r.type === 'hp_max' ? whole(r.value) : 0), 0);
+const summed = (type) => (effects) => counting(effects).flatMap((e) => e.rules || [])
+  .reduce((n, r) => n + (r.type === type ? whole(r.value) : 0), 0);
+const hpGiven = summed('hp_max');
+const hpLess = summed('hp_less');
 
+/** The maximum stays at 1 or more. `hp.under` is how much of a bite was not taken for that, so that no more comes back than went. */
 function keepHp(hero, before, ended, back) {
-  const more = hpGiven(hero.effects) - before;
-  if (!more || !hero.hp) return;
+  const more = hpGiven(hero.effects) - hpGiven(before);
+  const less = hpLess(hero.effects) - hpLess(before);
+  if (!(more || less) || !hero.hp) return;
   hero.hp = { ...hero.hp };
   const { hp } = hero;
   const now = whole(hp.current);
-  if (Number.isFinite(hp.max)) hp.max = Math.max(1, hp.max + more);
+  const under = hp.max === 1 ? Math.max(0, whole(hp.under)) : 0;
+  delete hp.under;
+  if (Number.isFinite(hp.max)) {
+    const top = hp.max - under + more - less;
+    hp.max = Math.max(1, top);
+    if (top < 1 && hpLess(hero.effects)) hp.under = 1 - top;
+  }
   if (more > 0) {
     hp.current = now + (back.length ? back.reduce((n, e) => n + whole(e.over?.lost), 0) : more);
     if (now <= 0 && hp.current > 0) hero.deathSaves = upAgain(hero.deathSaves);
-    return;
   }
+  // A lower maximum takes hit points along, and gives none back when it ends.
+  if ((less > 0 || under) && Number.isFinite(hp.max)) hp.current = Math.min(whole(hp.current), hp.max);
+  if (more >= 0) return;
   hp.current = Math.min(now, Number.isFinite(hp.max) ? hp.max : now);
   const one = ended.find((e) => (e.rules || []).some((r) => r.type === 'hp_max'));
   if (one) one.over.lost = now - hp.current;
@@ -195,7 +207,7 @@ function aftermath(effects, ended, back, fight, bearer) {
   for (const e of ended) {
     const spec = list?.[e.after];
     if (!spec || out.some((x) => x.id === `${e.id}-after`)) continue;
-    const one = { ...fromList(e.after, spec, {}), id: `${e.id}-after`, from: e.from || {}, at: e.at };
+    const one = { ...fromList(e.after, spec, {}), id: `${e.id}-after`, from: e.from || {}, at: e.at, ...(e.unmet ? { unmet: true } : {}) };
     one.ends = anchor(one, fight, bearer);
     out.push(one);
   }
@@ -338,7 +350,7 @@ export function settleHero(hero, fight, heroes, was = null, day = null, timed = 
     const self = now;
     const { out, ended, back } = settle(hero.effects, bearer, fight, (id) => (id === hero.id ? self : heroes(id)), was, day, timed);
     now = { ...now, effects: aftermath(out, ended, back, fight, bearer) };
-    keepHp(now, hpGiven(hero.effects), ended, back);
+    keepHp(now, hero.effects, ended, back);
     lines = [...ended.map((e) => line('effect_ended', hero, e, { why: e.over.why })),
       ...back.map((e) => line('effect_back', hero, e)), ...lines];
   }
@@ -405,12 +417,17 @@ export function byLevel(spec, giver) {
   return level >= 1 ? valueOf(spec.byLevel.steps, level) : null;
 }
 
+/** Does whoever fails the save of the casting get it? Marked by hand from each spell's words; a made spell says it lays it on a foe. */
+export const byTheSave = (key, spec) => Boolean(spec?.harm && spec.spell && !spec.choices && !spec.amount && (spec.onFail || String(key).startsWith('spell:')));
+
 /** Does it last only while the caster concentrates? Bestow Curse from a level 5 slot does not. */
 export const isHeld = (spec, level) => Boolean(spec.concentration) && !(spec.freeFrom && whole(level) >= spec.freeFrom);
 
 export const mostTargets = (spec, level) => valueOf(spec.targets || 1, whole(level)) + whole(spec.perSlot) * Math.max(0, whole(level) - whole(spec.level));
 
-const STRENGTH = ['name', 'says', 'rules', 'level', 'amount', 'from'];
+const STRENGTH = ['name', 'says', 'rules', 'level', 'amount', 'from', 'unmet'];
+/** Whose it is, and whose hold it hangs on. */
+const GIVER = ['from', 'unmet', 'hold', 'longer'];
 
 /** About how many minutes it has. */
 const span = ({ time = {}, left }) => (left || time.rounds ? (left || time.rounds) * 0.1
@@ -435,11 +452,22 @@ function better(old, e) {
     ...Object.fromEntries(keep.filter((k) => k in old).map((k) => [k, old[k]])) };
 }
 
-/** One from the same giver takes its place, and any other of which they can have only one. */
+const lowers = (e) => (e.rules || []).reduce((n, r) => n + (r.type === 'hp_less' ? whole(r.value) : 0), 0);
+/** The new bite with the old one in it, and with the later end of the two. It is from the last
+ *  who bit, but one whom the players know stands before one they have not met. */
+function added(old, e) {
+  const keep = [...(later(old, e) ? LENGTH : []), ...(e.unmet && !old.unmet ? GIVER : [])];
+  return { ...Object.fromEntries(Object.entries(e).filter(([k]) => !keep.includes(k))), ...Object.fromEntries(keep.filter((k) => k in old).map((k) => [k, old[k]])),
+    rules: [...e.rules.filter((r) => r.type !== 'hp_less'), { type: 'hp_less', value: Math.min(999, lowers(old) + lowers(e)) }] };
+}
+
+/** One from the same giver takes its place, and any other of which they can have only one.
+ *  What lowers the maximum adds up, whoever bit. */
 function lay(effects, e) {
-  const twin = (x) => x.key === e.key && (Boolean(e.one) || (giverOf(x) === giverOf(e) && x.from?.name === e.from.name));
+  const bites = lowers(e) > 0;
+  const twin = (x) => x.key === e.key && (Boolean(e.one) || (bites && lowers(x) > 0) || (giverOf(x) === giverOf(e) && x.from?.name === e.from.name));
   const all = sound(effects);
-  const now = all.filter(twin).reduce((one, old) => better(old, one), e);
+  const now = all.filter(twin).reduce((one, old) => (bites && lowers(old) && !old.over ? added : better)(old, one), e);
   return [...all.filter((x) => !twin(x)), now];
 }
 
@@ -533,7 +561,7 @@ export function layOnRows(fight, ids, entry, spec = {}) {
 export function layOnHero(hero, entry, fight) {
   const e = timedIn(entry, fight, `hero:${hero.id}`);
   const now = { ...hero, effects: lay(hero.effects, e) };
-  keepHp(now, hpGiven(hero.effects), [], []);
+  keepHp(now, hero.effects, [], []);
   for (const r of e.rules) if (r.type === 'temp_hp') now.hp = { ...now.hp, temp: Math.max(whole(now.hp?.temp), whole(r.value)) };
   return now;
 }
@@ -548,7 +576,7 @@ export function without(hero, gone, fight = null) {
   const off = all.filter((e) => gone(e) && !e.over).map((e) => ({ ...e, over: { why: 'hand' } }));
   if (!all.some(gone)) return { hero, off };
   const now = { ...hero, effects: aftermath(all.filter((e) => !gone(e)), off, [], fight, `hero:${hero.id}`) };
-  keepHp(now, hpGiven(all), off, []);
+  keepHp(now, all, off, []);
   return { hero: now, off };
 }
 

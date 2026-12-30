@@ -263,24 +263,38 @@ export async function log(type, payload = {}, opts = {}) {
   return ev;
 }
 
+/** For this device alone: the server wrote this line itself, as part of what was asked of it. */
+export function heard(type, payload, opts) {
+  const ev = makeEvent(type, payload, opts);
+  for (const fn of subscribers) {
+    try { fn(ev); } catch (err) { console.error('[events] subscriber threw', err); }
+  }
+}
+
 /**
  * Append several events at once: all of them are kept, or none. `lines` are
  * [[type, payload, opts]], each as log() takes them. A call for a check is
  * written so (callLines() in core/checks.js): one line for each hero asked.
  */
 export async function logAll(lines) {
-  const made = lines.map(([type, payload = {}, opts = {}]) => {
-    if (!EVENT_TYPES[type]) console.warn(`[events] unknown type "${type}" - add it to EVENT_TYPES`);
-    return makeEvent(type, payload, opts);
-  });
+  const made = linesOf(lines);
   if (!made.length) return made;
   await db.appendEvents(made);
+  tellLines(made);
+  return made;
+}
+
+/** Those lines made and not written, for an act of the server's that writes them; tellLines() is for when it has. */
+export const linesOf = (lines) => lines.map(([type, payload = {}, opts = {}]) => {
+  if (!EVENT_TYPES[type]) console.warn(`[events] unknown type "${type}" - add it to EVENT_TYPES`);
+  return makeEvent(type, payload, opts);
+});
+export function tellLines(made) {
   for (const ev of made) {
     for (const fn of subscribers) {
       try { fn(ev); } catch (err) { console.error('[events] subscriber threw', err); }
     }
   }
-  return made;
 }
 
 /**
@@ -358,7 +372,8 @@ function turnLine({ n, back, approach, stance, result, dc, total }) {
 /** A short human sentence for an event, used when no summary is supplied. */
 export function describe(type, p = {}) {
   switch (type) {
-    case 'rule_changed': case 'rule_step': case 'rule_roll': return ruleLine(type, p, getState().tableRules);
+    case 'rule_changed': case 'rule_step': case 'rule_roll':
+      return ruleLine(type, p, getState().tableRules, (getState().characters || []).find((c) => c.id === p.hero)?.name);
     case 'day_advanced':     return p.back ? `Back to day ${p.day}` : `Day ${p.day} dawns`;
     case 'faction_standing': return `${p.name || 'A faction'}: ${standingWords(p.value)}`;
     case 'region_moved':     return `The party crossed into ${p.regionName || 'a new region'}`;
@@ -426,6 +441,9 @@ export function describe(type, p = {}) {
     case 'save_rolled': return `${p.who || 'Someone'} rolled ${p.total} on a save${p.by === 'hand' ? ', with real dice' : ''}`;
     case 'reaction_called': return `${p.who || 'Someone'} called a reaction${p.what ? `: ${p.what}` : ''}`;
     case 'rest_short':  return 'Took a short rest';
+    // The DM's hand: a hero who gets or spends it by themselves has the label.
+    case 'inspiration_gained': return p.by === 'dm' ? 'Got Heroic Inspiration from the DM' : EVENT_TYPES[type].label;
+    case 'inspiration_spent':  return p.by === 'dm' ? 'The DM took Heroic Inspiration back' : EVENT_TYPES[type].label;
     case 'effect_given':  return `Gave ${p.name} to ${inWords(p.to || [])}`;
     case 'effect_gained': return p.from ? givenWords({ name: p.name, from: { name: p.from } }) : `${p.name}`;
     case 'effect_ended':  return `${p.name} ${{ concentration: `ended: ${p.from || 'the giver'} stopped concentrating`,

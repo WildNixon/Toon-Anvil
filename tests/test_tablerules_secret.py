@@ -301,11 +301,31 @@ class TheStory(Ruled):
             self.assertEqual(self.heard(lambda: self.put("/api/rule-counts/camp?changed=note", {"note": "x"}, token=self.dm), token), [("pages", None)])
             for n, said in ((1, ("rule-counts", "camp")), (1, ("pages", None)), (2, ("rule-counts", "camp"))):
                 counts = {"own-k3x9": {"table": n + (token is None) * 5}, "own-q7ra": {"table": len(self.get("/api/changes?since=0", token=self.dm).raw)}}
+                said = said if token else (said[0], None)        # the record goes by the campaign's id, which is made of its name
                 self.assertEqual(self.heard(lambda c=counts: self.put("/api/rule-counts/camp?changed=counts", {"counts": c}, token=self.dm), token), [said], n)
             self.assertEqual(self.heard(lambda: self.put("/api/rule-counts/other", {"counts": {}}, token=self.dm), token), [("pages", None)])
         self.assertEqual(self.heard(lambda: self.put("/api/rules-dm/camp?changed=counts", step, token=self.dm), self.dm), [("rules-dm", "camp")])
         self.assertEqual(self.heard(lambda: self.write(line(5, "rule_step", "own-q7ra", to=5)), self.dm), [("events", None)])
         self.assertEqual(self.heard(lambda: self.delete("/api/rules-dm/camp", token=self.dm), self.kim), [])
+
+    def test_a_rule_that_comes_into_sight_is_told_by_every_road(self):
+        """Saved, deleted, or a daily copy put back: what a player may read is another campaign then."""
+        words = {**HUNT, "id": "own-lamp1"}
+        self.sandbox.write_record("campaigns", "camp", {"id": "camp", "name": "Camp", "tableRules": {**RULES, "own": [words], "set": {"own-lamp1": {"on": True}}}})
+        self.sandbox.write_record("rules-dm", "camp", {"id": "camp"})
+        hides = {"id": "camp", "hidden": {"set": {"own-lamp1": {"on": True}}, "own": [words]}}
+        may = lambda: [r["id"] for r in self.get("/api/campaigns/camp", token=self.kim).body["tableRules"]["own"]]
+        def back():
+            if not days:
+                days.append(next(c for c in self.get("/api/copies", token=self.dm).body["copies"] if c["kind"] == "rules-dm")["days"][0]["day"])
+            return self.post("/api/copies/restore", {"kind": "rules-dm", "id": "camp", "day": days[0]}, token=self.dm)
+        days = []
+        self.assertEqual(may(), ["own-lamp1"])
+        for road, left in ((lambda: self.put("/api/rules-dm/camp", hides, token=self.dm), []),
+                           (lambda: self.delete("/api/rules-dm/camp", token=self.dm), ["own-lamp1"]), (back, [])):
+            self.assertEqual(self.heard(road, self.kim), [("campaigns", "camp")])
+            self.assertEqual(may(), left)
+        self.assertEqual(self.heard(back, self.kim), [], "the same again is no news")
 
 
 class WhatIsSaved(Ruled):

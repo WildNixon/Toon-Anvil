@@ -398,11 +398,27 @@ export async function leave() {
   return out;
 }
 
+/** The heroes this page is asking for itself: nobody has to be told of those (ui/cards-live.js). */
+export const tookMyself = new Set();
+
 /** Bind a character to a profile - mine, or anyone's if I am the DM. */
 export async function claim(characterId, profileId = null) {
+  if (!profileId) tookMyself.add(characterId);
   const out = await api('/api/table/claim', {
     method: 'POST', body: JSON.stringify({ characterId, profileId }),
   });
   await settled();
+  tookMyself.delete(characterId);
   return out;
+}
+
+/**
+ * The heroes the DM's counts are about: while a table is open those of the seats and those
+ * in the fight (`inFight`, their ids), else all on this computer. `left` are the
+ * others, who could still be brought into a fight: the page names them.
+ */
+export function heroesHere(heroes, inFight = []) {
+  if (!isOpen()) return { heroes, table: false, left: [] };
+  const here = new Set([...(current()?.profiles || []).flatMap((p) => p.characterIds || []), ...inFight]);
+  return { heroes: heroes.filter((h) => here.has(h.id)), table: true, left: heroes.filter((h) => !here.has(h.id)) };
 }

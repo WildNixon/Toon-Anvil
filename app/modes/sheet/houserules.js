@@ -9,6 +9,7 @@
 import { el, getState, inWords, watch } from '../../core/store.js';
 import { query } from '../../core/events.js';
 import { byFamily, shownRules, valueSays } from '../../core/tablerules.js';
+import { countsHere, heights } from '../../core/trackers.js';
 import { loadSheet, showSheet } from '../../ui/kit.js';
 
 const LATELY = 5;
@@ -25,6 +26,18 @@ export function ruleSays(r, names = new Map()) {
   return { name: r.name, says: [...here, r.tells, only ? `Only for ${only}.` : '', not ? `Not for ${not}.` : ''].filter(Boolean).join(' ') };
 }
 
+/** Of a thing that grows what it has become. Of a count: where everybody stands, and the heights that somebody has reached. A height nobody reached was not sent. */
+export function countSays(rules, r, heroes, counts) {
+  const c = countsHere(rules, heroes, counts).find((x) => x.rule.id === r.id);
+  if (r.on === 'item' && r.own && r.state.on) {
+    const reached = heights(r).filter((s) => s.says);
+    return reached.length ? reached.map((s) => s.says) : r.says ? [] : ['A thing in somebody\'s pack that grows. It is asleep.'];
+  }
+  if (!c) return [];
+  const stand = c.rows.map((x) => `${x.hero?.name || 'The whole table'} ${x.n} of ${x.top}`);
+  return [stand.length ? `${stand.join(', ')}.` : '', ...heights(r).filter((s) => s.says).map((s) => `From ${s.from}: ${s.says}`)].filter(Boolean);
+}
+
 function body(rules, lines) {
   if (rules === undefined) return [el('p', {}, 'The rules of the table have not arrived yet.')];
   const shown = shownRules(rules);
@@ -35,7 +48,8 @@ function body(rules, lines) {
       el('summary', {}, el('span', { class: 'house-name' }, g.name), el('span', { class: 'house-count' }, String(g.rules.length))),
       ...g.rules.map((r) => {
         const { name, says } = ruleSays(r, names);
-        return el('p', { class: 'house-rule' }, el('strong', {}, name), el('span', {}, says));
+        return el('p', { class: 'house-rule' }, el('strong', {}, name), el('span', {}, says),
+          ...countSays(rules, r, getState().characters || [], getState().ruleCounts).map((x) => el('span', { class: 'house-count-line' }, x)));
       }))),
     ...(lines.length ? [el('h4', {}, 'What changed lately'), el('ul', { class: 'house-lately' },
       lines.map((e) => el('li', {}, `${e.payload?.day ? `Day ${e.payload.day}: ` : ''}${e.summary}.`)))] : []),
@@ -53,7 +67,7 @@ export async function openHouseRules() {
     lines = all.filter((e) => getState().tableRules?.get(e.payload?.rule)).slice(-LATELY).reverse();
     paint();
   };
-  const stop = watch('tableRules', () => { paint(); read(); });
+  const stops = [watch('tableRules', () => { paint(); read(); }), watch('ruleCounts', paint)];
   paint();
   read();
   const shut = showSheet('House rules at this table', () => host);
@@ -61,5 +75,5 @@ export async function openHouseRules() {
   const sheet = host.closest('.action-sheet');
   const head = sheet?.querySelector('h3');
   if (head) { head.tabIndex = -1; head.focus({ preventScroll: true }); sheet.scrollTop = 0; }
-  try { return await shut; } finally { stop?.(); }
+  try { return await shut; } finally { for (const stop of stops) stop?.(); }
 }

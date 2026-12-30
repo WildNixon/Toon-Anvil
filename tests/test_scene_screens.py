@@ -92,8 +92,20 @@ class Sources(unittest.TestCase):
         for src in (CARD, SIDE):
             self.assertNotRegex(src, r"core/social\.js|modes/dm/social\.js")
         shell = (APP / "sw.js").read_text(encoding="utf-8")
-        for f in ("core/social.js", "core/scenes.js", "modes/dm/social.js", "ui/components/sceneside.js", "data/social.json"):
+        for f in ("core/social.js", "core/scenes.js", "modes/dm/social.js", "ui/components/sceneside.js", "data/social.json", "data/social-dm.json"):
             self.assertIn(f"'./{f}'", shell)
+
+    def test_a_phone_asks_for_the_small_file_only(self):
+        self.assertIn("dataFile('social.json')", CARD)
+        for src in (CARD, SIDE):
+            self.assertNotRegex(src, r"social-dm|talkWords")
+
+    def test_it_says_whose_words_they_are(self):
+        self.assertNotIn("a player could look them up", PANEL)
+        self.assertIn("are not sent to players", PANEL)
+
+    def test_the_gym_reads_the_words_as_the_dm(self):
+        self.assertNotRegex((APP / "sim/appgym.js").read_text(encoding="utf-8"), r"data/social")
 
     def test_the_end_is_told_by_the_store_alone(self):
         for src in (PANEL, CARD):
@@ -185,6 +197,46 @@ class Evening(Screens):
     def total(self, dm, n):
         dm.fill(f"[data-keep='talk:{TALK['id']}:total']", str(n))
         self.press(dm, "Use the total", ".talk-panel")
+
+
+KEPT = "() => caches.match('./data/social-dm.json').then(async (r) => Boolean(r && (await r.text()).includes('archetypes')))"
+
+
+class TheAppsOwnWords(Evening):
+    def came_in(self, role, token):
+        page = self.page(role=role, token=token, last="kim", workers="allow")
+        self.asked = []
+        page.on("request", lambda r: self.asked.append(r.url))
+        page.goto(self.base)
+        page.wait_for_function("() => caches.match('./index.html').then(Boolean)", timeout=60_000)
+        page.wait_for_function("() => caches.match('./modes/dm/social.js').then(Boolean)", timeout=60_000)
+        return page
+
+    def test_a_dms_screen_keeps_them_for_a_day_with_no_network_and_a_phone_never_does(self):
+        dm = self.came_in("dm", self.dm)
+        self.until(dm, KEPT.replace("() =>", "(_) =>", 1), None)
+        dm.context.set_offline(True)
+        self.assertEqual(dm.evaluate("() => fetch('./data/social-dm.json').then((r) => r.json()).then((r) => Object.keys(r.archetypes).length)"), 6)
+        phone = self.came_in("player", self.kim)
+        self.keep("scenes", {**TALK, "state": "live"})
+        phone.wait_for_timeout(1500)
+        self.assertFalse(phone.evaluate(KEPT))
+        self.assertEqual(phone.evaluate("() => fetch('./data/social-dm.json').then((r) => r.status)"), 404)
+
+    def test_a_browser_that_was_the_dms_lets_go_of_them(self):
+        page = self.came_in("dm", self.dm)
+        self.until(page, KEPT.replace("() =>", "(_) =>", 1), None)
+        page.evaluate("(t) => localStorage.setItem('toonanvil.token', t)", self.kim)
+        page.reload()
+        self.until(page, "(_) => caches.match('./data/social-dm.json').then((r) => !r)", None)
+
+    def test_without_a_seat_it_says_who_can_open_a_talk(self):
+        page = self.page(role="dm")
+        page.goto(f"{self.base}/#dm-stage")
+        page.wait_for_function("() => document.documentElement.dataset.seat")
+        said = page.evaluate("""async () => { const s = await import('/core/scenes.js'); await (await import('/core/session.js')).refresh();
+          return [await s.talkWords(), s.noWordsWhy()]; }""")
+        self.assertEqual(said, [None, "Only the DM of this table can open a talk. Join as the DM."])
 
 
 class TheDesk(Evening):

@@ -353,6 +353,30 @@ class Shelf(Maker):
         self.assertNotIn("Old Fire", sheet.inner_text("main"))
         self.assertEqual(self.disk("homebrew", "circle-of-moss"), MOSS)
 
+    def test_what_is_missing_is_left_out_for_good_and_asked_for_again(self):
+        self.keep("homebrew", MOSS)
+        self.wizard(classes=[{"class": "wizard", "subclass": "circle-of-moss", "level": 3}])
+        page = self.spells()
+        page.click("[aria-label='Leave it out: Old Fire']")
+        self.told(page, "Old Fire is left out. No feature waits for it any more")
+        self.shows(page, "Missing spells (1)")
+        self.assertIs(self.disk("custom-spells", "called-old-fire")["leftOut"], True)
+        self.shows(page, "Left out for good", "section[aria-label='Your spells']")
+        page.click("[aria-label='Leave it out: Moss Bed']")
+        self.shows(page, "No spell is missing. 2 are left out, see below.", "section[aria-label='Missing spells']")
+        page.click("[aria-label='Ask for it again: Moss Bed']")
+        self.shows(page, "Missing spells (1)")
+        self.assertNotIn("Old Fire is Old Fire", page.inner_text("main"))
+        sheet = self.open("sheet")
+        hero_page(sheet, "spells")
+        self.until(sheet, """async () => { const { getState } = await import('/core/store.js');
+          return getState().derived?.grantedSpells.map((x) => x.name).join() === 'Moss Bed'; }""")
+        self.assertEqual(sheet.crashed, [])
+        self.assertEqual(self.disk("homebrew", "circle-of-moss"), MOSS)
+        page.click("[aria-label='Ask for it again: Old Fire']")
+        self.shows(page, "Missing spells (2)")
+        self.assertEqual(self.files(), [])
+
     def test_a_name_and_back_again(self):
         """Renamed, and renamed back: no name is left that leads to itself, and a sheet that is open comes to rest."""
         self.keep("homebrew", MOSS)

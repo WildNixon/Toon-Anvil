@@ -17,20 +17,23 @@
  *   log      [{ id, at, day, who, round, fightId, name, outside,
  *              undone, undoes: id, waits: what it threw out of `wait`,
  *              moves: [{ id, name, secret, from, to, bare }] }], the newest first.
- *              `bare`: nothing was laid down of this rule before, and Undo leaves nothing
+ *              `bare`: nothing was laid down of this rule before, and Undo leaves nothing.
+ *              A rule the DM made, changed or removed has no moves, and
+ *              `own`: { id, secret, was, now }, each { record, state, count } or null
  *   left     what the campaign's `set` was after the last change made here. When
  *            it is something else, a copy was put back: noticeOutside()
  *
  * A MOVE is { id, to } with `to` a part of { on, settings, only, not }.
  */
 
-import { activeCampaign, changeCampaign, heardOwnRules } from './campaign.js';
+import { activeCampaign, changeCampaign, countsRecord, heardCounts, heardOwnRules } from './campaign.js';
 import { changeRecord, dataFile, db } from './db.js';
 import { derive } from './derive.js';
-import { logAll, RULE_STAMPED } from './events.js';
+import { logAfter, logAll, RULE_STAMPED } from './events.js';
 import * as session from './session.js';
-import { isObject, toast } from './store.js';
+import { getState, isObject, setState, toast } from './store.js';
 import { bounded, changesAScore, isOwn, joinRules, mayBeSecret, ruleLine, RULE_FILE, valueSays } from './tablerules.js';
+import { hasMark, heights, markOne, moveIn, standOf, topOf } from './trackers.js';
 
 const LOG_MOST = 200;
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -153,42 +156,39 @@ export function standsInTheWay(rules, id) {
     needs: named('needs').filter((r) => !r.state.on) };
 }
 
-/**
- * The heroes the page counts: while a table is open those of the seats and those
- * in the fight (`inFight`, their ids), else all on this computer. `left` are the
- * others, who could still be brought into a fight: the page names them.
- */
-export function heroesHere(heroes, inFight = []) {
-  if (!session.isOpen()) return { heroes, table: false, left: [] };
-  const here = new Set([...(session.current()?.profiles || []).flatMap((p) => p.characterIds || []), ...inFight]);
-  return { heroes: heroes.filter((h) => here.has(h.id)), table: true, left: heroes.filter((h) => !here.has(h.id)) };
-}
+export { heroesHere } from './session.js';
 
 // Not a number of its own: the features and the pack are where the numbers come from, and are not compared.
-const NOT_LEAVES = new Set(['id', 'name', 'features', 'inventory', 'itemEffects', 'unmappedFeatures', 'text', 'effects', '_from', 'options']);
+const NOT_LEAVES = new Set(['id', 'key', 'back', 'says', 'use', 'wear', 'name', 'features', 'inventory', 'itemEffects', 'unmappedFeatures', 'text', 'effects', '_from', 'options',
+  // Why a number is what it is. The number itself is compared.
+  'slowed', 'tilt', 'initiativeTilt', 'acOptions', 'acSource', 'parts', 'bonusFrom', 'extraToHit']);
 const NAMES = { ac: 'Armor Class', 'hp.max': 'Most hit points', initiative: 'Initiative', attunementLimit: 'Items they may attune to',
   passivePerception: 'Passive Perception', capacity: 'The most they can carry', d20Penalty: 'Every d20 test', attacksPerAction: 'Attacks in an action',
   'speeds.walk': 'Speed', 'speeds.fly': 'Flying Speed', 'speeds.swim': 'Swimming Speed', 'speeds.climb': 'Climbing Speed',
-  'speeds.burrow': 'Burrowing Speed', proficiencyBonus: 'Proficiency bonus' };
+  'speeds.burrow': 'Burrowing Speed', proficiencyBonus: 'Proficiency bonus', encumbrance: 'The load', initiativeAdvantage: 'Initiative: Advantage',
+  initiativeDisadvantage: 'Initiative: Disadvantage', 'spellcasting.attackBonus': 'Spell attacks', 'spellcasting.saveDc': 'Spell save DC' };
 const ABILITY = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
 const FIELD = { mod: '', bonus: 'bonus', advantage: 'Advantage', disadvantage: 'Disadvantage', attackBonus: 'to hit', damageBonus: 'damage',
-  damage: 'damage dice', saveDc: 'save DC', max: 'the most', dice: 'dice', fails: 'fails by itself' };
+  damage: 'damage dice', saveDc: 'save DC', max: 'the most', current: 'left', dice: 'dice', fails: 'fails by itself' };
 const UNIT = /^speeds\./;
 
-/** "saves.wis.mod" in words. What has none keeps the path, with its dots as spaces. */
+const inPlain = (word) => word.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+
+/** "saves.wis.mod" in words. What has none keeps the path, with its dots as spaces and no field name as the code has it. */
 export function leafSays(path, names = {}) {
   if (NAMES[path]) return NAMES[path];
   const [group, key, ...rest] = path.split('.');
-  const what = rest.map((r) => FIELD[r] ?? (/^\d+$/.test(r) ? '' : r)).filter(Boolean).join(' ');
+  const what = rest.map((r) => FIELD[r] ?? (/^\d+$/.test(r) ? '' : inPlain(r))).filter(Boolean).join(' ');
   const said = (head) => (what ? `${head}: ${what}` : head);
+  if (group === 'saveDcs' && rest[0] === 'attackBonus' && names[`${group}.${key}`]) return `${names[`${group}.${key}`]} spell attacks`;
   if (group === 'saves' && ABILITY[key]) return said(`${ABILITY[key]} saves`);
   if (group === 'checks' && ABILITY[key]) return said(`${ABILITY[key]} checks`);
   if (group === 'skills') return said((names[`${group}.${key}`] || key).replace(/^./, (c) => c.toUpperCase()));
-  return names[`${group}.${key}`] ? said(names[`${group}.${key}`]) : path.replace(/\./g, ' ');
+  return names[`${group}.${key}`] ? said(names[`${group}.${key}`]) : inPlain(path.replace(/\./g, ' ')).replace(/^./, (c) => c.toUpperCase());
 }
 
-/** Every leaf of a sheet, by its path. A list of named things goes by the names, so that one more shifts none. */
-function leaves(x, path, out, names, seen) {
+/** Every leaf of a sheet, by its path. A list of named things goes by `keys`, so that one more shifts none. */
+function leaves(x, path, out, names, seen, keys = new Map()) {
   if (typeof x === 'function' || x === undefined) return;
   if (x === null || typeof x !== 'object') { out.set(path, x); return; }
   if (seen.has(x)) return;
@@ -196,43 +196,136 @@ function leaves(x, path, out, names, seen) {
   if (Array.isArray(x) && x.every((v) => v === null || typeof v !== 'object')) out.set(path, x.map(String).sort().join(', '));
   else if (Array.isArray(x)) {
     x.forEach((v, i) => {
-      const at = `${path}.${i}`;
+      const at = `${path}.${keys.get(v) ?? i}`;
       if (typeof v?.name === 'string') names[at] = v.name;
-      leaves(v, at, out, names, seen);
+      leaves(v, at, out, names, seen, keys);
     });
   } else {
-    for (const [k, v] of Object.entries(x)) if (!NOT_LEAVES.has(k)) leaves(v, path ? `${path}.${k}` : k, out, names, seen);
+    for (const [k, v] of Object.entries(x)) if (!NOT_LEAVES.has(k)) leaves(v, path ? `${path}.${k}` : k, out, names, seen, keys);
   }
   seen.delete(x);
 }
 
+const LISTS = ['attacks', 'tablePools'];
+/**
+ * Which attack, and which pool of the table, of two sheets is the same one: by
+ * the name, and of two swords of one name first those that are alike. Gives the
+ * key of each, and [{ list, key, one, there }] for those that only one sheet has.
+ */
+function pairUp(a, b) {
+  const [keys, alone] = [new Map(), []];
+  const looks = (x) => { const out = new Map(); leaves(x, '', out, {}, new Set()); return JSON.stringify([...out]); };
+  let n = 0;
+  for (const name of LISTS) {
+    const theirs = [...list(b[name])];
+    const left = [];
+    const pair = (x, at) => { n += 1; keys.set(x, `n${n}`); keys.set(theirs[at], `n${n}`); theirs.splice(at, 1); };
+    for (const x of list(a[name])) {
+      const at = theirs.findIndex((y) => y.name === x.name && looks(y) === looks(x));
+      if (at < 0) left.push(x); else pair(x, at);
+    }
+    for (const x of left) {
+      const at = theirs.findIndex((y) => y.name === x.name);
+      if (at >= 0) { pair(x, at); continue; }
+      n += 1; keys.set(x, `n${n}`); alone.push({ list: name, key: `n${n}`, one: x, there: false });
+    }
+    for (const y of theirs) { n += 1; keys.set(y, `n${n}`); alone.push({ list: name, key: `n${n}`, one: y, there: true }); }
+  }
+  return { keys, alone };
+}
+/** What is said of one that only one of the two sheets has: one line, and none of its fields. */
+const aloneSays = ({ list: name, one, there }) => (name === 'attacks' ? (there ? 'can be used' : 'of no use') : there ? `${one.max} to spend` : 'none to spend');
+
 /** A sheet and what it answers when it is asked for a roll, as leaves. */
-function wholeSheet(hero, sources) {
-  const d = derive(hero, sources);
+function wholeSheet(d, keys) {
   const [out, names] = [new Map(), {}];
-  leaves(d, '', out, names, new Set());
+  leaves(d, '', out, names, new Set(), keys);
   // Each check is worked out when it is asked for, so it is asked for.
   for (const skill of Object.keys(d.skills || {})) leaves(d.checkFor({ skill }), `skills.${skill}`, out, names, new Set());
   return { out, names };
 }
 
+/** A page shows the first few: the great numbers of a sheet, attacks, saves, checks, the others, and one skill after another. Then what is yes or no. */
+const PLACE = ['attacks', 'saveDcs', 'saves', 'checks', null, 'skills'];
+function rank({ path, was, now }) {
+  const at = PLACE.indexOf(path.split('.')[0]);
+  return (typeof (now ?? was) === 'boolean' ? 10 : 0) + (NAMES[path] ? 0 : 1 + (at < 0 ? PLACE.indexOf(null) : at));
+}
+
+const PARTS = /^(attacks|saves|checks|skills)\.(.+)\.([a-zA-Z]+)$/;
+const ALL = { attacks: 'Every attack', saves: 'All saves', checks: 'All checks', skills: 'All skills' };
+/**
+ * One line where all of a kind move alike, and none that only says again what
+ * another line has: the bonus in a save, the passive number of a skill, the
+ * spell attacks of a class beside its own line.
+ */
+function together(moves, keys) {
+  const at = new Map(moves.map((m) => [m.path, m]));
+  const again_ = ({ path }) => {
+    const [, group, one, field] = PARTS.exec(path) || [];
+    const has = (f) => at.has(`${group}.${one}.${f}`);
+    return (field === 'bonus' && has('mod')) || (field === 'passive' && ['mod', 'advantage', 'disadvantage'].some(has));
+  };
+  const spells = moves.filter((m) => m.path.startsWith('saveDcs.'));
+  const left = moves.filter((m) => !again_(m) && !(m.path.startsWith('spellcasting.')
+    && spells.some((s) => s.path.split('.').at(-1) === m.path.split('.').at(-1) && s.was === m.was && s.now === m.now)));
+  const by = (m) => (typeof m.was === 'number' && typeof m.now === 'number' ? m.now - m.was : null);
+  const alike = (a, b) => (by(a) === null ? a.was === b.was && a.now === b.now : by(a) === by(b));
+  const groups = new Map();
+  for (const m of left) {
+    const [, group, , field] = PARTS.exec(m.path) || [];
+    if (group) groups.set(`${group}.${field}`, [...(groups.get(`${group}.${field}`) || []), m]);
+  }
+  const lines = [];
+  const said = new Set();
+  for (const [id, all] of groups) {
+    const [group, field] = id.split('.');
+    const there = keys.filter((k) => { const p = PARTS.exec(k); return p && p[1] === group && p[3] === field; }).length;
+    if (all.length < 2 || all.length < there || !all.every((m) => alike(all[0], m))) continue;
+    for (const m of all) said.add(m);
+    const what = field === 'mod' || (field === 'bonus' && group === 'checks') ? '' : FIELD[field] ?? inPlain(field);
+    lines.push({ path: `${group}.*.${field}`, name: what ? `${ALL[group]}, ${what}` : ALL[group], was: all[0].was, now: all[0].now, ...(by(all[0]) === null ? {} : { by: by(all[0]) }) });
+  }
+  // The skills are checks: where both move alike, one line has them.
+  const checks = lines.find((l) => /^checks\.\*\.(bonus|mod)$/.test(l.path));
+  const skills = lines.find((l) => l.path === 'skills.*.mod');
+  const twice = lines.filter((l) => (l === skills && checks && checks.by === l.by)
+    || (l.path === 'skills.*.disadvantage' && lines.some((x) => x.path === 'checks.*.disadvantage' && alike(x, l))));
+  return [...left.filter((m) => !said.has(m)), ...lines.filter((l) => !twice.includes(l))];
+}
+
+const worth = (v, feet) => (v === null || v === '' ? 'nothing' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : `${v}${feet ? ' ft' : ''}`);
+/** "Speed from 30 ft to 20 ft", "All checks: 3 lower". */
+export const moveLine = (m) => (m.says ? `${m.name}: ${m.says}` : m.by !== undefined ? `${m.name}: ${Math.abs(m.by)} ${m.by < 0 ? 'lower' : 'higher'}`
+  : `${m.name} from ${worth(m.was, m.feet)} to ${worth(m.now, m.feet)}`);
+
 /**
  * What would move. Each hero is worked out twice, with the sources as they are
  * and as they would be, and EVERY number and word of the two sheets is
- * compared: [{ hero, moves: [{ path, name, was, now, feet }] }], only heroes
- * for whom something moves. Foes are not counted, nor what happens to a roll.
+ * compared: [{ hero, moves: [{ path, name, was, now, feet, by }] }], only heroes
+ * for whom something moves. `by` is in a line for all of a kind that move alike,
+ * and `says` in one for a weapon or a pool that only one of the two sheets has. Foes are not counted, nor what happens to a roll.
  *
  *   whatMoves(heroes, sources(), { ...sources(), tableRules: trial(desk, moves) })
  */
 export function whatMoves(heroes, was, will) {
   return heroes.flatMap((hero) => {
-    const [a, b] = [wholeSheet(hero, was), wholeSheet(hero, will)];
-    const moves = [...new Set([...a.out.keys(), ...b.out.keys()])].filter((k) => a.out.get(k) !== b.out.get(k))
+    const sheets = [derive(hero, was), derive(hero, will)];
+    const { keys: which, alone } = pairUp(...sheets);
+    const [a, b] = sheets.map((d) => wholeSheet(d, which));
+    const only = alone.map((x) => ({ path: `${x.list}.${x.key}`, name: x.one.name, was: x.there ? null : x.one.max ?? null, now: x.there ? x.one.max ?? null : null, says: aloneSays(x) }));
+    const keys = [...new Set([...a.out.keys(), ...b.out.keys()])].filter((k) => !only.some((x) => k.startsWith(`${x.path}.`)));
+    const moves = only.concat(together(keys.filter((k) => (a.out.get(k) ?? '') !== (b.out.get(k) ?? ''))
       .map((path) => ({ path, name: leafSays(path, { ...a.names, ...b.names }), was: a.out.get(path) ?? null, now: b.out.get(path) ?? null,
-        ...(UNIT.test(path) ? { feet: true } : {}) }));
+        ...(UNIT.test(path) ? { feet: true } : {}) })), keys))
+      .sort((x, y) => rank(x) - rank(y));
     return moves.length ? [{ hero: { id: hero.id, name: hero.name }, moves }] : [];
   });
 }
+
+/** Who is attuned to more things than they may be, as `sources` has it: [{ id, name, has, most }]. Nothing is taken off them. */
+export const overAttuned = (heroes, sources) => heroes.map((h) => ({ h, d: derive(h, sources) }))
+  .filter(({ d }) => d.attuned > d.attunementLimit).map(({ h, d }) => ({ id: h.id, name: h.name, has: d.attuned, most: d.attunementLimit }));
 
 /**
  * Whom a rule is about, for one that moves no number: { heroes } who have what
@@ -393,20 +486,21 @@ export async function rulesAfterFight(campaign, fight = null) {
 /* ------------------------------------------------------------------ */
 
 /** The lines of history, the newest first; of one rule when `id` is given. `says` is what each did. */
-export const history = (desk, id = null) => list(desk.dm?.log).filter((e) => isObject(e) && (!id || list(e.moves).some((m) => m.id === id)))
+export const history = (desk, id = null) => list(desk.dm?.log).filter((e) => isObject(e) && (!id || e.own?.id === id || list(e.moves).some((m) => m.id === id)))
   .map((e) => ({ ...e, moves: list(e.moves).map((m) => ({ ...m, says: moveSays(desk.rules.get(m.id), m) })) }));
 
 /** The line that Undo would take back, or null. */
-export const lastChange = (desk) => list(desk.dm?.log).find((e) => !e.undone && !e.undoes && list(e.moves).length) || null;
+export const lastChange = (desk) => list(desk.dm?.log).find((e) => !e.undone && !e.undoes && (list(e.moves).length || e.own)) || null;
 
 /**
  * Take the newest change back. What was done meanwhile stays done. A rule that
  * was removed since, or that somebody changed on another screen, is left alone.
  * A change that waited, and that a set threw out, waits again.
  */
-export async function undo(desk, { fight = null } = {}) {
+export async function undo(desk, { fight = null, heroes = getState().characters || [] } = {}) {
   const last = lastChange(desk);
   if (!last) return desk;
+  if (last.own) return undoOwn(desk, last, heroes);
   const moves = list(last.moves).filter((m) => desk.rules.get(m.id) && same(asIs(desk.rules.get(m.id)), m.to))
     .map(({ bare, ...m }) => ({ ...m, secret: Boolean(desk.rules.get(m.id).secret), from: m.to, to: m.from, ...(bare ? { gone: true } : {}) }));
   if (moves.length) {
@@ -464,8 +558,11 @@ export async function hideRule(desk, id) {
     delete laid.set[id];
     laid.own = laid.own.filter((r) => r.id !== id);
   }) });
-  if (count) next = again(next, { counts: await changeRecord('rule-counts', next.counts, (r) => { delete r.counts[id]; return r; }) });
-  return next;
+  if (count) {
+    next = again(next, { counts: await changeRecord('rule-counts', next.counts, (r) => { delete r.counts[id]; return r; }) });
+    await heardCounts(next.counts);
+  }
+  return rule.lowers?.length ? unhear(next, id) : next;
 }
 
 /** Show it to the players: into the campaign first, and out of the DM's record last. Until then it stays hidden. */
@@ -477,6 +574,7 @@ export async function showRule(desk, id) {
   if (count) {
     const base = next.counts || (await db.add('rule-counts', { id: desk.campaign.id, counts: {} })).record;
     next = again(next, { counts: await changeRecord('rule-counts', base, (r) => { r.counts = { ...dict(r.counts), [id]: count }; return r; }) });
+    await heardCounts(next.counts);
   }
   next = again(next, { campaign: await changeCampaign(next.campaign, (c) => {
     const laid = laidIn(c);
@@ -488,6 +586,7 @@ export async function showRule(desk, id) {
     delete h.set[id];
     h.own = h.own.filter((r) => r.id !== id);
     if (d.counts) delete d.counts[id];
+    unheard(d, id);
     d.left = dict(next.campaign.tableRules?.set);
     return d;
   });
@@ -498,6 +597,213 @@ export async function showRule(desk, id) {
 export function recordOf(desk, id) {
   const from = isOwn(id) ? [...list(desk.dm?.hidden?.own), ...list(desk.campaign.tableRules?.own)] : list(desk.book.rules);
   return from.find((r) => r?.id === id) || null;
+}
+
+/* ------------------------------------------------------------------ */
+/* counting                                                            */
+/* ------------------------------------------------------------------ */
+
+/** Where the counts stand, the secret ones with them: what sources() has as `ruleCounts`. */
+export const countsAt = (desk) => ({ counts: { ...dict(desk.counts?.counts),
+  ...Object.fromEntries(Object.entries(dict(desk.dm?.counts)).filter(([id]) => desk.rules.get(id)?.secret)) } });
+
+/**
+ * One press on plus or minus: { from, to }. The step is taken from the count as
+ * it is saved when its turn comes, and never from what the screen showed: two
+ * quick presses, or two screens, are two steps. `rule` is one of joinRules().
+ * A shown count writes a line of the Story. A secret one is in the DM's own
+ * record, and nobody hears of it.
+ */
+export async function stepCount(campaign, rule, heroId, by, { fight = null } = {}) {
+  const hero = rule.on === 'table' ? null : heroId;
+  let went = null;
+  const move = (r) => { went = moveIn(r, rule, hero, by); return r; };
+  if (rule.secret) {
+    const dm = await db.get('rules-dm', campaign.id);
+    if (!dm) throw new Error('That count is not here any more.');
+    await heardOwnRules(await changeRecord('rules-dm', dm, move));
+    return went;
+  }
+  await heardCounts(await changeRecord('rule-counts', await countsRecord(campaign.id), move));
+  if (went.from !== went.to) {
+    const payload = { rule: rule.id, ...(hero ? { hero } : {}), ...went, day: campaign.day, ...(fight?.started ? { round: fight.round } : {}) };
+    await logAfter('rule_step', payload, { campaignId: campaign.id, characterId: hero });
+  }
+  return went;
+}
+
+/* ---------- a thing that grows ---------- */
+
+/** The things this rule is about, with their bearers: [{ hero, item, n }]. */
+export const thingsOf = (rule, heroes) => heroes.flatMap((hero) => (hero.inventory || []).filter((it) => hasMark(it, rule.id))
+  .map((item) => ({ hero, item, n: standOf(item, rule.id) })));
+
+/** The next height up or down from where it stands. 0 is asleep. */
+export const nextHeight = (rule, n, by) => (by > 0 ? heights(rule).find((s) => s.from > n)?.from ?? n : heights(rule).filter((s) => s.from < n).at(-1)?.from ?? 0);
+
+/**
+ * One height up or down, or 0 to say that this is the thing: { from, to }. The
+ * height is a mark on the thing, so that it goes along with it. What a phone is
+ * sent of the words goes by the counts of the table: the highest any thing with
+ * this rule has. On the way up that is written first, and on the way down last,
+ * so a phone never has a mark whose words it lacks.
+ */
+export async function raiseThing(campaign, rule, heroId, itemId, by, { fight = null } = {}) {
+  let went = null;
+  const high = async (say) => {
+    const write_ = (r) => { r.counts = { ...dict(r.counts), [rule.id]: { table: say(dict(dict(r.counts)[rule.id]).table || 0) } }; return r; };
+    if (rule.secret) await heardOwnRules(await changeRecord('rules-dm', await db.get('rules-dm', campaign.id), write_));
+    else await heardCounts(await changeRecord('rule-counts', await countsRecord(campaign.id), write_));
+  };
+  const lost = () => new Error('That thing is not in the pack any more.');
+  const now = await db.get('characters', heroId);
+  const had = (now?.inventory || []).find((x) => x.id === itemId);
+  if (!had) throw lost();
+  if (by > 0) await high((n) => Math.max(n, nextHeight(rule, standOf(had, rule.id), by)));
+  const freshId = `it-${letters(10)}`;
+  const saved = await changeRecord('characters', { id: heroId }, (h) => {
+    const at = (n) => { went = { from: n, to: by ? nextHeight(rule, n, by) : n }; return went.to; };
+    if (!markOne(h, itemId, rule.id, at, freshId)) throw lost();
+    return h;
+  }, { read: () => db.get('characters', heroId) });
+  // This tab does not hear its own saves.
+  const { characters, characterId } = getState();
+  setState({ characters: (characters || []).map((x) => (x.id === saved.id ? saved : x)), ...(characterId === saved.id ? { character: saved } : {}) });
+  if (by < 0) {
+    const most = Math.max(0, ...thingsOf(rule, await db.list('characters')).map((t) => t.n));
+    await high(() => most);
+  }
+  if (!rule.secret && went.from !== went.to) {
+    await logAfter('rule_step', { rule: rule.id, hero: heroId, ...went, day: campaign.day, ...(fight?.started ? { round: fight.round } : {}) },
+      { campaignId: campaign.id, characterId: heroId });
+  }
+  return went;
+}
+
+/** The heroes whose number stands over a top: [{ id, n }]. */
+export function overTop(desk, id, top) {
+  const c = dict(countsAt(desk).counts[id]);
+  return Object.entries(dict(c.heroes)).filter(([, n]) => n > top).map(([hero, n]) => ({ id: hero, n }));
+}
+
+/* ------------------------------------------------------------------ */
+/* a rule of the DM's own: made, changed, removed                      */
+/* ------------------------------------------------------------------ */
+
+const asItIs = (desk, id) => {
+  const [rule, record] = [desk.rules.get(id), recordOf(desk, id)];
+  return rule && record ? { record, state: asIs(rule), count: dict(countsAt(desk).counts)[id] || null } : null;
+};
+
+/** Put `now` ({ record, state, count }) where the rule was, or nothing. The counts come first: a phone never sees a new height with an old number. */
+async function layOwn(desk, id, now, secret, countToo) {
+  let next = desk;
+  // A count that is gone, or falls no more, is not listened for: put back later, it pays for none of the nights between.
+  const stops = desk.rules.get(id)?.lowers?.length > 0 && !now?.record.lowers?.length;
+  const put_ = (place) => {
+    place.own = now ? (place.own.some((r) => r.id === id) ? place.own.map((r) => (r.id === id ? now.record : r)) : [...place.own, now.record]) : place.own.filter((r) => r.id !== id);
+    if (now) place.set[id] = now.state; else delete place.set[id];
+  };
+  const count = (r) => { r.counts = { ...dict(r.counts) }; if (now?.count) r.counts[id] = now.count; else delete r.counts[id]; return r; };
+  if (secret) return changeDm(next, (d) => { put_(hiddenIn(d)); if (stops) unheard(d, id); return countToo ? count(d) : d; });
+  const counting = async () => {
+    if (!countToo || (!now?.count && !dict(next.counts?.counts)[id])) return;
+    const saved = await changeRecord('rule-counts', next.counts || await countsRecord(desk.campaign.id), count);
+    next = again(next, { counts: saved });
+    await heardCounts(saved);
+  };
+  if (now) await counting();
+  next = again(next, { campaign: await changeCampaign(next.campaign, (c) => put_(laidIn(c))) });
+  if (!now) await counting();
+  return stops ? unhear(next, id) : next;
+}
+
+const unheard = (r, id) => { if (r.heard?.by) delete r.heard.by[id]; return r; };
+/** The same in the record of the counts that players see. The DM's screen wrote there by itself since the desk was read. */
+async function unhear(desk, id) {
+  const rec = await db.get('rule-counts', desk.campaign.id);
+  if (!rec?.heard?.by?.[id]) return desk;
+  const counts = await changeRecord('rule-counts', rec, (r) => unheard(r, id));
+  await heardCounts(counts);
+  return again(desk, { counts });
+}
+
+async function writeOwn(desk, name, { id, secret, was, now }, { countToo = false, fight = null, undoes = null } = {}) {
+  let next = await layOwn(desk, id, now, secret, countToo);
+  const entry = { id: letters(10), at: new Date().toISOString(), day: desk.campaign.day, who: whoIAm(), name, moves: [],
+    ...(fight?.started ? { round: fight.round, fightId: fight.fightId } : {}), ...(undoes ? { undoes } : {}), own: { id, secret, was, now } };
+  next = await changeDm(next, (d) => {
+    d.log = [entry, ...list(d.log).map((e) => (undoes && e.id === undoes ? { ...e, undone: true } : e))].slice(0, LOG_MOST);
+    d.left = dict(next.campaign.tableRules?.set);
+    if (!now && d.wait) delete d.wait[id];
+    return d;
+  });
+  if (!secret && now?.state.on) {
+    const payload = { rule: id, ...(was?.state.on ? {} : { on: true }), day: desk.campaign.day, ...(fight?.started ? { round: fight.round } : {}) };
+    await logAfter('rule_changed', payload, { campaignId: desk.campaign.id, characterId: null, summary: ruleLine('rule_changed', payload, next.rules) });
+  }
+  return next;
+}
+
+/** The table's rules with this record in them, as it would stand when it is on: for the form, before anything is saved. */
+export function trialOwn(desk, record, on = true) {
+  const campaign = structuredClone(desk.campaign);
+  const laid = laidIn(campaign);
+  const state = dict(desk.rules.get(record.id) && asIs(desk.rules.get(record.id)));
+  laid.own = [...laid.own.filter((r) => r.id !== record.id), record];
+  laid.set[record.id] = { ...state, on };
+  return joinRules(desk.book, campaign.tableRules, { dm: desk.dm || {}, kept: desk.kept });
+}
+
+/**
+ * Make a rule of the DM's own, or change the one with that id. `on` and
+ * `secret` are asked of a new one only: a rule that is there keeps how it
+ * stands. With `lower`, who stands over the new top is put on it.
+ */
+export async function saveOwn(desk, record, { on = false, secret = false, lower = false, fight = null } = {}) {
+  const id = record.id || newOwnId();
+  const clean = cleanOwn({ kind: 'tracker', family: 'minds', carried: 'table', source: { from: 'own' }, ...record, id });
+  clean.name = String(clean.name || '').trim();
+  if (!clean.name) throw new Error('Give it a name first.');
+  const why = whyNot(clean);
+  if (why) throw new Error(`This cannot be saved: ${why}.`);
+  const was = asItIs(desk, id);
+  const hush = was ? Boolean(desk.rules.get(id).secret) : secret;
+  if (hush && !mayBeSecret(clean)) throw new Error('This cannot be secret. It changes numbers on the heroes\' sheets, or a player presses it.');
+  let count = was?.count || null;
+  const over = lower && was ? overTop(desk, id, topOf(clean)) : [];
+  if (over.length) count = { ...count, heroes: { ...count.heroes, ...Object.fromEntries(over.map((h) => [h.id, topOf(clean)])) } };
+  return writeOwn(desk, `${was ? 'Changed' : 'Made'} "${clean.name}"`, { id, secret: hush, was, now: { record: clean, state: was?.state || { on }, count } },
+    { countToo: over.length > 0, fight });
+}
+
+/** Take it away, with what was counted. One Undo brings both back. */
+export function removeOwn(desk, id, { fight = null } = {}) {
+  const was = isOwn(id) ? asItIs(desk, id) : null;
+  if (!was) return desk;
+  return writeOwn(desk, `Removed "${was.record.name}"`, { id, secret: Boolean(desk.rules.get(id).secret), was, now: null }, { countToo: true, fight });
+}
+
+/** Has anything been counted by this rule, here or on a thing that grows? `heroes` are all there are. */
+export function isCounted(desk, id, heroes = []) {
+  const [rule, c] = [desk.rules.get(id), dict(dict(countsAt(desk).counts)[id])];
+  return Boolean(c.table) || Object.values(dict(c.heroes)).some(Boolean) || Boolean(rule) && thingsOf(rule, heroes).some((t) => t.n > 0);
+}
+
+/**
+ * Back to what it was. What was counted since a rule was only changed stays,
+ * unless that change moved it. A rule that was made and has counted since is
+ * removed: that is a change of its own, and one more Undo brings both back.
+ */
+function undoOwn(desk, last, heroes) {
+  const { id, secret, was, now } = last.own;
+  const here = asItIs(desk, id);
+  if (!was && here && isCounted(desk, id, heroes)) return removeOwn(desk, id);
+  // Shown or hidden since: it is where it is now.
+  const hush = here ? Boolean(desk.rules.get(id).secret) : secret;
+  const back = was && { ...was, state: here?.state || was.state };
+  const countToo = !was || !now || !same(was.count, now.count);
+  return writeOwn(desk, `Taken back: ${last.name}`, { id, secret: hush, was: here, now: back }, { countToo, undoes: last.id });
 }
 
 /* ------------------------------------------------------------------ */
@@ -586,7 +892,7 @@ export function rulesFile(desk, { name = '', secret = false } = {}) {
     own: goes.filter((r) => r.own).map((r) => cleanOwn(recordOf(desk, r.id))) };
 }
 
-const PLAIN = ['family', 'kind', 'scope', 'carried', 'shape', 'whose', 'back'];
+const PLAIN = ['family', 'kind', 'scope', 'carried', 'shape', 'on', 'whose', 'back', 'like'];
 const SAID = ['name', 'says', 'onSays', 'offSays', 'note'];
 
 /** A rule of somebody's own, built up from known fields. The file and the page it was read from stay behind. */
