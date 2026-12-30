@@ -336,6 +336,45 @@
   {
    "topic": "Story and world",
    "side": "player",
+   "what": "Finishes a quest, or keeps a promise",
+   "from": "modes/rp/rp.js:questDone",
+   "says": "quest_complete",
+   "via": "/api/events",
+   "guard": "tools/table.py:may_read_line",
+   "to": "modes/dm/quests.js:saidOver",
+   "reads": "OVER",
+   "wakes": "events",
+   "shows": "Beside the quest: who says that it is done."
+  },
+  {
+   "topic": "Story and world",
+   "side": "player",
+   "what": "Meets somebody",
+   "from": "modes/rp/rp.js:metSomeone",
+   "says": "npc_met",
+   "via": "/api/events",
+   "guard": "tools/table.py:may_read_line",
+   "to": "modes/dm/met.js:metBox",
+   "reads": "metOnly",
+   "wakes": "events",
+   "shows": "The World book offers to take them in, and so does the end of the evening."
+  },
+  {
+   "topic": "Story and world",
+   "side": "dm",
+   "what": "Gives a region its name",
+   "from": "core/campaign.js:newRegion",
+   "says": "name",
+   "via": "/api/campaigns",
+   "guard": "tools/table.py:redact_campaign",
+   "to": "modes/rp/rp.js:visited",
+   "reads": "regions",
+   "wakes": "campaigns",
+   "shows": "The names are offered in \"Visited somewhere\"."
+  },
+  {
+   "topic": "Story and world",
+   "side": "player",
    "what": "Suggests something",
    "from": "core/suggestions.js:suggest",
    "says": "suggestion",
@@ -463,79 +502,6 @@
   }
  ],
  "flags": [
-  {
-   "sort": "broken",
-   "what": "A phone is told where a folder of the DM's computer is",
-   "where": "GET /api/spend and GET /api/examples",
-   "why": "Both answers hold a full path, with the name of the account in it on most computers. No key and no book is in it. The page itself uses neither path.",
-   "fix": "Leave the path out of both answers.",
-   "while": [
-    [
-     "serve.py",
-     "\"dir\": str(EXAMPLES)"
-    ],
-    [
-     "tools/spend.py",
-     "\"ledger\""
-    ]
-   ]
-  },
-  {
-   "sort": "broken",
-   "what": "Two readers find the checks in a text, and they do not agree",
-   "where": "core/checks.js: asksIn, and core/screen.js: checksIn",
-   "why": "The buttons \"Call it\" in the World book, the shops and the party's fold miss \"Dexterity check using thieves' tools\" and \"Intelligence (Arcana or Religion) check\". The Screen finds the first, and of the second only Arcana.",
-   "fix": "One reader for both.",
-   "while": [
-    [
-     "app/modes/dm/callit.js",
-     "asksIn("
-    ],
-    [
-     "app/core/screen.js",
-     "checksIn(text)"
-    ]
-   ]
-  },
-  {
-   "sort": "missing",
-   "what": "A player finishes a quest, and the DM's list does not know",
-   "where": "Story, \"Finish a quest\", to Campaign, Quests",
-   "why": "The quest goes from that player's open threads. For the DM it stays open and nothing says that a player called it done. It is in the Story only. A promise the DM made a quest of has the same gap.",
-   "fix": "Beside the quest on the DM's list: \"Kim says it is done\", with the button that ends it.",
-   "unless": [
-    [
-     "app/modes/dm/quests.js",
-     "quest_complete"
-    ]
-   ]
-  },
-  {
-   "sort": "missing",
-   "what": "Somebody a player met is not offered to the DM",
-   "where": "Story, \"Met someone\", to the World book",
-   "why": "People belongs to the DM, so a phone may not write there. The line is in the Story, and the DM would have to type the person again. Winding down lists only those the World book has already.",
-   "fix": "At the World book and at winding down: \"The players met Ilse\", with \"Add to People\".",
-   "unless": [
-    [
-     "app/modes/dm/book.js",
-     "npc_met"
-    ]
-   ]
-  },
-  {
-   "sort": "missing",
-   "what": "A place a player visited joins nothing",
-   "where": "Story, \"Visited somewhere\", to the regions of the world",
-   "why": "It is a line in the Story and a point on the timeline. The DM moves the party by hand, and the two are never held against each other.",
-   "fix": "Offer the regions the players know as names in that form.",
-   "unless": [
-    [
-     "app/modes/rp/rp.js",
-     "currentRegionId"
-    ]
-   ]
-  },
   {
    "sort": "missing",
    "what": "The app can tell of a roll on a table's rule, and nothing makes one",

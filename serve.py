@@ -4957,7 +4957,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if p.suffix.lower() in (".html", ".htm", ".md", ".json", ".txt"):
                     found.append({"name": p.name, "size": p.stat().st_size,
                                   "url": f"/examples/{p.name}"})
-            return self._send_json({"dir": str(EXAMPLES), "files": found})
+            return self._send_json({"files": found})      # no folder: a phone may ask too
 
         if len(parts) == 2 and parts[0] == "examples":
             name = parts[1]

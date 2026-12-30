@@ -1998,6 +1998,7 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     out.pop("filed", None)
     # Threads the DM will not make quests of. A thread's key is its words.
     out.pop("questsLeft", None)
+    out.pop("metLeft", None)
     # What a change of standing suggests for the factions tied to it. It names
     # factions, and ties between them, that nobody has met.
     out.pop("ripples", None)

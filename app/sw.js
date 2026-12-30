@@ -271,6 +271,7 @@ const SHELL = [
   './modes/dm/setup-mode.js',
   './modes/dm/dm.css',
   './modes/dm/mechanics.js',
+  './modes/dm/met.js',
   './modes/dm/rule-form.js',
   './modes/dm/rules-found.js',
   './modes/dm/counting.js',

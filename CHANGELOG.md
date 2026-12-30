@@ -32,6 +32,10 @@ Rules in your own words, the rules your books bring, and a spell that lands with
 - **The wiring of both sides of the table**, docs/WIRING.html. The player's screens to the files, the
   DM's screens to the files, and 33 connections between the two, each held to the code by a test. What is
   missing, broken or double stands at the top, with what there is to do.
+- **What a player writes down reaches the DM.** A quest or a promise that a player calls over is said beside
+  the quest: "Kim says it is done", and how it ended. People the players met and the World book does not have
+  stand in the World book and at the end of the evening, with "Add to People" and "Leave it".
+- **Visited somewhere** offers the regions by the DM's names.
 - **Rules in your own words.** Mechanics has "Write a rule": a name, what your table does, and who sees it.
   Players read it under "House rules at this table", or only you do. It can be for some heroes only. A text
   may be 3000 letters long.
@@ -46,6 +50,10 @@ Rules in your own words, the rules your books bring, and a spell that lands with
   are the same. A book never switches anything on, and no player is sent its name or page.
 
 ### Fixed
+- "Call it" and the Screen now find the same checks in a text. The buttons missed "a Dexterity check using
+  thieves' tools", and neither found both of "Arcana or Religion".
+- A player's phone is not told any more where two folders are on the DM's computer.
+- The pretend game night waits longer for a page to come up, for a small machine that plays eight at once.
 - **The spell lands with the blow.** After a failed save the damage was saved first and the spell itself
   (Hold Person) right after it, so a DM's page that was lost in between left somebody hurt and free. Now both
   are one request: either all of it is there or none, also when the answer is lost or the server stops half

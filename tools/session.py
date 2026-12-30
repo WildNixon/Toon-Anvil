@@ -53,6 +53,9 @@ CALL = """async ([method, path, body, token]) => (await fetch(path, {method,
   headers: {'Content-Type': 'application/json', ...(token ? {'X-Toon-Token': token} : {})},
   body: JSON.stringify(body)})).json()"""
 # Waits for the button, because a screen can be mid-redraw when a finger lands.
+# How long a page may take to come up. Eight nights at once are too much for a small machine, and what is
+# asked here is whether a hit is lost, not how fast a page loads.
+PATIENCE = 30000
 TAP = """async (label) => { for (let i = 0; i < 80; i += 1) {
   const b = [...document.querySelectorAll('.action-sheet button, main button, #rb-hp button')].find((x) => x.textContent === label);
   if (b) { b.click(); return; } await new Promise((r) => setTimeout(r, 20)); }
@@ -155,7 +158,7 @@ class Night:
             call("PUT", f"/api/characters/{hid}", hero(hid), dm)
             call("POST", "/api/table/claim", {"characterId": hid}, token)
             page = self.open(token, "sheet", **self.phone)
-            page.wait_for_selector(".hero-vitals")
+            page.wait_for_selector(".hero-vitals", timeout=PATIENCE)
             page.route(re.compile("/api/characters") if self.scene == "reads"
                        else "**/api/characters/*", self.wifi)
             self.phones[hid] = page
@@ -256,7 +259,7 @@ class Night:
             end = time.time() + 2
             while self.told() < self.taps - self.faults["request lost"] and time.time() < end:
                 page.wait_for_timeout(40)
-            page.reload()
+            page.reload(timeout=PATIENCE)
             self.back(page, hid)
         landed = max(0, min(HP_MAX, now + sign * n))
         lost = lambda: self.faults["request lost"] > before["request lost"]  # noqa: E731
@@ -265,7 +268,7 @@ class Night:
         if got != want:
             self.wrong.append(f"{hid}: {now} {sign * n:+d} should be {want}, is {got}")
 
-    def back(self, page, hid, seconds=30.0):
+    def back(self, page, hid, seconds=PATIENCE / 1000):
         """The sheet after a reload. When every try of the first read is lost,
         the app says that it could not start, and a person presses the button."""
         end = time.time() + seconds

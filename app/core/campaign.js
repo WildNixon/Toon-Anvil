@@ -288,6 +288,25 @@ const inNone = (n) => !n.campaignId
 export const castOf = (people, campaign) => (campaign
   ? people.filter((n) => n.campaignId === campaign.id || inNone(n)) : people);
 
+/**
+ * Whom the players wrote down as met and the World book does not have: on a
+ * phone they cannot write there. [{ key, name, where, want, by }], `by` the
+ * heroes. `left` on the campaign (metLeft) are those the DM does not want.
+ */
+export function metOnly(events, people, campaign) {
+  const plain = (s) => String(s || '').trim().toLowerCase();
+  const known = new Set([...castOf(people, campaign).map((p) => plain(p.name)), ...(Array.isArray(campaign.metLeft) ? campaign.metLeft : [])]);
+  const out = new Map();
+  for (const e of events) {
+    const key = e.type === 'npc_met' && e.campaignId === campaign.id && typeof e.payload?.name === 'string' && plain(e.payload.name);
+    if (!key || known.has(key)) continue;
+    const was = out.get(key) || { key, name: e.payload.name.trim(), where: '', want: '', by: [] };
+    out.set(key, { ...was, where: was.where || String(e.payload.where || ''), want: was.want || String(e.payload.want || ''),
+      by: e.characterId && !was.by.includes(e.characterId) ? [...was.by, e.characterId] : was.by });
+  }
+  return [...out.values()];
+}
+
 /** People saved before casts, about whom the DM has not been asked. */
 export const unplaced = (people) => people.filter((n) => n.campaignId === undefined && !n._error);
 

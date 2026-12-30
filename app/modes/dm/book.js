@@ -27,6 +27,7 @@ import { go } from '../../app.js';
 import { wantedInBook } from './shared.js';
 import { callButtons } from './callit.js';
 import { peopleQuestion } from './whose-people.js';
+import { metBox } from './met.js';
 import { grow, linkable, saved as tellLinks, writtenPanel } from '../../ui/links.js';
 import {
   PAGE_KINDS, addPage, addPart, changePage, changePart, keepPages, loreOf, moveLore, pagesOf,
@@ -294,6 +295,8 @@ function listPanel() {
   if (lore) panel.append(lore);
   const notice = oldPeople();
   if (notice) panel.append(notice);
+  const newly = metBox(campaign, { cast: () => everybody, then: async (what) => { if (what === 'npcs') await refresh(); else keepCampaign(what); draw(); } });
+  if (newly) panel.append(newly);
   const whose = peopleQuestion({ people: everybody, campaign, inside: true, after: async () => { await refresh(); draw(); } });
   if (whose) panel.append(whose);
   for (const key of leftOver()) {

@@ -8,6 +8,7 @@ import { el, toast } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import { log } from '../../core/events.js';
 import { refreshChrome, runScreen } from '../../app.js';
+import { metBox } from '../dm/met.js';
 
 // The session that was closed just now: { campaign, left }. `left` is what was
 // carried over, in words, or false when the prep sheet was not ended.
@@ -94,7 +95,7 @@ export function endedPanel(campaign, redraw) {
   return el('div', { class: 'panel rivets', role: 'status' }, el('h3', {}, 'That was tonight'),
     left ? el('p', {}, `${left} carried over to the next prep sheet.`) : null,
     left === false ? el('p', {}, 'Your prep sheet was not ended, so nothing is carried over yet. Press "That session is over" on Prep.') : null,
-    fileLine(campaign, redraw),
+    fileLine(campaign, redraw), metBox(campaign, { open: true }),
     el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: writeRecap }, 'Write the recap'),
     el('button', { class: 'act ghost', onClick: () => { ended = null; redraw(); } }, 'Not now')));
 }
