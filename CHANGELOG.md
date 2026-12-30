@@ -49,6 +49,13 @@ and are left as they are.
   not list its boxes, as the best known export has it. Of a scan or a photo the player fills in the rest, and the
   DM has the PDF beside it. Reading needs `pypdf`, saving the approved sheet needs `reportlab`, both on the DM's
   computer (`requirements.txt`).
+- **A character out of any PDF with words in it.** A sheet that was printed flat is read by where its words stand,
+  and so are a homemade table, a page of notes, a stat block and a story. Somebody else's class is not taken for
+  the hero's: "their brother is a wizard" stays the brother's, and gear that a page only names in its rules is not
+  put into the pack. What the pages only hint at, or a number that nothing else bears out, is asked, with the
+  words it comes from: "Your pages say: ...". The DM sees those words too. The story stays with the hero, on the
+  sheet and in the approved PDF, and the other players do not get it. Printed sheets are read best with
+  `pdfplumber` on the DM's computer.
 - **Several things in one leftover part of a book.** Where a book prints its names like its text, the
   Workshop now finds them and gives each a row and a button of its own. On 35 invented texts written
   after the rules for it were fixed, joined in twos and threes, it found 83 to 91 in 100 of the things

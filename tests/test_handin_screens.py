@@ -266,6 +266,9 @@ class WhatASheetSays(Handing):
         self.assertEqual(got["read"]["spells"], ["shield", "fire-bolt"])
         self.assertEqual([(i["name"], i["qty"]) for i in got["hero"]["inventory"]], [("Dagger", 2), ("Longsword, +1", 1), ("Aunt's letter", 1)])
 
+    def test_a_rich_hero_keeps_every_coin(self):
+        self.assertEqual(self.read(GP="1,204", PP="50,000")["read"]["coins"], {"gp": 1204, "pp": 50000})
+
     def test_scores_and_modifiers_the_other_way_round_and_the_same_thing_twice(self):
         got = self.read(STR="-1", STRmod="8", INT="+3", INTmod="17", Eq_Name3="Dagger", Eq_Qty3="1")
         self.assertEqual((got["scores"]["str"], got["scores"]["int"]), (8, 17))

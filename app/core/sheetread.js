@@ -41,7 +41,7 @@ const COINS = { cp: ['cp', 'copper'], sp: ['sp', 'silver'], ep: ['ep', 'electrum
 
 /** A whole number out of "+3", "30 ft." or "17 ", or null. */
 export function numberIn(v) {
-  const m = /[+\-\u2212]?\s*\d{1,4}/.exec(String(v ?? '').replace(/,(?=\d{3})/g, ''));
+  const m = /[+\-\u2212]?\s*\d{1,7}/.exec(String(v ?? '').replace(/,(?=\d{3})/g, ''));
   return m ? Number(m[0].replace(/\s/g, '').replace('\u2212', '-').replace('+', '')) : null;
 }
 
@@ -207,7 +207,7 @@ export function readSheet({ boxes = {}, text = '', laid = '', places = [] }, lis
   const bare = (t) => flat(t.replace(/\s*[([][^)\]]{0,24}[)\]]\s*$/, '').replace(/\s*[*\u2020]+\s*$/, ''));
   const spellBy = new Map(lists.spells.map((x) => [flat(x.name), x]));
   const { spells, gifts } = filled ? spellsIn(boxes, words, classes, lists, (t) => spellBy.get(bare(t)))
-    : { spells: w.spells.map((id) => lists.spells.find((x) => x.id === id)).filter(Boolean), gifts: [] };
+    : { spells: w.spells.map((id) => lists.spells.find((x) => x.id === id)).filter(Boolean), gifts: w.gifts || [] };
 
   const itemBy = new Map(lists.items.map((i) => [flat(i.name), i]));
   const find = (name) => [name, name.replace(/s$/i, ''), name.replace(/es$/i, ''), name.replace(/\s*\([^)]*\)\s*$/, ''), /\(/.test(name) ? name.split(',')[0] : ''].map((n) => itemBy.get(flat(n))).find(Boolean);

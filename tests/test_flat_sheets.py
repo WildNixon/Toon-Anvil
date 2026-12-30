@@ -69,6 +69,20 @@ class ReadsByPlace(unittest.TestCase):
                     self.assertEqual(came(got, fact), want)
             self.assertEqual(got["strange"], ["Background: Entertainer"] if hero["background"] == "Entertainer" else [])
 
+    def test_a_spell_of_a_feat_or_a_staff_is_not_the_heros_own(self):
+        """Beside each spell stands what it comes from, and where most say a class the others are given."""
+        def sheet(sources):
+            pages = [[[60, 60 + 14 * i, 70, 9, name], [260, 60 + 14 * i, 60, 9, source]] for i, (name, source) in enumerate(sources)]
+            labels = ["Armor Class", "Initiative", "Speed", "Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom",
+                      "Charisma", "Stealth", "Arcana", "History", "Insight", "Nature", "Religion"]
+            words = [[60 + 170 * (i % 3), 500 + 30 * (i // 3), 60, 7, label] for i, label in enumerate(labels)]
+            return {"boxes": {}, "text": "Class & Level: Wizard 5", "laid": "", "places": [[[60, 40, 40, 11, "Spells"], *(w for row in pages for w in row), *words]]}
+        rows = [("Fireball", "Wizard"), ("Shield", "Wizard"), ("Fly", "Wizard"), ("Bless", "Magic Initiate"), ("Light", "Old Staff")]
+        mixed, plain = read([sheet(rows), sheet([(n, "Evocation") for n, _ in rows])])
+        self.assertEqual(sorted(mixed["spells"]), ["fireball", "fly", "shield"])
+        self.assertEqual([(g["spell"], g["from"]) for g in mixed["gifts"]], [("Bless", "Magic Initiate"), ("Light", "Old Staff")])
+        self.assertEqual((sorted(plain["spells"]), plain["gifts"]), (["bless", "fireball", "fly", "light", "shield"], []))
+
     def test_every_design_is_read_whole(self):
         """The rules on them name spells, weapons and tools that are not the hero's, and none of those is taken."""
         self.whole([draw(hero) for _, draw, hero in ALL])

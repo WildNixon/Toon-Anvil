@@ -476,6 +476,22 @@ function lists(cells, idx, take) {
   return waits;
 }
 
+/**
+ * Where the spells stand beside a column with what each comes from, a class name in most rows, those of something
+ * else are a feat's or a staff's, and not the hero's own: [{ id, spell, from }].
+ */
+function givenBy(rows, { classes }) {
+  const names = new Set(classes.map((c) => flat(c.name)));
+  const beside = rows.map(({ x, c, cells }) => {
+    const [next] = cells.filter((o) => o !== c && Math.abs(o.y - c.y) < 3 && o.x > c.x).sort((a, b) => a.x - b.x);
+    return { x, next };
+  }).filter((r) => r.next);
+  const at = beside.filter((r) => names.has(flat(r.next.t))).map((r) => r.next.x);
+  const inColumn = beside.filter((r) => at.filter((x) => Math.abs(x - r.next.x) < 3).length > 1);
+  const own = new Set(inColumn.filter((r) => names.has(flat(r.next.t))).map((r) => r.x.id));
+  return inColumn.filter((r) => !own.has(r.x.id) && /^\p{L}/u.test(r.next.t)).map((r) => ({ id: r.x.id, spell: r.x.name, from: r.next.t }));
+}
+
 /* ------------------------------------------------------------------ */
 /* all of it                                                           */
 /* ------------------------------------------------------------------ */
@@ -507,10 +523,11 @@ export function readPlaces(pages, lists_, words = null) {
 
   const spells = new Map(), things = new Map(), waits = [];
   const swung = [], purseIn = {};
-  const good = new Set();
+  const good = new Set(), cast = [];
+  let page = null;
   const take = (kind, c, n, listed) => {
     if (kind === 'skill') { good.add(c.t); return; }
-    if (kind === 'spell') { const x = whole(c.t, idx.spells); if (x) spells.set(x.id, { x, s: c.s }); return; }
+    if (kind === 'spell') { const x = whole(c.t, idx.spells); if (x) { spells.set(x.id, { x, s: c.s }); cast.push({ x, c, cells: page }); } return; }
     const coin = PURSE.exec(c.t);
     if (coin) { purseIn[coin[2].toLowerCase()] = Number(coin[1].replace(/,/g, '')); return; }
     const t = thingIn(c.t, idx);
@@ -519,9 +536,11 @@ export function readPlaces(pages, lists_, words = null) {
     const had = things.get(t.name.toLowerCase());
     if (had) had.qty += n ?? t.qty; else things.set(t.name.toLowerCase(), { name: t.name, qty: n ?? t.qty });
   };
-  for (const cells of all) { tables(cells, idx, take); waits.push(...lists(cells, idx, take).map((w) => [...w, cells])); }
+  for (const cells of all) { page = cells; tables(cells, idx, take); waits.push(...lists(cells, idx, take).map((w) => [...w, cells])); }
   // One name alone counts when the page has a list of such, printed the same way.
   if (spells.size > 2) for (const [col, kind] of waits) if (kind === 'spell') for (const c of col) { const x = whole(c.t, idx.spells); if (x && !c.key && [...spells.values()].some((o) => Math.abs(o.s - c.s) < 0.3)) spells.set(x.id, { x, s: c.s }); }
+  const gifts = givenBy(cast, lists_);
+  for (const g of gifts) spells.delete(g.id);
   for (const t of swung) if (!things.has(t.name.toLowerCase())) things.set(t.name.toLowerCase(), t);
 
   const likely = {}, strange = [], scores = {}, said = {}, coins = purseIn, quotes = {};
@@ -670,7 +689,7 @@ export function readPlaces(pages, lists_, words = null) {
   for (const t of told?.things || []) if (!things.has(t.name.toLowerCase())) things.set(t.name.toLowerCase(), t);
   return {
     name, classes: classes.map((c) => ({ class: c.id, level: c.level || 1, subclass: c.sub && c.level >= 3 ? c.sub.id : null, ...(c.level ? {} : { unsure: true }) })), species, background, scores,
-    skills: best?.sure ? best.skills : [...good], expertise: best?.sure ? best.expertise : [], heard: Boolean(best?.sure || good.size), spells: [...spells.keys()], things: [...things.values()], coins, said, story: storyCut(story), likely, strange, quotes,
+    skills: best?.sure ? best.skills : [...good], expertise: best?.sure ? best.expertise : [], heard: Boolean(best?.sure || good.size), spells: [...spells.keys()], gifts: gifts.map(({ spell, from }) => ({ spell, from })), things: [...things.values()], coins, said, story: storyCut(story), likely, strange, quotes,
     told, sure: all.flat().filter((c) => c.t.length < 44).map((c) => c.t).join('\n'),
   };
 }
