@@ -162,7 +162,7 @@ class TheBundledClasses(unittest.TestCase):
 
     # The only ones of the bundled 232 that lay a condition by a button, or have a foe save.
     CONDITIONS = {"Intimidating Presence": ["frightened"], "Stunning Strike": ["stunned"], "Abjure Foes": ["frightened"]}
-    SAVES = {"Intimidating Presence": "wis", "Land's Aid": "con", "Abjure Foes": "wis"}
+    SAVES = {"Intimidating Presence": "wis", "Land's Aid": "con", "Abjure Foes": "wis", "Stunning Strike": "con", "Quivering Palm": "con"}
     # Simply on for the hero, so a wrong one stands on the sheet all day.
     ALWAYS = ("damage_rider", "resistance", "immunity", "condition_immunity", "crit_range", "ac_formula", "unarmed_strike", "speed_grant",
               "initiative_bonus", "save_bonus", "attack_bonus", "damage_bonus", "hp_bonus", "ac_bonus", "spell_dc", "speed_bonus", "extra_attacks", "half_proficiency", "choice")
