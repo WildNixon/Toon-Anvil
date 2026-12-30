@@ -900,7 +900,7 @@ The page exists and four rules can be switched, none of which enters the sheet's
 
 - **Built:** the form ("Write a rule"); all 44 rows that waited for it, 37 as words that are ready to be changed, five as counts, and two that are played: "Better and worse passes" and "Hard ground" with the length of a leap; the reader's kind `rule` (`tools/pdf_rules.py`); the part "From your books" with the roads of section 5 (`app/core/bookrules.js`, `app/modes/dm/rules-found.js`).
 - **Other than planned:** it stands on the page Mechanics and not in the library. What was said of a book's rule is in the DM's own record, by book, page and title, so it holds for one campaign and outlives a second reading. "Read it" is no button, for the text stands there. The app does not say what your book's settings are: it shows the book's words on the app's rule, and the DM sets it.
-- **How well a title is recognised:** over the 102 different titles found in 38 books, 19 were matched to a rule of the app and none of those was plainly wrong. A looser way matched 33, a third of them wrong, and was dropped: a wrong guess costs more than none.
+- **How well a title is recognised:** over the 102 different titles found in 38 books, 19 were matched to a rule of the app, read by eye: most are right and three or four are loose. A looser way matched 33, about a third of them wrong, and was dropped: a wrong guess costs more than none.
 - **Open:** a rule of a book with a die table, an affliction or a call is kept as words until P8 and P9. A skill challenge as one card. Tried in one browser only.
 
 ### P6. Lists that are closed today · middle · rows: 6 · waits for P3
