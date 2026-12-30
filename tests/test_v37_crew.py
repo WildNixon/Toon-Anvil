@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import tests.test_link as link
 import tests.test_v37_fight as fight
 import tests.test_words as words
 from tests._harness import LiveServer
@@ -162,7 +163,7 @@ class NewsUnderTheFinger(Fight):
         dm = self.dm_page
         dm.locator(button).scroll_into_view_if_needed()
         dm.wait_for_timeout(700)                      # what draws by itself is over
-        at = dm.locator(button).bounding_box()
+        at = link.place(dm, button)
         dm.mouse.move(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2)
         dm.locator(button).evaluate("(n) => { window.old = n; }")
         dm.mouse.down()
