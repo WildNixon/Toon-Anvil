@@ -80,6 +80,13 @@ export function spellNow(name, known = null) {
   return RENAMED[n] || (Object.hasOwn(SHORTER, who || '') && SHORTER[who].includes(rest) ? rest : n);
 }
 
+/** spellNow() for a cell of a table. "PH Fly" out of a PDF has the mark of a book before it: only where the rest is a spell and the whole is none. */
+function spellInTable(name, known) {
+  const now = spellNow(name, known);
+  const rest = known && !known.has(now) && /^\s*(?:[A-Z]{2,3} )+(\S.*)$/.exec(plainly(name))?.[1];
+  return rest && known.has(spellNow(rest, known)) ? spellNow(rest, known) : now;
+}
+
 /** Straight quotes, and nothing but spaces for marks and odd blanks. As long as it was, so a place in it is a place in the text. */
 export const plainly = (text) => String(text ?? '').replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u201c\u201d]/g, '"')
   .replace(/[\u00a0\u2009\u202f\t*_]/g, ' ').replace(/[\u2013\u2014\u2212]/g, '-');
@@ -172,6 +179,62 @@ const hurtsNoFoe = (t, m) => /\b(?:less|fewer|hit points|from the)\b/i.test(m[3]
   || /\byou\s+(?:(?:also|then|must|can|instead|immediately)\s+)?take\s+$/i.test(t.slice(0, m.index))
   || /^\s+to yourself\b/i.test(t.slice(m.index + m[0].length));
 
+/* ---- what is told of a foe ---- */
+// Whom the words speak of: the last one named. "You" beside a preposition or in
+// "a creature you can see" is no subject.
+const FOES = 'targets?|creatures?|enem(?:y|ies)|foes?|opponents?|attackers?|humanoids?|undead|fiends?|giants?|dragons?|monsters?|victims?';
+const NO_FOE = "all(?:y|ies)|companions?|familiars?|spirits?|mounts?|steeds?|servants?|beasts?|constructs?|hounds?|summons?|guardians?|friends?|party|homuncul(?:us|i)|turrets?|(?:friendly|willing|allied) (?:creatures?|targets?|humanoids?)";
+const asideYou = (t) => t.replace(/\b(?:of|to|from|by|near|with|around|on|at|for|behind|before|toward|towards|against|hears?|sees?|touch(?:es)?|attacks?|hits?|targets?|damages?|than) you\b/gi, ' ')
+  .replace(/\byou (?:can |have |are )?(?:see|hear|touch|hit|choose|chose|target|attack|damage|grappl|name|mark|know)\w*/gi, ' ');
+const lastOf = (t, src) => [...t.matchAll(new RegExp(`\\b(?:${src})\\b`, 'gi'))].at(-1);
+/** Is it a foe these words end up at? `earlier` are the words before the sentence, for an "it". */
+function isFoe(before, earlier) {
+  const said = asideYou(before);
+  const who = lastOf(said, `you|it|they|them|${NO_FOE}|${FOES}`)?.[0];
+  if (!who || /^you$/i.test(who)) return false;
+  if (!/^(?:it|they|them)$/i.test(who)) return !new RegExp(`^(?:${NO_FOE})$`, 'i').test(who);
+  const named = (lastOf(said, `${NO_FOE}|${FOES}`) || lastOf(earlier, `${NO_FOE}|${FOES}`))?.[0];
+  return named ? !new RegExp(`^(?:${NO_FOE})$`, 'i').test(named) : /\bhits?\b/i.test(earlier + said);
+}
+const DELAYED = /\bat the (?:start|end) of\b|\bthe next time\b|\b(?:starts?|ends?) (?:its|their|a|your) turn\b/i;
+// Never the hero's gain, and no yes or no.
+const NOT_LAID = new Set(['invisible', 'exhaustion']);
+const LAYS = `\\b(?:is|are|be|becomes?|falls?|knocked|knock(?:s|ing)? (?:it|them|him|her|(?:the|that|a|each) \\w+)|(?:has|have|suffers?|gains?) the) (?:also |instead |then |magically |immediately |automatically )?((?:${CONDITIONS.join('|')})(?:(?:,| and|, and| or|, or) (?:the |knocked )?(?:${CONDITIONS.join('|')}))*)\\b(?! conditions? (?:removed|ended|ends))`;
+const NOT_SO = /\b(?:if|while|until|unless|when(?:ever)?|once|as long as|against|end(?:s|ing)?|immun\w*|remov\w*|cur(?:e|es|ing)|already|would|not|never|cannot|no longer|\w+n't)\b/i;
+/** The clause before a place, without the words that tell of a failed save or whose DC it is. */
+const clauseTo = (t) => t.replace(/\bagainst [^,;]*?\bDC\b/gi, ' ').split(/[,;:(]/).pop().replace(/\b(?:if|when(?:ever)?)\b(?=.*\bfail)/gi, ' ');
+/**
+ * What the text lays on a foe or tells one to do: { conditions, saves, at }, with
+ * the places. A condition that is only named (cured, asked for, the hero's own)
+ * is none that is laid, and a save the hero makes is none of a foe.
+ */
+function toldOfFoes(text) {
+  const out = { conditions: [], saves: [], at: [] };
+  const lays = rx(LAYS, 'gi');
+  const save = rx(`\\b(?:make|makes|making|succeeds? on|attempts?|rolls?) (?:an? )?(?:successful )?(?:DC \\d+ )?(?:(?:${ABIL_RE}) or (?:an? )?)?(${ABIL_RE}) (?:saving throws?|saves?)\\b`, 'gi');
+  for (const s of sentencesOf(text)) {
+    const earlier = text.slice(0, s.from);
+    // "While transformed, ... it must make": what a later hit does, and not the press.
+    if (!/^while\b/i.test(s.text)) for (const m of s.text.matchAll(save)) {
+      const lead = s.text.slice(0, m.index);
+      const clause = clauseTo(lead);
+      // "It can make another at the end of its turn", "when a creature makes one": no order.
+      if (/\b(?:can|may|could|would|not|never|\w+n't) *$/i.test(clause) || (/\b(?:if|when(?:ever)?|each time|after|before|while)\b/i.test(clause) && !/\b(?:must|ha(?:s|ve) to|forc\w+)\b/i.test(clause))) continue;
+      if (isFoe(lead, earlier)) { out.saves.push(ab(m[1])); out.at.push(s.from + m.index); }
+    }
+    if (DELAYED.test(s.text)) continue;
+    for (const m of s.text.matchAll(lays)) {
+      const lead = s.text.slice(0, m.index);
+      if (NOT_SO.test(clauseTo(lead)) || /\b(?:that|who|which) *$/i.test(lead) || !isFoe(/^knock\w* (?!prone)\w/i.test(m[0]) ? lead + m[0] : lead, earlier)) continue;
+      const names = [...m[1].matchAll(new RegExp(CONDITIONS.join('|'), 'gi'))].map((x) => x[0].toLowerCase());
+      // Of "charmed or frightened" one is laid, not both.
+      const laid = (/\bor\b/i.test(m[1]) ? names.slice(0, 1) : names).filter((c) => !NOT_LAID.has(c) && !out.conditions.includes(c));
+      if (laid.length) { out.conditions.push(...laid); out.at.push(s.from + m.index); }
+    }
+  }
+  return out;
+}
+
 /**
  * Structured payload parsed from an action's full text: what the feature
  * DOES, so the simulator can score "push 15 feet" differently from
@@ -179,28 +242,41 @@ const hurtsNoFoe = (t, m) => /\b(?:less|fewer|hit points|from the)\b/i.test(m[3]
  * expectedDamage is a deterministic dice AVERAGE; riders ("extra 2d8...")
  * are excluded here because they already reach the attack path as
  * damage_rider effects - counting them twice would flatter every rider.
+ * `at` are the places it was read at, `told` as toldOfFoes() gives it.
  */
-function actionPayload(text) {
+function actionPayload(text, told) {
   const t = String(text || '');
   const out = {};
-  const conditions = [];
-  for (const c of CONDITIONS) {
-    if (new RegExp(`\\b${c}\\b`, 'i').test(t)) conditions.push(c.toLowerCase());
-  }
-  if (conditions.length) out.conditions = conditions;
+  const at = [...told.at];
+  if (told.conditions.length) out.conditions = told.conditions;
   const moveM = /(?:push(?:ed)?|pull(?:ed)?|shove[ds]?|moved?)[^.]{0,40}?(\d+)\s*feet/i.exec(t);
   if (moveM) out.forcedMove = Number(moveM[1]);
   if (/each creature|all creatures|every creature/i.test(t)) out.aoe = true;
+  const sentences = sentencesOf(t);
   const dice = /(\d+d\d+)(?:\s*\+\s*(\d+))?\s+([^.]{0,25})damage/gi;
   for (let m = dice.exec(t); m; m = dice.exec(t)) {
     const before = t.slice(Math.max(0, m.index - 12), m.index);
     if (/extra|additional/i.test(before)) continue;
-    if (hurtsNoFoe(t, m)) { dice.lastIndex = m.index + m[1].length; continue; }     // the next dice may
+    // What comes at the end of a turn, or the next time, is not dealt by the press.
+    if (hurtsNoFoe(t, m) || DELAYED.test(sentences.find((s) => m.index >= s.from && m.index < s.to)?.text || '')) { dice.lastIndex = m.index + m[1].length; continue; }     // the next dice may
     out.expectedDamage = average(m[1]) + (Number(m[2]) || 0);
+    at.push(m.index);
     break;
   }
-  return out;
+  return { payload: out, at };
 }
+
+/** Where a power under a name of its own begins, "**Burn.** ..." or a row of a table. As plainly() keeps the length, the places are those of the text. */
+const headsOf = (raw) => [...String(raw || '').matchAll(/(?:^|\n|[.!?:]\s)\s*(?:[\u2022\u25cf-]\s*)?\*\*[^*\n]{2,60}\*\*|\n\s*\|/g)].map((m) => m.index);
+/** Do these words hold several powers, so that one button would mix them? `at` are the places of the payload, `action` that of the button. */
+function mixes(raw, at, action, saves) {
+  if (new Set(saves).size > 1) return true;
+  const heads = headsOf(raw);
+  const part = (i) => heads.filter((h) => h <= i).length;
+  const parts = new Set(at.map(part));
+  return parts.size > 1 || (parts.size === 1 && part(action) > 0 && !parts.has(part(action)));
+}
+const ROLLS_TO_HIT = /\b(?:attack rolls?|(?:spell|weapon|melee|ranged) attack|make (?:a|an|one) (?:[a-z]+ ){0,3}attack|when(?:ever)? you hit|on a hit|if (?:it|the attack) hits)\b/i;
 
 /**
  * Parse a markdown pipe table of granted spells into {level: [names]}.
@@ -213,6 +289,9 @@ function actionPayload(text) {
  * several level formats ("3rd", "3"). A subclass may carry more than one such
  * table - Circle of the Land has one per terrain - and they are merged, because
  * the character only ever picks one but the analyser wants the full grant.
+ *
+ * A table headed "Level | Feature" is one of these only when every name in it is
+ * a spell in `known`: most of them are a class's own progression.
  */
 export function spellTableFrom(text, known = null) {
   const byLevel = {};
@@ -220,10 +299,15 @@ export function spellTableFrom(text, known = null) {
   let inTable = false;
   let levelCol = 0;
   let spellCol = 1;
+  let doubted = null;       // a "Level | Feature" table so far, or null
 
-  for (const raw of lines) {
+  const settle = () => {
+    if (doubted && doubted.every(([, names]) => names.every((n) => known.has(n)))) for (const [l, names] of doubted) byLevel[l] = [...new Set([...(byLevel[l] || []), ...names])];
+    doubted = null;
+  };
+  for (const raw of [...lines, '']) {
     const line = raw.trim();
-    if (!line.startsWith('|')) { inTable = false; continue; }
+    if (!line.startsWith('|')) { inTable = false; settle(); continue; }
     const cells = line.split('|').slice(1, -1).map((c) => c.trim());
     if (cells.length < 2) continue;
 
@@ -231,7 +315,10 @@ export function spellTableFrom(text, known = null) {
     if (cells.every((c) => /^:?-{2,}:?$/.test(c))) continue;
 
     const lower = cells.map((c) => c.toLowerCase());
-    if (lower.some((c) => /level/.test(c)) && lower.some((c) => /spell/.test(c))) {
+    const plain = known && cells.length === 2 && /^(?:[a-z]+ )?level$/.test(lower[0]) && /^features?$/.test(lower[1]);
+    if (plain || (lower.some((c) => /level/.test(c)) && lower.some((c) => /spell/.test(c)))) {
+      settle();
+      if (plain) { doubted = []; [levelCol, spellCol, inTable] = [0, 1, true]; continue; }
       levelCol = lower.findIndex((c) => /level/.test(c));
       spellCol = lower.findIndex((c) => /spell/.test(c) && !/level/.test(c));
       if (spellCol < 0) spellCol = levelCol === 0 ? 1 : 0;
@@ -250,7 +337,8 @@ export function spellTableFrom(text, known = null) {
       .split(/\s*,\s*/)
       .map((s) => s.replace(/\*/g, '').trim())
       .filter((s) => s && s.length < 48 && /[a-z]/i.test(s))
-      .map((n) => spellNow(n, known));
+      .map((n) => spellInTable(n, known));
+    if (doubted) { doubted.push([lvl, names.length ? names : ['']]); continue; }
     if (!names.length) continue;
 
     byLevel[lvl] = [...new Set([...(byLevel[lvl] || []), ...names])];
@@ -267,7 +355,7 @@ function flatSpellTable(text, known) {
     const names = m[2].replace(/\([^)]*\)?/g, ' ').split(',').map((n) => n.trim()).filter(Boolean);
     // A name that long is a name and the sentence after it.
     if (names.some((n) => n.length > 40) || byLevel[Number(m[1])] || !(Number(m[1]) <= 20)) return {};
-    byLevel[Number(m[1])] = names.map((n) => spellNow(n, known));
+    byLevel[Number(m[1])] = names.map((n) => spellInTable(n, known));
   }
   return byLevel;
 }
@@ -753,6 +841,15 @@ const bareName = (n) => String(n || '').toLowerCase().replace(/\s+(?:points?|dic
 /** The pool of these words as the page or the class calls it, "Grit Points" for "Grit Point", or as it was said. */
 const poolNamed = (words, brew) => [...(brew.features || []), ...(listsHere().classes.find((c) => c.custom && c.id === brew.class)?.features || [])]
   .flatMap((f) => [...(f.effects || []), ...(f.suggestions || []).map((s) => s.effect)]).find((e) => e.type === 'resource' && bareName(e.name) === bareName(words))?.name || words;
+/** Something is paid, or it goes only so often: "expend one", "it costs 1", "you can do so twice". Time that is spent is no price. */
+const PAYS = rx("\\b(?:expend\\w*|spend(?:s|ing)?(?! (?:\\d+|an?|one|ten) (?:minutes?|hours?|days?|rounds?))|costs?|(?:can |may )(?:only )?do (?:so|this|that) (?:again|only|once|twice|(?:\\d+|one|two|three|four|five|six) times|a number of times)|no more than (?:once|twice|\\w+ times)|for (?:each|every) \\w+ (?:slot|level|point)|per (?:spell |slot )?(?:slot|level)\\b)");
+/** For a rule that was taken before prices were read: free damage on every hit from words that name a price. Said on the bench, never changed by itself. */
+export function unpaidWords(effect, feature) {
+  if (effect.type !== 'damage_rider' || effect.cost) return null;
+  const text = plainly(feature.text);
+  return PAYS.test(text) || priceIn({ from: 0, text }) || usesIn(sentencesOf(text), feature.name)
+    ? 'Its words name a price or a number of uses. The test fights add this damage to every hit, and nothing pays for it' : null;
+}
 /** "An enemy that attacks one of your allies takes an extra 1d6": nothing the hero hits with. */
 const NOT_BY_YOU = rx("\\b(?:enem(?:y|ies)|foes?|attackers?|(?:hostile )?creatures?|all(?:y|ies)|companions?) (?:[^.,;]*? )?(?:that|who|which|when(?:ever)? (?:it|they)) (?:[a-z]+ )?(?:attacks?|hits?|targets?|damages?|harms?|moves?|starts?|ends?|enters?)\\b[^.]*\\b(?:takes?|suffers?)\\b");
 
@@ -771,7 +868,8 @@ export function suggestForFeature(feature, brew = {}, { spells = null } = {}) {
   const chosen = sentences.map((s, i) => (i && /\b(?:choose|pick|select) (?:one|two|any)[.:]?$/i.test(sentences[i - 1].text)) || /^or\b/i.test(s.text) || /^or\b/i.test(sentences[i + 1]?.text || '')
     || sentences.slice(0, i).some((x) => /\b(?:gain|have|get) one (?:\w+ )?(?:benefit|boon|gift|trait)s?\b/i.test(x.text)) ? CHOSEN : null);
   const deeds = sentences.map((s, i) => (i && DEED.test(withoutOpeners(sentences[i - 1].text)) && !/\b(?:choose|pick|enter|follow)\b/i.test(sentences[i - 1].text) ? sentences[i - 1].text : null));
-  const why = heldBy(text, sentences).map((held, i) => held || (items[i] >= 0 ? CHOSEN : null) || chosen[i] || deeds[i]);
+  const whyIn = (list, all = false) => heldBy(text, list).map((held, i) => held || (items[i] >= 0 && !all ? CHOSEN : null) || chosen[i] || deeds[i]);
+  const why = whyIn(sentences);
   // What would still hold it back if rage were no limit.
   const calm = String(brew.class || '').toLowerCase() === 'barbarian' && RAGING.test(text)
     ? heldBy(text, sentences.map((s) => ({ ...s, text: s.text.replace(RAGING, ' ') }))) : null;
@@ -1034,16 +1132,19 @@ export function suggestForFeature(feature, brew = {}, { spells = null } = {}) {
     /As an?\s+(Bonus Action|Magic action|Utility action|Action|Reaction)/i.exec(text)
     || /you can use (?:a|an|your)\s+(bonus action|reaction|action)\s+to/i.exec(text)
     || /(?:as|using)\s+(?:a|an|your)\s+(bonus action|reaction|action)[,\s]/i.exec(text);
+  const told = toldOfFoes(text);
   if (actionM) {
     const kind = actionM[1].toLowerCase();
     const type = kind.includes('reaction') ? 'reaction_option' : 'action_option';
-    const saveM = new RegExp(`(${ABIL_RE})\\s+saving throw`, 'i').exec(text);
     const rangeM = /within\s+(\d+)\s*feet/i.exec(text);
 
     // What the action DOES (conditions, forced movement, aoe, dice) - and,
     // for reactions, WHEN it fires and HOW it answers. The schema reserved
     // the trigger field from day one; this finally populates it.
-    const payload = actionPayload(text);
+    const { payload, at } = actionPayload(text, told);
+    // A fight would land it on two foes of three with no die against it.
+    const doubt = type !== 'action_option' ? null : mixes(feature.text, at, actionM.index, told.saves) ? 'it holds more than one power'
+      : payload.conditions && !told.saves.length && !ROLLS_TO_HIT.test(text) ? 'no saving throw and no attack roll is told for the condition' : null;
     let reactionBits = {};
     if (type === 'reaction_option') {
       const win = windowsAround(text, actionM.index);
@@ -1068,14 +1169,14 @@ export function suggestForFeature(feature, brew = {}, { spells = null } = {}) {
         : kind.includes('reaction') ? 'reaction' : 'action',
       cost,
       range: rangeM ? `${rangeM[1]} feet` : null,
-      save: saveM ? { ability: ab(saveM[1]), dc: 'spell' } : null,
+      save: told.saves.length ? { ability: told.saves[0], dc: 'spell' } : null,
       ...payload,
       ...reactionBits,
       text: feature.text?.slice(0, 400) || '',
-    }, 0.75, actionM[0], [[actionM.index, actionM.index + actionM[0].length], ...paying]);
+    }, doubt ? 0.5 : 0.75, `${actionM[0]}${doubt ? ` (${doubt})` : ''}`, [[actionM.index, actionM.index + actionM[0].length], ...paying]);
   } else if (price) {
     // "When you hit, you can expend one use of ..." takes no action, and still costs something.
-    add({ type: 'action_option', name: feature.name, action: 'free', cost: priceFor(), range: null, save: null, ...actionPayload(text),
+    add({ type: 'action_option', name: feature.name, action: 'free', cost: priceFor(), range: null, save: null, ...actionPayload(text, told).payload,
       text: feature.text?.slice(0, 400) || '' }, 0.75, text.slice(price.from, price.to), [[price.from, price.to]]);
   }
 
@@ -1108,26 +1209,41 @@ export function suggestForFeature(feature, brew = {}, { spells = null } = {}) {
   //   "takes 1d6 extra fire damage"            dice, 'extra' in the middle
   // "Damage equal to 1d8" without an "extra" is the damage of the thing that is
   // told, a burst or a claw. As a rider it was free dice on every hit.
-  const riderM =
-    new RegExp(`extra\\s+(\\d+d\\d+)\\s+(${DMG_RE})\\s+damage`, 'i').exec(text)
+  // Whole, when it is any hit with a weapon and nothing else about it.
+  const EXTRA = `an (?:extra|additional) (\\d+d\\d+) (${DMG_RE}) damage(?: to (?:it|the target|the creature|that creature))?(?: (?:in addition to|on top of|beyond) the (?:weapon|attack)'s (?:normal |usual )?damage)?(?: on a hit)?(?= ?[.,;]|$)`;
+  const FOE = '(?:a creature|a target|an enemy|a foe)';
+  const WEAPON = '(?:weapon attack|attack with a weapon|attack roll using a weapon|attack using a weapon|weapon|attack|melee or ranged weapon attack|(unarmed strike))(?: or (?:an? )?unarmed strike)?';
+  const hit = rx(`(?:(once (?:per turn|on each of your turns|a turn|during each of your turns),? )(?:when|if) |(?:when|whenever) )you hit (?:${FOE}|with) ?(?:with )?an? ${WEAPON},? (?:you (?:can )?(?:deal|cause)|(?:the|that) (?:attack|target|creature) (?:deals|takes)|you can cause the attack to (?:deal|do)) (?:it )?${EXTRA}`).exec(text)
+    || rx(`(the first time (?:on )?(?:each|every) (?:of your )?turns? )(?:that )?you hit (?:${FOE} )?with an? ${WEAPON},? (?:you (?:can )?deal|(?:the|that) (?:attack|target|creature) (?:deals|takes)) (?:it )?${EXTRA}`).exec(text)
+    || rx(`(the first time )you hit ${FOE}(?: with an? ${WEAPON})? (?:on|during) (?:each|every) (?:of your )?turns?,? (?:you (?:can )?deal|(?:the|that) (?:attack|target|creature) (?:deals|takes)) (?:it )?${EXTRA}`).exec(text)
+    || rx(`()()your (?:weapon attacks|attacks with weapons|hits with weapons)(?: now| also)? deal ${EXTRA}`).exec(text);
+  const riderM = hit ? [hit[0].slice(hit[0].search(/\b(?:extra|additional)\b/i)), hit[3], hit[4]]
+    : new RegExp(`extra\\s+(\\d+d\\d+)\\s+(${DMG_RE})\\s+damage`, 'i').exec(text)
     || new RegExp(`(\\d+d\\d+)\\s+extra\\s+(${DMG_RE})\\s+damage`, 'i').exec(text)
     || new RegExp(`additional\\s+(\\d+d\\d+)\\s+(${DMG_RE})\\s+damage`, 'i').exec(text)
     || new RegExp(`(?:extra|additional)\\s+(${DMG_RE})\\s+damage equal to\\s+(\\d+d\\d+)`, 'i').exec(text);
-  if (riderM && ![...lent.from, ...lent.theirs].some((x) => x.includes(riderM[0])) && !NOT_BY_YOU.test(sentences[sentenceAt(riderM.index)]?.text || '')) {
+  const ridden = sentences[sentenceAt(hit?.index ?? riderM?.index ?? -1)] || null;
+  if (riderM && ![...lent.from, ...lent.theirs].some((x) => x.includes(riderM[0])) && !NOT_BY_YOU.test(ridden?.text || '')) {
     const [dice, type] = /^\d/.test(riderM[1]) ? [riderM[1], riderM[2]] : [riderM[2], riderM[1]];
-    // Whole, when it is any hit with a weapon and nothing else about it.
-    const hit = rx(`(?:(once (?:per turn|on each of your turns|a turn|during each of your turns),? )(?:when|if) |(?:when|whenever) )you hit (?:a creature|a target|an enemy|a foe|with) ?(?:with )?an? (?:weapon attack|attack with a weapon|attack roll using a weapon|attack using a weapon|weapon|attack|melee or ranged weapon attack),? (?:you (?:can )?(?:deal|cause)|(?:the|that) (?:attack|target|creature) (?:deals|takes)|you can cause the attack to (?:deal|do)) (?:it )?an (?:extra|additional) \\d+d\\d+ (?:${DMG_RE}) damage(?: to (?:it|the target|the creature|that creature))?(?= ?[.,;]|$)`).exec(text);
     const steps = rx('(?:when|once) you reach (\\d+)(?:st|nd|rd|th) level(?: in this class)?,? (?:the|this) (?:extra |additional )?damage increases to (\\d+d\\d+)').exec(text)
       || rx('(?:the|this) (?:extra |additional )?damage increases to (\\d+d\\d+) (?:when|once) you reach (\\d+)(?:st|nd|rd|th) level(?: in this class)?').exec(text)?.map((x, i, m) => [x, m[2], m[1]][i]);
     const strike = steps && cls === 'cleric' && level === 8 && dice === '1d8' && steps[2] === '2d8' && Number(steps[1]) === 14;
-    const span = hit ? [[hit.index, hit.index + hit[0].length], ...(strike ? [[text.indexOf(steps[0]), text.indexOf(steps[0]) + steps[0].length]] : [])] : null;
+    // Powers under names of their own, "Hot Edge. ... Cold Blood. ...", behind words of the hero that let nobody choose: all of them are there.
+    const intro = text.slice(0, sentences[items.findIndex((i) => i >= 0)]?.from ?? 0);
+    const all = /\byour?\b/i.test(intro) && !/\b(?:cho(?:ose|ice|sen)|pick|select|decid\w*|depend\w*|based|one|two|either|each|types?|kinds?|forms?|current\w*|roll)\b/i.test(intro);
+    // Free dice on every hit only where nothing is paid, counted or waited for. The hit itself is no limit.
+    const n = sentences.indexOf(ridden);
+    const free = hit && whyIn(sentences.map((s, i) => (i === n ? { ...s, text: s.text.replace(hit[0], (m) => ' '.repeat(m.length)) } : s)), all)[n];
+    const doubt = own || price || marked || PAYS.test(text) ? 'its words name a price or a number of uses'
+      : !hit ? 'not on every hit, or in words nobody has checked' : free || doubtOf(hit.index, hit.index + hit[0].length);
+    const span = hit && !doubt ? [[hit.index, hit.index + hit[0].length], ...(strike ? [[text.indexOf(steps[0]), text.indexOf(steps[0]) + steps[0].length]] : [])] : null;
     add({
       type: 'damage_rider',
       dice: strike ? 'divineStrike' : dice,
       damageType: type.toLowerCase(),
-      trigger: /Unarmed Strikes?/i.test(text) ? 'unarmed_hit' : 'on_hit',
-      ...(hit?.[1] ? { oncePerTurn: true } : {}),
-    }, 0.75, riderM[0], span);
+      trigger: (hit ? hit[2] : /\bunarmed strikes?\b/i.test(ridden?.text || '') && !/\bweapons?\b/i.test(ridden.text)) ? 'unarmed_hit' : 'on_hit',
+      ...(hit?.[1] || /\bonce (?:per turn|a turn|on each of your turns)\b/i.test(ridden?.text || '') ? { oncePerTurn: true } : {}),
+    }, doubt ? 0.5 : 0.75, `${riderM[0]}${doubt ? ` (${doubt})` : ''}`, span);
   }
 
   /* ---- the pool of its own ------------------------------------------- */
@@ -1267,7 +1383,7 @@ export function suggestAll(brew, { spells = null } = {}) {
     const host = features.find((f) => /spells?$/i.test(f.name)) || features[0];
     if (host) {
       const text = plainly(host.text);
-      const byLevel = Object.fromEntries(Object.entries(brew.spellTable.byLevel || {}).map(([l, names]) => [l, [].concat(names).map((n) => spellNow(n, known))]));
+      const byLevel = Object.fromEntries(Object.entries(brew.spellTable.byLevel || {}).map(([l, names]) => [l, [].concat(names).map((n) => spellInTable(n, known))]));
       // The same list, read out of the feature itself, is one list.
       const twin = (e) => e.type === 'always_prepared_spells' && !e.cantrips && (e.unresolved || JSON.stringify(e.byLevel) === JSON.stringify(byLevel));
       host.suggestions = host.suggestions.filter((s) => !twin(s.effect));
