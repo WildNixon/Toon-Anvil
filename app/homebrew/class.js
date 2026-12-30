@@ -422,11 +422,12 @@ function headOfSubclasses(o, sections, kept) {
   if (!last._guess) return null;
   const words = (s) => bareName(s).split('-');
   const many = words(last.name).filter((w) => /[^s]s$/.test(w)).map(singular);
-  // The feature that sends a hero to them comes at level 3 at the latest.
-  const sends = kept.some((f) => f !== last && f.level <= 3 && many.includes(words(f.name).at(-1)));
+  // The feature that sends a hero to them comes at the level of the subclass, and at 3 at the latest.
+  const gives = /\byou (?:gain|can|have|learn)\b/i.test(last.text);
+  const sends = kept.some((f) => f !== last && (f.level === o.subclassLevel || (f.level <= 3 && !gives)) && many.includes(words(f.name).at(-1)));
   const [mine, its] = [words(o.name), words(last.name)];
   const named = its.length === mine.length + 1 && mine.every((w, i) => w === its[i]) && many.includes(singular(its.at(-1)));
-  return sends || (named && !/\byou (?:gain|can|have|learn)\b/i.test(last.text)) ? last : null;
+  return sends || (named && !gives) ? last : null;
 }
 /** The splitter cuts the classes of a book apart. Where it could not, their features are one list here, and that is said. */
 function twoInOne(o, all) {

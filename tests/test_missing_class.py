@@ -220,6 +220,11 @@ class TheRowOfABook(unittest.TestCase):
             with self.subTest(words):
                 self.assertEqual(self.hexes(words)[0], ["Soot Hexes", "Hex of Rust", "Hex of Rot", "Last Ember"])
 
+    def test_its_name_in_the_book_stays_with_it(self):
+        got = run("""const o = own.readOrigin({ kind: 'class', name: R.title, _row: R, _meta: {} }); o.name = 'Gale Reaver'; const once = own.finishedOrigin(o); const again = own.openOrigin(once); again.name = 'Wind Reaver';
+          const twice = own.finishedOrigin(again); say([[once, twice, own.finishedOrigin(own.readOrigin({ kind: 'class', _json: twice }))].map((r) => [r.name, r.bookName]), 'bookName' in own.finishedOrigin(own.blankOrigin('class'))]);""", R=row())
+        self.assertEqual(got, [[["Gale Reaver", "Soot Reaver"], ["Wind Reaver", "Soot Reaver"], ["Wind Reaver", "Soot Reaver"]], False])
+
     def test_one_title_after_a_bare_choose_one_is_a_feature(self):
         text = "Hit Points\nHit Dice: 1d8\n\nSoot Gaze\nAt 3rd level, when several creatures are in reach, you must choose one.\n\nHard Feet\nYour speed increases by 10 feet.\n\nLast Ember\nAt 5th level, you do not sleep."
         self.assertEqual([f[:2] for f in self.read("say(got(R));", R={"title": "Soot Reaver", "text": text})["features"]], [["Soot Gaze", 3], ["Hard Feet", 3], ["Last Ember", 5]])
@@ -241,7 +246,7 @@ class TheRowOfABook(unittest.TestCase):
                     o = self.read("say(got(R, { _subs: N }));", R={"title": "Soot Reaver", "text": f"{text()}\n\n{title}\nTwo of them still burn.", "record": RECORD}, N=subs)
                     self.assertEqual(([f[0] for f in o["features"]], o["left"]), (features, left))
         # The last feature of a class is one, also in the plural.
-        for title in ("Last Embers", "Extra Attacks"):
+        for title in ("Last Embers", "Extra Attacks", "Long Steps"):
             with self.subTest(title):
                 self.assertIn(title, [f[0] for f in self.read("say(got(R, { _subs: 2 }));", R={"title": "Soot Reaver", "text": f"{text()}\n\n{title}\nYou can burn for ever."})["features"]])
 
