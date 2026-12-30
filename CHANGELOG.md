@@ -26,7 +26,8 @@ and are left as they are.
 - **"Your turn!" on every screen of a player.** On Market, Story, Roleplay, Build and Settings, and on a
   phone also on Hero and Pack, a card says so when the turn comes, with "To the fight". It buzzes and
   sounds once for each turn, whatever screen is open. Whoever saw the fight in this turn gets no card;
-  the menu has a dot on "Fight" as long as the turn lasts.
+  the menu has a dot on "Fight" as long as the turn lasts. "1 more" on that card brings up the trade that
+  waits behind it.
 - **A phone that cannot buzz lights up instead.** An iPhone gives a page no way to buzz. Where the
   phone would, the edge of its screen now lights up once, or twice when the DM asks for something.
   Whoever asked their device for less motion sees no light; the words stand there for everybody.

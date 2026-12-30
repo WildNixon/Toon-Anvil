@@ -14,7 +14,7 @@
 import { captureFields, el, restoreFields, watch } from '../core/store.js';
 import * as sfx from '../core/sfx.js';
 import { art } from './art.js';
-import { drop as without, later, put, stack } from '../core/cards.js';
+import { drop as without, isUrgent, later, put, stack } from '../core/cards.js';
 import { atTheFoot, giveBack, holdFocus } from './kit.js';
 
 let cards = [];
@@ -69,8 +69,8 @@ export function paint() {
   const more = waiting ? button(`${waiting} ${card ? 'more' : 'waiting'}`, () => {
     if (card) cards = later(cards, card.id);
     asked = true;
-    // Asked for: what was put off counts as new again, the longest first.
-    const next = cards.filter((c) => !card?.ids.includes(c.id)).sort((a, b) => (a.late || 0) - (b.late || 0))[0];
+    // Asked for: what was put off counts as new again, the longest first. With none up, what the table waits for goes before that.
+    const next = cards.filter((c) => !card?.ids.includes(c.id)).sort((a, b) => (card ? 0 : isUrgent(b) - isUrgent(a)) || (a.late || 0) - (b.late || 0))[0];
     if (next) cards = cards.map((c) => (c.id === next.id ? { ...c, late: 0 } : c));
     paint();
   }, 'ghost card-more') : null;
