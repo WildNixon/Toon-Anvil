@@ -14,7 +14,7 @@
 import { cap, el, inWords, md, NEW_KINDS } from '../core/store.js';
 import { KIND_NEEDS, toolNames } from '../core/feats.js';
 import { ABILITIES, ABILITY_NAMES, SIZES, SKILLS, slug } from '../core/rules2024.js';
-import { fromMarkdown, fromText, plain, wordsOf } from './blocks.js';
+import { fromBookPart, fromMarkdown, fromText, plain, wordsOf } from './blocks.js';
 import { cleanTitle, findEdition, idFor } from './reader.js';
 import { entries, entry, untag } from './read-json.js';
 import { validateEffect } from './effects.js';
@@ -180,7 +180,7 @@ export function readOrigin(found, kind = found.kind) {
   if (found._json?.kind === kind) return readOurs(found._json, meta);
   const row = found._row && String(found._row.text || '');
   const blocks = found._part?.blocks || (found._json ? toolsBlocks(found._json, kind)
-    : /\*\*|^#/m.test(row) ? fromMarkdown(row) : fromText(row));
+    : /\*\*|^#/m.test(row) ? fromBookPart(row) || fromMarkdown(row) : fromText(row));
   const name = (found.name || '').replace(kind === 'species' ? / traits$/i : /$^/, '');
   const all = [name, ...blocks.map((b) => (b.t === 'h' ? b.text : plain(wordsOf(b))))].join('\n');
   const sections = sectionsOf(blocks, name, kind);
