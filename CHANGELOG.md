@@ -23,6 +23,32 @@ and are left as they are.
   `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
   `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 
+## [3.20.0] - 2026-12-30
+
+### Added
+- **A second look at the parts of a book.** A PDF that does not print "Casting Time:" or "Wondrous
+  item, rare" leaves its spells and items among "Other parts", and now and then a part lands in the
+  wrong list. The Workshop now marks both, by how the words are written: "looks like a spell", and
+  "filed as a feat, reads like a magic item". Those stand first in their list, and a book that has
+  some in the wrong list says so in its row.
+- Each has a button that opens it as what it looks like, with all the words of the book in the form:
+  a spell in the spell maker, an item or a creature in its own form, a feature as a feat or in a
+  subclass. A second button says that the guess is wrong, and that one is not marked again on this
+  device. Nothing is moved, and nothing is kept until it is saved.
+- The guess is a small trained model of our own (`tools/leftovers.py`, its numbers in
+  `leftovers.json`). It runs on this computer, needs nothing installed and sends nothing anywhere.
+  It learned from the free rules and from invented text, and from no book
+  (`tools/leftovers_train.py`). On 180 invented texts it had never seen: of the things no list took
+  it speaks of 76 in 100 and is right in 97 of 100 of what it says, it took no story for a thing,
+  and of parts in a wrong list it finds about half, with no false alarm.
+
+### Changed
+- The list of a book's parts in the Workshop is taller, so that a form fits in it.
+
+### Fixed
+- **The keyboard stays in the sheet after "Let it go".** When a player stopped concentrating in the sheet
+  of their hero, the next key could go to the same note on the page behind it.
+
 ## [3.19.0] - 2026-12-30
 
 Reload any page that is still open: the shop and the fight ask the server in a new way.

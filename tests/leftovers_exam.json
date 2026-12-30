@@ -1,0 +1,722 @@
+[
+ [
+  "spell",
+  "You breathe on a pane of glass or a still pool within range and a frost of tiny letters spreads across it, spelling out the last sentence spoken aloud in that place. If nobody has spoken there in the past ten days, the frost forms a single blank line. Casting this again before a long rest reaches one sentence further back."
+ ],
+ [
+  "spell",
+  "A rope of green lightning whips from your palm toward a creature you can see within range. The target must make a Dexterity saving throw, taking 5d6 lightning damage on a failed save or half as much on a successful one. When you cast this using a slot of 4th level or higher, the damage increases by 1d6 for each slot level above 3rd."
+ ],
+ [
+  "spell",
+  "For the duration, the willing creature you touch weighs no more than a goose feather. It can't be knocked prone, its jump distance triples, and any wind of 20 miles per hour or stronger pushes it 10 feet at the end of each of its turns. The effect ends early if you lose concentration."
+ ],
+ [
+  "spell",
+  "Choose up to three beasts you can see within 60 feet. Each one hears your voice as that of its mother and is charmed by you until the magic fades or until you or your companions harm it. While charmed this way, a beast will follow you at a walking pace but won't fight on your behalf."
+ ],
+ [
+  "spell",
+  "You drive an iron nail into a shadow. The creature casting that shadow makes a Wisdom save against your spell save DC; on a failure it is restrained while you concentrate. It repeats the save at the end of each of its turns. If the light source that makes the shadow goes out, the spell ends at once."
+ ],
+ [
+  "spell",
+  "A dome of pattering rain, 15 feet in radius, springs up around you and moves with you. Open flames within it are doused, creatures inside have resistance to fire damage, and ranged attacks made through it suffer disadvantage. Using a Higher-Level Spell Slot. The radius grows by 5 feet for each slot level above 3."
+ ],
+ [
+  "spell",
+  "Make a melee spell attack against a creature in reach. On a hit it takes 1d8 necrotic damage and cannot taste, smell, or regain hit points until the start of your next turn. The cantrip's damage goes up by 1d8 when you reach 5th level, 11th level, and 17th level."
+ ],
+ [
+  "spell",
+  "You ask one question of a building. The oldest timber or stone in it answers in a creaking whisper only you understand, truthfully but with the narrow outlook of a building: it knows who came and went, what was hidden behind it and how heavy they were, but not names. The spell fails if the structure is less than a year old."
+ ],
+ [
+  "spell",
+  "Four spinning millstones of force appear in unoccupied spaces you can see within 90 feet. On each of your turns you may use a bonus action to roll one of them up to 30 feet. Any creature it passes through takes 2d10 force damage, or none if it succeeds on a Strength saving throw. You can't target a creature with more than one stone per turn."
+ ],
+ [
+  "spell",
+  "This ritual lets you and up to eight others share a single meal over any distance. Each participant must be seated with food before them when the casting finishes. For the next hour all of you see, hear, and pass dishes to one another as though at the same table, though nothing else can cross over, and no harmful magic can be cast through the link."
+ ],
+ [
+  "spell",
+  "You turn the blood of the target to molasses. Its speed is halved, it can't take reactions, and it subtracts 1d4 from initiative rolls and Dexterity saves. A target who has no blood is immune. At the end of the duration the target gains one level of exhaustion unless it drinks at least a pint of vine-gar."
+ ],
+ [
+  "spell",
+  "When a creature you can see within 60 feet of you hits an ally with an attack, you swap the places of the ally and one wooden object of similar size that you have marked beforehand. The attack strikes the object instead. The material component, a splinter gilded with 25 gp of gold leaf, is consumed."
+ ],
+ [
+  "spell",
+  "Your eyes fill with ink. Until the spell ends you can read any writing within 300 feet that you know the location of, even through closed covers, sealed envelopes or up to a foot of stone. You are blinded to everything else. A thin sheet of lead blocks the spell."
+ ],
+ [
+  "spell",
+  "Each creature in a 20-foot cube must succeed on a Constitution saving throw or be deafened and take 3d8 thunder damage. Unsecured crockery, glass and ice in the area shatters. At Higher Levels. Add 1d8 per slot level over 2nd, and the bang can be heard an extra 100 ft. away for each."
+ ],
+ [
+  "spell",
+  "You conjure a small, polite door in a solid surface up to 5 feet thick. It opens only for creatures you name when casting, stays for 1 hour, and leaves no trace when it goes. Anyone still in the doorway as the spell ends is shunted to the nearest free space and takes 4d6 force damage."
+ ],
+ [
+  "spell",
+  "Touch a corpse that died within the last minute. Its final breath leaves as a silver moth that you can keep in a jar. So long as the moth lives, up to seven days, the body doesn't decay and counts as having died a moment ago for any magic that returns the dead to life."
+ ],
+ [
+  "spell",
+  "A flock of paper cranes whirls around you. When you're hit by an attack roll you can use your reaction to make one crane intercept it, reducing the damage by 2d6. The spell begins with five cranes and ends when the last is gone. If cast with a 6th-level slot or above, you begin with eight."
+ ],
+ [
+  "spell",
+  "Until the end of your next turn, the next weapon attack you make deals an extra 2d6 radiant damage and the target sheds bright light in a 10-foot radius, can't benefit from being invisible, and leaves glowing foot-prints for one hour. You can cast this only as part of drawing the weapon."
+ ],
+ [
+  "spell",
+  "You plant an acorn and pour out the magic of the grove. Over ten minutes an oak rises to a height of 60 feet with a hollow trunk that comfortably shelters ten Medium creatures. The tree is ordinary once grown. Casting it on the same spot every day for one year causes the tree to awaken with Intelligence 10 and the ability to speak one language you know."
+ ],
+ [
+  "spell",
+  "Name an emotion. Each humanoid of your choice in a 30-foot-radius sphere centered on a point within range makes a Charisma saving throw. On a failure the creature can feel nothing but that emotion for up to 1 minute, with concentration. Fear: it's frightened of the nearest enemy. Joy: it can't make attacks. Grief: its speed becomes 0."
+ ],
+ [
+  "item",
+  "This dented copper kettle never cools. Water poured into it comes to a boil within six seconds, and a creature that drinks a cup brewed from it regains 1d4 hit points. It can provide six such cups, regaining all expended cups each day at dawn."
+ ],
+ [
+  "item",
+  "You gain a +1 bonus to attack and damage rolls made with this magic weapon. While its blade is wet with seawater it sheds dim light for 10 feet, and once per day you can speak the command word to breathe underwater for 1 hour."
+ ],
+ [
+  "item",
+  "While wearing these grey felt slippers, you make no sound when you walk, and you have advantage on Dexterity (Stealth) checks that rely on hearing. If you dance in them, however, everyone within 100 feet hears a brass band until you stop."
+ ],
+ [
+  "item",
+  "The cloak has 5 charges and regains 1d4 + 1 of them daily at dusk. While you wear it, you can take a Magic action to expend 1 charge and turn its lining into a starry sky, casting a pool of darkness around you with a radius of 15 feet. If you spend the last charge, roll a d20. On a 1, the cloak unravels."
+ ],
+ [
+  "item",
+  "A stoppered bulb of blown amber holding a thick, honey-coloured fluid. When you drink it, you have resistance to cold damage for 1 hour and your breath steams even in summer. Drinking a second dose within the same day gives you the poisoned condition for 10 minutes."
+ ],
+ [
+  "item",
+  "Curse. This ring grants +2 to your Charisma score, to a maximum of 20, but once you are attuned to it you can't take it off, and you hear the previous wearer weeping whenever you lie. Only a remove curse spell, or the forgiveness of the previous wearer's kin, lets you end the attunement."
+ ],
+ [
+  "item",
+  "A set of nine bone dice in a wolfskin pouch. As an action you can throw the dice and learn whether a course of action you plan to take in the next 30 minutes will bring weal or woe. Once used, the dice can't be used this way again until the next dawn. A d6 of the set is missing in about half the pouches found."
+ ],
+ [
+  "item",
+  "Forged by the lamp-smiths of Orrowmere, this shield bears a mirrored boss. While holding it, you gain a +2 bonus to AC in addition to the shield's normal bonus. When you're targeted by a ray or line, you may use your reaction to turn it back on its caster, using the caster's attack bonus. The shield can do so three times, and recovers one use each sunrise."
+ ],
+ [
+  "item",
+  "You can use a bonus action to toss this pebble to the ground, where it becomes a sturdy stool, a ladder 12 feet long, or a rowing boat for four. It reverts when you speak the word again or after 8 hours. If the boat is broken, the pebble cracks and is useless."
+ ],
+ [
+  "item",
+  "The wielder of this staff can use it as a spellcasting focus. It holds 10 charges. While holding it you can expend charges to cast one of the following from it (save DC 15): fog cloud (1 charge), gust of wind (2 charges) or control water (4 charges)."
+ ],
+ [
+  "item",
+  "These spectacles have one blue lens and one clear. Looking through the blue lens you see the age of any object, given as a colour that you learn to read after a week of practice. The wearer has advantage on Intelligence checks made to spot forgeries and appraise antiques. Requires attunement by a creature who can read."
+ ],
+ [
+  "item",
+  "Sentience. The sword is a neutral good weapon with an Intelligence of 12, a Wisdom of 15, and a Charisma of 9. It speaks Dwarvish and mutters constantly about poor grip. The wielder scores a critical hit on a roll of 19 or 20 with it, and it hums when goblinoids are within 120 feet of you."
+ ],
+ [
+  "item",
+  "Applied to a blade or up to ten pieces of ammunition, one vial of this tarry paste lasts for a minute. A creature struck by the coated weapon must make a DC 13 Constitution saving throw or take 2d6 poison damage. Costs 150 gp on the docks, thrice that from an honest apothecary."
+ ],
+ [
+  "item",
+  "This tin whistle is shaped as a heron. Blowing it summons a spectral ferry to the nearest body of fresh water within a mile. The ferry can carry six passengers and their gear across, then vanishes. The whistle works once every seven days, and it won't function for anyone who still owes a ferryman money."
+ ],
+ [
+  "item",
+  "Anyone wearing this belt can lift, drag, and carry as if they were one size larger. While attuned to it you also have advantage on Strength checks to break objects, and buckling it as a bonus action lets you stand up from prone without spending movement."
+ ],
+ [
+  "item",
+  "While this small bronze bell hangs in a doorway, no undead may cross the threshold unless it succeeds on a DC 16 Charisma saving throw. The bell tolls once for each that tries. If carried rather than hung it does nothing, though it always feels a touch too warm."
+ ],
+ [
+  "item",
+  "This book binds to the first arcane caster who writes in it. You can store up to twenty spells in its pages, copying them at half the usual cost and time, and the pages can't be burned. While you're holding the closed book, you gain a +1 bonus to spell attack rolls. 142"
+ ],
+ [
+  "item",
+  "The arrow's fletching is made of beetle wings. When it hits a creature, the arrow burrows, dealing an additional 1d10 piercing damage at the start of each of the target's turns until somebody uses an action to pull it out. After it is removed the arrow becomes nonmagical."
+ ],
+ [
+  "item",
+  "This tapestry measures 5 feet by 8 feet and shows an empty banquet hall. By speaking the command word a person touching it may put any amount of furniture inside the picture, up to 500 pounds in all, and take it out again later. Living things placed inside are ejected after one round, covered with thread."
+ ],
+ [
+  "item",
+  "A heavy crossbow whose string is a braid of giant's hair. You have a +2 bonus to attack and damage rolls made with it, it has no loading property in your hands, and a Large or smaller creature you hit is pushed up to 10 feet straight away from you."
+ ],
+ [
+  "creature",
+  "The moss hulk regains 10 hit points at the start of its turn if it is standing in at least a foot of water. If it takes fire or cold damage, this trait doesn't function at the start of its next turn. It dies only if it starts its turn at 0 hit points and doesn't regenerate."
+ ],
+ [
+  "creature",
+  "Melee Weapon Attack: +7 to hit, reach 10 ft., one target. Hit: 15 (2d10 + 4) slashing damage, and the target is grappled (escape DC 15). Until this grapple ends the crab can't use that claw on another target."
+ ],
+ [
+  "creature",
+  "Multiattack. The bailiff makes two halberd attacks. It can replace one of them with a use of Summons to Court if available. Halberd. Melee Attack Roll: +5, reach 10 ft. Hit: 8 (1d10 + 3) Slashing damage."
+ ],
+ [
+  "creature",
+  "Mournful Honk (Recharge 5-6). The bogswan lets out a dreadful cry. Each creature within 40 feet that can hear it must succeed on a DC 13 Wisdom saving throw or be frightened for 1 minute. A creature can repeat the save at the end of each of its turns, ending the effect on itself on a success."
+ ],
+ [
+  "creature",
+  "If the tinker-imp moves at least 10 feet straight toward a target and then hits it with its wrench on the same turn, one metal item the target carries, chosen by the imp, falls apart into its component pieces. The imp then usually disengages, cackling."
+ ],
+ [
+  "creature",
+  "The lich-queen can take 3 legendary actions, choosing from the options below. Only one can be used at a time and only at the end of another creature's turn. She regains spent legendary actions at the start of her turn. Beckon. The queen pulls one creature within 60 feet 20 feet closer. Wither (Costs 2 Actions). She makes a grave touch attack."
+ ],
+ [
+  "creature",
+  "The spider spins as it moves, leaving a sticky strand in every space it passes through. A creature that enters such a space for the first time on a turn must succeed on a DC 12 Dexterity saving throw or have its speed reduced to 0 until the start of its next turn. The spider always knows which of its strands were touched."
+ ],
+ [
+  "creature",
+  "Hollow Body. When the scarecrow is reduced to 0 hit points it bursts, releasing a swarm of crows in its space. The swarm acts on the scarecrow's initiative count and fights until destroyed. A scarecrow that dies by fire releases no swarm."
+ ],
+ [
+  "creature",
+  "The drake exhales scalding steam in a 30-foot cone. Each creature in that area must make a DC 14 Constitution saving throw, taking 28 (8d6) fire damage on a failed save, or half as much damage on a successful one. The drake can't do this again until it has drunk a gallon of water."
+ ],
+ [
+  "creature",
+  "Magic Resistance. The archivist has advantage on saving throws against spells and other magical effects. Spellcasting. The archivist's spellcasting ability is Intelligence (spell save DC 15). It can innately cast the following spells, requiring no components: At will: mage hand, message. 1/day each: slow, tongues."
+ ],
+ [
+  "creature",
+  "Bonus Actions. Slip Away. The gutter wight takes the Disengage or Hide action. Reactions. Spiteful Parry. Trigger: The wight is hit by a melee attack roll while holding a weapon. Response: The wight adds 3 to its AC against that attack, possibly causing it to miss, and moves 5 feet."
+ ],
+ [
+  "creature",
+  "On initiative count 20 (losing initiative ties), the kraken-hag takes a lair action, and can't use the same one twice in a row. The floor in a 20-foot square becomes slick with kelp; or a wave rolls through the cave, knocking prone each creature who fails a DC 15 Strength save; or every lantern goes out."
+ ],
+ [
+  "creature",
+  "While underground the burrower has tremorsense out to 120 feet and it can tunnel through solid rock at half its burrow speed, leaving a 10-foot-diameter tunnel behind it. In sunlight, the burrower has disadvantage on attack rolls, as well as on Perception checks that rely on sight."
+ ],
+ [
+  "creature",
+  "The mimic-coach can swallow a creature it has grappled. The swallowed target is blinded and restrained, has total cover against attacks from outside, and takes 10 (3d6) acid damage at the start of each of the coach's turns. If the coach takes 25 damage or more in one turn from a creature inside it, it must make a DC 17 Constitution save or regurgitate everyone."
+ ],
+ [
+  "creature",
+  "Pack Hunter. The jackalwolf has advantage on an attack roll against a creature if at least one of its allies is within 5 feet of the creature and that ally isn't inca-pacitated. Bite. +4 to hit, 2d4+2 piercing, and a target who is Medium or smaller must beat DC 12 Strength or fall prone."
+ ],
+ [
+  "creature",
+  "The candle spirit sheds bright light in a 20-foot radius. Any creature that touches it or hits it with a melee attack while within 5 feet takes 5 (1d10) fire damage. If the spirit is splashed with a bucket of water it loses its next action. It can move through a gap as narrow as one inch."
+ ],
+ [
+  "creature",
+  "Whenever the ogre matron sees one of her children take damage, she can use her reaction to move up to her speed toward the attacker without provoking opportunity attacks. She has advantage on attack rolls against that creature until it's dead or she is."
+ ],
+ [
+  "creature",
+  "The chimefolk elder targets one creature it can see within 60 feet and strikes a perfect note. The target must succeed on a DC 16 Intelligence saving throw or take 22 (5d8) psychic damage and be stunned until the end of the elder's next turn. Constructs automatically fail. The elder can use this action twice per day."
+ ],
+ [
+  "creature",
+  "False Appearance. While the lamprey vine remains motionless, it is indistinguishable from a coil of ship's rope. Blood Drain. The vine attaches to the target it hits. While attached, it doesn't attack; instead the target loses 7 (2d6) hit points at the start of each of the vine's turns."
+ ],
+ [
+  "creature",
+  "The colossus is immune to any spell or effect that would alter its form. Its attacks deal double damage to objects and structures. If it ends its turn within a building, the building begins to collapse, and every creature in it other than the colossus takes 11 (2d10) bludgeoning damage."
+ ],
+ [
+  "feature",
+  "Starting at 3rd level when you choose this path, you can enter a cold rage. While raging in this way you gain resistance to psychic damage and your melee attacks deal extra cold damage equal to your proficiency bonus. You can't speak until the rage is over."
+ ],
+ [
+  "feature",
+  "You've spent years on the scaffold. You gain the following benefits: increase your Strength or Dexterity score by 1, to a maximum of 20. You gain a climbing speed equal to your walking speed. You take no damage from a fall of 30 feet or less if you aren't incapacitated."
+ ],
+ [
+  "feature",
+  "Beginning at 6th level, you learn to brew two remedies whenever you finish a long rest. A remedy keeps its potency for 24 hours. As a bonus action you can administer one to a creature within 5 feet of you, which regains hit points equal to 1d8 + your Wisdom modifier."
+ ],
+ [
+  "feature",
+  "Amphibious. You can breathe air and water. Marsh Stride. Difficult terrain composed of mud, reeds or shallow water doesn't cost you extra movement. Languages. You can speak, read, and write Common and one other language that you and your DM agree is appropriate."
+ ],
+ [
+  "feature",
+  "Level 10: Second Shadow. When you take the Hide action, you can leave behind an illusory duplicate that lasts until the start of your next turn. The first attack roll made against you before then automatically targets the duplicate. You can use this feature a number of times equal to your Charisma modifier (minimum of once), and you regain all expended uses when you finish a Short or Long Rest."
+ ],
+ [
+  "feature",
+  "You learn two maneuvers of your choice from those available to the banner knight. Whenever you gain a level in this class, you can swap one of the maneuvers you know for another. You begin with four valor dice, which are d6s. A valor die is expended when you use it."
+ ],
+ [
+  "feature",
+  "You adopt a style of fighting as your specialty. Netcaster: when you hit a restrained creature with a melee weapon attack, add 2 to the damage roll. Doorwarden: while you stand in a space no more than 5 feet wide you gain a +1 bonus to AC. You can't take the same option more than once."
+ ],
+ [
+  "feature",
+  "Your patron, a drowned library, lets you use your reaction when a creature within 60 feet of you finishes speaking a sentence. You record that sentence in the waters. Later, by spending a pact slot, you can replay it in the speaker's exact voice. You also learn comprehend languages, and it doesn't count against the number of spells you know."
+ ],
+ [
+  "feature",
+  "At 14th level your oath sustains you beyond death. When you drop to 0 hit points and aren't killed outright you can drop to 1 instead, and each enemy within 30 feet of you takes radiant damage equal to your paladin level. Once you do this, you can't again until you finish a long rest."
+ ],
+ [
+  "feature",
+  "Your people are bred to crowds. You can squeeze past any creature bigger than you without slowing down, and while at least two other creatures are within 5 feet of you, you have advantage on saving throws against being frightened or charmed."
+ ],
+ [
+  "feature",
+  "Each time you expend a spell slot to cast an enchantment spell of 1st level or higher, you may store its echo in a tuning fork. While you hold the fork, you can add 1d4 to one Charisma check or to the save DC of your next charm. You lose the echo if you cast another enchantment."
+ ],
+ [
+  "feature",
+  "Skill Proficiencies: Deception, Sleight of Hand. Tool Proficiencies: One type of gaming set, forgery kit. Equipment: a set of fine clothes, a false signet, three marked decks and a pouch containing 15 gp. Feature: A Friend in Every Port. You can always find someone who owes you a small favour in a settlement with a harbour."
+ ],
+ [
+  "feature",
+  "Your animal companion learns to fight in concert with you. When you take the Attack action on your turn, you can forgo one of your attacks to let the companion make one attack of its own with its reaction. From 11th level, the companion's attacks also count as magical for the purpose of overcoming resistance."
+ ],
+ [
+  "feature",
+  "You always have certain spells prepared; see the Domain of Bridges list. You also gain proficiency with mason's tools. Channel Divinity: Span. As an action you present your holy symbol and a bridge of light up to 60 feet long and 5 feet wide appears, lasting for 10 minutes or until you dismiss it."
+ ],
+ [
+  "feature",
+  "You can spend 2 ki points when you hit a creature with an unarmed strike to seal one of its meridians. The target can't take the Dash action and its reach is reduced by 5 feet until the end of your next turn. At 11th level, the target must also subtract your Martial Arts die from its next attack roll."
+ ],
+ [
+  "feature",
+  "Lucky Ancestors. Whenever you make a death saving throw and roll an 8 or 9, treat it as a 10. Ancestral Trade. Choose one artisan's tool. You are proficient with it, and once a day may add double your proficiency bonus to a check you make with it. This trait represents the hours your grandmother made you practise."
+ ],
+ [
+  "feature",
+  "General Feat. You gain the following benefits. Ability Score Increase. Increase your Constitution or Wisdom by 1, to a maximum of 20. Iron Gut. You have Advantage on saving throws to avoid or end the Poisoned condition. Shared Table. When you finish a Short Rest, up to four allies who ate your cooking gain Temporary Hit Points equal to your Proficiency Bonus."
+ ],
+ [
+  "feature",
+  "As a reaction when an ally within 30 feet misses with an attack, you shout the correct footwork. They can roll the attack again with a bonus equal to half your warlord level (rounded down). You can do this twice between rests, and three times starting at 15th level."
+ ],
+ [
+  "feature",
+  "At 2nd level you gain the ability to fold your own body like parchment. You can squeeze through a space as narrow as 1 inch, and you have advantage on checks made to escape a grapple. Your equipment folds with you. Beginning at 9th level you can bring one willing creature along."
+ ],
+ [
+  "feature",
+  "This metamagic option lets you borrow from tomorrow. When you cast a spell you can double its range without spending any sorcery points, but after your next long rest you begin the day with 2 fewer sorcery points for each time you did so. You can't owe more points than your sorcerer level."
+ ],
+ [
+  "rule",
+  "A creature that spends more than an hour in the Sallow must make a DC 12 Constitution saving throw at the end of each hour. On a failed save it gains one level of exhaustion. Creatures immune to poison automatically succeed, and masks soaked in vinegar give advantage."
+ ],
+ [
+  "rule",
+  "When two characters work together on the same task, the one with the higher modifier makes the check, and rolls it with advantage. A character can only help with a task that they could attempt alone. Opening a lock, for example, needs proficiency with the tools."
+ ],
+ [
+  "rule",
+  "Morale is rated from 2 to 12. When the first member of a group falls, and again when half the group is out of the fight, the DM rolls 2d6. If the result is higher than the morale score, the group attempts to flee or surrender. Leaders add 1 to the score for as long as they're standing."
+ ],
+ [
+  "rule",
+  "Numbed. A numbed creature can't feel pain or temperature. It has disadvantage on Dexterity checks that use the hands, and must succeed on a DC 10 Dexterity check to hold onto an object at the start of its turn. It is unaware of its current hit point total; the DM tracks it in secret."
+ ],
+ [
+  "rule",
+  "To craft an item you need the matching tools, raw materials worth half its market price, and time. For every 8-hour day of work you make progress of 10 gp. Up to three characters may pool their efforts, so long as each of them is proficient. Magic items use the separate rules in the next chapter."
+ ],
+ [
+  "rule",
+  "Ships use their own initiative. At the start of the round each captain picks a heading, and then vessels move in order from the slowest to the fastest. A ship can turn up to 45 degrees for each 50 feet it moves. A crew at less than half strength reduces its speed by half and cannot fire more than a single broadside."
+ ],
+ [
+  "rule",
+  "Whenever a wizard rolls a natural 1 on a spell attack, or a target rolls a natural 20 on the save against a wizard's spell, wild magic leaks out. Roll a d8 and consult the Backlash table. Effects last until the caster completes a short rest. This is an optional rule and it does make casters more nervous."
+ ],
+ [
+  "rule",
+  "Renown starts at 0. Completing a mission that furthers the interests of a guild increases a character's renown in it by 1, while a major service is worth 2. At 3 renown they gain the first rank along with its privileges. A member who betrays the guild loses 1d4 renown and can't earn more until they've made amends."
+ ],
+ [
+  "rule",
+  "Crowds. A packed street counts as one huge creature with a mood: calm, restless or panicked. Moving through a calm crowd halves your speed. In a restless one you must also pass a DC 11 Strength (Athletics) check or be carried 10 feet in a random direction. A panicked crowd deals 1d6 bludgeoning damage to anyone who starts their turn within it."
+ ],
+ [
+  "rule",
+  "Each day on the road the party chooses a tempo. Pushing hard covers four hexes, but nobody may forage and everyone makes a DC 13 Constitution save at camp or gains a level of exhaustion. Steady covers three. Creeping covers just one hex, and in return the party can't be surprised by the day's random encounter."
+ ],
+ [
+  "rule",
+  "Bloodied. A creature is Bloodied while it has half its Hit Points or fewer remaining. Several monsters and features in this book refer to this state. It has no effect of its own."
+ ],
+ [
+  "rule",
+  "A duel of wits goes through three exchanges. In each, both speakers secretly choose Press, Parry, or Feint, then reveal. Press beats Feint, Feint beats Parry, and Parry beats Press. The winner of the exchange rolls the die for their Charisma and subtracts it from their rival's Composure. Whoever reaches 0 Composure first concedes the argument."
+ ],
+ [
+  "rule",
+  "Playing without a grid? Use zones instead. Sketch each area of the battlefield as a circle and name it. Moving to a neighbouring zone takes your whole movement. Melee attacks reach anyone in your zone, while bows can hit targets up to three zones away. Spells with a radius of 20 feet or more affect the entire zone."
+ ],
+ [
+  "rule",
+  "Whenever a player character is dying, they remain conscious but may only crawl 5 feet or speak. Failing a death save fills one box on the scar track. When a character with three filled boxes is brought back they pick a lasting injury from the list on page 88. Boxes clear at a rate of one per month of peace."
+ ],
+ [
+  "rule",
+  "Settlements have three stats: Food, Walls and Hope, each scored from 0 to 10. At the start of every season, the players spend Labour points to raise a stat by 1 apiece. A settlement whose Hope hits 0 is abandoned within the week. If Food is lower than Walls, lose 1 Hope."
+ ],
+ [
+  "rule",
+  "Venoms spoil. A dose keeps its full strength for ten days after it's harvested, after which its save DC falls by 1 each day until it reaches 8 and becomes useless. Storing the vial in ice doubles these times. Harvesting takes ten minutes and a poisoner's kit; if the check fails by 5 or more, the harvester is exposed to the venom."
+ ],
+ [
+  "rule",
+  "Under this variant, a caster may hold two concentration spells at once. While doing so they have disadvantage on every save to main-tain them, and must make one at the end of each of their turns against a DC of 8 + the combined level of the two spells. If the save fails both spells end and the caster is stunned for a round."
+ ],
+ [
+  "rule",
+  "During downtime a character may gamble. Stake between 10 and 1,000 gp for a workweek, then make three checks: Wisdom (Insight), Charisma (Deception), and Charisma (Intimidation), each with a DC of 5 + 2d10. No successes: lose the stake and owe as much again. One: lose half. Two: win half your stake. Three: double it."
+ ],
+ [
+  "rule",
+  "Mounted chases use a track of ten spaces. Riders begin three spaces apart. On your turn make an Animal Handling check: on 10 or more your mount advances one space, on 15 or more, two. You may urge the animal for an extra space, but it then takes 1d6 damage. The quarry escapes on reaching the tenth space."
+ ],
+ [
+  "rule",
+  "Inspiration Pool. Rather than being given to individuals, inspiration goes to a common bowl in the centre of the table. Anyone can take a token to reroll a d20 of theirs, though a second token can't be used on the same roll. The bowl holds no more tokens than there are players and is emptied when the session finishes."
+ ],
+ [
+  "other",
+  "The ceiling of this long cellar sags under the weight of the brewery above. Eleven casks stand against the north wall, and the last one on the left is hollow, hiding a crawlway to area 9. A DC 14 Perception check reveals fresh scratches around the lid."
+ ],
+ [
+  "other",
+  "You smell the tannery before you see it. Racks of hides sway in the yard, and somewhere behind them a dog is barking, over and over, at the same pitch. A lamp burns in the upstairs window. As you watch, someone puts it out."
+ ],
+ [
+  "other",
+  "Pressure plate. The third step of the staircase is loose. Anyone who puts more than 40 pounds on it releases a log from the ceiling, which swings down for 4d6 bludgeoning damage (DC 13 Dexterity halves). A character who spots the plate can jam it with an iron spike."
+ ],
+ [
+  "other",
+  "Hesta Quillane keeps the lighthouse and doesn't care for company. She is sixty, short-tempered, and lame in the left leg from a fall she blames on her brother. She knows that the smugglers signal from Cutter's Point but will say so only if the party brings her tobacco."
+ ],
+ [
+  "other",
+  "The empire of Vaur lasted for nine hundred years and fell in an afternoon. Scholars at the college in Threle still argue about the reason. Some hold that the last empress opened a gate she could not shut. Others say that the river simply moved."
+ ],
+ [
+  "other",
+  "Don't be afraid to let the characters lose here. The Baron has the stronger force and he knows the ground. If the players are captured, go to chapter four, where they wake up in the salt mine with their equipment held in the overseer's office."
+ ],
+ [
+  "other",
+  "The adventure begins when the miller's daughter is found asleep under the ice of the pond, alive and unharmed. The characters follow the trail to a ruined priory, learn that the monks made a bargain with a winter spirit, and must decide whether to honour the bargain or to break it before midwinter's eve."
+ ],
+ [
+  "other",
+  "Written by Ansel Prewitt and Dorota Mield. Editing: Jun Halvarsen. Cover art by Pilar Osterby. Interior illustrations: Tobe Wren, Kess Amadi, the Studio of the Three Herons. Playtesters: Marnie, Big Dave, Lou, the Tuesday group and Oskar's mum."
+ ],
+ [
+  "other",
+  "This work includes material that is available under a Creative Commons Attribution licence. All characters, place names and artwork not expressly identified as open content are product identity of Lanternjaw Press and may not be reproduced without written permission."
+ ],
+ [
+  "other",
+  "Above: a marsh-dweller fisher and her tame heron wait for the evening tide beside the wreck of the Patient Margaret."
+ ],
+ [
+  "other",
+  "To whoever finds this, I have hidden the key where Father used to hide the brandy. Do not trust the man with the grey gloves. He has already been to see Lysbet. Burn this when you've read it. Your loving brother, E."
+ ],
+ [
+  "other",
+  "Male names: Addo, Brannick, Corv, Dunstable, Eamer, Holt, Jory, Tamsin's Boy, Wex. Female names: Aldith, Bree, Corisande, Fenna, Ilse, Marl, Odrun, Sorrel. Family names: Ashdown, Copperpot, Lowater, Quern, Thistlewick."
+ ],
+ [
+  "other",
+  "Bed in the common room 5 cp, private room 6 sp, stabling 2 sp with oats. Mutton stew 4 cp. Black ale 3 cp the mug. Bath, hot, 1 sp; bath, already used, 3 cp. Ask the innkeeper about the locked room and she'll charge you nothing but a hard look."
+ ],
+ [
+  "other",
+  "Creatures: Four bandits and a bandit captain are playing cards at the table. They're distracted and have disadvantage on Perception checks to notice intruders. If the fight goes badly, one of them runs to ring the bell in area 12, which brings two more in 3 rounds."
+ ],
+ [
+  "other",
+  "Among the hill clans a guest is given the seat furthest from the door. The hosts do it to show that if trouble comes it'll reach them first. Refusing the seat is taken for an insult, and more than one feud started because a tired traveller chose to sit near the fresh air."
+ ],
+ [
+  "other",
+  "Druids of the Fen are quieter than their woodland cousins. They keep no groves and hold no councils, and most folk meet one only by accident, mistaking her for a stump. Ask yourself what your druid is waiting for out there and who it was that taught her to be so patient."
+ ],
+ [
+  "other",
+  "Abbey, ruined . . . 41. Aldermen, council of . . . 12, 77. Amber road . . . 30. Barrow of the Twins . . . 63-68. Bells, meaning of . . . 9. Black Candle Inn . . . 15."
+ ],
+ [
+  "other",
+  "A city is dying of thirst. A god is asleep beneath it. And the only ones who know how to wake her are three thieves, a disgraced priest and a goat. An adventure for four to six characters of levels 3 to 7, packed with new monsters, treasures, and a full-colour poster map."
+ ],
+ [
+  "other",
+  "Welcome to the Reach! This book is a guide to a coast of storms, bad harbours and worse kings. In the pages ahead you'll find a history of the region, six towns ready to drop into your campaign, and enough trouble to keep a group of adventurers busy for a year."
+ ],
+ [
+  "other",
+  "Treasure. The chest holds 340 gp, a pair of silver candlesticks worth 25 gp each, a potion of healing wrapped in a sock, and a bundle of love letters addressed to the magistrate's wife. The letters are worth far more than the rest in the right hands."
+ ],
+ [
+  "other",
+  "Balancing this fight: for a weak party, remove one of the wolves and have the shaman start with half his spell slots. For a strong party add a second shaman upon the ridge, or have the bridge catch fire at the top of round three."
+ ],
+ [
+  "other",
+  "The old well at the centre of the square has been dry for a generation, yet people still drop coins into it. At the bottom, 60 feet down, there are 214 cp, the bones of a cat, and a bricked-up doorway which leads to the undercroft (area 3)."
+ ],
+ [
+  "other",
+  "\"You're late,\" says the woman with the lantern. She looks each of you over in turn, as a butcher looks at a cow. \"There were supposed to be five. Never mind. Get in the cart, keep under the canvas, and if I start singing, don't breathe.\""
+ ],
+ [
+  "other",
+  "Captain Orlo Fesk commands the garrison at Penhallow Gate. He's honest, which has made him poor, and proud, which has made him lonely. He would like to be a hero. Ideal: Order keeps the wolves out. Bond: my men are the only family I've left. Flaw: I can't admit that I'm frightened."
+ ],
+ [
+  "other",
+  "Long ago the moon had a sister. The two quarrelled over a mortal weaver, and the sister fell into the northern sea, where she still shines on certain nights. Sailors call it the Drowned Light, and will not cast nets there for any money."
+ ],
+ [
+  "other",
+  "What if they kill the witness? It happens. Move the information elsewhere: a diary in the desk, a neighbour who overheard, or a priest willing to cast speak with dead for a donation of 100 gp. Never let a single dead man stop the story."
+ ],
+ [
+  "other",
+  "By the end of this chapter the party should have reached 5th level, found two of the three seals, and made an enemy of the Duchess. If they haven't found the second seal, let Morwick sell it to them for an outrageous price."
+ ],
+ [
+  "other",
+  "Cartography by Ines Rourke. Layout and graphic design by Paper Badger. Special thanks to our 1,212 backers, without whom this book would still be a pile of napkins. First printing. Printed in Lithuania."
+ ],
+ [
+  "other",
+  "DISCLAIMER: The publisher isn't responsible for lost friendships, spilled drinks, or characters eaten by oozes. No goblins were harmed during the making of this supplement. Any resemblance to actual wizards, living or undead, is coincidental."
+ ],
+ [
+  "other",
+  "Map 4. The Sunken Granary, lower level. One square equals 5 feet. Dotted lines mark the flooded passages."
+ ],
+ [
+  "other",
+  "NOTICE. By order of the Reeve, the taking of eels from the mill race is forbidden until the first frost. Offenders shall be fined 2 silver pieces or a day in the stocks. A reward of 50 gold is offered for word of the persons who put the eels in the Reeve's bed."
+ ],
+ [
+  "other",
+  "Roll or choose a tavern: The Honest Weasel, The Broken Oar, Nine Pints, The Bishop's Elbow, Mother Crake's, The Wet Candle, The Last Dry Place, The Gilded Turnip, Under the Stairs, The Dog That Knew."
+ ],
+ [
+  "other",
+  "The market is open from dawn till noon each fifthday. Farmers bring turnips, onions and rumours, all at fair prices. A stall by the fountain sells charms against lightning for 1 gp each. They don't work, though the seller, a gnome named Pim, truly believes in them."
+ ],
+ [
+  "other",
+  "The three ghouls in this chamber are feeding and don't notice the characters unless they make noise or bring a light. The ghoul nearest the arch wears the remains of a bishop's robe. It was Bishop Ulmar, and it'll hesitate for one round if someone calls it by its name."
+ ],
+ [
+  "other",
+  "Orcs of the Ember Coast are glassblowers first and warriors second. Their halls ring with the sound of cooling beads, and every child receives a glass bead at birth which is worn until marriage, then broken. A cracked bead is a terrible omen and will keep an entire crew ashore."
+ ],
+ [
+  "other",
+  "Paladins make natural leaders, but they don't have to be saints. Perhaps yours swore the oath drunk, or in terror, or to win a bet. Think about who witnessed it. Would they hold you to it still? Talk to the other players about how your character reacts to the rogue's little habits."
+ ],
+ [
+  "other",
+  "Chapter 1: The Road North. Chapter 2: What the Ferryman Saw. Chapter 3: A Town Without Bells. Chapter 4: Beneath the Salt. Appendix A: Monsters. Appendix B: Magic Items. Appendix C: Handouts and Maps."
+ ],
+ [
+  "other",
+  "Beneath the mountain, something is counting. It has been counting for a thousand years, and it is almost done. Do you have the courage to go down there and ask it what comes after the final number?"
+ ],
+ [
+  "other",
+  "Before the session, print the handouts on pages 50 to 52 and cut out the cards. You'll want a set of dice, pencils, some snacks and a timer. The adventure takes about four hours to run; skip the scene at the toll bridge if you're short of time."
+ ],
+ [
+  "other",
+  "The door is made of black iron and has no handle. It's locked with an arcane lock (DC 25 to pick, DC 30 to break). The password, \"saltpetre\", is written backwards on the statue in area 6, and the ghost in area 8 will also give it up if asked politely."
+ ],
+ [
+  "other",
+  "Rain hammers on the slates. Inside, the hall is dry but cold, and forty empty chairs are drawn up facing a small stage. The curtains are closed. From behind them comes the soft, regular squeak of a rocking horse."
+ ],
+ [
+  "other",
+  "The gas in this shaft is invisible but smells faintly of almonds. Miners keep a caged finch by the entrance for good reason. Any open flame brought beyond the second prop ignites it, dealing 6d6 fire damage to everybody in the shaft and collapsing the exit. The finch, if freed, follows the kindest character for the rest of the adventure."
+ ],
+ [
+  "other",
+  "Mother Thessaly Broom, a retired archmage, runs the orphanage on Tallow Street. She has not cast a spell in eleven years and swears that she never will again. The children know that this isn't quite true: the porridge pot stirs itself on cold mornings."
+ ],
+ [
+  "other",
+  "In the year 412 the dwarves of Karrundel closed their gates without a word. Traders waited at the foot of the stairs for a month. When at last someone climbed to knock, the gates were found to be painted on the rock, and had, it seemed, always been so."
+ ],
+ [
+  "other",
+  "Try to give each player a moment in this scene. The bard may charm the host, the fighter could win the arm wrestling, and a wizard will be drawn to the books. If someone is quiet, have the little prince tug at their sleeve and ask about their sword."
+ ],
+ [
+  "other",
+  "When the characters return to Dunmarrow, the festival is over and the mayor has vanished. Jessamy confesses that she forged the will. From this point the heroes can chase the mayor to the coast (part 5) or stay to defend the town from the Red Tithe (part 6)."
+ ],
+ [
+  "other",
+  "Lead designer: Farrow Kint. Development: Sunniva Ames, R. J. Tolliver. Sensitivity readers: Noor Bekele and Ash Marchetti. Project management: Bea Lindqvist. Based on an original story told by Kint's grandfather, badly, every Christmas."
+ ],
+ [
+  "other",
+  "Permission is granted to photocopy this page for personal use only. Copyright 2023 Mossy Kettle Games Ltd. All rights reserved. Mossy Kettle and the kettle logo are trade marks of Mossy Kettle Games Ltd."
+ ],
+ [
+  "other",
+  "The duke's three-headed hound, Biscuit, shown in her winter coat. Pen and ink illustration by M. Okonjo."
+ ],
+ [
+  "other",
+  "Dearest Wilhelmina, the work goes slowly. We have opened the fourth chamber and found another door behind it, exactly like the last. Professor Ardle no longer sleeps. He says that the doors are getting smaller. I'll write again on Thursday, if there is a Thursday. Yours, Cuthbert."
+ ],
+ [
+  "other",
+  "Rumours in Saltwick, d6. 1: The harbourmaster is two halflings in one coat. 2: Someone's buying teeth. 3: The tide came in twice last Tuesday. 4: The priest won't go into the crypt any more. 5: There's a dragon on Gull Island, but it's a small one. 6: Free beer at the Oar tonight (false)."
+ ],
+ [
+  "other",
+  "Rope, hemp, 50 ft: 1 gp. Lamp oil, flask: 1 sp. Second-hand boots: 4 sp. Slightly cursed boots: 2 sp. Brother Aumery at the general store gives a discount of ten per cent to anybody who listens to his poetry and doesn't laugh."
+ ],
+ [
+  "other",
+  "Development. If the alarm was raised in the kitchen, the cultists here have overturned the tables and are waiting with loaded crossbows. Otherwise they're at prayer with their backs to the door. Their leader surrenders when reduced to fewer than 10 hit points and offers the location of the shrine in exchange for his life."
+ ],
+ [
+  "other",
+  "The people of the high plateau count their wealth in shade. A family with three trees is respected; a family with thirty is feared. They bury their dead standing up, so that the departed may go on giving shade, and they regard hats as a form of boasting."
+ ],
+ [
+  "other",
+  "Rangers of the Glass Desert travel by night and steer by sound. Dunes have voices, they say, and each hums a different note as it cools. An outsider hears only wind. After a year, or two, or ten, an outsider hears a map."
+ ],
+ [
+  "other",
+  "See also: dragon cults, page 118; Mirrowen, page 24; the Seven Vows, page 61. For treasure tables, see Appendix D. For the statistics of the river guard, use the veteran in the core rules. 97"
+ ],
+ [
+  "other",
+  "Six islands. One stolen crown. No way home. The Wreckers' Crown is a sandbox campaign of piracy and bad weather, taking characters from 1st to 10th level. Inside: 40 locations, 25 new creatures, 18 spells salvaged from the deep and rules for sinking anything that floats."
+ ],
+ [
+  "other",
+  "I started writing this book on a train to visit my sister, on the back of a crossword. It was meant to be a single haunted house. Eight years later the house has grown a town around it, and I hope that you and your friends enjoy getting lost there as much as I have."
+ ],
+ [
+  "other",
+  "The study was searched in a hurry. Drawers have been pulled out, and a bust of some forgotten general lies in two pieces upon the rug. A DC 12 Investigation check turns up what the searchers missed: a wand of magic missiles with 3 charges left, taped beneath the desk."
+ ],
+ [
+  "other",
+  "Use the statue as a warning. Players who've read the inscription and still walk into the light deserve what they get, but those who missed it should have one more hint. A burned glove on the floor works well. The damage here can kill a low-level character outright."
+ ],
+ [
+  "other",
+  "A stair spirals down into the dark, each step worn to a shallow bowl by centuries of feet. Water has gathered in the bowls. When you lean closer you see that every one of them reflects a clear night sky, though there is solid stone above your heads."
+ ],
+ [
+  "other",
+  "Room 14. Guard post. Two hobgoblins, bored. One has a horn. Table, two stools, half a cheese. Key to cells on hook (visible). Barrel: 20 javelins. Door to 15 is barred from this side."
+ ],
+ [
+  "other",
+  "Sir Gawle the Unready is a ghost, but no one has had the heart to tell him. He'll gladly join the party as a guide, complaining about the cold and wondering why the servants ignore him. He knows the location of each secret door on the ground floor, and nothing whatever of the cellars."
+ ],
+ [
+  "other",
+  "Magic came late to the southern isles. The first wizards were shipwrecked there, and the islanders took them for madmen who lit fires with their fingers. Even now an island mage will hide her spellbook under the bread, and fireball is known in those parts as \"the foreigner's temper\"."
+ ],
+ [
+  "other",
+  "This is a social encounter and shouldn't become a fight unless the players insist. Lady Vennick wants three things: her son back, her debts forgotten, and the last word. Characters who grant her any two will leave the manor with her blessing, an invitation to the ball and a letter of credit for 500 gp."
+ ],
+ [
+  "other",
+  "Background. Forty years ago the wizard Ostrander tried to bottle a thunderstorm. He succeeded, and the village below his tower has had no rain since. Now the bottle is cracking. The storm is awake, it's angry, and it remembers his name."
+ ],
+ [
+  "other",
+  "The Bronze Accord is a league of merchants, spies and former pirates who control the grain trade in the Narrow Sea. Officially they've no leader. Members recognise each other by a green thread sewn on the left cuff. They pay well, always on time, and never twice to the same person."
+ ],
+ [
+  "other",
+  "What the Crows Know. The crows of Hangman's Copse will talk with anyone who can cast speak with animals. They saw the carriage go past, they saw it come back empty, and they'd like to complain about the owl. They expect to be paid in buttons."
+ ],
+ [
+  "other",
+  "Thank you for buying this product! If you enjoyed it, please leave a review. If you found a mistake, write to us and we'll fix it in the next update. Look for the second volume, Lanterns Over Hexley, com-ing this spring."
+ ],
+ [
+  "other",
+  "At the end of the corridor thefloor drops away into a chasm 40 feet wide. A rope bridge once crossed it, but only two frayed ends are left. Bats roost below the edge. The far side holds a stone arch carved with sleeping faces, and something glitters in the dust before it."
+ ],
+ [
+  "other",
+  "You wake to the sound of oars. The sky's the wrong colour, your hands are tied, and the man at the tiller is wearing your boots. \"Morning,\" he says cheerfully. \"Which one of you is the sorcerer? Only, we've a buyer.\""
+ ],
+ [
+  "other",
+  "Falling Portcullis Hallway. The hall is 50 feet long. When the last member of the group passes the midpoint, gates drop at both ends and sand begins to pour from the lion mouths in the walls. The room fills in 10 rounds. The lever that stops the sand is behind the fourth lion, which has no teeth."
+ ],
+ [
+  "other",
+  "The elves of Sennoway don't sleep in houses. Each family keeps a boat, and moves it a few yards every evening, so that nobody ever wakes up in quite the same place. They say this keeps grief from finding them. It also makes the post very unreliable."
+ ],
+ [
+  "other",
+  "Awarding Experience. The party earns 200 XP for freeing the prisoners, and another 150 XP if none of them were harmed. Should the characters have joined forces with the hag instead, give them nothing now; the hag will settle accounts with them in chapter seven."
+ ],
+ [
+  "other",
+  "1st of Thaw: the Mud Fair. 9th of Bloom: Lovers' Lanterns. 30th of Bloom: Tax Day (widely ignored). Midsummer: the Long Table. 13th of Reap: Night of Closed Doors. 1st of Frost: the Counting of the Geese."
+ ],
+ [
+  "other",
+  "Even the smallest of kobold warrens has a storyteller. She sits nearest to the fire, eats second after the chief, and is the only one allowed to tell him he is wrong. When tall folk raid the nest, it's the storyteller that the others carry out first, before the eggs and the gold."
+ ],
+ [
+  "other",
+  "Bandits stole the reliquary, but they were hired by the abbot himself, who needed the insurance money to pay the vampire Countess Ilvarre. She, for her part, only wants to be left alone with her garden. The real villain is the abbey's bookkeeper, Brother Lorn, who's been playing one against the other since spring."
+ ],
+ [
+  "other",
+  "Fighter? Barbarian? In truth, the people of Harrowgate see no difference between the two. If you carry a big weapon you're a \"bruiser\", if you carry a book you're a \"candle\", and if you carry neither you are either a priest or a customer. Expect to be addressed accordingly."
+ ],
+ [
+  "other",
+  "Encounter at the ford. The river's high after the rain and the water runs fast (DC 12 Athletics to wade). A young troll sits beneath the willow on the other bank, crying. It has a fish-hook in its lip. It fights only if attacked, and the characters who take out the hook will meet it again."
+ ],
+ [
+  "other",
+  "The Astrolabe of Queen Ysmene was lost when her flagship went down off the Teeth, and three expeditions have failed to raise it. The current claimant is a professor from Threle who's mortgaged his house to pay for a diving bell. He will hire guards at 2 gp a day and he can't afford them past the end of the month."
+ ]
+]
