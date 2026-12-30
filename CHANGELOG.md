@@ -112,6 +112,7 @@ and are left as they are.
   read at all until your next step in the fight.
 - **A thing bought twice in a hurry on a phone.** Press Buy, close the sheet, open it and press Buy again:
   the button said "Buying" for good. Now it says that the first is still being bought.
+  And when nobody answers, the button is back at once with the words that say so.
 - **The counts of your table are whole on a phone's Hero.** They stand in the band above the doors, beside
   the choices to make, which used to cut them in half.
 - **Buying makes no hero longer than a save may.** A made-up request could put 50 MB into a pack through the shop.

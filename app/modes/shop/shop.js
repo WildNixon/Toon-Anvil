@@ -510,8 +510,9 @@ async function askShop(key, before, ask, lines) {
     // An earlier press may have been for more or fewer than this one.
     for (const ev of lines.slice(0, it.n || 1)) heard(ev.type, ev.payload, { characterId: ev.characterId, campaignId: campaign?.id });
   } else toast(`${err.message || err}${no ? '' : ' However often you press, it is bought once.'}`, 'bad');
-  await readShops();
-  draw();
+  const fresh = readShops().then(draw);
+  // Nobody answers: then whoever pressed has their button back with these words, and not once the shelves were asked for too.
+  if (said || got || no) await fresh; else fresh.catch(() => {});
   return (said || got) && !old ? true : null;
 }
 
