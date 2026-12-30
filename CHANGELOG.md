@@ -127,8 +127,9 @@ and are left as they are.
   failed save and the lines in the Story go in one request, and the server writes all of it or none
   (`/api/land`, `tools/landing.py`). When the answer is lost, the screen says it does not know, reads
   the fight again, and a second press is the same press: nobody is hurt twice. The button says
-  "Applying" until the answer is there, and what the DM presses meanwhile is sent after it. With no
-  server, one sheet is still saved after the other.
+  "Applying" until the answer is there, and what the DM presses meanwhile is sent after it. The spell
+  itself (Hold Person) is put on whoever failed right after that, in a second step; when the answer is
+  lost, the screen says to look for it. With no server, one sheet is still saved after the other.
 - The page Mechanics hears what another screen changes while it is being opened, as the other pages do.
 - **The last one of a thing is sold once.** Two phones could both buy it. Now the coin goes, the
   thing comes and the shop writes it down in one go, or none of it happens: who is too late keeps

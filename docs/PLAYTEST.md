@@ -162,7 +162,7 @@ For another night, `--nights` lists them and `--night` with that id counts one.
 
 Whether this was "a table has played it" is for you to say, and for nobody else.
 
-## Another day: what is new (45 minutes, without the players)
+## Another day: what is new (an hour, without the players)
 
 What came with 3.16 and after it, for you and one phone. Make a backup first, in Settings, and
 reload the phone. Open a table and let the phone join with a hero. Leave out what your
@@ -194,6 +194,17 @@ table does not use. Put back what you changed: "What changed" on Mechanics has "
    **How good this measure is**. No number of yours is changed. Nothing in your inbox and no book:
    the example is offered there, one press away.
 9. Settings, at the end: "Credits", with whose work ships with the app.
+10. A fight with a Bandit and a hero who has Hold Person ready. The phone casts it and asks who gets it:
+   press **Leave it to the save**. At your screen press **Ask for the save**, then "Ask", and let the Bandit fail. After
+   "Apply" it is Paralyzed, and the phone asks no more. When its turn ends your screen says that it saves
+   again: once **Not this time**, and a round later ask for it and let it make the save.
+11. Put a Lich in and go to its turn. Under "Spells" press Fear and let the hero fail: the phone says who it is
+   from. Then ask the Lich for a save and let it fail: one press on "Legendary Resistance" beside its answer
+   makes that a success. Under its uses press **Spend one**, reload your screen, and the
+   dots are as you left them. No phone says anything of them.
+12. Lay the phone down on Market and press "Next turn" until the hero is up: a card says so. An iPhone
+   cannot buzz: the edge of its screen lights up instead. With a second phone, give the first one's hero to it
+   on Stage, under "At the table", with "Give to...": both read who plays that hero now.
 
 *Look for:* a sentence you had to read twice. A number on the phone that is not the one on your
 screen. Anything you could not take back.
@@ -323,6 +334,10 @@ of the steps to this table, and this table to the code.
 | Enemy AC | `app/modes/dm/runner.js` | `runnerPanel` |
 | Give it to | `app/modes/dm/party.js` | `inspiredFold` |
 | Leave it out | `app/modes/dm/spell-maker.js` | `missingPanel` |
+| Leave it to the save | `app/ui/components/effects.js` | `choose` |
+| Ask for the save | `app/modes/dm/fightdesk.js` | `castLines` |
+| Not this time | `app/modes/dm/fightdesk.js` | `againLines` |
+| Spend one | `app/modes/dm/fightdesk.js` | `usesRow` |
 | Open library | `app/homebrew/homebrew-ui.js` | `importPanel` |
 | Balance all | `app/homebrew/balance-ui.js` | `balanceButton` |
 | Stop | `app/homebrew/balance-ui.js` | `paint` |

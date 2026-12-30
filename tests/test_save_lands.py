@@ -213,6 +213,31 @@ class TheDesk(Table):
         self.came(lambda: self.conds("Bandit"), ["Prone"])
         self.assertEqual(self.laid("Bandit"), [])
 
+    def test_an_answer_that_never_came(self):
+        """Apply is one request, and the spell is put on them after it. When nobody knows whether
+        it landed, the words say to look for the spell; pressed again it is there once."""
+        self.keep("characters", wizard(concentration="Hold Person", concentrationId="h-1"))
+        dm = self.desk()
+        dm.evaluate(FALLS, LOW)
+        self.fight(dm, ("Bandit", 1))
+        self.assertEqual(self.post("/api/events", {"id": "e-1", "type": "spell_cast", "characterId": "kim", "ts": "2099-01-01T00:00:00.000Z",
+            "payload": {"spell": "Hold Person", "level": 2, "act": "act-0001", "ask": {"spellId": "hold-person", "save": "wis", "dc": 13, "half": False, "damage": [], "targets": 1}}},
+            token=self.kim).status // 100, 2)
+        self.press(dm, "Ask for the save")
+        dm.click(".call-form button:text-is('Ask 1')")
+        left = [3]
+
+        def lose(route):
+            left[0] -= 1
+            return route.abort() if left[0] >= 0 else route.fallback()
+        dm.route("**/api/land", lose)
+        dm.locator(".call-open button.act:text-matches('^Apply')").click()
+        self.shows(dm, "see whether Hold Person is on who failed", "#toast")
+        self.assertEqual(self.laid("Bandit"), [])
+        self.done(dm)
+        self.came(lambda: self.laid("Bandit"), ["Hold Person"])
+        self.assertEqual(dm.crashed, [])
+
     def test_the_claw_of_a_ghoul_asks_for_its_save(self):
         dm = self.desk()
         dm.evaluate(FALLS, HIGH)

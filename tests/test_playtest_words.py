@@ -89,7 +89,8 @@ class TheScript(unittest.TestCase):
         for word in ("would notice", "Roll Perception", "attacked or cast aloud"):
             self.assertIn(f"**{word}**", fight)
         new = flat(STEPS.split("## Another day")[1])
-        for word in ("Make a count", "One mark more", "Turn it on", "Give an effect", "Leave it out", "Balance all", "Credits"):
+        for word in ("Make a count", "One mark more", "Turn it on", "Give an effect", "Leave it out", "Balance all", "Credits",
+                     "Leave it to the save", "Not this time", "Spend one", "Legendary Resistance", "iPhone"):
             self.assertIn(word, new)
 
     def test_only_one_person_says_that_a_table_has_played_it(self):
