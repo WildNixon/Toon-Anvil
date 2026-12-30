@@ -15,6 +15,19 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Planned
+- **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
+  feet underneath, people moved by the attacks they make, and a talk drawn around the one person
+  to win over. One look for the players and one for the DM, the wiring and the flows, and the
+  pictures and sounds the players' screens will want. Nothing of it is built. See
+  `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
+  `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
+
+## [3.19.0] - 2026-12-30
+
+Reload any page that is still open: the shop and the fight ask the server in a new way.
+Small things for the fight, the shop sells the last one once, and Mechanics counts what your table counts.
+
 ### Added
 - **Hiding ends by itself on the DM's side too**, when the hidden hero makes an attack roll or casts a spell
   with a Verbal component. The phone did so already; now the DM reads one line about it, with "Still
@@ -117,6 +130,7 @@ and are left as they are.
   the choices to make, which used to cut them in half.
 - **Escape always shuts the window on top.** When the page behind it was drawn again at the wrong moment, the
   key went to that page and the window stayed.
+- **A fight nobody could read is not saved.** The server says what is wrong with it, and your players keep the one they have.
 - **Buying makes no hero longer than a save may.** A made-up request could put 50 MB into a pack through the shop.
 - **What stands in brackets after a monster's Armor Class** stays with you too, as the number does.
   "Enemy AC" says, when you point at it, that odds in numbers let players work it out.
@@ -177,14 +191,6 @@ and are left as they are.
 - **The script for an evening at the table** (`docs/PLAYTEST.md`) has the fight room that opens by itself,
   the foes nobody sees before initiative, and hiding. A new part goes through what came with
   3.16 and after it, for you and one phone.
-
-### Planned
-- **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
-  feet underneath, people moved by the attacks they make, and a talk drawn around the one person
-  to win over. One look for the players and one for the DM, the wiring and the flows, and the
-  pictures and sounds the players' screens will want. Nothing of it is built. See
-  `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
-  `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 
 ## [3.18.0] - 2026-12-30
 

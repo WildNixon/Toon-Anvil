@@ -71,9 +71,10 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.18.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.19.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
-3.18 takes the DM's screen from the first book to the last session and gives it a
+3.19 makes a fight quicker to run, sells the last one of a thing once, and counts what your
+table counts. 3.18 takes the DM's screen from the first book to the last session and gives it a
 helper that writes like your book. 3.13 to 3.15 gave the DM one screen for the whole evening and the players an app
 with five places, made the fight open by itself on every phone, and let a table
 call for checks, use its own species and classes, and change some rules. It has
