@@ -106,7 +106,7 @@ console.log(JSON.stringify([
   'As an action, you grow fangs. While you have them, a creature you bite must make a Wisdom saving throw.',
   'As an action, you hum. Whenever a creature makes a Wisdom saving throw, you hear it.',
 ].map((text) => suggestForFeature({ name: 'G', level: 3, text }, { class: 'fighter' }).find((s) => s.effect.type === 'action_option' && isOn(s))?.effect.save)));""")
-        self.assertEqual(got, [wis] * 3 + [None] * 6)
+        self.assertEqual(got, [wis] * 2 + [{**wis, "dc": 13}] + [None] * 6)
 
     def test_damage_that_comes_later_is_not_dealt_at_once(self):
         lead = "As an action, each creature within 10 feet must make a Constitution saving throw. "

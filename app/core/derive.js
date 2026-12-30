@@ -676,18 +676,19 @@ export function derive(character, sources = {}) {
   const immunities = dedupe(byType('immunity').flatMap((e) => e.types || []));
 
   /* ---- 10. things the combat screen can act on ------------------------ */
+  // A DC of an ability is 8, the proficiency bonus and that ability; a number is itself.
+  const dcOf = (dc, own) => (typeof dc === 'number' ? dc : mods[dc] !== undefined ? 8 + pb + mods[dc] : own?.saveDc ?? null);
   const actions = byType('action_option').map((e) => {
     // Its own class's DC; a feature of no class goes by the first there is.
     const own = saveDcs.find((x) => x.name === e._from?.className) || casting || saveDcs[0];
-    return { ...e, from: e._from?.name, ...(e.save ? { saveDc: own?.saveDc ?? null } : {}) };
+    return { ...e, from: e._from?.name, ...(e.save ? { saveDc: dcOf(e.save.dc, own) } : {}) };
   });
   // What follows a blow, and what the hero gives themselves, are buttons too: nobody but the table knows when.
-  // `hits` and `mends` say which; a DC of an ability is 8, the proficiency bonus and that ability.
+  // `hits` and `mends` say which.
   for (const e of byType('hit_effect')) {
     const own = saveDcs.find((x) => x.name === e._from?.className) || casting || saveDcs[0];
-    const dc = e.save?.dc;
     actions.push({ ...e, hits: true, name: e.name || e._from?.name, from: e._from?.name, action: 'free',
-      saveDc: typeof dc === 'number' ? dc : mods[dc] !== undefined ? 8 + pb + mods[dc] : own?.saveDc ?? null });
+      saveDc: dcOf(e.save?.dc, own) });
   }
   for (const e of byType('self_help')) {
     const level = e._from?.classLevel ?? totalLevel;

@@ -3158,7 +3158,8 @@ export const SUITES = [
           pin('Retaliation', 'takes_damage', 'counterattack');
           const jester = pin('Jester Style', 'hit_by_attack', 'reduce_damage');
           c.ok(jester?.response?.halve === true, 'Jester Style halves');
-          const brace = pin('Fight for Every Step', 'takes_damage', 'reduce_damage');
+          // Only a melee attack is answered, and no fight here knows a near blow from a far one: a reminder.
+          const brace = pin('Fight for Every Step', 'other', 'reduce_damage');
           c.eq(brace?.response?.dice, '1d6', 'Fight for Every Step reduces by 1d6');
           const shroud = pin('Adaptive Shroud', 'takes_damage', 'reduce_damage');
           c.ok(shroud?.response?.resist === true, 'Adaptive Shroud grants resistance');

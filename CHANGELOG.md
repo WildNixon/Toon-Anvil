@@ -81,12 +81,33 @@ and are left as they are.
 - Attacking with another ability is a choice: the sheet uses it only when it is better.
 - The printed sheet says what extra damage and switches cost, and when a power after a hit applies.
 - A homebrew rule with a broken price, minimum or distance is refused and named.
+- **Homebrew: a button knows its price and its limit in more words.** "Once you use this, you can't again
+  until a rest", a number of uses told in words, "expend one ember die" and "spend 2 tide points" become the
+  pool or the price. A limit or price nobody could read puts the button among the offers, with the reason. A
+  limit for one target ("not the same foe again until a rest"), how many of a thing there may be at a time and
+  a further price for more ("spend one more to push it") are none of the button's own.
+- **Homebrew: more plain rules are read**: "can't be knocked prone or moved", tools named beside skills, a
+  doubled proficiency bonus for one skill, two attacks in other words, a score that becomes a number at a
+  level, healing with a use, and the one free cast of a spell.
 
 ### Fixed
 - A species out of a book keeps its traits when each title stands on its own line.
 - A reaction no longer takes the save or the damage of another power, and a friend's spell no longer counts as
   one cast at you.
 - A Markdown file with a class and its subclasses brings all of them.
+- **Homebrew: whose words they are.** What ends an effect ("until you are incapacitated") is no longer laid
+  on the foe, and a deed, a range, dice or a limit of a companion, an ally, another part of the feature or of
+  ending the effect no longer stands on the hero's button. Told the other way round ("the jar can be thrown as
+  an action", "you can force a foe to kneel as an action") it is still the hero's; where the words leave it open
+  the button is offered. What follows the numbers of a creature is read again.
+- **Homebrew: one of several is not all of them.** "Choose one of the following" and lists of upgrades or
+  forms are offered, never switched on together.
+- **Homebrew: a save DC told in words** (8 + proficiency bonus + an ability, or a number) is the DC on the
+  sheet, not that of the spells, and never that of a save the hero makes.
+- **Homebrew: a reaction to ranged or melee attacks only** no longer answers every attack; "a melee or ranged
+  attack" is every attack.
+- **Homebrew: spell lists.** Names that ran together are parted (two short ones side by side are offered as they
+  stand), stray marks dropped, spell levels are no spells, and the lists of several origins are not mixed.
 
 ## [3.20.0] - 2026-12-30
 
