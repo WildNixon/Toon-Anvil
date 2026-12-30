@@ -729,7 +729,7 @@ Sanity or honour "as a seventh ability score" is a tracker with words and a tilt
 | E1 | A stat block read and fought | has | as now | none |
 | E2 | Recharge on a die | has | as now | none |
 | E3 | Legendary actions, more in the lair (2024) | has | as now | none |
-| E4 | Legendary resistance | partly | press | P13 |
+| E4 | Legendary resistance | has | press | P13 |
 | E5 | Lair actions on a fixed count (2014) | partly | press | P13 |
 | E6 | Regional effects | partly | tracked | P5 |
 | E7 | Mythic actions (a second phase with its own actions) | partly | press | P13 |
@@ -739,7 +739,7 @@ Sanity or honour "as a seventh ability score" is a tracker with words and a tilt
 | E11 | Swarms (many as one; halved when bloodied; cannot be healed) | partly | tracked | P13 |
 | E12 | Monster auras and nearby-ally traits | partly | press | designed: FIGHT-A2 |
 | E13 | Spellcasting monsters (2014 slot lists; 2024 uses a day) | partly | tracked | P13 |
-| E14 | A failed save lays a condition by itself | partly | runs itself | designed: FIGHT-A1 |
+| E14 | A failed save lays a condition by itself | has | as now | FIGHT-A1 |
 | E15 | Templates laid on a stat block (undead, half-something, elite, weak) | lacks | press | P13 |
 | E16 | Scaling a monster to a level or a party | lacks | not planned | none |
 | E17 | Making a monster from scratch by a CR table | partly | not planned | none |

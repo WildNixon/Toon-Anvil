@@ -149,7 +149,12 @@ async function castOnce(spell, how, screen) {
         said = said.level === undefined || said.level === took ? { ...said, act: done.owed } : null;
       }
     }
-    if (one && (said !== 'nobody' || done.owed)) await fx.finish(one, said || await fx.choose(one, done.level));
+    // The DM is asked for the save, and it puts the spell on whoever fails. Left to that, it stays owed until then.
+    if (one) one.leave = one.onFail && Boolean(done.owed) && done.asked;
+    if (one && (said !== 'nobody' || done.owed)) {
+      said ||= await fx.choose(one, done.level);
+      if (said !== 'leave') await fx.finish(one, said);
+    }
     // False Life: the caster's own, and they do not add up.
     const lasts = !one && spell.range === 'Self' && planSpell(spell, mech, getState().derived)?.kind === 'temp' && done.rolled?.sum;
     if (lasts) await saveWorked((c) => { Object.assign(c, gainTemp(c, lasts)); }, { sure: ['hp'] });
@@ -202,7 +207,7 @@ async function castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes
   const seen = spokenOrAimed(spell, plan);
   if (seen) comeOut(seen).catch(() => {});
   screen.draw();
-  return { ...done, rolled: res };
+  return { ...done, rolled: res, asked: Boolean(ask && written && fight) };
 }
 
 /** Who asks for the save: the DM has the line, or has to be told. */

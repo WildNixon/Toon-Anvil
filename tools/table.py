@@ -1031,7 +1031,8 @@ def redact_encounter(record: dict, profile: dict | None) -> dict | None:
     # An effect on a hero is said aloud. One on a foe may be the DM's secret;
     # its conditions are in its line already.
     if "timers" in record:
-        record["timers"] = [t for t in record.get("timers") or []
+        # `again` is the save that ends it, with the DC, and that is the DM's.
+        record["timers"] = [{k: v for k, v in t.items() if k != "again"} for t in record.get("timers") or []
                             if isinstance(t, dict) and t.get("on") in heroes]
     # What a foe can shrug off, what it adds to a save, what it has left to do
     # with (legendary actions, a breath that is back, its reaction) and the saves

@@ -129,7 +129,7 @@ open, and stands in `docs/PROPOSAL-UNFINISHED.md`.
   number, as at most tables. The DM can say the DC, and then it is sent.
 - **Who decides a save.** The total decides, against the DC, on the DM's
   screen. The DM can turn any answer over with one tap before applying, which
-  is also how Legendary Resistance and a natural 20 house rule are played.
+  is also how a natural 20 house rule is played. Legendary Resistance has its own button.
 - **Damage is applied once, by one press.** Until then the call can be
   changed or dropped and nobody has lost a hit point. While it is under way
   the button says Applying, and a second press does nothing. The fight goes to
@@ -180,7 +180,7 @@ sent it. **For a spell only:** Magic Resistance, and the few spells whose own wo
 kind of creature.
 
 **What it leaves to the DM and names on the foe's line**, "Yours to settle":
-Legendary Resistance, Greater Magic Resistance, Misty Escape, a troll at 0 hit
+Greater Magic Resistance, Misty Escape, a troll at 0 hit
 points, an aura nobody was put in, and Magic Resistance in a save called by hand.
 For Enthrall, Animal Messenger, Geas and Scrying the card shows the spell's own
 words, and nothing is rolled until the DM presses.
@@ -217,8 +217,32 @@ after that, the player is told what to tell the DM.
 **A condition on a failed save.** `failureDoes()` reads it out of a monster's own
 text, with its end. What hangs on something ("If the target is Large or smaller")
 is left empty for the DM. It lands with Apply, on whoever failed, and ends by itself
-like any other timer. Who cannot have it is said on their line before they roll. For a spell whose caster says on the phone who has it, the
-form says so and fills nothing in, so nobody gets it twice.
+like any other timer. Who cannot have it is said on their line before they roll.
+
+**A spell that is all in its save.** Marked `onFail` in `effects.json` by hand from each spell's words:
+a failed save is the effect, and nothing is left to pick. A made spell that is laid on a foe counts as well.
+The cast's line has its `act`, and the save keeps it (`call.lays`). After the landing `layFailed()` gives the effect
+through the same door as the caster's phone, with that same `act`, so it is given once whoever is first, and it hangs
+on the caster's Concentration. What cannot be given is said, and then the cast stays open on their sheet. `only` names
+the kind of creature a spell is for. For every other spell the caster says on the phone who has it: the form says so
+and fills nothing in.
+
+**The save made again.** A timer can carry `again`: { id, label, ability, dc, next }. As the turn of the one it is on
+ends, `savesDueAgain()` puts it with the DM's notes (`notes.again`), where it waits until it is asked or let be. `next` is
+what a second failure puts on them. `redact_encounter` takes `again` off every timer it sends. An effect that says "Save
+again at the end of each of your turns" is due the same way, with the DC of its caster's sheet or stat block; where the
+app cannot tell the DC the form opens instead. Contagion and Flesh to Stone count three saves and are the DM's.
+
+**A save inside an attack.** `saveInside()` reads it after the "Hit:" of an attack, and the line of the roll has the button.
+
+**So often a day, and a foe's spells.** `core/foemagic.js` reads both out of the stat
+block. What was used is a count on the foe's row (`used`), so it is saved with the fight
+and `redact_encounter` sends no player a word of it. The maximum is not kept: it is read
+again. "3/Day, or 4/Day in Lair" is three, and the DM presses for the fourth. A use of
+Legendary Resistance is taken when its button is pressed beside a failed save, and is back
+when that answer is turned over again. A spell of theirs goes by `planSpell()`, the caster's
+own, with the DC and the bonus of the stat block and at the level it names. Its use is taken
+when the save is asked or the attack rolled, not when the form is opened.
 
 **Not in it:** Goodberry, Mass Heal and Power Word Heal have no dice to roll and are
 still played from their text. Lay On Hands does not end Poisoned by itself. A weapon's

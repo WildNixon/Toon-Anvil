@@ -216,6 +216,7 @@ const SHELL = [
   './modes/fight/phone.js',
   './core/forecast.js',
   './core/commands.js',
+  './core/foemagic.js',
   './core/foeodds.js',
   './modes/pack/pack.js',
   './modes/sheet/sheet.js',

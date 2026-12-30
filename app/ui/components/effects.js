@@ -265,7 +265,7 @@ export async function gift(what, giver, live = null, rows = null) {
   if (all && !all.length) return null;
   const act = what.act || newAct();
   inHand.add(act);
-  return { key, spec, all, act, what, giver, rows, harm: Boolean(spec.harm) };
+  return { key, spec, all, act, what, giver, rows, harm: Boolean(spec.harm), onFail: g.byTheSave(key, spec) };
 }
 /** Does it need no concentration when cast from this slot? Bestow Curse from level 5. */
 export const lastsAlone = (spell, level) => Object.values(list).some((s) => s.spell === spell && s.concentration && !g.isHeld(s, level));
@@ -281,7 +281,9 @@ export function goOnAs(one, act) {
 /**
  * Ask who gets it. What to send; or 'off' when it was called off, and then
  * nothing may have been spent; or 'nobody' when it is for somebody the app does
- * not know, or for nobody after all. That is only offered with `alone`.
+ * not know, or for nobody after all. That is only offered with `alone`. With
+ * `one.leave` the DM is asked for its save and lays it on who fails: 'leave' when
+ * it is left to that, and the question goes away by itself when that has happened.
  */
 export const choose = (one, level, { alone = true } = {}) => once(`ask:${one.key}`, async () => {
   const { key, spec, all, act, giver, what, note } = one;
@@ -304,7 +306,15 @@ export const choose = (one, level, { alone = true } = {}) => once(`ask:${one.key
     const says = el('p', { class: 'fine' });
     const tell = () => { says.textContent = does(g.fromList(key, spec, { ...ask, amount: own ?? ask.amount })); };
     tell();
-    return [says, note ? el('p', { class: 'fine' }, note) : null,
+    if (one.leave) {
+      const gone = setInterval(() => {
+        if (says.isConnected && owedNow(act)) return;
+        clearInterval(gone);
+        if (says.isConnected) done('leave');
+      }, 400);
+    }
+    return [says, one.leave ? el('p', { class: 'fine' }, 'The DM is asked for the save, and that puts it on whoever fails.') : null,
+      one.leave ? el('button', { type: 'button', class: 'act sheet-act', onClick: () => done('leave') }, 'Leave it to the save') : null, note ? el('p', { class: 'fine' }, note) : null,
       spec.choices ? field(whichWords(spec), choicePicker(spec.choices, ask.choice, (v) => { ask.choice = v; tell(); })) : null,
       ask.amount && !aura ? field('How much?', picker(amounts(spec).map((n) => [n, n]), ask.amount, (v) => { ask.amount = +v; tell(); })) : null,
       whoBoxes(all, picked, most, () => { go.disabled = !picked.length; }), go,

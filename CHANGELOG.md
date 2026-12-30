@@ -30,6 +30,25 @@ and are left as they are.
 - **A phone that cannot buzz lights up instead.** An iPhone gives a page no way to buzz. Where the
   phone would, the edge of its screen now lights up once, or twice when the DM asks for something.
   Whoever asked their device for less motion sees no light; the words stand there for everybody.
+- **A failed save puts the spell on them.** Ask for the save against a player's Hold Person, press
+  Apply, and whoever failed has it, from that player, for as long as they concentrate. The player's
+  phone offers "Leave it to the save", and stops asking when it is done. The form has a tick for it, and
+  a condition you pick yourself goes first. The same for a spell of a foe. A spell only for a Humanoid
+  or a Beast says so on the foe it does nothing to, and is not put there.
+- **An attack with a save inside asks for it.** A Ghoul's claw that hits has a button "Save: DC 10 Con",
+  with the target, and what a failure does, filled in.
+- **The save at the end of a turn is asked for.** Who saves again (Hold Person, a Quasit's Scare,
+  a Gorgon's breath) stands above the fight as their turn ends: one press asks, a success ends it, and a second
+  failure does what the stat block says. It waits over a reload, Back takes it away, and only you see its DC.
+- **A foe's uses are counted.** What a stat block has "3/Day" stands on the foe's line as dots, like
+  its legendary actions, with "Spend one" and "Give one back", and one more in its lair where the
+  block says so. A reload keeps them, and no player is sent them. A foe that fails a save has the
+  button **Legendary Resistance** beside its answer: one press makes it a success and takes a use.
+- **A foe's spells have buttons.** On its turn a caster shows them under what it can do: Fireball asks
+  for the save with its DC and the damage rolled at the level the stat block gives, and with the
+  condition where the spell leaves one; Scorching Ray rolls its attacks at the target. What it casts
+  so often a day is counted, and a spell it has to concentrate on is noted. The others are under "Its other
+  spells": a press says it is cast and counts it.
 - **What a fight was worth in XP.** When the foes are out, and after the fight, the DM's screen says
   the XP of the foes that were beaten and what that is for each hero. It names a foe with no XP
   written, and says who was not beaten. The DM's Story keeps it. No player is sent it.
