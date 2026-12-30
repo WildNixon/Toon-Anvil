@@ -221,9 +221,9 @@ like any other timer. Who cannot have it is said on their line before they roll.
 
 **A spell that is all in its save.** Marked `onFail` in `effects.json` by hand from each spell's words:
 a failed save is the effect, and nothing is left to pick. A made spell that is laid on a foe counts as well.
-The cast's line has its `act`, and the save keeps it (`call.lays`). After the landing `layFailed()` gives the effect
-through the same door as the caster's phone, with that same `act`, so it is given once whoever is first, and it hangs
-on the caster's Concentration. What cannot be given is said, and then the cast stays open on their sheet. `only` names
+The cast's line has its `act`, and the save keeps it (`call.lays`). The effect goes in the same request as the blow
+(`lay` of `/api/land`), with that same `act`, so it is given once whoever is first, and it hangs on the caster's
+Concentration. Only with no table open are the foes' rows laid after it, by `layFailed()`: they are on that one screen. What cannot be given is said, and then the cast stays open on their sheet. `only` names
 the kind of creature a spell is for. For every other spell the caster says on the phone who has it: the form says so
 and fills nothing in.
 

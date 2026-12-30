@@ -53,6 +53,7 @@ class TheFile(unittest.TestCase):
         family = {f["name"]: f["id"] for f in FILE["families"]}
         how = {"runs itself": "self", "press": "press", "tracked": "table"}
         built = {"M-31", "M-36"}                 # the party chest: test_v37_trade_screens.py; a use that comes back with a level: test_trackers.py
+        built |= {row for row, (*_, packet) in LATER.items() if packet.startswith("P5")}      # what the table says and plays: test_rules_in_words.py
         for row, (_, where, goes, packet) in LATER.items():
             mine = [r for r in FILE["rules"] if row in r.get("rows", [])]
             with self.subTest(row):
@@ -253,7 +254,7 @@ class HowTheyStand(unittest.TestCase):
         self.assertEqual(got, [True, "magic-items", True])
 
     def test_failing_by_so_much_is_to_have_a_button(self):
-        self.assertEqual((RULE["degrees"]["carried"], RULE["degrees"]["waits"]), ("press", "P5"))
+        self.assertEqual((RULE["degrees"]["carried"], RULE["degrees"].get("waits")), ("press", None))
 
     def test_no_rule_changes_a_sheet_that_has_none(self):
         """The sheets of eight made heroes, leaf for leaf, with no rules, an untouched table and everything set."""

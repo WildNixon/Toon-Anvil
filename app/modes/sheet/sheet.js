@@ -21,7 +21,7 @@ import * as acts from '../../core/heroacts.js';
 import { readRolls, slowedSays, tiltWords } from '../../core/tilts.js';
 import { bringing, lowerWords } from '../../core/given.js';
 import {
-  ABILITIES, ABILITY_NAMES, columnsOf, fromCopper, CONDITIONS, isExhaustion, subclassAt,
+  ABILITIES, ABILITY_NAMES, columnsOf, fromCopper, CONDITIONS, isExhaustion, leapSays, subclassAt,
 } from '../../core/rules2024.js';
 import { compendiumWithCustom, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
@@ -29,7 +29,7 @@ import { derive, otherSpeeds, setChoice } from '../../core/derive.js';
 import { chanceWords, checkChance } from '../../core/fight.js';
 import { canAttune, countedWords, needsAttunement } from '../../core/items.js';
 import { isVeiled, UNSAID } from '../../core/veil.js';
-import { byFace, settingsOf, shownRules } from '../../core/tablerules.js';
+import { byFace, isOn, settingsOf, shownRules } from '../../core/tablerules.js';
 import { craftsOf, skillLines, title as titled, toolFacts } from '../../core/feats.js';
 import { saveCharacter, saveWorked, go } from '../../app.js';
 import * as session from '../../core/session.js';
@@ -518,6 +518,8 @@ function heroPanel(d) {
   if (d.concentration || ch.concentrationLast) hands.append(focusLine(d));
   hands.append(keptFailures(d));
   hands.append(...heroNotes(d));
+  const leap = isOn(getState().tableRules, 'hard-ground', true) && leapSays(d);
+  if (leap) hands.append(el('p', { class: 'hero-note' }, leap));
   hands.append(conditionsFold(d), rareFold(d, ch));
   body.append(hands);
   panel.append(body);

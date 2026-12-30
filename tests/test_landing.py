@@ -15,7 +15,9 @@ from unittest import mock
 import tests.test_v37_crew as crew
 import tests.test_words as words
 from tests._harness import LiveServer, serve, table
+from tests.test_asks import wizard
 from tests.test_link import hero
+from tests.test_v37_fight import FALLS, LOW
 
 setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
 
@@ -204,6 +206,107 @@ class TheDoor(LiveServer):
         self.assertFalse((self.sandbox.data / "encounters" / "current.json").exists())
         with mock.patch.object(serve.Handler, "_is_local", lambda h: False):
             self.nothing({**body, "act": "a-from-a-phone"}, 403, None)
+
+    def holds(self, **more):
+        """Kim holds Bane, and whoever fails gets it with the blow."""
+        kim = self.disk("characters", "kim")
+        self.sandbox.write_record("characters", "kim", {**kim, "concentration": "Bane", "concentrationId": "b-1"})
+        return {"act": "act-the-cast", "key": "bane", "by": "kim", "held": "Bane", "to": [{"row": "c2"}, {"row": "c3"}], **more}
+
+    def has(self):
+        fight = self.disk("encounters", "current")
+        return ([e["name"] for e in self.disk("characters", "ann").get("effects") or []], [e["name"] for e in (fight.get("effects") or {}).get("c3", [])])
+
+    def test_the_spell_comes_with_the_blow(self):
+        lay = self.holds()
+        body = self.body(lay=lay)
+        res = self.land(body)
+        self.assertEqual((res.status, res.body["lay"]), (200, {"ok": True, "name": "Bane", "to": ["Ann", "Ogre"]}), res.raw)
+        self.assertEqual((self.hp(), self.has()), ([18, 18], (["Bane"], ["Bane"])))
+        self.assertEqual((res.body["fight"]["effects"]["c3"][0]["name"], res.body["heroes"]["ann"]["effects"][0]["name"]), ("Bane", "Bane"))
+        fight = self.disk("encounters", "current")
+        self.assertEqual((fight["call"], fight["edit"], fight["combatants"][2]["hp"]), (None, 5, 58))
+        self.assertEqual(self.disk("characters", "ann")["effects"][0]["hold"], {"by": "hero:kim", "id": "b-1", "spell": "Bane"})
+        # The same press again, and the caster's own page with the same cast: nothing more.
+        again = self.land(body)
+        self.assertEqual((again.body["again"], again.body["lay"]["ok"], self.hp(), self.has()), (True, True, [18, 18], (["Bane"], ["Bane"])))
+        res = self.post("/api/give", {"act": "act-the-cast", "do": "give", "key": "bane", "by": "kim", "to": [{"row": "c1"}]}, token=self.kim)
+        self.assertEqual((res.status, self.disk("characters", "kim").get("effects") or []), (409, []), res.raw)
+
+    def test_a_stop_half_way_brings_the_spell_too(self):
+        class Killed(BaseException):
+            pass
+
+        def dies(*_):
+            raise Killed
+        body = self.body(lay=self.holds())
+        with mock.patch.object(serve, "append_events", dies):
+            self.land(body)
+        serve.finish_acts()
+        self.assertEqual((self.hp(), self.has()), ([18, 18], (["Bane"], ["Bane"])))
+        self.assertTrue(self.land(body).body["lay"]["ok"])
+        self.assertTrue((self.sandbox.data / "acts" / "act-the-cast.json").exists())
+
+    def test_a_full_disk_lays_nothing(self):
+        body = self.body(lay=self.holds())
+        with mock.patch.object(serve, "append_events", mock.Mock(side_effect=OSError(28, "full"))):
+            self.nothing(body, 500)
+        self.assertEqual(self.has(), ([], []))
+        self.assertTrue(self.land(body).body["lay"]["ok"])
+
+    def test_a_spell_that_cannot_be_laid_stops_no_blow(self):
+        for n, (why, change, words) in enumerate((("let go of", {"held": "Hold Person"}, "Kim is not concentrating on it"), ("no such spell", {"key": "nothing"}, "No effect"),
+                                                  ("nobody there", {"to": [{"row": "c9"}]}, "not here any more"), ("a caster who is gone", {"by": "nobody"}, "not here"))):
+            with self.subTest(why):
+                before = self.hp()
+                lay = self.holds(**change, act=f"act-the-cast-{n}")
+                self.sandbox.write_record("encounters", "current", FIGHT)
+                res = self.land(self.body(act=f"a-one-press-{n}", lay=lay))
+                self.assertEqual(res.status, 200, res.raw)
+                self.assertIn(words, res.body["lay"]["error"])
+                self.assertEqual((self.hp(), self.has()), ([n - 10 for n in before], ([], [])))
+                self.assertFalse((self.sandbox.data / "acts" / f"act-the-cast-{n}.json").exists(), "it may still be given")
+
+    def test_a_spell_of_no_kind_is_refused(self):
+        good = self.holds()
+        for odd in (5, [], {**good, "act": None}, {**good, "act": "x"}, {**good, "act": "../characters/kim"}, {**good, "act": "settle-0123456789abcdef"},
+                    {**good, "to": "c3"}, {**good, "own": {"name": "Mine", "rules": []}}, {**good, "held": 7}):
+            with self.subTest(odd):
+                before = self.hp()
+                res = self.land(self.body(act=f"a-none-{abs(hash(str(odd)))}", lay=odd))
+                self.assertEqual((res.status, res.body["lay"]), (200, {"error": "That is not a spell to lay."}), res.raw)
+                self.assertEqual((self.hp(), self.has()), ([n - 10 for n in before], ([], [])), "the act of a cast comes from a phone, and stops no blow")
+                self.sandbox.write_record("encounters", "current", FIGHT)
+        for odd in ({**good, "level": []}, {**good, "key": {}}, {**good, "by": []}):
+            with self.subTest(odd):
+                self.assertLess(self.land(self.body(act=f"a-odd-{len(str(odd))}", lay=odd)).status, 500)
+                self.sandbox.write_record("encounters", "current", FIGHT)
+
+    def test_a_spell_by_the_name_of_the_blow_is_none(self):
+        """Two names that differ by a capital are one file on many a disk."""
+        for n, name in enumerate(("a-one-press-0", "A-One-Press-1")):
+            with self.subTest(name):
+                res = self.land(self.body(act=f"a-one-press-{n}", lay=self.holds(act=name)))
+                self.assertEqual((res.status, res.body["lay"], self.has()), (200, {"error": "That is not a spell to lay."}, ([], [])), res.raw)
+                self.sandbox.write_record("encounters", "current", FIGHT)
+
+    def test_a_cast_whose_file_nobody_can_read_stops_no_blow(self):
+        lay = self.holds()
+        (self.sandbox.data / "acts").mkdir(exist_ok=True)
+        (self.sandbox.data / "acts/act-the-cast.json").write_bytes(b"\xff\xfe\x00broken")
+        before = self.hp()
+        res = self.land(self.body(lay=lay))
+        self.assertEqual((res.status, res.body["lay"]), (200, {"error": "That was already given."}), res.raw)
+        self.assertEqual((self.hp(), self.has()), ([n - 10 for n in before], ([], [])))
+
+    def test_with_no_table_the_spell_is_on_the_sheets(self):
+        body = self.body(fight=False, lay=self.holds(to=[{"hero": "ann"}], fight=FIGHT))
+        body["heroes"] = self.body()["heroes"]
+        self.post("/api/table/close", {}, token=self.dm)
+        res = self.land(body, None)
+        self.assertEqual((res.status, res.body["lay"]["ok"], self.hp()), (200, True, [18, 18]), res.raw)
+        effect, = self.disk("characters", "ann")["effects"]
+        self.assertEqual((effect["name"], effect["ends"]["fight"], effect["hold"]["by"]), ("Bane", "f-1", "hero:kim"))
 
     def test_what_a_fallen_hero_held_is_over(self):
         kim = self.disk("characters", "kim")
@@ -394,6 +497,10 @@ class AtTheDesk(crew.Fight):
         self.assertEqual((self.hps(), self.ogre(), self.shared()["round"]), ((28, 28), self.full, 7))
 
 
+CAST = {"id": "e-1", "type": "spell_cast", "characterId": "kim", "ts": "2099-01-01T00:00:00.000Z", "payload": {
+    "spell": "Hold Person", "level": 2, "act": "act-0001", "ask": {"spellId": "hold-person", "save": "wis", "dc": 13, "half": False, "damage": [], "targets": 1}}}
+
+
 class WithNoTable(crew.Fight):
     """The fight is on this one screen, and the heroes are the server's."""
     def setUp(self):
@@ -425,3 +532,70 @@ class WithNoTable(crew.Fight):
         dm.wait_for_timeout(400)
         self.assertEqual((self.hp("kim"), self.hp("ann"), len(self.story("damage_taken"))), (18, 18, 2))
         self.assertIn("18", self.line(dm, "Kim Ironhand").first.inner_text())
+
+    def test_a_lost_answer_leaves_no_foe_without_the_spell(self):
+        """The heroes are the server's and the foes are here: the second press lays on both what the first one could not say."""
+        self.keep("characters", wizard(concentration="Hold Person", concentrationId="h-1", toGive=[{"act": "act-0001", "name": "Hold Person", "key": "hold-person", "held": "h-1"}]))
+        dm = self.dm_page
+        dm.reload()
+        self.shows(dm, "Everyone")
+        dm.evaluate(FALLS, LOW)
+        dm.evaluate("""async () => { const r = await import('/modes/dm/runner.js');
+          const all = await (await fetch('/data/compendium/monsters.json')).json(); const list = all.monsters || all;
+          r.addMonsters(list.find((m) => m.name === 'Bandit'), 1); }""")
+        self.press(dm, "Everyone")
+        self.press(dm, "Roll initiative & start")
+        self.assertEqual(self.post("/api/events", CAST).status // 100, 2)
+        self.press(dm, "Ask for the save")
+        dm.fill("[data-keep^='call:damage']", "4")
+        for who in ("Ann Ashdown", "Bandit"):
+            if dm.get_attribute(f".call-who button:text-is('{who}')", "aria-pressed") != "true":
+                dm.click(f".call-who button:text-is('{who}')")
+        dm.click(".call-form button:text-is('Ask 2')")
+        dm.click(".call-open button[aria-label='Ann Ashdown failed']")
+        left = [3]
+
+        def lose(route):
+            if not left[0]:
+                return route.fallback()
+            left[0] -= 1
+            route.fetch()
+            return route.abort()
+        dm.route(DOOR, lose)
+        dm.click(crew.APPLY)
+        self.shows(dm, "Press Apply again. Nobody is hurt twice.", "#toast")
+        self.came(lambda: [e["name"] for e in self.disk("characters", "ann").get("effects") or []], ["Hold Person"])
+        self.until(dm, "async () => (await import('/core/store.js')).getState().characters.find((c) => c.id === 'ann').effects?.length === 1")
+        dm.click(crew.APPLY)
+        self.until(dm, "() => !document.querySelector('.call-open')")
+        self.came(lambda: dm.evaluate("""async () => { const { state: s } = await import('/modes/dm/runner.js'); const c = s.combatants.find((x) => x.name === 'Bandit');
+          return [c.hpMax - c.hp, (s.effects?.[c.id] || []).map((e) => e.name)]; }"""), [4, ["Hold Person"]])
+        self.assertEqual([e["name"] for e in self.disk("characters", "ann")["effects"]], ["Hold Person"])
+        self.assertEqual(dm.crashed, [])
+
+    def test_a_foes_spell_is_on_the_sheet_and_on_the_row(self):
+        dm = self.dm_page
+        dm.evaluate("""async () => { const r = await import('/modes/dm/runner.js');
+          const all = await (await fetch('/data/compendium/monsters.json')).json(); const list = all.monsters || all;
+          for (const n of ['Lich', 'Ogre']) r.addMonsters(list.find((m) => m.name === n), 1); }""")
+        self.press(dm, "Everyone")
+        self.press(dm, "Roll initiative & start")
+        for _ in range(6):
+            if "Lich's turn" in dm.inner_text(".fight-now"):
+                break
+            self.press(dm, "Next turn")
+            dm.wait_for_timeout(200)
+        dm.click(".acts-spells button[aria-label='Frightening Gaze: Fear: ask for the save']")
+        for who in ("Ann Ashdown", "Ogre"):
+            dm.click(f".call-who button:text-is('{who}')")
+        dm.click(".call-form button:text-is('Ask 2')")
+        dm.click(".call-open li:has-text('Ann Ashdown') button:text-is('Failed')")
+        gave = []
+        dm.route("**/api/give", lambda r: (gave.append((r.request.post_data_json or {}).get("do")), r.fallback()))
+        dm.locator(".call-open button.act:text-matches('^(Apply|Done)')").click()
+        dm.wait_for_selector(".call-open", state="detached")
+        self.came(lambda: [e["name"] for e in self.disk("characters", "ann").get("effects") or []], ["Fear"])
+        self.came(lambda: dm.evaluate("""async () => { const { state: s } = await import('/modes/dm/runner.js');
+          return (s.effects?.[s.combatants.find((c) => c.name === 'Ogre').id] || []).map((e) => e.name); }"""), ["Fear"])
+        self.assertNotIn("give", gave)
+        self.assertEqual(dm.crashed, [])

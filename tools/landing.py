@@ -17,6 +17,7 @@ import re
 import giving
 import shape
 import table
+from together import ID as ACT
 from together import Refused
 
 HEROES_MOST, LINES_MOST = 40, 200
@@ -24,6 +25,7 @@ LINE_ID = re.compile(r"e-[0-9]{16}\Z", re.ASCII)            # uid() in app/core/
 # What applyCall() in app/modes/dm/runner.js writes, and no more.
 LINES = {"damage_dealt", "damage_taken", "downed", "kill", "concentration_broken", "condition_gained", "journal"}
 LINE_KEYS = ("id", "ts", "type", "cat", "v", "characterId", "campaignId", "sessionId", "fightId", "actor", "summary", "tags", "unmet", "payload")
+LAY_KEYS = {"act", "key", "by", "level", "to", "held", "fight"}
 MOVED = "somebody changed that a moment ago"
 
 
@@ -44,6 +46,20 @@ def _laid(stored: dict, part: dict) -> dict | None:
         return None
     out = {k: v for k, v in stored.items() if k not in part["changed"]}
     return {**out, **{k: part["record"][k] for k in part["changed"] if k in part["record"]}}
+
+
+def spell_of(ask: dict, ident: str) -> dict | None:
+    """The spell that comes with the blow on whoever failed, or None: what
+    /api/give is asked, with `held`, the name its caster must still concentrate on.
+    Its `act` was written by a phone. One that is no name is a spell that is not laid, and no reason to stop the blow."""
+    lay = ask.get("lay")
+    if lay is None:
+        return None
+    act = lay.get("act") if isinstance(lay, dict) else None
+    if not isinstance(act, str) or not ACT.match(act) or act.lower().startswith("settle-") or act.lower() == ident.lower() or set(lay) - LAY_KEYS \
+            or not isinstance(lay.get("to"), list) or not isinstance(lay.get("held"), (str, type(None))) or not isinstance(lay.get("by"), str):
+        raise Refused("That is not a spell to lay.", 400)
+    return lay
 
 
 def land(ask: dict, fight: dict | None, hero_of, seated: bool) -> tuple:

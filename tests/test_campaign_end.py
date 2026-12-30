@@ -1126,6 +1126,8 @@ class Boards(Bell):
                     r["name"] = bad
             file["records"]["pages"][0]["parts"][0]["text"] = f"{bad} [x](javascript:window.owned=1)"
         page = self.desk()
+        # The page notes the voice of the book once, soon after it opened. That is no doing of the file.
+        self.came(lambda: "voice" in self.disk("campaigns", "c"), True)
         was = {p: p.read_bytes() for p in self.sandbox.data.glob("*/*.json")}
         self.choose(page, self.file_of(evil))
         self.shows(page, "is here already", ".sheet-backdrop")

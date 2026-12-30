@@ -24,6 +24,7 @@ import {
   CHECK_TYPES, askWords, callLines, chanceOf, closeLine, heroCheck, isCheck, madeIt, newCall, readCalls, takeCheckRolls, tally, usualAbility,
 } from '../../core/checks.js';
 import { tiltWords } from '../../core/tilts.js';
+import { DEGREE, degreeOf } from '../../core/tablerules.js';
 import { standingAt } from '../../core/trackers.js';
 import { changeRecord, db } from '../../core/db.js';
 import { readHeroes } from '../../core/hand.js';
@@ -682,11 +683,13 @@ function watchPart(paint) {
       const has = got && !got.other;
       // Asked something else since: a total for this check would be refused.
       for (const node of typing) node.hidden = Boolean(got?.other);
-      const pass = has && dc ? madeIt(heroCheck(h.d, check, gear, dc, getState().tableRules)?.own, got, dc) : null;
+      const own = has && dc ? heroCheck(h.d, check, gear, dc, getState().tableRules)?.own : null;
+      const pass = has && dc ? madeIt(own, got, dc) : null;
+      const degree = pass === null || check.save ? null : DEGREE[degreeOf(getState().tableRules, pass, got, dc, own?.naturals)];
       marks.push(pass);
       line.className = `call-one ${pass ? 'is-made' : pass === false ? 'is-failed' : 'is-waiting'}`;
       // "13, was 7, with Tactical Mind" where no DC says more: the number never runs into the words.
-      said.replaceChildren(...(has ? [el('strong', { class: 'mono' }, String(got.total)), `${pass === null ? '' : pass ? ' passed' : ' failed'}${got.note ? `, ${got.note}` : ''}`]
+      said.replaceChildren(...(has ? [el('strong', { class: 'mono' }, String(got.total)), `${pass === null ? '' : pass ? ' passed' : ' failed'}${degree ? ` ${degree}` : ''}${got.note ? `, ${got.note}` : ''}`]
         : [got?.other ? 'asked for something else since' : sent && !played(h.id) ? `nobody plays ${h.name} here: type the total`
           : `still to roll ${checkNames(h.id)?.[0].label || ''}`]));
       hides.replaceChildren(...hideButtons(h, got));

@@ -406,7 +406,6 @@ def summary() -> dict:
             "pressCents": press_cents(), "pressOwn": _amount(PRESS_ENV) is not None, "pressOutside": outside(PRESS_ENV),
         },
         "overBudget": bool(cap is not None and total >= cap),
-        "ledger": str(LEDGER),
     }
 
 

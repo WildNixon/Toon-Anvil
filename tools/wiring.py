@@ -21,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "app"
 PLAN = ROOT / "docs" / "wiring-planned.json"
+SIDES = ROOT / "docs" / "wiring-sides.json"
 TEMPLATE = Path(__file__).with_name("wiring_page.html")
 PAGE = ROOT / "docs" / "WIRING.html"
 SKIP = ("sim/",)                                # the gyms: they drive the app, and are no part of it
@@ -209,6 +210,14 @@ class Front:
         self.files = {f.id: f for f in map(File, paths)}
         app = self.files["app.js"]
         self.modes = set(re.findall(r"import\('\./(modes/[^']+)'\)", app.code[slice(*app.parts["MODES"][0])]))
+        # db.give() is a knock at /api/give: each function of the store that has one door of its own.
+        self.asks: dict[str, str] = {}
+        told = re.split(r"^  (?:async )?(\w+)\((?=.*\{)", self.files["core/db.js"].code, flags=re.M)
+        for name, body in zip(told[1::2], told[2::2]):
+            one = set(re.findall(r"/api/[a-z][a-z/-]*", body))
+            if len(one) == 1:
+                self.asks[name] = one.pop()
+        self.asks = {n: d for n, d in self.asks.items() if n != "init" and d.split("/")[2] not in KINDS}
         self.uses: dict[tuple[str, str], set[tuple[str, str]]] = {}
         for f in self.files.values():
             for name, where in f.parts.items():
@@ -288,10 +297,11 @@ class Front:
         reads = {k for k in re.findall(r"'([a-z-]+)'", code) if k in KINDS}
         if len(reads) > len(KINDS) - 3:          # the list of all kinds is not a use of one
             reads = set()
-        writes = set(re.findall(r"\b(?:put|remove|changeRecord|putNew|write|del)\(\s*'([a-z-]+)'", code)) & KINDS
+        writes = set(re.findall(r"\b(?:put|add|remove|changeRecord|putNew|write|del)\(\s*'([a-z-]+)'", code)) & KINDS
         for table in re.findall(rf"\bput\(({NAME})\[", code):      # db.put(STORE[kind], ...)
             for a, b in f.parts.get(table, []):
                 writes |= {k for k in re.findall(r"'([a-z-]+)'", f.code[a:b]) if k in KINDS}
+        doors |= {self.asks[x] for x in re.findall(r"\bdb\.(\w+)\(", code) if x in self.asks}
         if re.search(r"/api/events\b|\bappendEvent\b", code):
             doors.add("/api/events")
         # `/api/copies${path}`, and "/restore" somewhere else in the file.
@@ -299,6 +309,79 @@ class Front:
             doors |= {d + tail for tail in re.findall(r"['\"`](/[a-z]+)['\"`]", f.code) if d + tail in DOORS}
         jobs = {j for j in JOBS if re.search(rf"'{j}'", code)}
         return doors, reads, writes, jobs
+
+
+# Files that only say what a line of the Story means. Who writes one is elsewhere.
+SPEAKS = {"core/events.js", "core/transfer.js", "core/recap.js", "core/timeline.js", "core/tablerules.js", "modes/chronicle/marks.js"}
+
+
+def lines_nobody_writes(front) -> list[str]:
+    said = front.files["core/events.js"]
+    names = re.findall(r"^  (\w+):\s*\{", "".join(said.src[a:b] for a, b in said.parts["EVENT_TYPES"]), re.M)
+    code = "\n".join(f.code for f in front.files.values() if f.id not in SPEAKS and not f.id.startswith(SKIP))
+    return [n for n in names if not re.search(rf"['\"]{n}['\"]", code)]
+
+
+# --------------------------------------------------------------------------
+# the two sides of the table
+# --------------------------------------------------------------------------
+
+OTHER = {"player": ("dm",), "dm": ("player",), "both": ("player", "dm")}
+
+
+def ears(front, nodes) -> set[str]:
+    """The kinds of news that is listened for in these statements."""
+    out = set()
+    for file, name in nodes:
+        f = front.files[file]
+        code = "\n".join(f.code[a:b] for a, b in f.parts[name])
+        for said in re.findall(r"\.subscribe\(\s*(\[[^\]]*\]|[A-Z_]+)", code):
+            if not said.startswith("["):
+                there = front.real(file, said) or front.real(*f.taken.get(said, (file, said)))
+                said = "".join(front.files[there[0]].code[a:b] for a, b in front.files[there[0]].parts[there[1]]) if there else ""
+            out |= set(re.findall(r"'([a-z-]+)'", said))
+    return out
+
+
+def not_joined(front, reach: dict[str, set], links: list[dict]) -> list[str]:
+    """What in docs/wiring-sides.json is not so in the code."""
+    out = []
+    heard = {side: ears(front, nodes) for side, nodes in reach.items()}
+    for x in links:
+        say = lambda why: out.append(f"{x['what']}: {why}")
+        for end, word, sides in (("from", x["says"], ("player", "dm") if x["side"] == "both" else (x["side"],)), ("to", x["reads"], OTHER[x["side"]])):
+            file, name = x[end].split(":")
+            at = (file, name)
+            if at not in front.uses:
+                say(f"there is no {name} in {file}")
+                continue
+            for side in sides:
+                if at not in reach[side]:
+                    say(f"no screen of the {side} leads to {x[end]}")
+            if word in KINDS or word.startswith("/"):
+                which = 0 if word.startswith("/") else 2 if end == "from" else 1
+                if not any(word in front.calls(*n)[which] for n in front.from_([at], frame=True)):
+                    say(f"{x[end]} never comes to {word}")
+            elif not any(re.search(rf"\b{word}\b", front.files[f].code[a:b]) for f, n in {at} | front.uses[at] for a, b in front.files[f].parts.get(n, ())):
+                say(f"{x[end]} does not name {word}")
+        if x["via"] not in DOORS and x["via"][len("/api/"):] not in KINDS:
+            say(f"the server has no {x['via']}")
+        if x.get("guard"):
+            file, name = x["guard"].split(":")
+            if not re.search(rf"^\s*def {name}\(", (ROOT / file).read_text(encoding="utf-8"), re.M):
+                say(f"there is no {name} in {file}")
+        for side in OTHER[x["side"]]:
+            if x["wakes"] not in heard[side]:
+                say(f"nobody of the {side} listens for {x['wakes']}")
+    return out
+
+
+def mended(flags: list[dict], loose_: list[dict]) -> list[str]:
+    """Flags that are true no longer."""
+    has = lambda at: at[1] in (ROOT / at[0]).read_text(encoding="utf-8")
+    names = {x["what"] for x in loose_}
+    true = lambda f: all(map(has, f.get("while", []))) and not any(map(has, f.get("unless", []))) and f.get("loose") in (None, *names)
+    return [f["what"] for f in flags if not true(f)]
 
 
 KINDS: set[str] = set()
@@ -404,9 +487,13 @@ def read() -> dict:
         return [sorted(x) for x in got]
 
     everything = set()
+    reach = {"player": set(), "dm": set()}
     for s in screens:
         nodes = front.from_([(s["file"], x) for x in ("", *front.files[s["file"]].exports)])
         everything |= nodes
+        for side in reach:
+            if s["seat"] in (side, "both"):
+                reach[side] |= nodes
         s["doors"], s["reads"], s["writes"], s["jobs"] = summed(nodes)
         s["files"] = sorted({f for f, _ in nodes})
     # What the frame around every screen does as it starts.
@@ -427,6 +514,9 @@ def read() -> dict:
            "jobs": {j: {"title": c["title"], "status": c["status"], "private": c.get("contentClass") == "user", "by": c["providers"]} for j, c in JOBS.items()},
            "planned": planned()}
     out["loose"] = loose(out, front, everything, said, gym)
+    sides = json.loads(SIDES.read_text(encoding="utf-8"))
+    out |= {"links": sides["links"], "flags": sides["flags"], "refused": sides["refused"],
+            "unjoined": not_joined(front, {side: nodes | shell for side, nodes in reach.items()}, sides["links"]), "mendedFlags": mended(sides["flags"], out["loose"])}
     return out
 
 
@@ -467,6 +557,8 @@ def loose(d, front, everything, said, gym) -> list[dict]:
             add("job nobody asks for", j, "Settings offers it, and nothing in the app does it.")
         if v["status"] == "planned" and used:
             add("job said to be planned", j, "The app does it already, and the list says it does not.")
+    for x in lines_nobody_writes(front):
+        add("line nobody writes", x, "The Story has words for it, and nothing in the app or the server writes one.")
     called = {x for k, v in front.uses.items() for x in v if x != k}
     tests = {w for x in front.files.values() if x.id.startswith(SKIP) for w in re.findall(NAME, x.bare)} \
         | {w for x in front.files.values() for w in re.findall(rf"\.({NAME})", x.bare)} | set(re.findall(NAME, "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "tests").glob("*.*")) if p.suffix in (".py", ".mjs", ".js"))))
@@ -483,12 +575,14 @@ def page(got: dict) -> str:
     """docs/WIRING.html. No line numbers and no list of files in it, so it changes
     when a connection does and not with every edit."""
     notes = json.loads(PLAN.read_text(encoding="utf-8"))
-    short = lambda x, label: {"label": label, **{k: x[k] for k in ("doors", "reads", "writes", "jobs")}}
+    short = lambda x, label: {"label": label, "seat": x.get("seat", "both"), **{k: x[k] for k in ("doors", "reads", "writes", "jobs")}}
     waiting = notes["waiting"]
     data = {"version": got["version"], "screens": [short(x, x["label"]) for x in got["screens"]], "frame": short(got["frame"], "Around every screen"),
             "doorList": list(got["doors"]), "doors": {d: {"modules": v["modules"], "own": FILES.get(d, [])} for d, v in got["doors"].items()},
             "keeps": KEEPS, "kinds": got["kinds"], "jobs": {j: {"title": v["title"], "private": v["private"]} for j, v in got["jobs"].items()},
-            "planned": got["planned"], "mended": notes["mended"],
+            "planned": got["planned"], "mended": notes["mended"], "refused": got["refused"],
+            "links": [{k: x[k] for k in ("topic", "side", "what", "from", "says", "via", "to", "wakes", "shows")} for x in got["links"]],
+            "flags": [{k: x[k] for k in ("sort", "what", "where", "why", "fix")} for x in got["flags"]],
             "loose": [{**x, "why": waiting.get(x["what"], x["why"])} for x in got["loose"]]}
     said = json.dumps(data, ensure_ascii=False, sort_keys=True).replace("</", "<\\/")
     return TEMPLATE.read_text(encoding="utf-8").replace("/*DATA*/null", said)
@@ -503,9 +597,13 @@ def main() -> int:
     got = read()
     for x in got["loose"]:
         print(f"{x['kind']}: {x['what']}. {x['why']}")
+    for x in got["unjoined"]:
+        print(f"not joined: {x}")
+    for x in got["mendedFlags"]:
+        print(f"mended, so take it out of {SIDES.name}: {x}")
     print(f"{len(got['screens'])} screens, {len(got['files'])} files, {len(got['doors'])} doors, {len(got['kinds'])} kinds of record, {len(got['loose'])} loose")
     if "--check" in sys.argv:
-        return 1 if not_waiting(got) or PAGE.read_text(encoding="utf-8") != page(got) else 0
+        return 1 if not_waiting(got) or got["unjoined"] or got["mendedFlags"] or PAGE.read_text(encoding="utf-8") != page(got) else 0
     PAGE.write_bytes(page(got).encode("utf-8"))
     print(f"Written: {PAGE.relative_to(ROOT)}")
     return 0

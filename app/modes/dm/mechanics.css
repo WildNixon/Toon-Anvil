@@ -145,3 +145,10 @@
 .mech .is-ready { color: var(--accent-text); font-weight: 600; }
 .count-row.is-thing { flex-wrap: wrap; padding: 6px 0; }
 @media (max-width: 900px) { .form-does select, .mech-form .is-short, .form-height > input { min-height: 44px; } }
+
+/* the rules of a book */
+.mech-found-rows { display: contents; }
+.mech-found-rows > p { padding: 8px 12px; margin: 0; }
+.mech-booktext { white-space: pre-line; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; max-height: 45vh; overflow-y: auto; border-left: 3px solid var(--etch); padding-left: 10px; }
+.mech-made { margin: 16px 0 8px; }
+.mech-side select { max-width: 100%; }

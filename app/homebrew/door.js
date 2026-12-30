@@ -8,7 +8,7 @@
 
 import { el, getState, inWords, toast } from '../core/store.js';
 import { authHeaders, serverBase } from '../core/db.js';
-import { CATEGORY_LABELS, followBook, nowReading, readAgain, SAY_ELSE, stopReading, uploadId, uploadPdf, verdictLine } from '../core/shelf.js';
+import { bookWords, CATEGORY_LABELS, followBook, nowReading, readAgain, SAY_ELSE, stopReading, uploadId, uploadPdf, verdictLine } from '../core/shelf.js';
 import { ACCEPT, READS, insteadOf, readBrought } from './read-file.js';
 import { contentRow } from './correct.js';
 import { CLASS_NAMES } from './reader.js';
@@ -177,8 +177,7 @@ async function openFromBook(row, s) {
   app.draw();
 }
 
-/** The splitter's text without the lines and strokes of its tables. */
-export const bookWords = (t) => String(t || '').replace(/^\s*\|[\s|:-]+\|\s*$\n?/gm, '').replace(/^\s*\|(.*)\|\s*$/gm, (_, r) => r.split('|').map((c) => c.trim()).join(' | ')).replace(/^- /gm, '\u2022 ');
+export { bookWords };
 
 /** A record the splitter wrote, with its text as the sheet shows it. */
 export function fromBook(rec, { file = null, scanned = 0 } = {}) {

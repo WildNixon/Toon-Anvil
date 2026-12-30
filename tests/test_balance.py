@@ -598,17 +598,32 @@ class OnTheScreen(Bench):
             page.mouse.up()
         self.fail(f"the mouse never got hold of {button}")
 
+    # What became of a press, for when it is lost: that was seen once, on a busy computer, and nobody knows why.
+    PRESSES = """() => { window.pressed = []; let held = null;
+      const say = (...x) => window.pressed.push([Math.round(performance.now()), ...x].join(' '));
+      const name = (n) => { const b = n?.closest?.('button'); return b ? `${b.getAttribute('aria-label') || b.innerText}${b.disabled ? ' (off)' : ''}` : n?.className || n?.tagName || 'the window'; };
+      for (const k of ['pointerdown', 'pointerup', 'pointercancel', 'click', 'blur']) window.addEventListener(k, (e) => {
+        if (k === 'pointerup') say('held is', held?.isConnected ? 'there' : 'gone');
+        say(k, name(e.target)); if (k === 'pointerdown') held = e.target; }, true);
+      new MutationObserver(() => { const t = document.querySelector('#toast')?.innerText; if (t && t !== window.lastToast) say('toast', window.lastToast = t); })
+        .observe(document.body, { subtree: true, childList: true, characterData: true }); }"""
+
     def test_a_press_is_not_lost_while_the_list_grows(self):
         many = book_of(*[sub(f"Number {i:02}", ("fighter", "monk", "rogue")[i % 3], plate(14)) for i in range(40)])
         page = self.bench(books={"Rime Almanac": many}, slow=10)
         self.library(page)
+        page.evaluate(self.PRESSES)
         page.click("button[aria-label='Balance all in Rime Almanac']")
         self.until(page, "() => document.querySelectorAll('.hb-balance [data-balanced]').length > 5", timeout=60)
         for i in range(5):
             self.hold(page, f"button[aria-label='Keep: Number {i:02}']")
             page.wait_for_timeout(400)       # a few are measured meanwhile
             page.mouse.up()
-            self.came(lambda n=i + 1: len(self.homebrew()), i + 1)
+            try:
+                self.came(lambda n=i + 1: len(self.homebrew()), i + 1)
+            except AssertionError as err:
+                row = page.locator("[data-balanced]", has_text=f"Number {i:02}").first.inner_text()
+                raise AssertionError("\n".join([str(err), *page.evaluate("() => window.pressed.slice(-30)"), row])) from None
         self.assertRegex(page.inner_text(".hb-progress"), r"^\s*\d+ of 40", "it was still at work")
         self.hold(page, ".hb-progress button")
         page.mouse.up()

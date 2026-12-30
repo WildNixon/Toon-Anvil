@@ -3,7 +3,10 @@
  * the table counts. It asks in plain words, and what it writes is one record
  * of `tableRules.own` (core/trackers.js says what the fields mean).
  *
- * Four kinds come out of one form: a count of each hero, one of the whole
+ * A rule in words is the short form of it: a name, and what the table does. The
+ * app says it and plays none of it.
+ *
+ * Four kinds of count come out of the long one: a count of each hero, one of the whole
  * table, one of a thing in somebody's pack that grows, and points that a
  * player spends. The first two and the third are moved by the DM.
  *
@@ -16,7 +19,7 @@
 
 import { el, inWords } from '../../core/store.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
-import { mayBeSecret } from '../../core/tablerules.js';
+import { mayBeSecret, wordsMost } from '../../core/tablerules.js';
 import { isVeiled } from '../../core/veil.js';
 import { COUNT_MOST, effectSays, heights, MENU, topOf } from '../../core/trackers.js';
 
@@ -45,6 +48,10 @@ const MORE = 'It can become more.';
 
 /** What the form starts with: a rule that is there, a ready one to make one like it, or nothing but a name. */
 export function draftOf(record = {}, { id = null, like = null } = {}) {
+  if (record.kind === 'words') {
+    const { hush, ...rest } = record;
+    return { id, like: like || record.like || null, words: true, name: record.name || '', says: record.says || '', secret: hush === true, thing: null, record: rest };
+  }
   const spent = record.whose === 'player';
   const point = apart(record.rules, true);
   return {
@@ -53,7 +60,7 @@ export function draftOf(record = {}, { id = null, like = null } = {}) {
     long: record.lowers?.find((x) => x.at === 'long')?.by || 0, day: record.lowers?.find((x) => x.at === 'day')?.by || 0,
     each: point.does, rest: point.rest,
     steps: heights(record).map((s) => { const { does, rest } = apart(s.rules, false); return { from: s.from, says: s.says || '', does, rest, level: s.level || 0 }; }),
-    more: (record.says || '').includes(MORE), secret: false, thing: null, record,
+    more: (record.says || '').includes(MORE), secret: record.hush === true, thing: null, record,
   };
 }
 
@@ -62,7 +69,12 @@ const isWhole = (n) => Number.isInteger(n) && n >= 0;
 
 /** The record this draft makes. What the form has no field for stays as it came. */
 export function recordFrom(d) {
-  const { lowers, rules, steps, starts, back, shape, ...old } = d.record || {};
+  if (d.words) {
+    const was = d.record || {};
+    return { ...was, ...(d.id ? { id: d.id } : {}), ...(d.like ? { like: d.like } : {}), name: d.name.trim(), says: d.says.trim(), kind: 'words',
+      family: was.family || 'table', source: was.source || { from: 'own' }, carried: was.carried || 'table' };
+  }
+  const { lowers, rules, steps, starts, back, shape, hush, ...old } = d.record || {};
   const out = { ...old, ...(d.id ? { id: d.id } : {}), ...(d.like ? { like: d.like } : {}), name: d.name.trim(), says: `${d.says.trim()}${d.on === 'item' && d.more && !d.spent ? ` ${MORE}` : ''}`.trim(), kind: 'tracker',
     family: old.family || (d.on === 'item' ? 'magic-items' : 'minds'), source: old.source || { from: 'own' }, on: d.spent ? 'hero' : d.on, whose: d.spent ? 'player' : 'dm' };
   if (!d.id) delete out.id;
@@ -92,6 +104,7 @@ export const hasThing = (heroes, { hero, item }) => heroes.some((h) => h?.id ===
 /** What is still wrong with it, for the DM: words, or null. */
 export function wrongWith(d) {
   if (!d.name.trim()) return 'Give it a name first.';
+  if (d.words) return d.says.trim() ? null : 'Say in a few words what the table does.';
   if (!isWhole(d.top) || d.top < 1 || d.top > COUNT_MOST) return `It goes to a whole number from 1 to ${COUNT_MOST}.`;
   if (d.spent) return null;
   if (d.on !== 'item' && (!isWhole(d.starts) || d.starts > d.top)) return `It starts at a number from 0 to ${d.top}.`;
@@ -118,7 +131,7 @@ const field = (words, box, under = null) => el('label', { class: 'form-field' },
  */
 export function formPart(d, { heroes, changed, redraw }) {
   const text = (key, words, more = {}, under = null) => {
-    const box = el(more.rows ? 'textarea' : 'input', { ...(more.rows ? {} : { type: 'text' }), maxlength: more.rows ? 600 : 80, 'data-keep': `form:${key}`,
+    const box = el(more.rows ? 'textarea' : 'input', { ...(more.rows ? {} : { type: 'text' }), maxlength: more.rows ? wordsMost(d.words ? 'words' : 'tracker') : 80, 'data-keep': `form:${key}`,
       ...more, ...(more.rows ? {} : { value: d[key] }), onInput: () => { d[key] = box.value; changed(); } });
     if (more.rows) box.defaultValue = d[key];     // what stands here at first was not typed: keeping() in store.js asks
     return field(words, box, under);
@@ -149,6 +162,12 @@ export function formPart(d, { heroes, changed, redraw }) {
   };
   const kept = (rest) => (rest.length ? el('p', { class: 'fine muted' }, `It also does this, and that stays: ${inWords(rest.map((e) => effectSays(e) || 'something this form has no words for'))}.`) : null);
 
+  if (d.words) {
+    const more = d.record?.rules || [];
+    return [text('name', 'What it is called', { placeholder: 'No resting in the Mire' }),
+      text('says', 'What the table does', { rows: 9, placeholder: 'Say it as you would at the table.' }, 'The app says these words and plays nothing of them by itself.'),
+      more.length ? kept(more) : null, d.id ? null : whoSees(d, redraw)].filter(Boolean);
+  }
   const kinds = { hero: 'Each hero has one', table: 'The whole table has one', item: 'A thing in somebody\'s pack grows', spent: 'Points that each player spends' };
   const kind = d.spent ? 'spent' : d.on;
   const thing = d.on === 'item' && !d.spent;

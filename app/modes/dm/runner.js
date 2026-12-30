@@ -52,7 +52,7 @@ import { CONDITIONS, CR_XP, SKILLS, encounterBudget, fightDifficulty } from '../
 import { title } from '../../core/feats.js';
 import * as rules3 from '../../core/fight.js';
 import { changedKeys, changeRecord, db, CLIENT_ID } from '../../core/db.js';
-import { newAct } from '../../core/hand.js';
+import { bare, newAct, readHeroes } from '../../core/hand.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, roundMoment } from '../../ui/moments.js';
@@ -1755,8 +1755,9 @@ export async function applyCall(statOf = (c) => c.stat || null, atTable = () => 
   applying.set(call.id, call);
   landing.add(event);
   try {
-    const done = await (db.mode === 'server' ? landTogether(call, settled.map((d) => d.id), statOf) : landOneByOne(call, settled, atTable, statOf));
-    if (call.lays) await layFailed(call, done, statOf);
+    const { done, spell } = db.mode === 'server' ? await landTogether(call, settled.map((d) => d.id), statOf)
+      : { done: await landOneByOne(call, settled, atTable, statOf), spell: null };
+    if (call.lays) await (spell ? spellLanded(call, done, spell, statOf) : layFailed(call, done, statOf));
     if (call.again && done.length) {
       dropAgain(call.again.id);
       for (const d of done.filter((x) => x.pass)) {
@@ -1864,6 +1865,9 @@ async function landNow(call, ids, statOf, table) {
     }
     if (call.from?.event) state.casts = rules3.putBy(state.casts, call.from.event, names, [...foes, ...todo.map((t) => t.d)]);
   }
+  const again = acts.has(call.id);
+  const act = acts.get(call.id) || newAct();
+  const spell = call.lays && spellFor(call, [...foes, ...todo.map((t) => t.d)], statOf, table, act, again);
   const mine = fightKey(snapshot());
   const back = () => {
     const more = fightKey(snapshot()) !== mine;
@@ -1871,8 +1875,6 @@ async function landNow(call, ids, statOf, table) {
     followHeroes(getState().characters, rules, blocks);
     if (more) toast('What you pressed meanwhile was not kept either: do it again if you still want it.', 'warn');
   };
-  const again = acts.has(call.id);
-  const act = acts.get(call.id) || newAct();
   acts.set(call.id, act);
   const missed = [];
   let still = true;
@@ -1889,7 +1891,7 @@ async function landNow(call, ids, statOf, table) {
     let reply;
     try {
       // eslint-disable-next-line no-await-in-loop
-      reply = await db.land({ act, heroes: hit.map((t) => ({ id: t.hero.id, ...newIn(t.hero, t.blow.next) })), lines, ...(table ? { fight } : {}) });
+      reply = await db.land({ act, heroes: hit.map((t) => ({ id: t.hero.id, ...newIn(t.hero, t.blow.next) })), lines, ...(table ? { fight } : {}), ...(spell?.lay?.to.length ? { lay: spell.lay } : {}) });
     } catch (err) {
       const { moves, lost } = err;
       if (moves && tries < 10) {
@@ -1908,6 +1910,11 @@ async function landNow(call, ids, statOf, table) {
       if (lost && tries < 10) {
         const gone = todo.filter((t) => lost.includes(t.hero.id));
         todo = todo.filter((t) => !gone.includes(t));
+        if (spell?.lay) {
+          spell.lay.to = spell.lay.to.filter((x) => !gone.some((t) => t.d.id === x.row || t.hero.id === x.hero));
+          // Nobody is left to get it: the act of the cast is not used up.
+          if (table && !spell.lay.to.length && state.call?.lays) state.call.lays = { ...state.call.lays, gave: Boolean(call.lays.gave) };
+        }
         for (const { c, d } of gone) {
           missed.push({ ...d, why: 'the saved file is damaged or gone' });
           if (d.puts) rules3.dropTimers(state, (t) => t.on === c.id && d.puts.got.includes(t.name));
@@ -1917,7 +1924,7 @@ async function landNow(call, ids, statOf, table) {
       }
       back();
       if (err.status) { if (err.status < 500) acts.delete(call.id); throw err; }
-      const words = `No answer, so it is not known yet whether this was applied. ${table ? 'The fight is being read again.' : 'Press Apply again.'} Nobody is hurt twice.${table && call.lays ? ` If the save is off the desk now, see whether ${call.lays.name} is on who failed.` : ''}`;
+      const words = `No answer, so it is not known yet whether this was applied. ${table ? 'The fight is being read again.' : 'Press Apply again.'} Nobody is hurt twice.`;
       // Read again before anything is sent. No trouble is set: its "up to date again" would take these words off the screen.
       if (table) unread = true;
       throw new Error(words);
@@ -1950,7 +1957,7 @@ async function landNow(call, ids, statOf, table) {
       shockFrom(c, b.shocks);
     }
     if (missed.length) notLanded(call, missed, still);
-    return [...foes, ...todo.map((t) => ({ ...t.d, ...t.blow.took }))];
+    return { done: [...foes, ...todo.map((t) => ({ ...t.d, ...t.blow.took }))], spell: spell && { ...spell, said: reply.lay || null } };
   }
 }
 
@@ -1991,40 +1998,81 @@ async function putOn(c, { names, ends, again }, statOf) {
 /** Hold Person is for a Humanoid. True when a foe's stat block says that it is something else. */
 export const notForIt = (lays, c, stat) => Boolean(lays?.only && c.kind !== 'pc' && stat?.type) && !new RegExp(`\\b${lays.only}`, 'i').test(stat.type);
 
+/** Who of these gets the spell this save was asked for. `d.puts` says what they never have. */
+const whoGets = (call, done, statOf) => done.filter((d) => {
+  const { lays } = call;
+  const c = find(d.id);
+  if (d.pass || !c || (c.kind !== 'pc' && Number(c.hp) <= 0) || notForIt(lays, c, statOf(c))) return false;
+  const never = cannotHave(c, statOf(c));
+  d.puts = { got: [], never: lays.conds.filter((x) => never.includes(x.toLowerCase())) };
+  return !lays.conds.length || d.puts.never.length < lays.conds.length;
+});
+/** The caster gave it from their sheet while the save was being asked: then it is there, and once is enough. */
+const hasIt = (call, d) => Boolean(call.lays.act) && effectsOn(find(d.id)).some((e) => String(e.id).startsWith(`${call.lays.act}-`));
+/** Its caster, as the door for effects knows them: a hero, or the row of a foe. */
+const casterOf = ({ by }) => { const row = find(by); return row && !isLinked(row) ? row.id : row?.characterId || by; };
+const notPut = (call, got, why) => toast(`${call.lays.name} was not put on ${got.map((d) => d.name).join(' and ')}: ${why}`, 'bad');
+
 /**
- * The spell a save was asked for is put on whoever failed: an effect from its
- * caster, held by their Concentration, as "Give it" on their sheet does it, and
- * then their sheet does not ask any more. What cannot be is said, and then the
- * cast stays open there. `d.laid` is its name for each who has it.
+ * The spell a save was asked for goes in the same request as the blow, as an
+ * effect from its caster, held by their Concentration, and then their sheet does
+ * not ask any more: { got, lay }. `lay` is null when they have it already. With no
+ * table open only the heroes are the server's; the foes' rows are on this screen.
  */
+function spellFor(call, done, statOf, table, blow, again) {
+  const { lays } = call;
+  const got = whoGets(call, done, statOf);
+  // Pressed again after an answer that was lost, it is there by the first press: the server says so, and the foes of this screen still lack it.
+  if (!got.length || (!again && got.some((d) => hasIt(call, d)))) return { got, lay: null };
+  const to = table ? got.map((d) => ({ row: d.id })) : got.filter((d) => isLinked(find(d.id))).map((d) => ({ hero: find(d.id).characterId }));
+  // Who answers later gets it by an act of its own. That is saved with the fight.
+  if (table && state.call?.lays) state.call.lays = { ...state.call.lays, gave: true };
+  return { got, lay: { act: (!lays.gave && lays.act) || `${blow}-s`, key: lays.key, by: casterOf(lays), to,
+    ...(lays.level ? { level: lays.level } : {}), ...(lays.held ? { held: lays.name } : {}), ...(table ? {} : { fight: bare(snapshot()) }) } };
+}
+
+/** What became of it. `d.laid` is its name for each who has it. What cannot be is said, and then the cast stays open on the caster's sheet. */
+async function spellLanded(call, done, { got, lay, said }, statOf) {
+  const table = isShared();
+  const mine = done.filter((d) => got.some((x) => x.id === d.id));
+  const gave = (on) => { if (state.call?.id === call.id && state.call.lays) state.call.lays = { ...state.call.lays, gave: on }; };
+  if (!lay) { for (const d of mine) if (hasIt(call, d)) d.laid = call.lays.name; return; }
+  if (said?.error) {
+    // The caster's phone was faster than this press: who has it has it, and it is not theirs to hear that it failed.
+    await readHeroes().catch(() => {});
+    if (!mine.some((d) => hasIt(call, d))) notPut(call, mine, said.error);
+    for (const d of mine) if (hasIt(call, d)) d.laid = call.lays.name;
+    if (table) { gave(Boolean(call.lays.gave)); await publish({ quiet: true }); }
+    return;
+  }
+  if (said) {
+    for (const d of mine) if (table || isLinked(find(d.id))) d.laid = call.lays.name;
+    await readHeroes().catch(() => {});
+    if (table) await hearFight();
+  }
+  if (!table) {
+    await layFailed(call, mine.filter((d) => !isLinked(find(d.id))), statOf);
+    if (said) gave(true);
+  }
+}
+
+/** The same for a fight that is on this screen alone, once the blow has landed. */
 async function layFailed(call, done, statOf) {
   const { lays } = call;
-  const got = done.filter((d) => {
-    const c = find(d.id);
-    if (d.pass || !c || (c.kind !== 'pc' && Number(c.hp) <= 0) || notForIt(lays, c, statOf(c))) return false;
-    const never = cannotHave(c, statOf(c));
-    d.puts = { got: [], never: lays.conds.filter((x) => never.includes(x.toLowerCase())) };
-    return !lays.conds.length || d.puts.never.length < lays.conds.length;
-  });
-  // The caster gave it from their sheet while the save was being asked: then it is there, and once is enough.
-  const theirs = (d) => Boolean(lays.act) && effectsOn(find(d.id)).some((e) => String(e.id).startsWith(`${lays.act}-`));
-  if (got.some(theirs)) { for (const d of got) if (theirs(d)) d.laid = lays.name; return; }
+  const got = whoGets(call, done, statOf);
+  if (got.some((d) => hasIt(call, d))) { for (const d of got) if (hasIt(call, d)) d.laid = lays.name; return; }
   if (!got.length) return;
-  const names = got.map((d) => d.name).join(' and ');
-  const not = (why) => toast(`${lays.name} was not put on ${names}: ${why}`, 'bad');
   try {
-    const { hand, newAct } = await import('../../core/hand.js');
+    const { hand } = await import('../../core/hand.js');
     const row = find(lays.by);
-    const holder = row && !isLinked(row) ? row.concentrating
-      : (await db.get('characters', row?.characterId || lays.by).catch(() => null))?.concentration;
-    if (lays.held && holder !== lays.name) { not(`${row?.name || 'the caster'} is not concentrating on it`); return; }
-    if (isShared()) await publish({ quiet: true });        // the door looks at the fight as it was sent
-    await hand({ act: lays.gave ? newAct() : lays.act || newAct(), do: 'give', key: lays.key, by: row && !isLinked(row) ? row.id : row?.characterId || lays.by,
+    const by = casterOf(lays);
+    const holder = row && !isLinked(row) ? row.concentrating : (await db.get('characters', by).catch(() => null))?.concentration;
+    if (lays.held && holder !== lays.name) { notPut(call, got, `${row?.name || 'the caster'} is not concentrating on it`); return; }
+    await hand({ act: lays.gave ? newAct() : lays.act || newAct(), do: 'give', key: lays.key, by,
       ...(lays.level ? { level: lays.level } : {}), to: got.map((d) => ({ row: d.id })) }, ownRows());
     for (const d of got) d.laid = lays.name;
-    if (isShared()) await hearFight();
     if (state.call?.id === call.id && state.call.lays) state.call.lays = { ...state.call.lays, gave: true };
-  } catch (err) { not(String(err.message || err)); }
+  } catch (err) { notPut(call, got, String(err.message || err)); }
 }
 
 async function landOneByOne(call, settled, atTable, statOf) {

@@ -16,7 +16,7 @@ import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { changeCampaign } from '../../core/campaign.js';
-import { forCampaign, openThreads, questOfThread } from '../../core/events.js';
+import { forCampaign, logOf, openThreads, questOfThread } from '../../core/events.js';
 import { addPage, changePage, isShownPage, keepPages, longHash, newPage, newPart, pagesOf, shownTo, sorter } from '../../core/pages.js';
 import { heroName, hideAgain, tell } from '../../core/reveal.js';
 import {
@@ -28,6 +28,7 @@ const kept = keepPages({ kind: 'quest' });
 let ready = false;
 let hearing = false;
 let reading = null;            // the news that is being read
+let ends = [];                 // what the players wrote down as over
 let givers = new Map();        // id -> name, only of people who gave one
 let by = 'region';
 let closing = null;            // the quest on the Stage that asks how it ended
@@ -49,12 +50,13 @@ export async function readQuests(again = false, from = null) {
   if (!hearing) {
     hearing = true;
     session.onOwnChange(() => { ready = false; });
-    live.subscribe(['pages', 'npcs'], async (news) => {
+    live.subscribe(['pages', 'npcs', 'events'], async (news) => {
       if (!ready || !session.isDm()) return;
       const was = said();
       reading = (async () => {
         if (news.gap || news.changes.some((c) => c.kind === 'pages')) await kept.read(news).catch(() => {});
         await nameGivers(news.gap || news.changes.some((c) => c.kind === 'npcs'));
+        if (news.gap || news.changes.some((c) => c.kind === 'events' && c.id !== 'check')) await readEnds();
       })();
       await reading;
       // Most pages are no quest, and most people never gave one.
@@ -63,10 +65,14 @@ export async function readQuests(again = false, from = null) {
   }
   if (ready && !again) { await reading; return; }
   try { await kept.read(null, from); ready = true; } catch { /* the last list stands */ }
-  await nameGivers(true);
+  await Promise.all([nameGivers(true), readEnds()]);
 }
 
-const said = () => JSON.stringify([kept.all(), [...givers]]);
+const said = () => JSON.stringify([kept.all(), [...givers], ends.length]);
+
+// How the players' own side of a thread ends, as the DM reads it beside the quest it is.
+const OVER = { quest_complete: 'is done', promise_kept: 'is kept', promise_broken: 'is broken', secret_used: 'is used' };
+async function readEnds() { ends = await logOf(Object.keys(OVER)).catch(() => ends); }
 
 async function nameGivers(all) {
   const ids = [...new Set(kept.all().map((q) => q.giverId).filter(Boolean))];
@@ -125,6 +131,20 @@ function stateButtons(q, campaign) {
     },
   }, label));
 }
+
+/** What a player wrote down as over while the quest, or that step of it, is open here: the last word of each hero. */
+export function saidOver(q, events, campaign) {
+  if (questIsOver(q)) return [];
+  const which = questOfThread([{ ...q, state: stateOf(q) }]);
+  const out = new Map();
+  for (const ev of forCampaign(events, campaign.id).events) {
+    const it = OVER[ev.type] && ev.payload?.threadKey && which(ev.payload.threadKey);
+    if (it && !it.over) out.set(`${ev.characterId} ${it.step?.id || ''}`, { hero: ev.characterId || null, step: it.step?.text || '', over: OVER[ev.type], how: String(ev.payload.how || '').trim() });
+  }
+  return [...out.values()];
+}
+const overLines = (q, campaign) => saidOver(q, ends, campaign).map((x) => el('p', { class: 'quest-over', role: 'note' },
+  `${x.hero ? heroName(x.hero) : 'A player'} says ${x.step ? `"${plainLinks(x.step)}"` : 'it'} ${x.over}${x.how ? `: ${x.how.replace(/[.\s]+$/, '')}` : ''}.`));
 
 /** Who has the quest, in words: 'Players', or the heroes it is shown to. */
 const whoSees = (q) => (shownTo(q) === true ? 'Players' : inWords(shownTo(q).map((id) => heroName(id, q))));
@@ -203,7 +223,7 @@ function questRow(q, campaign) {
       onClick: () => act(q.id, async (now) => (shown ? hideAgain(now, 'page') : (await tell(now, ['page'], 'party')).page),
         shown ? `${q.name} is hidden from players` : `Players can see ${q.name}`),
     }, label))),
-    about ? el('p', { class: 'muted fine' }, about) : null, stepList(q),
+    about ? el('p', { class: 'muted fine' }, about) : null, overLines(q, campaign), stepList(q),
     theirs ? el('p', { class: 'muted fine' }, 'Players are not told, so it is still open on the phone of whoever wrote it down.') : null,
     q.reward && stateOf(q) === 'done' ? el('button', { class: 'act ghost small', type: 'button', 'data-keep': `quest:reward:${q.id}`,
       onClick: () => giveReward(q) }, 'Give the reward') : null);
@@ -331,7 +351,7 @@ export function stageQuests(campaign, test = () => true) {
           el('div', { class: 'btnrow' }, asks ? stateButtons(q, campaign) : null, el('button', {
             class: 'act ghost small', type: 'button', 'data-keep': `quest:close:${q.id}`, 'aria-label': `${asks ? 'Not yet' : 'Close it'}: ${q.name}`,
             onClick: () => { closing = asks ? null : q.id; repaintQuests(); },
-          }, asks ? 'Not yet' : 'Close it'))), stepList(q)));
+          }, asks ? 'Not yet' : 'Close it'))), overLines(q, campaign), stepList(q)));
     }
     if (open.length > FEW) out.push(el('p', { class: 'muted fine' }, `And ${open.length - FEW} more. All of them are on the world, under Quests.`));
     return out;
