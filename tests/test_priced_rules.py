@@ -387,6 +387,9 @@ class PressedInTheBrowser(Casting):
 
     def test_a_stance_that_cannot_be_paid_for_stays_down(self):
         page = self.hero("features", resourceState={"Embers": 0})
+        # Its price stands on lines of its own, under the buttons and not beside a gap.
+        edges = page.evaluate("() => { const s = document.querySelector('main .stance .joined + small'); const r = document.createRange(); r.selectNodeContents(s); return [...r.getClientRects(), s.parentElement.getBoundingClientRect()].map((x) => Math.round(x.left)); }")
+        self.assertEqual(len(set(edges)), 1, edges)
         page.click("main .stance button:text-is('Up')")
         self.told(page, "No Embers left")
         self.assertNotEqual((self.kim().get("toggles") or {}).get("veil"), "on")
