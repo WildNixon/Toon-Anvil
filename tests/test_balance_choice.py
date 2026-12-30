@@ -19,7 +19,7 @@ from tests.test_v36_homebrew import GUARD
 from tests.test_words import setUpModule, tearDownModule  # noqa: F401
 
 FIRST = {"campaign": 1, "measure": 4}
-WRITTEN = {"campaign": "written-1", "measure": 2}
+WRITTEN = {"campaign": "written-1", "measure": 3}
 
 
 def rules(script, timeout=240):
@@ -79,11 +79,11 @@ const later = start(); later.add([a, c, own], W); out.later = how(later);
 
     def test_an_answer_of_an_older_measure_waits_for_a_press_too(self):
         got = rules(self.RUN + """
-const older = (x) => b.answerKey(x).replace('m2-', 'm1-'); const at = (campaign, measure) => ({ by: { campaign, measure } });
+const older = (x) => b.answerKey(x).replace('m3-', 'm2-'); const at = (campaign, measure) => ({ by: { campaign, measure } });
 const mine = { ...item(brew('n', 'fighter', plate)) };
-cache.set(b.answerKey(a), answer(0.3)); cache.set(older({ ...a, campaign: W }), written(0.07, { ...at(W, 1), band: 0.06, back: true })); cache.set(b.answerKey(c), answer(0.3));
-cache.set(older({ ...own, campaign: W }), written(0.2, { ...at(W, 1), own: { judged: true, line: 'Then beside a Rogue.' } }));
-cache.set(older({ ...mine, campaign: 'own-ab1' }), written(0.2, at('own-ab1', 1)));
+cache.set(b.answerKey(a), answer(0.3)); cache.set(older({ ...a, campaign: W }), written(0.07, { ...at(W, 2), band: 0.06, back: true })); cache.set(b.answerKey(c), answer(0.3));
+cache.set(older({ ...own, campaign: W }), written(0.2, { ...at(W, 2), own: { judged: true, line: 'Then beside a Rogue.' } }));
+cache.set(older({ ...mine, campaign: 'own-ab1' }), written(0.2, at('own-ab1', 2)));
 const kept = JSON.stringify([...cache.all]);
 const run = start(); run.add([a, c, own, mine], W); await run.start();
 out.first = [how(run), run.items.map((x) => x.was?.by || null), [...seen]];
@@ -94,11 +94,11 @@ out.after = JSON.stringify([...cache.all].slice(0, 5)) === kept;
 const dms = start(); dms.add([mine], 'own-ab1'); out.dms = how(dms);
 """)
         self.assertEqual(got["first"][0], [["a", "old"], ["c", "old"], ["o", "old"], ["n", "done"]])
-        self.assertEqual(got["first"][1], [{"campaign": "written-1", "measure": 1}, FIRST, {"campaign": "written-1", "measure": 1}, None], "the newest of the old ones")
+        self.assertEqual(got["first"][1], [{"campaign": "written-1", "measure": 2}, FIRST, {"campaign": "written-1", "measure": 2}, None], "the newest of the old ones")
         self.assertEqual(got["first"][2], [["n", "written-1"]], "what a campaign of the DM's own said is no old answer of the standard one")
         self.assertEqual(got["words"], "Then, against x: 7% over. Within 6% counted as no large difference.", "by its own band")
         self.assertEqual((got["whole"], got["after"]), (True, True), "the old answers stay as they were")
-        self.assertEqual(got["again"], [[[k, "done"] for k in ("a", "c", "o", "n")], True, [2, 2, 2, 2]])
+        self.assertEqual(got["again"], [[[k, "done"] for k in ("a", "c", "o", "n")], True, [3, 3, 3, 3]])
         self.assertEqual(got["dms"], [["n", "old"]])
 
     def test_one_that_is_asked_for_by_name_is_measured(self):
@@ -255,7 +255,7 @@ out.weak = row('rogue', up); out.first = row('rogue', { ...cut, by: null }, null
     def test_whoever_asks_what_is_old_says_which_measure_is_the_standard(self):
         got = rules("out.is = m.STANDARD; out.names = [first, second, undefined, { campaign: 'own-a1', measure: 1 }].map(m.nameOf); out.by = m.namedBy(second);")
         self.assertEqual(got, {"is": "written-1", "names": ["the first test campaign", "the standard test campaign", "the first test campaign", "your own test campaign"],
-                               "by": "the standard test campaign (written-1, measure 2)"})
+                               "by": "the standard test campaign (written-1, measure 3)"})
         calls = [(p.name, c) for p in sorted((ROOT / "app/homebrew").glob("*.js")) for c in re.findall(r"(?<!function )isOldBalance\(([^)]*)\)", p.read_text(encoding="utf-8"))]
         self.assertGreaterEqual(len(calls), 5)
         for name, args in calls:
@@ -298,7 +298,7 @@ const near = { ...analysis, composite: 0.02, inBand: true, word: 'level' };
 out.level = text(emitHtml({ brew: its, analysis: { ...near, cautions: [g.bareWords('Open Hand', false)] } })); out.sure = text(emitHtml({ brew: its, analysis: { ...near, cautions: [] } }));
 """)
         over = got["over"]
-        for words in ("in the standard test campaign, from level 1 to 20", "outside the &plusmn;5% band", "Help for friends +3%", "it may look stronger than it is", "the standard test campaign (written-1, measure 2)",
+        for words in ("in the standard test campaign, from level 1 to 20", "outside the &plusmn;5% band", "Help for friends +3%", "it may look stronger than it is", "the standard test campaign (written-1, measure 3)",
                       "How good this measure is", got["good"]["found"], *got["good"]["missing"]):
             self.assertIn(words, over)
         for words in ("Not judged", "Reed Call helps others.", "this does not mean that it is weak, or strong", got["good"]["found"]):
@@ -330,8 +330,8 @@ out.near = say(0.052); out.level = say(0.049); out.dead = say(-0.049, { thin });
 
 
 OLD_ROW = {"against": "Champion", "before": 0.35, "after": 0.35, "axes": {"dDmg": 0.7, "dSurv": 0}, "check": None, "applied": [], "left": [], "by": FIRST}
-# Made up: an answer of measure 1 of the standard campaign, which no version that went out ever gave.
-OLDER_ROW = {**OLD_ROW, "before": 0.2, "after": 0.2, "axes": {"dDmg": 0.4, "dSurv": 0.1, "dCtl": 0.1}, "band": 0.06, "by": {"campaign": "written-1", "measure": 1}}
+# An answer of measure 2 of the standard campaign, made up.
+OLDER_ROW = {**OLD_ROW, "before": 0.2, "after": 0.2, "axes": {"dDmg": 0.4, "dSurv": 0.1, "dCtl": 0.1}, "band": 0.06, "by": {"campaign": "written-1", "measure": 2}}
 
 
 @unittest.skipUnless(NODE, "node is not installed")
@@ -350,9 +350,9 @@ class OnTheScreen(balance.Bench):
         return page
 
     def before(self, page, names, title="Rime Almanac", older=()):
-        """As this device stood with the release before: these were measured in the first campaign, and `older` in measure 1 of the standard one."""
+        """As this device stood with the release before: these were measured in the first campaign, and `older` in measure 2 of the standard one."""
         page.evaluate("""async (list) => { const b = await import('/homebrew/balance.js'); const { fromBook } = await import('/homebrew/door.js'); const { stage } = await import('/homebrew/rules.js');
-          const rows = list.map(([rec, row]) => { const { _from, ...brew } = stage(structuredClone(fromBook(rec)), null); const key = b.answerKey({ key: b.keyOf(brew) }); return [row.band ? key.replace('c1m4-', 'cwritten-1m1-') : key, row]; });
+          const rows = list.map(([rec, row]) => { const { _from, ...brew } = stage(structuredClone(fromBook(rec)), null); const key = b.answerKey({ key: b.keyOf(brew) }); return [row.band ? key.replace('c1m4-', 'cwritten-1m2-') : key, row]; });
           localStorage.setItem('toonanvil.balanced', JSON.stringify({ measure: 4, rows })); }""",
                       [[x, OLDER_ROW if x["name"] in older else OLD_ROW] for x in self.books[title] if x["name"] in (*names, *older)])
         page.reload()
@@ -399,7 +399,7 @@ class OnTheScreen(balance.Bench):
     def test_answers_of_an_older_measure_are_kept_folded_and_named(self):
         page = self.opened(old=("Hot One",), older=("Level One",), width=360)
         said = page.inner_text(".hb-old")
-        self.assertIn("Your old answers come from the first test campaign and the standard test campaign, measure 1.", said)
+        self.assertIn("Your old answers come from the first test campaign and the standard test campaign, measure 2.", said)
         self.assertIn("Before, dice made up the fights", said)
         self.fits(page)
         was = dict(json.loads(page.evaluate("() => localStorage.getItem('toonanvil.balanced')"))["rows"])
@@ -408,9 +408,9 @@ class OnTheScreen(balance.Bench):
         self.library(page)
         page.click("button[aria-label='Balance all in Rime Almanac']")
         self.shows(page, "Measured: 1 of 1", LIST)
-        self.shows(page, "2 were measured before: 1 in the first test campaign and 1 in the standard test campaign, measure 1. Those were other measures, so do not compare the numbers.", LIST)
+        self.shows(page, "2 were measured before: 1 in the first test campaign and 1 in the standard test campaign, measure 2. Those were other measures, so do not compare the numbers.", LIST)
         folds = page.locator(".hb-before details")
-        self.assertEqual([folds.nth(i).locator("summary").inner_text() for i in range(folds.count())], ["Measured in the first test campaign (1)", "Measured in the standard test campaign, measure 1 (1)"])
+        self.assertEqual([folds.nth(i).locator("summary").inner_text() for i in range(folds.count())], ["Measured in the first test campaign (1)", "Measured in the standard test campaign, measure 2 (1)"])
         self.assertEqual([folds.nth(i).evaluate("(n) => n.open") for i in range(2)], [False, False], "folded")
         folds.nth(1).locator("summary").click()
         self.assertIn("Then, against Champion: 20% over. Within 6% counted as no large difference.", folds.nth(1).inner_text())
@@ -433,7 +433,7 @@ class OnTheScreen(balance.Bench):
         self.shows(page, "Balance is measured in a new way.", ".hb-old")
         said = page.inner_text(".hb-old")
         for words in ("The adventures are the same, and what counts in them is worked out anew.", "more than 5 points", "it had to be more than 6 points", "do not compare an old number with a new one",
-                      "Your old answers come from the standard test campaign, measure 1.", "What to do: nothing"):
+                      "Your old answers come from the standard test campaign, measure 2.", "What to do: nothing"):
             self.assertIn(words, said)
         self.assertNotIn("dice made up the fights", said)
         self.fits(page)
@@ -442,7 +442,7 @@ class OnTheScreen(balance.Bench):
 
     def test_a_saved_one_that_an_older_measure_of_the_same_fights_balanced(self):
         guard = json.loads(json.dumps(GUARD))
-        guard.update(balancedBy={"campaign": "written-1", "measure": 1})
+        guard.update(balancedBy={"campaign": "written-1", "measure": 2})
         guard["features"][0]["effects"][0].update(base=12, ownNumbers={"base": 14})
         self.keep("homebrew", guard)
         page = self.opened()
@@ -617,7 +617,7 @@ class OnTheScreen(balance.Bench):
         self.library(page)
         page.click("button[aria-label='Balance all in Rime Almanac']")
         self.shows(page, "This takes less than a minute.", ".hb-before")
-        page.evaluate("() => localStorage.setItem('toonanvil.balanceEach', JSON.stringify({ mark: 'cwritten-1m2', ms: 600000 }))")
+        page.evaluate("() => localStorage.setItem('toonanvil.balanceEach', JSON.stringify({ mark: 'cwritten-1m3', ms: 600000 }))")
         page.reload()
         page.wait_for_selector(".hb-drop")
         self.library(page)

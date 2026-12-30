@@ -111,6 +111,9 @@ export function d20({ mod = 0, advantage = false, disadvantage = false,
 export const rollOwn = (own, mode = {}, rng = null) => d20({ mod: own.mod || 0, dice: own.dice || [], floor: own.floor || null, rng,
   advantage: Boolean(own.advantage || mode.advantage), disadvantage: Boolean(own.disadvantage || mode.disadvantage) });
 
+/** Dice and a number as one sum in words: "2d6 + 3", "2d6 - 1", or the number alone, which is never below 0. */
+export const sumWords = (dice, flat) => (!dice.length ? String(Math.max(0, flat)) : `${dice.join(' + ')}${flat ? ` ${flat < 0 ? '-' : '+'} ${Math.abs(flat)}` : ''}`);
+
 /** Average of an expression, for encounter maths and "expected damage" UI. */
 export function average(expr) {
   const spec = parse(expr);

@@ -118,6 +118,15 @@ out.same = [[stance()], [stance(), { type: 'speed_bonus', value: 10, ...IN }],
 """)
         self.assertEqual(got["same"], [True] * 3)
 
+    def test_a_stance_more_that_nobody_has_to_enter_makes_nobody_weaker(self):
+        """Each takes the action. The third was entered in fights that were nearly over, and cost a turn for nothing."""
+        got = fights("""
+const of = (n) => ['a', 'b', 'c'].slice(0, n).flatMap((k) => [stance({ key: k, name: k, action: 'action' }), rider({ dice: '2d6', requiresToggle: `${k}:on` })]);
+const [none, one, two, three] = [NONE, of(1), of(2), of(3)].map((l) => play('barbarian', l, { seeds: 24, maxLevel: 10 }).hits);
+out.gains = one > none; out.second = two > one - 0.006; out.third = three > two - 0.006;
+""")
+        self.assertEqual(got, {"gains": True, "second": True, "third": True})
+
 
 @unittest.skipUnless(NODE, "needs node")
 class WhatTheWordsGive(unittest.TestCase):
@@ -225,11 +234,18 @@ const twice = acts.payExtras(r, rd, [z, { ...z, name: 'Two' }]);
 const [, dry] = hero('ranger', [rider({ slot: 1 })], { slotState: { 1: 9, 2: 9 } });
 console.log(JSON.stringify([[x.once, x.off, x.when], paid.patch.resourceState, paid.events.length, [y.off, y.when], acts.payExtras({ ...c, ...paid.patch }, after, [y]).error,
   [z.off, twice.patch.slotState], acts.extrasFor(dry)[0].off]));""")
-        self.assertEqual(got[0], [True, False, "after a hit. Rolling with it spends 2 of the 3 Embers left"])
+        self.assertEqual(got[0], [True, False, "after a hit. Rolling with it spends 2 of the 3 Embers left, also when the total misses. Only a natural 1 spends nothing"])
         self.assertEqual(got[1]["Embers"], 1)
         self.assertEqual(got[2:5], [1, [True, "needs 2 Embers, and only 1 is left"], "Not enough Embers for Cinder"])
         self.assertEqual(got[5], [False, {"1": 2}])
         self.assertTrue(got[6])
+
+    def test_two_boxes_of_one_feature_are_ticked_apart(self):
+        got = ask(SHEET + """
+const [, d] = hero('fighter', [rider(), rider(EMBER), rider(EMBER), pool]);
+const all = acts.extrasFor(d);
+console.log(JSON.stringify([new Set(all.map((x) => x.key)).size, all.map((x) => x.name)]));""")
+        self.assertEqual(got, [3, ["Cinder"] * 3])
 
     def test_a_stance_is_paid_for_on_the_way_in_only(self):
         got = ask(SHEET + """
@@ -274,10 +290,12 @@ class InTheHand(Casting):
         page.evaluate(FALLS, luck)                 # once a page: dice are drawn some at a time
         return page
 
-    def test_a_miss_costs_nothing(self):
+    def test_a_natural_1_costs_nothing_and_the_box_says_that_no_other_miss_is_free(self):
         page = self.attacks(0)
-        self.assertIn("1 of the 2 Embers", self.blow(page))
-        self.told(page, "A miss, so nothing was spent")
+        said = self.blow(page)
+        self.assertIn("1 of the 2 Embers", said)
+        self.assertIn("also when the total misses. Only a natural 1 spends nothing", said)
+        self.told(page, "A natural 1 misses, so nothing was spent")
         self.assertEqual(self.embers(), 2)
 
     def test_a_hit_takes_the_price_and_an_empty_pool_shuts_the_box(self):
@@ -288,6 +306,114 @@ class InTheHand(Casting):
             page.wait_for_timeout(800)
         self.assertIn("no Embers left", self.blow(page))
         self.assertEqual(self.embers(), 0)
+
+
+
+COST = {"resource": "Embers", "amount": 1}
+FULL = {"id": "ash-guard", "name": "Ash Guard", "kind": "subclass", "class": "fighter", "ruleset": "2024", "features": [
+    {"id": "cinder", "name": "Cinder Blow", "level": 3, "text": "A blow of cinders.", "effects": [
+        {"type": "resource", "name": "Embers", "max": "4", "recharge": "long"},
+        {"type": "damage_rider", "trigger": "on_hit", "dice": "2d8", "damageType": "fire"},
+        {"type": "damage_rider", "trigger": "on_hit", "dice": "3d8", "damageType": "fire", "cost": COST}]},
+    {"id": "scare", "name": "Ash Cloud", "level": 3, "text": "A cloud.", "effects": [
+        {"type": "hit_effect", "save": {"ability": "wis", "dc": "str"}, "conditions": ["frightened"], "once": True, "cost": COST}]},
+    {"id": "warm", "name": "Warm Coals", "level": 3, "text": "Coals.", "effects": [
+        {"type": "self_help", "gives": "heal", "amount": "2d6 + 3", "when": "bonus", "cost": COST}]},
+    {"id": "coat", "name": "Coat of Ash", "level": 3, "text": "A coat.", "effects": [{"type": "self_help", "gives": "temp", "amount": "level", "when": "kill"}]},
+    {"id": "veil", "name": "Veil", "level": 3, "text": "A veil.", "effects": [
+        {"type": "toggle", "key": "veil", "name": "Veil", "default": "off", "endsOnRest": True, "action": "bonus", "cost": COST,
+         "options": [{"key": "off", "label": "Down"}, {"key": "on", "label": "Up"}]},
+        {"type": "ac_bonus", "value": 2, "needsArmor": False, "requiresToggle": "veil:on"}]}]}
+
+
+class PressedInTheBrowser(Casting):
+    """Every button of a priced rule, pressed where a player presses it."""
+
+    def embers(self):
+        return (self.kim().get("resourceState") or {}).get("Embers", 4)
+
+    def hero(self, door=None, **more):
+        self.keep("homebrew", FULL)
+        self.caster("fighter", 5, [], classes=[{"class": "fighter", "subclass": "ash-guard", "level": 5}], **more)
+        return self.book(door=door)
+
+    def press(self, page, name):
+        page.click(f"main button[aria-label='Use {name}']")
+
+    def test_a_save_on_a_hit_says_its_dc_and_takes_its_price_until_none_is_left(self):
+        page = self.hero("features", hp={"current": 5, "max": 44, "temp": 0})
+        self.assertIn("After a hit, once a turn: WIS save, DC 14, or frightened until the end of your next turn", page.inner_text("main"))
+        for left in (3, 2, 1, 0):
+            self.press(page, "Ash Cloud")
+            self.came(self.embers, left)
+            page.wait_for_timeout(500)
+        self.told(page, "Ash Cloud used: WIS save, DC 14, or frightened")
+        self.press(page, "Ash Cloud")
+        self.told(page, "Not enough Embers")
+        self.assertEqual((self.embers(), self.kim()["hp"]["current"]), (0, 5))
+
+    def test_healing_is_rolled_written_down_and_paid_for(self):
+        page = self.hero("features", hp={"current": 0, "max": 44, "temp": 0}, deathSaves={"successes": 1, "failures": 2})
+        self.press(page, "Warm Coals")                 # each die shows a 4: see book()
+        self.came(lambda: self.kim()["hp"]["current"], 11)
+        self.assertEqual((self.embers(), self.kim()["deathSaves"]), (3, {"successes": 0, "failures": 0}))
+        self.told(page, "Warm Coals: 11 Hit Points back")
+        self.press(page, "Coat of Ash")
+        self.came(lambda: self.kim()["hp"]["temp"], 5)
+        self.told(page, "Coat of Ash: 5 temporary Hit Points")
+        self.assertEqual((self.embers(), self.kim()["hp"]["current"]), (3, 11), "what is free takes nothing")
+        page.wait_for_timeout(500)
+        self.press(page, "Coat of Ash")
+        self.told(page, "Temporary Hit Points do not add up")
+        self.assertEqual(self.kim()["hp"]["temp"], 5)
+
+    def test_at_full_hit_points_nothing_is_taken(self):
+        page = self.hero("features", hp={"current": 44, "max": 44, "temp": 0})
+        self.press(page, "Warm Coals")
+        self.told(page, "You are at full Hit Points, so nothing was used")
+        self.assertEqual((self.embers(), self.kim()["hp"]["current"]), (4, 44))
+
+    def test_a_stance_with_a_price_is_paid_for_on_the_way_in(self):
+        page = self.hero("features")
+        stands = lambda: (self.kim().get("toggles") or {}).get("veil")
+        self.assertIn("Entering it takes a Bonus Action and 1 Embers.", page.inner_text("main"))
+        for way, now, left in (("Up", "on", 3), ("Down", "off", 3), ("Up", "on", 2)):
+            page.click(f"main .stance button:text-is('{way}')")
+            self.came(stands, now)
+            self.assertEqual(self.embers(), left, way)
+            self.until(page, "(w) => [...document.querySelectorAll('main .stance button')].find((b) => b.innerText === w).getAttribute('aria-pressed') === 'true'", way)
+            page.wait_for_timeout(500)
+        self.assertEqual(page.crashed, [])
+
+    def test_a_stance_that_cannot_be_paid_for_stays_down(self):
+        page = self.hero("features", resourceState={"Embers": 0})
+        page.click("main .stance button:text-is('Up')")
+        self.told(page, "No Embers left")
+        self.assertNotEqual((self.kim().get("toggles") or {}).get("veil"), "on")
+
+    def test_the_free_dice_and_those_with_a_price_are_two_boxes(self):
+        """They are of one feature and have one name. A tick on the free ones took the price as well."""
+        page = self.hero("attacks")
+        def ready(*boxes):
+            page.click("main button[aria-label='Roll Unarmed Strike']")
+            page.wait_for_selector(f"{SHUTTER} .extra")
+            all_ = page.locator(f"{SHUTTER} .extra input")
+            for i in boxes:
+                all_.nth(i).check()
+            on = [all_.nth(i).is_checked() for i in range(all_.count())]
+            page.click(f"{SHUTTER} .f-main")
+            page.wait_for_timeout(800)
+            return on
+        page.click("main button[aria-label='Roll Unarmed Strike']")
+        names = page.locator(f"{SHUTTER} .extra input").evaluate_all("(l) => l.map((n) => n.getAttribute('aria-label'))")
+        self.assertEqual(names, ["Cinder Blow, 2d8", "Cinder Blow, 3d8, with a price"])
+        self.fits(page, f"{SHUTTER} .extras")
+        page.keyboard.press("Escape")
+        page.wait_for_selector(SHUTTER, state="detached")
+        self.assertEqual((ready(0), self.embers()), ([True, False], 4))
+        self.assertEqual((ready(1), self.embers()), ([True, True], 3), "the free ones are on every hit, so their box stays ticked")
+        self.assertEqual((ready(), self.embers()), ([True, False], 3), "and the price is for one hit")
+        self.assertEqual(page.crashed, [])
 
 
 if __name__ == "__main__":

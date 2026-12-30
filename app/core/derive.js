@@ -21,6 +21,7 @@ import {
   SIZES, isExhaustion, exhaustionSlows, pounds, ABILITY_NAMES,
 } from './rules2024.js';
 import { isActive, oddWord, resolveFormula } from './formula.js';
+import { sumWords } from './dice.js';
 import { conditionRules } from './conditions.js';
 import { keysOf, readRolls, tiltsOf } from './tilts.js';
 import { asFeatures, sound } from './given.js';
@@ -691,15 +692,16 @@ export function derive(character, sources = {}) {
     const said = String((Array.isArray(e.amount) ? atSteps(e.amount, level) : e.amount) || 0)
       .replace(/[a-z_]+/gi, (w) => (/^d$/i.test(w) ? w : classFormula(w, level, e._from?.columns) ?? w));
     const dice = said.match(/\d*d\d+/gi) || [];
-    const flat = Math.max(0, Math.floor(amount({ _from: e._from }, said.replace(/\d*d\d+/gi, '0'))));
-    const mends = dice.length ? [...dice, ...(flat ? [flat] : [])].join(' + ') : String(Math.max(e.min ?? 0, flat));
+    const flat = Math.floor(amount({ _from: e._from }, said.replace(/\d*d\d+/gi, '0')));
+    // The least it gives holds for what the dice show, so it goes along as `min` (mend() in heroacts.js).
+    const mends = dice.length ? sumWords(dice, flat) : String(Math.max(e.min ?? 0, flat));
     if (mends !== '0') actions.push({ ...e, mends, name: e.name || e._from?.name, from: e._from?.name, action: /^(?:bonus|action|magic)$/.test(e.when) ? e.when : 'free' });
   }
   // "1d10 + dex" off the damage, as a number the fight can throw. Plain dice stay as they are.
   const lessOf = (e) => { const said = e.response?.dice;
     if (typeof said !== 'string' || !/[a-z]{2,}/i.test(said)) return e;
     const dice = said.match(/\d*d\d+/gi) || [];
-    return { ...e, response: { ...e.response, dice: [...dice, Math.max(0, amount({ _from: e._from }, said.replace(/\d*d\d+/gi, '0')))].join(' + ') } }; };
+    return { ...e, response: { ...e.response, dice: sumWords(dice, amount({ _from: e._from }, said.replace(/\d*d\d+/gi, '0'))) } }; };
   const reactions = byType('reaction_option').map((e) => ({ ...lessOf(e), from: e._from?.name }));
   const rollTables = byType('roll_table').map((e) => ({ ...e, from: e._from?.name }));
   const triggers = byType('trigger').map((e) => ({ ...e, from: e._from?.name }));

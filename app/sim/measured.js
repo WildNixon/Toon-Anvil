@@ -36,8 +36,10 @@ export const WRITTEN = 'written-1';
  *      nobody carried the arms and armour a subclass trains them with
  *   2  help for friends is played, and only what came of it is counted (friends.js); foes are read in
  *      full (foes.js); what a hero is trained with is carried where it is better (hero.js)
+ *   3  an aura of advantage on saves counts for the hero too, when it says so. What comes of itself after a hit or
+ *      a kill, prices of extra dice and stances of a minute are played, which only homebrew has. No standard hero moved
  */
-const WRITTEN_MEASURE = 2;
+const WRITTEN_MEASURE = 3;
 
 /** 0.0512 -> "5": how many points off, without a sign. Beside a `band` it is on the same side of it as the number is: "5.1", for "5" would stand in both groups. */
 export function inPoints(n, band = null) {

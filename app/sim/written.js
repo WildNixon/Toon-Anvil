@@ -313,8 +313,9 @@ function fight(F) {
   const coming = () => (alive(foes).reduce((n, f) => n + f.kit.blow, 0) * F.reach) / Math.max(1, alive(party).length);
   /** How many blows come to each of them in a round. */
   const blows = () => (alive(foes).reduce((n, f) => n + Math.max(1, f.kit.swings.length), 0) * F.reach * 0.65) / Math.max(1, alive(party).length);
-  /** How many turns the fight still has, as the hero reckons: what the foes have left by what the party does in a round. */
-  const turnsLeft = () => Math.max(1, (alive(foes).reduce((n, f) => n + f.hp, 0) + (wave ? wave.foes.reduce((n, f) => n + f.hp, 0) : 0)) / (alive(party).length * table.swings * table.damage * 0.65 || 1));
+  /** How many turns the fight still has, as the hero reckons: what the foes have left by what the party does in a round. `mine` is the hero's part of it, where that is known. */
+  const turnsLeft = (mine = null) => Math.max(1, (alive(foes).reduce((n, f) => n + f.hp, 0) + (wave ? wave.foes.reduce((n, f) => n + f.hp, 0) : 0))
+    / ((mine === null ? alive(party).length * table.swings * table.damage * 0.65 : (alive(party).length - 1) * table.swings * table.damage * 0.65 + mine) || 1));
   /** Whom it is given: { a, worth } of each friend that has something of it, the best first. */
   const receivers = (h, foe, to = h.to) => {
     const m = h.amount?.mean || 0;
@@ -395,14 +396,15 @@ function fight(F) {
   };
 
   /* ---- what the hero gets of their own ---- */
+  const mendMean = (a) => Math.max(a.min || 0, diceOf(a.mends).mean);
   /** What it does for the hero now: what is missing, or temporary Hit Points that the rest of the fight would take. They do not add up. */
   const mendWorth = (a) => {
-    const { mean } = diceOf(a.mends);
+    const mean = mendMean(a);
     return pc.hp <= 0 ? 0 : a.gives === 'temp' ? Math.min(Math.max(0, mean - (pc.temp || 0)), turnsLeft() * coming()) : Math.min(mean, pc.max - pc.hp);
   };
   const mendNow = (a) => {
     if (a.cost && !spend(a.cost.resource, a.cost.amount || 1)) return;
-    const n = throwDice(diceOf(a.mends), lendRng());
+    const n = Math.max(a.min || 0, throwDice(diceOf(a.mends), lendRng()));
     if (a.gives === 'temp') pc.temp = Math.max(pc.temp || 0, n); else heal(pc, n);
     bump(cov.effectTypes, 'self_help');
     bump(cov.features, a.name);
@@ -413,7 +415,7 @@ function fight(F) {
     for (const [i, a] of (sheet.actions || []).entries()) {
       if (!a.mends || a.action || a.when !== when || ((a.once || a.cost) && mended.has(i)) || !payable(a.cost)) continue;
       const worth = mendWorth(a);
-      if (worth <= 0 || (a.cost && worth < diceOf(a.mends).mean / 2)) continue;
+      if (worth <= 0 || (a.cost && worth < mendMean(a) / 2)) continue;
       mended.add(i);
       mendNow(a);
     }
@@ -527,7 +529,8 @@ function fight(F) {
     const hard = danger() >= 0.4;
     for (const a of sheet.actions || []) {
       if (a.lends?.some((h) => h.forgo)) continue;
-      if ((a.action || 'action') !== economy || (surge && a.magic) || (a.cost && !hard) || !canAfford(sheet, a.cost)) continue;
+      // One that comes of itself, after a hit or a kill, takes no part of the turn and is never pressed: its action is null.
+      if ((a.action === undefined ? 'action' : a.action) !== economy || (surge && a.magic) || (a.cost && !hard) || !canAfford(sheet, a.cost)) continue;
       const worth = actWorth(a, foe);
       if (worth > 0 && (!best || worth > best.worth)) best = { kind: 'act', act: a, worth };
     }
@@ -592,7 +595,6 @@ function fight(F) {
    * is weighed gives nothing, and is not entered.
    */
   const stanceGives = (key, on, takes) => {
-    const turns = Math.min(10, turnsLeft());
     const [before, was, bonus] = [character.toggles, sheet, bonusLeft];
     const worth = () => {
       const { pick, side } = plan(weakest());
@@ -600,7 +602,11 @@ function fight(F) {
       const crits = pick?.kind === 'attack' ? ((21 - (sheet.critRange || 20)) / 20) * average(String(pick.atk.damage)) * (pick.atk.perAction || 1) : 0;
       return (pick?.worth || 0) + (side?.worth || 0) + crits;
     };
-    const stay = worth() - harmTo();
+    const [does, harm] = [worth(), harmTo()];
+    const stay = does - harm;
+    // Who strikes hard ends the fight sooner, and who falls has no more turns. Reckoned as an ally, a hero with two stances saw 8 turns
+    // where there were 5, and a third that nobody had to enter made them weaker (48 dice).
+    const turns = Math.max(1, Math.min(10, turnsLeft(does), (pc.hp + (pc.temp || 0)) / (harm || 1)));
     character.toggles = { ...before, [key]: on };
     sheet = hero.sync();
     const then = worth() - harmTo();

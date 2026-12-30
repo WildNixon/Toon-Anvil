@@ -61,7 +61,9 @@ const own = brew('fighter', { type: 'damage_rider', dice: '3d8', damageType: 'fo
   { type: 'action_option', name: 'P', action: 'bonus', cost: null, save: { ability: 'wis', dc: 'spell' }, conditions: ['stunned'] });
 const answer = await judge(own, { campaign: 'written-1' });
 out.moved = answer.applied.length > 0;
-const hash = (x) => createHash('md5').update(JSON.stringify(x)).digest('hex');
+// An answer says which measure it is of. The pins are of what it says beside that: a raise that moves no pinned hero leaves them.
+const hash = (x) => createHash('md5').update(JSON.stringify({ ...x, by: { ...x.by, measure: 2 } })).digest('hex');
+out.by = answer.by;
 out.answer = hash(answer);
 // Of a caster: one that is conjured and thrown, two for the bonus action, one that holds a foe,.
 const magic = brew('druid', { type: 'always_prepared_spells', byLevel: { 3: ['Produce Flame', 'Healing Word', 'Spiritual Weapon'], 7: ['Banishment'] } });
@@ -71,6 +73,7 @@ out.magic = hash(await judge(magic, { campaign: 'written-1' }));
         for what, worth in {"dDmg": 0.2, "dSurv": 0.25, "dCtl": 0.4, "rms": 0.295804, "all": 0.283333}.items():
             self.assertAlmostEqual(parts[what], worth, places=5, msg=what)
         self.assertTrue(got["moved"], "the search is in the answer too")
+        self.assertEqual(got["by"], {"campaign": "written-1", "measure": 3})
         self.assertEqual(got["answer"], PINNED_ANSWER, "answers kept from the written campaign would say something else now")
         self.assertEqual(got["magic"], PINNED_MAGIC, "and so would those of a caster")
 
@@ -541,7 +544,7 @@ PINNED_WRITTEN = {
     "wizard": "adc2f520cfe34de11e037b043ad84ba7",
 }
 
-# Moved with measure 2, as the twelve above.
+# Moved with measure 2, as the twelve above. Measure 3 moved none of all these: what it plays anew no standard hero has.
 # Whole answers of judge() in the written campaign, the first with its search and its check: a fighter's and a druid's.
 PINNED_ANSWER = "f939ddd566bc2eb63d07a2d66d9e2023"
 PINNED_MAGIC = "5d355312b9ded5feef9cb407ad84b22b"

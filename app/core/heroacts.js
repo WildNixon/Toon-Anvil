@@ -72,13 +72,19 @@ const MARKS = {
 /**
  * The dice this hero can add to a hit, besides Divine Smite, which is paid for
  * (smites() in spellcast.js): [{key, name, dice, type, when, once, always, fits}].
+ * `key` is of one box alone, `name` can stand on two.
  * One with a price has `cost` too, and `off` when nothing is left to pay it with.
  */
 export function extrasFor(d) {
+  const keys = new Set();
   const out = (d.damageRiders || []).filter((r) => r.dice).map((r) => {
-    const known = RIDERS[r.source];
+    const known = Object.hasOwn(RIDERS, r.source) ? RIDERS[r.source] : null;
     const name = known?.name || r.source || 'Extra damage';
-    return { key: name, name, dice: r.dice, type: r.damageType || null, once: Boolean(r.oncePerTurn),
+    // One feature can have dice for nothing and dice with a price: each is a box of its own.
+    let key = [name, r.dice, r.cost ? JSON.stringify(r.cost) : ''].join('|');
+    while (keys.has(key)) key += '|';
+    keys.add(key);
+    return { key, name, dice: r.dice, type: r.damageType || null, once: Boolean(r.oncePerTurn),
       when: r.oncePerTurn ? 'once a turn' : 'on a hit',
       // What somebody laid on them is in every hit it is for.
       always: r.given, fits: r.weapons === 'any' ? weapon : () => true, ...known,
@@ -94,17 +100,19 @@ export function extrasFor(d) {
   return out;
 }
 
+/** The app does not know the foe's Armor Class when the dice fall, so only a natural 1 is surely a miss (swing() in extras.js). */
+const ALSO = 'also when the total misses. Only a natural 1 spends nothing';
 /** What a price is just now: { when, off }. A pool this hero does not have is not charged, as in useAction(). */
 function priceOf(d, cost) {
   if (cost.slot) {
     const slot = pickSlot(d.spellcasting, cost.slot);
-    return { off: !slot, when: slot ? `after a hit. Rolling with it spends a level ${slot.level} slot` : `no slot of level ${cost.slot} or higher left` };
+    return { off: !slot, when: slot ? `after a hit. Rolling with it spends a level ${slot.level} slot, ${ALSO}` : `no slot of level ${cost.slot} or higher left` };
   }
   const pool = d.resources.find((r) => r.name === cost.resource);
   const n = cost.amount || 1;
   return !pool ? { off: false, when: `after a hit. It costs ${n} ${cost.resource}, which this sheet does not count` }
     : pool.current < n ? { off: true, when: `${pool.current ? `needs ${n} ${cost.resource}, and only ${pool.current} is left` : `no ${cost.resource} left`}` }
-      : { off: false, when: `after a hit. Rolling with it spends ${n} of the ${pool.current} ${cost.resource} left` };
+      : { off: false, when: `after a hit. Rolling with it spends ${n} of the ${pool.current} ${cost.resource} left, ${ALSO}` };
 }
 
 /** Pay for the extra dice of one hit: {patch, events}, or {error}. */
@@ -137,7 +145,7 @@ export function setStance(hero, d, key, value) {
   const t = d.toggles.find((x) => x.key === key);
   const now = d.toggleState[key] ?? t?.default;
   // One of homebrew says its own price. It is paid for entering it, and not for changing about within it.
-  const cost = STANCE_COST[key] || (t?.cost && { ...t.cost, on: now === t.default ? value : null });
+  const cost = (Object.hasOwn(STANCE_COST, key) && STANCE_COST[key]) || (t?.cost && { ...t.cost, on: now === t.default ? value : null });
   let paid = { events: [] };
   if (cost && value === cost.on && now !== value && d.resources.some((r) => r.name === cost.resource)) {
     paid = spendResource(hero, d, cost.resource, cost.amount);
@@ -192,13 +200,14 @@ export function useAction(a, hero, d, rng) {
 
 /** What the hero gives themselves: rolled, written down and said. Temporary Hit Points do not add up. */
 function mend(a, hero, d, paid, rng) {
-  const got = roll(a.mends, { rng }).total;
-  const [now, had] = [Number(hero.hp?.current) || 0, Number(hero.hp?.temp) || 0];
+  const got = Math.max(Number(a.min) || 0, roll(a.mends, { rng }).total);
+  // Who has no Hit Points written down has all of them: derive() says so, and the sheet shows it.
+  const [now, had] = [d.hp.current, Number(hero.hp?.temp) || 0];
   if (a.gives !== 'temp' && now >= d.hp.max) return { error: 'You are at full Hit Points, so nothing was used' };
   const back = Math.min(got, d.hp.max - now);
   const hp = a.gives === 'temp' ? gainTemp(hero, got).hp : { ...hero.hp, current: now + back };
   return {
-    patch: { hp, ...(paid.resourceState ? { resourceState: paid.resourceState } : {}), ...(a.gives !== 'temp' && !now ? { deathSaves: { successes: 0, failures: 0 } } : {}) },
+    patch: { hp, ...(paid.resourceState ? { resourceState: paid.resourceState } : {}), ...(a.gives !== 'temp' && !now && back ? { deathSaves: { successes: 0, failures: 0 } } : {}) },
     events: [...paid.events, { type: 'homebrew_trigger', payload: { feature: a.name, result: 'used' } },
       ...(a.gives === 'temp' ? [] : [{ type: 'healed', payload: { target: d.name, amount: back } }])],
     told: [{ tone: 'ok', text: a.gives === 'temp' ? (had >= got ? `${a.name}: ${got}, and you keep the ${had} you have. Temporary Hit Points do not add up` : `${a.name}: ${got} temporary Hit Points`)
@@ -211,7 +220,7 @@ const WHEN = { hit: 'After a hit', kill: 'When you bring a foe to 0 Hit Points',
 /** What a button of these two kinds does and when, for beside it, or null for any other: its feature has the words. */
 export function actionSays(a) {
   if (a.hits) return `After a hit${a.once === false ? '' : ', once a turn'}: ${String(a.save?.ability || '').toUpperCase()} save, DC ${a.saveDc ?? 'from the DM'}, or ${(a.conditions || []).join(' and ')}${(a.conditions || []).every((c) => /^prone$/i.test(c)) ? '' : ' until the end of your next turn'}`;
-  return a.mends ? `${WHEN[a.when] || ''}${a.once ? ', once a turn' : ''}: ${a.mends} ${a.gives === 'temp' ? 'temporary Hit Points' : 'Hit Points back'}` : null;
+  return a.mends ? `${WHEN[a.when] || ''}${a.once ? ', once a turn' : ''}: ${a.mends}${a.min && /d/.test(a.mends) ? `, at least ${a.min},` : ''} ${a.gives === 'temp' ? 'temporary Hit Points' : 'Hit Points back'}` : null;
 }
 
 /** Who says so: {up, down}, the names for the card. */

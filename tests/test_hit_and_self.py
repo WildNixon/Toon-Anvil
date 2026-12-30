@@ -57,6 +57,22 @@ out.empty = same(none, play('fighter', [self({ cost: EMBER }), pool('0')]));
 """)
         self.assertEqual([k for k, v in got.items() if v is not True], [])
 
+    def test_what_comes_of_itself_takes_no_part_of_the_turn(self):
+        """It was pressed as an action: heroes gave up their attacks for what a kill or a hit gives, and laid a condition without a hit."""
+        got = fights("""
+const o = { seeds: 6, maxLevel: 10 }; const none = play('fighter', NONE, o);
+for (const [when, gives] of [['kill', 'heal'], ['hit', 'temp'], ['turn', 'heal'], ['initiative', 'heal']]) {
+  const p = play('fighter', [self({ when, gives, amount: '6d8' })], o);
+  out[when] = p.hits > none.hits - 0.02 && p.hurt < none.hurt;
+}
+const { priced } = await import(app + 'sim/fitted.js');
+const unarmed = (effect) => runCampaign({ classId: 'wizard', subclassId: 'probe', seed: 1, ...rest, maxLevel: 6, campaign, sources: { ...sources, homebrew: [brew('wizard', effect)] },
+  fit: (sheet) => ({ ...priced(sheet), attacks: [] }) }).coverage.features.P || 0;
+out.never = [hit({ conditions: ['stunned'] }), self({ when: 'hit', gives: 'heal', amount: '6d8' })].map(unarmed);
+out.pressed = unarmed(self({ when: 'action', gives: 'heal', amount: '6d8' })) > 0;
+""")
+        self.assertEqual(got, {"kill": True, "hit": True, "turn": True, "initiative": True, "never": [0, 0], "pressed": True})
+
     def test_the_first_campaign_plays_neither_and_says_so(self):
         got = fights("""
 const { inert, executableSplit } = await import(app + 'sim/executable.js');
@@ -195,6 +211,85 @@ console.log(JSON.stringify([bad(hit), bad(self), bad({ ...hit, save: null }), ba
   describeEffect({ ...hit, cost: { resource: 'Embers', amount: 1 } }), describeEffect(self)]));""")
         self.assertEqual(got[:8], [[], [], ["save"], ["save"], ["conditions"], ["gives"], ["when"], ["amount"]])
         self.assertEqual(got[8:], ["On a hit, once a turn: WIS save or prone - 1 Embers", "Hit Points back for the hero: 1d6. When the hero hits"])
+
+    def test_who_has_no_hit_points_written_down_has_all_of_them(self):
+        """The sheet showed them whole, and a press of the button left them with what it had rolled."""
+        got = ask(SHEET + """
+const heal = { type: 'self_help', gives: 'heal', amount: '2d6', when: 'bonus', cost: { resource: 'Embers', amount: 2 } };
+console.log(JSON.stringify([undefined, {}, { current: null }].map((hp) => { const [c, d] = hero('fighter', [heal, pool], { hp }); const r = acts.useAction(d.actions[0], c, d); return [d.hp.current === d.hp.max, r.error || null, r.patch?.hp.current > 0]; })));""")
+        full = "You are at full Hit Points, so nothing was used"
+        self.assertEqual(got, [[True, full, False], [True, full, False], [False, None, True]])
+
+    def test_a_sum_with_dice_is_rolled_as_it_is_said(self):
+        got = ask(SHEET + """
+const { average, sumWords } = await import(app + 'core/dice.js');
+const of = (more, scores = {}) => { const [c, d] = hero('fighter', [{ type: 'self_help', gives: 'heal', when: 'bonus', amount: '1d6', ...more }], { hp: { current: 0 }, deathSaves: { successes: 1, failures: 1 } });
+  if (scores.cha) { c.abilities.cha = scores.cha; }
+  return [c, scores.cha ? derive(c, { classes, equipment, srdEffects, homebrew: [{ id: 'b', name: 'B', kind: 'subclass', class: 'fighter', features: [{ id: 'f', name: 'Cinder', level: 3, text: 'x', effects: [{ type: 'self_help', gives: 'heal', when: 'bonus', amount: '1d6', ...more }] }] }], species: [], backgrounds: [], feats: [] }) : d]; };
+const low = { die: () => 1, float: () => 0 };
+const back = ([c, d]) => { const r = acts.useAction(d.actions[0], c, d, low); return [d.actions[0].mends, r.patch.hp.current, Boolean(r.patch.deathSaves)]; };
+const hit = { type: 'reaction_option', name: 'R', trigger: 'takes_damage', response: { kind: 'reduce_damage', dice: '1d10 + cha' } };
+console.log(JSON.stringify([back(of({ amount: '2d6-10' })), back(of({ amount: '1d6 + cha' }, { cha: 6 })), back(of({ amount: '1d6 - cha' }, { cha: 6 })), back(of({ amount: '1d6', min: 4 })), acts.actionSays(of({ amount: '1d6', min: 4 })[1].actions[0]),
+  average('2d6 - 10'), sumWords([], -3), hero('fighter', [hit])[1].reactions[0].response.dice]));""")
+        self.assertEqual(got, [["2d6 - 10", 0, False], ["1d6 - 2", 0, False], ["1d6 + 2", 3, True], ["1d6", 4, True], "As a Bonus Action: 1d6, at least 4, Hit Points back", -3, "0", "1d10 + 2"])
+
+
+@unittest.skipUnless(NODE, "needs node")
+class OutOfAPastedFile(unittest.TestCase):
+    """A file can hold anything. What the check lets through must not throw anywhere later."""
+
+    def test_whatever_passes_the_check_can_be_shown(self):
+        got = ask(SHEET + """
+const { EFFECT_TYPES, validateEffect, describeEffect } = await import(app + 'homebrew/effects.js');
+const { sheetHtml } = await import(app + 'homebrew/sheet.js'); const { fromJson } = await import(app + 'homebrew/read-json.js');
+const odd = ['prone', [null], [{}], {}, ['banana'], 'constructor', 'toString', true, 7, [[1, 2]], [[null, null]], [[1, 'constructor']], { ability: ['wis'] }, { ability: 'wis', dc: ['str'] },
+  { resource: {}, amount: 1 }, 'on', [null, null], { 3: 'x' }, { 3: [null] }, [], null];
+const bad = []; let passed = 0;
+const tries = (what, f) => { try { f(); } catch (e) { bad.push(`${what}: ${e.message}`); } };
+for (const [type, t] of Object.entries(EFFECT_TYPES)) for (const field of new Set([...Object.keys({ ...t.fields, ...t.measured, ...t.example }), 'name', 'text', 'cost', 'min', 'requiresToggle'])) for (const v of odd) {
+  const e = { type, ...t.example, [field]: v }; const what = `${type}.${field} = ${JSON.stringify(v)}`; let wrong = [];
+  tries(`check ${what}`, () => { wrong = validateEffect(e); });
+  if (wrong.length) continue;
+  passed += 1;
+  tries(what, () => {
+    describeEffect(e);
+    const brew = { id: 'b', name: 'B', kind: 'subclass', class: 'fighter', features: [{ id: 'f', name: 'Cinder', level: 3, text: 'x', effects: [e] }] };
+    const [c, d] = hero('fighter', [e], { hp: { current: 5 } });
+    for (const a of d.actions) { acts.actionSays(a); acts.useAction(a, c, d); }
+    acts.extrasFor(d); d.toggles.forEach(acts.stanceSays);
+    sheetHtml(brew, 5, { classes, equipment, srdEffects, homebrew: [brew], species: [], backgrounds: [], feats: [] });
+    fromJson(JSON.stringify(brew));
+  });
+}
+console.log(JSON.stringify([bad.slice(0, 5), bad.length, passed > 500, validateEffect({ type: 'constructor' }).length]));""")
+        self.assertEqual(got, [[], 0, True, 1])
+
+    def test_one_bad_word_does_not_lose_the_rest_of_the_file(self):
+        got = ask("""
+const { fromJson } = await import(app + 'homebrew/read-json.js');
+const ok = { type: 'ac_bonus', value: 1 };
+const effects = [ok, { type: 'initiative_bonus', value: 'constructor' }, { type: 'self_help', gives: 'heal', when: 'hit', amount: 'toString' },
+  { type: 'hit_effect', save: { ability: ['wis'] }, conditions: ['prone'] }, { type: 'hit_effect', save: { ability: 'wis', dc: ['str'] }, conditions: ['prone'] },
+  { type: 'hit_effect', save: { ability: 'wis', dc: 'str' }, conditions: 'prone' }, { type: 'hit_effect', save: { ability: 'wis' }, conditions: ['banana'] },
+  { type: 'self_help', gives: ['temp'], when: 'hit', amount: '1d6' }, { type: 'toggle', key: 'a', name: 'A', options: 'on' }, { type: 'toggle', key: 'a', name: 'A', options: [null, null] }];
+const got = fromJson(JSON.stringify({ name: 'B', class: 'fighter', features: [{ name: 'Cinder', level: 3, text: 'A blow.', effects }] }));
+const find = (x) => (Array.isArray(x) ? x.flatMap(find) : x && typeof x === 'object' ? [...(x.effects || []), ...Object.values(x).flatMap(find)] : []);
+console.log(JSON.stringify([...new Set(find(got).map((e) => JSON.stringify(e)))]));""")
+        self.assertEqual([json.loads(x) for x in got], [{"type": "ac_bonus", "value": 1}])
+
+    def test_sums_have_a_ceiling_and_dice_are_only_added(self):
+        got = ask("""
+const { effectProblems } = await import(app + 'homebrew/effects.js');
+const wrong = (e) => effectProblems(e).map((p) => p.say).join();
+const self = (amount) => wrong({ type: 'self_help', gives: 'heal', when: 'hit', amount }); const more = (type, value) => wrong({ type, value });
+console.log(JSON.stringify([
+  ['2*1d6', '1d6*3', '(1d6 + 1) * 2', '10 - 1d6', '1000000000', '99999999*level', '99d12', '1d6 + 900 / level'].map(self),
+  ['2d6 + 3', '2d6-10', '1d6 + 2d4 + cha', '1d8 + 2 * pb', 'level * 5', 'pb', '1d6 + (level / 2)'].map(self),
+  [more('hp_bonus', '99999999*level'), more('speed_bonus', '99999999*level'), more('hp_bonus', '4000 / level'), more('save_bonus', [[1, '99*pb']]), wrong({ type: 'reaction_option', name: 'R', response: { kind: 'reduce_damage', dice: '2*1d6' } })],
+  [more('hp_bonus', '2 * level'), more('hp_bonus', 'level * con'), more('save_bonus', 'pb'), more('initiative_bonus', 'level'), more('speed_bonus', '5 * pb'), more('attack_bonus', 'pb + cha'), wrong({ type: 'reaction_option', name: 'R', response: { kind: 'reduce_damage', dice: '1d10 + dex + level' } })]]));""")
+        for said in (*got[0], *got[2]):
+            self.assertRegex(said, r"^Dice can only be added|is the most$")
+        self.assertEqual(set(got[1] + got[3]), {""})
 
 
 if __name__ == "__main__":
