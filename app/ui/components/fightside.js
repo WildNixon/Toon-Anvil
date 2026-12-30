@@ -22,6 +22,7 @@ import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import { ABILITY_NAMES, askedOf, nextUp, turnKeyOf } from '../../core/fight.js';
 import { tiltWords } from '../../core/tilts.js';
+import { buzz } from '../buzz.js';
 import { isPhone } from '../layers.js';
 import { cardModel, pushRollCard } from './rollcard.js';
 import { safeRollPayload } from './dicerail.js';
@@ -36,7 +37,6 @@ const myRow = (fight) => {
 };
 /** Which hero, for a seat that has more than one in this fight. */
 const many = (fight) => (fight?.combatants || []).filter(isMine).length > 1;
-const buzz = (ms) => { try { navigator.vibrate?.(ms); } catch { /* not on this device */ } };
 
 /* ------------------------------------------------------------------ */
 /* you are next                                                        */
@@ -310,7 +310,7 @@ function reactBar(fight, c, redraw) {
         toast(`Not sent: ${err.why || err.message || err}. Say it out loud.`, 'bad');
         return;
       }
-      buzz(40);
+      buzz(40, { quiet: true });
       toast('The DM has been told', 'ok');
     } }, `${whose}Reaction!`),
   el('button', { class: 'left-one', type: 'button', 'aria-pressed': String(spent), disabled: Boolean(c.reacted),

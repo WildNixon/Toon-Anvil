@@ -16,6 +16,9 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **A phone that cannot buzz lights up instead.** An iPhone gives a page no way to buzz. Where the
+  phone would, the edge of its screen now lights up once, or twice when the DM asks for something.
+  Whoever asked their device for less motion sees no light; the words stand there for everybody.
 - **What a fight was worth in XP.** When the foes are out, and after the fight, the DM's screen says
   the XP of the foes that were beaten and what that is for each hero. It names a foe with no XP
   written, and says who was not beaten. The DM's Story keeps it. No player is sent it.

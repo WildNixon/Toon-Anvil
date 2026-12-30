@@ -117,7 +117,7 @@ These come before more rules.
 | PU-38 | C10 | Coins are written the same way in the Market and the pack | S | **open** |
 | PU-39 | E3 | An item that counts for nothing says so | S | **open**, after PU-19, which makes most count |
 | PU-40 | E7 | The bar for a turn shows more than 8 spells and 6 attacks, or says what it leaves out | S | **open** |
-| PU-41 | E11 | An iPhone cannot buzz: show it in another way | S | **open** |
+| PU-41 | E11 | An iPhone cannot buzz: show it in another way | S | **done**, not released (`app/ui/buzz.js`: the one place that buzzes). Not tried on a real iPhone |
 | PU-42 | E12 | The XP of a fight is shown | S | **done**, not released |
 | PU-43 | E13 | The DM can give Heroic Inspiration | S | **done**, not released |
 | PU-44 | E14 | A foe's Armor Class is sent to the phones once the fight runs: a switch for it, **off for players** | S | **done**, not released. The DM's own monsters stay in the bestiary everybody may read, unless you keep one back, and their Armor Class is not sent there |

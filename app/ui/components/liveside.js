@@ -28,6 +28,7 @@ import { weatherFor } from '../../core/weather.js';
 import { hourWords } from '../../core/worldtime.js';
 import { standingTone, standingWords } from '../../core/regard.js';
 import { again, db, dataFile, listTogether } from '../../core/db.js';
+import { buzz } from '../buzz.js';
 import * as fightside from './fightside.js';
 import * as checkside from './checkside.js';
 
@@ -244,7 +245,7 @@ export function isMyTurn() {
 export function turnBanner() {
   const mine = isMyTurn();
   if (mine && !wasMyTurn) {
-    try { navigator.vibrate?.(160); } catch { /* not on this device */ }
+    buzz(160);
     // The same edge, for ears and for laptops: a sting where sound is on,
     // and the tab title carries the cue until the next screen paints it.
     sfx.play('your-turn');
