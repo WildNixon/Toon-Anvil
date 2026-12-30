@@ -150,6 +150,24 @@ class Scene(Play):
                 self.over()
                 self.shows(page, "The fight is ", "main")
 
+    def test_the_number_of_two_of_a_kind_is_never_cut_off(self):
+        """Two, four and twelve of them: three sizes of a figure. The number is seen whole, and the kind still begins."""
+        page = self.phone("now", size=(360, 640))
+        self.fight()
+        fight = self.disk("encounters", "current")
+        self.in_room(page)
+        self.quiet(page)
+        for n in (2, 4, 12):
+            foes = [{**fight["combatants"][-1], "id": f"g{i}", "name": f"Goblin Warrior {i}", "init": 1} for i in range(1, n + 1)]
+            party = [c for c in fight["combatants"] if c.get("side") != "enemy"]
+            self.assertEqual(self.request("PUT", "/api/encounters/current", {**fight, "combatants": [*party, *foes]}, token=self.dm).status, 200)
+            self.until(page, "(n) => document.querySelectorAll('.scene-side.is-foes .room-one').length === n", n)
+            got = page.evaluate("""() => [...document.querySelectorAll('.scene-side.is-foes .room-one')].map((b) => {
+              const [name, kind, no] = ['.room-name', '.room-kind', '.room-no'].map((s) => b.querySelector(s)); const [r, k, q] = [name, kind, no].map((x) => x.getBoundingClientRect());
+              return [name.textContent, b.ariaLabel.startsWith(name.textContent + ','), q.left >= r.left - 1 && q.right <= r.right + 1 && no.scrollWidth <= no.offsetWidth, k.width >= 20, r.height < 24]; })""")
+            self.assertEqual(got, [[f"Goblin Warrior {i}", True, True, True, True] for i in range(1, n + 1)])
+        self.assertEqual(page.crashed, [])
+
     def test_what_waits_covers_no_row_of_a_list(self):
         self.caster()
         self.assertEqual(self.request("POST", "/api/table/grant", {"characterId": "kim", "level": 6}, token=self.dm).status, 200)

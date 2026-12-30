@@ -192,6 +192,13 @@ Small things for the fight, the shop sells the last one once, and Mechanics coun
   the foes nobody sees before initiative, and hiding. A new part goes through what came with
   3.16 and after it, for you and one phone.
 
+## [3.18.1] - 2026-12-30
+
+### Fixed
+- **Two foes of one kind can be told apart on a phone.** In the picture of a fight both "Goblin
+  Warrior 1" and "Goblin Warrior 2" read "Goblin...". The number is always seen now, and the kind
+  is what gets shortened.
+
 ## [3.18.0] - 2026-12-30
 
 The DM's side, from the first book to the last session, a helper that writes like your book, and a
