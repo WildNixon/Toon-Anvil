@@ -322,6 +322,44 @@ export function fromMarkdown(source) {
 }
 
 /* ------------------------------------------------------------------ */
+/* a part of a PDF book                                                */
+/* ------------------------------------------------------------------ */
+
+/** The parts every class has, which a book sets as titles and nobody lists. */
+const STOCK = /^(?:class features|hit points|proficiencies|(?:starting )?equipment|quick build|spell ?casting|pact magic)$/i;
+/** What a class says of its magic, title by title: parts of Spellcasting, and no features. */
+export const OF_MAGIC = /^(?:cantrips?(?: known)?|spell slots|spells? known\b.*|spells known of .*|prepar(?:ing|ed)\b.*spells?\b.*|spell ?casting (?:ability|focus)|ritual casting|(?:your )?spellbook|learning spells\b.*)$/i;
+const flat = (s) => plain(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/**
+ * The words of a book's part as the splitter writes them: a title is a line of
+ * its own over its text, or a line between two blank ones, and has no mark on
+ * it. `names` are titles the splitter told by itself, `under` those that stand
+ * below another one. Null when it has marks of its own, or no title was found.
+ */
+export function fromBookPart(source, { names = [], under = [] } = {}) {
+  const src = String(source).replace(/\r\n?/g, '\n');
+  if (/^#{1,6}\s/m.test(src)) return null;
+  const [known, below] = [names, under].map((l) => new Set(l.map(flat).filter(Boolean)));
+  const told = (l) => l.length <= 80 && (known.has(flat(l)) || below.has(flat(l)) || STOCK.test(l) || OF_MAGIC.test(l));
+  // "Insight, Nature, and Survival", "Armor: none" and "Spell save DC = 8" have capitals too, and are no names.
+  const isTitle = (l) => !/^[-*\u2022(|]|[|=]|:\s|\*\*/.test(l) && (told(l) || (looksLikeName(l) && levelLine(l) === null && !/,|:$/.test(l)));
+  const chunks = src.split(/\n[^\S\n]*(?:\n[^\S\n]*)+/).map((c) => c.trim()).filter(Boolean);
+  const alone = (c) => Boolean(c) && !c.includes('\n') && isTitle(c);
+  const long = (c) => Boolean(c) && !alone(c) && (c.length > 40 || c.includes('\n'));
+  let found = 0;
+  const title = (l) => { found += 1; return `${below.has(flat(l)) && !known.has(flat(l)) ? '###' : '##'} ${l}`; };
+  const out = chunks.map((c, i) => {
+    const [first, rest] = [c.split('\n')[0].trim(), c.slice(c.split('\n')[0].length).trim()];
+    // A text that goes on in small letters is a sentence broken over its lines.
+    if (rest) return isTitle(first) && !/^\p{Ll}/u.test(rest) ? `${title(first)}\n\n${rest}` : c;
+    // One that nobody told is a title over a text, or over the title of that text.
+    return alone(c) && (told(c) || long(chunks[i + 1]) || (alone(chunks[i + 1]) && long(chunks[i + 2]))) ? title(c) : c;
+  });
+  return found ? fromMarkdown(out.join('\n\n')) : null;
+}
+
+/* ------------------------------------------------------------------ */
 /* text                                                                */
 /* ------------------------------------------------------------------ */
 

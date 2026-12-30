@@ -17,7 +17,7 @@ import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
 import { bookWords, bring, doorPanel, fromBook, kindWords, useDoor } from './door.js';
 import { blankBrew, contentRow, headFields, leftRows, missing, placeOf, underFeatures, wordsForm } from './correct.js';
-import { idFor, understand } from './reader.js';
+import { CLASS_NAMES, idFor, understand } from './reader.js';
 import { guessedFirst, leftoverRow, leftoverWords, misfiledIn, misfiledWords } from './leftovers.js';
 import {
   blankOrigin, bundledSubclasses, finishedOrigin, isOrigin, openOrigin, originLacks, originLine, originReview, originTouched, otherKindThere, PICKED_AT, readOrigin, removeWords,
@@ -37,8 +37,8 @@ import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
 import { noAnswer, nowReading, readAgain, readingWords, SAY_ELSE, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
-import { balanceButton, balancePanel, bookRead, howGoodFold, libraryRead, measureOne, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
-import { cautionsOf, doubtsOf, isConfirmed, keyOf, leftWords, notJudgedWords, offWords, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
+import { balanceButton, balancePanel, bookRead, classSaved, howGoodFold, libraryRead, measureOne, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
+import { cautionsOf, doubtsOf, isConfirmed, isThatClass, keyOf, leftWords, notJudgedWords, offWords, ownClassOf, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
 import { byOf, inPoints, nameOf, namedBy, STANDARD } from '../sim/measured.js';
 import { recompute, go } from '../app.js';
 
@@ -109,21 +109,25 @@ useDoor({
     container.querySelector('.hb-review .hb-name')?.focus();
   },
   saved: async () => { dropListing = null; await readOwn(); },
-  bookRead,
+  // The answer to an upload counts its classes and does not name them.
+  bookRead: async (book) => bookRead(book.found?.class && missingOf(book).length ? { ...book, classes: await classesOf(book.document) } : book),
   pagesRead,
-  openBook(doc) {
-    showDrop = true;
-    dropListing = null;
-    openDocs.add(doc);
-    draw();
-    container.querySelector('.hb-library')?.scrollIntoView({ block: 'start' });
-  },
+  openBook,
   openDeck(slug) {
     // The Deck marks this book's row, and opens nothing unasked.
     try { sessionStorage.setItem('toonanvil.deckOpenBook', slug); } catch { /* private mode */ }
     go('dm-deck');
   },
 });
+
+/** The library, with this book open in it. */
+function openBook(doc) {
+  showDrop = true;
+  dropListing = null;
+  openDocs.add(doc);
+  draw();
+  container.querySelector('.hb-library')?.scrollIntoView({ block: 'start' });
+}
 
 const onBench = () => (staged ? staged.batch || [staged] : []);
 
@@ -781,16 +785,51 @@ async function readBook(doc) {
   return list.map((rec) => { const page = fromBook(rec); return { rec, page, brew: stage(structuredClone(page), null) }; });
 }
 
+/* A class the app does not have: which one of a book it is, and what waits for it. */
+
+/** The whole classes a book holds, [{ title, page }], in their order there. */
+async function classesOf(doc) {
+  const listed = dropListing?.documents?.find((d) => d.document === doc);
+  if (listed) return listed.other?.class || [];
+  try { return await (await readFrom(`/library/extracted/${encodeURIComponent(doc)}/class.json`)).json(); } catch { return []; }
+}
+/** How many subclasses of a book are for a class that is not here: [{ name, n, row }], `row` being that class in the same book. */
+function missingOf(book) {
+  const all = new Map();
+  for (const { class: cls } of book.subclasses || []) {
+    if (!cls || CLASS_NAMES.includes(cls) || ownClassOf(cls, getState().homebrew)) continue;
+    all.set(cls, (all.get(cls) || 0) + 1);
+  }
+  const has = book.classes || book.other?.class || [];
+  return [...all].map(([cls, n]) => ({ name: fromBook({ class: cls })._otherClass, n, row: has.find((c) => isThatClass(cls, c)) || null }));
+}
+async function openClass(doc, name) {
+  const rows = await classesOf(doc);
+  const at = rows.findIndex((c) => isThatClass(name, c));
+  if (at < 0) { toast(`${name} is no longer in that book. Drop the PDF again.`, 'warn'); return; }
+  const { title: called, page } = rows[at];
+  const nth = rows.slice(0, at).filter((x) => x.title === called && x.page === page).length;
+  await openRow('class', `/library/extracted/${doc}/class.json`, at, doc, called, `p${page} ${nth}`);
+}
+/** Those that waited for this class: of these books, of the others in the list that have one for it, and of the pages on the bench. */
+async function waitFor(cls, docs) {
+  const more = (dropListing?.documents || []).filter((d) => (d.subclasses || []).some((s) => isThatClass(s.class, cls))).map((d) => d.document);
+  const lists = await Promise.all([...new Set([...docs, ...more])].map((doc) => itemsOfBook(doc).catch(() => [])));
+  return [...itemsOfBench().filter((x) => x.where === 'bench'), ...lists.flat()].filter((x) => x.brew.class === cls.id);
+}
+
 /** Those to measure. One that is in the homebrew already is measured as it is there. */
 async function itemsOfBook(doc) {
   const met = new Set();
-  return (await readBook(doc)).map(({ rec, page, brew }, i) => {
+  const all = await readBook(doc);
+  const classes = all.some((x) => x.page._otherClass) ? await classesOf(doc) : [];
+  return all.map(({ rec, page, brew }, i) => {
     const had = savedOf(brew);
     const twice = met.has(brew.id);
     met.add(brew.id);
     // `title` is what a book read by an older version was called.
     if (had?.features && [rec.source?.document, rec.source?.title || rec.source?.document].includes(had.source?.document)) return asSaved(had, doc);
-    const item = asItem(brew, `book:${doc}:${i}`, doc, { page, doc });
+    const item = asItem(brew, `book:${doc}:${i}`, doc, { page, doc, ...(page._otherClass ? { classRow: classes.find((c) => isThatClass(page._otherClass, c)) || null } : {}) });
     if (had) item.why = 'You have another subclass of this name in your homebrew, which is not from this book. Open it to choose between them.';
     else if (twice) item.why = 'The book has two of this name. Open it and give it a name of its own.';
     return item;
@@ -845,6 +884,12 @@ useBalance({
   booksOf: itemsOfBook,
   bench: async () => itemsOfBench(),
   withOwn: (items, siblings) => withOwn(items, getState().homebrew, siblings),
+  hasClass: (name) => Boolean(ownClassOf(name, getState().homebrew)) || CLASS_NAMES.includes(name.toLowerCase()),
+  missingOf,
+  openBook,
+  openClass,
+  blankClass: (name) => stageOrigin(`blank class ${name}`, () => ({ ...blankOrigin('class'), name }), '.hb-name'),
+  waitFor,
   keep: keepItem,
   async back(item) {
     const b = inLibrary(item.id);
@@ -1803,8 +1848,19 @@ async function openRow(kind, url, at, book, name, place) {
     const res = await fetch(`${serverBase()}${url}`, { headers: authHeaders() });
     const row = res.ok ? theOne(await res.json(), at, name) : null;
     if (!row) throw new Error('it is no longer in that book. Drop the PDF again');
-    stageOrigin(from, () => readOrigin({ kind, name: row.title, _row: row, _meta: { filename: `${book}.pdf` } }));
+    const beside = kind === 'class' ? await besideClass(book, row) : {};
+    stageOrigin(from, () => ({ ...readOrigin({ kind, name: row.title, _row: row, ...beside, _meta: { filename: `${book}.pdf` } }), _book: book }));
   } catch (err) { toast(`It could not be opened: ${err.message}`, 'bad'); }
+}
+
+/** What the same book has of this class elsewhere: the things to choose from, and the lowest level at which its subclasses give something. */
+async function besideClass(book, row) {
+  const read = async (file) => { try { return (await (await readFrom(`/library/extracted/${encodeURIComponent(book)}/${file}.json`)).json()) || []; } catch { return []; } };
+  const listed = dropListing?.documents?.find((d) => d.document === book);
+  const [options, subs] = await Promise.all([!listed || listed.other?.class_options ? read('class_options') : [], !listed || listed.subclasses?.length ? read('subclasses') : []]);
+  const its = (x) => isThatClass(x.class, row);
+  const levels = subs.filter(its).flatMap((s) => (s.features || []).filter((f) => !f.levelGuessed && f.level >= 1).map((f) => f.level));
+  return { _options: options.filter(its).map((x) => ({ ...x, text: bookWords(x.text) })), _begins: levels.length ? Math.min(...levels) : null };
 }
 
 function originPanel(o) {
@@ -1865,6 +1921,16 @@ async function saveOrigin(o) {
     return;
   }
   put(kept);
+  if (kept.kind === 'class') {
+    // The pages on the bench that name this class are for it now, as if they were read after it.
+    for (const b of onBench()) {
+      if (b.class || !isThatClass(b._otherClass, kept)) continue;
+      b.class = kept.id;
+      b._was = { ...b._was, class: kept.id };
+      if (!b.classSource) b._classSure = true;
+      delete b._otherClass;
+    }
+  }
   if (typeof o._from === 'object') o._from.name = kept.name;
   origins = origins.filter((x) => x !== o);
   draw();
@@ -1872,6 +1938,7 @@ async function saveOrigin(o) {
   const row = [...container.querySelectorAll('.hb-row')].find((n) => n.dataset.brew === kept.id);
   row?.scrollIntoView({ block: 'center' });
   row?.querySelector('button')?.focus({ preventScroll: true });
+  if (kept.kind === 'class' && !o._saved) classSaved(kept, o._book);
 }
 
 /** Said before one goes: who has it, and what their sheets lose. */

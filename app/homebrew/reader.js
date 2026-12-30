@@ -60,6 +60,30 @@ const ONE_OF = {
 const KIND_WORDS = '(?:sub-?class|archetype?|domain|circle|college|oath|patron|tradition|path|school|conclave|origin|unterklasse|sous-classe|subclase|sottoclasse|subclasse)';
 const OTHERS = /\b(artificer|blood hunter|mystic|psion|gunslinger|warden|shaman|witch)\b/i;
 
+// "Reaver archetype", "for the Reaver class": a class called by its name, whichever it is.
+const NAME = "\\p{Lu}[\\p{L}'\u2019-]+(?: (?:of |the )*\\p{Lu}[\\p{L}'\u2019-]+){0,2}";
+const CALLED = [new RegExp(`\\bfor (?:the|an?) (${NAME}) [Cc]lass\\b`, 'u'), new RegExp(`(?<![\\p{L}'])(${NAME}) (?:[Aa]rchetype|[Ss]ub-?class|SUBCLASS)(?![\\p{L}])`, 'u')];
+/** Words before "archetype" or "class" that say what sort it is, and name no class. */
+const SORT = /^(?:the|an?|this|that|these|your|my|our|his|her|their|its|each|every|any|some|one|new|homebrew|custom|official|unofficial|original|optional|additional|alternate|alternative|expanded|revised|unearthed|arcana|playtest|player|character|hero|prestige|base|main|whole|same|other|another|martial|roguish|primal|sacred|divine|arcane|monastic|bardic|druidic|sorcerous|otherworldly|fifth|edition|dungeons?|dragons?|for|as|is|with|when|choose|and|or|in|at|by|from)$/i;
+const TWELVE = new RegExp(`^(?:${CLASS_NAMES.join('|')}|${Object.values(ONE_OF).map((x) => x.abroad.source).join('|')})(?:'?s)?$`, 'i');
+/** The class a page's head calls by a name that is none of the twelve, or null. The page's own title before "archetype" is no class. */
+function classCalled(title, head) {
+  for (const [i, re] of CALLED.entries()) {
+    for (const line of head.split('\n')) {
+      const words = (re.exec(line)?.[1] || '').split(' ');
+      while (words.length && SORT.test(words[0])) words.shift();
+      const name = words.join(' ');
+      if (!name || words.some((w) => TWELVE.test(w) || SORT.test(w))) continue;
+      // "Gloomblade" or "The Gloomblade Archetype" is what the page is about; "Ash Walker (Reaver Archetype)" and "Reaver Archetype: Ash Walker" say whose it is.
+      const at = title.toLowerCase().indexOf(name.toLowerCase());
+      const apart = new RegExp(`(?:[(:|,\u2013\u2014]|\\s-)\\s*(?:the |an? )?${name}\\s+(?:archetype|sub-?class)|^${name}\\s+(?:archetype|sub-?class)\\s*[:|\u2013\u2014-]`, 'i').test(title);
+      if (i && at >= 0 && !apart) continue;
+      return name;
+    }
+  }
+  return null;
+}
+
 /** Every sign of a class, weighed: { class, sure, other }. */
 export function findClass({ title = '', head = '', all = '', file = '' }) {
   const score = Object.fromEntries(CLASS_NAMES.map((c) => [c, 0]));
@@ -85,8 +109,11 @@ export function findClass({ title = '', head = '', all = '', file = '' }) {
   const [[best, most], [, next]] = Object.entries(score).sort((a, b) => b[1] - a[1]);
   const other = OTHERS.exec(`${title}\n${head}`)?.[1]?.toLowerCase() || null;
   if (other && score[best] < 40) return { class: null, sure: false, other };
-  if (most < 5 || most === next) return { class: null, sure: false, other };
-  return { class: best, sure: most >= 25 && most >= next * 1.5, other };
+  const sure = most >= 25 && most >= next * 1.5;
+  // A class that is called by its name counts for more than one guessed by its words: "Reaver archetype" over "Second Wind".
+  const called = sure ? null : classCalled(title, head);
+  if (called || most < 5 || most === next) return { class: null, sure: false, other: called || other };
+  return { class: best, sure, other };
 }
 
 export function findEdition(all) {
@@ -333,10 +360,9 @@ export function feature(name, body, level, guess = false) {
   };
 }
 
-/** The features under a title. */
-export function featuresOf(list, { cls, ruleset }) {
+/** The features under a title. `start` is the level of those before the first that says one. */
+export function featuresOf(list, { cls, ruleset, start = firstLevel(cls, ruleset) }) {
   const levels = tableLevels(list);
-  const start = firstLevel(cls, ruleset);
   const lede = [];
   let over = null;
   const rows = list.map((s, i) => {

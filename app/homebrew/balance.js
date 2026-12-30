@@ -23,6 +23,7 @@ import { acceptSuggestions, isOn } from './mapping.js';
 import { cap, inWords, ownOf } from '../core/store.js';
 import { fingerprint, numberName, readAt, same, withOwnNumbers, writeAt } from './rules.js';
 import { notWeighed, notWeighedWords } from '../sim/executable.js';
+import { slug } from '../core/rules2024.js';
 import { bandOf, byOfKey, idOf, inPoints, isKeptKey, isOlder, isWritten, markOf, olderMarks, rulesFor, WRITTEN } from '../sim/measured.js';
 import { hashString } from '../core/rng.js';
 import { mainAbilities, traitsOf } from '../sim/closest.js';
@@ -124,6 +125,21 @@ export function whyNoClass(brew, siblings, own = null) {
   }
   return null;
 }
+
+/** Is this name, as a book writes it, that of this class? "The Soot Reaver" and `soot-reaver` are one. */
+export const isThatClass = (name, cls) => { const bare = (s) => slug(String(s || '').replace(/^the\s+/i, '')); return Boolean(bare(name)) && [cls?.id, cls?.name, cls?.title].some((x) => x && bare(x) === bare(name)); };
+/** Those a list could not measure because the app does not have their class: [{ name, doc, items }], one for each class of each book. */
+export function missingClasses(items) {
+  const all = new Map();
+  for (const x of items.filter((i) => i.status === 'cannot' && i.whyCode === 'class')) {
+    const key = `${slug(x.brew._otherClass)}|${x.doc || ''}`;
+    if (!all.has(key)) all.set(key, { name: cap(x.brew._otherClass), doc: x.doc || null, items: [] });
+    all.get(key).items.push(x);
+  }
+  return [...all.values()];
+}
+/** The class of a page is only a guess from its words, and nobody has said yes to it. */
+export const isClassGuess = (brew) => brew._classSure === false && Boolean(brew.class) && (!brew._was || brew._was.class === brew.class);
 
 /** Why there is nothing to measure, in words, or null. `siblings` is SIBLING of sim/tune.js, `own` what withOwn() gives. */
 export function whyNot(brew, siblings, own = null, campaign = null) {
@@ -287,6 +303,7 @@ export const isFloor = (result) => result.after < -bandOf(result) && Boolean(res
 export function doubtsOf(item) {
   const { brew, result, campaign } = item;
   return [
+    isClassGuess(brew) && 'Its class is a guess from the words on the page.',
     result.back && 'You went back to your own numbers.',
     changesOf(brew, result).some((c) => c.hand) && 'A number in it is your own.',
     isThin(countsOf(brew, campaign, result.idle)) && 'Less than half of it was measured, so the change may only make up for what is missing.',
@@ -414,9 +431,13 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {}, each: 
       const twice = items.find((x) => x.key === item.key && x.where === item.where && idOf(x.campaign) === idOf(item.campaign));
       if (twice) { twice.putOff = false; if (anew && twice.status === 'old') Object.assign(twice, item, { status: 'waits' }); continue; }
       const why = item.why || whyNot(item.brew, siblings, item.own, item.campaign);
+      const whyCode = why && !item.why && item.brew._otherClass && why === whyNoClass(item.brew, siblings, item.own) ? 'class' : null;
+      // Its class was saved since, or it was opened and given one: what stood here for want of a class is over.
+      const old = items.findIndex((x) => x.whyCode === 'class' && x.id === item.id && x.where === item.where && x.doc === item.doc && x.key !== item.key);
+      if (old >= 0) items.splice(old, 1);
       const had = why ? null : cache.get(answerKey(item));
       const was = why || had ? null : before(item);
-      items.push({ ...item, ...(was ? { was } : {}), ...(why ? { status: 'cannot', why } : had ? { status: 'done', result: had } : { status: was && !anew ? 'old' : 'waits' }) });
+      items.push({ ...item, ...(was ? { was } : {}), ...(why ? { status: 'cannot', why, ...(whyCode ? { whyCode } : {}) } : had ? { status: 'done', result: had } : { status: was && !anew ? 'old' : 'waits' }) });
     }
     wake();
   }

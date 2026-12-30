@@ -58,7 +58,7 @@ export function classReview(o, hooks) {
     field('Edition', pick([['2014', '2014'], ['2024', '2024']], o.ruleset, 'ruleset', (v) => { o.ruleset = v; })),
     field('Hit die', pick([['', 'Choose one'], ...[6, 8, 10, 12].map((n) => [n, `d${n}`])], o.hitDie, 'hitDie', (v) => { o.hitDie = Number(v) || null; })),
     el('fieldset', { class: 'field is-wide rule-checks hb-picks' }, el('legend', {}, 'Two saving throws'), el('div', {}, save(0), save(1))),
-    field('Primary ability', text(o, 'primaryAbility', 'primaryAbility')),
+    said('primaryAbility', field('Primary ability', text(o, 'primaryAbility', 'primaryAbility', {}, () => { delete o._guess.primaryAbility; }))),
     said('skills', field('How many skills', skillN)),
     ticks('Skills to choose from', Object.keys(SKILLS).map(title).map((s) => tick(s, o.skills.from.includes(s), `skill:${s}`,
       (on) => { o.skills.from = Object.keys(SKILLS).map(title).filter((x) => (x === s ? on : o.skills.from.includes(x))); }))),

@@ -16,7 +16,7 @@ import { isDm } from '../core/session.js';
 import { bandOf, idOf, isWritten, markOf, MEASURE_VERSION, nameOf, oldNameOf, rulesFor, STANDARD } from '../sim/measured.js';
 import { howGood } from '../sim/scales/how-good.js';
 import { afterPress } from './correct.js';
-import { answerKey, cautionsOf, changesOf, currentRows, doubtsOf, groupOf, inKeepAll, keepRow, leftWords, makeRun, mostly, newBooks, notJudgedWords, offWords, oldAnswers, oldWords, seenWords, thinWords, useSpells } from './balance.js';
+import { answerKey, cautionsOf, changesOf, currentRows, doubtsOf, groupOf, inKeepAll, isClassGuess, isThatClass, keepRow, leftWords, makeRun, missingClasses, mostly, newBooks, notJudgedWords, offWords, oldAnswers, oldWords, seenWords, thinWords, useSpells } from './balance.js';
 import { lanesHere, openLanes } from './balance-lanes.js';
 import { isOldBalance } from './rules.js';
 
@@ -30,7 +30,8 @@ const EACH = 'toonanvil.balanceEach';     // how long one took here the last tim
 const MOST = 1500;                        // answers that are kept; one is about 300 letters
 
 /** What the bench gives: { draw, onScreen(), booksOf(doc), bench(), keep(item, books), back(item), open(item),
- *  withOwn(items, siblings) }: that one gives those of a class of the user's own their class. */
+ *  withOwn(items, siblings), hasClass(name), openBook(doc), openClass(doc, name), blankClass(name), missingOf(book), waitFor(cls, docs) }: withOwn gives those of a class
+ *  of the user's own their class; those after it are for a class the app does not have. */
 let app = null;
 export function useBalance(hooks) { app = hooks; }
 
@@ -255,6 +256,46 @@ function measuredOld() {
 /* after an import                                                     */
 /* ------------------------------------------------------------------ */
 
+const people = (n) => `${n} ${n === 1 ? 'subclass is' : 'subclasses are'}`;
+/** A class that is missing: open the one of the same book, or make it. Nothing saves it by itself, for what was read has guesses in it. */
+const classButton = ({ name, doc, row }, cls = 'act small') => (row ? el('button', { type: 'button', class: cls, onClick: () => app.openClass(doc, name) }, `Open the review of ${name}`)
+  : el('button', { type: 'button', class: cls, onClick: () => app.blankClass(name) }, `Make the class ${name}`));
+
+/** The lines about it, over the list and in no fold. */
+const missingLines = () => missingClasses(run.items).map((m) => {
+  const row = m.items.find((x) => x.classRow)?.classRow;
+  const [n, one] = [m.items.length, m.items.length === 1];
+  return el('div', { class: 'hb-noclass', role: 'group', 'aria-label': `The class ${m.name} is missing` },
+    el('p', {}, el('strong', {}, `${people(n)} for the ${m.name}, a class the app does not have.`), ` ${one ? 'It was' : 'They were'} not measured.`),
+    el('p', { class: 'fine' }, row ? 'The book has this class. Look it over and save it first.' : m.doc ? 'The class is not in this book. Drop the file that has it, or make it yourself.' : 'Drop the page or the book that has the class, or make it yourself.'),
+    el('div', { class: 'btnrow' }, classButton({ ...m, row })));
+});
+
+let ready = null;         // { cls, items }: a class was saved, and these had waited for it
+/** A whole class was saved for the first time: may those that waited for it be measured now? */
+export async function classSaved(cls, book = null) {
+  if (!isDm()) return;
+  const mine = missingClasses(run?.items || []).filter((m) => isThatClass(m.name, cls));
+  let items = [];
+  try { items = await app.waitFor(cls, [...new Set([book, ...mine.map((m) => m.doc)].filter(Boolean))]); } catch { return; }   // no server: the button of the book is still there
+  if (!items.length) return;
+  if (isAlways()) { begin(`the subclasses of ${cls.name}`, async () => items); return; }
+  ready = { cls, items };
+  afterPress(drawAgain);
+}
+function readyCard() {
+  const { cls, items } = ready;
+  const n = items.length;
+  const close = () => { ready = null; app.draw(); };
+  return el('div', { class: 'panel hb-offer', role: 'dialog', 'aria-label': `Balance the subclasses of ${cls.name}?`, onKeydown: (e) => { if (e.key === 'Escape') close(); } },
+    el('h3', {}, `${cls.name} is saved`),
+    el('p', {}, `${n === 1 ? 'One subclass' : `${n} subclasses`} waited for it: ${inWords(items.slice(0, 5).map((x) => x.name))}${n > 5 ? ` and ${n - 5} more` : ''}. ${n === 1 ? 'It' : 'They'} can be measured now.`),
+    el('p', { class: 'muted fine' }, `${howLong(n)} No number is changed until you say so.`),
+    el('div', { class: 'btnrow' },
+      el('button', { type: 'button', class: 'act', onClick: async () => { ready = null; app.draw(); await begin(`the subclasses of ${cls.name}`, async () => items); toPanel(); } }, `Balance its ${n === 1 ? 'subclass' : `${n} subclasses`}`),
+      el('button', { type: 'button', class: 'act ghost', onClick: close }, 'Not now')));
+}
+
 /** Ask about these, or begin at once where that was chosen. Each is { title, found: { subclasses: 3 }, get }. */
 function ask(news) {
   if (!isDm() || !news.length) return;
@@ -297,7 +338,7 @@ export function libraryRead(documents, fresh = []) {
   remember(ASKED, {});
   ask(news.map(asBook));
 }
-const asBook = (b) => ({ title: b.document, book: true, found: b.found || { subclasses: b.subclasses.length }, get: () => app.booksOf(b.document) });
+const asBook = (b) => ({ title: b.document, book: true, missing: app.missingOf(b), found: b.found || { subclasses: b.subclasses.length }, get: () => app.booksOf(b.document) });
 
 /** Pages that lie on the bench now. One alone has its own button in front of it, so only several are asked about. */
 export function pagesRead(n) {
@@ -306,24 +347,36 @@ export function pagesRead(n) {
 
 /** The card, or null. It lies over the corner of the screen, and what is under it can still be used. */
 export function offerCard(kindWords) {
-  if (!offer || !isDm()) return null;
+  if (!isDm()) return null;
+  if (ready) return readyCard();
+  if (!offer) return null;
   const news = offer;
   const close = () => { offer = null; answered(news); app.draw(); };
   const found = {};
   for (const x of news) for (const [k, n] of Object.entries(x.found)) found[k] = (found[k] || 0) + n;
+  const missing = news.flatMap((x) => (x.missing || []).filter((m) => !app.hasClass(m.name)).map((m) => ({ ...m, doc: x.title })));
+  const can = Math.max(0, (found.subclasses || 0) - missing.reduce((n, m) => n + m.n, 0));
+  const [first, other] = [missing.filter((m) => m.row), missing.filter((m) => !m.row)];
+  const [names, sum] = [(l) => inWords(l.map((m) => m.name)), (l) => l.reduce((n, m) => n + m.n, 0)];
+  const some = can > 0 || !missing.length;
   return el('div', { class: 'panel hb-offer', role: 'dialog', 'aria-label': 'Balance what was read?', onKeydown: (e) => { if (e.key === 'Escape') close(); } },
     el('h3', {}, `Read: ${inWords(news.map((x) => x.title))}`),
     el('p', {}, `Found: ${kindWords(found)}.`),
-    el('p', { class: 'muted fine' }, `Shall the subclasses be measured against those of the rules? ${howLong(found.subclasses || 1)} You can go on working. No number is changed until you say so.`),
-    alwaysBox(),
+    // One sentence and one row of buttons, however many: the card lies over the screen, and what is under it must be in reach.
+    first.length ? el('p', {}, `This book brings ${first.length > 1 ? `${first.length} classes: ` : 'the class '}${names(first)}. ${first.length > 1 ? 'Their' : 'Its'} ${sum(first) === 1 ? 'one subclass' : `${sum(first)} subclasses`} can be measured once ${first.length > 1 ? 'they are' : 'it is'} saved.`) : null,
+    other.length ? el('p', {}, `${people(sum(other))} for the ${names(other)}, ${other.length > 1 ? 'classes' : 'a class'} the app does not have, and cannot be measured yet.`) : null,
+    missing.length ? null : el('p', { class: 'muted fine' }, `Shall the subclasses be measured against those of the rules? ${howLong(found.subclasses || 1)} You can go on working. No number is changed until you say so.`),
+    some ? alwaysBox() : null,
     el('div', { class: 'btnrow' },
-      el('button', { type: 'button', class: 'act', onClick: async () => {
+      first.length ? el('button', { type: 'button', class: some ? 'act ghost' : 'act', onClick: () => { close(); if (first.length > 1) app.openBook(first[0].doc); else app.openClass(first[0].doc, first[0].name); } }, first.length > 1 ? 'See the classes' : 'See the class') : null,
+      some || other.length > 2 ? null : other.map((m) => el('button', { type: 'button', class: 'act', onClick: () => { close(); app.blankClass(m.name); } }, `Make the class ${m.name}`)),
+      some ? el('button', { type: 'button', class: 'act', onClick: async () => {
         offer = null;
         answered(news);
         app.draw();
         await Promise.all(news.map((x) => begin(x.title, x.get)));
         toPanel();
-      } }, 'Balance them now'),
+      } }, first.length ? `Balance the other ${can > 1 ? can : 'one'}` : 'Balance them now') : null,
       el('button', { type: 'button', class: 'act ghost', onClick: close }, 'Not now')));
 }
 
@@ -353,6 +406,7 @@ function paint() {
         : n < of ? `Stopped at ${n} of ${of}` : `Measured: ${n} of ${of}`),
       run.running ? el('button', { type: 'button', class: 'act ghost small', onClick: () => run.stop() }, 'Stop')
         : n < of ? el('button', { type: 'button', class: 'act small', onClick: () => run.start() }, 'Go on') : null) : null,
+    ...missingLines(),
     change.length ? el('div', { class: 'btnrow' },
       el('button', { type: 'button', class: 'act', disabled: !all.length || Boolean(keeping), onClick: () => keepAll(all) },
         keeping ? `Keeping ${keeping.n} of ${keeping.of}...` : all.length ? `Keep all ${all.length}` : 'Keep all')) : null,
@@ -415,6 +469,7 @@ function row(item) {
   const lines = [];
   const say = (words, cls = 'fine') => lines.push(el('p', { class: cls }, words));
   if (item.why) say(item.why);
+  if (item.brew && isClassGuess(item.brew)) say('The class is a guess from the words on the page. Open it and say which it is.', 'is-warn fine');
   if (item.old && result) {
     const [was, single] = [inWords(item.old.map((n) => `${n.feature}: ${n.what} ${n.own}, and ${n.now} since an older measure moved it`)), item.old.length === 1];
     say(`Measured with your own ${single ? 'number' : 'numbers'}. ${was}.`);
