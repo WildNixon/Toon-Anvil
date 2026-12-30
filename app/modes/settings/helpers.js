@@ -84,14 +84,14 @@ function books(ctx) {
   const flip = () => once('books-away', ctx.redraw, async () => {
     const r = await letBooksAway(!on);
     await ctx.recheck();
-    toast(!r.ok ? `Not saved. ${r.reason}` : on ? 'Your books stay on this computer.' : 'A service may read parts of your books now. Each press says who, and for how much.', r.ok ? 'ok' : 'bad');
+    toast(!r.ok ? `Not saved. ${r.reason}` : on ? 'Your books and your homebrew stay on this computer.' : 'A service may read parts of your books and the text of your homebrew now. Each press says who, and for how much.', r.ok ? 'ok' : 'bad');
   });
-  return [el('h3', { style: 'margin-top:18px' }, 'Your books'),
-    line(on ? 'You let a service read parts of your books. Every press names the company and the price before anything is sent.'
-      : 'Your books stay on this computer. Every work that reads them uses Here, whatever you choose for the others.'),
+  return [el('h3', { style: 'margin-top:18px' }, 'Your books and homebrew'),
+    line(on ? 'You let a service read parts of your books and the text of your homebrew. Every press names the company and the price before anything is sent.'
+      : 'Your books stay on this computer. So does the text of your homebrew. Every work that reads them uses Here, whatever you choose for the others.'),
     whyNoKeys(ctx) ? null : el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(on), 'data-act': 'books-away', disabled: isBusy(),
-      style: 'display:flex;margin-top:8px;text-align:left', onClick: flip }, 'Let a service read parts of my books'),
-    line(`With this on, parts of the book leave this computer and go to that company: a scene, a chapter, or the whole book, by what you press. With the whole book go the lines you kept in its scenes, your own too. A few short passages of the book a campaign came from go along with the other written works too, to show how it is written.${kept.length ? ` ${and(kept)} ${kept.length === 1 ? 'keeps' : 'keep'} it for up to ${Math.max(...caps.rungs.map((r) => r.keptDays || 0))} days.` : ''} `
+      style: 'display:flex;margin-top:8px;text-align:left', onClick: flip }, 'Let a service read parts of my books and the text of my homebrew'),
+    line(`With this on, parts of the book leave this computer and go to that company: a scene, a chapter, or the whole book, by what you press. The text of your homebrew goes when you ask a model about its rules: the powers you ask about, one by one. With the whole book go the lines you kept in its scenes, your own too. A few short passages of the book a campaign came from go along with the other written works too, to show how it is written.${kept.length ? ` ${and(kept)} ${kept.length === 1 ? 'keeps' : 'keep'} it for up to ${Math.max(...caps.rungs.map((r) => r.keptDays || 0))} days.` : ''} `
       + 'Many books may not be passed on. Whether you may is for you to know. Turned off, every service that was chosen for these works is let go.'),
     caps.ollamaElsewhere ? warning(`Your Ollama runs on another computer (${caps.ollamaElsewhere}), so this switch counts for it too.`)
       : line('A model in Ollama that runs at its own service, and an Ollama on another computer, count as leaving this one.')].filter(Boolean);

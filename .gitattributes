@@ -65,6 +65,7 @@
 /tools/table.py      -export-ignore
 /tools/together.py   -export-ignore
 /tools/buying.py     -export-ignore
+/tools/asked.py      -export-ignore
 /tools/landing.py    -export-ignore
 /tools/trading.py    -export-ignore
 /tools/yield_eval.py -export-ignore

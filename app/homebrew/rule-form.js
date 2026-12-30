@@ -11,25 +11,16 @@ import { el, cap, inWords } from '../core/store.js';
 import { derive } from '../core/derive.js';
 import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, slug, spellName } from '../core/rules2024.js';
 import {
-  ACTION_TYPES, EFFECT_TYPES, HELP_GIVES, HELP_LASTS, HELP_WHEN, SELF_GIVES, SELF_WHEN, SUBSTITUTION_SCOPES, UNLESS_WORN, WEAPONS_FOR, describeEffect, effectProblems,
+  ACTION_TYPES, ANSWERS, DAMAGE, EFFECT_TYPES, HELP_GIVES, HELP_LASTS, HELP_WHEN, REACTS, SELF_GIVES, SELF_WHEN, SPEEDS, SUBSTITUTION_SCOPES, TRIGGERS, UNLESS_WORN, WEAPONS_FOR, describeEffect, effectProblems,
 } from './effects.js';
 import { settleNumbers } from './rules.js';
 import { helpPlays } from '../sim/executable.js';
 
-const DAMAGE = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing',
-  'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
 const pairs = (list, name = cap) => list.map((k) => [k, name(k)]);
 const ABILITY = pairs(ABILITIES, (a) => ABILITY_NAMES[a] || a.toUpperCase());
 const KINDS = { skill: 'Skills', save: 'Saving throws', weapon: 'Weapons', armor: 'Armour' };
 const INSTRUMENTS = ['Bagpipes', 'Drum', 'Dulcimer', 'Flute', 'Horn', 'Lute', 'Lyre', 'Pan Flute', 'Shawm', 'Viol',
   'Dice', 'Dragonchess', 'Playing Cards', 'Three-Dragon Ante'];
-const SPEEDS = [['walk', 'Walking'], ['fly', 'Flying'], ['climb', 'Climbing'], ['swim', 'Swimming'], ['burrow', 'Burrowing']];
-const TRIGGERS = { on_hit: 'Any hit', unarmed_hit: 'A hit with an unarmed strike' };
-const REACTS = { hit_by_attack: 'An attack hits you', takes_damage: 'You take damage', missed_by_attack: 'An attack misses you',
-  ally_damaged: 'An ally is hurt', roll_made: 'Somebody rolls', spell_targeted: 'A spell is cast at you',
-  targeted_pre_roll: 'You are attacked, before the roll', other: 'Something else' };
-const ANSWERS = { halve: 'It halves the damage', dice: 'It takes dice off the damage', resist: 'It gives resistance',
-  counterattack: 'It strikes back', other: 'Something else' };
 
 const LABELS = {
   base: 'Starts from', ability: 'Ability', secondAbility: 'And a second ability', allowShield: 'A shield still counts',

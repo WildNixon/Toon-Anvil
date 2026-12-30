@@ -21,8 +21,8 @@ your own wifi. Writing help, portraits and sound are optional connectors,
 priced and explained before you commit a key. What you write leaves the
 machine only when you choose a paid service for a job and say yes: a portrait,
 or the few words you type for a monster, an item, a map, a picture or a sound. A
-recap and parts of your books can go too, but both are off until you turn them on
-in Settings, and each press names who gets it and for how much.
+recap, and parts of your books and the text of your homebrew, can go too, but both are
+off until you turn them on in Settings, and each press names who gets it and for how much.
 
 **On Windows:** [download the ZIP](https://github.com/WildNixon/Toon-Anvil/archive/refs/heads/main.zip),
 extract it, and double-click **1-INSTALL-Toon-Anvil**. On macOS and Linux:
@@ -366,7 +366,7 @@ Three rules the server enforces rather than promises:
   book, what was said in a talk, homebrew, lore or the record of an evening are
   marked `contentClass: 'user'` in the catalogue and go to a model on this computer.
   With none running they *refuse with a reason*, and never quietly go to a service.
-  Settings has two switches, both off at the start: one for your books, one for the
+  Settings has two switches, both off at the start: one for your books and homebrew, one for the
   recaps and the record of the evenings. An Ollama on another computer counts as a
   service. One gap is known: an Ollama model on this computer that itself runs in the
   cloud, or a system-wide proxy, would still carry the words away.

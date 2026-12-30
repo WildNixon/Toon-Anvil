@@ -270,6 +270,18 @@ export const SUBSTITUTION_SCOPES = {
   save: 'Saving throws',
 };
 
+export const DAMAGE = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing',
+  'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
+export const SPEEDS = [['walk', 'Walking'], ['fly', 'Flying'], ['climb', 'Climbing'], ['swim', 'Swimming'], ['burrow', 'Burrowing']];
+/** What extra damage counts on. */
+export const TRIGGERS = { on_hit: 'Any hit', unarmed_hit: 'A hit with an unarmed strike' };
+/** What a Reaction waits for, and what it does. */
+export const REACTS = { hit_by_attack: 'An attack hits you', takes_damage: 'You take damage', missed_by_attack: 'An attack misses you',
+  ally_damaged: 'An ally is hurt', roll_made: 'Somebody rolls', spell_targeted: 'A spell is cast at you',
+  targeted_pre_roll: 'You are attacked, before the roll', other: 'Something else' };
+export const ANSWERS = { halve: 'It halves the damage', dice: 'It takes dice off the damage', resist: 'It gives resistance',
+  counterattack: 'It strikes back', other: 'Something else' };
+
 /** What a friend gets, by the word of the rule. `amount`: must it say how much. */
 export const HELP_GIVES = {
   strike: 'An attack at once', temp: 'Temporary Hit Points', heal: 'Hit Points back',

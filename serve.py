@@ -3878,6 +3878,15 @@ class Handler(SimpleHTTPRequestHandler):
                     out = lots.stop(payload.get("id"))
                 elif does == "taken":
                     out = lots.taken(payload.get("id"), payload.get("n"), payload)
+                elif does in ("asked", "mark", "forget"):
+                    # What was said of the DM's homebrew, and what the DM made of it.
+                    import asked                           # noqa: PLC0415
+                    keys = payload.get("keys")
+                    if does == "forget":
+                        asked.forget(keys)
+                    if does == "mark" and not asked.mark(payload.get("key"), payload.get("part"), payload.get("how")):
+                        raise lots.Refused("That answer is no longer there. Load the page again.", 404)
+                    out = {"asked": asked.these(keys if does == "asked" else [payload.get("key")])}
                 elif does == "close":
                     out = lots.close(payload.get("id"), payload.get("lose"))
                 else:

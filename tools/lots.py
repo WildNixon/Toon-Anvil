@@ -21,6 +21,10 @@ is marked to be remembered. So the second question about it costs a fraction of
 the first. A book too long for the model goes chapter by chapter, and then every
 question is asked of each part.
 
+SOME WORKS HAVE NO BOOK: a question for each power of the DM's homebrew
+(ALONE). Each stands by itself, its answer is written down as it comes
+(tools/asked.py), and one that fails does not end the others.
+
 WHAT MAY LEAVE is asked again before each question, and so is the money: a
 switch turned off, a key taken away or a limit reached ends the lot, and what
 was done until then is kept.
@@ -32,6 +36,7 @@ import math
 import threading
 import time
 
+import asked
 import connectors
 import spend
 
@@ -63,9 +68,16 @@ FORMS = {
     "changes": _form(changes=_LIST(_form(id=_TEXT, how={"type": "string", "enum": ["knows", "warmer", "colder", "moved", "done", "failed"]}, text=_TEXT))),
     # What became of somebody, each of whom the app has numbered.
     "fates": _form(fates=_LIST(_form(id=_TEXT, text=_TEXT))),
+    # Rules that a power of the DM's homebrew may have, and what is doubted of those it has. A value is
+    # always text, for the kinds of rules have different fields: app/homebrew/ask-rules.js reads and checks them.
+    "rules": _form(rules=_LIST(_form(kind=_TEXT, fields=_LIST(_form(name=_TEXT, value=_TEXT)), quote=_TEXT)),
+                   doubts=_LIST(_form(rule={"type": "integer"}, why=_TEXT, quote=_TEXT)), words_only={"type": "boolean"}),
 }
 # The works that are a lot: the form of their answers, and how many tokens one may have.
-WORKS = {"dm_chapter_draft": ("lines", 2000), "dm_book_holes": ("notes", 4000), "campaign_check": ("whole", 6000)}
+WORKS = {"dm_chapter_draft": ("lines", 2000), "dm_book_holes": ("notes", 4000), "campaign_check": ("whole", 6000), "homebrew_effects": ("rules", 2500)}
+# Those without a book, and how many of their questions may fail one after the other before it is no accident.
+ALONE, MOST_BAD = ("homebrew_effects",), 3
+MOST_ALONE = 400                     # questions in one lot of those
 
 MOST_ASKS = 60                       # questions in one lot, before a long book makes more of them
 MOST_GAPS, GAPS_IN_ONE = 600, 6      # things to fill in one lot, and in one question
@@ -98,8 +110,12 @@ class Work:
         bad = Refused("That is not something the helper can be asked. Load the page again.")
         self.job, self.rung = payload.get("job"), payload.get("rung")
         self.system, book, asks = payload.get("system"), payload.get("book"), payload.get("asks")
+        self.alone = isinstance(self.job, str) and self.job in ALONE
+        if self.alone and not book:
+            book = []
         if not isinstance(self.job, str) or self.job not in WORKS or not isinstance(self.system, str) \
-                or not isinstance(book, list) or not isinstance(asks, list) or not 0 < len(asks) <= MOST_ASKS:
+                or not isinstance(book, list) or not isinstance(asks, list) or not 0 < len(asks) <= (MOST_ALONE if self.alone else MOST_ASKS) \
+                or (self.alone and book):
             raise bad
         # The book: its chapters, each with its scenes in order.
         self.chapters = []
@@ -118,8 +134,10 @@ class Work:
             if gaps is not None and not (isinstance(gaps, list) and 0 < len(gaps) <= MOST_GAPS and all(
                     isinstance(g, dict) and isinstance(g.get("text"), str) and _size(g["text"]) <= 5000 and type(g.get("scene")) is int for g in gaps)):
                 raise bad
+            if self.alone and (gaps is not None or not asked.is_key(a.get("about"))):
+                raise bad
             self.asks.append({"prompt": a["prompt"], "about": a.get("about"), "gaps": gaps})
-        if not any(s.strip() for _n, scenes in self.chapters for s in scenes):
+        if not self.alone and not any(s.strip() for _n, scenes in self.chapters for s in scenes):
             raise Refused("There are no words in it to read.")
         if sum(_size(s) for _n, scenes in self.chapters for s in scenes) > MOST_BOOK or _size(self.system) > 20_000:
             raise Refused("This is too long to send.", 413)
@@ -213,13 +231,13 @@ class Plan:
         self.work = work
         self.now = now = connectors.plan(work.job, "text", rung=work.rung)
         if now.get("refusal"):
-            raise Refused(now["refusal"], 502)
+            raise Refused(now["refusal"], 502, **({"setup": True} if work.alone else {}))
         self.cap = connectors.capability(work.job)
         self.price = _price(now)
         # Passages of the book, to show how it is written: the page hands them over, and here it is decided whether they go.
         self.samples = bool(work.samples) and connectors.samples_go(now)
         self.system = connectors.with_samples(work.system, work.samples) if self.samples else work.system
-        self.parts = parts(work.chapters, max(1000, _room(now) - math.ceil((_size(self.system) + max(_longest(a) for a in work.asks)) / LETTERS)))
+        self.parts = [{"text": "", "scenes": []}] if work.alone else parts(work.chapters, max(1000, _room(now) - math.ceil((_size(self.system) + max(_longest(a) for a in work.asks)) / LETTERS)))
         # Part by part, so that all questions about one come while it is remembered.
         self.questions = []
         for i, part in enumerate(self.parts):
@@ -230,8 +248,8 @@ class Plan:
         self.usual = (self.cap.get("est") or {}).get("outTokens") or 500
         self.cents = self._sum(lambda q: not q["first"])
         # When the very same book went there a moment ago.
-        self.again = self._sum(lambda _q: True) if now["service"] == "anthropic" else None
-        self.night = Overnight(self) if now["service"] == "anthropic" and now["paid"] and self.price else None
+        self.again = self._sum(lambda _q: True) if now["service"] == "anthropic" and not work.alone else None
+        self.night = Overnight(self) if not work.alone and now["service"] == "anthropic" and now["paid"] and self.price else None
 
     def _sum(self, known) -> float | None:
         each = [self.about(q, known(q)) for q in self.questions]
@@ -241,12 +259,20 @@ class Plan:
         book, ask = _size(self.parts[q["part"]]["text"]), _size(q["prompt"]) + _size(self.system)
         return _cents(self.price, self.now["service"], book / connectors.LETTERS, ask / connectors.LETTERS, self.usual, again)
 
+    def most(self) -> float | None:
+        """The most they can come to: every token it may write, and the words counted dearly."""
+        if self.price is None:
+            return None
+        out = self.work.answer + connectors.ROOM_BY_EFFORT[connectors._effort(self.cap)]      # noqa: SLF001
+        return sum(spend.tokens_cents(self.price, (_size(q["prompt"]) + _size(self.system)) / 2, out) + self.price.get("perCall", 0) for q in self.questions)
+
     def terms(self) -> dict:
         now = self.now
         return {**{k: now.get(k) for k in ("service", "label", "model", "name", "rung", "paid", "automatic")},
                 **{k: now[k] for k in ("away", "keptDays") if now.get(k)},
                 **({"samples": True} if self.samples else {}),
                 "cents": self.cents, "againCents": self.again, "questions": len(self.questions), "parts": len(self.parts),
+                **({"mostCents": self.most()} if self.work.alone else {}),
                 **({"overnight": {"cents": self.night.cents, "questions": len(self.night.asks)}} if self.night and self.night.is_cheaper else {})}
 
 
@@ -414,7 +440,7 @@ def _run(lot: Lot) -> None:
                 break
             bad = 0 if ok else bad + 1
             # One answer that nobody can use is left out. A second one after it is no accident.
-            if over or bad == 2:
+            if over or bad == (MOST_BAD if lot.plan.work.alone else 2):
                 how = "failed"
                 break
             with _lock:
@@ -461,7 +487,7 @@ def _one(lot: Lot, q: dict) -> tuple[bool, bool]:
     row, out = {}, {"ok": False, "error": "It broke off."}
     form, room = FORMS[work.form], work.answer
     try:
-        out = connectors.generate_text(q["prompt"], now, system=system, max_tokens=room, temperature=0.5, cap_id=work.job,
+        out = connectors.generate_text(q["prompt"], now, system=system, max_tokens=room, temperature=0.1 if work.alone else 0.5, cap_id=work.job,
                                        book=plan.parts[q["part"]]["text"], schema=form, line=lot.line)
         used = (out.get("usage") or {}).get("measured")
         not_known = bool(out.get("notKnown")) and now["paid"]
@@ -480,11 +506,23 @@ def _one(lot: Lot, q: dict) -> tuple[bool, bool]:
     if not out.get("ok"):
         lot.trouble = out.get("error") or "The model did not answer."
         # An answer that was thrown away was still an answer: the next question may go well.
-        return False, not (out.get("usage") or {}).get("measured")
-    said = read(out["text"], form)
+        # So may one of those that stand alone, where the service only stumbled.
+        return False, not (work.alone or (out.get("usage") or {}).get("measured"))
+    said = read(out["text"], form, loose=work.alone)
     if said is None or out.get("cut"):
         lot.trouble = "An answer was not in the form that was asked for, so it was thrown away."
         return False, False
+    if work.alone:
+        # Written down before the next one goes, so nothing of it waits here for a page.
+        try:
+            asked.keep(q["about"], connectors.without_keys(said), {k: now.get(k) for k in ("service", "label", "model", "name", "away") if now.get(k)})
+        except OSError as err:
+            lot.trouble = f"The answer could not be written down ({err.strerror or type(err).__name__}), so the rest was not asked."
+            return False, True
+        with _lock:
+            lot.answers.append(None)
+            lot.gone = len(lot.answers)
+        return True, False
     with _lock:
         lot.answers.append({"about": q["about"], "part": q["part"] + 1, "said": connectors.without_keys(said),
                             "cents": (kept or {}).get("cents"), "guess": bool((kept or {}).get("centsAreEstimate"))})
@@ -495,19 +533,40 @@ def _one(lot: Lot, q: dict) -> tuple[bool, bool]:
 # reading an answer
 # --------------------------------------------------------------------------
 
-def read(text: str, form: dict):
+MOST_LOOSE, MOST_ROWS, MOST_WORDS = 60_000, 40, 1500      # letters of an answer, rows of a list, letters of one text
+
+
+def read(text: str, form: dict, loose: bool = False):
     """The answer, if it has the form that was asked for, else None. A small
-    model puts a fence of three marks around it, and that is taken off."""
+    model puts a fence of three marks around it, and that is taken off.
+    `loose`: a row that does not fit is left out, and not the whole answer."""
     text = text.strip()
     if text.startswith("```"):
         text = text.split("\n", 1)[-1].rsplit("```", 1)[0]
-    if len(text) > 400_000:
+    if len(text) > (MOST_LOOSE if loose else 400_000):
         return None
     try:
         got = json.loads(text)
     except (ValueError, RecursionError):
         return None
+    if loose:
+        got = trimmed(got, form)
     return got if fits(got, form) else None
+
+
+def trimmed(value, form: dict):
+    """Of a value only what the form knows, and of a list only the rows that fit. What a row lacks it still lacks."""
+    kind = form["type"]
+    if kind == "object" and isinstance(value, dict):
+        empty = {"array": [], "boolean": False}
+        return {k: trimmed(value[k], f) if k in value else empty[f["type"]] for k, f in form["properties"].items() if k in value or f["type"] in empty}
+    if kind == "array" and isinstance(value, list):
+        return [v for v in (trimmed(v, form["items"]) for v in value[:MOST_ROWS]) if fits(v, form["items"])]
+    if kind == "string" and isinstance(value, list) and all(isinstance(v, str) for v in value):
+        value = ", ".join(value)
+    if kind == "string" and type(value) in (int, float, bool):
+        return json.dumps(value)
+    return value[:MOST_WORDS] if kind == "string" and isinstance(value, str) else value
 
 
 def fits(value, form: dict) -> bool:
@@ -519,4 +578,6 @@ def fits(value, form: dict) -> bool:
         return isinstance(value, list) and all(fits(v, form["items"]) for v in value)
     if kind == "integer":
         return type(value) is int
+    if kind == "boolean":
+        return type(value) is bool
     return isinstance(value, str) and ("enum" not in form or value in form["enum"])

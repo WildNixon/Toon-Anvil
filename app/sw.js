@@ -195,6 +195,8 @@ const SHELL = [
   './homebrew/friend-words.js',
   './homebrew/mapping.js',
   './homebrew/live.js',
+  './homebrew/ask-check.js',
+  './homebrew/ask-rules.js',
   './homebrew/scraper.js',
   './homebrew/shallow.js',
   './homebrew/homebrew-ui.js',
