@@ -127,8 +127,8 @@ export function whyNoClass(brew, siblings, own = null) {
 
 /** A class's name without its article, its capitals and its marks, in any letters. */
 const bareClass = (s) => String(s || '').normalize('NFC').toLowerCase().replace(/^\s*the\s+/, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
-/** Is this name, as a book writes it, that of this class? "The Soot Reaver" and `soot-reaver` are one. */
-export const isThatClass = (name, cls) => Boolean(bareClass(name)) && [cls?.id, cls?.name, cls?.title].some((x) => x && bareClass(x) === bareClass(name));
+/** Is this name, as a book writes it, that of this class? "The Soot Reaver" and `soot-reaver` are one. `bookName` is what a saved class was called where it was read, whatever the DM calls it. */
+export const isThatClass = (name, cls) => Boolean(bareClass(name)) && [cls?.id, cls?.name, cls?.title, cls?.bookName].some((x) => x && bareClass(x) === bareClass(name));
 /**
  * The name of a missing class as people read it: the title it has in its book, or else the
  * name the subclass gives with one capital to each word. That one may come from door.js as "King'S Hand".
@@ -150,6 +150,14 @@ export function missingClasses(items) {
   }
   return [...all.values()];
 }
+/** Those whose class is saved and does not say its main ability: [{ id, items }], one for each class. */
+export function withoutMain(items) {
+  const all = new Map();
+  for (const x of items.filter((i) => i.status === 'cannot' && i.whyCode === 'main')) all.set(x.own.cls.id, [...(all.get(x.own.cls.id) || []), x]);
+  return [...all].map(([id, its]) => ({ id, items: its }));
+}
+/** One of a list as it was asked for, without what became of it there. */
+export const askedFor = ({ status, why, whyCode, own, campaign, ...item }) => item;
 /** The class of a page is only a guess from its words, and nobody has said yes to it. */
 export const isClassGuess = (brew) => brew._classSure === false && Boolean(brew.class) && (!brew._was || brew._was.class === brew.class);
 
@@ -182,12 +190,13 @@ export function keyOf(brew) {
  * The user's own class with this name or id, or null: the record as Build and
  * the sheet have it (store.js ownOf), so that what is measured is what is played.
  * One with the id of a class of the rules is none of the user's own. The very name
- * comes first, and then one that isThatClass() takes for it.
+ * comes first, then one that isThatClass() takes for it, and then one that was given another name than its book has.
  */
 export function ownClassOf(name, homebrew) {
   if (!name) return null;
   const mine = ownOf((homebrew || []).filter((h) => h?.features), 'class');
-  return mine.find((h) => [h.id, String(h.name).toLowerCase()].includes(String(name).toLowerCase())) || mine.find((h) => isThatClass(name, h)) || null;
+  return mine.find((h) => [h.id, String(h.name).toLowerCase()].includes(String(name).toLowerCase()))
+    || mine.find((h) => isThatClass(name, { id: h.id, name: h.name })) || mine.find((h) => isThatClass(name, h)) || null;
 }
 
 /**
@@ -445,9 +454,12 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {}, each: 
       const { campaign: _, ...rest } = one;
       const item = chosen ? { ...rest, campaign: one.own && isWritten(chosen) ? WRITTEN : chosen } : rest;
       const twice = items.find((x) => x.key === item.key && x.where === item.where && idOf(x.campaign) === idOf(item.campaign));
-      if (twice) { twice.putOff = false; if (anew && twice.status === 'old') Object.assign(twice, item, { status: 'waits' }); continue; }
       const why = item.why || whyNot(item.brew, siblings, item.own, item.campaign);
-      const whyCode = why && !item.why && item.brew._otherClass && why === whyNoClass(item.brew, siblings, item.own) ? 'class' : null;
+      // Its class says its main ability by now, or was put right in another way.
+      if (twice?.status === 'cannot' && !why) items.splice(items.indexOf(twice), 1);
+      else if (twice) { twice.putOff = false; if (anew && twice.status === 'old') Object.assign(twice, item, { status: 'waits' }); continue; }
+      const forClass = why && !item.why && why === whyNoClass(item.brew, siblings, item.own);
+      const whyCode = !forClass ? null : item.own ? 'main' : item.brew._otherClass ? 'class' : null;
       // Its class was saved since, or it was opened and given one: what stood here for want of a class is over.
       const old = items.findIndex((x) => x.whyCode === 'class' && x.id === item.id && x.where === item.where && x.doc === item.doc && x.key !== item.key);
       if (old >= 0) items.splice(old, 1);

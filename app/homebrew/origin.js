@@ -15,10 +15,10 @@ import { cap, el, inWords, md, NEW_KINDS } from '../core/store.js';
 import { KIND_NEEDS, toolNames } from '../core/feats.js';
 import { ABILITIES, ABILITY_NAMES, SIZES, SKILLS, slug } from '../core/rules2024.js';
 import { fromBookPart, fromMarkdown, fromText, plain, wordsOf } from './blocks.js';
-import { choiceWords, cleanTitle, findEdition, idFor, offersBelow } from './reader.js';
+import { choiceWords, cleanTitle, findEdition, idFor, optionsBelow } from './reader.js';
 import { entries, entry, untag } from './read-json.js';
 import { validateEffect } from './effects.js';
-import { acceptSuggestions } from './mapping.js';
+import { acceptSuggestions, isOn } from './mapping.js';
 import { afterPress, field, select, typed } from './correct.js';
 import { reguess, reopen, same, stage } from './rules.js';
 
@@ -53,6 +53,23 @@ export function benched(record, parts, how) {
   const { features } = how({ id: `origin-${fresh += 1}`, name: record.name, class: null, ruleset: record.ruleset, pools: record._pools, features: parts });
   const out = { ...record, _uid: `origin-${fresh}`, _guess: record._guess || {}, features };
   return { ...out, _first: finishedOrigin(out) };
+}
+
+/**
+ * What a hero only may choose counts for nobody: the rules that come from the words of an option are off, and those of
+ * the feature that offers them stay. `choices` is [{ name, under: [names] }], as choicesInOne() gives them.
+ */
+export function quietOptions(o, choices) {
+  for (const { name, under: options } of choices) {
+    const f = o.features.find((x) => x.name === name && !x._list);
+    const at = f ? f.text.indexOf(`**${options[0]}`) : -1;
+    if (at < 0) continue;
+    const alone = stage({ id: 'x', name: o.name, class: null, ruleset: o.ruleset, pools: o._pools, features: [{ ...part(name, f.text.slice(0, at)), level: f.level }] }).features[0];
+    const its = new Set(alone.suggestions.filter((s) => isOn(s)).map((s) => JSON.stringify(s.effect)));
+    f.suggestions = f.suggestions.map(({ opened, ...s }) => (!isOn(s) ? s : its.has(JSON.stringify(s.effect)) ? { ...s, opened } : { ...s, confidence: Math.min(s.confidence, 0.5) }));
+  }
+  if (choices.length) o._first = finishedOrigin(o);
+  return o;
 }
 
 const EMPTY = {
@@ -186,7 +203,8 @@ export function readOrigin(found, kind = found.kind) {
   const sections = sectionsOf(blocks, name, kind);
   const record = empty(kind, { name, sourceFile: meta.filename || null, _guess: {} });
   const parts = { species: readSpecies, background: readBackground, feat: readFeat }[kind](record, sections, all);
-  return benched(record, parts.map((p) => part(p.name, p.text)), (b) => stage(b));
+  const out = benched(record, parts.map((p) => part(p.name, p.text)), (b) => stage(b));
+  return quietOptions(out, record._choices || []);
 }
 
 /** The first part of that name, taken out of the page. */
@@ -227,16 +245,21 @@ function readSpecies(record, sections, all) {
 
 /** "Choose one of the following legacies": those below are no traits of everybody. They go into that one, and the review says so. */
 function pickedFrom(record, parts) {
+  record._choices = [];
   const out = [];
   for (let i = 0; i < parts.length; i += 1) {
     const p = parts[i];
     out.push(p);
-    if (!offersBelow(p.text) || !parts[i + 1]) continue;
+    if (!parts[i + 1]) continue;
     let end = i + 2;
     while (end < parts.length && Boolean(parts[end].head) === Boolean(parts[i + 1].head)) end += 1;
+    const some = optionsBelow(p.text, parts.slice(i + 1, end).map((x) => x.name));
+    if (!some) continue;
+    end = i + 1 + some;
     const below = parts.slice(i + 1, end);
     out[out.length - 1] = { ...p, text: joined([p.text, ...below.map(under)]) };
-    (record._warn ||= []).push(choiceWords({ name: p.name, under: below.map((x) => x.name) }));
+    record._choices.push({ name: p.name, under: below.map((x) => x.name) });
+    (record._warn ||= []).push(choiceWords(record._choices.at(-1)));
     i = end - 1;
   }
   return out;

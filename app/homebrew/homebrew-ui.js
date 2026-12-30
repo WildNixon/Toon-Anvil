@@ -41,6 +41,7 @@ import { balanceButton, balancePanel, bookRead, classSaved, howGoodFold, library
 import { cautionsOf, classTitle, doubtsOf, isClassGuess, isConfirmed, isThatClass, keyOf, leftWords, notJudgedWords, offWords, ownClassOf, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
 import { byOf, inPoints, nameOf, namedBy, STANDARD } from '../sim/measured.js';
 import { recompute, go } from '../app.js';
+import { mainAbilities } from '../sim/closest.js';
 
 export const title = 'Homebrew';
 
@@ -887,10 +888,12 @@ useBalance({
   withOwn: (items, siblings) => withOwn(items, getState().homebrew, siblings),
   hasClass: (name) => Boolean(ownClassOf(name, getState().homebrew)) || CLASS_NAMES.includes(name.toLowerCase()),
   ownClass: (name) => ownClassOf(name, getState().homebrew),
+  // From its newest record, and at the one field that is wanted.
+  openSaved: (cls) => { const now = inLibrary(cls.id); if (now) stageOrigin(now.id, () => openOrigin(now), '[data-keep$=":primaryAbility"]'); else toast(`${cls.name} is no longer in your homebrew.`, 'warn'); },
   missingOf,
   openBook,
   openClass,
-  blankClass: (name) => stageOrigin(`blank class ${name}`, () => ({ ...blankOrigin('class'), name }), '.hb-name'),
+  blankClass: (name) => stageOrigin(`blank class ${name}`, () => ({ ...blankOrigin('class'), name, bookName: name }), '.hb-name'),
   waitFor,
   keep: keepItem,
   async back(item) {
@@ -974,7 +977,7 @@ function reviewPanel(brew) {
     brew._other = results;
     draw();
   })) : null }));
-  if (brew._named && !brew._saved && (!brew.class || isClassGuess(brew))) {
+  if (brew._named && !String(brew._otherClass).toLowerCase().includes(brew._named.toLowerCase()) && !brew._saved && (!brew.class || isClassGuess(brew))) {
     panel.append(el('p', { class: 'is-warn' }, `The page also calls it a subclass or archetype of "${brew._named}". If that is a class of its own, save that class first, and this is for it then.`));
   }
   if (brew._other) {
@@ -1867,7 +1870,7 @@ async function besideClass(book, row) {
   const [options, subs] = await Promise.all([!listed || listed.other?.class_options ? read('class_options') : [], !listed || listed.subclasses?.length ? read('subclasses') : []]);
   const its = (x) => isThatClass(x.class, row);
   const levels = subs.filter(its).flatMap((s) => (s.features || []).filter((f) => !f.levelGuessed && f.level >= 1).map((f) => f.level));
-  return { _options: options.filter(its).map((x) => ({ ...x, text: bookWords(x.text) })), _begins: levels.length ? Math.min(...levels) : null };
+  return { _options: options.filter(its).map((x) => ({ ...x, text: bookWords(x.text) })), _begins: levels.length ? Math.min(...levels) : null, _subs: subs.filter(its).length };
 }
 
 function originPanel(o) {
@@ -1886,7 +1889,7 @@ function originPanel(o) {
 /** The pages on the bench that name this class are for it now, as if they were read after it. */
 function toItsClass(cls) {
   for (const b of onBench()) {
-    if ((b.class && !isClassGuess(b)) || ![b._otherClass, b._named].some((n) => isThatClass(n, cls))) continue;
+    if ((b.class && !isClassGuess(b)) || ![b._otherClass, b._named].some((n) => ownClassOf(n, getState().homebrew)?.id === cls.id)) continue;
     b.class = cls.id;
     b._was = { ...b._was, class: cls.id };
     if (!b.classSource) b._classSure = true;
@@ -1950,7 +1953,8 @@ async function saveOrigin(o) {
   const row = [...container.querySelectorAll('.hb-row')].find((n) => n.dataset.brew === kept.id);
   row?.scrollIntoView({ block: 'center' });
   row?.querySelector('button')?.focus({ preventScroll: true });
-  if (kept.kind === 'class' && !o._saved) classSaved(kept, o._book);
+  // Its subclasses wait for a class, and for its main ability.
+  if (kept.kind === 'class' && (!o._saved || (!mainAbilities(o._saved).length && mainAbilities(kept).length))) classSaved(kept, o._book);
 }
 
 /** Said before one goes: who has it, and what their sheets lose. */

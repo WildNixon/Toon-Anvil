@@ -62,7 +62,7 @@ const OTHERS = /\b(artificer|blood hunter|mystic|psion|gunslinger|warden|shaman|
 
 // "Reaver archetype", "for the Reaver class": a class called by its name, whichever it is.
 const NAME = "\\p{Lu}[\\p{L}'\u2019-]+(?: (?:of |the )*\\p{Lu}[\\p{L}'\u2019-]+){0,2}";
-const CALLED = [new RegExp(`\\bfor (?:the|an?) (${NAME}) [Cc]lass\\b`, 'u'), new RegExp(`(?<![\\p{L}'])(${NAME}) (?:[Aa]rchetype|[Ss]ub-?class|SUBCLASS)(?![\\p{L}])`, 'u')];
+const CALLED = [new RegExp(`\\b[Ff]or (?:[Tt]he|[Aa]n?) (${NAME}) [Cc]lass\\b`, 'u'), new RegExp(`(?<![\\p{L}'])(${NAME}) (?:[Aa]rchetype|[Ss]ub-?class|SUBCLASS)(?![\\p{L}])`, 'u')];
 /** Words before "archetype" or "class" that say what sort it is, and name no class. */
 const SORT = /^(?:the|an?|this|that|these|your|my|our|his|her|their|its|each|every|any|some|one|new|homebrew|custom|official|unofficial|original|optional|additional|alternate|alternative|expanded|revised|unearthed|arcana|playtest|player|character|hero|prestige|base|main|whole|same|other|another|martial|roguish|primal|sacred|divine|arcane|monastic|bardic|druidic|sorcerous|otherworldly|fifth|edition|dungeons?|dragons?|for|as|is|with|when|choose|and|or|in|at|by|from)$/i;
 const TWELVE = new RegExp(`^(?:${CLASS_NAMES.join('|')}|${Object.values(ONE_OF).map((x) => x.abroad.source).join('|')})(?:'?s)?$`, 'i');
@@ -117,7 +117,12 @@ export function findClass({ title = '', head = '', all = '', file = '' }) {
   }
   const [[best, most], [, next]] = Object.entries(score).sort((a, b) => b[1] - a[1]);
   const other = OTHERS.exec(`${title}\n${head}`)?.[1]?.toLowerCase() || null;
-  if (other && score[best] < 40) return { class: null, sure: false, other };
+  if (other && score[best] < 40) {
+    // "Zinc Warden Subclass" is for the Zinc Warden. It may be a word for the sort, so the short name counts too.
+    const whole = classCalled(title, head, all);
+    const longer = whole && whole.name.toLowerCase() !== other && new RegExp(`\\b${other}\\b`, 'i').test(whole.name);
+    return { class: null, sure: false, other: longer ? whole.name : other, ...(longer && !whole.sure ? { named: other } : {}) };
+  }
   const sure = most >= 25 && most >= next * 1.5;
   // A class that is called by its name counts for more than one guessed by its words: "Reaver archetype" over "Second Wind".
   const called = sure ? null : classCalled(title, head, all);
@@ -230,15 +235,60 @@ const OFFER = new RegExp([`\\b${SOME} (?:[\\w'-]+ ){0,3}?(?:of|from|among|betwee
   `\\b(?:choose|pick|select|adopt)\\b[^:]*\\b(?:below|(?:listed|given|described|shown|presented|found) below\\b[^:]*)`, `\\b${SOME} of these(?: ${THESE})?(?: of your choice)?`,
   `\\b(?:choose|pick|select) ${SOME}(?: ${THESE})?`].map((x) => `${x}[:.]?$`).join('|'), 'i');
 const ELSEWHERE = /\bat the end of\b|\blater in\b|\bchapter\b|\bappendix\b|\bpage \d|\btable\b/i;
-/** Does this text end by sending a hero to what stands below it: "Choose one of the following options."? One that names them itself does not. */
-export function offersBelow(text) {
+/** "The oils are listed below.", "from those below:" */
+const BELOW = /\b(?:(?:listed|given|described|shown|presented|found|detailed|explained|printed|named) below|(?:those|these|options?|list|ones) below|are below|see below)[:.]?$/i;
+const PICKED = new RegExp(`\\bof your choice\\b|\\b(?:choose|pick|select|adopt) (?:${SOME}|an?|any|your|from|among|between|which)\\b`, 'i');
+const LEARNT = /\b(?:learn|know|master)\b/i;
+/** "two oils": how many a hero gets. A distance or a time is none of it. */
+const HOW_MANY = /\b(one|two|three|four|five|six|[1-9])\s+(?!(?:feet|foot|miles?|hours?|minutes?|rounds?|days?|levels?|more|times?|of)\b)[\p{L}'-]+/iu;
+const COUNT = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+/** "two hexes of your choice", "choose a stance": the thing that is picked. */
+const PICKS = [new RegExp(`\\b(?:${SOME}|an?|another) (?:[\\p{L}'-]+ ){0,2}?([\\p{L}'-]+) of your choice\\b`, 'iu'), new RegExp(`\\b(?:choose|pick|select|adopt) (?:${SOME}|an?|your)(?: of (?:these|those|the))? (?:[\\p{L}'-]+ )?([\\p{L}'-]+)[.:]?$`, 'iu')];
+const oneOf = (w) => w.toLowerCase().replace(/ies$/, 'y').replace(/(?<=x|ch|sh|ss)es$/, '').replace(/s$/, '');
+
+/** The last sentences of a text. "When you choose this order, you gain the gifts described below" picks nothing, so its first half is left out. */
+const lastOf = (text) => text.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).slice(-3).map((s) => s.slice(-300).replace(/\b(?:when|whenever|once|if|after) you (?:choose|pick|select|adopt)\b[^,]*,\s*/i, ''));
+
+/** How many titles have to stand below a text for them to be what it lets a hero choose from, or 0. */
+function offers(text) {
   const last = plain(text).split(/\n{2,}/).slice(-2);
-  return last.some((p, i) => {
-    if (/^\u2022|\|/m.test(p) || ELSEWHERE.test(last.slice(i).join(' ')) || (last[i + 1] || '').length > 200 || /^\u2022|\|/m.test(last[i + 1] || '')) return false;
-    const said = p.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/);
+  for (const [i, p] of last.entries()) {
+    if (/^\u2022|\|/m.test(p) || ELSEWHERE.test(last.slice(i).join(' ')) || (last[i + 1] || '').length > 200 || /^\u2022|\|/m.test(last[i + 1] || '')) continue;
     // "You can't take one more than once" may come after it.
-    return said.slice(-3).some((s) => OFFER.test(s.slice(-300)));
-  });
+    const ends = lastOf(p);
+    if (ends.some((s) => OFFER.test(s) && /\b(?:following|follow|below)\b/i.test(s))) return 1;
+    // After a bare "you must choose one." one title is no choice: it is the next feature.
+    if (ends.some((s) => OFFER.test(s) || (PICKED.test(s) && ((/:$/.test(s) && !/\b(?:the following|these)\b/i.test(s)) || BELOW.test(s))))) return 2;
+    if (!ends.some((s) => BELOW.test(s))) continue;
+    const near = ends.join(' ');
+    if (PICKED.test(near) || LEARNT.test(near)) return 2;
+    // "You gain two gifts, described below" over two titles gives both.
+    const n = HOW_MANY.exec(near)?.[1].toLowerCase();
+    if (n) return (COUNT[n] || Number(n)) + 1;
+  }
+  return 0;
+}
+
+/**
+ * How many of the titles right below a text are what it sends a hero to choose from: all of them after "Choose one of
+ * the following options.", and after "two hexes of your choice." those that are called a hex, or after "pick a bent: Tin or
+ * Wire." those that it names. One that names things of another kind has none.
+ */
+export function optionsBelow(text, names) {
+  const least = offers(text);
+  if (least) return names.length >= least ? names.length : 0;
+  const ends = lastOf(plain(text));
+  for (const thing of ends.flatMap((s) => PICKS.map((re) => re.exec(s)?.[1]).filter(Boolean)).map(oneOf)) {
+    // "Hex of Rust" and "Cold Stance", and not "Order Spells".
+    const is = (name) => { const w = name.split(' ').map(oneOf); return w.at(-1) === thing || (w[0] === thing && (w.length === 1 || /^(?:of|the)$/.test(w[1]))); };
+    const n = names.findIndex((name) => !is(name));
+    const run = n < 0 ? names.length : n;
+    if (run > 1) return run;
+  }
+  const near = ends.join(' ').toLowerCase();
+  const told = names.findIndex((name) => !new RegExp(`(?<![\\p{L}\\p{N}])${name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(near));
+  const those = told < 0 ? names.length : told;
+  return those > 1 && PICKED.test(near) && names.slice(0, those).some((name) => near.includes(` or ${name.toLowerCase()}`)) ? those : 0;
 }
 
 /**
@@ -256,15 +306,17 @@ export function choicesInOne(sections, { flat = false, ends = () => false } = {}
   for (let i = 0; i < sections.length; i += 1) {
     const s = sections[i];
     list.push(s);
-    if (!s.name || s.group || !(flat || s.level >= 7) || s.body.some((b) => b.lead || b.t === 'table') || !offersBelow(s.body.map(wordsOf).join('\n\n'))) continue;
+    if (!s.name || s.group || !(flat || s.level >= 7) || s.body.some((b) => b.lead || b.t === 'table')) continue;
     const closes = (x) => x.level < s.level || (x.level === s.level && (x.said || x.group || SECTION.test(x.name) || ends(x.name)
       || ownLevel({ ...x, body: x.body.slice(0, 1).map((b) => ({ ...b, text: opening(b.text), rest: opening(b.rest) })) }).level));
     let end = i + 1;
     // With titles of a lower height below it, it has its own already.
     if (sections[end]?.level > s.level) continue;
     while (end < sections.length && !closes(sections[end])) end += 1;
+    const some = optionsBelow(s.body.map(wordsOf).join('\n\n'), sections.slice(i + 1, end).map((x) => x.name));
+    if (!some) continue;
+    end = i + 1 + some;
     const below = sections.slice(i + 1, end);
-    if (!below.length) continue;
     const own = ownLevel(s);
     list[list.length - 1] = { ...s, said: own.level, body: [...own.body, ...below.flatMap(asLead)] };
     kept.push({ name: s.name, under: below.map((x) => x.name) });
@@ -602,6 +654,29 @@ function otherKind(list, titles) {
   return null;
 }
 
+/**
+ * The subclasses that stand on the page of their class, under titles of their own with their features below them,
+ * and the page without them: { subs, left }. What is for no other class is for this one.
+ */
+function subclassesIn(rest, blocks, first, name, meta) {
+  const subs = [];
+  const away = new Set();
+  rest.forEach((s, i) => {
+    if (!i || s === first || !s.name || s.said || s.at === undefined || away.has(s.at) || titleScore(s) < 3) return;
+    const next = rest.findIndex((x, k) => k > i && x.level <= s.level);
+    const part = rest.slice(i, next < 0 ? undefined : next);
+    if (part.some((x) => /\bhit (?:point )?(?:dice|die)\b/i.test(`${x.name} ${x.body.map(wordsOf).join(' ')}`))) return;
+    const brew = subclass(part, { ...meta, titles: [] });
+    if (brew.features.length < 2 || !brew.features.some((f) => !f._guess)) return;
+    if (!brew._classSure) { Object.assign(brew, { class: null, _otherClass: name }); delete brew._named; }
+    subs.push({ kind: 'subclass', brew: { ...brew, _part: { blocks: part.flatMap(back), meta } } });
+    let end = s.at + 1;
+    while (end < blocks.length && !(blocks[end].t === 'h' && blocks[end].level <= s.level)) end += 1;
+    for (let k = s.at; k < end; k += 1) away.add(k);
+  });
+  return { subs, left: blocks.filter((_, k) => !away.has(k)) };
+}
+
 /** Why nothing came of it, in one or two sentences. */
 export function whyNothing(blocks, meta) {
   const words = blocks.map((b) => plain(wordsOf(b))).join(' ').split(/\s+/).filter(Boolean).length;
@@ -652,7 +727,9 @@ export function understand(blocks, meta = {}) {
   const other = meta.as ? null : otherKind(rest, titles);
   if (other) {
     const first = rest.find((s) => s.name && !SECTION.test(s.name) && !DULL.test(s.name));
-    results.push({ kind: other, name: cleanTitle(first?.raw || titles[0] || '').name || fileName(meta.filename), _part: { blocks, meta } });
+    const name = cleanTitle(first?.raw || titles[0] || '').name || fileName(meta.filename);
+    const { subs, left } = other === 'class' ? subclassesIn(rest, blocks, first, name, meta) : { subs: [], left: blocks };
+    results.push({ kind: other, name, _part: { blocks: left, meta }, ...(subs.length ? { _subs: subs.length } : {}) }, ...subs);
     return results;
   }
 

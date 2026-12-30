@@ -200,6 +200,60 @@ class TheRowOfABook(unittest.TestCase):
                 self.assertIn("**Frost.** You have resistance to cold damage.\n\n**Coal.**", got[3])
                 self.assertIn("Frost and Coal", " ".join(got[2]))
 
+    HEXES = ("Soot Hexes\nAt 2nd level, {}\n\nHex of Rust\nYou have resistance to cold damage. You can use a bonus action to hide once per long rest.\n\nHex of Rot\nYour speed increases by 10 feet.\n\n"
+             "Last Ember\nAt 5th level, you do not sleep.")
+
+    def hexes(self, words):
+        return self.read("""const { isOn } = await import(app + 'homebrew/mapping.js'); const o = own.readOrigin({ kind: 'class', name: 'Soot Reaver', _row: { title: 'Soot Reaver', text: T }, _meta: {} });
+          say([o.features.map((f) => f.name), o.features.flatMap((f) => f.suggestions.filter((s) => isOn(s)).map((s) => s.effect.type)), cls.classWarns(o).join(' '), own.originTouched(o)]);""", T="Hit Points\nHit Dice: 1d8\n\n" + self.HEXES.format(words))
+
+    def test_other_words_for_a_choice(self):
+        """Of your choice, listed below, or called by the name of the thing: nobody has them all."""
+        for words in ("you learn two hexes of your choice from those described below.", "you learn two hexes. The hexes are listed below.", "you master one hex of your choice:", "you learn a hex of your choice.",
+                      "choose a hex.", "choose one of these hexes.", "you know two hexes, which are described below. You can swap one when you gain a level.", "pick a bent: Hex of Rust or Hex of Rot. It decides what you gain."):
+            with self.subTest(words):
+                names, on, warns, touched = self.hexes(words)
+                self.assertEqual((names, on, touched), (["Soot Hexes", "Last Ember"], [], False))
+                self.assertIn("Hex of Rust and Hex of Rot. The page does not say where the choices end.", warns)
+        for words in ("you gain two gifts, described below.", "you gain the following gifts:", "when you choose a hex, you gain the gifts described below.", "choose a creature you can see. It is cursed.",
+                      "you learn one cantrip of your choice from the wizard spell list.", "you gain one skill proficiency of your choice."):
+            with self.subTest(words):
+                self.assertEqual(self.hexes(words)[0], ["Soot Hexes", "Hex of Rust", "Hex of Rot", "Last Ember"])
+
+    def test_one_title_after_a_bare_choose_one_is_a_feature(self):
+        text = "Hit Points\nHit Dice: 1d8\n\nSoot Gaze\nAt 3rd level, when several creatures are in reach, you must choose one.\n\nHard Feet\nYour speed increases by 10 feet.\n\nLast Ember\nAt 5th level, you do not sleep."
+        self.assertEqual([f[:2] for f in self.read("say(got(R));", R={"title": "Soot Reaver", "text": text})["features"]], [["Soot Gaze", 3], ["Hard Feet", 3], ["Last Ember", 5]])
+
+    def test_the_levels_of_the_feats_are_those_of_the_higher_scores(self):
+        strong = "Feat of Strength\nAt 1st level, and again at 11th and 17th level, you can lift a cart."
+        rows = [f"{strong}\n\nAbility Score Improvement\n{SCORES}", strong, "Ability Score Improvement\nAt 4th, 8th, 12th, 16th, and 19th level, you can increase one ability score by 2.",
+                "Ability Score Improvement\nYou gain a feat at levels 4, 8 and 12.", "Ability Score Improvement\nEach 4th level you can increase one ability score by 2.", "Feats\nAt 4th and 10th level, you gain a feat.", "Hit Point Die\nThis is of the 2024 rules."]
+        got = self.read("say(ROWS.map((t) => { const o = got({ title: 'Soot Reaver', text: `Hit Points\\nHit Dice: 1d8\\n\\n${t}` }); return [o.feats, o.boon, Boolean(o.guess.feats)]; }));", ROWS=rows)
+        # A class of 2014 gets no boon that nobody told of, and one of 2024 does.
+        self.assertEqual(got, [[[4, 8, 12, 16, 19], False, False], [[4, 8, 12, 16], False, True], [[4, 8, 12, 16, 19], False, False], [[4, 8, 12], False, False],
+                               [[4, 8, 12, 16], False, True], [[4, 10], False, False], [[4, 8, 12, 16], True, True]])
+
+    def test_the_title_over_the_subclasses_is_no_feature(self):
+        want = [n for n, *_ in NAMES]
+        for title in ("Reaver Orders", "Orders of the Soot", "Soot Reaver Subclasses", "Soot Reaver Brands"):
+            for subs, features, left in ((2, want, [title]), (0, [*want, title], [])):
+                with self.subTest(title=title, subs=subs):
+                    o = self.read("say(got(R, { _subs: N }));", R={"title": "Soot Reaver", "text": f"{text()}\n\n{title}\nTwo of them still burn.", "record": RECORD}, N=subs)
+                    self.assertEqual(([f[0] for f in o["features"]], o["left"]), (features, left))
+        # The last feature of a class is one, also in the plural.
+        for title in ("Last Embers", "Extra Attacks"):
+            with self.subTest(title):
+                self.assertIn(title, [f[0] for f in self.read("say(got(R, { _subs: 2 }));", R={"title": "Soot Reaver", "text": f"{text()}\n\n{title}\nYou can burn for ever."})["features"]])
+
+    def test_what_belongs_to_the_magic_is_told_once(self):
+        parts = [("Cantrips", 1, "You know two cantrips of your choice."), ("Ritual Casting", 1, "You can cast a spell as a ritual.")]
+        table = TABLE.replace("Spellcasting", "Spellcasting, Cantrips, Ritual Casting")
+        page = text(table=True).replace(TABLE, table)
+        o = self.read("say(got(R));", R={"title": "Soot Reaver", "text": page, "record": {**RECORD, "features": [*({"name": n, "level": lvl, "text": t} for n, lvl, t in parts), *RECORD["features"]]}})
+        self.assertEqual([f[0] for f in o["features"]], [n for n, *_ in NAMES])
+        self.assertEqual([o["all"].count(t) for _, _, t in parts], [1, 1])
+        self.assertNotIn("what was not found", " ".join(o["warns"]))
+
     def test_two_classes_in_one_text_are_told_of(self):
         two = text().replace("\n\nCold Hearth", "\n\nTar Singer\n\nHit Points\nHit Dice: 1d6 per tar singer level\n\nCold Hearth")
         o = self.read("say(ROWS.map((r) => got(r).warns[0]));", ROWS=[{**row(), "text": two}, row()])
@@ -248,6 +302,21 @@ class TheClassOfAPage(unittest.TestCase):
             with self.subTest(title=title, head=head):
                 self.assertEqual(self.read(title, head), [None, False, "Reaver"])
 
+    def test_a_name_is_read_whole(self):
+        for head, want in (("For the King's Lantern class.", "King's Lantern"), ("For The Zinc Warden Class", "Zinc Warden"), ("Zinc Warden Subclass", "Zinc Warden"), ("For the Zinc Warden class", "Zinc Warden"), ("A subclass for the warden", "warden")):
+            with self.subTest(head):
+                self.assertEqual(self.read("Ash Walk", head, "It burns."), [None, False, want])
+
+    PAGE = ("# Soot Reaver\n\n### Hit Points\n**Hit Dice:** 1d8 per soot reaver level\n\n### Proficiencies\n**Saving Throws:** Dexterity, Wisdom\n\n### Soot Step\nAt 2nd level, you hide.\n\n### Reaver Order\nAt 3rd level, you choose an order.\n\n"
+            "## Reaver Orders\nThere are two.\n\n# Order of Ash\n*Soot Reaver Subclass*\n\n### Bolt\nStarting at 3rd level, you gain a +1 bonus to AC.\n\n### Bar\nAt 7th level, you can burn.\n\n"
+            "# Order of Tar\n*Soot Reaver Subclass*\n\n### Toll\nStarting at 3rd level, you can glow.\n\n### Trip\nAt 7th level, you can shine.\n")
+
+    def test_a_page_with_a_class_and_its_subclasses_gives_all_of_them(self):
+        got = run("""say(understand(fromMarkdown(P), { filename: 'soot.md' }).map((r) => { const o = r.brew || own.readOrigin(r);
+          return [r.kind, o.name, r.brew ? [r.brew.class, r.brew._otherClass] : o._left.map((f) => f.name), o.features.map((f) => f.name)]; }));""", P=self.PAGE)
+        self.assertEqual(got, [["class", "Soot Reaver", ["Reaver Orders"], ["Soot Step", "Reaver Order"]], ["subclass", "Order of Ash", [None, "Soot Reaver"], ["Bolt", "Bar"]],
+                               ["subclass", "Order of Tar", [None, "Soot Reaver"], ["Toll", "Trip"]]])
+
     def test_a_word_before_archetype_may_only_say_what_sort_it_is(self):
         """The guess stays a guess and the word is told of. That the text counts levels of it makes it a class."""
         for head, name in (("Reaver archetype", "Reaver"), ("A Dark Fantasy Subclass", "Dark Fantasy"), ("A Gothic Horror Archetype", "Gothic Horror"), ("Feywild Subclass", "Feywild"), ("Level Three Subclass", "Level Three"), ("A Strength-Based Subclass", "Strength-Based")):
@@ -280,6 +349,16 @@ out.same = ['Soot Reaver', 'The Soot Reaver', 'soot reaver', 'Soot', ''].map((n)
 // One comparison for the button that opens the class and for what waits for it.
 out.one = [['The Soot Reaver', 'soot reaver'], ['King\u2019s Hand', "king's hand"], ['Soot-Reaver', 'soot reaver'], ['\u00c9lan', 'e\u0301lan'], ['Soot Reaver', 'soot']]
   .map(([name, said]) => { const h = { kind: 'class', id: `x-${name.length}`, name, features: [] }; return [b.isThatClass(said, h), Boolean(b.ownClassOf(said, [h]))]; });
+// One that was renamed on the bench is known by its book's name too, and one that has the name itself comes first.
+const gale = { kind: 'class', id: 'gale-reaver', name: 'Gale Reaver', bookName: 'The Soot Reaver', features: [] };
+out.renamed = [b.ownClassOf('soot reaver', [gale])?.id, b.ownClassOf('The Soot Reaver', [gale, { ...gale, id: 'x-1', name: 'Soot Reaver', bookName: '' }])?.id, b.ownClassOf('gale reaver', [gale])?.id];
+// A class that says its main ability only later: its subclass is asked for again, and is measured.
+const mute = { kind: 'class', id: 'soot-reaver', name: 'Soot Reaver', features: [], primaryAbility: '' };
+const late = { ...item(brew('m', 'soot-reaver', [plate(13)])), own: { cls: mute, subs: [], mark: 'one' } };
+run.add([late]);
+out.main = [b.withoutMain(run.items).map((m) => [m.id, m.items.length])];
+run.add([{ ...b.askedFor(run.items.find((x) => x.id === 'm')), own: { cls: { ...mute, primaryAbility: 'Strength' }, subs: [], mark: 'two' } }]);
+out.main.push(b.withoutMain(run.items), run.items.filter((x) => x.id === 'm').map((x) => x.status));
 out.called = [["King'S Hand"], ["king's hand"], ['\u00e9Lan Kr\u00e4He'], ['\u00e9lan kr\u00e4he'], ['soot-reaver', [{ title: 'The Soot Reaver' }]], ["D'Artagnan"]].map((x) => b.classTitle(...x));
 const result = answer(0, [{ at, from: 13, to: 12 }], 0.3);
 const sure = { ...item(brew('e', 'fighter', [plate(13)])), status: 'done', result };
@@ -287,6 +366,8 @@ const guess = { ...sure, brew: { ...sure.brew, _classSure: false, _was: { class:
 out.keep = [b.inKeepAll(sure), b.inKeepAll(guess), b.inKeepAll({ ...guess, brew: { ...guess.brew, _was: { class: 'rogue' } } }), b.doubtsOf(guess)];
 """)
         self.assertEqual(got["one"], [[True, True]] * 4 + [[False, False]])
+        self.assertEqual(got["renamed"], ["gale-reaver", "x-1", "gale-reaver"])
+        self.assertEqual(got["main"], [[["soot-reaver", 1]], [], ["waits"]])
         self.assertEqual(got["called"], ["King's Hand", "King's Hand", "Élan Krähe", "Élan Krähe", "Soot Reaver", "D'Artagnan"])
         self.assertEqual(got["missing"], [["Soot Reaver", "One", ["a", "b"]], ["Soot Reaver", "Two", ["a"]]])
         self.assertEqual(got["after"], [[["One", 1], ["Two", 1]], [["Two", "cannot"], ["One", "waits"]]])
@@ -311,14 +392,105 @@ class FromTheBookToTheFights(Bench):
         moved.start()
         self.addCleanup(moved.stop)
 
-    def book(self, name="Cinder Almanac", whole=True, more=(), title="Soot Reaver", called="soot reaver"):
+    def save(self, page):
+        page.locator(".hb-origin").get_by_role("button", name=re.compile("^Save")).first.click()
+
+    def review(self, page, name, book="Cinder Almanac"):
+        if not page.locator(LIST).count():
+            page.click(f"button[aria-label='Balance all in {book}']")
+        page.locator(LIST).get_by_role("button", name=f"Open the review of {name}").click()
+        page.wait_for_selector(".hb-origin")
+
+    def measured(self, page, n=2):
+        self.until(page, f"() => /Measured: {n} of {n}/.test(document.querySelector('.hb-balance')?.innerText || '')", timeout=120)
+
+    def test_a_class_that_is_renamed_in_its_review_keeps_its_subclasses(self):
+        self.book()
+        page = self.bench()
+        self.review(page, "Soot Reaver")
+        page.fill(".hb-origin .hb-name", "Gale Reaver")
+        self.save(page)
+        self.shows(page, "Gale Reaver is saved", CARD)
+        self.shows(page, "2 subclasses waited for it: Order of Ash and Order of Clinker.", CARD)
+        self.assertEqual(self.disk("homebrew", "gale-reaver")["bookName"], "Soot Reaver")
+        self.press(page, "Not now", CARD)
+        self.shows(page, "Gale Reaver is saved. 2 subclasses waited for it and can be measured now.", f"{LIST} .hb-noclass")
+        self.assertNotIn("Open the review", page.inner_text(LIST))
+        # Another name still, and the book is balanced from the library: they are found all the same.
+        page.click("button[aria-label='Balance all in Cinder Almanac']")
+        self.measured(page)
+        self.assertEqual((page.locator(f"{LIST} .hb-noclass").count(), page.crashed), (0, []))
+
+    def test_a_class_without_a_main_ability_is_not_said_to_be_ready(self):
+        self.book(text=text(table=True).replace("Strength should be your highest ability score", "Be warm"))
+        page = self.bench()
+        self.review(page, "Soot Reaver")
+        self.assertEqual(page.locator(".hb-origin").get_by_label("Primary ability").input_value(), "")
+        self.save(page)
+        self.shows(page, "They cannot be measured yet: the class does not say its main ability.", CARD)
+        self.assertNotIn("can be measured now", page.inner_text(CARD))
+        self.press(page, "Not now", CARD)
+        for _ in range(2):          # after the save, and in a new list of the whole book
+            self.shows(page, "Soot Reaver is saved, and does not say its main ability. 2 subclasses wait for that.", f"{LIST} .hb-noclass")
+            page.click("button[aria-label='Balance all in Cinder Almanac']")
+            self.until(page, "() => /Cannot be measured .2/.test(document.querySelector('.hb-balance')?.innerText || '')")
+        page.evaluate(f"document.querySelectorAll('{LIST} details').forEach((d) => {{ d.open = true; }})")
+        self.assertEqual(page.locator(f"{LIST} .hb-row button[aria-label^='Open the class']").count(), 2)
+        page.locator(f"{LIST} .hb-noclass").get_by_role("button", name="Open the class").click()
+        page.wait_for_selector(".hb-origin")
+        self.assertEqual(page.evaluate("() => document.activeElement.dataset.keep.split(':').pop()"), "primaryAbility")
+        page.locator(".hb-origin").get_by_label("Primary ability").fill("Strength")
+        self.save(page)
+        self.shows(page, "2 subclasses waited for it: Order of Ash and Order of Clinker. They can be measured now.", CARD)
+        self.press(page, "Not now", CARD)
+        self.shows(page, "Soot Reaver is saved. 2 subclasses waited for it and can be measured now.", f"{LIST} .hb-noclass")
+        self.press(page, "Balance its 2 subclasses", LIST)
+        self.measured(page)
+        self.assertEqual((page.locator(f"{LIST} .hb-noclass").count(), page.crashed), (0, []))
+
+    def test_balancing_one_class_keeps_the_line_of_the_other(self):
+        self.book(more=[{**order("Order of Tar", "1d6"), "class": "tar singer"}], beside=[{**row(), "title": "Tar Singer"}])
+        page = self.bench()
+        self.review(page, "Soot Reaver")
+        self.save(page)
+        self.press(page, "Balance its 2 subclasses", CARD)
+        self.measured(page)
+        self.shows(page, "1 subclass is for the Tar Singer, a class the app does not have.", f"{LIST} .hb-noclass")
+        self.review(page, "Tar Singer")
+        self.save(page)
+        self.press(page, "Not now", CARD)
+        self.press(page, "Balance its subclass", LIST)
+        self.measured(page, 1)
+        self.assertEqual((page.locator(f"{LIST} .hb-noclass").count(), page.crashed), (0, []))
+
+    def test_a_file_with_a_class_and_its_subclasses(self):
+        self.book(whole=False)
+        page = self.bench()
+        page.evaluate("""(words) => { const dt = new DataTransfer(); dt.items.add(new File([words], 'soot.md', { type: 'text/markdown' }));
+          document.querySelector('[aria-label="Drop homebrew pages or PDF books"]').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); }""", TheClassOfAPage.PAGE)
+        page.wait_for_selector(".hb-review")
+        said = page.inner_text("main")
+        for words in ("Soot Reaver is a whole class", "Order of Ash", "Order of Tar"):
+            self.assertIn(words, said)
+        # Asked for before the class is saved, they say what to do, and after it they are measured.
+        self.press(page, "Balance them now", CARD)
+        self.shows(page, "2 subclasses are for the Soot Reaver, a class the app does not have. They were not measured.", f"{LIST} .hb-noclass")
+        self.shows(page, "If its page is open here, save the class first.", f"{LIST} .hb-noclass")
+        page.click("button[aria-label='Open the review of Soot Reaver']")
+        page.wait_for_selector(".hb-origin")
+        page.locator(".hb-origin").get_by_label("Primary ability").fill("Strength")
+        self.save(page)
+        self.shows(page, "waited for it: Order of Ash, Order of Tar", CARD)
+        self.assertEqual(page.crashed, [])
+
+    def book(self, name="Cinder Almanac", whole=True, more=(), title="Soot Reaver", called="soot reaver", beside=(), **words):
         folder = self.shelf / name
         folder.mkdir(parents=True)
         subs = [*({**order(n, "1d6"), "class": called} for n in ("Order of Ash", "Order of Clinker")), *more]
         files = {"subclasses": subs, "_report": {"file": f"{name}.pdf", "pages": 4, "splitter": 99, "subclasses": [
             {"id": s["id"], "name": s["name"], "class": s["class"], "features": len(s["features"]), "pages": s["pages"]} for s in subs]}}
         if whole:
-            files.update({"class": [{**row(table=True), "title": title, "chars": 900, "record": RECORD}], "class_options": SIGILS})
+            files.update({"class": [{**row(table=True), "title": title, "chars": 900, "record": RECORD, **words}, *beside], "class_options": SIGILS})
         for kind, rows in files.items():
             (folder / f"{kind}.json").write_text(json.dumps(rows), encoding="utf-8")
 
