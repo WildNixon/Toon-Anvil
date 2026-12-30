@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 import re
+import time
+from collections import Counter
 from pathlib import Path
 
 import shape
@@ -30,7 +32,7 @@ ID = re.compile(r"hand-[0-9a-f]{16}\Z", re.ASCII)
 # What a sheet can say of a hero. Whose they are, what lies on them and what was
 # played is never a PDF's to say.
 FIELDS = ("name", "ruleset", "species", "background", "classes", "abilities", "abilityMethod", "abilityBonuses", "skills", "expertise",
-          "feats", "choices", "toggles", "spells")
+          "feats", "choices", "toggles", "spells", "story")
 NEW_ONLY = ("inventory", "currency", "startingEquipment", "startingEquipmentBg")
 
 
@@ -157,9 +159,62 @@ def merged(rec: dict, now: dict | None, hp=None) -> dict:
     return out
 
 
+def columns_apart(laid: str) -> str | None:
+    """A page with its columns one after the other, or None when it has none.
+
+    `laid` is the page as it looks, with spaces for the room between its words.
+    Read line by line, two columns run through each other, and "her brother" on
+    the right has what the hero on the left is. A table of labels and values
+    looks the same but has single words on one side: that is read across.
+    """
+    lines = [ln.rstrip() for ln in laid.split("\n") if ln.strip()]
+    ends = Counter()
+    for ln in lines:
+        for gap in re.finditer(r"(?<=\S) {3,}(?=\S)", ln):
+            ends[gap.end()] += 1
+    if not ends:
+        return None
+    # The right column begins at one place, give or take a letter.
+    at = max(ends, key=lambda x: (ends[x - 1] + ends[x] + ends[x + 1], ends[x]))
+    out, left, right, both, words = [], [], [], 0, [0, 0]
+
+    def done():
+        for side in (left, right):
+            if side:
+                # A sentence may go on at the top of the next column.
+                out.append("\n".join(side) + ("" if side is left and right and re.search(r"[a-z,] [a-z]+,?$", side[-1]) else "\n"))
+            side.clear()
+    for ln in lines:
+        cut = next((g for g in re.finditer(r"(?<=\S) {3,}(?=\S)", ln) if abs(g.end() - at) < 2), None)
+        lead = len(ln) - len(ln.lstrip())
+        if cut:
+            both += 1
+            for n, (side, part) in enumerate(((left, ln[:cut.start()]), (right, ln[cut.end():]))):
+                side.append(part.strip())
+                words[n] += len(re.findall(r"[^\W\d_]{2,}|\d+", part))
+        elif abs(lead - at) < 2:
+            right.append(ln.strip())
+        elif len(ln) <= at:
+            left.append(ln.strip())
+        else:
+            done()
+            out.append(ln.strip())
+    done()
+    return "\n".join(out) if both >= 3 and min(words) >= both * 1.7 else None
+
+
+def _laid(page) -> str:
+    """The page as it looks, or nothing: some pages cannot be laid out, and their plain words do."""
+    try:
+        return page.extract_text(extraction_mode="layout", layout_mode_space_vertically=False) or ""
+    except Exception:                                          # noqa: BLE001
+        return ""
+
+
 def read_pdf(path: Path, tick) -> dict:
-    """What a character sheet says: its boxes, and its words. In the process of
-    tools/pdf_guard.py, never in the server's own."""
+    """What a character sheet says: its boxes, its words, and in `laid` the
+    words again as they stand on the page. In the process of tools/pdf_guard.py,
+    never in the server's own."""
     from extras import READ_PDF, require                       # noqa: PLC0415
     require(READ_PDF[:1], "Reading a character PDF")
     from pypdf import PdfReader                                # noqa: PLC0415
@@ -186,8 +241,15 @@ def read_pdf(path: Path, tick) -> dict:
                 if note.get("/Subtype") == "/Widget":
                     put(note.get("/T"), note.get("/V"))
         tick(0)
-        count, text = len(reader.pages), []
+        count, text, laid = len(reader.pages), [], []
+        until = time.monotonic() + 10
         for n in range(min(count, 12)):
-            text.append(reader.pages[n].extract_text() or "")
+            page = reader.pages[n]
+            text.append(page.extract_text() or "")
             tick(n + 1)
-    return {"boxes": boxes, "text": "\n".join(text)[:120_000], "pages": count}
+            # With boxes nobody reads the page, and laying out takes as long again.
+            if len(boxes) <= 5 and len(text[-1]) <= 30_000 and time.monotonic() < until:
+                laid.append(_laid(page)[:60_000])
+                text[-1] = columns_apart(laid[-1]) or text[-1]
+                tick(n + 1)
+    return {"boxes": boxes, "text": "\n".join(text)[:120_000], "laid": "\n\n".join(laid)[:120_000], "pages": count}

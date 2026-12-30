@@ -20,10 +20,10 @@ FILE = {"name": "ilse.pdf", "mimeType": "application/pdf", "buffer": sheet_pdf({
 class Handing(Screens):
     def setUp(self):
         super().setUp()
-        run = mock.patch.object(pdf_guard, "run", side_effect=lambda *a: {"boxes": self.sheet, "text": "", "pages": 1})
+        run = mock.patch.object(pdf_guard, "run", side_effect=lambda *a: {"boxes": self.sheet, "text": self.text, "pages": 1})
         run.start()
         self.addCleanup(run.stop)
-        self.sheet = {**SHEET}
+        self.sheet, self.text = {**SHEET}, ""
         serve._sheets_read.clear()
 
     def table(self):
@@ -151,6 +151,51 @@ class FromHandToHand(Handing):
         ann.wait_for_selector(".handin button:has-text('Hand it in'):not([disabled])")
         self.press(ann, "Hand it in to the DM")
         self.shows(ann, "Bram", ".handin-mine")
+
+
+STORY = """Rowena Thatch was born to a family of millers. When the river dried up she left with one bag and a stolen mule.
+For ten years she lived among smugglers on the coast, stealing what she could carry.
+Now she is a halfling rogue, and her brother Tam is a paladin.
+
+STR 8 DEX 17 CON 13 INT 14 WIS 10 CHA 12
+"""
+
+
+class OutOfAStory(Handing):
+    def test_what_the_pages_hint_at_is_asked_with_their_words(self):
+        self.sheet, self.text = {}, STORY
+        self.table()
+        ann, dm = self.lobby("player", self.ann), self.lobby("dm", self.dm, {"width": 1300, "height": 900})
+        self.bring(ann)
+        asked = ann.locator(".handin-asks")
+        self.assertIn("Your pages say: ", asked.inner_text())
+        self.assertIn("lived among smugglers on the coast", asked.inner_text())
+        box = asked.locator("select[aria-label='Background']")
+        # Nothing is chosen for them, and the likely one stands first.
+        self.assertEqual((box.input_value(), box.locator("option").nth(1).inner_text()), ("", "Criminal"))
+        self.assertEqual((asked.locator("select[aria-label='Class']").input_value(), asked.locator("select[aria-label='Species']").count()), ("rogue", 0))
+        self.fits(ann)
+        self.picture(ann, "4-your-pages-say")
+        asked.locator("button:has-text('Criminal')").click()
+        self.until(ann, "() => document.querySelector(\".handin-asks select[aria-label='Background']\").value === 'criminal'")
+        ann.select_option(".handin-asks select[aria-label='Level']", "3")
+        ann.click(".handin summary:has-text('What was read')")
+        self.assertIn("family of millers", ann.input_value(".handin [aria-label='Their story']"))
+        self.fits(ann)
+        self.press(ann, "Hand it in to the DM")
+        dm.wait_for_selector(".handin-desk")
+        dm.click(".handin-desk summary:has-text('Not said outright')")
+        self.shows(dm, "Background: Criminal. The player says so", ".handin-desk")
+        self.shows(dm, "smugglers on the coast", ".handin-desk q")
+        dm.click(".handin-desk summary:has-text('Their story')")
+        self.shows(dm, "family of millers", ".handin-desk blockquote")
+        self.picture(dm, "5-dm-sees-the-words")
+        self.press(dm, "Approve")
+        dm.wait_for_selector(".handin-desk", state="detached")
+        [made] = self.heroes() - {"kim"}
+        hero = self.disk("characters", made)
+        self.assertEqual((hero["name"], hero["background"], hero["species"], hero["classes"][0]["level"]), ("Rowena Thatch", "criminal", "halfling", 3))
+        self.assertIn("one bag and a stolen mule", hero["story"])
 
 
 READ = """async ([boxes, text]) => {

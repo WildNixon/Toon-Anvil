@@ -406,6 +406,7 @@ const SHELL = [
   './core/deeds.js',
   './core/export.js',
   './core/sheetread.js',
+  './core/sheetwords.js',
   './core/fitrules.js',
   './core/handins.js',
   './core/transfer.js',

@@ -92,6 +92,21 @@ class WhoMaySee(AtATable):
         self.assertEqual(self.disk("characters", "bob")["name"], "Bob")
 
 
+class TheStory(AtATable):
+    def test_a_story_goes_with_the_hero_and_only_its_player_and_the_dm_read_it(self):
+        ident = self.send_pdf(self.seat["ann"]).body["id"]
+        self.assertEqual(self.do(self.seat["ann"], ident, "send", hero={**HERO, "story": 7}).status, 400)
+        self.assertEqual(self.do(self.seat["ann"], ident, "send", hero={**HERO, "story": "She burned the letter."}).status, 200)
+        hid = self.do(self.dm, ident, "approve", sentAt=self.at(ident)).body["heroId"]
+        for path in (f"/api/characters/{hid}", "/api/characters"):
+            seen = {who: b"burned the letter" in self.get(path, token=t).raw for who, t in (("ann", self.seat["ann"]), ("bob", self.seat["bob"]), ("dm", self.dm))}
+            self.assertEqual(seen, {"ann": True, "bob": False, "dm": True}, path)
+        # What is saved of the hero later leaves it where it is.
+        hero = self.get(f"/api/characters/{hid}", token=self.seat["ann"]).body
+        self.assertEqual(self.put(f"/api/characters/{hid}", {**hero, "blurb": "Quiet."}, token=self.seat["ann"]).status, 200)
+        self.assertEqual((self.disk("characters", hid)["story"], self.disk("characters", hid)["blurb"]), ("She burned the letter.", "Quiet."))
+
+
 class TheAnswer(AtATable):
     def test_only_the_dm_answers(self):
         ident = self.handed()

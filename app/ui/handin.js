@@ -23,7 +23,7 @@ import { offer, drop } from './cards.js';
 import * as session from '../core/session.js';
 import * as live from '../core/live.js';
 
-let work = null;            // what the player looks over: { id, file, read, hero, asked, scores, base, say }
+let work = null;            // what the player looks over: { id, file, read, hero, asked, scores, base, say, told }
 let busy = false;
 let reading = '';
 let trouble = '';
@@ -33,8 +33,10 @@ const solo = () => !session.isOpen();
 const press = async (fn) => { if (busy) return; busy = true; try { await fn(); } catch (err) { toast(err.message || String(err), 'bad'); } finally { busy = false; } };
 const btn = (words, onClick, look = '', more = {}) => el('button', { type: 'button', class: `act ${look}`.trim(), onClick, ...more }, words);
 const labelled = (label, node, key) => { node.setAttribute('aria-label', label); if (key) node.dataset.keep = key; return el('label', { class: 'field' }, label, node); };
-const choose = (label, value, rows, onPick, none = 'Not chosen') => labelled(label, el('select', { onChange: (e) => onPick(e.target.value) },
-  el('option', { value: '', selected: !value }, none), rows.map(([v, words]) => el('option', { value: v, selected: v === value }, words))), `handin:${label}`);
+/** A list to choose from. What the pages hint at stands first in it. */
+const choose = (label, value, all, onPick, none = 'Not chosen', hints = []) => { const rows = hints.length ? [...all].sort((a, b) => rank(hints, a[0]) - rank(hints, b[0])) : all; return labelled(label, el('select', { onChange: (e) => onPick(e.target.value) },
+  el('option', { value: '', selected: !value }, none), rows.map(([v, words]) => el('option', { value: v, selected: v === value }, words))), `handin:${label}`); };
+const rank = (hints, id) => { const at = hints.indexOf(id); return at < 0 ? hints.length : at; };
 
 let pool = null;           // the spells, the table's own among them: only some screens have them when they open
 async function withPool() {
@@ -88,7 +90,7 @@ async function take(file, redraw) {
     const { hero, hidden } = heroFrom(read, sources(), lists, thing);
     const d = derived(hero);
     // Asked are the things the sheet did not say, as they were at first: an answer does not take its question away.
-    work = { id: out.id, file: out.file, read, hero, scores: read.scores, base: null, say: '', lost: new Set(read.missing), hidden,
+    work = { id: out.id, file: out.file, read, hero, scores: read.scores, base: null, say: '', told: [], lost: new Set(read.missing), hidden,
       asked: new Set((d?.choices || []).filter((c) => !c.value).map((c) => c.key)) };
   } catch (err) { trouble = `That sheet could not be made into a hero: ${err.message}`; }
   redraw();
@@ -107,6 +109,38 @@ function change(fn, redraw, { skills = false } = {}) {
   redraw();
 }
 
+/* What the pages only hint at: nothing of it is filled in before the player says so. */
+const hinted = (key) => { const v = work.read.likely?.[key]; return Array.isArray(v) ? v : v ? [v] : []; };
+const ids = (key) => hinted(key).map((h) => h.value);
+/** A field with the words of the pages under it, and what they hint at to press. `rows` is [[words, press]], one for each hint. */
+function says(field, key, rows) {
+  const hints = hinted(key);
+  if (!hints.length) return field;
+  const quotes = [...new Set(hints.map((h) => h.quote).filter(Boolean))].slice(0, 2);
+  return el('div', { class: 'handin-ask' }, field, el('div', { class: 'handin-says' },
+    quotes.length ? el('p', { class: 'fine' }, 'Your pages say: ', quotes.flatMap((q, i) => [i ? ' And: ' : null, el('q', {}, q)])) : null,
+    el('div', { class: 'btnrow' }, rows.map(([words, press_]) => btn(words, press_, 'ghost small')))));
+}
+const scoreWords = (scores) => ABILITIES.filter((a) => scores[a] !== undefined).map((a) => `${a.toUpperCase()} ${scores[a]}`).join(', ');
+
+/** Of what was hinted at, what the player said yes to: [{ part, name, quote }], for the DM. */
+function agreed() {
+  const { hero, scores, read } = work;
+  const { species, backgrounds } = listsHere();
+  const now = { Name: hero.name, Class: classLine(hero), Level: classLine(hero), Species: nameIn(species, hero.species), Background: nameIn(backgrounds, hero.background), 'Ability scores': scoreWords(scores), Skills: read.skills.map(cap).join(', ') };
+  const out = [];
+  const add = (part, key, fits) => { const h = work.lost.has(key) || key === 'class' || key === 'skills' ? fits() : null; if (h?.quote) out.push({ part, name: now[part], quote: h.quote }); };
+  add('Name', 'name', () => hinted('name').find((h) => h.value === hero.name));
+  add('Class', 'class', () => hinted('classes').find((h) => h.value === hero.classes[0].class && !work.lost.has('class')));
+  add('Level', 'level', () => hinted('level').find((h) => Number(h.value) === hero.classes[0].level));
+  add('Species', 'species', () => hinted('species').find((h) => h.value === hero.species));
+  add('Background', 'background', () => hinted('background').find((h) => h.value === hero.background));
+  add('Ability scores', 'scores', () => hinted('scores').find((h) => Object.entries(h.value).every(([a, n]) => scores[a] === n)));
+  add('Skills', 'skills', () => hinted('skills').find((h) => h.value.some((s) => read.skills.includes(s))));
+  // One that came back keeps what was agreed before, as far as it still stands.
+  return [...out, ...work.told.filter((t) => now[t.part] === t.name && !out.some((o) => o.part === t.part))];
+}
+
 /** `only` gives the subclass of that class alone. */
 function classFields(redraw, only = null) {
   const { classes } = listsHere();
@@ -116,20 +150,26 @@ function classFields(redraw, only = null) {
     const n = work.hero.classes.length > 1 ? ` ${i + 1}` : '';
     const at = subclassAt(cls);
     return [
-      only !== null ? null : choose(`Class${n}`, work.lost.has('class') ? '' : entry.class, classes.map((c) => [c.id, c.name]), (v) => { if (v) { work.lost.delete('class'); work.asked.add('class'); change((h) => { h.classes[i] = { ...h.classes[i], class: v, subclass: null }; return h; }, redraw, { skills: true }); } }),
-      only !== null ? null : choose(`Level${n}`, String(entry.level), Array.from({ length: 20 }, (_, x) => [String(x + 1), String(x + 1)]), (v) => { if (v) change((h) => { h.classes[i].level = Number(v); return h; }, redraw, { skills: true }); }),
+      only !== null ? null : says(choose(`Class${n}`, work.lost.has('class') ? '' : entry.class, classes.map((c) => [c.id, c.name]), (v) => { if (v) { work.lost.delete('class'); work.asked.add('class'); change((h) => { h.classes[i] = { ...h.classes[i], class: v, subclass: null }; return h; }, redraw, { skills: true }); } }, 'Not chosen', ids('classes')),
+      'classes', hinted('classes').map((h) => [`${classNamed(h.value)}${h.level ? ` ${h.level}` : ''}`, () => { work.lost.delete('class'); work.asked.add('class'); change((x) => { x.classes = [{ class: h.value, level: h.level || x.classes[0].level, subclass: (h.level || 0) >= 3 ? h.subclass || null : null }]; return x; }, redraw, { skills: true }); }])),
+      only !== null ? null : says(choose(`Level${n}`, String(entry.level), Array.from({ length: 20 }, (_, x) => [String(x + 1), String(x + 1)]), (v) => { if (v) change((h) => { h.classes[i].level = Number(v); return h; }, redraw, { skills: true }); }),
+      'level', hinted('level').map((h) => [`Level ${h.value}`, () => change((x) => { x.classes[i].level = Number(h.value); return x; }, redraw, { skills: true })])),
       entry.level >= at && subs.length && (only === null || only === i) ? choose(`Subclass${n}`, entry.subclass, subs.map((s) => [s.id, s.name]), (v) => change((h) => { h.classes[i].subclass = v || null; return h; }, redraw)) : null,
     ].filter(Boolean);
   });
 }
 
-const nameField = (redraw) => labelled('Name', el('input', { type: 'text', value: /^new character$/i.test(work.hero.name) ? '' : work.hero.name, maxlength: '120', onChange: (e) => { work.hero.name = e.target.value.trim(); redraw(); } }), 'handin:name');
-const speciesField = (redraw) => choose('Species', work.hero.species, listsHere().species.map((s) => [s.id, s.name]), (v) => change((h) => pickSpecies(h, v || null, derived(h)), redraw, { skills: true }));
-const backgroundField = (redraw) => choose('Background', work.hero.background, listsHere().backgrounds.map((b) => [b.id, b.name]), (v) => change((h) => pickBackground(h, v || null, listsHere()), redraw, { skills: true }));
-const scoreFields = (redraw) => el('div', { class: 'handin-scores' }, ABILITIES.map((a) => labelled(ABILITY_NAMES[a], el('input', { type: 'number', inputmode: 'numeric', min: '1', max: '30', value: work.scores[a] ?? '',
-  onChange: (e) => { const n = parseInt(e.target.value, 10); if (n >= 1 && n <= 30) { work.scores = { ...work.scores, [a]: n }; change((h) => h, redraw); } } }), `handin:${a}`)));
-const skillFields = (redraw) => el('fieldset', { class: 'handin-skills' }, el('legend', {}, 'Skills they are good at'), Object.keys(SKILLS).map((s) => el('label', {}, el('input', { type: 'checkbox', checked: work.read.skills.includes(s), 'data-keep': `handin:skill:${s}`,
-  onChange: (e) => { work.read.skills = e.target.checked ? [...work.read.skills, s] : work.read.skills.filter((x) => x !== s); change((h) => h, redraw, { skills: true }); } }), cap(s))));
+const nameField = (redraw) => says(labelled('Name', el('input', { type: 'text', value: /^new character$/i.test(work.hero.name) ? '' : work.hero.name, maxlength: '120', onChange: (e) => { work.hero.name = e.target.value.trim(); redraw(); } }), 'handin:name'), 'name', hinted('name').map((h) => [h.value, () => { work.hero.name = h.value; redraw(); }]));
+const speciesField = (redraw) => { const pick = (v) => change((h) => pickSpecies(h, v || null, derived(h)), redraw, { skills: true }); return says(choose('Species', work.hero.species, listsHere().species.map((s) => [s.id, s.name]), pick, 'Not chosen', ids('species')), 'species', ids('species').map((v) => [nameIn(listsHere().species, v), () => pick(v)])); };
+const backgroundField = (redraw) => { const pick = (v) => change((h) => pickBackground(h, v || null, listsHere()), redraw, { skills: true }); return says(choose('Background', work.hero.background, listsHere().backgrounds.map((b) => [b.id, b.name]), pick, 'Not chosen', ids('background')), 'background', ids('background').map((v) => [nameIn(listsHere().backgrounds, v), () => pick(v)])); };
+const scoreFields = (redraw) => says(el('div', { class: 'handin-scores' }, ABILITIES.map((a) => labelled(ABILITY_NAMES[a], el('input', { type: 'number', inputmode: 'numeric', min: '1', max: '30', value: work.scores[a] ?? '',
+  onChange: (e) => { const n = parseInt(e.target.value, 10); if (n >= 1 && n <= 30) { work.scores = { ...work.scores, [a]: n }; change((h) => h, redraw); } } }), `handin:${a}`))),
+  'scores', hinted('scores').map((h) => [scoreWords(h.value), () => { work.scores = { ...work.scores, ...h.value }; change((x) => x, redraw); }]));
+const skillFields = (redraw) => says(el('fieldset', { class: 'handin-skills' }, el('legend', {}, 'Skills they are good at'), Object.keys(SKILLS).map((s) => el('label', {}, el('input', { type: 'checkbox', checked: work.read.skills.includes(s), 'data-keep': `handin:skill:${s}`,
+  onChange: (e) => { work.read.skills = e.target.checked ? [...work.read.skills, s] : work.read.skills.filter((x) => x !== s); change((h) => h, redraw, { skills: true }); } }), cap(s)))),
+  'skills', hinted('skills').map((h) => [h.value.map(cap).join(', '), () => { work.read.skills = [...new Set([...work.read.skills, ...h.value])]; change((x) => x, redraw, { skills: true }); }]));
+/** The story as it goes with them, to put right or to leave out. */
+const storyField = () => labelled('Their story', el('textarea', { rows: '6', maxlength: '60000', onInput: (e) => { work.hero.story = e.target.value; } }, work.hero.story || ''), 'handin:story');
 
 /** Only what the PDF did not say. */
 function questions(redraw) {
@@ -141,7 +181,7 @@ function questions(redraw) {
   if (lost.has('species')) out.push(speciesField(redraw));
   if (lost.has('background')) out.push(backgroundField(redraw));
   if (lost.has('scores')) out.push(scoreFields(redraw));
-  if (lost.has('skills')) out.push(skillFields(redraw));
+  if (lost.has('skills') || hinted('skills').length) out.push(skillFields(redraw));
   for (const a of work.hidden) out.push(labelled(`${ABILITY_NAMES[a]} without what they wear`, el('input', { type: 'number', inputmode: 'numeric', min: '3', max: '20', value: String(hero.abilities[a]),
     onChange: (e) => { const n = parseInt(e.target.value, 10); if (n >= 3 && n <= 20) { hero.abilities[a] = n; redraw(); } } }), `handin:own:${a}`));
   if (!lost.has('class')) {
@@ -164,7 +204,7 @@ function lookOver(redraw) {
   const own = solo() ? [] : (session.me()?.characterIds || []).map((id) => (getState().characters || []).find((c) => c.id === id)).filter(Boolean);
   const say = labelled(solo() ? 'Note' : 'A word to the DM', el('textarea', { rows: '2', maxlength: '1000', onInput: (e) => { work.say = e.target.value; } }, work.say), 'handin:say');
   return [el('p', {}, el('strong', {}, hero.name && !/^new character$/i.test(hero.name) ? hero.name : 'Your character'), ` from ${work.file}`),
-    work.read.filled ? null : el('p', { class: 'fine is-warn' }, 'This PDF has no boxes that could be read, only its words, so there is more to fill in.'),
+    work.read.filled ? null : el('p', { class: 'fine is-warn' }, 'This PDF has no boxes to fill in, so its words were read. Look over what was found.'),
     asks.length ? el('div', { class: 'handin-asks' }, el('h4', { class: 'sub-head' }, 'This could not be read'),
       el('p', { class: 'muted' }, 'Fill in what you know. The DM sees what is still open.'), el('div', { class: 'grid two' }, asks))
       : el('p', { class: 'build-ready' }, 'Everything could be read.'),
@@ -173,7 +213,8 @@ function lookOver(redraw) {
       el('p', { class: 'fine' }, 'Is something of this wrong? Put it right here.'),
       el('div', { class: 'grid two' }, [work.lost.has('name') ? null : nameField(redraw), ...(work.lost.has('class') || work.lost.has('level') || work.asked.has('class') ? [] : classFields(redraw)),
         work.lost.has('species') ? null : speciesField(redraw), work.lost.has('background') ? null : backgroundField(redraw)].filter(Boolean)),
-      work.lost.has('scores') ? null : scoreFields(redraw), work.lost.has('skills') ? null : skillFields(redraw)),
+      work.lost.has('scores') ? null : scoreFields(redraw), work.lost.has('skills') || hinted('skills').length ? null : skillFields(redraw),
+      hero.story ? [storyField(), el('p', { class: 'fine' }, solo() ? 'It stays with your hero.' : 'It stays with your hero. The other players do not get it.')] : null),
     work.read.strange.length ? el('p', { class: 'fine is-warn' }, `Not known here: ${work.read.strange.join('; ')}.`) : null,
     own.length ? choose('This is', work.base, own.map((c) => [c.id, `${c.name}, as they are now`]), (v) => { work.base = v || null; }, 'Somebody new') : null,
     solo() ? null : say,
@@ -186,7 +227,7 @@ function lookOver(redraw) {
 async function handIt() {
   const d = derived(work.hero);
   const out = await handin({ id: work.id, do: 'send', base: work.base, say: work.say, hero: { ...work.hero, hp: { max: d?.hp.max || 1 } },
-    said: { numbers: work.read.said, strange: work.read.strange, scores: work.scores, skills: work.read.skills, expertise: work.read.expertise, filled: work.read.filled,
+    said: { numbers: work.read.said, strange: work.read.strange, scores: work.scores, skills: work.read.skills, expertise: work.read.expertise, filled: work.read.filled, told: agreed(),
       open: openQuestions(work.hero, d, getState().compendium).map((q) => q.text) } });
   if (!out.ok) throw new Error(out.error || 'It was not handed in. Try again.');
   work = null;
@@ -214,7 +255,7 @@ async function again(rec, redraw) {
   await withPool();
   const s = rec.said || {};
   const d = derived(rec.hero);
-  work = { id: rec.id, file: rec.file, hero: structuredClone(rec.hero), base: rec.base || null, say: rec.say || '', scores: s.scores || { ...rec.hero.abilities }, lost: new Set(), hidden: [],
+  work = { id: rec.id, file: rec.file, hero: structuredClone(rec.hero), base: rec.base || null, say: rec.say || '', told: s.told || [], scores: s.scores || { ...rec.hero.abilities }, lost: new Set(), hidden: [],
     asked: new Set((d?.choices || []).filter((c) => !c.value).map((c) => c.key)),
     read: { said: s.numbers || {}, strange: s.strange || [], skills: s.skills || [], expertise: s.expertise || [], words: '', filled: s.filled !== false } };
   redraw();
@@ -230,7 +271,7 @@ async function saveApproved(rec) {
   const hero = rec.approved;
   const lists = ruleLists();
   const sheet = { ...heroSheetJson(hero, derive(hero, sources()), { species: nameIn(lists.species, hero.species), background: nameIn(lists.backgrounds, hero.background), spells: lists.spells }),
-    approved: 'Approved by the DM', notes: [...NOTE_PARTS.filter(([k]) => rec.notes?.[k]).map(([k, about]) => ({ about, text: rec.notes[k] })), ...(rec.changes?.length ? [{ about: 'Fitted to the rules', text: rec.changes.join('\n') }] : [])] };
+    approved: 'Approved by the DM', notes: [...NOTE_PARTS.filter(([k]) => rec.notes?.[k]).map(([k, about]) => ({ about, text: rec.notes[k] })), ...(rec.changes?.length ? [{ about: 'Fitted to the rules', text: rec.changes.join('\n') }] : []), ...(hero.story ? [{ about: 'Their story', text: hero.story }] : [])] };
   const res = await fetch(`${serverBase()}/api/pdf`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify({ sheet }) });
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'The PDF could not be made.');
   saveFile(`${hero.name.replace(/[^\w -]/g, '') || 'character'} approved.pdf`, await res.blob());
@@ -315,6 +356,10 @@ function deskCard(rec, redraw) {
   a.asIs || !magic.length ? '' : el('fieldset', { class: 'handin-magic' }, el('legend', {}, 'Magic things they may keep'), magic.map((i) => tick(`${i.name} (${i.rarity})`, !a.out.has(i.name), (v) => { if (v) a.out.delete(i.name); else a.out.add(i.name); }))),
   summary(hero, d));
 
+  const told = (rec.said?.told || []).filter((t) => t?.quote);
+  if (told.length) box.append(el('details', { class: 'fold', 'data-keep': `fold:${rec.id}:told` }, el('summary', {}, `Not said outright on their pages (${told.length})`),
+    el('ul', {}, told.map((t) => el('li', {}, `${t.part}: ${t.name}. The player says so, and the pages say: `, el('q', {}, t.quote))))));
+  if (rec.hero.story) box.append(el('details', { class: 'fold', 'data-keep': `fold:${rec.id}:story` }, el('summary', {}, 'Their story'), el('blockquote', {}, rec.hero.story)));
   const rows = compare(rec.said?.numbers, d).filter((r) => !r.same);
   if (rows.length) box.append(el('h4', { class: 'sub-head' }, 'Their PDF says otherwise'), el('table', { class: 'handin-diff' }, el('thead', {}, el('tr', {}, ['', 'Their PDF', 'By the rules'].map((t) => el('th', { scope: 'col' }, t)))),
     el('tbody', {}, rows.map((r) => el('tr', {}, el('th', { scope: 'row' }, r.name), el('td', {}, String(r.pdf)), el('td', {}, String(r.app)))))));

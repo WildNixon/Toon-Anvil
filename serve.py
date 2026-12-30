@@ -1867,10 +1867,14 @@ class Handler(SimpleHTTPRequestHandler):
     def _reads(self, rec, me):
         """A record nothing else is hidden in, as this reader may have it: a
         link pasted into a hero or a shop is read as in any other text, and
-        a hero does not say which foe they have not met laid something on them."""
+        a hero does not say which foe they have not met laid something on them.
+        What somebody wrote of their hero's life is for them and the DM."""
         mod = self._table()
         if mod is None or me is None or me.get("role") == "dm":
             return rec
+        if isinstance(rec, dict) and rec.get("story") and "classes" in rec \
+                and rec.get("id") not in (me.get("characterIds") or []) and (rec.get("ownerId") is None or rec["ownerId"] != me.get("id")):
+            rec = {k: v for k, v in rec.items() if k != "story"}
         return mod.without_links(giving.veiled(rec), me, {})
 
     def _changes(self, items: list[dict], client: str | None) -> list[dict]:
