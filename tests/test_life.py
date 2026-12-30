@@ -241,11 +241,13 @@ class Row(Bell):
         self.assertEqual(page.crashed, [])
 
     def test_an_open_table_goes_by_the_new_name(self):
-        self.post("/api/table/open", {"name": "DM", "campaignId": "c", "campaignName": CAMPAIGN["name"]})
+        dm = self.post("/api/table/open", {"name": "DM", "campaignId": "c", "campaignName": CAMPAIGN["name"]}).body["token"]
+        named = lambda: self.get("/api/table", token=dm).body["campaignName"]
         self.keep("campaigns", {**CAMPAIGN, "name": "The Bell Below"})
-        self.assertEqual(self.get("/api/table").body["campaignName"], "The Bell Below")
+        self.assertEqual(named(), "The Bell Below")
+        self.assertNotIn("Bell", self.get("/api/table").raw.decode(), "whoever has no seat is not told")
         (self.sandbox.data / "campaigns" / "c.json").unlink()
-        self.assertEqual(self.get("/api/table").body["campaignName"], CAMPAIGN["name"], "of one that is gone, the name it had")
+        self.assertEqual(named(), CAMPAIGN["name"], "of one that is gone, the name it had")
 
     def test_started_from_the_row_the_table_opens_too(self):
         self.played(3)

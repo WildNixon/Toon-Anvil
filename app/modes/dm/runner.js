@@ -229,7 +229,7 @@ export function snapshot() {
 }
 
 /** Every field snapshot() can have. A new one goes in here too, or it is never taken away again. */
-const FIELDS = ['round', 'turn', 'started', 'showMonsterHp', 'showMonsterAc', 'fightId', 'gone', 'timers', 'call', 'notes', 'asked', 'early', 'casts',
+const FIELDS = ['round', 'turn', 'started', 'showMonsterHp', 'showMonsterAc', 'fightId', 'gone', 'timers', 'call', 'notes', 'asked', 'early', 'casts', 'odds', 'near',
   'heard', 'struck', 'effects', 'combatants'];
 
 /** Replace local state with what the server has. */

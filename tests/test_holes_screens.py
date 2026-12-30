@@ -72,7 +72,7 @@ class NewerFight(effects.Effects):
         self.table()
         dm = self.desk()
         got = dm.evaluate("""async () => { const r = await import('/modes/dm/runner.js');
-          r.adopt({ ...r.snapshot(), early: ['e'], casts: { e: {} }, effects: {} }); let knows;
+          r.adopt({ ...r.snapshot(), early: ['e'], casts: { e: {} }, effects: {}, near: { a: ['b'] }, odds: { rows: {}, sheets: [] } }); let knows;
           const real = window.fetch; window.fetch = (u, o) => { if (o?.method === 'PUT' && String(u).includes('/encounters/')) knows ??= JSON.parse(o.body)._knows; return real(u, o); };
           r.nextTurn(); await r.publish(); return [Object.keys(r.snapshot()).filter((k) => k !== 'id'), knows]; }""")
         self.assertEqual([k for k in got[0] if k not in got[1]], [])
