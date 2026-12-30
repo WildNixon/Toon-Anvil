@@ -11,7 +11,7 @@ from pathlib import Path
 import tests.test_life as life
 import tests.test_words as words
 from tests._harness import table
-from tests.test_link import hero
+from tests.test_link import hero, place
 from tests.test_screen import Bell, page as book_page
 from tests.test_social import talk
 
@@ -52,7 +52,7 @@ class Fight(Bell):
 
     def hand(self, page, sel):
         """A press as a hand makes it: down, a moment, up, with no look in between at where the thing is now."""
-        b = page.locator(sel).bounding_box()
+        b = place(page, sel)
         page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
         page.mouse.down()
         page.evaluate("() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))")
@@ -342,7 +342,7 @@ class NewsUnderTheFinger(Fight):
 
     def under(self, page, sel):
         page.wait_for_timeout(700)                    # what draws by itself is over
-        b = page.locator(sel).bounding_box()
+        b = place(page, sel)
         page.locator(sel).evaluate("(n) => { window.old = n; }")
         page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
         page.mouse.down()
