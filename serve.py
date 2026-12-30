@@ -2771,17 +2771,18 @@ class Handler(SimpleHTTPRequestHandler):
         tmp = handin.folder(DATA) / f"{ident}.part"
         try:
             _, err = self._receive_book(n, tmp)
-            if err:
-                return self._refuse(*err)
-            answer, status = self._read_sheet(tmp, ident, seat, who)
-            try:
-                self._send_json(answer, status)
-            except ConnectionError:
-                pass
+            answer, status = err or self._read_sheet(tmp, ident, seat, who)
         finally:
+            # Before the answer is out: who has it may look, or send the next one.
+            patiently(lambda: tmp.unlink(missing_ok=True))
             with _write_lock:
                 _sheets_read.discard(seat)
-            patiently(lambda: tmp.unlink(missing_ok=True))
+        if err:
+            return self._refuse(answer, status)
+        try:
+            self._send_json(answer, status)
+        except ConnectionError:
+            pass
         return None
 
     def _read_sheet(self, tmp: Path, ident: str, seat: str, who) -> tuple[dict, int]:

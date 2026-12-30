@@ -5,12 +5,15 @@ PICTURES=<folder> also leaves a picture of each step.
 from __future__ import annotations
 
 import os
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests._flat_sheets import OSK, Sheet, framed
 from tests._sheets import SHEET, sheet_pdf
 from tests.test_words import Screens, setUpModule, tearDownModule   # noqa: F401  # they open and shut the browser
+import handin
 import pdf_guard
 import serve
 
@@ -20,10 +23,10 @@ FILE = {"name": "ilse.pdf", "mimeType": "application/pdf", "buffer": sheet_pdf({
 class Handing(Screens):
     def setUp(self):
         super().setUp()
-        run = mock.patch.object(pdf_guard, "run", side_effect=lambda *a: {"boxes": self.sheet, "text": self.text, "pages": 1})
+        run = mock.patch.object(pdf_guard, "run", side_effect=lambda *a: {"boxes": self.sheet, "text": self.text, "pages": 1, **self.more})
         run.start()
         self.addCleanup(run.stop)
-        self.sheet, self.text = {**SHEET}, ""
+        self.sheet, self.text, self.more = {**SHEET}, "", {}
         serve._sheets_read.clear()
 
     def table(self):
@@ -196,6 +199,33 @@ class OutOfAStory(Handing):
         hero = self.disk("characters", made)
         self.assertEqual((hero["name"], hero["background"], hero["species"], hero["classes"][0]["level"]), ("Rowena Thatch", "criminal", "halfling", 3))
         self.assertIn("one bag and a stolen mule", hero["story"])
+
+
+class OutOfAPrintedForm(Handing):
+    def test_a_number_that_nothing_bears_out_is_asked(self):
+        # Class, level and hit dice were left empty, so nobody can say whether 66 hit points are theirs.
+        with mock.patch.object(Sheet, "value", lambda s, x, y, words, size=10, how="left", put=Sheet.value: None if words in ("Rogue 9", "9d8") else put(s, x, y, words, size, how)):
+            pdf = framed(OSK)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.pdf"
+            path.write_bytes(pdf)
+            self.more = handin.read_pdf(path, lambda _n: None)
+        self.table()
+        ann, dm = self.lobby("player", self.ann), self.lobby("dm", self.dm, {"width": 1300, "height": 900})
+        self.bring(ann)
+        asked = ann.locator(".handin-asks")
+        self.assertIn("Hit Point Maximum: 66", asked.inner_text())
+        self.assertEqual(asked.locator("input[aria-label='Hit points on the sheet']").input_value(), "")
+        self.fits(ann)
+        self.picture(ann, "6-a-number-is-asked")
+        asked.locator("button:has-text('Hit points 66')").click()
+        self.until(ann, "() => document.querySelector(\".handin-asks input[aria-label='Hit points on the sheet']\").value === '66'")
+        ann.select_option(".handin-asks select[aria-label='Class']", "rogue")
+        ann.select_option(".handin-asks select[aria-label='Level']", "9")
+        self.press(ann, "Hand it in to the DM")
+        dm.wait_for_selector(".handin-desk")
+        dm.click(".handin-desk summary:has-text('Not said outright')")
+        self.shows(dm, "Hit points: 66. The player says so", ".handin-desk")
 
 
 READ = """async ([boxes, text]) => {

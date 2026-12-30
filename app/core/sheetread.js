@@ -17,7 +17,8 @@
 import { derive } from './derive.js';
 import { ABILITIES, ABILITY_NAMES, abilityMod, POINT_BUY_COST, proficiencyBonus, SKILLS } from './rules2024.js';
 import { answer, pickBackground, pickSpecies } from './levelup.js';
-import { readBoth, readWords, storyCut } from './sheetwords.js';
+import { readBoth } from './sheetplaces.js';
+import { readWords, storyCut } from './sheetwords.js';
 import { blankHero } from './transfer.js';
 
 export const flat = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
@@ -141,12 +142,12 @@ function storyIn(boxes) {
  * said, words, story, likely, missing, strange }. `likely` has what was not filled in because the words only hint at it
  * or say two things (see readWords). `laid` is the text with its columns kept apart. `lists` is what the app knows: { classes, species, backgrounds, spells, items, homebrew }.
  */
-export function readSheet({ boxes = {}, text = '', laid = '' }, lists) {
+export function readSheet({ boxes = {}, text = '', laid = '', places = [] }, lists) {
   const all = byName(boxes);
   const filled = Object.keys(boxes).length > 5;
   const told = filled ? storyIn(boxes) : '';
   // With boxes, only what the player wrote as a story is read as words: the page itself is full of printed labels.
-  const w = filled ? told && readWords(told, lists) : readBoth(text, laid, lists);
+  const w = filled ? told && readWords(told, lists) : readBoth(text, laid, lists, places);
   const words = filled ? Object.values(boxes).join('\n')
     // "Wisdom" on a sheet is a score, and no answer to "which ability".
     : w.sure.replace(new RegExp(`\\b(?:${Object.values(ABILITY_NAMES).join('|')})\\b`, 'gi'), ' ');
@@ -242,7 +243,7 @@ export function readSheet({ boxes = {}, text = '', laid = '' }, lists) {
   for (const [k, names] of Object.entries(COINS)) { const n = numberIn(first(all, names)) ?? (filled ? 0 : w.coins[k]); if (n > 0) coins[k] = n; }
 
   const said = {};
-  for (const k of ['hp', 'ac', 'speed', 'initiative', 'prof', 'dc']) { const n = numberIn(first(all, NAMES[k])); if (n !== null) said[k] = n; else if (!filled && w.said[k] !== undefined) said[k] = w.said[k]; }
+  for (const k of ['hp', 'ac', 'speed', 'initiative', 'prof', 'dc']) { const n = numberIn(first(all, NAMES[k])); if (n !== null) said[k] = n; else if (!filled && w.said[k] !== undefined) said[k] = w.said[k]; else if (!filled) hint(k); }
   const name = first(all, NAMES.name) || w?.name || '';
   if (!name) { missing.push('name'); hint('name'); }
   if (!filled) strange.push(...w.strange.filter((x) => !strange.includes(x)));

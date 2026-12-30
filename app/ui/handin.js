@@ -121,6 +121,7 @@ function says(field, key, rows) {
     quotes.length ? el('p', { class: 'fine' }, 'Your pages say: ', quotes.flatMap((q, i) => [i ? ' And: ' : null, el('q', {}, q)])) : null,
     el('div', { class: 'btnrow' }, rows.map(([words, press_]) => btn(words, press_, 'ghost small')))));
 }
+const NUMBERS = [['hp', 'Hit points'], ['ac', 'Armor Class'], ['speed', 'Speed'], ['initiative', 'Initiative'], ['prof', 'Proficiency'], ['dc', 'Spell DC']];
 const scoreWords = (scores) => ABILITIES.filter((a) => scores[a] !== undefined).map((a) => `${a.toUpperCase()} ${scores[a]}`).join(', ');
 
 /** Of what was hinted at, what the player said yes to: [{ part, name, quote }], for the DM. */
@@ -136,6 +137,7 @@ function agreed() {
   add('Species', 'species', () => hinted('species').find((h) => h.value === hero.species));
   add('Background', 'background', () => hinted('background').find((h) => h.value === hero.background));
   add('Ability scores', 'scores', () => hinted('scores').find((h) => Object.entries(h.value).every(([a, n]) => scores[a] === n)));
+  for (const [k, part] of NUMBERS) { const h = hinted(k).find((x) => x.value === read.said[k]); if (h?.quote) out.push({ part, name: String(h.value), quote: h.quote }); }
   add('Skills', 'skills', () => hinted('skills').find((h) => h.value.some((s) => read.skills.includes(s))));
   // One that came back keeps what was agreed before, as far as it still stands.
   return [...out, ...work.told.filter((t) => now[t.part] === t.name && !out.some((o) => o.part === t.part))];
@@ -168,6 +170,10 @@ const scoreFields = (redraw) => says(el('div', { class: 'handin-scores' }, ABILI
 const skillFields = (redraw) => says(el('fieldset', { class: 'handin-skills' }, el('legend', {}, 'Skills they are good at'), Object.keys(SKILLS).map((s) => el('label', {}, el('input', { type: 'checkbox', checked: work.read.skills.includes(s), 'data-keep': `handin:skill:${s}`,
   onChange: (e) => { work.read.skills = e.target.checked ? [...work.read.skills, s] : work.read.skills.filter((x) => x !== s); change((h) => h, redraw, { skills: true }); } }), cap(s)))),
   'skills', hinted('skills').map((h) => [h.value.map(cap).join(', '), () => { work.read.skills = [...new Set([...work.read.skills, ...h.value])]; change((x) => x, redraw, { skills: true }); }]));
+/** A number of the sheet that nothing else on it bears out. It is only held beside what the app works out. */
+const numberField = (k, part, redraw) => says(labelled(`${part} on the sheet`, el('input', { type: 'number', inputmode: 'numeric', value: work.read.said[k] ?? '',
+  onChange: (e) => { const n = parseInt(e.target.value, 10); if (Number.isFinite(n)) work.read.said[k] = n; else delete work.read.said[k]; redraw(); } }), `handin:said:${k}`),
+k, hinted(k).map((h) => [`${part} ${h.value}`, () => { work.read.said[k] = h.value; redraw(); }]));
 /** The story as it goes with them, to put right or to leave out. */
 const storyField = () => labelled('Their story', el('textarea', { rows: '6', maxlength: '60000', onInput: (e) => { work.hero.story = e.target.value; } }, work.hero.story || ''), 'handin:story');
 
@@ -182,6 +188,7 @@ function questions(redraw) {
   if (lost.has('background')) out.push(backgroundField(redraw));
   if (lost.has('scores')) out.push(scoreFields(redraw));
   if (lost.has('skills') || hinted('skills').length) out.push(skillFields(redraw));
+  for (const [k, part] of NUMBERS) if (hinted(k).length) out.push(numberField(k, part, redraw));
   for (const a of work.hidden) out.push(labelled(`${ABILITY_NAMES[a]} without what they wear`, el('input', { type: 'number', inputmode: 'numeric', min: '3', max: '20', value: String(hero.abilities[a]),
     onChange: (e) => { const n = parseInt(e.target.value, 10); if (n >= 3 && n <= 20) { hero.abilities[a] = n; redraw(); } } }), `handin:own:${a}`));
   if (!lost.has('class')) {

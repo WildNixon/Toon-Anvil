@@ -1,7 +1,8 @@
 """Invented character sheets whose boxes were flattened into the page, as "print to PDF" leaves them.
 
 Each design first prints all of its labels and then all the values, as a flattened form does: the order of the
-words says nothing, only their place does. FIRST were drawn before the reader by place was written, to measure it by.
+words says nothing, only their place does. FIRST, SECOND and THIRD were each drawn before the
+reader had seen them, to measure it by; OWN is the PDF that this app makes itself.
 """
 from __future__ import annotations
 
@@ -512,13 +513,13 @@ def card(h):
     s.value(420, 209, WEAPONS, 7)
     if h["spells"]:
         a = mod(h["scores"][ABILITIES.index(h["cast"])])
-        s.label(40, 290, "Spells", 11)
-        s.label(110, 290, "Save DC", 8)
-        s.value(150, 290, 8 + h["prof"] + a, 10)
+        s.label(40, 190, "Spells", 11)
+        s.label(110, 190, "Save DC", 8)
+        s.value(150, 190, 8 + h["prof"] + a, 10)
         for lv in sorted({w for w, _ in h["spells"]}):
-            s.label(40 + 120 * lv, 270, f"Level {lv}" if lv else "Cantrips", 9)
+            s.label(40 + 120 * lv, 170, f"Level {lv}" if lv else "Cantrips", 9)
             for i, n in enumerate(n for w, n in h["spells"] if w == lv):
-                s.value(40 + 120 * lv, 256 - 13 * i, n, 9)
+                s.value(40 + 120 * lv, 156 - 13 * i, n, 9)
     return s.pdf()
 
 
@@ -570,11 +571,36 @@ def stacked(h):
 THIRD = [("card", card, TOLLA), ("stacked", stacked, NERIS), ("card", card, SORREL), ("stacked", stacked, TOLLA)]
 
 
-def wanted(h, design=""):
+def own(h):
+    """The PDF this app itself makes of a hero (tools/make_pdf.py)."""
+    import tempfile
+    from pathlib import Path
+
+    import make_pdf
+    a = {x: mod(n) for x, n in zip(ABILITIES, h["scores"])}
+    sheet = dict(name=h["name"], className=f"{h['cls']} {h['level']}", level=h["level"], ruleset="2024", about=f"{h['species']}, {h['background']}", ac=h["ac"], acSource="", hp=h["hp"], hitDie=8, initiative=a["dex"], speed=h["speed"],
+                 proficiencyBonus=h["prof"], passivePerception=10 + bonus(h, "Perception"), abilities={x: dict(score=n, mod=a[x], save=a[x]) for x, n in zip(ABILITIES, h["scores"])},
+                 attacks=[dict(name=n, bonus=int(atk), damage=dmg.split("+")[0].split("-")[0], damageBonus=3, types=["Piercing"]) for n, atk, dmg in h["attacks"]],
+                 skills=[dict(name=k, mod=bonus(h, k), proficient=k in h["skills"], expertise=k in h["expert"]) for k in SKILLS], tools=["Thieves' Tools"], resources=[dict(name="Second Wind", max=2, recharge="short")],
+                 features=[dict(name="Weapon Mastery", level=1, origin=h["cls"]), dict(name="Light", level=1, origin="A gift")],
+                 spells=dict(cantrips=[n for w, n in h["spells"] if not w], prepared=[n for w, n in h["spells"] if w]), pack=[f"{n} x{q}" if q > 1 else n for n, q, _ in h["gear"]], coins=[f"{n} {k.upper()}" for k, n in h["coins"].items() if n])
+    if h["cast"]:
+        sheet["spellcasting"] = dict(ability=h["cast"], saveDc=8 + h["prof"] + a[h["cast"]], attackBonus=h["prof"] + a[h["cast"]], slots=[4, 2])
+    with tempfile.TemporaryDirectory() as tmp:
+        return make_pdf.build(sheet, Path(tmp) / "own.pdf").read_bytes()
+
+
+OWN = [("own", own, NERIS), ("own", own, OSK)]
+
+
+def wanted(h):
     """The facts a sheet has to give, in the words of tests/test_sheet_words.py."""
     said = dict(hp=h["hp"], ac=h["ac"], speed=h["speed"], initiative=mod(h["scores"][1]), prof=h["prof"])
     if h["cast"]:
         said["dc"] = 8 + h["prof"] + mod(h["scores"][ABILITIES.index(h["cast"])])
-    return dict(name=h["name"], classes=[(h["cls"].lower(), h["level"])], species=h["species"].lower(), background=h["background"].lower(), **{f"score {a}": n for a, n in zip(ABILITIES, h["scores"])},
+    out = dict(name=h["name"], classes=[(h["cls"].lower(), h["level"])], species=h["species"].lower(), background=h["background"].lower(), **{f"score {a}": n for a, n in zip(ABILITIES, h["scores"])},
                 **{f"said {k}": v for k, v in said.items()}, skills=sorted(x.lower() for x in h["skills"]), expertise=sorted(x.lower() for x in h["expert"]),
                 spells=sorted(n.lower().replace(" ", "-") for _, n in h["spells"]), items={n: q for n, q, _ in h["gear"]}, coins={k: n for k, n in h["coins"].items() if n})
+    if h["background"] == "Entertainer":            # not in the free rules: it is told, and no value
+        out["background"] = None
+    return out

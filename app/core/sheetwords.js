@@ -32,18 +32,24 @@ const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 
 const ORDINALS = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth', 'sixteenth', 'seventeenth', 'eighteenth', 'nineteenth', 'twentieth'];
 const NUM = `\\d{1,2}|${NUMBERS.slice(1).sort((a, b) => b.length - a.length).join('|')}`;
 const ORD = `\\d{1,2}(?:st|nd|rd|th)|${ORDINALS.slice(1).sort((a, b) => b.length - a.length).join('|')}`;
-function numberOf(word) {
+export function numberOf(word) {
   const w = String(word || '').toLowerCase();
   if (/^\d/.test(w)) return parseInt(w, 10);
   const n = NUMBERS.indexOf(w);
   return n > 0 ? n : Math.max(0, ORDINALS.indexOf(w)) || null;
 }
 
-const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const plain = (s) => (/^[\x20-\x7e]*$/.test(s) ? s.toLowerCase() : folded(s));
+const folded = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 /** The words of a text with where they stand: [{ w, at, end }]. */
+const lately = new Map();               // the same sentence is looked at for one kind of name after the other
 function wordsOf(text) {
+  const had = lately.get(text);
+  if (had) return had;
   const out = [];
   for (const m of text.matchAll(/[\p{L}\p{N}]+(?:'\p{L}+)*/gu)) out.push({ w: plain(m[0]), at: m.index, end: m.index + m[0].length });
+  if (lately.size > 40) lately.clear();
+  lately.set(text, out);
   return out;
 }
 const one = (w) => { const v = w === 'armour' ? 'armor' : w; return v.length < 4 ? v : /(?:ch|sh|x)es$/.test(v) ? v.slice(0, -2) : /[^s']s$/.test(v) ? v.slice(0, -1) : v; };
@@ -64,7 +70,7 @@ function indexOf(list, { single = false, also = () => [] } = {}) {
   return { map, single };
 }
 /** Where names of the list stand in the text: [{ x, at, end, text }]. */
-function namesIn(text, { map, single }) {
+export function namesIn(text, { map, single }) {
   if (!map.size) return [];
   const words = wordsOf(text);
   const w = single ? words.map((t) => one(t.w)) : words.map((t) => t.w);
@@ -79,7 +85,7 @@ function namesIn(text, { map, single }) {
   return out;
 }
 
-const oneSpace = (s) => s.replace(/\s+/g, ' ').trim();
+export const oneSpace = (s) => s.replace(/\s+/g, ' ').trim();
 /** A few words of the page around what was found. */
 function quoteOf(text, at = 0) {
   const from = at > 110 ? text.indexOf(' ', at - 90) + 1 : 0;
@@ -168,7 +174,7 @@ function together(lines) {
 
 const pageLine = (l) => /^\W*(?:page\s*)?\d{1,3}(?:\s*(?:\/|of)\s*\d{1,3})?\W*$/i.test(l) || /^\W*$/.test(l);
 const SMALL = new Set(['the', 'a', 'is', 'was', 'i', 'he', 'she', 'they', 'his', 'her', 'my', 'their', 'and', 'by', 'to', 'in', 'on', 'had', 'has', 'that', 'who', 'but', 'when', 'not', 'it']);
-function isProse(line) {
+export function isProse(line) {
   const words = line.match(/\p{L}[\p{L}'-]*/gu) || [];
   if (words.length < 6) return false;
   const low = words.filter((w) => /^\p{Ll}/u.test(w)).length;
@@ -327,7 +333,7 @@ const NO_NAME = new Set(['half', 'people', 'nobody', 'everybody', 'everyone', 'm
   'background', 'proficient', 'carries', 'speed', 'skills', 'armor', 'hit', 'spells', 'medium', 'small', 'humanoid', 'page', 'player', 'campaign', 'name', 'unknown', 'none', 'biography', 'backstory', 'pitch', 'notes', 'story', 'fifth', 'edition', 'chapter', 'part', 'our', 'its', 'dear', 'journal', 'diary', 'stats', 'about', 'alignment', 'equipment', 'inventory']);
 const TITLES = new Set(['sister', 'brother', 'sir', 'dame', 'lady', 'lord', 'captain', 'old', 'young', 'father', 'mother', 'master', 'mistress', 'doctor', 'dr', 'sergeant', 'saint', 'matron', 'poor', 'little', 'big', 'uncle', 'aunt']);
 
-const casedName = (s) => { const v = oneSpace(s); return /\p{Ll}/u.test(v) ? v : v.toLowerCase().replace(/(?<![\p{L}'])\p{L}/gu, (c) => c.toUpperCase()).replace(/ (Of|The|De|Van|Von|Der|Den) /g, (w) => w.toLowerCase()); };
+export const casedName = (s) => { const v = oneSpace(s); return /\p{Ll}/u.test(v) ? v : v.toLowerCase().replace(/(?<![\p{L}'])\p{L}/gu, (c) => c.toUpperCase()).replace(/ (Of|The|De|Van|Von|Der|Den) /g, (w) => w.toLowerCase()); };
 
 /** A name that stands at the beginning of the words, or ''. */
 function nameAt(words, known, { whole = false } = {}) {
@@ -431,7 +437,7 @@ function readName(cut, known, ev) {
 }
 
 const noSpeech = (s) => s.replace(/"[^"\n]{0,600}"/g, (q) => (q.trim().split(/\s+/).length > 2 ? '~'.repeat(q.length) : q));
-const firstPerson = (body) => (noSpeech(body).match(/\bI\b(?!\.)/g) || []).length > 1;
+export const firstPerson = (body) => (noSpeech(body).match(/\bI\b(?!\.)/g) || []).length > 1;
 
 /** Knows of each sentence whether it is about the hero, about somebody else, or says neither. */
 const HE_SHE = (w) => ({ she: 'she', her: 'she', hers: 'she', he: 'he', his: 'he', him: 'he', they: 'they', their: 'they', them: 'they' })[String(w).toLowerCase()] || '';
@@ -504,7 +510,7 @@ const hyphened = (s, m) => /-$/.test(s.slice(0, m.at)) || /^-\p{L}/u.test(s.slic
 const halved = (s, m) => /\bhalf[- ]$/i.test(s.slice(0, m.at));
 
 /** The classes in a few words that say nothing else: [{ x, level, sub }]. */
-function classRow(s, lists, idx) {
+export function classRow(s, lists, idx) {
   const hits = namesIn(s, idx.classes).filter((m) => !hyphened(s, m) || /^-\p{L}/u.test(s.slice(m.end)) && !AFTER_NAME.test(s.slice(m.end)));
   return hits.map((m, i) => {
     const until = hits[i + 1]?.at ?? s.length;
@@ -1149,7 +1155,7 @@ function readThings(cut, lists, about, idx) {
 
 const kept = new WeakMap();
 /** The lists made ready to look names up in. The same lists are asked again and again while a hero is looked over. */
-function indexes(lists) {
+export function indexes(lists) {
   if (kept.has(lists)) return kept.get(lists);
   const own = new Map();
   const subsOf = (c) => [...(c.subclasses || []), ...(lists.homebrew || []).filter((h) => h.kind === 'subclass' && h.class === c.id)];
@@ -1171,6 +1177,21 @@ export function storyCut(story) {
   return s.length < story.length ? `${s.replace(/\s\S*$/, '')}...` : s;
 }
 
+const GONE = new RegExp(`(?<=^|[.!?]\\s{1,4}|\\n)(?:My (?:last|old|first|previous) (?:character|hero),? )?(${NAME})(?:\\s?[,(][^.!?\\n(]{0,80}[,)])?,?\\s(?:has |had |was |is )?(?:died|dead|killed|slain|perished|retired|passed away|fell in battle)(?!\\p{L})[^.!?]{0,120}[.!?]?`, 'gu');
+const NEXT = new RegExp(`(?<!\\p{L})(?:(?:[Tt]his|[Hh]ere) is (?:now )?|[Nn]ow I(?:'m| am)? play(?:ing)? |I (?:now|will) play |[Mm]eet |[Mm]y new (?:character|hero)(?: is|:|,)? )(?:(?:her|his|their|my new|the new) [\\p{L}-]{2,20},? )?(?=${NAME})`, 'u');
+/** "Ulla Brand, dwarf fighter 5, died last week. This is her daughter Greta": the text without who came before, or null; and who died. */
+function afterTheDead(text) {
+  const gone = [...text.matchAll(GONE)].slice(0, 20);
+  const last = gone.at(-1);
+  const end = last && last.index + last[0].length;
+  const next = last && NEXT.exec(text.slice(end, end + 400));
+  if (!next) return { names: gone.map((m) => m[1]) };
+  const rest = `${text.slice(end, end + next.index)}${text.slice(end + next.index + next[0].length)}`;
+  let before = '', at = 0;
+  for (const m of gone) { before += text.slice(at, m.index); at = m.index + m[0].length; }
+  return { names: [], text: before + rest };
+}
+
 /**
  * What the words say: { name, classes, species, background, scores, skills, expertise, spells, things, coins, said,
  * story, heard, likely, strange, sure }. `likely` has for a fact that was not filled in what it may be, the best first:
@@ -1178,6 +1199,23 @@ export function storyCut(story) {
  * `sure` are the words that stand in lists and in sentences about the hero: other questions may be answered out of them.
  */
 export function readWords(text, lists, { laid = false } = {}) {
+  const dead = afterTheDead(text);
+  if (dead.text !== undefined) return { ...readOne(dead.text, lists, laid), story: storyCut(cutUp(text, { laid }).story) };
+  const out = readOne(text, lists, laid);
+  // The one it tells of died, and nobody comes after: perhaps it is not them.
+  if (out.name && dead.names.some((n) => n.includes(out.name) || out.name.includes(n))) {
+    const { quotes } = out;
+    const ask = (key, value, more) => { if (value) out.likely[key] = [{ value, quote: quotes[key] || out.name, ...more }]; };
+    ask('name', out.name);
+    if (out.classes.length === 1) ask('classes', out.classes[0].class, { level: out.classes[0].unsure ? null : out.classes[0].level, subclass: out.classes[0].subclass });
+    ask('species', out.species);
+    ask('background', out.background);
+    Object.assign(out, { name: '', classes: [], species: null, background: null });
+  }
+  return out;
+}
+
+function readOne(text, lists, laid) {
   const idx = indexes(lists);
   const known = (s) => [...namesIn(s, idx.classes), ...namesIn(s, idx.species), ...namesIn(s, idx.backgrounds)].sort((a, b) => a.at - b.at);
   const cut = cutUp(text, { laid });
@@ -1193,7 +1231,9 @@ export function readWords(text, lists, { laid = false } = {}) {
   const who = readWho(cut, lists, idx, known, ev, named.value || (named.likely.length === 1 ? named.likely[0].value : ''));
   const { about, levels, subs, strange } = who;
   // The sentences as they were put together, so that what others have can be taken out of it.
-  const flowing = [...cut.rows.map((r, i) => (r.prose ? '' : cut.parts.filter((p) => p.line === i && p.own).map((p) => p.text).join('\n'))), ...about.filter((r) => r.who !== 'other').map((r) => r.s)].join('\n').replace(/\n{3,}/g, '\n\n');
+  const byLine = new Map();
+  for (const p of cut.parts) if (p.own) byLine.set(p.line, byLine.has(p.line) ? `${byLine.get(p.line)}\n${p.text}` : p.text);
+  const flowing = [...cut.rows.map((r, i) => (r.prose ? '' : byLine.get(i) || '')), ...about.filter((r) => r.who !== 'other').map((r) => r.s)].join('\n').replace(/\n{3,}/g, '\n\n');
 
   const likely = {};
   const ask = (key, rows) => { if (rows.length) likely[key] = rows; };
@@ -1242,36 +1282,4 @@ export function readWords(text, lists, { laid = false } = {}) {
   const sure = [...cut.parts.filter((p) => p.own).map((p) => p.text), ...about.filter((r) => who.good.has(r.s)).map((r) => r.s)].join('\n');
   return { name: named.value || '', classes, species, background, scores, skills: got.skills, expertise: got.expertise, heard: got.heard, spells: readSpells(cut, lines, about, idx).map((x) => x.id), things, coins,
     said: readNumbers(flowing, about), story: storyCut(cut.story), cut: cut.story.length > MOST_STORY, likely, strange: odd, sure, quotes };
-}
-
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-/**
- * The plain text, and what it left open out of the same pages with their columns kept apart. Where both are sure and
- * do not agree, nothing is filled in.
- */
-export function readBoth(text, laid, lists) {
-  const a = readWords(text, lists);
-  if (!laid || !laid.trim()) return a;
-  const b = readWords(laid, lists, { laid: true });
-  const out = { ...a, likely: { ...a.likely }, said: { ...b.said, ...a.said }, coins: { ...b.coins, ...a.coins } };
-  const ids = (list) => list.map((c) => [c.class, c.unsure ? 0 : c.level]);
-  if (!a.classes.length || a.classes.some((c) => c.unsure) && same(a.classes.map((c) => c.class), b.classes.map((c) => c.class))) {
-    // A story that names two is asked, whatever its columns say.
-    if (b.classes.length && !(a.likely.classes?.length > 1)) { out.classes = b.classes; delete out.likely.classes; delete out.likely.level; if (b.likely.level) out.likely.level = b.likely.level; }
-  } else if (b.classes.length && !b.classes.some((c) => c.unsure) && !same(ids(a.classes), ids(b.classes))) {
-    out.classes = [];
-    out.likely.classes = [a, b].map((r) => ({ value: r.classes[0].class, level: r.classes[0].level, subclass: r.classes[0].subclass, quote: r.quotes.classes || '' }));
-  }
-  for (const k of ['name', 'species', 'background']) {
-    if (!a[k] && b[k] && !(a.likely[k]?.length > 1)) { out[k] = b[k]; out.quotes = { ...out.quotes, [k]: b.quotes[k] }; delete out.likely[k]; } else if (!a[k] && !a.likely[k] && b.likely[k]) out.likely[k] = b.likely[k];
-  }
-  const [x, y] = [a, b].map((r) => Object.keys(r.scores).length);
-  const off = ABILITIES.some((k) => a.scores[k] !== undefined && b.scores[k] !== undefined && a.scores[k] !== b.scores[k]);
-  if (off && y === 6) { out.scores = {}; out.likely.scores = { value: b.scores, quote: b.quotes.scores || '' }; } else if (y > x && !off) { out.scores = b.scores; delete out.likely.scores; if (b.likely.scores) out.likely.scores = b.likely.scores; }
-  if (!a.heard && b.heard) { out.skills = b.skills; out.expertise = b.expertise; out.heard = true; delete out.likely.skills; if (b.likely.skills) out.likely.skills = b.likely.skills; }
-  if (b.spells.length > a.spells.length) out.spells = b.spells;
-  if (b.things.length > a.things.length) out.things = b.things;
-  if (Object.keys(a.likely).length === 0 && !a.sure.trim()) out.sure = b.sure;
-  out.strange = [...new Set([...a.strange, ...b.strange])].filter((s) => !(out.species && /^(?:Species|Race)/i.test(s)) && !(out.classes.length && /^Class/.test(s)) && !(out.background && /^Background/.test(s)));
-  return out;
 }
