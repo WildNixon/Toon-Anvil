@@ -66,8 +66,9 @@ export function countsBox(S) {
     rows.push(el('div', { class: 'count-row is-thing' }, el('span', { class: 'grow' }, `${hero.name || 'Unnamed'} is level ${level}: ${item.name} can become more. ${calledAt(height)}`),
       btn('Open it', () => openAt('dm-mechanics', rule.id), { name: `Open ${rule.name}` })));
   }
-  if (S.run && !rows.length) return null;
-  return box('Counts', rows.length ? rows : fine('You count nothing yet.'),
+  // Where nothing is counted there is nothing to press: the first one is made on Mechanics.
+  if (!rows.length) return null;
+  return box('Counts', rows,
     S.run ? null : el('div', { class: 'btnrow' }, btn('Make a count', () => openAt('dm-mechanics', 'make'), { kind: 'small', keep: 'scr:makecount' })));
 }
 

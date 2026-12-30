@@ -368,7 +368,7 @@ class Shelf(Maker):
         self.shows(page, "Missing spells (1)")
         self.assertNotIn("Old Fire is Old Fire", page.inner_text("main"))
         sheet = self.open("sheet")
-        sheet.click("button:text-is('Spells')")
+        hero_page(sheet, "spells")
         self.until(sheet, """async () => { const { getState } = await import('/core/store.js');
           return getState().derived?.grantedSpells.map((x) => x.name).join() === 'Moss Bed'; }""")
         self.assertEqual(sheet.crashed, [])
