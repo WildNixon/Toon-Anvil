@@ -23,7 +23,6 @@ import {
   blankOrigin, bundledSubclasses, finishedOrigin, isOrigin, openOrigin, originLacks, originLine, originReview, originTouched, otherKindThere, PICKED_AT, readOrigin, removeWords,
   takenWords, toolsHere,
 } from './origin.js';
-import './class.js';
 import { acceptSuggestions, isOn, mappingStats, unpaidWords } from './mapping.js';
 import { EFFECT_TYPES, describeEffect, effectProblems } from './effects.js';
 import { ITEM_RULE_KINDS, setItemRules } from '../core/items.js';
@@ -37,8 +36,10 @@ import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
 import { noAnswer, nowReading, readAgain, readingWords, SAY_ELSE, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
-import { balanceButton, balancePanel, bookRead, classSaved, howGoodFold, libraryRead, measureOne, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
+import { balanceButton, balancePanel, bookRead, changedSince, listedBrews, classSaved, howGoodFold, libraryRead, measureOne, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
 import { cautionsOf, classTitle, doubtsOf, isClassGuess, isConfirmed, isThatClass, keyOf, leftWords, notJudgedWords, offWords, ownClassOf, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
+import { askFeature, askRest, atWork, beginAsk, changing, chipOf, doubts, hasKept, keptIsSaved, layAsked, proposals, toFirst, useAsk } from './ask-ui.js';
+import { columnsOn } from './class.js';
 import { byOf, inPoints, nameOf, namedBy, STANDARD } from '../sim/measured.js';
 import { recompute, go } from '../app.js';
 import { mainAbilities } from '../sim/closest.js';
@@ -57,13 +58,17 @@ export async function render(root) {
   draw();
   probeSamples();
   readOwn();
+  beginAsk();
 }
 
 // Typing survives a redraw: the search below draws the screen at every letter.
 function draw() { keeping(container, paint); }
 
 function paint() {
+  layAsked();
   container.innerHTML = '';
+  const asking = atWork();
+  if (asking) container.append(asking);
   container.append(importPanel());
   if (showDrop) container.append(dropPanel());
   const measured = balancePanel();
@@ -903,7 +908,8 @@ useBalance({
     await goBack(b);
     return !balancedNumbers(inLibrary(item.id) || b).length;
   },
-  open(item) {
+  /** `look`: go to the first thing a model says of it. */
+  open(item, look = false) {
     const b = item.where === 'saved' && inLibrary(item.id);
     if (b) openSaved(b);
     else if (item.page) stageAll([item.page]);
@@ -913,6 +919,20 @@ useBalance({
       panel?.querySelector('h3')?.focus({ preventScroll: true });
       if (!panel) toast('It is no longer open here.', 'warn');
     }
+    const brew = look && onBench().find((x) => (item.where === 'bench' ? x._uid === item.uid : x.id === item.id));
+    if (brew) toFirst(brew, (i) => ruleId(brew, i));
+  },
+});
+
+useAsk({
+  draw: () => { if (container?.isConnected) draw(); },
+  redrawAt,
+  benches: () => [...onBench().filter((b) => b.features && !b._other), ...origins.filter((o) => o.kind === 'class').map(asClass)],
+  listed: listedBrews,
+  measure(brew) {
+    const press = [...container.querySelectorAll('[data-at]')].find((n) => n.dataset.at === `measure:${brew._uid}`);
+    press?.scrollIntoView({ block: 'center' });
+    press?.click();
   },
 });
 
@@ -936,6 +956,9 @@ async function importFromFolder() {
 }
 
 /* ------------------------------------------------------------------ */
+
+/** What the rules of a feature on the bench go by. */
+const ruleId = (brew, i) => (brew.kind === 'class' ? `${brew._uid}:${brew.features[i].id}` : `${brew._uid}:${placeOf(brew.features[i], keysOf(brew.features)[i])}`);
 
 function reviewPanel(brew) {
   if (brew.batch) {
@@ -1060,8 +1083,9 @@ function reviewPanel(brew) {
   panel.append(el('p', { class: 'muted', style: 'font-size:14px' }, 'Open a feature to see what the sheet will do with it. '
     + 'A ticked rule counts. Change one that is wrong, or add one that is missing.'));
 
-  const keys = keysOf(brew.features);
-  brew.features.forEach((f, i) => panel.append(featureRow(brew, f, `${brew._uid}:${placeOf(f, keys[i])}`, have, i)));
+  const rest = askRest(brew, (i) => ruleId(brew, i));
+  if (rest) panel.append(rest);
+  brew.features.forEach((f, i) => panel.append(featureRow(brew, f, ruleId(brew, i), have, i)));
   panel.append(underFeatures(brew, { draw, redrawAt }));
 
   const row = el('div', { class: 'btnrow', style: 'margin-top:16px' });
@@ -1305,7 +1329,7 @@ function outputsBlock(rawBrew) {
   };
 
   analysisRow.append(el('button', {
-    class: 'act', onClick: () => runAnalysis(false),
+    class: 'act', 'data-at': `measure:${brew._uid}`, onClick: () => runAnalysis(false),
   }, cached ? 'Re-run analysis' : 'Measure balance & playstyle'));
   analysisRow.append(el('button', {
     class: 'act ghost', onClick: () => runAnalysis(true),
@@ -1491,10 +1515,10 @@ function analysisSummary(res, rawBrew) {
 
 const wordsOf = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-/** The rules of one feature, trait or benefit: each in words, and the form for one being written. */
-function rulesPart(f, id, have) {
+/** The rules of one feature, trait or benefit: each in words, and the form for one being written. `of` is { brew, at } where a model may be asked. */
+function rulesPart(f, id, have, of = null) {
   f.suggestions ||= [];
-  const body = [];
+  const body = of ? proposals(of.brew, f, id, have) : [];
   if (!f.suggestions.length) {
     body.push(el('p', { class: 'muted', style: 'font-size:14px' },
       'No mechanics found. This is on the sheet as text, and you play it from that text.'));
@@ -1507,7 +1531,7 @@ function rulesPart(f, id, have) {
         redrawAt(`rule:${id}:${i}:change`);
       },
       cancel: () => { s.form = null; redrawAt(`rule:${id}:${i}:change`); } })
-    : ruleRow(s, `rule:${id}:${i}`, have, f)));
+    : ruleRow(s, `rule:${id}:${i}`, have, f), ...(of ? doubts(f, i, id, ruleLine(s.effect, have)) : [])));
 
   if (f.adding?.effect) {
     body.push(ruleForm(f.adding, { id: `${id}:new`, have, isNew: true,
@@ -1532,7 +1556,8 @@ function rulesPart(f, id, have) {
       },
     }, 'Add a rule')));
   }
-  return body;
+  if (of) body.push(askFeature(of.brew, f, of.at, id));
+  return body.filter(Boolean);
 }
 
 /** One feature: its rules, the form for one being written, and its words. */
@@ -1554,11 +1579,12 @@ function featureRow(brew, f, id, have, i) {
     class: `chip ${live.length ? 'ok' : ''}`, style: 'margin-left:8px',
   }, live.length ? `${live.length} live` : accepted.length ? 'in the test fights only' : 'text only'));
   if (isChanged(f)) sum.append(el('span', { class: 'chip accent', style: 'margin-left:8px' }, 'changed'));
+  sum.append(chipOf(f) || '');
   box.append(sum);
 
   const body = el('div', { class: 'hb-body' });
   body.append(wordsForm(brew, f, placeOf(f, keysOf(brew.features)[i]), { draw, redrawAt, i }));
-  body.append(...rulesPart(f, id, have));
+  body.append(...rulesPart(f, id, have, { brew, at: i }));
 
   if (!f._edit) body.append(el('div', { html: md(f.text || ''), style: 'font-size:14px;margin-top:8px' }));
   box.append(body);
@@ -1666,6 +1692,9 @@ async function stored(brew) {
   return first.made ? first.record : changeNewest(first.record, (now) => mergedInto(now, brew));
 }
 
+/** Is a rule being written in it? */
+const isWriting = (f) => f.adding?.effect || changing(f) || (f.suggestions || []).some((s) => s.form);
+
 /** Save what is on the bench. False when it was not saved, and then the bench still has it all. */
 async function save(brew, word = null, from = brew) {
   if (brew._other) { toast(`${brew.name} is open as something else than a subclass. Save it there, or discard it.`, 'warn'); return false; }
@@ -1679,7 +1708,7 @@ async function save(brew, word = null, from = brew) {
     [...container.querySelectorAll('.hb-review')].find((n) => n.dataset.brew === from._uid)?.querySelector(lack.at)?.focus();
     return false;
   }
-  const open = brew.features.find((f) => f.adding?.effect || (f.suggestions || []).some((s) => s.form));
+  const open = brew.features.find(isWriting);
   if (open) {
     toast(`A rule in "${open.name}" is not finished. Use it or cancel it first.`, 'warn');
     const form = container.querySelector('.rule-form');
@@ -1709,6 +1738,7 @@ async function save(brew, word = null, from = brew) {
     return false;
   }
   put(record);
+  if (hasKept(from)) { keptIsSaved(from.features); changedSince(record.id, brew._uid, asSaved(record, 'your homebrew')); }
   const stats = mappingStats(record);
   toast((word || `Saved ${record.name}: ${stats.live}/${stats.features} features live.`)
     + (hasMore(record, brew) ? ` What another screen changed is in it too.${word ? ' Measure it again.' : ''}` : '') + followWords(record.id), 'ok');
@@ -1877,15 +1907,22 @@ async function besideClass(book, row) {
 function originPanel(o) {
   const { compendium } = getState();
   const have = { ...whatItHas(acceptSuggestions({ ...o, class: null }), rules()), called: o.kind };
-  return originReview(o, { draw, redrawAt, lists: listsHere(), tools: toolsHere(compendium.equipment), spells: ownSpells,
-    rules: (f, id, more) => rulesPart(f, id, { ...have, ...more }),
+  const brew = o.kind === 'class' ? asClass(o) : null;
+  const panel = originReview(o, { draw, redrawAt, lists: listsHere(), tools: toolsHere(compendium.equipment), spells: ownSpells,
+    rules: (f, id, more) => rulesPart(f, id, { ...have, ...more }, brew && { brew, at: o.features.indexOf(f) }),
     save: () => saving(() => saveOrigin(o), 'save'),
     discard: () => {
       if (originTouched(o) && !window.confirm(`Leave "${o.name || `the new ${o.kind}`}" without saving?`)) return;
       origins = origins.filter((x) => x !== o);
       draw();
     } });
+  // Nothing measures a class by itself, so it is not offered here.
+  const rest = brew && askRest(brew, (i) => ruleId(brew, i), false);
+  if (rest) panel.querySelector('h3 + p')?.after(rest);
+  return panel;
 }
+/** A whole class of the bench as ask-rules.js reads one. Its features are those of the bench. */
+const asClass = (o) => ({ ...o, class: null, columns: columnsOn(o), ownPools: o.pools.map((p) => p.name.trim()).filter(Boolean) });
 
 /** The pages on the bench that name this class are for it now, as if they were read after it. */
 function toItsClass(cls) {
@@ -1910,7 +1947,7 @@ async function saveOrigin(o) {
     panelOf(o)?.querySelector(lack.at)?.focus();
     return;
   }
-  const open = o.features.find((f) => f.adding?.effect || (f.suggestions || []).some((s) => s.form));
+  const open = o.features.find(isWriting);
   if (open) {
     toast(`A rule in "${open.name || 'one part'}" is not finished. Use it or cancel it first.`, 'warn');
     panelOf(o)?.querySelector('.rule-form :is(input, select, textarea)')?.focus();
@@ -1944,6 +1981,7 @@ async function saveOrigin(o) {
     return;
   }
   put(kept);
+  keptIsSaved(o.features);
   if (kept.kind === 'class') {
     toItsClass(kept);
   }
@@ -2105,7 +2143,7 @@ function ownPanel() {
 /** Open a subclass of the library on the bench. */
 function openSaved(b) {
   if (!(staged?._saved && staged.id === b.id)) {
-    if (staged && (anyChange(staged) || staged.features.some((f) => f.adding?.effect || f.suggestions.some((s) => s.form)))
+    if (staged && (anyChange(staged) || staged.features.some(isWriting))
       && !window.confirm(`Leave "${staged.batch ? 'the imported pages' : staged.name}" without saving?`)) return;
     staged = reopen(b);
     draw();

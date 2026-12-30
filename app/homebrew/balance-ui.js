@@ -19,6 +19,7 @@ import { howGood } from '../sim/scales/how-good.js';
 import { afterPress } from './correct.js';
 import { answerKey, askedFor, cautionsOf, changesOf, currentRows, doubtsOf, groupOf, inKeepAll, isClassGuess, keepRow, leftWords, makeRun, missingClasses, mostly, newBooks, notJudgedWords, offWords, oldAnswers, oldWords, seenWords, thinWords, useSpells, withoutMain } from './balance.js';
 import { lanesHere, openLanes } from './balance-lanes.js';
+import { askList, saysOf } from './ask-ui.js';
 import { isOldBalance } from './rules.js';
 
 const HOST = 'data-balance';
@@ -432,6 +433,7 @@ function paint() {
       run.running ? el('button', { type: 'button', class: 'act ghost small', onClick: () => run.stop() }, 'Stop')
         : n < of ? el('button', { type: 'button', class: 'act small', onClick: () => run.start() }, 'Go on') : null) : null,
     ...missingLines(),
+    run.running ? null : askList(run.items.filter((x) => x.isShort || groupOf(x) === 'thin').map((x) => x.brew)),
     change.length ? el('div', { class: 'btnrow' },
       el('button', { type: 'button', class: 'act', disabled: !all.length || Boolean(keeping), onClick: () => keepAll(all) },
         keeping ? `Keeping ${keeping.n} of ${keeping.of}...` : all.length ? `Keep all ${all.length}` : 'Keep all')) : null,
@@ -452,8 +454,9 @@ function paint() {
   ];
 }
 
-const section = (id, title, items, open = false) => (items.length ? el('details', { 'data-keep': `balance:${id}`, open, 'data-opened': String(open) },
-  el('summary', {}, `${title} (${items.length})`), items.map(row)) : null);
+// A fold with something of a model to look over, or to measure again, stands open.
+const section = (id, title, items, first = false) => { const open = first || items.some((x) => x.newer || saysOf(x.brew)?.waits);
+  return items.length ? el('details', { 'data-keep': `balance:${id}`, open, 'data-opened': String(open) }, el('summary', {}, `${title} (${items.length})`), items.map(row)) : null; };
 
 /**
  * Those with an old answer alone, by themselves: another measure, another
@@ -526,6 +529,9 @@ function row(item) {
   }
   if (item.brew?.features?.some((f) => f._guess)) say('Some of its levels are a guess of the reader. Open it to put them right.', 'is-warn fine');
   if (item.said) say(item.said, 'is-warn fine');
+  const model = saysOf(item.brew);
+  if (item.newer) say('It was saved with other rules since. Measure it again: the number can move, and that is no change in balance.', 'is-warn fine');
+  else if (model) lines.push(el('p', { class: 'fine' }, model.waits ? el('strong', {}, model.words) : model.words));
   return el('div', { class: 'hb-row', 'data-balanced': item.key || item.name },
     el('div', { class: 'hb-info' }, el('strong', {}, item.name || 'No name'), el('span', { class: 'chip' }, item.brew?.class || item.brew?._otherClass || 'class not known'),
       titles.length > 1 ? el('span', { class: 'chip' }, item.from) : null,
@@ -534,7 +540,20 @@ function row(item) {
       : item.old && group !== 'change' && !item.returned ? small('Go back to your own numbers', item, () => one(item, async () => { if (await app.back(item)) Object.assign(item, { old: null, returned: true }); }))
       : group === 'change' ? small('Keep', item, () => one(item, () => keep(item)), 'act small') : null,
     item.whyCode === 'main' ? small('Open the class', item, () => app.openSaved(item.own.cls)) : null,
-    item.kept ? null : small('Open', item, () => app.open(item)));
+    item.newer ? small('Measure it again', item, () => again(item), 'act small') : null,
+    model?.waits && !item.newer ? small('Open and look', item, () => app.open(item, true), 'act small') : item.kept ? null : small('Open', item, () => app.open(item)));
+}
+
+/** The subclasses of the list, for what a model says of them. */
+export const listedBrews = () => (run?.items || []).map((x) => x.brew).filter((b) => b?.features);
+/** One of the list was saved with rules that a model proposed: `now` is what is there to be measured. */
+export function changedSince(id, uid, now) {
+  for (const x of run?.items || []) if (now.key !== x.key && (x.where === 'saved' ? x.id === id : x.uid === uid || (x.doc && x.id === id && x.doc === now.brew.source?.document))) x.newer = now;
+}
+async function again(item) {
+  const { SIBLING } = await import('../sim/tune.js');
+  run.swap(item, app.withOwn([{ ...item.newer, from: item.from }], SIBLING)[0], chosen);
+  app.draw();
 }
 
 /* ------------------------------------------------------------------ */

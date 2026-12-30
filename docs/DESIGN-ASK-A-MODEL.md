@@ -1,7 +1,8 @@
 # Ask a model: what the app missed in a book, and in a balance
 
-**Status after 3.21.0: the part for homebrew powers has its core** (`app/homebrew/ask-rules.js`,
-`app/homebrew/ask-check.js`, `tools/asked.py`, the row `homebrew_effects`). Its screens are not built,
+**Status after 3.21.0: the part for homebrew powers is built** (`app/homebrew/ask-ui.js`,
+`app/homebrew/ask-rules.js`,
+`app/homebrew/ask-check.js`, `tools/asked.py`, the row `homebrew_effects`),
 and where the code and this page differ the code is newer. The rest is not built.
 
 **Status at 3.15.0: designed, not built (ASK-01 to ASK-14).** ASK-01 is a gap in the

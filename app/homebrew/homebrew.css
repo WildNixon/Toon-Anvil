@@ -140,3 +140,24 @@
 /* What is scrolled to, by a key as well, comes to lie above the card and not behind it. */
 html:has(.hb-offer) { scroll-padding-bottom: min(460px, 60vh); }
 @media (max-width: 980px) { .hb-balance button, .hb-balance summary, .hb-howgood summary, .hb-offer button, .hb-old button, .hb-title button { min-height: 44px; } }
+
+/* Asking a model about the rest: the press and its terms, what it proposes, and what it doubts. */
+.hb-model:empty { display: none; }
+.hb-model { margin: 10px 0; }
+.hb-model p { margin: 6px 0; overflow-wrap: anywhere; }
+.hb-model .btnrow { margin: 8px 0; align-items: center; }
+.hb-model .is-warn { color: var(--warn); }
+.hb-askbox { margin: 8px 0; padding: 12px 14px; border: 1px solid var(--etch); border-left: 4px solid var(--accent); border-radius: 3px; background: var(--paper); }
+.hb-askbox.is-trouble { border-left-color: var(--warn); }
+.hb-askbox.is-over { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding-block: 6px; }
+.hb-askbox.is-over p { flex: 1 1 200px; min-width: 0; }
+.hb-askbox h4 { margin: 0 0 4px; }
+.hb-askbox [data-ask-head]:focus { outline: none; }
+.hb-askbox summary { cursor: pointer; padding: 6px 0; }
+.hb-askbox pre { max-height: 240px; margin: 6px 0; padding: 8px; overflow: auto; border: 1px solid var(--etch); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hb-askbox .hb-progress > span { flex: 1 1 150px; min-width: 0; }
+.hb-asked { margin: 8px 0; padding: 2px 12px; border: 1px solid var(--etch); border-left: 4px solid var(--accent); border-radius: 3px; }
+.rule-line.is-proposed .chip { margin-bottom: 4px; }
+.hb-doubt small { font-family: var(--ui); font-size: 13px; color: var(--muted); }
+.hb-doubt .btnrow { margin: 0; }
+@media (max-width: 980px) { :is(.hb-model, .hb-asked, .hb-doubt) :is(button, summary) { min-height: 44px; } .hb-askbox summary { padding-block: 10px; } }

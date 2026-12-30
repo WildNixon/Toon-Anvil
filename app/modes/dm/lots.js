@@ -44,6 +44,8 @@ const tell = () => ears.forEach((fn) => fn());
 export const onLot = (fn) => { ears.add(fn); };
 /** The one that runs: { id, title, job, done, of, part, parts }, or null. */
 export const lotAtWork = () => (lot?.how === 'works' ? lot : null);
+/** The same, or the last one that ended, as the server told it. */
+export const lotNow = () => lot;
 
 /** "question 2 of 3", or "part 3 of 4" of a book that is too long for one. */
 const howFar = (x) => (x.parts > 1 ? `part ${x.part} of ${x.parts}` : `question ${Math.min(x.done + 1, x.of)} of ${x.of}`);

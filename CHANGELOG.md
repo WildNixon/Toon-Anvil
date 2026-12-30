@@ -16,12 +16,20 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
-- **Ask a model about the rest of a homebrew power, the part behind the screens.** The app reads a
+- **Ask a model about the rest of a homebrew power.** The app reads a
   power by itself first. What it left as words, or read with a doubt, can go to a model, one question
   for each power. What comes back is held against the words of the power: a number, a die, a name or a
   sentence that is not there is refused, and so is a rule that would count all day where the words
   limit it. Nothing counts before you keep it. The switch for your books in Settings now covers the
-  text of your homebrew too, and it stays off until you turn it on. The buttons for it come next.
+  text of your homebrew too, and it stays off until you turn it on.
+- **Three places to ask from.** At one power, at a whole subclass or class ("Ask a model about the
+  rest"), and in "Balance all" for everything that could hardly be measured. Before anything is sent
+  you read how many questions it is, who answers, whether the text leaves this computer, and the
+  price. You can stop it at once, and what was answered stays, also after a reload. A proposal stands
+  above the rules of its power with the words it rests on: Keep, Not this, or Change it first. Where a
+  model doubts a rule the app took, it says so at that rule. After you save what you kept, "Balance
+  all" offers to measure it again. With no model set up, the button says what is missing and leads to
+  Settings. Players see none of it.
 
 ### Planned
 - **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real

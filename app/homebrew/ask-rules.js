@@ -54,7 +54,8 @@ export function around(brew, sources = {}) {
   const own = (Array.isArray(sources.classes) ? sources.classes : []).find((c) => c && typeof c === 'object' && c.custom && c.id === brew.class);
   const theirs = (own?.features || []).flatMap((f) => live(f?.effects));
   const rules = (brew.features || []).flatMap((f) => taken(f).map((t) => t.effect));
-  const classPools = [...CLASS_POOLS.filter((p) => p.classes.includes(id)).map((p) => p.name), ...theirs.filter((e) => e.type === 'resource').map((e) => e.name)];
+  // A class on the bench has its pools beside its features: `ownPools`, their names.
+  const classPools = [...(brew.ownPools || []), ...CLASS_POOLS.filter((p) => p.classes.includes(id)).map((p) => p.name), ...theirs.filter((e) => e.type === 'resource').map((e) => e.name)];
   return {
     classPools,
     pools: [...new Set([...classPools, ...rules.filter((e) => e.type === 'resource').map((e) => e.name)])],
