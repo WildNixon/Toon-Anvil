@@ -59,7 +59,7 @@ jobs:
       matrix:
         part: ["1/2", "2/2"]
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40     # one half takes 17 on a quick computer of theirs, and over 25 on a slow one
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
