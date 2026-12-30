@@ -918,7 +918,9 @@ A tick that tilts one roll for a named reason (flanked, behind cover, surprised,
 ### P8. Tables that do something · middle · rows: 9 · waits for P4 and step 1 of "every feature live"
 
 A table rolled at a moment (a critical hit, a natural 1, dropping to 0, a cast). You see the row and press; nothing is laid by itself.
-- **Files:** `app/core/engine.js`, `app/homebrew/effects.js`, `app/modes/dm/fightdesk.js`.
+- **Files:** `app/data/rule-tables.json`, `app/core/ruletables.js`, `app/modes/dm/ruletables.js`, `runner.js`, `fightdesk.js`, `mechanics.js`.
+- **Built:** 20 tables in the app's own words for 12 rules; the box "Tables" beside every tab of the Screen; the offer in a fight at a natural 1, a critical hit, 0 hit points and a cast; what a line does as a button under it, an effect or damage; tables of the DM's own, written on Mechanics and sent to no player; a pile that remembers what was drawn, with cards that can come upside down (M-49).
+- **Open:** a hit that a player takes with the button on their own sheet, and a natural 1 rolled with real dice, are not heard; a rolled line may lie to anybody by a press, and what it costs (the small powers) the DM takes off. The pile of encounters (M-50) went to P13, a gear bonus rolled anew (M-23) to P11.
 
 ### P9. Afflictions · middle · rows: 8 · waits for P4, P8 and LOOT-b
 

@@ -106,9 +106,11 @@ function fold(title, panel, open = true) {
  * last minutes with it. One ear, whichever of the Stage and the Screen was first.
  */
 let ears = null;
+let earsAt = null;      // where it was drawn last: each visit has another place, and the first one says nothing of the last
 export function hearElsewhere(container) {
+  earsAt = container;
   ears ||= live.subscribe(['events', 'encounters'], (news) => {
-    if (['dm-stage', 'dm-screen'].includes(container.dataset.rendered)) return;
+    if (['dm-stage', 'dm-screen'].includes(earsAt.dataset.rendered)) return;
     const about = (kind) => news.gap || news.changes.some((c) => c.kind === kind);
     if (about('events')) hearCasts();
     if (about('encounters')) hearSeenTo();

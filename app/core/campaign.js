@@ -105,6 +105,12 @@ export async function heardOwnRules(dm = null) {
   if (dm && newest.id === dm.id) await placeRules(newest.of).catch(() => {});
 }
 
+/** The campaign whose rules are in the store. */
+export const campaignHere = () => newest.of || null;
+
+/** The DM's own record of the rules, as this screen has it, or null while nobody has read one. */
+export const dmRules = (campaign) => (campaign && own.dm?.id === campaign.id ? own.dm : null);
+
 /* The counts players may see are read once for a campaign and a seat, and again when somebody says that one
    moved. A table that counts nothing asks for none. */
 let tally = { key: '', rec: null };

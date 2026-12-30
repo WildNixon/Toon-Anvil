@@ -202,7 +202,7 @@ The readers named 66 as new. Read against the plan: 11 are a detail of a row tha
 | M-20 | A thing that pays the cost for you | Magic | A stone with its own hit points takes the harm of your casting and mends a little each day. Nearest: G15. | lacks | tracked | P15 | 1 |
 | M-21 | Searching a store for a chosen magic text | Between adventures | The DC adds up from how exact the wish is and how high the level. Nearest: B7.1. | lacks | press | P12 | 1 |
 | M-22 | Magic items switched off | Gear and loads | An item's powers stop for a turn, a minute, until dawn or for good. Nearest: B3.8, which is a place, not an item. | lacks | tracked | P5 | 2 |
-| M-23 | Gear whose bonus is rolled anew | Gear and loads | Bonus, speed or damage type changes by a die each turn or hit. Nearest: D15. | lacks | press | P8 | 1 |
+| M-23 | Gear whose bonus is rolled anew | Gear and loads | Bonus, speed or damage type changes by a die each turn or hit. Nearest: D15. | lacks | press | P11 | 1 |
 | M-24 | Small powers and flaws on any item | Gear and loads | Rolled or picked by rarity; each one moves the price. Nearest: D9 (artifacts only), D20 (ready-made items). | lacks | tracked | P8 | 1 |
 | M-25 | An item known in layers | Gear and loads | First its powers, then its story and perhaps a curse by a lore check, with no second try. Nearest: B3.7, A54. | partly | press | P15 | 1 |
 | M-26 | Moving, reviving or cleaning an enchantment | Gear and loads | Shift the magic to another thing, bring a dead item back, buy off a flaw, change its looks within limits. Nearest: B4.10. | lacks | tracked | P12 | 1 |
@@ -229,7 +229,7 @@ The readers named 66 as new. Read against the plan: 11 are a detail of a row tha
 | M-47 | Sky signs that bend the rules | Journey and world | When a sign rules the sky, a land gets an effect; heroes get a trait by birth. Nearest: F17, B6.13. | partly | tracked | P5 | 1 |
 | M-48 | A foretelling kept until it comes true | Journey and world | A prophecy is noted for a hero and the DM pays it off later. Nearest: B6.16. | lacks | tracked | P5 | 1 |
 | M-49 | Drawing without putting back | The table | Drawn cards leave the pile, so nothing repeats; upside down means something else. Nearest: A72, D15. | lacks | press | P8 | 1 |
-| M-50 | An encounter pile that remembers | Monsters | As many cards as heroes; slain foes leave the pile; friends and goals are mixed in. Nearest: E25, B6.6. | lacks | press | P8 | 1 |
+| M-50 | An encounter pile that remembers | Monsters | As many cards as heroes; slain foes leave the pile; friends and goals are mixed in. Nearest: E25, B6.6. | lacks | press | P13 | 1 |
 | M-51 | A stand-in hero | The table | The player of a missing hero plays another for a while, then swaps back. Nearest: B7.7. | lacks | tracked | P5 | 1 |
 | M-52 | A home that grows with its lord | Monsters | How many lair actions and effects on the land there are rises with level and years of rule; a hero can have one. Nearest: E5, E6, B7.9. | lacks | press | P13 | 1 |
 
@@ -272,7 +272,7 @@ The readers named 66 as new. Read against the plan: 11 are a detail of a row tha
 | **P5** | The most marks: 22 of 36 rows, 50 marks, 9 new rows. Your books mostly bring rules that a person runs. It should come as soon as what it waits for is done |
 | **P6** | 4 of 6 rows, and as many new ones. The list work must also open weapon properties, creature types, schools of magic and goods. The older exhaustion and the older encounter difficulty were asked for by none |
 | **P7** | 10 of 23 rows. First: traps (5 books), weather and dangers of the land (3), fear (3), cover and breaking things (2 each). Called shots, siege gear, taking 10 or 20: none |
-| **P8** | 7 of 9 rows. Madness (6 books) and lasting wounds (4) first; fumbles last (none). One thing to add: **a pile that remembers what was drawn** (M-49), which M-19 and M-50 also stand on |
+| **P8** | 7 of 9 rows. Madness (6 books) and lasting wounds (4) first; fumbles last (none). One thing to add: **a pile that remembers what was drawn** (M-49), which M-19 and M-50 also stand on. **Built in 3.23.0** |
 | **P9** | The densest: 7 of 8 rows, 26 marks. The lowered maximum (8 books) first, then curses, diseases, poisons, coatings, states a hero can catch. It earns an earlier place, but waits for P4, P8 and LOOT-b |
 | **P10** | 7 of 12 rows. Land vehicles with stations (3 books) and companions (2) first. Ships of the sea and mounts with their own turn: none |
 | **P11** | 2 of 7 rows, but Hit Dice as a price is in 5 books, and **M-01 (11 books) belongs here**: after a passed save the DM is offered "protected from this for a day". It needs a mark on a creature that lasts a day, by source |

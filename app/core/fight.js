@@ -933,7 +933,7 @@ const isSound = (ask) => Boolean(ask) && Object.hasOwn(ABILITY_NAMES, ask.save) 
   && (ask.damage === undefined || Array.isArray(ask.damage));
 
 /** Says of a cast whether its caster took it back since: nobody got it, and it cost nothing. */
-function takenBack(events) {
+export function takenBack(events) {
   const back = new Set((events || []).filter((ev) => ev?.type === 'journal' && typeof ev.payload?.back === 'string')
     .map((ev) => `${ev.characterId} ${ev.payload.back}`));
   return (ev) => Boolean(ev.payload?.act) && back.has(`${ev.characterId} ${ev.payload.act}`);
