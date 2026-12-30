@@ -238,6 +238,99 @@ console.log(JSON.stringify(['You need both hands free.', 'This bonus grows by 5 
         self.assertEqual([[e["type"] for e in g["on"]] for g in got], [[], [], ["friend_help"]])
 
 
+TWICE = " You can use this feature twice, and you regain all expended uses when you finish a long rest."
+FLY = "You have a flying speed of 30 feet"
+
+# The moment is set in the sentence before the gift.
+SCENES = ["When night falls, your eyes turn silver.", "If you stand on stone, the hill hears you.", "Once blood is spilled, the hunt begins.", "Whenever a friend falls, grief fills you. The world turns red.",
+          "At dusk the shadows gather around you.", "Under the full moon, you change.", "The forest wakes when you enter it.", "Near running water, you are at home.", "You can expend one use of your Second Wind."]
+# The past, how the hero came to be one of them, and long work set none.
+TALES = ["When you were a child, a wolf spared you.", "When the hill fell, you climbed out alone.", "The night you were born, every candle went out.", "Once, a dragon breathed on you.",
+         "When you take this oath, the bell tolls for you.", "When you join the brotherhood, they mark your arms.", "After years on the road, your legs never tire."]
+# An end or a use for some things only, in words that are on no list.
+ENDS = [
+    (SWIFT, "The magic wears off after an hour."), (SWIFT, "You slow down again after a minute."), (SWIFT, "The wind laughs. It leaves you when you stop moving."),
+    (GUARD, "The shell cracks once you take 20 damage."), (GUARD, "The paint washes off in rain."), (GUARD, "The amulet hums softly. It must be charged each dawn to go on working."),
+    (GUARD, "You must have finished a long rest in the last 8 hours to benefit from this."), (GUARD, "You can keep the shell up for 10 minutes."), (FLY + ". ", "At sunset, the wings turn to dust."),
+    (FLY + ". ", "Your wings are smoke. They last for 10 minutes."), (FLY + ". You gain proficiency in Arcana. ", "You can't use the wings in heavy armor."), (FLY + ". " + GUARD, "Both benefits end when you put on a shield."),
+    (GUARD, "This applies to ranged attacks."), (GUARD, "The bonus applies against giants."), (COLD, "This holds in the hills."), (FROST, "This works against giants and dragons."), (COLD, "It is of no use against magic."),
+    (COLD, "Prayer undoes it."), (FLY + "; ", "you can't be wearing medium or heavy armor."), (FLY + "; ", "your wings can't carry you in heavy armor."),
+]
+# How it looks, who has it and where it comes from.
+PLAIN = [
+    (COLD + "Your eyes turn pale blue when you are angry.", cold), (COLD + "Dogs follow you when you walk through a village.", cold), (COLD + "It must run in the family.", cold),
+    (COLD + "Not everyone is so lucky.", cold), (GUARD + "This bonus applies to all your armor.", guard), (GUARD + "The metal never rusts, even in rain.", guard),
+    ("You are light as a leaf: your speed increases by 10 feet.", swift), ("Thanks to your old blood, you have resistance to cold damage.", cold), ("Born in the ash, you have resistance to cold damage.", cold),
+    ("You have resistance to cold damage, thanks to your old blood.", cold), ("You gain a +1 bonus to AC and a +2 bonus to initiative.", guard + rule("initiative_bonus", value=2)),
+    ("You gain proficiency in Stealth and a +1 bonus to AC.", rule("proficiency", kind="skill", values=["Stealth"]) + guard), ("Your AC increases by 1.", guard), ("You have resistance to cold damage, and your mind can never be read.", cold),
+    ("You gain a +2 bonus to ranged weapon attack rolls.", rule("attack_bonus", value=2, weapons="ranged")), ("You can no longer be knocked prone.", rule("condition_immunity", conditions=["Prone"])),
+]
+
+
+@unittest.skipUnless(NODE, "needs node")
+class UsesScenesAndEnds(unittest.TestCase):
+    def nothing_but_buttons(self, texts):
+        for text, got in zip(texts, read(*[["fighter", 3, t] for t in texts])):
+            with self.subTest(text=text):
+                self.assertEqual([e for e in got["on"] if e["type"] not in (ACTION, "resource", "proficiency")], [])
+                self.assertTrue(got["off"], "it is offered, not lost")
+
+    def kept(self, rows):
+        for (text, want), got in zip(rows, read(*[["fighter", 3, t] for t, _ in rows])):
+            with self.subTest(text=text):
+                for one in want:
+                    self.assertIn(one, got["on"])
+
+    def test_a_gift_with_uses_that_nothing_else_spends_is_not_there_all_day(self):
+        again = " Once you use this feature, you can't use it again until you finish a long rest."
+        self.nothing_but_buttons([gift + more for gift in (GUARD, COLD, SWIFT, "Allies within 10 feet of you gain a +1 bonus to AC.") for more in (TWICE, again)]
+                                 + [COLD + "You can hold your breath for 10 minutes." + TWICE, COLD + "You can use this trait once, and you regain the use when you finish a short rest.",
+                                    COLD + "Once you use this ability, you must finish a short rest before using it again."])
+        self.kept([(COLD + more + TWICE, cold) for more in ("As a bonus action, you put out a fire.", "You can force a creature to fall back.", "You can cast the bless spell without a spell slot.",
+                                                            "When you hit a creature with a weapon attack, you can deal an extra 1d8 cold damage.")])
+
+    def test_the_sentence_before_sets_the_moment(self):
+        self.nothing_but_buttons([f"{s} {gift}" for s in SCENES for gift in (GUARD, SWIFT)])
+        self.kept([(f"{s} {gift}", want) for s in TALES for gift, want in ((GUARD, guard), (COLD, cold))])
+
+    def test_an_end_or_a_use_in_any_words(self):
+        self.nothing_but_buttons([a + b for a, b in ENDS])
+        self.kept(PLAIN)
+        got = read(["fighter", 3, "When you roll initiative, you gain 5 temporary hit points. It works at night."])[0]
+        self.assertEqual((got["on"], got["off"]), ([], ["self_help"]))
+
+    def test_powers_under_their_names_are_all_there_unless_one_is_chosen(self):
+        two = "**Hide.** You have resistance to cold damage.\n\n**Quick.** Your speed increases by 10 feet."
+        self.kept([(lead + two, cold + swift) for lead in ("", "Your blood changes you in two ways.\n\n")] + [("The hills remake you:\n- You have resistance to cold damage.\n- Your speed increases by 10 feet.", cold + swift)])
+        self.nothing_but_buttons([lead + "\n\n" + two for lead in ("Pick one gift.", "You learn one of these gifts.", "The mask changes with your mood.", "Each stone holds a gift.", "You can carry one stone at a time.")])
+
+    def test_what_grows_is_the_nearest_or_both_are_offered(self):
+        climb = "You have a climbing speed of 20 feet. "
+        got = read(["fighter", 3, SWIFT + climb + "This speed increases to 40 feet at 9th level."], ["fighter", 3, "You gain a +1 bonus to initiative. " + "You gain a +1 bonus to all saving throws. " + "This bonus increases to +2 at 9th level."],
+                   ["fighter", 3, "You gain a +1 bonus to initiative. You gain a +1 bonus to all saving throws. The bonus increases to +2 at 9th level."])
+        self.assertEqual((got[0]["on"], got[0]["off"]), (swift, ["speed_grant"]))
+        self.assertEqual(got[1]["on"], rule("initiative_bonus", value=1) + rule("save_bonus", value=[[3, 1], [9, 2]]))
+        self.assertEqual((got[2]["on"], sorted(got[2]["off"])), ([], ["initiative_bonus", "save_bonus"]))
+
+    def test_a_stance_with_a_drawback_is_no_switch(self):
+        lead = "As a bonus action, you gain a +2 bonus to AC for 1 minute. "
+        bad = ["Your speed is 0 for that time.", "You are blinded for the duration.", "Your attacks deal no damage.", "The stone crumbles when you move."]
+        got = read(*[["fighter", 3, lead + b] for b in [*bad, "Your skin turns to bark."]])
+        self.assertEqual([[e["type"] for e in g["on"]] for g in got], [[ACTION]] * 4 + [["toggle", "ac_bonus"]])
+
+    def test_a_condition_never_comes_without_its_save(self):
+        hit = "When you hit a creature with a weapon attack, you can spend 1 focus point "
+        ways = ["to force a Constitution saving throw. On a failure, the target is stunned until the end of your next turn.",
+                "to make it attempt a Constitution saving throw. If it fails, it is stunned until the end of your next turn.",
+                "and it rolls a Constitution saving throw. It is stunned on a failure.", "and the target is stunned if it fails a Constitution saving throw.", "and the target is stunned unless it saves."]
+        got = ask("""
+const { suggestForFeature, isOn } = await import(app + 'homebrew/mapping.js');
+console.log(JSON.stringify(TEXTS.map((text) => suggestForFeature({ name: 'G', level: 3, text }, { class: 'monk' }).filter((s) => isOn(s) && s.effect.conditions).map((s) => [s.effect.type, s.effect.save?.ability || null]))));"""
+                  .replace("TEXTS", json.dumps([hit + w for w in ways])))
+        self.assertEqual(got[:2], [[["hit_effect", "con"]]] * 2)
+        self.assertNotIn(None, [save for g in got for _, save in g], "laid on a foe for certain")
+
+
 # How a number grows, and the rules it makes. Level 3 of a fighter.
 STEPS = [
     (SWIFT + "This bonus increases to 15 feet at 6th level and 20 feet at 10th level.", rule("speed_bonus", value=[[3, 10], [6, 15], [10, 20]])),
