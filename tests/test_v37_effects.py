@@ -161,6 +161,28 @@ class AtTheTable(Effects):
         self.told(bob, "Bless is still there")
         self.came(lambda: self.has("bob"), ["Bless"])
 
+    def test_escape_shuts_a_sheet_when_the_focus_fell_behind_it(self):
+        self.table()
+        ann = self.phone("ann", self.ann)
+        ann.click("#modes [data-place='now']")
+        you(ann)
+        ann.evaluate("document.querySelector('main button, #modes button').focus()")
+        ann.keyboard.press("Escape")
+        ann.wait_for_selector(".action-sheet", state="detached", timeout=4000)
+
+    def test_the_focus_is_not_given_back_to_what_lies_behind_a_sheet(self):
+        self.table()
+        ann = self.phone("ann", self.ann)
+        ann.click("#modes [data-place='now']")
+        ann.evaluate("""async () => { const kit = await import('/ui/kit.js');
+          const b = document.querySelector('main button'); b.focus(); window.back = kit.holdFocus(b); b.blur(); }""")
+        you(ann)
+        behind = "() => { document.activeElement.blur(); window.back(); return Boolean(document.activeElement.closest('main')); }"
+        self.assertFalse(ann.evaluate(behind))
+        ann.keyboard.press("Escape")
+        ann.wait_for_selector(".action-sheet", state="detached")
+        self.assertTrue(ann.evaluate(behind), "with nothing over it, it is")
+
     def test_the_reply_is_lost_and_it_still_arrives_once(self):
         self.table()
         ann, bob = self.phone("ann", self.ann), self.phone("bob", self.bob)

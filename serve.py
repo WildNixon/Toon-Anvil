@@ -743,7 +743,7 @@ def settle_effects(mod, who: dict | None, fight: dict | None, was: dict | None =
     if records:
         try:
             change_together(mod, who, f"settle-{secrets.token_hex(8)}", records, lines, {"ok": True})
-        except OSError as err:
+        except (OSError, together.Refused) as err:
             sys.stderr.write(f"  effects not settled: {err}\n")
             return set()
     return set(records)
@@ -2155,7 +2155,11 @@ class Handler(SimpleHTTPRequestHandler):
                 shop = table._read_by_id("shops", payload.get("shop"))
                 records, lines, answer = buying.buy(
                     payload, hero, shop, shop_sold(payload["shop"]) if shop else {}, day_kept((shop or {}).get("campaignId")), ident)
+                if (wrong := shape.wrong_in_hero(records["characters", hid], ["inventory"])) and not shape.wrong_in_hero(hero, ["inventory"]):
+                    raise together.Refused(f"Not bought: the {wrong} could not be read with it.", 400)
                 if seated and who.get("role") != "dm":
+                    if ending.shut(DATA, "shops", str(shop.get("id")), shop):
+                        raise together.Refused("That shop has closed", 403)       # what is put away is the DM's to know
                     # As a save is held to in do_PUT, or this would be the way round it.
                     was, new = (json.dumps(h, ensure_ascii=False, indent=1) for h in (hero, records["characters", hid]))
                     if len(new) > max(PLAYERS_MOST, len(was)) or "](" in new and linked_letters(records["characters", hid]) > max(linked_letters(hero), LONG_LINKED):
@@ -2948,6 +2952,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": f"not saved: the hero's {wrong} cannot be read"}, 400)
         if parts[1] == "scenes" and (wrong := shape.wrong_in(payload, shape.SCENE, keys)):
             return self._send_json({"error": f"not saved: the talk's {wrong} cannot be read"}, 400)
+        if parts[1] == "encounters" and (wrong := shape.wrong_in_fight(payload)):
+            return self._send_json({"error": f"not saved: the fight's {wrong} cannot be read"}, 400)
         if parts[1] == "npcs" and shape.wrong_in_social(payload, keys):
             return self._send_json({"error": "not saved: the person's social cannot be read"}, 400)
         if (why := table.refuse_rules(parts[1], payload, keys)):

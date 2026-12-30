@@ -128,7 +128,8 @@ class AtOnce(LiveServer):
         self.sandbox.write_record("campaigns", "c", {**CAMPAIGN, "life": {"putAwayAt": "2026-12-30T00:00:00Z"}})
         got = self.buy()
         self.assertEqual(got.status, 403, got.body)
-        self.assertIn("is put away", got.body["error"])
+        self.assertEqual(got.body["error"], "That shop has closed", "a player is not told why")
+        self.assertIn("is put away", self.buy(token=self.dm).body["error"])
         self.assertEqual(self.has(), (200000, []))
         self.assertEqual(self.sales(), [])
 
@@ -228,6 +229,12 @@ class AtOnce(LiveServer):
         self.assertEqual(self.buy(key="k1", thing=thing).status, 200, "one of them has room")
         self.assertEqual(self.buy(key="k1", thing=thing, more=[{"priceCp": 100}] * 2, token=self.dm).status, 200, "the DM saves what they like")
         self.assertEqual([self.buy(key="k1", thing=thing).status, self.buy(key="k1").status], [413, 200], "past the limit no more links, and still a rope")
+
+    def test_a_thing_no_pack_could_hold_is_not_sold(self):
+        for odd in ({"effects": [5]}, {"damage": [1]}):
+            got = self.buy(thing={"name": "Plate Armor", "kind": "armor", **odd})
+            self.assertEqual((got.status, self.has()), (400, (200000, [])), got.raw)
+        self.assertEqual(self.buy().status, 200)
 
     def test_with_no_table_open(self):
         self.assertEqual(self.post("/api/table/close", {}, token=self.dm).status, 200)

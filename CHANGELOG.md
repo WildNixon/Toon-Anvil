@@ -115,6 +115,8 @@ and are left as they are.
   And when nobody answers, the button is back at once with the words that say so.
 - **The counts of your table are whole on a phone's Hero.** They stand in the band above the doors, beside
   the choices to make, which used to cut them in half.
+- **Escape always shuts the window on top.** When the page behind it was drawn again at the wrong moment, the
+  key went to that page and the window stayed.
 - **Buying makes no hero longer than a save may.** A made-up request could put 50 MB into a pack through the shop.
 - **What stands in brackets after a monster's Armor Class** stays with you too, as the number does.
   "Enemy AC" says, when you point at it, that odds in numbers let players work it out.

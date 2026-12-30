@@ -156,6 +156,34 @@ class TheDoor(LiveServer):
         for name in ("party", "../campaigns/c"):
             self.nothing({**good, "heroes": [{**good["heroes"][0], "id": name}]}, 409)
 
+    def test_a_line_or_a_fight_of_no_kind_is_answered(self):
+        for odd in ([], {}, [None], 5):
+            body = self.body()
+            body["lines"][0]["type"] = odd
+            self.nothing(body, 400)
+        rows = FIGHT["combatants"]
+        for key, odd in (("combatants", -1), ("combatants", [5]), ("combatants", {}), ("timers", 7), ("timers", "x"),
+                         ("combatants", [{**rows[0], "id": []}]), ("combatants", [{**rows[2], "hp": "x"}]), ("combatants", [{**rows[2], "hpMax": [1]}])):
+            body = self.body()
+            body["fight"]["record"][key] = odd
+            body["fight"]["changed"] = sorted({*body["fight"]["changed"], key})
+            body["fight"]["was"].setdefault(key, None)
+            with self.subTest(key, odd=odd):
+                self.nothing(body, 400)
+                before = self.files()
+                res = self.request("PUT", "/api/encounters/current", {**FIGHT, key: odd}, token=self.dm)
+                self.assertEqual((res.status, self.files() == before), (400, True), res.raw)
+
+    def test_a_fight_of_a_campaign_that_is_put_away_stops_nobodys_save(self):
+        """No screen writes a campaign into the fight, but a record from elsewhere may have one."""
+        kim = self.disk("characters", "kim")
+        self.sandbox.write_record("campaigns", "old", {"name": "Old", "life": {"putAwayAt": "2026-12-30T00:00:00Z"}})
+        self.sandbox.write_record("encounters", "current", {**FIGHT, "campaignId": "old"})
+        with mock.patch.object(serve.giving, "settle_all", lambda heroes, fight, *_: ({}, {**fight, "edit": 5}, [])):
+            res = self.request("PUT", "/api/characters/kim?changed=concentration", {**kim, "concentration": "Bless"}, token=self.kim)
+        self.assertEqual((res.status, self.disk("characters", "kim")["concentration"]), (200, "Bless"), res.raw)
+        self.assertEqual(self.disk("encounters", "current")["edit"], 4)
+
     def test_the_same_act_of_another_seat(self):
         acts = self.sandbox.data / "acts"
         acts.mkdir(exist_ok=True)

@@ -34,7 +34,7 @@ def _part(part) -> bool:
 
 
 def _line(ln) -> bool:
-    return isinstance(ln, dict) and ln.get("type") in LINES and "for" not in ln and isinstance(ln.get("payload"), dict) \
+    return isinstance(ln, dict) and isinstance(ln.get("type"), str) and ln["type"] in LINES and "for" not in ln and isinstance(ln.get("payload"), dict) \
         and isinstance(ln.get("id"), str) and bool(LINE_ID.match(ln["id"])) and isinstance(ln.get("ts"), str)
 
 
@@ -63,6 +63,8 @@ def land(ask: dict, fight: dict | None, hero_of, seated: bool) -> tuple:
         now["fight"] = _laid(fight, row) if fight else None
         if now["fight"] is None:
             moved["fight"] = fight
+        elif wrong := shape.wrong_in_fight(now["fight"]):
+            raise Refused(f"not saved: the fight's {wrong} cannot be read", 400)
         else:
             # What lies on the rows is the server's to write: see do_PUT.
             laid = {k: v for k, v in now["fight"].items() if k not in ("effects", "givers")}

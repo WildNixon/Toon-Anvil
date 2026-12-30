@@ -18,6 +18,8 @@ app/core/scenes.js, for one that was saved before this was asked.
 """
 from __future__ import annotations
 
+import math
+
 WORD, PLAIN, ANY = "word", "plain", "any"        # text; text, a number or a yes/no; anything but null
 PLAINS = {"": PLAIN}                             # an object that holds plain values only
 TABLE, STEPS = "table", "steps"                  # [[level, value], ...] with a row in it; a plain value or that
@@ -122,6 +124,26 @@ def wrong_in(record: dict, kinds: dict, keys=None) -> str | None:
         elif isinstance(here, list):
             left.extend(here)
     return None
+
+
+def _hit_points(n) -> bool:
+    if isinstance(n, str):
+        try:
+            return not n.strip() or math.isfinite(float(n))
+        except ValueError:
+            return False
+    return n is None or isinstance(n, (int, float))
+
+
+def wrong_in_fight(fight: dict) -> str | None:
+    """What of a fight could not be read again, or None. A player's phone is sent
+    it row by row, and with one that is no row it is sent nothing at all."""
+    rows, timers = fight.get("combatants"), fight.get("timers")
+    if rows is not None and not (isinstance(rows, list) and all(
+            isinstance(c, dict) and not isinstance(c.get("id"), (list, dict))
+            and _hit_points(c.get("hp")) and _hit_points(c.get("hpMax")) for c in rows)):
+        return "combatants"
+    return None if timers is None or isinstance(timers, list) else "timers"
 
 
 def wrong_in_hero(hero: dict, keys=None) -> str | None:
