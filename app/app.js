@@ -1639,11 +1639,16 @@ async function boot() {
 }
 
 watchPresses();
-window.addEventListener('hashchange', () => {
+window.addEventListener('hashchange', async () => {
   const said = location.hash.replace('#', '');
   const hash = leadsTo(said);
   const mode = screenIn(hash);
-  if (!visibleModes().some((m) => m.id === mode)) return;
+  if (!visibleModes().some((m) => m.id === mode)) {
+    // The DM may have opened it this moment, and the news is still on its way: ask before it is refused.
+    if (!MODES.some((m) => m.id === mode)) return;
+    await session.refresh().catch(() => {});
+    if (location.hash.replace('#', '') !== said || !visibleModes().some((m) => m.id === mode)) return;
+  }
   if (hash !== said) history.replaceState(history.state, '', `#${hash}`);
   setState({ mode, ...(partIn(hash) || getState().mode !== mode ? { part: partIn(hash), deep: deepIn(hash) } : {}) });
 });

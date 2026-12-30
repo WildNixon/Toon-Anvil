@@ -377,8 +377,8 @@ export async function listen() {
   const feed = live.fromHere();
   await readHandins();
   hear();
-  feed.subscribe(['handins', 'table'], async (news) => {
-    if (news.gap || news.changes.some((c) => c.kind === 'table')) await session.refresh().catch(() => {});
+  // The table itself is read by app.js at the same news.
+  feed.subscribe(['handins', 'table'], async () => {
     await readHandins();
     hear();
     for (const fn of ears) fn();
