@@ -72,6 +72,7 @@ and are left as they are.
   the letters, the sounds, the pictures and the code.
 
 ### Fixed
+- The page Mechanics hears what another screen changes while it is being opened, as the other pages do.
 - **The last one of a thing is sold once.** Two phones could both buy it. Now the coin goes, the
   thing comes and the shop writes it down in one go, or none of it happens: who is too late keeps
   the coin and reads that it is sold. When the answer is lost, press again: it is bought once, also

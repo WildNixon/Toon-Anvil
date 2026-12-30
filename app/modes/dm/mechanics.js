@@ -101,6 +101,7 @@ async function read() {
 
 export async function render(container) {
   root = container;
+  const feed = live.fromHere();
   const wanted = takeWanted(HERE);
   if (wanted && !/^(make|change)\b/.test(wanted)) view.at = wanted;
   await Promise.all([loadSheet('./modes/dm/mechanics.css'), read()]);
@@ -109,7 +110,7 @@ export async function render(container) {
   draw();
 
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['campaigns', 'rules-dm', 'rule-counts', 'encounters', 'characters', 'table', 'shops', 'homebrew', 'events'], async (news) => {
+  unsubscribe = feed.subscribe(['campaigns', 'rules-dm', 'rule-counts', 'encounters', 'characters', 'table', 'shops', 'homebrew', 'events'], async (news) => {
     if (!onScreen()) { unsubscribe?.(); unsubscribe = null; return; }
     try {
       if (live.onlyEvents(news)) {

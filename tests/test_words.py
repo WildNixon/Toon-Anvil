@@ -96,7 +96,7 @@ class Screens(Browser):
 class ToldWhileItReads(Screens):
     """A screen reads, somebody else changes the thing, and only then the old answer comes."""
 
-    def comes_late(self, mode, path, kind, record, role="player", first="now"):
+    def comes_late(self, mode, path, kind, record, role="player", first="now", words=None):
         page = self.open(first, role=role)
         self.heard_all(page)
         held = []
@@ -117,7 +117,7 @@ class ToldWhileItReads(Screens):
         self.heard_all(page)
         route, answer = held[0]
         route.fulfill(response=answer)
-        self.shows(page, record["name"], "main")
+        self.shows(page, words or record["name"], "main")
         self.assertEqual(page.crashed, [])
 
     def test_a_screen_that_takes_long_comes_all_the_same(self):
@@ -138,6 +138,11 @@ class ToldWhileItReads(Screens):
 
     def test_the_lobby(self):
         self.comes_late("lobby", "**/api/campaigns*", "campaigns", {**CAMPAIGN, "name": "The Late Lantern"}, role="dm", first="dm-setup")
+
+    def test_the_mechanics(self):
+        count = lambda name: {**CAMPAIGN, "tableRules": {"v": 1, "set": {}, "own": [{"id": "own-late1", "name": name, "on": "hero", "range": {"min": 0, "max": 5}, "state": {"on": True}, "steps": []}]}}
+        self.keep("campaigns", count("Old Dread"))
+        self.comes_late("dm-mechanics", "**/api/campaigns*", "campaigns", count("New Dread"), role="dm", first="dm-setup", words="New Dread")
 
     def test_the_world_book(self):
         self.comes_late("dm-book", "**/api/npcs*", "npcs", {"id": "late", "campaignId": "c", "name": "Lantern Lou"}, role="dm", first="dm-setup")
