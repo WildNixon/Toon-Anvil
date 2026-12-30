@@ -62,7 +62,7 @@ const own = brew('fighter', { type: 'damage_rider', dice: '3d8', damageType: 'fo
 const answer = await judge(own, { campaign: 'written-1' });
 out.moved = answer.applied.length > 0;
 // An answer says which measure it is of. The pins are of what it says beside that: a raise that moves no pinned hero leaves them.
-const hash = (x) => createHash('md5').update(JSON.stringify({ ...x, by: { ...x.by, measure: 2 } })).digest('hex');
+const hash = (x) => createHash('md5').update(JSON.stringify(x).replaceAll('"written-1","measure":3', '"written-1","measure":2').replaceAll('cwritten-1m3', 'cwritten-1m2')).digest('hex');
 out.by = answer.by;
 out.answer = hash(answer);
 // Of a caster: one that is conjured and thrown, two for the bonus action, one that holds a foe,.
