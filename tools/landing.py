@@ -50,12 +50,13 @@ def _laid(stored: dict, part: dict) -> dict | None:
 
 def spell_of(ask: dict, ident: str) -> dict | None:
     """The spell that comes with the blow on whoever failed, or None: what
-    /api/give is asked, with `held`, the name its caster must still concentrate on."""
+    /api/give is asked, with `held`, the name its caster must still concentrate on.
+    Its `act` was written by a phone. One that is no name is a spell that is not laid, and no reason to stop the blow."""
     lay = ask.get("lay")
     if lay is None:
         return None
     act = lay.get("act") if isinstance(lay, dict) else None
-    if not isinstance(act, str) or not ACT.match(act) or act.startswith("settle-") or act == ident or set(lay) - LAY_KEYS \
+    if not isinstance(act, str) or not ACT.match(act) or act.lower().startswith("settle-") or act.lower() == ident.lower() or set(lay) - LAY_KEYS \
             or not isinstance(lay.get("to"), list) or not isinstance(lay.get("held"), (str, type(None))) or not isinstance(lay.get("by"), str):
         raise Refused("That is not a spell to lay.", 400)
     return lay

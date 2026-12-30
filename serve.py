@@ -2194,11 +2194,11 @@ class Handler(SimpleHTTPRequestHandler):
                     answer = {**answer, "again": True}
                 else:
                     fight = fight_kept() if seated else None
-                    lay = landing.spell_of(payload, ident)
                     records, lines, answer = landing.land(payload, fight, _hero_kept, seated)
                     also = {}
-                    if lay:
+                    if payload.get("lay") is not None:
                         try:
+                            lay = landing.spell_of(payload, ident)
                             more, told, said = self._lay_with(lay, mod, who, records, seated)
                             records, lines, also = {**records, **more}, lines + told, {lay["act"]: said}
                         except together.Refused as no:
@@ -2218,7 +2218,8 @@ class Handler(SimpleHTTPRequestHandler):
     def _lay_with(self, lay, mod, who, landed, seated) -> tuple:
         """The spell of a save, on everybody as the blow leaves them: what _lay()
         says, or Refused. An act of its own, so its caster's page is not asked for it too."""
-        if together.said_before(DATA, lay["act"], who["id"] if seated else "here") is not None:
+        # A file that cannot be read says so too, or run() would trip over it with the blow half begun.
+        if (together.folder(DATA) / f"{lay['act']}.json").exists():
             raise together.Refused("That was already given.")
         heroes = {**heroes_seen(), **{rid: rec for (kind, rid), rec in landed.items() if kind == "characters"}}
         fight = landed.get(("encounters", "current")) if seated else self._own_fight(lay.get("fight"))

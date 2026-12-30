@@ -15,7 +15,9 @@ from unittest import mock
 import tests.test_v37_crew as crew
 import tests.test_words as words
 from tests._harness import LiveServer, serve, table
+from tests.test_asks import wizard
 from tests.test_link import hero
+from tests.test_v37_fight import FALLS, LOW
 
 setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
 
@@ -267,14 +269,35 @@ class TheDoor(LiveServer):
 
     def test_a_spell_of_no_kind_is_refused(self):
         good = self.holds()
-        for odd in (5, [], {**good, "act": None}, {**good, "act": "a-one-press"}, {**good, "act": "../characters/kim"}, {**good, "act": "settle-0123456789abcdef"},
+        for odd in (5, [], {**good, "act": None}, {**good, "act": "x"}, {**good, "act": "../characters/kim"}, {**good, "act": "settle-0123456789abcdef"},
                     {**good, "to": "c3"}, {**good, "own": {"name": "Mine", "rules": []}}, {**good, "held": 7}):
             with self.subTest(odd):
-                self.nothing(self.body(lay=odd), 400)
+                before = self.hp()
+                res = self.land(self.body(act=f"a-none-{abs(hash(str(odd)))}", lay=odd))
+                self.assertEqual((res.status, res.body["lay"]), (200, {"error": "That is not a spell to lay."}), res.raw)
+                self.assertEqual((self.hp(), self.has()), ([n - 10 for n in before], ([], [])), "the act of a cast comes from a phone, and stops no blow")
+                self.sandbox.write_record("encounters", "current", FIGHT)
         for odd in ({**good, "level": []}, {**good, "key": {}}, {**good, "by": []}):
             with self.subTest(odd):
                 self.assertLess(self.land(self.body(act=f"a-odd-{len(str(odd))}", lay=odd)).status, 500)
                 self.sandbox.write_record("encounters", "current", FIGHT)
+
+    def test_a_spell_by_the_name_of_the_blow_is_none(self):
+        """Two names that differ by a capital are one file on many a disk."""
+        for n, name in enumerate(("a-one-press-0", "A-One-Press-1")):
+            with self.subTest(name):
+                res = self.land(self.body(act=f"a-one-press-{n}", lay=self.holds(act=name)))
+                self.assertEqual((res.status, res.body["lay"], self.has()), (200, {"error": "That is not a spell to lay."}, ([], [])), res.raw)
+                self.sandbox.write_record("encounters", "current", FIGHT)
+
+    def test_a_cast_whose_file_nobody_can_read_stops_no_blow(self):
+        lay = self.holds()
+        (self.sandbox.data / "acts").mkdir(exist_ok=True)
+        (self.sandbox.data / "acts/act-the-cast.json").write_bytes(b"\xff\xfe\x00broken")
+        before = self.hp()
+        res = self.land(self.body(lay=lay))
+        self.assertEqual((res.status, res.body["lay"]), (200, {"error": "That was already given."}), res.raw)
+        self.assertEqual((self.hp(), self.has()), ([n - 10 for n in before], ([], [])))
 
     def test_with_no_table_the_spell_is_on_the_sheets(self):
         body = self.body(fight=False, lay=self.holds(to=[{"hero": "ann"}], fight=FIGHT))
@@ -474,6 +497,10 @@ class AtTheDesk(crew.Fight):
         self.assertEqual((self.hps(), self.ogre(), self.shared()["round"]), ((28, 28), self.full, 7))
 
 
+CAST = {"id": "e-1", "type": "spell_cast", "characterId": "kim", "ts": "2099-01-01T00:00:00.000Z", "payload": {
+    "spell": "Hold Person", "level": 2, "act": "act-0001", "ask": {"spellId": "hold-person", "save": "wis", "dc": 13, "half": False, "damage": [], "targets": 1}}}
+
+
 class WithNoTable(crew.Fight):
     """The fight is on this one screen, and the heroes are the server's."""
     def setUp(self):
@@ -505,6 +532,46 @@ class WithNoTable(crew.Fight):
         dm.wait_for_timeout(400)
         self.assertEqual((self.hp("kim"), self.hp("ann"), len(self.story("damage_taken"))), (18, 18, 2))
         self.assertIn("18", self.line(dm, "Kim Ironhand").first.inner_text())
+
+    def test_a_lost_answer_leaves_no_foe_without_the_spell(self):
+        """The heroes are the server's and the foes are here: the second press lays on both what the first one could not say."""
+        self.keep("characters", wizard(concentration="Hold Person", concentrationId="h-1", toGive=[{"act": "act-0001", "name": "Hold Person", "key": "hold-person", "held": "h-1"}]))
+        dm = self.dm_page
+        dm.reload()
+        self.shows(dm, "Everyone")
+        dm.evaluate(FALLS, LOW)
+        dm.evaluate("""async () => { const r = await import('/modes/dm/runner.js');
+          const all = await (await fetch('/data/compendium/monsters.json')).json(); const list = all.monsters || all;
+          r.addMonsters(list.find((m) => m.name === 'Bandit'), 1); }""")
+        self.press(dm, "Everyone")
+        self.press(dm, "Roll initiative & start")
+        self.assertEqual(self.post("/api/events", CAST).status // 100, 2)
+        self.press(dm, "Ask for the save")
+        dm.fill("[data-keep^='call:damage']", "4")
+        for who in ("Ann Ashdown", "Bandit"):
+            if dm.get_attribute(f".call-who button:text-is('{who}')", "aria-pressed") != "true":
+                dm.click(f".call-who button:text-is('{who}')")
+        dm.click(".call-form button:text-is('Ask 2')")
+        dm.click(".call-open button[aria-label='Ann Ashdown failed']")
+        left = [3]
+
+        def lose(route):
+            if not left[0]:
+                return route.fallback()
+            left[0] -= 1
+            route.fetch()
+            return route.abort()
+        dm.route(DOOR, lose)
+        dm.click(crew.APPLY)
+        self.shows(dm, "Press Apply again. Nobody is hurt twice.", "#toast")
+        self.came(lambda: [e["name"] for e in self.disk("characters", "ann").get("effects") or []], ["Hold Person"])
+        self.until(dm, "async () => (await import('/core/store.js')).getState().characters.find((c) => c.id === 'ann').effects?.length === 1")
+        dm.click(crew.APPLY)
+        self.until(dm, "() => !document.querySelector('.call-open')")
+        self.came(lambda: dm.evaluate("""async () => { const { state: s } = await import('/modes/dm/runner.js'); const c = s.combatants.find((x) => x.name === 'Bandit');
+          return [c.hpMax - c.hp, (s.effects?.[c.id] || []).map((e) => e.name)]; }"""), [4, ["Hold Person"]])
+        self.assertEqual([e["name"] for e in self.disk("characters", "ann")["effects"]], ["Hold Person"])
+        self.assertEqual(dm.crashed, [])
 
     def test_a_foes_spell_is_on_the_sheet_and_on_the_row(self):
         dm = self.dm_page

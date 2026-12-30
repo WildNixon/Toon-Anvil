@@ -1867,7 +1867,7 @@ async function landNow(call, ids, statOf, table) {
   }
   const again = acts.has(call.id);
   const act = acts.get(call.id) || newAct();
-  const spell = call.lays && spellFor(call, [...foes, ...todo.map((t) => t.d)], statOf, table, act);
+  const spell = call.lays && spellFor(call, [...foes, ...todo.map((t) => t.d)], statOf, table, act, again);
   const mine = fightKey(snapshot());
   const back = () => {
     const more = fightKey(snapshot()) !== mine;
@@ -1910,7 +1910,11 @@ async function landNow(call, ids, statOf, table) {
       if (lost && tries < 10) {
         const gone = todo.filter((t) => lost.includes(t.hero.id));
         todo = todo.filter((t) => !gone.includes(t));
-        if (spell?.lay) spell.lay.to = spell.lay.to.filter((x) => !gone.some((t) => t.d.id === x.row || t.hero.id === x.hero));
+        if (spell?.lay) {
+          spell.lay.to = spell.lay.to.filter((x) => !gone.some((t) => t.d.id === x.row || t.hero.id === x.hero));
+          // Nobody is left to get it: the act of the cast is not used up.
+          if (table && !spell.lay.to.length && state.call?.lays) state.call.lays = { ...state.call.lays, gave: Boolean(call.lays.gave) };
+        }
         for (const { c, d } of gone) {
           missed.push({ ...d, why: 'the saved file is damaged or gone' });
           if (d.puts) rules3.dropTimers(state, (t) => t.on === c.id && d.puts.got.includes(t.name));
@@ -2015,10 +2019,11 @@ const notPut = (call, got, why) => toast(`${call.lays.name} was not put on ${got
  * not ask any more: { got, lay }. `lay` is null when they have it already. With no
  * table open only the heroes are the server's; the foes' rows are on this screen.
  */
-function spellFor(call, done, statOf, table, blow) {
+function spellFor(call, done, statOf, table, blow, again) {
   const { lays } = call;
   const got = whoGets(call, done, statOf);
-  if (!got.length || got.some((d) => hasIt(call, d))) return { got, lay: null };
+  // Pressed again after an answer that was lost, it is there by the first press: the server says so, and the foes of this screen still lack it.
+  if (!got.length || (!again && got.some((d) => hasIt(call, d)))) return { got, lay: null };
   const to = table ? got.map((d) => ({ row: d.id })) : got.filter((d) => isLinked(find(d.id))).map((d) => ({ hero: find(d.id).characterId }));
   // Who answers later gets it by an act of its own. That is saved with the fight.
   if (table && state.call?.lays) state.call.lays = { ...state.call.lays, gave: true };
@@ -2033,7 +2038,9 @@ async function spellLanded(call, done, { got, lay, said }, statOf) {
   const gave = (on) => { if (state.call?.id === call.id && state.call.lays) state.call.lays = { ...state.call.lays, gave: on }; };
   if (!lay) { for (const d of mine) if (hasIt(call, d)) d.laid = call.lays.name; return; }
   if (said?.error) {
-    notPut(call, mine, said.error);
+    // The caster's phone was faster than this press: who has it has it, and it is not theirs to hear that it failed.
+    if (!mine.some((d) => hasIt(call, d))) notPut(call, mine, said.error);
+    for (const d of mine) if (hasIt(call, d)) d.laid = call.lays.name;
     if (table) { gave(Boolean(call.lays.gave)); await publish({ quiet: true }); }
     return;
   }

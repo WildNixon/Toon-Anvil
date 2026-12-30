@@ -213,19 +213,71 @@ class TheDesk(Table):
         self.came(lambda: self.conds("Bandit"), ["Prone"])
         self.assertEqual(self.laid("Bandit"), [])
 
-    def held(self, *foes, damage=()):
+    def held(self, *foes, damage=(), act="act-0001"):
         """Kim holds Hold Person, the DM asked for its save, and nobody applied it yet."""
         self.keep("characters", wizard(concentration="Hold Person", concentrationId="h-1", toGive=[{"act": "act-0001", "name": "Hold Person", "key": "hold-person", "held": "h-1"}]))
         dm = self.desk()
         dm.evaluate(FALLS, LOW)
         self.fight(dm, *(foes or [("Bandit", 1)]))
         self.assertEqual(self.post("/api/events", {"id": "e-1", "type": "spell_cast", "characterId": "kim", "ts": "2099-01-01T00:00:00.000Z",
-            "payload": {"spell": "Hold Person", "level": 2, "act": "act-0001", "ask": {"spellId": "hold-person", "save": "wis", "dc": 13, "half": False, "damage": [], "targets": 1}}},
+            "payload": {"spell": "Hold Person", "level": 2, "act": act, "ask": {"spellId": "hold-person", "save": "wis", "dc": 13, "half": False, "damage": [], "targets": 1}}},
             token=self.kim).status // 100, 2)
         self.press(dm, "Ask for the save")
         if damage:
             dm.fill("[data-keep^='call:damage']", *damage)
         return dm
+
+    def test_a_cast_with_an_odd_name_hurts_all_the_same(self):
+        """What a phone writes in the log is no reason for a save that cannot be applied."""
+        dm = self.held(damage=("4",), act="x")
+        dm.click(".call-form button:text-is('Ask 1')")
+        self.done(dm)
+        self.came(lambda: self.of("Bandit")["hpMax"] - self.of("Bandit")["hp"], 4)
+        self.assertEqual(dm.crashed, [])
+
+    def test_the_phone_gave_it_while_the_blow_was_under_way(self):
+        """It is there once, and nobody is told that it is not."""
+        dm = self.held(damage=("4",))
+        dm.click(".call-who button:text-is('Ann Ashdown')")
+        dm.click(".call-form button:text-is('Ask 2')")
+        dm.click(".call-open button[aria-label='Ann Ashdown failed']")
+        gave = []
+
+        def go(route):
+            if not gave:
+                gave.append(self.post("/api/give", {"act": "act-0001", "do": "give", "key": "hold-person", "by": "kim", "level": 2,
+                                                    "to": [{"row": self.of("Bandit")["id"]}]}, token=self.kim).status)
+            return route.fallback()
+        dm.route("**/api/land", go)
+        dm.evaluate("""() => { window.toasts = []; new MutationObserver(() => window.toasts.push(document.querySelector('#toast')?.innerText || ''))
+          .observe(document.body, { subtree: true, childList: true, characterData: true }); }""")
+        self.done(dm)
+        self.assertEqual(gave, [200])
+        self.came(lambda: self.laid("Bandit"), ["Hold Person"])
+        self.came(lambda: self.of("Bandit")["hpMax"] - self.of("Bandit")["hp"], 4)
+        dm.wait_for_timeout(300)
+        self.assertNotIn("was not put on", " ".join(dm.evaluate("() => window.toasts")))
+        self.assertEqual(dm.crashed, [])
+
+    def test_a_sheet_that_was_lost_leaves_the_cast_unused(self):
+        """Nobody got the spell yet. Once the sheet is there again it is the cast's own, and the phone asks no more."""
+        dm = self.held(damage=("4",))
+        self.only(dm, "Ann Ashdown")
+        dm.click(".call-who button:text-is('Kim Ironhand')")
+        dm.click(".call-form button:text-is('Ask 2')")
+        dm.click(".call-open button[aria-label='Ann Ashdown failed']")
+        path = self.sandbox.data / "characters/ann.json"
+        whole = path.read_bytes()
+        path.write_text("{half")
+        press = dm.locator(".call-open button.act:text-matches('^Apply')")
+        press.click()
+        self.shows(dm, "damaged or gone", "#toast")
+        self.came(lambda: bool((self.shared().get("call") or {}).get("lays", {}).get("gave")), False)
+        path.write_bytes(whole)
+        press.click()
+        self.came(lambda: [e["id"].startswith("act-0001-") for e in self.disk("characters", "ann").get("effects") or []], [True])
+        self.came(lambda: self.disk("characters", "kim").get("toGive") or [], [])
+        self.assertEqual(dm.crashed, [])
 
     def test_an_answer_that_never_came(self):
         """The spell is in the same request as the blow: neither is there, and pressed again both are, once."""
