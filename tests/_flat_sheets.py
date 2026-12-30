@@ -468,6 +468,108 @@ def apart(h):
 SECOND = [("grouped", grouped, BRAM), ("tables", tables, SORREL), ("apart", apart, BRAM), ("grouped", grouped, OSK), ("apart", apart, OSK)]
 
 
+TOLLA = dict(name="Tolla Reedmark", player="Max", cls="Paladin", level=6, sub="Oath of Devotion", species="Orc", background="Soldier", scores=(18, 10, 14, 9, 13, 16), prof=3, hp=52, now=30, ac=20, speed=30,
+             skills=("Athletics", "Intimidation", "Persuasion", "Religion"), expert=(), cast="cha", coins=dict(cp=0, sp=8, ep=0, gp=310, pp=1),
+             gear=(("Warhammer", 1, "5 lb."), ("Plate Armor", 1, "65 lb."), ("Shield", 1, "6 lb."), ("Javelin", 5, "10 lb."), ("Torch", 3, "3 lb.")),
+             attacks=(("Warhammer", "+7", "1d8+4 Bludgeoning"),), spells=((1, "Bless"), (1, "Cure Wounds"), (1, "Heroism"), (2, "Aid"), (2, "Zone of Truth")))
+
+
+def card(h):
+    """A wide page: scores as "16 (+3)", the numbers of the fight in a line with their labels at the left, skills in two columns, spells under the name of their level."""
+    s = Sheet((842, 595))
+    s.value(40, 560, h["name"], 18)
+    s.value(40, 544, f"{h['species']} {h['cls']} {h['level']} ({h['sub']})", 10)
+    s.label(400, 560, "Background:", 8)
+    s.value(455, 560, h["background"], 9)
+    s.label(560, 560, "Player:", 8)
+    s.value(595, 560, h["player"], 9)
+    x = 40
+    for label, n in (("Armor Class", h["ac"]), ("Hit Points", f"{h['now']}/{h['hp']}"), ("Speed", f"{h['speed']} ft"), ("Initiative", signed(mod(h["scores"][1]))), ("Proficiency Bonus", signed(h["prof"])), ("Hit Dice", f"{h['level']}d10")):
+        s.label(x, 515, label, 8)
+        s.value(x + len(label) * 4.6 + 8, 515, n, 11)
+        x += len(label) * 4.6 + 60
+    for i, a in enumerate(ABILITIES):
+        s.label(40 + 60 * i, 490, a.upper(), 9)
+        s.value(40 + 60 * i, 475, f"{h['scores'][i]} ({signed(mod(h['scores'][i]))})", 10)
+    for i, k in enumerate(SKILLS):
+        s.label(40 + 150 * (i // 9), 445 - 14 * (i % 9), k, 8)
+        s.value(150 + 150 * (i // 9), 445 - 14 * (i % 9), signed(bonus(h, k)), 9, "right")
+    s.label(420, 490, "Attacks", 10)
+    for i, (n, atk, dmg) in enumerate(h["attacks"]):
+        s.value(420, 474 - 14 * i, n, 9)
+        s.value(530, 474 - 14 * i, atk, 9)
+        s.value(570, 474 - 14 * i, dmg, 9)
+    s.label(420, 430, "Equipment", 10)
+    s.value(420, 416, ", ".join(f"{q} {n}" if q > 1 else n for n, q, _ in h["gear"]), 8)
+    s.label(420, 395, "Coins", 10)
+    for i, (k, n) in enumerate(h["coins"].items()):
+        s.value(420 + 50 * i, 380, n, 9)
+        s.label(440 + 50 * i, 380, k, 8)
+    s.label(420, 350, "Features", 10)
+    for i, line in enumerate(RULES):
+        s.value(420, 336 - 11 * i, line, 7)
+    s.label(420, 220, "Weapon Proficiencies", 8)
+    s.value(420, 209, WEAPONS, 7)
+    if h["spells"]:
+        a = mod(h["scores"][ABILITIES.index(h["cast"])])
+        s.label(40, 290, "Spells", 11)
+        s.label(110, 290, "Save DC", 8)
+        s.value(150, 290, 8 + h["prof"] + a, 10)
+        for lv in sorted({w for w, _ in h["spells"]}):
+            s.label(40 + 120 * lv, 270, f"Level {lv}" if lv else "Cantrips", 9)
+            for i, n in enumerate(n for w, n in h["spells"] if w == lv):
+                s.value(40 + 120 * lv, 256 - 13 * i, n, 9)
+    return s.pdf()
+
+
+def stacked(h):
+    """Labels of two lines over their frames, a score with its modifier in a small circle under it, all skills in three columns with the number before a dotted line."""
+    s = Sheet()
+    for i, (label, n) in enumerate((("Hero Name", h["name"]), ("Race", h["species"]), ("Class / Level", f"{h['cls']} / {h['level']}"), ("Background", h["background"]))):
+        s.label(36 + 140 * i, 760, label, 8)
+        s.frame(34 + 140 * i, 736, 130, 20)
+        s.value(38 + 140 * i, 742, n, 11)
+    for i, a in enumerate(ABILITIES):
+        x, y = 70 + 95 * (i % 3), 690 - 90 * (i // 3)
+        s.label(x, y, a.upper(), 10, "mid")
+        s.value(x, y - 32, h["scores"][i], 24, "mid")
+        s.value(x, y - 52, signed(mod(h["scores"][i])), 10, "mid")
+    for i, (a, b, n) in enumerate((("ARMOR", "CLASS", h["ac"]), ("HIT", "POINTS", h["hp"]), ("", "SPEED", h["speed"]), ("", "INITIATIVE", signed(mod(h["scores"][1]))), ("PROFICIENCY", "BONUS", signed(h["prof"])))):
+        x = 335 + 58 * i
+        s.label(x, 700, a, 6, "mid")
+        s.label(x, 692, b, 6, "mid")
+        s.frame(x - 24, 655, 48, 32)
+        s.value(x, 664, n, 18, "mid")
+    s.label(310, 635, "Skills", 9)
+    for i, k in enumerate(SKILLS):
+        x, y = 310 + 95 * (i // 6), 620 - 16 * (i % 6)
+        s.value(x + 14, y, signed(bonus(h, k)), 9, "right")
+        s.label(x + 20, y, k, 7)
+    s.label(36, 480, "Gear", 10)
+    s.label(200, 480, "Money", 10)
+    for i, (n, q, _) in enumerate(h["gear"]):
+        s.value(36, 466 - 13 * i, f"{n} ({q})" if q > 1 else n, 9)
+    for i, (k, n) in enumerate(h["coins"].items()):
+        s.value(215, 466 - 13 * i, n, 9, "right")
+        s.label(222, 466 - 13 * i, k.upper(), 8)
+    s.label(320, 480, "Feats & Features", 10)
+    for i, line in enumerate(RULES):
+        s.value(320, 466 - 12 * i, line, 7)
+    s.label(36, 330, "Languages & Proficiencies", 10)
+    s.value(36, 316, "Common, Elvish. " + WEAPONS, 7)
+    if h["spells"]:
+        a = mod(h["scores"][ABILITIES.index(h["cast"])])
+        s.label(36, 290, "Spell Save DC", 7)
+        s.value(100, 290, 8 + h["prof"] + a, 10)
+        s.label(36, 270, "Spells Known", 10)
+        for i, (_, n) in enumerate(h["spells"]):
+            s.value(36 + 130 * (i % 3), 255 - 13 * (i // 3), n, 9)
+    return s.pdf()
+
+
+THIRD = [("card", card, TOLLA), ("stacked", stacked, NERIS), ("card", card, SORREL), ("stacked", stacked, TOLLA)]
+
+
 def wanted(h, design=""):
     """The facts a sheet has to give, in the words of tests/test_sheet_words.py."""
     said = dict(hp=h["hp"], ac=h["ac"], speed=h["speed"], initiative=mod(h["scores"][1]), prof=h["prof"])
