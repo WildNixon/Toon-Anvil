@@ -140,13 +140,28 @@ class Steps(Screens):
         page.wait_for_selector(".build-by-steps")
         self.assertEqual(page.crashed, [])
 
-    def test_a_sealed_sheet_has_no_steps(self):
-        self.keep("characters", hero("kim", "Kim Ironhand"))
+    def test_the_steps_go_when_the_forge_closes_and_come_with_a_level(self):
         self.host()
+        self.keep("characters", hero("kim", "Kim Ironhand"))
         token = self.seat("Ann", claim="kim")
+        self.post("/api/table/forge", {"open": True}, token=self.dm)
         page = self.open("build", token=token)
-        if page.locator("text=Sealed").count():
-            self.assertEqual(page.locator(".build-by-steps, .build-way").count(), 0)
+        self.shows(page, "The forge is open")
+        page.click(".build-way button:has-text('Step by step')")
+        page.wait_for_selector(".build-by-steps")
+        self.post("/api/table/forge", {"open": False}, token=self.dm)
+        page.wait_for_function("() => !document.querySelector('.build-by-steps')?.checkVisibility()")
+        level = self.kim()["classes"][0]["level"]
+        self.assertEqual(self.post("/api/table/grant", {"characterId": "kim", "level": level + 1}, token=self.dm).status, 200)
+        page.goto(f"{self.base}/#hero")
+        page.goto(f"{self.base}/#build")
+        page.wait_for_selector(".build-by-steps")
+        self.shows(page, f"you can reach level {level + 1}")
+        box = page.locator(".build-by-steps input[type=number]").first
+        box.fill(str(level + 1))
+        box.press("Tab")
+        self.came(lambda: self.kim()["classes"][0]["level"], level + 1)
+        self.assertEqual(page.crashed, [])
 
     def test_it_fits_every_width(self):
         page = self.fresh(species="elf", background="sage")
