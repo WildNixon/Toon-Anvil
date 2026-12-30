@@ -27,11 +27,24 @@ const PLACES = { 1: 'main', 2: 'combat', 3: 'out', 4: 'talk', 5: 'campaign' };
 const click = (n) => { if (!n || n.disabled) return false; n.click(); return true; };
 const button = (sel) => ({ here }) => click(here.querySelector(sel));
 
+let soon = null;                // the field was asked for before there was one: the press that did
+/** There is one now. It gets the hand when nobody has gone on to something else: helper.js. */
+export function askIsHere() {
+  if (!soon) return;
+  const { here } = soon;
+  soon = null;
+  const at = document.activeElement;
+  if (at && at !== document.body && at.dataset.keep !== 'helper:fold') return;
+  if (here.isConnected) here.querySelector('[data-keep="helper:ask"]')?.focus({ preventScroll: true });
+}
+
 function helper({ here }) {
   columns.shut(false);          // it stands in the side column
-  const fold = here.querySelector('[data-keep="helper:fold"]');
-  if (fold?.getAttribute('aria-expanded') === 'false') fold.click();
-  const to = here.querySelector('[data-keep="helper:ask"]') || fold;
+  const fold = () => here.querySelector('[data-keep="helper:fold"]');
+  if (fold()?.getAttribute('aria-expanded') === 'false') fold().click();       // which draws it anew
+  const ask = here.querySelector('[data-keep="helper:ask"]');
+  const to = ask || fold();
+  soon = to && !ask ? { here } : null;
   to?.scrollIntoView({ block: 'nearest' });
   to?.focus({ preventScroll: true });
   return Boolean(to);

@@ -607,7 +607,29 @@ class Card(Rungs, Bell):
         page.reload()
         page.wait_for_selector(f"{FOLD}[aria-expanded='false']")
         page.keyboard.press("a")
-        self.assertEqual(page.evaluate("document.activeElement.dataset.keep"), "helper:ask")
+        self.until(page, "() => document.activeElement.dataset.keep === 'helper:ask'")
+        self.assertEqual(page.crashed, [])
+
+    def test_a_pressed_before_the_models_are_known(self):
+        """The hand is on the card until there is a field, and then in it, unless it went elsewhere."""
+        page = self.helper()
+        page.click(FOLD)
+        held, waits = [], []
+        page.route("**/api/providers*", lambda r: held.append(r) if waits else r.continue_())
+        for elsewhere in (False, True):
+            waits.append(True)
+            page.reload()
+            page.wait_for_selector(FOLD)
+            page.wait_for_timeout(500)
+            page.keyboard.press("a")
+            self.assertEqual((page.locator(ASK).count(), page.evaluate("document.activeElement.dataset.keep")), (0, "helper:fold"))
+            if elsewhere:
+                page.focus("[data-keep='scr:scene']")
+            waits.clear()
+            while held:
+                held.pop().continue_()
+            page.wait_for_selector(ASK)
+            self.until(page, "(k) => document.activeElement.dataset.keep === k", "scr:scene" if elsewhere else "helper:ask")
         self.assertEqual(page.crashed, [])
 
     def test_what_waits_and_the_party_stay_in_sight(self):

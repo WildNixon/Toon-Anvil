@@ -38,7 +38,7 @@ import { cueNow } from './social.js';
 import { along, leavesToo, soundsLine } from './voice.js';
 import { lastNight } from './after.js';
 import { asDraft, madeLine } from './draft-keys.js';
-import { typing } from './desk-keys.js';
+import { askIsHere, typing } from './desk-keys.js';
 
 const CARD = 'data-helper';
 const DRAFTS = 'data-helper-drafts';
@@ -458,6 +458,7 @@ function card() {
   const deal = dealOf(ask);
   const any = OFFERS.some((o) => o.job && couldDo(o.job));
   const known = knowsModels();
+  if (any) queueMicrotask(askIsHere);        // when it is drawn, and what had the hand has it again
   const lacking = fit.find((o) => rungOf(o) === 'here' && !dealOf(o));
   const lacks = !known ? null : !any ? missing('any', 'No model is set up. One on this computer is free and private. A key for a service makes it quick.')
     : lacking ? missing('here', `${lacking.words(f).title}: only with a model on this computer${lacking.book ? ', or when you let a service read your books' : ''}.`) : null;
