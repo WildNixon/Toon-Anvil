@@ -16,6 +16,10 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **Hiding ends by itself on the DM's side too**, when the hidden hero makes an attack roll or casts a spell
+  with a Verbal component. The phone did so already; now the DM reads one line about it, with "Still
+  hidden" to put it back, and it also ends when the phone did not see to it. Nothing else ends it: the
+  app cannot see walls. With Supreme Sneak it asks the DM.
 - **Both phones are told when a hero changes hands.** When the DM gives a hero to another player, a card
   says so to the one who has it now, with "Show me", and to the one who had it, with who plays it
   now. Whoever is left with no hero is shown the way to the Lobby. It stays until it is read.

@@ -121,7 +121,7 @@ These come before more rules.
 | PU-42 | E12 | The XP of a fight is shown | S | **done**, not released |
 | PU-43 | E13 | The DM can give Heroic Inspiration | S | **done**, not released |
 | PU-44 | E14 | A foe's Armor Class is sent to the phones once the fight runs: a switch for it, **off for players** | S | **done**, not released. The DM's own monsters stay in the bestiary everybody may read, unless you keep one back, and their Armor Class is not sent there |
-| PU-45 | Checks | Hiding that ends by itself on the DM's side | S | **open** |
+| PU-45 | Checks | Hiding that ends by itself on the DM's side | S | **done**, not released (`hearHiding()` in `app/modes/dm/hidden.js`). An attack roll and a spell with a Verbal component, nothing else. A spell that a feature makes silent the app cannot tell: "Still hidden" puts it back. A magic item used to attack is not heard: the DM presses that |
 | PU-46 | Checks | Halfling Luck and Indomitable Might counted in the chances. They are only named | S | **open** |
 | PU-47 | Checks | A second try for more than the open hero | S | **open** |
 | PU-48 | Words | The warning on leaving a sandbox names "Keep what I made". The button is called "Save to my library" | S | **done**, not released (`leaveSandbox` in `app/app.js` says what the button says) |

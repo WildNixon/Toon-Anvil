@@ -7,16 +7,23 @@
  * Invisible. A new one takes the place of the old, so a second try of 16 does
  * not leave the 22 of before.
  *
- * Nothing here ends by itself, not on a foe's passive score either: the app
- * does not know who stands behind a wall. The DM presses how it ended.
+ * Two things end it by themselves, right after them: an attack roll the hidden
+ * hero makes, and a spell with a Verbal component that they cast. Their own phone
+ * does that too; this desk does it where the phone did not, says so in one line,
+ * and can put it back. Nothing else ends it, not a foe's passive score either:
+ * the app does not know who stands behind a wall. The DM presses how it ended.
  *
  * What a foe notices and what it rolled are on this screen only, like its
  * skills in the fight: in no row that is sent, and in no line of the Story.
  */
 
-import { el, getState, inTurn, sign, toast } from '../../core/store.js';
+import { el, getState, inTurn, sign, sources, toast } from '../../core/store.js';
+import { compendiumWithCustom, dataFile } from '../../core/db.js';
+import { derive } from '../../core/derive.js';
+import { query } from '../../core/events.js';
+import { spellCalled } from '../../core/spellshelf.js';
 import { counting } from '../../core/given.js';
-import { hand, newAct } from '../../core/hand.js';
+import { hand, newAct, readHeroes } from '../../core/hand.js';
 import { passiveOf, skillMod } from '../../core/fight.js';
 import { laidOn } from '../../core/laid.js';
 import { addedWords, makesIt, rollOwn } from '../../core/dice.js';
@@ -60,9 +67,98 @@ export const hideAs = (hero, total) => act(`hide ${hero.id} ${total}`, { act: ne
 `${hero.name || 'That hero'} is not hidden yet.`);
 
 /** They are hidden no more. Only that effect goes: who is Invisible by a spell stays so. */
-export function endHiding(hero) {
+export async function endHiding(hero) {
   const now = hideOf(hero);
-  return now ? act(`end ${now.id}`, { do: 'end', on: { hero: hero.id }, effect: now.id }, `${hero.name || 'That hero'} is still hidden.`) : Promise.resolve(false);
+  if (!now) return false;
+  pressed.add(now.id);
+  const done = await act(`end ${now.id}`, { do: 'end', on: { hero: hero.id }, effect: now.id }, `${hero.name || 'That hero'} is still hidden.`);
+  if (!done) pressed.delete(now.id);
+  return done;
+}
+
+/* ---------- what ends it by itself ---------- */
+
+const known = new Map();       // hero id -> { id, dc, read, gone, over }: how they hide, or did a moment ago
+const pressed = new Set();     // what the DM ended by hand: an attack after that is no news
+const ended = new Map();       // hero id -> { words, dc }: the lines the DM reads
+const LATE_MS = 15000;         // a phone ends it first, and its line of the attack may come after
+const PHONE_MS = 2500;         // it is the phone's to end, for this long
+
+/** Who hides now, as the heroes were last read. */
+function note() {
+  for (const [id, h] of known) if (h.gone && Date.now() - h.gone > LATE_MS) known.delete(id);
+  for (const hero of getState().characters || []) {
+    const now = hideOf(hero);
+    const h = known.get(hero.id);
+    if (now && !pressed.has(now.id)) {
+      if (h?.id !== now.id) known.set(hero.id, { ...now, read: null });
+    } else if (h && pressed.has(h.id)) known.delete(hero.id);
+    else if (h && !h.gone) h.gone = Date.now();
+  }
+}
+
+/** How a line of the Story ends hiding, in words, or null. SRD: "you make an attack roll, or you cast a spell with a Verbal component". */
+async function endsBy(ev) {
+  if (ev.type === 'attack') return 'an attack roll';
+  const spell = spellCalled(ev.payload?.spell, await compendiumWithCustom('spells'));
+  if (/\bV\b/.test(String(spell?.components || ''))) return `${spell.name} has a Verbal component`;
+  const numbers = spell && await dataFile('spell-mechanics.json', null);
+  return spell?.attack || numbers?.mechanics?.[spell?.id]?.attackRoll ? 'an attack roll' : null;
+}
+
+function tell(id, line) {
+  ended.set(id, line);
+  // Stage and the Screen have the line; anywhere else it is said, and stands there afterwards.
+  if (['dm-stage', 'dm-screen'].includes(getState().mode)) again?.(); else toast(line.words, 'warn');
+}
+
+async function over(id, h, how) {
+  if (h.over) return;
+  const hero = heroNow(id);
+  const name = hero?.name || 'That hero';
+  // Thief 9: the attack leaves them hidden if they end the turn behind enough cover, and the app cannot see that.
+  if (how === 'an attack roll' && hero && derive(hero, sources()).features?.some((f) => f.name === 'Supreme Sneak')) {
+    if (!h.gone) tell(id, { words: `${name} attacked. Supreme Sneak: you say if they are still hidden.` });
+    return;
+  }
+  h.over = true;
+  if (!h.gone) await new Promise((r) => { setTimeout(r, PHONE_MS); });
+  const hides = () => hideOf(heroNow(id))?.id === h.id;
+  if (hides()) {
+    // The phone may have been quicker after all: then this is refused, and they are hidden no more.
+    try { await hand({ do: 'end', on: { hero: id }, effect: h.id }); } catch (err) {
+      await readHeroes().catch(() => {});
+      if (hides()) { h.over = false; toast(`${name} is still hidden. ${err.message}`, 'bad'); return; }
+    }
+  }
+  if (known.get(id) === h) known.delete(id);
+  if (!pressed.has(h.id) && !hideOf(heroNow(id))) tell(id, { words: `${name} is not hidden any more: ${how}.`, dc: h.dc });
+}
+
+/** Asked on the DM's seat with every news of the Story and of the heroes (app.js). */
+export async function hearHiding() {
+  note();
+  if (!known.size) return;
+  const lines = await query({ type: ['attack', 'spell_cast'], limit: 60 }).catch(() => null);
+  for (const [id, h] of lines ? known : []) {
+    const own = lines.filter((ev) => ev.characterId === id);
+    // What was there before they hid, or before this page was opened.
+    const fresh = h.read ? own.filter((ev) => !h.read.has(ev.id)) : [];
+    h.read = new Set([...(h.read || []), ...own.map((ev) => ev.id)]);
+    for (const ev of fresh) endsBy(ev).then((how) => how && over(id, h, how)).catch(() => {});
+  }
+}
+
+/** One line for each whose hiding ended by itself, until it is read or they hide again. */
+function endedLines() {
+  for (const [id, line] of ended) if (Boolean(line.dc) === Boolean(hideOf(heroNow(id)))) ended.delete(id);
+  const gone = (id) => { ended.delete(id); (again || (() => {}))(); };
+  const button = (id, words, onClick) => el('button', { class: 'act ghost small', type: 'button', 'data-keep': `hidden:${id}:${words}`, 'data-press': `hidden|${id}|${words}`, onClick }, words);
+  return [...ended].map(([id, line]) => el('div', { class: 'call', 'data-hide-ended': id },
+    el('p', { role: 'status' }, line.words),
+    el('div', { class: 'btnrow' },
+      line.dc ? button(id, 'Still hidden', () => keepFocus(async () => { if (heroNow(id) && await hideAs(heroNow(id), line.dc)) ended.delete(id); })) : null,
+      button(id, 'Good', () => keepFocus(() => gone(id))))));
 }
 
 /** Unconscious by the fight's own tick, or by what somebody laid on it (Sleep). */
@@ -88,16 +184,17 @@ function noticing(c, stat, laid) {
  * The hidden heroes, and what each foe makes of them. `heroes` are the heroes'
  * records; `foes` the rows of the fight, or a function that gives them;
  * `statOf(row)` a row's stat block; `laid(row)` what lies on a row; `redraw`
- * draws the screen again. Null when nobody hides.
+ * draws the screen again. Null when nobody hides and no line waits.
  */
 export function hiddenPanel(heroes, { foes = [], statOf = () => null, laid = null, redraw = null } = {}) {
   again = redraw;
   const hiding = (heroes || []).map((hero) => ({ hero, now: hideOf(hero) })).filter((h) => h.now);
-  if (!hiding.length) return null;
+  const lines = endedLines();
+  if (!hiding.length && !lines.length) return null;
   const rows = (typeof foes === 'function' ? foes() : foes) || [];
   const others = rows.filter((c) => c.side === 'enemy' && c.hp > 0);
   for (const id of rolled.keys()) if (!others.some((c) => c.id === id)) rolled.delete(id);
-  const panel = el('div', { class: 'panel rivets hidden-heroes', 'data-hidden': '' }, el('span', { class: 'lvl' }, 'Hidden'));
+  const panel = el('div', { class: 'panel rivets hidden-heroes', 'data-hidden': '' }, el('span', { class: 'lvl' }, 'Hidden'), lines);
   for (const { hero, now } of hiding) {
     const name = hero.name || 'Unnamed';
     const list = el('ul', { class: 'call-list' }, others.map((c) => {
@@ -129,7 +226,7 @@ export function hiddenPanel(heroes, { foes = [], statOf = () => null, laid = nul
       others.length ? list : el('p', { class: 'fine' }, rows.length ? 'No foe is left standing.' : 'No foes are in a fight.'),
       el('div', { class: 'btnrow' }, end('is found'), end('made a noise'), end('attacked or cast aloud'))));
   }
-  panel.append(el('p', { class: 'fine' }, 'Nothing ends by itself: you know who stands behind what. A foe that looks for them rolls; a tie finds.'));
+  if (hiding.length) panel.append(el('p', { class: 'fine' }, 'An attack roll, or a spell with a Verbal component, ends it by itself. The rest you press: you know who stands behind what. A foe that looks for them rolls; a tie finds.'));
   return panel;
 }
 

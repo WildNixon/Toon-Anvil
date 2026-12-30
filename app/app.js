@@ -1139,6 +1139,16 @@ async function watchTheTable() {
   onEvent((e) => { if (e?.type === 'rest_long' || e?.type === 'day_advanced') falls(); });
   watch('tableRules', falls);
   falls();
+  // A hidden hero who attacks or casts aloud is hidden no more: the DM's screen sees to it, and tells the DM.
+  let hides = null;
+  const hiding = () => {
+    if (!session.isDm() || !(hides || getState().characters?.some((c) => c.effects?.some?.((e) => e?.key === 'own:hidden' && !e.over)))) return;
+    hides ||= import('./modes/dm/hidden.js');
+    hides.then((m) => m.hearHiding(), () => { hides = null; });
+  };
+  live.subscribe(['events', 'characters'], hiding);
+  watch('characters', hiding);
+  hiding();
   // A count that moved can also bring a height nobody had reached, and its words are in the campaign.
   live.subscribe(['campaigns', 'rules-dm', 'rule-counts'], rulesAgain);
   window.addEventListener('focus', () => { if (db.mode === 'server' && session.isDm()) rulesAgain(); });
