@@ -97,6 +97,19 @@ and are left as they are.
 - **Buying makes no hero longer than a save may.** A made-up request could put 50 MB into a pack through the shop.
 - **What stands in brackets after a monster's Armor Class** stays with you too, as the number does.
   "Enemy AC" says, when you point at it, that odds in numbers let players work it out.
+- **The app's own words for each kind of person stay with the DM.** What a keeper or a scholar objects
+  to, what moves them and what puts them off came to every phone in one file. It is two files now, and
+  at an open table the DM's one is given to the DM's seat alone: a player, or a browser with no seat,
+  is told there is no such file. No phone keeps it, and a browser that becomes a player's lets go of
+  it. Playing alone or with no network works as before. The words are still in every copy of Toon
+  Anvil, so who downloads the app can read them there; what you write yourself is in no copy.
+- **One press of Apply hurts everybody or nobody.** A page loaded again just after the DM applied a
+  save could leave the save closed and a hero unhurt. Now the fight, every sheet, the conditions of a
+  failed save and the lines in the Story go in one request, and the server writes all of it or none
+  (`/api/land`, `tools/landing.py`). When the answer is lost, the screen says it does not know, reads
+  the fight again, and a second press is the same press: nobody is hurt twice. The button says
+  "Applying" until the answer is there, and what the DM presses meanwhile is sent after it. With no
+  server, one sheet is still saved after the other.
 - The page Mechanics hears what another screen changes while it is being opened, as the other pages do.
 - **The last one of a thing is sold once.** Two phones could both buy it. Now the coin goes, the
   thing comes and the shop writes it down in one go, or none of it happens: who is too late keeps

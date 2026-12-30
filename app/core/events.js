@@ -277,18 +277,24 @@ export function heard(type, payload, opts) {
  * written so (callLines() in core/checks.js): one line for each hero asked.
  */
 export async function logAll(lines) {
-  const made = lines.map(([type, payload = {}, opts = {}]) => {
-    if (!EVENT_TYPES[type]) console.warn(`[events] unknown type "${type}" - add it to EVENT_TYPES`);
-    return makeEvent(type, payload, opts);
-  });
+  const made = linesOf(lines);
   if (!made.length) return made;
   await db.appendEvents(made);
+  tellLines(made);
+  return made;
+}
+
+/** Those lines made and not written, for an act of the server's that writes them; tellLines() is for when it has. */
+export const linesOf = (lines) => lines.map(([type, payload = {}, opts = {}]) => {
+  if (!EVENT_TYPES[type]) console.warn(`[events] unknown type "${type}" - add it to EVENT_TYPES`);
+  return makeEvent(type, payload, opts);
+});
+export function tellLines(made) {
   for (const ev of made) {
     for (const fn of subscribers) {
       try { fn(ev); } catch (err) { console.error('[events] subscriber threw', err); }
     }
   }
-  return made;
 }
 
 /**

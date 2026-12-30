@@ -285,8 +285,8 @@ async function atTheDrawer(ctx, play) {
 
 /** core/scenes.js and core/social.js, with what a mutation puts in front of them. */
 async function talkParts(ctx) {
-  const [scenes, social, rules] = await Promise.all([import('../core/scenes.js'), import('../core/social.js'),
-    fetch(new URL('../data/social.json', import.meta.url)).then((r) => r.json())]);
+  const [scenes, social] = await Promise.all([import('../core/scenes.js'), import('../core/social.js')]);
+  const rules = await scenes.talkWords();
   const engine = { ...social, ...ctx.talkEngine };
   return { scenes: { ...scenes, ...ctx.scenes }, social: engine, rules };
 }

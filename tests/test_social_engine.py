@@ -1,4 +1,4 @@
-"""The rules of a talk (app/core/social.js), its words (app/data/social.json) and its band (app/sim/social.js).
+"""The rules of a talk (app/core/social.js), its words (app/data/social.json and the DM's, social-dm.json) and its band (app/sim/social.js).
 
 What is right stands here by hand, out of foundry-gym/contracts/G5-artifacts.md:
 every rule on both sides of its edge. Node runs the module as the browser gets
@@ -13,7 +13,8 @@ import unittest
 
 from tests._harness import ROOT
 
-RULES = json.loads((ROOT / "app" / "data" / "social.json").read_text(encoding="utf-8"))
+EVERYBODYS, DMS = (json.loads((ROOT / "app" / "data" / f"{name}.json").read_text(encoding="utf-8")) for name in ("social", "social-dm"))
+RULES = {**EVERYBODYS, **DMS}
 BARS = json.loads((ROOT / "sim" / "social-bars.json").read_text(encoding="utf-8"))
 AXES = ("trust", "respect", "fear", "affection")
 
@@ -21,7 +22,8 @@ START = """
 import { readFileSync } from 'node:fs';
 import * as T from './app/core/social.js';
 import * as Sim from './app/sim/social.js';
-const R = JSON.parse(readFileSync('./app/data/social.json', 'utf8'));
+const [everybodys, dms] = ['social', 'social-dm'].map((n) => JSON.parse(readFileSync(`./app/data/${n}.json`, 'utf8')));
+const R = { ...everybodys, ...dms };
 const thing = (id, approach, found = false) => ({ id, text: `about ${id}`, approach, found });
 const who = (more = {}) => ({ name: 'Tamsin', archetype: 'keeper', int: 10, trust: 0, respect: 0, fear: 0, affection: 0, suspicion: 0, start: 0,
   motivations: [thing('m1', 'appeal')], pitfalls: [thing('p1', 'threaten')], gates: [], reply: null, ...more });
@@ -47,7 +49,12 @@ def node(js: str, start: str = START):
 
 
 class Words(unittest.TestCase):
-    """app/data/social.json: what the module, the panel and the server go by."""
+    """app/data/social.json and social-dm.json: what the module, the panel and the server go by."""
+
+    def test_the_two_files_are_one_set_of_words(self):
+        self.assertEqual(EVERYBODYS["v"], DMS["v"])
+        self.assertEqual(set(EVERYBODYS) & set(DMS), {"about", "v"})
+        self.assertEqual(set(DMS), {"about", "v", "tags", "rumours", "moves", "looks", "closes", "patience", "deals", "archetypes"})
 
     def test_every_table_is_whole(self):
         self.assertEqual(list(RULES["approaches"]), ["appeal", "bargain", "threaten", "deceive", "evidence", "probe"])
