@@ -30,6 +30,9 @@ export const PRIORITY = {
 };
 const ARRAY = [15, 14, 13, 12, 10, 8];
 
+/** A price as it is printed. */
+const priceSaid = (cost) => (cost.slot ? `a slot of level ${cost.slot} or higher` : `${cost.amount} ${cost.resource}`);
+
 /** Build a representative character of this subclass at `level`. */
 export function sampleCharacter(brew, level, sources, opts = {}) {
   const cls = (sources.classes || []).find((c) => c.id === brew.class);
@@ -149,7 +152,7 @@ export function sheetHtml(brew, level, sources) {
 
   const toggles = d.toggles.length ? `<h2>Stances</h2>
     ${d.toggles.map((t) => `<p><strong>${esc(t.name)}:</strong>
-      ${(t.options || []).map((o) => esc(o.label)).join(' / ')}
+      ${(t.options || []).map((o) => esc(o.label)).join(' / ')}${t.cost ? ` - ${esc(priceSaid(t.cost))}` : ''}
       <span class="note">(switchable)</span></p>`).join('')}` : '';
 
   const tables = (brew.rollTables || []).map((t) => `<h2>${esc(t.name)} (${esc(t.die)})</h2>
@@ -188,7 +191,7 @@ ${Object.keys(d.substitutions).length ? `<p class="note">Ability substitution: $
   <tr><th>Attack</th><th>Bonus</th><th>Damage</th><th>Mastery</th></tr>${attacks}</table>
 
 ${d.damageRiders.length ? `<p class="note">Riders: ${d.damageRiders.map((r) =>
-    `+${esc(r.dice)} ${esc(r.damageType || '')} on ${esc(r.trigger)}`).join(' · ')}</p>` : ''}
+    `+${esc(r.dice)} ${esc(r.damageType || '')} on ${esc(r.trigger)}${r.cost ? ` for ${esc(priceSaid(r.cost))}` : ''}`).join(' · ')}</p>` : ''}
 
 ${toolsLine(d)}
 
@@ -229,7 +232,7 @@ function numbersJson(d) {
     })),
     tools: [...d.tools.map((t) => t.name), ...toolsOpen(d)],
     riders: d.damageRiders.map((r) => ({
-      dice: r.dice, type: r.damageType, trigger: r.trigger,
+      dice: r.dice, type: r.damageType, trigger: r.trigger, ...(r.cost ? { cost: priceSaid(r.cost) } : {}),
     })),
     resources: d.resources.map((r) => ({ name: r.name, max: r.max, recharge: r.recharge })),
     spellcasting: d.spellcasting ? {
@@ -242,7 +245,7 @@ function numbersJson(d) {
       cost: a.cost ? `${a.cost.amount} ${a.cost.resource}` : null,
     })),
     toggles: d.toggles.map((t) => ({
-      name: t.name, options: (t.options || []).map((o) => o.label),
+      name: t.name, options: (t.options || []).map((o) => o.label), ...(t.cost ? { cost: priceSaid(t.cost) } : {}),
     })),
     features: d.features.map((f) => ({ name: f.name, level: f.level, origin: f.origin })),
   };

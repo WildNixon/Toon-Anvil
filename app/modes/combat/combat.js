@@ -692,7 +692,7 @@ function quickPanel(d) {
               draw();
             },
           }, o.label))),
-        t.blocked ? el('small', {}, t.blocked) : null));
+        t.blocked || acts.stanceSays(t) ? el('small', {}, t.blocked || acts.stanceSays(t)) : null));
     }
   }
 

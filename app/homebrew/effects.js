@@ -148,7 +148,7 @@ export const EFFECT_TYPES = {
   damage_rider: {
     label: 'Extra damage',
     hint: 'Dice to add to a hit. They are a box to tick beside the attacks',
-    fields: { dice: 'dice', damageType: 'damageType?', oncePerTurn: 'boolean' },
+    fields: { dice: 'dice', damageType: 'damageType?', oncePerTurn: 'boolean', cost: 'costOrSlot' },
     measured: { trigger: 'trigger' },
     example: { trigger: 'on_hit', dice: '1d6', damageType: 'force' },
   },
@@ -200,7 +200,7 @@ export const EFFECT_TYPES = {
     label: 'Stance',
     hint: 'A switch on the sheet. Other rules can count only while it stands one way',
     always: true,
-    fields: { name: 'string', options: 'toggleOptions' },
+    fields: { name: 'string', options: 'toggleOptions', cost: 'cost', action: 'stanceAction', endsOnRest: 'boolean' },
     example: { name: 'Polarity', key: 'polarity',
                options: [{ key: 'attract', label: 'Attract' },
                          { key: 'repel', label: 'Repel' }], default: 'attract' },
@@ -352,7 +352,7 @@ export function describeEffect(effect) {
         + (effect.cost ? ` - ${effect.cost.amount} ${effect.cost.resource}` : '');
     case 'damage_rider':
       return `+${effect.dice} ${effect.damageType || 'weapon'} damage ${effect.trigger === 'unarmed_hit' ? 'on an unarmed hit'
-        : 'on a hit'}${effect.oncePerTurn ? ', once a turn' : ''}${effect.cost ? ` - ${effect.cost.amount} ${effect.cost.resource}` : ''}`;
+        : 'on a hit'}${effect.oncePerTurn ? ', once a turn' : ''}${effect.cost ? ` - ${effect.cost.slot ? `a spell slot of level ${effect.cost.slot} or higher` : `${effect.cost.amount} ${effect.cost.resource}`}` : ''}`;
     case 'crit_range':
       return `Critical hit on ${effect.range}-20`;
     case 'resistance':  return `Resistance to ${(effect.types || []).join(', ')}`;
@@ -372,7 +372,7 @@ export function describeEffect(effect) {
     case 'roll_table':
       return `${effect.die} table "${effect.name}" (${(effect.entries || []).length} entries)`;
     case 'toggle':
-      return `Toggle "${effect.name}": ${(effect.options || []).map((o) => o.label).join(' / ')}`;
+      return `Toggle "${effect.name}": ${(effect.options || []).map((o) => o.label).join(' / ')}${effect.cost ? ` - ${effect.cost.amount} ${effect.cost.resource}` : ''}`;
     case 'trigger':
       return `On a natural ${(effect.natRange || [1]).join(' or ')}: roll on ${effect.rollTable
         ? `"${effect.rollTable}"` : 'the table of this subclass'}`;
@@ -487,7 +487,8 @@ export function effectProblems(effect, columns = []) {
       if (need('dice', 'Say the dice, such as 1d6') && !/^[1-9]\d?d[1-9]\d{0,2}(\s*[+-]\s*(\d+|[1-9]\d?d[1-9]\d{0,2}))*$/i.test(e.dice)
         && classFormula(e.dice) === null && !isDieColumn(e.dice, columns)) bad('dice', 'Dice such as 1d6, 2d8 or 1d8+2');
       need('trigger', 'Choose when it counts');
-      priced();
+      if (e.cost?.slot === undefined) priced();
+      else if (e.cost.resource || !isWhole(e.cost.slot, 1, 9)) bad('cost', 'Say the level of the slot, from 1 to 9');
       break;
     case 'crit_range':
       if (need('range', 'Say the lowest roll that is critical') && !isWhole(Number(e.range), 2, 19)) bad('range', 'A whole number from 2 to 19');

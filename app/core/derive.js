@@ -83,7 +83,7 @@ export function derive(character, sources = {}) {
   // (Rage in heavy armour) stands at its default, whatever was pressed.
   const toggleDefs = features
     .flatMap((f) => (f.effects || []).filter((e) => e.type === 'toggle' && !(e.minLevel > totalLevel))
-      .map((e) => ({ ...e, from: f.name,
+      .map((e) => ({ ...e, from: f.name, ...(e.cost ? { _from: f } : {}),
         ...(burdened[e.unless] ? { blocked: `Not in ${e.unless} armor` } : {}) })));
   for (const t of toggleDefs) if (t.blocked) toggles = { ...toggles, [t.key]: t.default };
 
@@ -779,7 +779,7 @@ export function derive(character, sources = {}) {
     triggers,
     advantages,
     disadvantages,
-    toggles: toggleDefs,
+    toggles: toggleDefs.map((t) => (t.cost ? payingFrom(t, poolName) : t)),
     shortRestEasesExhaustion: byType('rest_exhaustion').length > 0,
     choices,
     grantedSpells: alwaysPrepared,

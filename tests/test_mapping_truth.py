@@ -26,7 +26,8 @@ class NoWrongRules(unittest.TestCase):
         got = read(*[["fighter", 3, t] for t, _ in rows])
         for (text, want), g in zip(rows, got):
             with self.subTest(text=text):
-                on = [(e["dice"], e["trigger"], bool(e.get("oncePerTurn"))) for e in g["on"] if e["type"] == "damage_rider"]
+                # What it costs and the stance it waits for stand behind it, or it would look free here.
+                on = [(e["dice"], e["trigger"], bool(e.get("oncePerTurn")), *[e[k] for k in ("cost", "requiresToggle") if e.get(k)]) for e in g["on"] if e["type"] == "damage_rider"]
                 self.assertEqual(on, [want] if want else [])
                 if not want:
                     self.assertIn("damage_rider", g["off"], "it is offered, not lost")
@@ -43,16 +44,16 @@ class NoWrongRules(unittest.TestCase):
             ("Your blade carries the frost of the pass. Cold Edge. Your weapon attacks deal an extra 1d6 cold damage. Cold Blood. You have resistance to cold damage.", ("1d6", "on_hit", False)),
             ("Your blade carries one of two gifts. Cold Edge. Your weapon attacks deal an extra 1d6 cold damage. Hot Edge. Your weapon attacks deal an extra 1d6 fire damage.", None),
             # Paid, counted, or grown by a slot.
-            ("When you hit a creature with a weapon attack, you can expend a spell slot to deal an extra 2d8 fire damage.", None),
+            ("When you hit a creature with a weapon attack, you can expend a spell slot to deal an extra 2d8 fire damage.", ("2d8", "on_hit", False, {"slot": 1})),
             ("When you hit a creature with a weapon attack, you can deal an extra 2d8 fire damage. Doing so costs 1 Cinder Point.", None),
             ("You can spend one Cinder Point. When you hit a creature with a weapon attack, you deal an extra 1d8 fire damage.", None),
             ("When you hit a creature with a weapon attack, you deal an extra 1d8 fire damage. You can do so three times.", None),
-            ("When you hit a creature with a weapon attack, you can deal an extra 1d8 fire damage. Once you use this feature, you can't use it again until you finish a long rest.", None),
+            ("When you hit a creature with a weapon attack, you can deal an extra 1d8 fire damage. Once you use this feature, you can't use it again until you finish a long rest.", ("1d8", "on_hit", False, {"resource": "Gift of Tests", "amount": 1})),
             ("When you hit a creature with a weapon attack, you deal an extra 2d6 fire damage, plus an additional 1d6 fire damage for each slot level above 1st.", None),
             # Only at times.
             ("While you are flying, your weapon attacks deal an extra 1d6 cold damage.", None),
             ("At night, when you hit a creature with a weapon attack, you deal an extra 1d6 cold damage.", None),
-            ("As a Bonus Action, you wreathe yourself in ash for 1 minute. While wreathed, your weapon attacks deal an extra 1d6 fire damage.", None),
+            ("As a Bonus Action, you wreathe yourself in ash for 1 minute. While wreathed, your weapon attacks deal an extra 1d6 fire damage.", ("1d6", "on_hit", False, "gift-of-tests-stance:on")),
             ("When you hit a creature you have wounded before, you deal an extra 1d8 fire damage.", None),
             ("Your hound's weapon attacks deal an extra 1d6 cold damage.", None),
         ])

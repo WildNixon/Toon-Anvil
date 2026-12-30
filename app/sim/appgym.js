@@ -2925,7 +2925,7 @@ export const SUITES = [
           c.eq(idleWords(tool, whatItHas(brew(), sources)) === null, Array.isArray(plain.tools), 'a tool is offered when the sheet lists tools');
 
           const priced = { type: 'damage_rider', trigger: 'on_hit', dice: '1d6', cost: { resource: 'Embers', amount: 1 } };
-          c.ok(/^Nothing takes the price yet/.test(idleWords(priced, whatItHas(brew(), sources))) && /no save DC/.test(idleWords({ type: 'spell_dc', value: 1 }, whatItHas(brew(), sources))), 'a price nobody takes and a DC nobody has say so');
+          c.ok(/^There is no pool called Embers/.test(idleWords(priced, whatItHas(brew(), sources))) && idleWords(priced, whatItHas(brew({ type: 'resource', name: 'Embers', max: '3', recharge: 'long' }), sources)) === null && /no save DC/.test(idleWords({ type: 'spell_dc', value: 1 }, whatItHas(brew(), sources))), 'a price with no pool and a DC nobody has say so, and a price that is taken does not');
           c.eq(readSpells('3: magic missile, Shield\n5 fireball').byLevel, { 3: ['Magic Missile', 'Shield'], 5: ['Fireball'] }, 'spells by level');
           c.ok(Boolean(readSpells('Shield').wrong), 'a line without a level is refused');
         },

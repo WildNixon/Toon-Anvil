@@ -9,7 +9,7 @@
 
 import { namesFor, readRolls } from './tilts.js';
 import {
-  resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave, keeps, upAgain,
+  resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave, keeps, pickSlot, upAgain, useSlot,
 } from './engine.js';
 
 /**
@@ -71,6 +71,7 @@ const MARKS = {
 /**
  * The dice this hero can add to a hit, besides Divine Smite, which is paid for
  * (smites() in spellcast.js): [{key, name, dice, type, when, once, always, fits}].
+ * One with a price has `cost` too, and `off` when nothing is left to pay it with.
  */
 export function extrasFor(d) {
   const out = (d.damageRiders || []).filter((r) => r.dice).map((r) => {
@@ -79,7 +80,9 @@ export function extrasFor(d) {
     return { key: name, name, dice: r.dice, type: r.damageType || null, once: Boolean(r.oncePerTurn),
       when: r.oncePerTurn ? 'once a turn' : 'on a hit',
       // What somebody laid on them is in every hit it is for.
-      always: r.given, fits: r.weapons === 'any' ? weapon : () => true, ...known };
+      always: r.given, fits: r.weapons === 'any' ? weapon : () => true, ...known,
+      // Its price goes with one hit, and it is never in a hit nobody ticked it for.
+      ...(r.cost ? { cost: r.cost, once: true, always: false, ...priceOf(d, r.cost) } : {}) };
   });
   const mark = MARKS[d.concentration];
   if (mark) {
@@ -88,6 +91,37 @@ export function extrasFor(d) {
       always: false, fits: () => true, ...mark });
   }
   return out;
+}
+
+/** What a price is just now: { when, off }. A pool this hero does not have is not charged, as in useAction(). */
+function priceOf(d, cost) {
+  if (cost.slot) {
+    const slot = pickSlot(d.spellcasting, cost.slot);
+    return { off: !slot, when: slot ? `after a hit. Rolling with it spends a level ${slot.level} slot` : `no slot of level ${cost.slot} or higher left` };
+  }
+  const pool = d.resources.find((r) => r.name === cost.resource);
+  const n = cost.amount || 1;
+  return !pool ? { off: false, when: `after a hit. It costs ${n} ${cost.resource}, which this sheet does not count` }
+    : pool.current < n ? { off: true, when: `${pool.current ? `needs ${n} ${cost.resource}, and only ${pool.current} is left` : `no ${cost.resource} left`}` }
+      : { off: false, when: `after a hit. Rolling with it spends ${n} of the ${pool.current} ${cost.resource} left` };
+}
+
+/** Pay for the extra dice of one hit: {patch, events}, or {error}. */
+export function payExtras(hero, d, extras) {
+  let now = hero;
+  const events = [];
+  const patch = {};
+  for (const { cost, name } of extras) {
+    if (!cost || (!cost.slot && !d.resources.some((r) => r.name === cost.resource))) continue;
+    const slot = cost.slot && pickSlot({ ...d.spellcasting, slotState: now.slotState || {}, ...(d.spellcasting?.pact ? { pact: { ...d.spellcasting.pact, used: now.pactUsed || 0 } } : {}) }, cost.slot);
+    const got = !cost.slot ? spendResource(now, d, cost.resource, cost.amount || 1) : slot ? useSlot(now, d, slot.level, { pact: slot.pact }) : { error: 'none' };
+    if (got.error) return { error: cost.slot ? `No slot left for ${name}` : `Not enough ${cost.resource} for ${name}` };
+    const { events: more, ...spent } = got;
+    events.push(...more);
+    Object.assign(patch, spent);
+    now = { ...now, ...spent };
+  }
+  return { patch, events };
 }
 
 /** Extra dice as rollAttack takes them; without a type of its own, the weapon's. */
@@ -99,15 +133,25 @@ const STANCE_COST = { rage: { on: 'raging', resource: 'Rage', amount: 1 } };
 
 /** Change a stance: {patch, events}, or {error} when it cannot be paid for. */
 export function setStance(hero, d, key, value) {
-  const now = d.toggleState[key] ?? d.toggles.find((t) => t.key === key)?.default;
-  const cost = STANCE_COST[key];
+  const t = d.toggles.find((x) => x.key === key);
+  const now = d.toggleState[key] ?? t?.default;
+  // One of homebrew says its own price. It is paid for entering it, and not for changing about within it.
+  const cost = STANCE_COST[key] || (t?.cost && { ...t.cost, on: now === t.default ? value : null });
   let paid = { events: [] };
   if (cost && value === cost.on && now !== value && d.resources.some((r) => r.name === cost.resource)) {
     paid = spendResource(hero, d, cost.resource, cost.amount);
-    if (paid.error) return { error: `No ${cost.resource} left` };
+    if (paid.error) return { error: d.resources.find((r) => r.name === cost.resource).current > 0 ? `Not enough ${cost.resource}` : `No ${cost.resource} left` };
   }
   return { events: paid.events, patch: { toggles: { ...(hero.toggles || {}), [key]: value },
     ...(paid.resourceState ? { resourceState: paid.resourceState } : {}) } };
+}
+
+const TAKES = { bonus: 'a Bonus Action', action: 'an action', magic: 'a Magic action' };
+/** What a stance of homebrew asks and when it ends, for under its buttons, or null. The app counts no minutes, and says so. */
+export function stanceSays(t) {
+  if (!t.cost && !t.action) return null;
+  const price = [TAKES[t.action], t.cost && `${t.cost.amount || 1} ${t.cost.resource}`].filter(Boolean).join(' and ');
+  return [price && `Entering it takes ${price}.`, t.endsOnRest && 'Switch it off when its time is over. The app counts no minutes, and only a rest ends it by itself.'].filter(Boolean).join(' ') || null;
 }
 
 /** Homebrew that a die face sets off: {told: [{text, tone}], events}. */

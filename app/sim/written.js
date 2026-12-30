@@ -42,7 +42,7 @@ import {
   concentrationDc, longRest, mitigate, pactLeft, shortRest, spellDice, suggestHitDice, useRecovery, useSlot,
 } from '../core/engine.js';
 import { canAfford } from './engine.js';
-import { castable, forFriend, lendsOfSpell, stateOf } from './executable.js';
+import { castable, economyOf, forFriend, lendsOfSpell, stateOf } from './executable.js';
 import { checkAll } from './invariants.js';
 import { chooseReaction, priceOf } from './policy.js';
 import { amountOf } from './friends.js';
@@ -360,7 +360,24 @@ function fight(F) {
     }
     if (h.self && h.gives === 'temp' && h.amount) pc.temp = Math.max(pc.temp || 0, throwDice(h.amount, lendRng()));
   };
-  const payable = (cost) => !cost || (danger() >= 0.4 && canAfford(sheet, cost));
+  /** The slot a blow would be paid with: the lowest that will do and that this fight is worth, as for a spell. It is the one slot of the turn. */
+  const slotFor = (least) => {
+    if (slotSpent || points || !sheet.spellcasting) return null;
+    const [most, slots, { pact }] = [cap(), sheet.spellcasting.slots || [], sheet.spellcasting];
+    for (let l = least; l <= Math.min(slots.length, most); l += 1) if ((character.slotState?.[l] || 0) < slots[l - 1]) return l;
+    return most > 0 && pactLeft(sheet.spellcasting) > 0 && pact.lvl >= least ? pact.lvl : null;
+  };
+  const payable = (cost) => !cost || (danger() >= 0.4 && (cost.slot ? slotFor(cost.slot) !== null : canAfford(sheet, cost)));
+  /** Pay for a blow. No spell is cast with this slot, so nothing that waits for a spell happens. */
+  const payFor = (cost) => {
+    if (!cost.slot) return spend(cost.resource, cost.amount || 1);
+    const { events, error, ...spent } = useSlot(character, sheet, slotFor(cost.slot));
+    if (error) return false;
+    Object.assign(character, spent);
+    hero.sync(sheet);
+    slotSpent = true;
+    return true;
+  };
   /** Given, and paid for, when there is somebody to have it and the price is there. */
   const given = (h) => {
     const foe = alive(foes).length ? weakest() : null;
@@ -392,6 +409,22 @@ function fight(F) {
     return sway(state, foe, s.mech.concentration ? 1.6 : 0.8) * fails(foe, s.mech.save?.ability, sheet.spellcasting.saveDc, true);
   };
   const riders = () => sheet.damageRiders || [];
+  /**
+   * What dice paid with a slot are worth above the slot, or 0 when a spell would do more with it: who has
+   * few slots and big ones, as a Warlock, came out weaker for a power nobody has to use.
+   */
+  let weighing = false;
+  const slotGives = (r, harm, foe) => {
+    if (weighing) return 0;
+    weighing = true;
+    const mine = bestSpells(false, foe);
+    const spell = (mine.slot?.worth || 0) - Math.max(bestAttack(foe)?.worth || 0, mine.free?.worth || 0);
+    weighing = false;
+    // A spell grows by a die for each level of the slot, and these dice do not.
+    const slot = slotFor(r.cost.slot);
+    const gives = Math.min(foe.hp, harm) - slot * 1.5 - (slot - r.cost.slot) * 4.5;
+    return gives > Math.max(0, spell) ? gives : 0;
+  };
   const worthOf = (atk, foe) => {
     const p = chance(foe.ac - atk.attackBonus);
     const type = atk.damageTypes?.[0] || 'bludgeoning';
@@ -399,8 +432,9 @@ function fight(F) {
     let once = 0;
     for (const r of riders()) {
       if (r.trigger === 'unarmed_hit' ? atk.kind !== 'unarmed' : r.trigger !== 'on_hit') continue;
+      if (r.cost && !payable(r.cost)) continue;
       const v = average(String(r.dice)) * through(foe.kit, String(r.damageType || type).toLowerCase());
-      if (r.oncePerTurn) once += v; else each += v;
+      if (r.cost?.slot) once += slotGives(r, v, foe); else if (r.oncePerTurn || r.cost) once += v; else each += v;
     }
     const n = atk.perAction || 1;
     return n * p * each + (1 - (1 - p) ** n) * once;
@@ -510,6 +544,44 @@ function fight(F) {
       .map(([pick, side]) => ({ pick, side, worth: pick.worth + (side?.worth || 0) })).reduce(better, null) || { pick: null, side: any };
   };
 
+  /** What one round of the foes' blows and areas would take off the hero, as they stand on this sheet. */
+  const harmTo = () => {
+    const guards = { resistances: sheet.resistances, immunities: sheet.immunities, vulnerabilities: sheet.vulnerabilities || [] };
+    const gets = (parts) => parts.reduce((n, p) => n + mitigate(p.dice.mean, p.type, guards).amount, 0);
+    return (alive(foes).reduce((n, f) => {
+      const big = f.kit.bigs.find((b) => b.parts.length && b.worth > f.kit.blow * 0.9);
+      if (!big) return n + f.kit.swings.reduce((t, a) => t + chance(sheet.ac - a.bonus) * gets(a.parts), 0);
+      const p = chance((sheet.saves[big.save]?.mod || 0) + 22 - big.dc);
+      return n + gets(big.parts) * (p + (big.half ? (1 - p) / 2 : 0));
+    }, 0) * F.reach) / Math.max(1, alive(party).length);
+  };
+  /**
+   * What a stance gives in the rest of this fight above what it takes: the turn, or the part of it, in
+   * which it is entered. In hit points, those of a foe and those of the hero alike. One of which nothing
+   * is weighed gives nothing, and is not entered.
+   */
+  const stanceGives = (key, on, takes) => {
+    const turns = Math.min(10, turnsLeft());
+    const [before, was, bonus] = [character.toggles, sheet, bonusLeft];
+    const worth = () => {
+      const { pick, side } = plan(weakest());
+      // Nobody reckons with a critical hit elsewhere. Here it may be all there is.
+      const crits = pick?.kind === 'attack' ? ((21 - (sheet.critRange || 20)) / 20) * average(String(pick.atk.damage)) * (pick.atk.perAction || 1) : 0;
+      return (pick?.worth || 0) + (side?.worth || 0) + crits;
+    };
+    const stay = worth() - harmTo();
+    character.toggles = { ...before, [key]: on };
+    sheet = hero.sync();
+    const then = worth() - harmTo();
+    if (then === stay) { character.toggles = before; sheet = hero.sync(was); return 0; }
+    if (takes === 'bonus') bonusLeft = false;
+    const now = (takes === 'action' ? Math.max(0, bestAct('bonus', weakest())?.worth || 0) : worth()) - harmTo();
+    bonusLeft = bonus;
+    character.toggles = before;
+    sheet = hero.sync(was);
+    return now + then * (turns - 1) - stay * turns;
+  };
+
   /* ---- doing it ---- */
   const swing = (atk, foe, turn, rng) => {
     const open = Boolean(foe.bad?.open);
@@ -519,7 +591,9 @@ function fight(F) {
     let got = hurt(foe, Math.max(0, throwDice(diceOf(String(atk.damage)), rng, r.isCrit) + (atk.damageBonus || 0)), type, true);
     for (const x of riders()) {
       if (x.trigger === 'unarmed_hit' ? atk.kind !== 'unarmed' : x.trigger !== 'on_hit') continue;
-      if (x.oncePerTurn && turn.riders.has(x)) continue;
+      // What has a price goes with one hit of a turn, or one turn would drink the whole pool. Nothing is paid for who is down.
+      if ((x.oncePerTurn || x.cost) && turn.riders.has(x)) continue;
+      if (x.cost && !(foe.hp > 0 && payable(x.cost) && (!x.cost.slot || slotGives(x, average(String(x.dice)) * through(foe.kit, String(x.damageType || type).toLowerCase()), foe) > 0) && payFor(x.cost))) continue;
       turn.riders.add(x);
       got += hurt(foe, throwDice(diceOf(String(x.dice)), rng, r.isCrit), String(x.damageType || type).toLowerCase(), true);
       bump(cov.effectTypes, 'damage_rider');
@@ -649,17 +723,22 @@ function fight(F) {
     if (lostNow) { tally.lostTurns += 1; endTurn(pc, (b) => partySaves(pc, b.ability, b.dc, rng)); return; }
     tally.turns += 1;
     // Stances: on when the fight is worth it, and paid for.
+    let stood = false;          // one took the action of this turn
     if (danger() >= 0.4) {
       for (const t of sheet.toggles) {
         const on = t.endsOnRest && !t.blocked && (t.options || []).find((o) => o.key !== t.default);
         if (!on || (character.toggles?.[t.key] ?? t.default) !== t.default) continue;
         const said = F.stances[t.key];
         if (said === null) continue;
-        const cost = said || (sheet.resources.some((r) => r.name === t.name) ? [t.name, 1] : null);
+        const cost = said || (t.cost ? [t.cost.resource, t.cost.amount || 1] : sheet.resources.some((r) => r.name === t.name) ? [t.name, 1] : null);
+        const takes = economyOf({ action: t.action || 'bonus' });
+        // One that says what it takes or costs is weighed first: the standard ones always are worth it.
+        if ((t.action || t.cost) && !((!cost || canAfford(sheet, { resource: cost[0], amount: cost[1] })) && stanceGives(t.key, on.key, takes) > 0)) continue;
         if (cost && !spend(cost[0], cost[1])) continue;
         character.toggles = { ...character.toggles, [t.key]: on.key };
         sheet = hero.sync();
-        bonusLeft = false;
+        if (takes === 'bonus') bonusLeft = false;
+        stood = takes === 'action';
         bump(cov.features, t.name);
         break;
       }
@@ -668,7 +747,7 @@ function fight(F) {
     happens('turn');
     const helped = bonusLeft ? help(true, rng) : false;
     if (helped) bonusLeft = false;
-    const mainLeft = !(bonusLeft && helped !== null && help(false, rng));
+    const mainLeft = !stood && !(bonusLeft && helped !== null && help(false, rng));
     const main = () => {
       if (!alive(foes).length) return;
       const foe = weakest();

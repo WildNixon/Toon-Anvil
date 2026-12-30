@@ -188,7 +188,7 @@ function idle(e, have, level) {
   switch (e.type) {
     case 'always_prepared_spells':
       return Object.values(e.byLevel).flat().every((n) => isHere(n, have)) ? null : 'spell';
-    case 'action_option': return e.cost?.resource && !have.pools.has(e.cost.resource) ? 'price' : null;
+    case 'action_option': case 'damage_rider': case 'toggle': return e.cost?.resource && !have.pools.has(e.cost.resource) ? 'price' : null;
     // A second pool of the class's own name would stand on the sheet twice.
     case 'resource': return have.classPools.has(e.name) ? 'uses' : null;
     case 'proficiency': return (e.kind === 'skill' && (e.values || []).some((v) => !SKILLS[String(v).toLowerCase()]))

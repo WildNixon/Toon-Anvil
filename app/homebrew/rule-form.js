@@ -43,6 +43,7 @@ const LABELS = {
   rollTable: 'Table', response: 'What it does', replaces: 'In place of the pool of that name that the class has',
   gives: 'What the friends get', amount: 'How much', to: 'How many friends', feet: 'Within this many feet', when: 'When it happens', lasts: 'How long it lasts',
   react: "It takes the hero's Reaction", once: 'Only on the first hit of each turn', self: 'The hero gets it too', conc: 'Only while the hero concentrates on it',
+  endsOnRest: 'It lasts a short time only, and a rest ends it',
   abilities: 'Only these saves. None ticked means all', weapons: 'For', unless: 'Only when', count: 'How many skills',
 };
 const labelOf = (field, kind, type) => (kind === 'rollMode' ? 'The hero rolls with'
@@ -87,6 +88,7 @@ export function whatItHas(brew, sources) {
     classPools: base.resources.map((r) => r.name),
     // Does its class ask for a saving throw anywhere?
     saveDc: base.saveDcs.length > 0,
+    slots: Boolean(base.spellcasting),
     pools: [...new Set([...base.resources, ...of('resource')].map((r) => r.name))],
     toggles: [...base.toggles, ...of('toggle')],
     // Each ability an armour class without armour is worked out from.
@@ -132,10 +134,11 @@ export function idleWords(e, have) {
     }
     case 'action_option': return e.cost?.resource && !have.pools.includes(e.cost.resource)
       ? `There is no pool called ${e.cost.resource}, so using it costs nothing` : null;
-    // No sheet and no fight takes a price of these yet. Said, or a price would look paid.
-    case 'damage_rider': return e.cost ? `Nothing takes the price yet. The damage is there on every hit, so take the ${e.cost.resource} off yourself` : null;
+    case 'damage_rider': return e.cost?.slot && !have.slots ? 'This class has no spell slots of its own, so only a hero with another class can pay for it' : e.cost?.resource && !have.pools.includes(e.cost.resource)
+      ? `There is no pool called ${e.cost.resource}, so on the sheet it costs nothing, and in the test fights it never happens` : null;
     case 'spell_dc': return have.saveDc ? null : 'This class has no save DC of its own, so it counts only where the hero gets spells of this class';
-    case 'toggle': return e.cost ? `Nothing takes the price yet, so take the ${e.cost.resource} off yourself` : null;
+    case 'toggle': return e.cost?.resource && !have.pools.includes(e.cost.resource) ? `There is no pool called ${e.cost.resource}, so on the sheet it costs nothing, and in the test fights nobody enters it`
+      : (e.cost || e.action) && !e.endsOnRest ? 'In the test fights nobody enters a stance that no rest ends. The sheet has it all the same' : null;
     case 'resource': return have.classPools.includes(e.name) && !e.replaces
       ? `This class has ${e.name} already, so the sheet would show it twice` : e.replaces && !have.classPools.includes(e.name)
       ? `This class has no pool called ${e.name}, so it is a new one` : null;
@@ -189,7 +192,7 @@ export function begin(type, feature, have) {
     const base = slug(`${feature.id || feature.name}-stance`);
     let key = base;
     for (let n = 2; have.toggles.some((t) => t.key === key); n += 1) key = `${base}-${n}`;
-    Object.assign(effect, { key, options: [{ key: 'on', label: 'On' }, { key: 'off', label: 'Off' }], default: 'on' });
+    Object.assign(effect, { key, options: [{ key: 'off', label: 'Off' }, { key: 'on', label: 'On' }], default: 'off' });
   }
   return { effect, typed: {} };
 }
@@ -378,6 +381,22 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
         }, { id: `rule:${id}:cost-cost`, 'data-keep': `rule:${id}:cost` });
         return el('div', { class: 'rule-pair' }, pool, amount);
       }
+      case 'costOrSlot': {
+        // A pool and how much of it, or a spell slot and its level.
+        const SLOT = ' slot';
+        const amount = number(e.cost?.slot ?? e.cost?.amount, (v) => { if (e.cost) { e.cost = e.cost.slot !== undefined ? { slot: v } : { ...e.cost, amount: v }; check(); } },
+          { min: 1, 'data-keep': `rule:${id}:cost-amount`, disabled: !e.cost });
+        const name = () => amount.setAttribute('aria-label', e.cost?.slot !== undefined ? 'The lowest level of the slot' : 'How many it costs');
+        const pool = select([['', 'Nothing'], ...have.pools.map((p) => [p, p]), [SLOT, 'A spell slot of this level or higher']], e.cost?.slot !== undefined ? SLOT : e.cost?.resource, (v) => {
+          amount.disabled = !v;
+          if (v && !amount.value) amount.value = 1;
+          set('cost', v === SLOT ? { slot: Number(amount.value) } : v ? { resource: v, amount: Number(amount.value) } : undefined);
+          name();
+        }, { id: `rule:${id}:cost-cost`, 'data-keep': `rule:${id}:cost` });
+        name();
+        return el('div', { class: 'rule-pair' }, pool, amount);
+      }
+      case 'stanceAction': return select([['', 'Nothing is said'], ['bonus', 'A Bonus Action'], ['action', 'An action'], ['magic', 'A Magic action'], ['free', 'Nothing']], e.action, (v) => set('action', v || undefined));
       case 'response': {
         const r = e.response || { kind: 'other' };
         const now = r.kind === 'reduce_damage' ? (r.halve ? 'halve' : r.resist ? 'resist' : 'dice') : r.kind;

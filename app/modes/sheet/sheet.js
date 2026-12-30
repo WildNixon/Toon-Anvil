@@ -1881,7 +1881,7 @@ function spendPanel(d) {
           type: 'button', 'aria-pressed': String(active === o.key), onClick: () => setToggle(t.key, o.key),
           disabled: Boolean(t.blocked) && active !== o.key,
         }, o.label))),
-      t.blocked ? el('small', {}, t.blocked) : null));
+      t.blocked || acts.stanceSays(t) ? el('small', {}, t.blocked || acts.stanceSays(t)) : null));
   }
   if (!d.resources.length && !slots && !d.toggles.length && !d.tablePools) {
     panel.append(el('p', { class: 'muted' },

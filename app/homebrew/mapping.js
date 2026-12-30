@@ -24,6 +24,7 @@ import { CONDITIONS, SKILLS, slug, spellName } from '../core/rules2024.js';
 import { readRolls } from '../core/tilts.js';
 import { listsHere } from '../core/store.js';
 import { friendWords, listed } from './friend-words.js';
+import { STANCE_FELT } from '../sim/executable.js';
 
 const ABIL = {
   strength: 'str', dexterity: 'dex', constitution: 'con',
@@ -1035,7 +1036,7 @@ const NOT_BY_YOU = rx("\\b(?:enem(?:y|ies)|foes?|attackers?|(?:hostile )?creatur
  * @returns {Suggestion[]}
  */
 export function suggestForFeature(feature, brew = {}, { spells = null } = {}) {
-  const whole = readFeature(feature, brew, spells);
+  const whole = stanceOf(feature, brew, spells, readFeature(feature, brew, spells));
   const got = partsOf(feature);
   const lead = got && leadOf(got, feature, String(brew.class || '').toLowerCase());
   if (!lead) return whole;
@@ -1054,6 +1055,148 @@ export function suggestForFeature(feature, brew = {}, { spells = null } = {}) {
   if (!out.some((s) => PRESSED.has(s.effect.type))) return whole;
   // What the hero simply has is read with all the words around it, as before. Only the buttons are the parts' own.
   return [...whole.filter((s) => !PRESSED.has(s.effect.type) && !(s.effect.type === 'resource' && s.effect.name === feature.name)), ...out, ...(lead.pool ? [lead.pool] : [])];
+}
+
+/* ---- a stance of one minute ---- */
+const MINUTE = '(?:1|one) minute';
+const TIRED = "(?:(?:you(?:'re| are|r)? )?(?:become |are |have the |fall |is |drop to |are reduced to |reduced to )?(?:incapacitated(?: condition)?|unconscious|killed|die|dead|0 hit points|(?:dismiss|end) (?:it|this \\w+|the \\w+)(?: early)?(?: \\(?(?:no action (?:is )?required|as a bonus action)\\)?)?))";
+const TIREDS = `${TIRED}(?:(?:,? or |, )${TIRED})*`;
+// How such a thing ends for everybody: nothing a fight here would show.
+const ENDS_SO = rx(`^(?:(?:it|this(?: [\\w'-]+)?|the [\\w'-]+) (?:also )?ends (?:early )?(?:if|when) ${TIREDS}|you can (?:dismiss|end) (?:it|this(?: [\\w'-]+)?|the [\\w'-]+)(?: early)?(?: at any time)?(?: \\(no action (?:is )?required\\)| as a bonus action)?) ?[.]$`);
+const ENTERS = rx(`^(?:as an? (bonus action|magic action|action),? you (?:can |may )?|you (?:can |may )?(?:use|take) (?:a|an|your) (bonus action|magic action|action) to )`);
+const UNTIL_SO = `(?:,? or until ${TIREDS}| \\(or until ${TIREDS}\\))?`;
+const FOR_IT = rx(`(?:,? (?:for|lasting(?: for)?|which lasts(?: for)?) ${MINUTE}${UNTIL_SO})`);
+const LASTS_IT = rx(`^(?:it|this(?: [\\w'-]+){0,2}|the [\\w'-]+(?: [\\w'-]+)?) lasts?(?: for)? ${MINUTE}${UNTIL_SO} ?[.]$`);
+const FOLLOWS = rx(',? (?:(?:and|during which|while) )?(?:you )?(?:gain|gaining|have) (?:all (?:of )?)?the following (?:benefits|effects|traits) ?:?$');
+// Words of the deed that are more than a look: somebody or something else, a choice, a number.
+const NO_LOOK = /[\d:;]|\b(?:cast|cho(?:ose|osing|ice)|select|pick|or|creatures?|all(?:y|ies)|enem\w+|foes?|targets?|weapons?|objects?|items?|each|every|one|two|summon|conjure|spirit|companion|mount|beast|spells?|attack|move|teleport|dash|hide|heal|regain|concentrat\w*|another|if|when|until|unless)\b/i;
+const THE_STATE = '(?:form|stance|state|shape|aspect|guise|transformation|mode)';
+// What is asked for it, and what a sheet would then leave out: such a thing is offered as it was.
+const ASKS_BACK = /\b(?:concentrat\w*|exhaust\w*|vulnerab\w*|can't|cannot|can not|lose|halved|instead|only|unless|must|you take|when it ends|after it ends|once it ends|when (?:this|the) [\w'-]+ ends)\b/i;
+const IN_STANCE = new Set([...STANCE_FELT, 'condition_immunity', 'speed_grant', 'speed_bonus', 'advantage_rule']);
+
+/**
+ * "As a Bonus Action, you wreathe yourself in ash for 1 minute. While wreathed, ...":
+ * a switch on the sheet, and what is read whole in it counts only while it is on.
+ * `plain` is what readFeature() found, and is given back as it is wherever a word of
+ * the way in, the price or the end is not known. What is not read stays offered.
+ */
+function stanceOf(feature, brew, spells, plain) {
+  const text = plainly(feature.text);
+  if (!/\bminute\b/i.test(text) || !/\baction\b/i.test(text)) return plain;
+  const sentences = sentencesOf(text);
+  const n = sentences.findIndex((s) => ENTERS.test(withoutOpeners(s.text).trim()));
+  if (n < 0 || sentences.some((s, i) => i !== n && SPOKEN_ACTION.test(s.text) && !ENDS_SO.test(s.text))) return plain;
+  const s = sentences[n];
+  const bare = withoutOpeners(s.text);
+  const lead = bare.search(/\S/);
+  const enters = ENTERS.exec(bare.slice(lead));
+  const lasts = FOR_IT.exec(s.text);
+  const later = lasts ? null : sentences.slice(n + 1, n + 3).find((x) => LASTS_IT.test(x.text));
+  if (!enters || !(lasts || later)) return plain;
+
+  /* the price: its own uses, or one named in the way in */
+  const uses = usesIn(sentences, feature.name);
+  const cls = String(brew.class || '').toLowerCase();
+  const price = priceIn(s);
+  const clear = (t, from, spans) => spans.reduce((x, [a, b]) => (b <= from || a >= from + x.length ? x : x.slice(0, Math.max(0, a - from)) + ' '.repeat(Math.min(b - from, x.length) - Math.max(0, a - from)) + x.slice(b - from)), t);
+  const known = [...(uses?.spans || []), ...(price ? [[price.from, price.to]] : [])];
+  if ((uses && price) || (price && cls && !price.pool.classes.includes(cls)) || PAYS.test(clear(text, 0, known)) || (uses && CLASS_POOLS.some((p) => p.name === feature.name))) return plain;
+  const cost = uses ? { resource: feature.name, amount: 1 } : price ? { resource: price.pool.name, amount: price.amount } : null;
+
+  /* what is done, and where the gifts of it stand */
+  let from = lead + enters[0].length;
+  if (price) { const to = /^ *(?:to|and) /.exec(s.text.slice(price.to - s.from)); if (price.from - s.from > from + 1 || !to) return plain; from = price.to - s.from + to[0].length; }
+  let deed = s.text.slice(from, lasts ? lasts.index : s.text.length).replace(/[.\s]+$/, '');
+  let tail = lasts ? s.text.slice(lasts.index + lasts[0].length) : '';
+  const lists = FOLLOWS.test(tail) || FOLLOWS.test(deed) || /^\s*(?:gain|have) the following (?:benefits|effects|traits)$/i.test(deed);
+  deed = deed.replace(FOLLOWS, '');
+  tail = tail.replace(FOLLOWS, '');
+  if (/[\w]/.test(tail)) return plain;
+  const stems = [...`${deed} ${feature.name || ''}`.toLowerCase().matchAll(/[a-z]{4,}/g)].map((m) => m[0]);
+  const linked = (w) => { const stem = w.toLowerCase().replace(/(?:ed|ing|en|e|d)$/, ''); return stem.length > 3 && stems.some((x) => x.startsWith(stem)); };
+  const WHILE = rx(`(?:while (?:you(?:'re| are) )?(?:in )?(?:this|that|the|your) ${THE_STATE}|(?:while|as long as) (?:it|(?:this|the) (?:${THE_STATE}|feature|effect|power|ability)) (?:lasts|is active|persists)|for the duration|for that (?:time|minute|duration)|during (?:this|that) (?:time|minute)|until (?:it|(?:this|the) (?:${THE_STATE}|feature|effect)) ends|in this ${THE_STATE}|(?:while|as long as) (?:you(?:'re| are) )?([a-z]+ed|[a-z]+en|[a-z]+ing)(?: (?:this way|in this way|so))?|while (?:the|this|your) ([\\w'-]+) (?:lasts|is active|persists))(?=[ ,.;:])`);
+  const gaps = [];           // what is blank when the gifts are read: the way in, the price, the words that say how long
+  const held = [];           // the sentences that hold in it
+  let inList = lists;
+  for (const [i, x] of sentences.entries()) {
+    if (i === n) continue;
+    if (x === later || ENDS_SO.test(x.text)) { gaps.push([x.from, x.to]); continue; }
+    if (i < n) continue;
+    const said = WHILE.exec(x.text);
+    if (said && [said[1], said[2]].every((w) => !w || linked(w))) {
+      gaps.push([x.from + said.index, x.from + said.index + said[0].length]);
+      held.push(x);
+      const list = FOLLOWS.exec(` ${x.text}`);
+      if (list) { gaps.push([x.from, x.to]); inList = true; }
+    } else if (inList && BULLET.test(x.text)) { gaps.push([x.from, x.from + BULLET.exec(x.text)[0].length]); held.push(x); } else inList = false;
+  }
+  // "You gain a +1 bonus to AC for 1 minute" says it in one breath. Else the deed is only how it looks.
+  const gives = /^(?:gain|have)\b/i.test(deed.trim()) ? s : NO_LOOK.test(deed) ? false : null;
+  if (gives === false || (gives === null && !held.length)) return plain;
+  const rest = clear(text, 0, [...known, ...gaps, ...(gives ? [] : [[s.from, s.to]])]);
+  if (ASKS_BACK.test(rest) || sentences.some((x) => ONE_ONLY.test(x.text))) return plain;
+  if (gives) { gaps.push([s.from, s.from + from]); if (lasts) gaps.push([s.from + lasts.index, s.from + lasts.index + lasts[0].length]); held.push(s); } else gaps.push([s.from, s.to]);
+
+  /* the gifts, read as if the hero simply had them */
+  const letters = [...clear(text, 0, [...gaps, ...(uses?.spans || [])])];
+  for (const x of held) if (!/[.!?]/.test(text[x.to - 1] || '') && /\s/.test(letters[x.to] || ' ')) letters[x.to] = '.';
+  // "you" went with the way in, and the gift is still the hero's.
+  if (gives) for (const [k, c] of [...'you '].entries()) letters[s.from + from - 4 + k] = c;
+  const inside = readFeature({ ...feature, text: letters.join('').slice(0, text.length + 1), rawText: '', costs: [] }, brew, spells)
+    .filter((g) => IN_STANCE.has(g.effect.type) && !g.held && isOn(g) && !g.effect.cost && !g.effect.requiresToggle && g.spans?.every(([a, b]) => held.some((x) => a >= x.from && b <= x.to + 1)));
+  if (!inside.some((g) => STANCE_FELT.has(g.effect.type))) return plain;
+  // A button that does more, or help for friends: two things, and one price.
+  const button = plain.find((g) => g.effect.type === 'action_option');
+  if (plain.some((g) => /^(?:friend_help|reaction_option|toggle|roll_table)$/.test(g.effect.type)) || !button || ['save', 'conditions', 'expectedDamage', 'forcedMove', 'helps'].some((k) => button.effect[k])) return plain;
+
+  const key = `${slug(feature.id || feature.name)}-stance`;
+  const twin = (g) => inside.some((x) => x.effect.type === g.effect.type && (!g.spans || g.spans.some(([a, b]) => x.spans.some(([c, d]) => a < d && b > c))));
+  return [
+    { effect: { type: 'toggle', key, name: feature.name, options: [{ key: 'off', label: 'Off' }, { key: 'on', label: 'On' }], default: 'off', endsOnRest: true,
+      action: (enters[1] || enters[2]).toLowerCase().replace(/ action$/, ''), ...(cost ? { cost } : {}) },
+    confidence: 0.75, evidence: s.text, spans: [gives ? [s.from, s.from + from] : [s.from, s.to], ...gaps.filter(([a]) => a < s.from || a >= s.to), ...(gives && lasts ? [[s.from + lasts.index, s.from + lasts.index + lasts[0].length]] : [])] },
+    ...inside.map((g) => ({ ...g, effect: { ...g.effect, requiresToggle: `${key}:on` } })),
+    ...plain.filter((g) => g !== button && !twin(g))];
+}
+
+/* ---- extra damage ---- */
+/** Extra dice on any hit with a weapon, said whole and with nothing else about it. */
+const EXTRA = `an (?:extra|additional) (\\d+d\\d+)(?: (${DMG_RE}))? damage(?: to (?:it|the target|the creature|that creature))?(?: (?:in addition to|on top of|beyond) the (?:weapon|attack)'s (?:normal |usual )?damage)?(?: on a hit)?(?= ?[.,;]|$)`;
+const FOE = '(?:a creature|a target|an enemy|a foe)';
+const WEAPON = '(?:weapon attack|attack with a weapon|attack roll using a weapon|attack using a weapon|weapon|attack|melee or ranged weapon attack|(unarmed strike))(?: or (?:an? )?unarmed strike)?';
+const strictHit = (words) => rx(`(?:(once (?:per turn|on each of your turns|a turn|during each of your turns),? )(?:when|if) |(?:when|whenever) )you hit (?:${FOE}|with) ?(?:with )?an? ${WEAPON},? (?:you (?:can )?(?:deal|cause)|(?:the|that) (?:attack|target|creature) (?:deals|takes)|you can cause the (?:attack|weapon|hit) to (?:deal|do)) (?:it )?${EXTRA}`).exec(words)
+    || rx(`(the first time (?:on )?(?:each|every) (?:of your )?turns? )(?:that )?you hit (?:${FOE} )?with an? ${WEAPON},? (?:you (?:can )?deal|(?:the|that) (?:attack|target|creature) (?:deals|takes)) (?:it )?${EXTRA}`).exec(words)
+    || rx(`(the first time )you hit ${FOE}(?: with an? ${WEAPON})? (?:on|during) (?:each|every) (?:of your )?turns?,? (?:you (?:can )?deal|(?:the|that) (?:attack|target|creature) (?:deals|takes)) (?:it )?${EXTRA}`).exec(words)
+    || rx(`()()your (?:weapon attacks|attacks with weapons|hits with weapons)(?: now| also)? deal ${EXTRA}`).exec(words);
+
+const SLOT_PRICE = rx("you (?:can|may) (?:expend|spend|use) (?:one|a|an available) (?:(?:level (\\d)|(\\d)(?:st|nd|rd|th)[- ]level)(?:\\+| or higher)? )?spell slot(?: of (?:level (\\d)|(\\d)(?:st|nd|rd|th)[- ]level|(?:your|any) (level))(?:\\+| or higher)?)?(?= to )");
+/**
+ * The price a hero pays when a blow has hit, in the sentence that gives the dice: { at, text, cost },
+ * with the sentence as it would stand without the price. `marked` is a price the page marked, in a pool
+ * of its own. Null where any other price is told.
+ */
+function dearHit(text, sentences, { own, uses, prices, marked, there }) {
+  const found = sentences.map((s) => {
+    const slot = SLOT_PRICE.exec(s.text);
+    const price = prices.find((p) => p.from >= s.from && p.to <= s.to);
+    const raw = marked?.raw && !marked.variable && marked.amount && there.has(bareName(marked.resource)) ? s.text.toLowerCase().indexOf(plainly(marked.raw).toLowerCase()) : -1;
+    const lead = raw > 0 && /\byou (?:can|may) $/i.exec(s.text.slice(0, raw));
+    return slot ? { s, from: slot.index, to: slot.index + slot[0].length, cost: { slot: Number(slot[1] || slot[2] || slot[3] || slot[4]) || 1 } }
+      : price && /^you (?:can|may) /i.test(text.slice(price.from, price.to)) ? { s, from: price.from - s.from, to: price.to - s.from, cost: { resource: price.pool.name, amount: price.amount } }
+        : lead ? { s, from: lead.index, to: raw + plainly(marked.raw).length, cost: { resource: marked.resource, amount: marked.amount } } : null;
+  }).filter(Boolean);
+  if (own) {
+    // Its own uses: the dice are what is used, and only where the hero may leave it.
+    const mine = sentences.map((s) => ({ s, cost: { resource: own.name, amount: 1 } })).filter(({ s }) => /\byou can (?:deal|cause)\b/i.test(s.text) && /\b(?:extra|additional)\b/i.test(s.text));
+    return found.length || mine.length !== 1 || PAYS.test(uses.spans.reduce((t, [a, b]) => t.slice(0, a) + ' '.repeat(b - a) + t.slice(b), text)) ? null : { ...mine[0], text: mine[0].s.text, gap: 0 };
+  }
+  const [one] = found;
+  if (found.length !== 1 || PAYS.test(text.slice(0, one.s.from + one.from) + text.slice(one.s.from + one.to))) return null;
+  const glue = /^ to (?:also )?(?:have (?:the|that) (?:attack|hit|weapon) )?/i.exec(one.s.text.slice(one.to));
+  if (!glue) return null;
+  const head = `${one.s.text.slice(0, one.from)}you can `;
+  return { ...one, text: head + one.s.text.slice(one.to + glue[0].length) };
 }
 
 function readFeature(feature, brew, spells) {
@@ -1346,6 +1489,18 @@ function readFeature(feature, brew, spells) {
   const more = actionM && /reaction/i.test(actionM[1]) ? sentences.find((s) => s.from > actionM.index && (PAYS.test(s.text) || prices.some((p) => p.from >= s.from && p.to <= s.from + s.text.length))) : null;
   const mine = more ? text.slice(0, more.from) : text;
   const told = toldOfFoes(mine);
+  // Dice that are paid for with the hit, or go only so often: the price is on them, and no button stands beside them.
+  const dear = actionM ? null : dearHit(text, sentences, { own, uses, prices, marked, there });
+  const paidHit = dear && strictHit(dear.text);
+  const dearRider = paidHit && nothingElse(dear.text.slice(0, paidHit.index)) && /^[ .]*$/.test(dear.text.slice(paidHit.index + paidHit[0].length))
+    && !Object.keys(actionPayload(text, told).payload).length && !told.saves.length
+    && !whyIn(sentences.map((s) => (s === dear.s ? { ...s, text: ' '.repeat(s.text.length) } : s)))[sentences.indexOf(dear.s)]
+    && !sentences.some((s) => s !== dear.s && !uses?.spans.some(([a, b]) => a < s.to && b > s.from) && TAKES_BACK.test(s.text)) ? paidHit : null;
+  if (dearRider) {
+    const said = dear.s.from + paidHit.index;
+    add({ type: 'damage_rider', dice: paidHit[3], ...(paidHit[4] ? { damageType: paidHit[4].toLowerCase() } : {}), trigger: paidHit[2] ? 'unarmed_hit' : 'on_hit',
+      ...(paidHit[1] ? { oncePerTurn: true } : {}), cost: dear.cost }, 0.75, text.slice(said, dear.s.to), [[said, dear.s.to]]);
+  }
   if (actionM) {
     const kind = actionM[1].toLowerCase();
     const type = kind.includes('reaction') ? 'reaction_option' : 'action_option';
@@ -1387,7 +1542,7 @@ function readFeature(feature, brew, spells) {
       ...reactionBits,
       text: feature.text?.slice(0, 400) || '',
     }, doubt ? 0.5 : 0.75, `${actionM[0]}${doubt ? ` (${doubt})` : ''}`, [[actionM.index, actionM.index + actionM[0].length], ...paying]);
-  } else if (price) {
+  } else if (price && !dearRider) {
     // "When you hit, you can expend one use of ..." takes no action, and still costs something.
     add({ type: 'action_option', name: feature.name, action: 'free', cost: priceFor(), range: null, save: null, ...actionPayload(text, told).payload,
       text: feature.text?.slice(0, 400) || '' }, 0.75, text.slice(price.from, price.to), [[price.from, price.to]]);
@@ -1423,20 +1578,14 @@ function readFeature(feature, brew, spells) {
   // "Damage equal to 1d8" without an "extra" is the damage of the thing that is
   // told, a burst or a claw. As a rider it was free dice on every hit.
   // Whole, when it is any hit with a weapon and nothing else about it.
-  const EXTRA = `an (?:extra|additional) (\\d+d\\d+)(?: (${DMG_RE}))? damage(?: to (?:it|the target|the creature|that creature))?(?: (?:in addition to|on top of|beyond) the (?:weapon|attack)'s (?:normal |usual )?damage)?(?: on a hit)?(?= ?[.,;]|$)`;
-  const FOE = '(?:a creature|a target|an enemy|a foe)';
-  const WEAPON = '(?:weapon attack|attack with a weapon|attack roll using a weapon|attack using a weapon|weapon|attack|melee or ranged weapon attack|(unarmed strike))(?: or (?:an? )?unarmed strike)?';
-  const hit = rx(`(?:(once (?:per turn|on each of your turns|a turn|during each of your turns),? )(?:when|if) |(?:when|whenever) )you hit (?:${FOE}|with) ?(?:with )?an? ${WEAPON},? (?:you (?:can )?(?:deal|cause)|(?:the|that) (?:attack|target|creature) (?:deals|takes)|you can cause the attack to (?:deal|do)) (?:it )?${EXTRA}`).exec(text)
-    || rx(`(the first time (?:on )?(?:each|every) (?:of your )?turns? )(?:that )?you hit (?:${FOE} )?with an? ${WEAPON},? (?:you (?:can )?deal|(?:the|that) (?:attack|target|creature) (?:deals|takes)) (?:it )?${EXTRA}`).exec(text)
-    || rx(`(the first time )you hit ${FOE}(?: with an? ${WEAPON})? (?:on|during) (?:each|every) (?:of your )?turns?,? (?:you (?:can )?deal|(?:the|that) (?:attack|target|creature) (?:deals|takes)) (?:it )?${EXTRA}`).exec(text)
-    || rx(`()()your (?:weapon attacks|attacks with weapons|hits with weapons)(?: now| also)? deal ${EXTRA}`).exec(text);
+  const hit = strictHit(text);
   const riderM = hit ? [hit[0].slice(hit[0].search(/\b(?:extra|additional)\b/i)), hit[3], hit[4]]
     : new RegExp(`extra\\s+(\\d+d\\d+)\\s+(?:(${DMG_RE})\\s+)?damage`, 'i').exec(text)
     || new RegExp(`(\\d+d\\d+)\\s+extra\\s+(${DMG_RE})\\s+damage`, 'i').exec(text)
     || new RegExp(`additional\\s+(\\d+d\\d+)\\s+(?:(${DMG_RE})\\s+)?damage`, 'i').exec(text)
     || new RegExp(`(?:extra|additional)\\s+(${DMG_RE})\\s+damage equal to\\s+(\\d+d\\d+)`, 'i').exec(text);
   const ridden = sentences[sentenceAt(hit?.index ?? riderM?.index ?? -1)] || null;
-  if (riderM && ![...lent.from, ...lent.theirs].some((x) => x.includes(riderM[0])) && !NOT_BY_YOU.test(ridden?.text || '')) {
+  if (riderM && !dearRider && ![...lent.from, ...lent.theirs].some((x) => x.includes(riderM[0])) && !NOT_BY_YOU.test(ridden?.text || '')) {
     const [dice, type] = /^\d/.test(riderM[1]) ? [riderM[1], riderM[2]] : [riderM[2], riderM[1]];
     const steps = rx('(?:when|once) you reach (\\d+)(?:st|nd|rd|th) level(?: in this class)?,? (?:the|this) (?:extra |additional )?damage increases to (\\d+d\\d+)').exec(text)
       || rx('(?:the|this) (?:extra |additional )?damage increases to (\\d+d\\d+) (?:when|once) you reach (\\d+)(?:st|nd|rd|th) level(?: in this class)?').exec(text)?.map((x, i, m) => [x, m[2], m[1]][i]);
