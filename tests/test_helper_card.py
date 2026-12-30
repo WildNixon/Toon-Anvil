@@ -138,20 +138,38 @@ class Card(Rungs, Bell):
     def test_in_a_session_only_the_quick_ones(self):
         page = self.helper(tab="Main")
         page.set_viewport_size({"width": 1920, "height": 1080})
-        self.assertTrue(any(o.startswith("idea-") for o in self.offers(page)))
+        self.until(page, "() => [...document.querySelectorAll('.helper-offer')].filter((n) => n.offsetParent).some((n) => n.dataset.offer.startsWith('idea-'))")
         page.click("[data-keep='scr:start']")
         self.until(page, "() => document.querySelector(\"[data-keep='scr:close']\")")
         page.click("[data-keep='scr:setup']")
         self.tab(page, "Combat")
         self.assertEqual([o for o in self.offers(page) if o.startswith("idea-")], [])
         page.click("[data-keep='helper:more']")
-        self.assertIn("idea-foe", self.offers(page))
+        self.until(page, "() => [...document.querySelectorAll('.helper-offer')].filter((n) => n.offsetParent).some((n) => n.dataset.offer === 'idea-foe')")
         self.assertIn("It takes longer", page.inner_text("[data-offer='idea-foe']"))
         before = page.inner_text("[data-offer='rule']")
         page.click("[data-keep='helper:rung:deep']")
         self.until(page, "() => /Deep, about/.test(document.querySelector(\"[data-offer='rule']\").textContent)")
         self.assertNotEqual(before, page.inner_text("[data-offer='rule']"))
         self.assertIn("the table waits", page.inner_text(".helper-rungs"))
+        self.assertEqual(page.crashed, [])
+
+    def test_set_up_pressed_while_the_session_begins_stays(self):
+        page = self.helper(tab="Main")
+        held = []
+        page.route("**/api/events", lambda r: held.append(r) if r.request.method == "POST" and "session_start" in (r.request.post_data or "") else r.continue_())
+        page.click("[data-keep='scr:start']")
+        page.wait_for_selector("[data-keep='scr:close']")
+        self.until(page, "() => document.querySelector(\"[data-keep='scr:run']\").getAttribute('aria-pressed') === 'true'")
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        page.click("[data-keep='scr:setup']")
+        for r in held:
+            r.continue_()
+        page.wait_for_timeout(500)
+        self.assertEqual((len(held), page.get_attribute("[data-keep='scr:setup']", "aria-pressed")), (1, "true"))
         self.assertEqual(page.crashed, [])
 
     def test_without_a_model_it_says_how_to_get_one_once(self):

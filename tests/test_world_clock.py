@@ -305,6 +305,29 @@ class Row(Bell):
         self.assertEqual(self.at(), (13, 0, 3))
         self.assertEqual((page.crashed, other.crashed), ([], []))
 
+    def test_a_slow_save_of_ours_never_brings_an_older_hour_back(self):
+        """How the book is written is saved by the page itself. The answer comes when another window has moved the clock."""
+        self.camp(time=600)
+        page = self.page(role="dm", token=self.dm)
+        page.set_viewport_size({"width": 1366, "height": 768})
+        held = []
+        page.route("**/api/campaigns/c?*", lambda r: held.append((r, r.fetch())) if "changed=voice" in r.request.url else r.continue_())
+        page.goto(f"{self.base}/#dm-screen")
+        page.wait_for_selector("#hour .clock-now")
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        self.assertEqual(len(held), 1)
+        other = self.desk()
+        self.press(other, "+10 minutes")
+        self.says(page, "10:10")
+        route, answer = held[0]
+        route.fulfill(response=answer)
+        page.wait_for_timeout(500)
+        self.assertIn("10:10", page.inner_text("#hour"))
+        self.assertEqual(other.crashed, [])
+
     def test_a_long_rest_rests_nobody_and_says_so(self):
         self.camp(time=1320)
         before = self.disk("characters", "kim")

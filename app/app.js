@@ -1097,7 +1097,8 @@ async function watchTheTable() {
       } while (before !== saves);
       if (fresh && getState().characterId === mine) {
         const was = getState().character;
-        setState({ character: fresh });
+        // In the list too, which was read before it: what counts a Help down looks there, and the two must agree.
+        setState({ character: fresh, characters: (getState().characters || []).map((c) => (c.id === fresh.id ? fresh : c)) });
         import('./ui/cards-live.js').then((m) => m.heroMoved(was, fresh), () => {});
         if (JSON.stringify(was?.effects || []) !== JSON.stringify(fresh.effects || [])) {
           import('./ui/components/effects.js').then((m) => m.tellMoved([was, fresh]), () => {});

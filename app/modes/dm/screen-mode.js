@@ -206,7 +206,9 @@ listenForBooks(() => (left() ? null : stand()));
 /* the screen as it stands                                             */
 /* ------------------------------------------------------------------ */
 
-const adopt = (saved) => { if (saved) campaign = saved; if (!left()) draw(); };
+const older = (saved) => saved.id === campaign?.id && String(saved.updatedAt || '') < String(campaign.updatedAt || '');
+/** What was just saved. Other news may have come while it was: an older copy never takes the place of a newer one. */
+const adopt = (saved) => { if (saved && !older(saved)) campaign = saved; if (!left()) draw(); };
 
 /** One thing at a time, the same press once. False when it was not saved, and it says so. */
 async function act(work, key = null) {
@@ -329,7 +331,7 @@ let later = 0;
 const desk = { stand, reread,
   // Changed there: the row at the top and the side say it too, when what is done now is done.
   took: (saved) => {
-    if (same(saved) || (campaign?.id === saved.id && String(saved.updatedAt || '') < String(campaign.updatedAt || ''))) return;
+    if (same(saved) || older(saved)) return;
     campaign = saved;
     cancelAnimationFrame(later);
     later = requestAnimationFrame(() => { if (!left() && mine.tab === 'campaign') draw({ news: true }); });

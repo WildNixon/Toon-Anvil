@@ -60,6 +60,8 @@ async function start(via) {
   if (opened && !await host('', { quiet: true })) return false;
   const out = await session.setStarted(true);
   if (!out?.ok) { toast(out?.error || 'The server said no', 'bad'); return false; }
+  // Now, and not when the rest below is done: by then the DM may have pressed Set up again.
+  runScreen(true);
   await session.refresh().catch(() => {});
   // Every other seat is watching the same flag and leaves the queue on
   // its own - nobody has to be told to navigate. Of a table that was opened
@@ -75,6 +77,5 @@ async function start(via) {
   const campaignId = session.current()?.campaignId;
   await log('session_start', { at: new Date().toISOString(), via },
     { characterId: null, ...(campaignId ? { campaignId } : {}) }).catch(() => {});
-  runScreen(true);
   return true;
 }

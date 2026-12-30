@@ -709,8 +709,7 @@ class ASpokenNote(Desk):
     HOLD = "[data-keep='spoken:hold']"
 
     def speak(self, page, seconds=900):
-        page.locator(self.HOLD).scroll_into_view_if_needed()
-        page.locator(self.HOLD).hover()
+        page.locator(self.HOLD).hover()        # scrolls to it, and looks again when it was drawn anew meanwhile
         page.mouse.down()
         page.wait_for_selector(".spoken-mark")
         page.wait_for_timeout(seconds)
