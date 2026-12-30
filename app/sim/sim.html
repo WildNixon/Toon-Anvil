@@ -339,7 +339,7 @@ $('#quick').addEventListener('click', () => go({
 <script type="module">
 /* Social scenes. All that is asked is in ./social.js, and the rules are core/social.js. */
 import { CASES, EXTRAS, PARTIES, POLICIES, exactOf, runCase, share } from './social.js';
-import { dataFile } from '../core/db.js';
+import { talkWords } from '../core/scenes.js';
 
 const $ = (s) => document.querySelector(s);
 const make = (tag, text, cls) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (cls) node.className = cls; return node; };
@@ -347,7 +347,7 @@ const rest = () => new Promise((go) => { setTimeout(go, 0); });
 const SLICE = 500;
 let stopped = false;
 
-const rules = await dataFile('social.json', null).catch(() => null);
+const rules = await talkWords();
 if (!rules) {
   $('#talkStatus').textContent = 'The words for talks could not be read. Load the page again.';
   for (const id of ['#talkPlay', '#talkAll']) $(id).disabled = true;

@@ -6,7 +6,7 @@
  * export `title`.
  */
 
-import { initDb, db, changeRecord, compendia, compendium as book, openRealStore, again, dataFile, listTogether,
+import { initDb, db, changeRecord, compendia, compendium as book, openRealStore, again, dataFile, keepDmsFiles, listTogether,
   compendiumWithCustom, ownComputer } from './core/db.js';
 import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onListenerTime,
   classNamed, listsHere, notHere, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
@@ -472,6 +472,7 @@ export function wearLook() {
   const before = root.dataset.class;
   const { character, ready } = getState();
   root.dataset.seat = session.isDm() ? 'dm' : 'player';
+  keepDmsFiles(session.isDm() ? 'dm' : session.isOpen() ? 'player' : 'alone');
   // Until the heroes are read, the look from last time is the best guess.
   if (!ready && !session.isDm()) return;
   wearClass(!session.isDm() && theme.classColours() ? classOf(character) : null);

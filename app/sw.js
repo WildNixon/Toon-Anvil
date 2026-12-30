@@ -122,6 +122,8 @@ const SHELL = [
   './modes/dm/social.js',
   './ui/components/sceneside.js',
   './data/social.json',
+  // The DM's: at an open table it is refused here, and a DM's page brings it (keepDmsFiles in core/db.js).
+  './data/social-dm.json',
   './core/veil.js',
   './ui/trade.js',
   './modes/dm/trades.js',

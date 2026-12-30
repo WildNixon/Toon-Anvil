@@ -978,8 +978,8 @@ const cache = new Map();
 // /sim/data/... and 404.
 const dataUrl = (path) => new URL(`../data/${path}`, import.meta.url).href;
 
-async function readJson(url, what) {
-  const res = await fetch(url);
+async function readJson(url, what, headers = {}) {
+  const res = await fetch(url, { headers });
   if (!res.ok) throw Object.assign(new Error(`${what} -> ${res.status}`), { status: res.status });
   return res.json();
 }
@@ -1027,11 +1027,14 @@ export async function compendiumWithCustom(name) {
   return [...base, ...merged];
 }
 
+/** What the server gives to the DM's seat alone (serve.py, DMS_FILES), so the page says who asks. */
+const DMS_FILES = ['social-dm.json'];
+
 /** Load a non-compendium data file (srd-effects, spell-mechanics). Kept, as a compendium file is. */
 export async function dataFile(name, fallback = null) {
   try {
     if (!cache.has(name)) {
-      const p = again(() => readJson(dataUrl(name), name));
+      const p = again(() => readJson(dataUrl(name), name, DMS_FILES.includes(name) ? authHeaders() : {}));
       cache.set(name, p);
       p.catch(() => cache.delete(name));
     }
@@ -1040,6 +1043,28 @@ export async function dataFile(name, fallback = null) {
     if (fallback !== null) return fallback;
     throw new Error(`data file ${name}: ${err.message}`);
   }
+}
+
+let filesFor = null;
+/**
+ * What becomes of those files with the seat of this browser ('dm', 'player' or
+ * 'alone'), as often as it is said. The service worker asks without a seat and
+ * is refused at an open table, so a DM's page reads them once through it, and
+ * they are there on a day with no network. A player's page lets go of them.
+ */
+export function keepDmsFiles(seat) {
+  if (seat === filesFor) return;
+  filesFor = seat;
+  const read = () => DMS_FILES.forEach((name) => readJson(dataUrl(name), name, authHeaders()).catch(() => {}));
+  const worker = navigator.serviceWorker;      // none on a phone at a plain address
+  if (worker) worker.oncontrollerchange = seat === 'dm' ? read : null;
+  if (seat === 'dm') read();
+  if (seat !== 'player') return;
+  DMS_FILES.forEach((name) => cache.delete(name));
+  globalThis.caches?.keys().then((keys) => keys.forEach(async (key) => {
+    const kept = await caches.open(key);
+    DMS_FILES.forEach((name) => kept.delete(dataUrl(name)));
+  })).catch(() => {});
 }
 
 /** Load several at once: `const {spells, monsters} = await compendia('spells','monsters')` */

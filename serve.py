@@ -2728,6 +2728,13 @@ class Handler(SimpleHTTPRequestHandler):
         base = (ctype or "").split(";")[0].strip().lower()
         return base.startswith("text/") or base in cls._GZIP_TYPES
 
+    # The app's own words that are the DM's. By what the file is and not by its
+    # name: on Windows and on a Mac one file answers to more than one spelling.
+    DMS_FILES = (APP / "data" / "social-dm.json",)
+
+    def _dms_file(self, st) -> bool:
+        return any((st.st_dev, st.st_ino) == (own.st_dev, own.st_ino) for own in (f.stat() for f in self.DMS_FILES if f.exists()))
+
     def send_head(self):
         # Only the ordinary "this is a real file" case is handled here.
         # Directories, redirects and missing files stay with the base class,
@@ -2750,6 +2757,10 @@ class Handler(SimpleHTTPRequestHandler):
             return super().send_head()
         if not path.is_file():
             return super().send_head()
+        # Before the ETag: a browser that was the DM's must not be told that its copy is still good.
+        if self._dms_file(st) and (self._viewer() or {"role": "dm"}).get("role") != "dm":
+            self.send_error(404)
+            return None
 
         etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
         self._etag = etag

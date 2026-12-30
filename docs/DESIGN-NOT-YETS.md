@@ -1,8 +1,8 @@
 # The Not yets: every one in the changelog, and a design for each that is open
 
 **Status at 3.15.0.** Built: LOOT-a, LOOT-c, FIGHT-A2, FIGHT-B, BREW-H1, BREW-H1s,
-BREW-H2, and all the checks. Partly: FIGHT-A1. Built and waiting for people: TALK-C and
-TABLE. **Not built: TALK-B, SAVE-1, LOOT-b, FIGHT-C1, FIGHT-C2.** Left out by your
+BREW-H2, all the checks, and TALK-B after 3.17.0. Partly: FIGHT-A1. Built and waiting for people: TALK-C and
+TABLE. **Not built: SAVE-1, LOOT-b, FIGHT-C1, FIGHT-C2.** Left out by your
 decision: TALK-A. The later Not yets of 3.15.0 are not designed here; they are in
 `docs/PROPOSAL-UNFINISHED.md`.
 
@@ -29,7 +29,7 @@ large is more than one step.
 |---|---|---|---|---|
 | 3.12.0 | "No table of people has played a talk. The odds are worked out and simulated, and whether it feels right only a table can say." | Open. Code cannot close it. **The kit is built** | small (the kit) | TABLE |
 | 3.12.0 | ""Say it another way" asks a model on your own computer for other words. It has not been tried with a real one." | **The code and the trial are built.** The trial is open | small, and a trial by a person | TALK-C |
-| 3.12.0 | "The words that come with the app for each kind of person can be looked up by a player who opens its files. What you write yourself cannot." | Open | middle | TALK-B |
+| 3.12.0 | "The words that come with the app for each kind of person can be looked up by a player who opens its files. What you write yourself cannot." | **Built** after 3.17.0 | middle | TALK-B |
 | 3.12.0 | "Composure is left out." | Open, by your own decision D7 | large, if built at all | TALK-A |
 | 3.12.0 | "Reloading the DM's screen in the moment after Apply can still leave a hero unhurt: the fight and each sheet are saved one after the other." | Open | middle | SAVE-1 |
 | 3.11.0 | "An unidentified thing cannot be sold in a shop, only handed over or traded." | **Built** after 3.12.0 (3.15.0) | none | LOOT-a |
@@ -64,7 +64,9 @@ repository, so a line number given for it is for the crew's own copy.
 
 ## TALK-B. The app's own words for each kind of person
 
-**State at 3.15.0: not built.**
+**Built after 3.17.0.** As designed below, but for this: the DM's page keeps the file through `keepDmsFiles()`
+in `core/db.js`, a browser that becomes a player's lets go of its copy, and the proof with a service worker is
+in `tests/test_scene_screens.py` and not in `tools/gym.py`.
 
 Changelog: 3.12.0. Middle. Changes `serve.py` (hard rule). After the checks' guard hand.
 

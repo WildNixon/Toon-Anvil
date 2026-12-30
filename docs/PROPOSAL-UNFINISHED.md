@@ -106,7 +106,7 @@ These come before more rules.
 | PU-27 | FIGHT-A1 | A player's own spell sets its condition on a failed save; an attack with a save inside asks for it; the repeated save. A save the DM calls does set it | M | **open** |
 | PU-28 | FIGHT-C2 | Heroism gives its temporary hit points each turn | M | **open** |
 | PU-29 | FIGHT-C1 | Magic Weapon on one weapon, not on all | M | **open** |
-| PU-30 | TALK-B | The app's own words for each kind of person stay with the DM. Every phone gets the file today | M | **open** |
+| PU-30 | TALK-B | The app's own words for each kind of person stay with the DM. Every phone got the file | M | **done**, not released (`app/data/social-dm.json`, refused by `serve.py` to every seat but the DM's). The words are still in every copy of Toon Anvil that somebody downloads. The talk's grader (`foundry-gym/lanes/g5_social.py`) reads the old file alone and is pinned by its contract: before a new counted run of G5 it has to join the two |
 | PU-31 | C9 | Two phones can both buy the last one of a thing | M | **done**, not released (`tools/buying.py`, `/api/buy`). Some of one kind, bought on a phone, are one act too. A page still open from an older version buys the old way until it is loaded again. What the thing is and does is still the phone's word: a player may write their own pack |
 | PU-32 | E6 | Uses a day and Legendary Resistance are counted; a foe's spells have buttons. Legendary actions are counted already | M | **open** |
 | PU-33 | E9 | Versatile, two-handed and off-hand; masteries that do something | M | **open** |
