@@ -29,6 +29,9 @@ Reload any page that is still open: the rules of the table may be longer now.
 Rules in your own words, the rules your books bring, and a spell that lands with the blow.
 
 ### Added
+- **The wiring of both sides of the table**, docs/WIRING.html. The player's screens to the files, the
+  DM's screens to the files, and 33 connections between the two, each held to the code by a test. What is
+  missing, broken or double stands at the top, with what there is to do.
 - **Rules in your own words.** Mechanics has "Write a rule": a name, what your table does, and who sees it.
   Players read it under "House rules at this table", or only you do. It can be for some heroes only. A text
   may be 3000 letters long.
