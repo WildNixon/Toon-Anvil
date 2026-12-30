@@ -24,7 +24,7 @@ import {
   takenWords, toolsHere,
 } from './origin.js';
 import './class.js';
-import { acceptSuggestions, isOn, mappingStats } from './mapping.js';
+import { acceptSuggestions, isOn, mappingStats, unpaidWords } from './mapping.js';
 import { EFFECT_TYPES, describeEffect, effectProblems } from './effects.js';
 import { ITEM_RULE_KINDS, setItemRules } from '../core/items.js';
 import {
@@ -1453,7 +1453,7 @@ function rulesPart(f, id, have) {
         redrawAt(`rule:${id}:${i}:change`);
       },
       cancel: () => { s.form = null; redrawAt(`rule:${id}:${i}:change`); } })
-    : ruleRow(s, `rule:${id}:${i}`, have)));
+    : ruleRow(s, `rule:${id}:${i}`, have, f)));
 
   if (f.adding?.effect) {
     body.push(ruleForm(f.adding, { id: `${id}:new`, have, isNew: true,
@@ -1523,14 +1523,15 @@ function redrawAt(at) {
 /** Draw, and put the focus on the first thing to fill in. */
 function intoForm(id) {
   draw();
-  [...container.querySelectorAll('.rule-form [data-keep]')].find((n) => n.dataset.keep.startsWith(`rule:${id}:`))?.focus();
+  // A kind with nothing to fill in has its buttons alone.
+  ([...container.querySelectorAll('.rule-form [data-keep]')].find((n) => n.dataset.keep.startsWith(`rule:${id}:`)) || container.querySelector('.rule-form button'))?.focus();
 }
 
 /** One rule in words, with a tick to say whether it counts. */
-function ruleRow(s, at, have) {
+function ruleRow(s, at, have, f) {
   const on = isOn(s);
   const words = ruleLine(s.effect, have);
-  const known = EFFECT_TYPES[s.effect.type];
+  const known = EFFECT_TYPES[s.effect.type] && !(s.effect.type === 'choice' && s.effect.from !== 'expertise');
   const changed = s.was && !(same(s.was.effect, s.effect) && s.was.on === on);
   const small = (text, cls) => (text ? el('small', { class: cls }, text) : null);
   const button = (label, onClick, key) => el('button', {
@@ -1549,6 +1550,7 @@ function ruleRow(s, at, have) {
         : s.own ? 'Saved earlier' : `${Math.round(s.confidence * 100)}% sure · matched: "${String(s.evidence || '').slice(0, 90)}"`),
       ...effectProblems(s.effect, have.columns).map((p) => small(p.say, 'is-wrong')),
       small(idleWords(s.effect, have), 'is-idle'),
+      small(on && unpaidWords(s.effect, f), 'is-idle'),
       s.clash ? el('div', { class: 'rule-clash' },
         el('p', {}, !s.clash.theirs ? 'Another screen took this rule out.'
           : `${on ? 'Another screen changed this rule too' : 'You took this rule out, and another screen changed it'}. There it is: ${ruleLine(s.clash.theirs, have)}`),
@@ -1898,7 +1900,7 @@ let own = [];   // [{ store, rows }], only the kinds there are any of
 let itemRules = null;   // { id, picking, form }: the item whose rules are open, and the rule being written
 
 // An item has no pools, stances or tables of its own for a rule to lean on.
-const ITEM_HAS = { classPools: [], pools: [], toggles: [], unarmoured: new Set(), tables: [], tools: null,
+const ITEM_HAS = { thing: true, classPools: [], pools: [], toggles: [], unarmoured: new Set(), tables: [], tools: null,
   weapons: [], spells: new Set() };
 
 /**

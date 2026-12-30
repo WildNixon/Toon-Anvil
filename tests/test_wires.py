@@ -306,7 +306,10 @@ class Measure(Screens):
             ...(ablate ? { ablate } : {}) }).metrics.dpr;
           const effects = a.ablations.map((x) => { const on = { brewId: a.brew.id, featureId: x.featureId, effectType: x.effectType };
             return (run(0) - run(0, on) + run(1) - run(1, on)) / 2; });
-          const guide = buildGuide({ brew: a.brew, ...base, seeds, ablations: a.ablations, corpus: await loadVectors().catch(() => null) });
+          // Two of its five features are in a fight: what the bench then says of itself goes into its guide.
+          const { thinWords } = await import('/homebrew/balance.js');
+          const thin = thinWords({ brew: a.brew, campaign: campaign.id, result: { after: 1, axes: { dDmg: 1 }, idle: [] } });
+          const guide = buildGuide({ brew: a.brew, ...base, seeds, ablations: a.ablations, corpus: await loadVectors().catch(() => null), thin });
           delete guide.generated; delete a.guide.generated;
           const sibling = a.analysis.sibling.metrics;
           const small = { brew: a.brew, ...base, seeds: 2, maxRounds: 1 };
@@ -321,6 +324,7 @@ class Measure(Screens):
         self.assertEqual(*[[round(x, 9) for x in side] for side in out["effects"]], "effects")
         for what in ("guide", "tuned"):
             self.assertEqual(*out[what], what)
+        self.assertIn("Less than half of it was measured", out["guide"][0])
 
     def test_it_measures_with_no_network(self):
         page = self.page(role="dm", last="kim", workers="allow")

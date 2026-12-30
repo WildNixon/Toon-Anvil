@@ -401,7 +401,7 @@ So no number, name or quote comes from the model. The quote is the sentence, cop
 | ability_substitution | two abilities, "instead of" or "in place of", and what for |
 | reaction_option | "Reaction" and one of the 8 triggers by its words |
 
-That is 15 of the 22 kinds of `EFFECT_TYPES`. `tools/ask-effects.json` holds them with their signs and the sentence that explains each. Left out: `ability_set`, `unarmed_strike`, `always_prepared_spells` (the app matches names itself), `roll_table`, `toggle`, `trigger`, `narrative_only`.
+That is 15 of the 34 kinds of `EFFECT_TYPES`. `tools/ask-effects.json` holds them with their signs and the sentence that explains each. Left out: `ability_set`, `unarmed_strike`, `always_prepared_spells` (the app matches names itself), `roll_table`, `toggle`, `trigger`, `friend_help`, `hit_effect`, `self_help`, `narrative_only`, the two that came with the common wordings, `half_proficiency` and `choice` (only Expertise), and the seven bonuses that came later: `initiative_bonus`, `extra_attacks`, `attack_bonus`, `damage_bonus`, `hp_bonus`, `spell_dc`, `speed_bonus`.
 
 **Checks on the server**, before anything reaches the page:
 

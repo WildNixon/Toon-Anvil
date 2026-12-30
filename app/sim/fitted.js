@@ -51,7 +51,7 @@ function pricedReactions({ reactions = [], resources = [] }) {
 
 /** The sheet for the written campaign: a Magic action is the action there too, and says that it is one; a reaction has its price. */
 export const priced = (sheet) => ({ ...sheet, reactions: pricedReactions(sheet),
-  actions: (sheet.actions || []).map((a) => ({ ...a, action: economyOf(a), magic: a.action === 'magic' })).filter((a) => a.action) });
+  actions: (sheet.actions || []).map((a) => ({ ...a, action: economyOf(a), magic: a.action === 'magic' })).filter((a) => a.action || a.hits || a.mends) });
 
 /** Healing spells take the turn and the slot, and nobody is healed: the hero fights on instead. */
 const stripped = new WeakMap();

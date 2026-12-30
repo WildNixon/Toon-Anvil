@@ -1384,7 +1384,7 @@ function kitPanel(d) {
       panel.append(el('div', { class: 'deed' },
         el('div', { class: 'deed-what' }, el('strong', {}, a.name),
           a.cost ? el('span', { class: 'deed-cost' }, `${a.cost.amount} ${a.cost.resource}`) : null,
-          a.text ? el('div', { class: 'deed-text' }, a.text) : null),
+          acts.actionSays(a) || a.text ? el('div', { class: 'deed-text' }, acts.actionSays(a) || a.text) : null),
         el('button', { class: 'act small', 'aria-label': `Use ${a.name}`,
           onClick: () => useFeatureAction(a) }, 'Use')));
     }
@@ -1410,7 +1410,7 @@ async function useFeatureAction(a) {
     res = acts.useAction(a, c, d);
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
-  });
+  }, a.mends ? { sure: ['hp'] } : undefined);
   if (!saved) return false;
   await tell(res);
   draw();
@@ -1884,7 +1884,7 @@ function spendPanel(d) {
           type: 'button', 'aria-pressed': String(active === o.key), onClick: () => setToggle(t.key, o.key),
           disabled: Boolean(t.blocked) && active !== o.key,
         }, o.label))),
-      t.blocked ? el('small', {}, t.blocked) : null));
+      t.blocked || acts.stanceSays(t) ? el('small', {}, t.blocked || acts.stanceSays(t)) : null));
   }
   if (!d.resources.length && !slots && !d.toggles.length && !d.tablePools) {
     panel.append(el('p', { class: 'muted' },

@@ -491,8 +491,9 @@ class ThePlacesThatAsk(unittest.TestCase):
         text = (ROOT / "app" / "homebrew" / "effects.js").read_text(encoding="utf-8")
         fields = {f for block in re.findall(r"(?:fields|measured): \{(.*?)\}", text, re.S) for f in re.findall(r"(\w+): '", block)}
         self.assertGreater(len(fields), 30)
+        # "gives" is sent since a hero can give themselves Hit Points as well, which the sheet reads.
         # Help for friends is played in the test fights of the DM's own screen. No table rule is of that kind, and no sheet reads it.
-        help_only = {"gives", "to", "feet", "lasts", "react", "self", "conc"}
+        help_only = {"to", "feet", "lasts", "react", "self", "conc"}
         block = re.search(r"\n  friend_help: \{.*?\n  \},", text, re.S)[0]
         others = {f for part in re.findall(r"(?:fields|measured): \{(.*?)\}", text.replace(block, ""), re.S) for f in re.findall(r"(\w+): '", part)}
         self.assertEqual(others & help_only, set(), "the day another kind has one of these, a phone has to be sent it")

@@ -345,7 +345,7 @@ const EFFECT_FIELDS = new Set(['type', 'v', 'name', 'text', 'says', 'value', 'ea
   'min', 'recharge', 'action', 'cost', 'resource', 'amount', 'range', 'save', 'dc', 'damageType', 'oncePerTurn', 'trigger', 'on',
   'condition', 'conditions', 'forcedMove', 'aoe', 'expectedDamage', 'mode', 'kind', 'values', 'key', 'options', 'label', 'default',
   'natRange', 'rollTable', 'response', 'halve', 'resist', 'damageTypes', 'requiresToggle', 'minLevel', 'less', 'skills', 'weapons',
-  'abilities', 'unless', 'uses', 'usesPool', 'once', 'when', 'roll', 'lay', 'rules', 'time', 'minutes', 'onFail', 'concentration', 'replaces']);
+  'abilities', 'unless', 'uses', 'usesPool', 'once', 'when', 'roll', 'lay', 'rules', 'time', 'minutes', 'onFail', 'concentration', 'replaces', 'gives', 'count', 'endsOnRest']);
 
 /** Something is there, as Python asks it: an empty list is nothing. */
 const filled = (v) => (Array.isArray(v) ? v.length > 0 : dict(v) ? Object.keys(v).length > 0 : Boolean(v));
