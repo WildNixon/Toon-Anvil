@@ -5,6 +5,7 @@ import json
 import unittest
 
 import tests.test_checks_desk as desk
+from tests._harness import without_chance
 from tests.test_items import NODE, ask
 from tests.test_checks_desk import setUpModule, tearDownModule  # noqa: F401
 
@@ -39,6 +40,14 @@ console.log(JSON.stringify(out));""")
             {"earned": 0, "heroes": 1, "each": 0, "up": 0, "more": 0, "none": ["Clay Man"]},
             {"earned": 450, "heroes": 0, "each": None, "up": 0, "more": 0, "none": []},
             [0, 450, None], 1])
+
+
+class ByChance(unittest.TestCase):
+    def test_a_number_in_an_id_or_a_clock_is_not_the_number(self):
+        made = {"id": "e-9906095489638672", "ts": "2026-12-30T10:38:13.867Z", "sessionId": "s-36b3867b9a86", "cursor": "3867" * 22}
+        self.assertNotIn("867", without_chance(json.dumps(made)))
+        for said in ("3867", '{"earned": 7734, "id": "e-1", "each": 3867}', "e-3867", "s-3867"):
+            self.assertIn("3867", without_chance(said))
 
 
 class AtTheTable(desk.Table):

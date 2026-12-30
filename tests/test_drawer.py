@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests._harness import LiveServer, serve, table
+from tests._harness import LiveServer, serve, table, without_chance
 from tests.test_items import NODE, ROOT, ask, data
 from tests.test_words import CAMPAIGN, Screens, setUpModule, tearDownModule   # noqa: F401  # they open and shut the browser
 import giving
@@ -78,7 +78,7 @@ class Seated(LiveServer):
         return self.get(f"{path}{('&' if '?' in path else '?') + more if more else ''}", token=token)
 
     def tells(self, res, *but):
-        said = res.raw.decode() + json.dumps(res.headers)
+        said = without_chance(res.raw.decode()) + json.dumps(res.headers)
         for word in SECRETS:
             if word not in but:
                 self.assertNotIn(word, said)
