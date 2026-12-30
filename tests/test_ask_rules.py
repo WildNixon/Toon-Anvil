@@ -75,6 +75,7 @@ class WhatIsBelieved(unittest.TestCase):
             ("You gain a +1 bonus to AC.", ["ac_bonus", {"value": "+1"}], {"type": "ac_bonus", "value": 1}),
             ("Your walking speed increases by ten feet.", ["speed_bonus", {"value": "10 feet"}], {"value": 10}),
             ("You can do this twice, and regain all uses on a long rest.", ["resource", {"max": "2", "recharge": "long"}], {"max": 2, "recharge": "long", "name": "Gift of Tests"}),
+            ("You gain expertise in Athletics.", ["choice", {"count": "1", "only": "Athletics"}], {"count": [[3, 1]], "only": ["athletics"]}),
             ("You can attack twice, instead of once, whenever you take the Attack action on your turn.", ["extra_attacks", {"value": "2"}], {"value": 2}),
             ("As a bonus action, you regain hit points equal to 1d10 plus your fighter level.", ["self_help", {"gives": "heal", "amount": "1d10 + level", "when": "bonus"}], {"amount": "1d10 + level"}),
         )

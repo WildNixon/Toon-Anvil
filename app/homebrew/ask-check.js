@@ -246,7 +246,8 @@ export const FIELDS = {
   'number?': ['feet', (v, o) => numberOf(v, o, 'feet')],
   formula: ['a SUM', (v, o) => growing(v, o, { sort: o.sort || 'plain' })],
   grows: ['dice and a SUM', (v, o) => growing(v, o, { dice: true })],
-  picks: ['how many', (v, o) => [[o.level, numberOf(v, o, 'count')]]],
+  // "Expertise in Athletics" is one, and says no number.
+  picks: ['how many', (v, o) => [[o.level, Number(v) === o.named ? o.named : numberOf(v, o, 'count')]]],
   ability: ['an ABILITY', ability], 'ability?': ['an ABILITY', ability], abilities: ['ABILITIES', abilities],
   die: ['one die', (v, o) => { const d = low(v).replace(/^d/, '1d'); if (!o.near.dice.has(d) && !o.columns.some((c) => c.kind === 'die' && c.key === d)) no('dice'); return d; }],
   dice: ['dice', (v, o) => {
@@ -384,6 +385,7 @@ export const SPENDS = /\b(?:expend\w*|spend(?:s|ing)?(?! (?:\d+|an?|one|ten) (?:
 const PICKS = /\b(?:choose|chosen|select|pick)\b|\b(?:of|by) your choice\b|\byour choice of\b|\b(?:one|two|either|any) of the following\b|\bfollowing options\b/;
 /** "When you choose this order at 3rd level": how the hero came by it, and no choice of its own. */
 const ARRIVES = /\b(?:when|once|after|as) you (?:choose|chose|select|pick|take) (?:this|the|your) [^,.;]*,?/g;
+const GROWS = /\b(?:damage|dic?e|this|it|extra)\b[^.]*\b(?:increases?|grows?|rises?|becomes?) (?:to|by|when|at|as)\b/;
 const NOT_IMMUNE = /\b(?:not|never|\w+n't|no longer|lose|without)\b(?: \w+){0,2} immun/;
 /** "Your allies gain a bonus", "the target has resistance": a gift, and not the hero's. */
 const OTHERS = /\b(?:all(?:y|ies)|creatures?|targets?|companions?|familiars?|foes?|enem(?:y|ies)|beasts?|mounts?|friends?|others)\b[^,;]*\b(?:gains?|ha(?:ve|s)|gets?|adds?|is|are|takes?|receives?|can(?:'t|not)?|deals?|regains?|increases?)\b/;
@@ -480,7 +482,7 @@ export function ruleFrom({ kind, fields, quote }, words, have, feature) {
     const part = sentences.filter((s) => s.block === block).map((s) => s.said).join(' ');
     if (!ABOUT[kind].test(quoted) && !(kind === 'always_prepared_spells' && /[a-z]{4}/.test(String(fields.byLevel ?? '')) && list(fields.byLevel.replace(/\d+\s*:|;/g, ',')).some((n) => stands(n, quoted)))) no('about');
     const notes = [];
-    const o = { ...have, whole: words.whole, around: near, near: numbersIn(near), numbers: words.numbers, level: words.level, table: words.table, notes, quoted };
+    const o = { ...have, whole: words.whole, around: near, near: numbersIn(near), numbers: words.numbers, level: words.level, table: words.table, notes, quoted, named: kind === 'choice' && fields.only && !PICKS.test(near) ? list(fields.only).length : null };
     // A row of a table, or a rest and a price, may stand further off.
     const far = { ...o, around: words.whole, near: words.numbers, sort: kind === 'resource' ? 'count' : 'plain' };
     const wide = kind === 'resource' || kind === 'always_prepared_spells' || kind === 'roll_table' || kind === 'toggle';
@@ -574,12 +576,14 @@ function settle(e, { said, o, far, near, part, quoted, words, feature }) {
         const dice = FIELDS.dice[1](said.damage, o);
         if (!/\bdamage\b/.test(near)) no('word');
         // One number is the damage at one level.
-        if (/\bdamage\b[^.]*\b(?:increases?|grows?|rises?|becomes?)\b/.test(part)) o.notes.push('The damage grows with the level, so the balance measure leaves it out.');
+        if (GROWS.test(part)) o.notes.push('The damage grows with the level, so the balance measure leaves it out.');
         else if (e.save && /\dd\d/.test(dice)) e.expectedDamage = averageOf(dice);
       }
       break;
     }
-    case 'damage_rider': e.trigger ||= 'on_hit'; e.oncePerTurn = onceATurn; if (!/\b(?:hits?|strikes?|attacks?)\b/.test(near)) no('about'); break;
+    case 'damage_rider':
+      if (GROWS.test(part)) o.notes.push('The words let the dice grow later. The rule has them as they are at first.');
+      e.trigger ||= 'on_hit'; e.oncePerTurn = onceATurn; if (!/\b(?:hits?|strikes?|attacks?)\b/.test(near)) no('about'); break;
     case 'hit_effect': e.once = onceATurn; if (!/\bhits?\b/.test(near)) no('about'); break;
     case 'self_help': if (/^(?:hit|kill)$/.test(e.when) && onceATurn) e.once = true; break;
     case 'extra_attacks': if (Number(e.value) < 2) no('number'); break;
