@@ -848,6 +848,10 @@ button.act.life-go { flex: none; min-height: 32px; padding: 4px 12px; margin: 0;
 }
 .life-list button:hover:not(:disabled) { background: var(--etch); }
 .life-list button:disabled { color: var(--muted); cursor: default; }
+.life-away { display: flex; gap: 2px; }
+.life-away button:first-child { flex: 1 1 0; min-width: 0; }
+.life-away button + button { flex: none; font-size: 14px; color: var(--accent-text); }
+.life-steps button.is-ahead { color: var(--muted); }
 
 /* Below a laptop the steps that are still to come go, and those that lead to a board stay. On a phone the button is what counts. */
 @media (max-width: 1180px) { .life-steps li:not(.is-now, .is-done) { display: none; } }

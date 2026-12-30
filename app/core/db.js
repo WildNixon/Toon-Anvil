@@ -593,6 +593,11 @@ class ServerAdapter {
     return true;
   }
 
+  /** What belongs to a campaign, in numbers, and a mark that is another one once anything of it changed. The DM's to ask. */
+  campaignHolds(id) { return this.#json(`/api/campaign?id=${encodeURIComponent(id)}`); }
+  /** 'away', 'back', 'filed' or 'delete': tools/ending.py. */
+  campaignAct(what, id, more = {}) { return this.#json('/api/campaign', { method: 'POST', body: JSON.stringify({ do: what, id, ...more }) }); }
+
   /** Lay an effect on somebody, take it off or use it up. The server decides, and asked twice with one `act` it does it once. */
   give(ask) { return again(() => this.#json('/api/give', { method: 'POST', body: JSON.stringify(ask), wait: 12000 }), [500, 1500]); }
 

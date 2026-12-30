@@ -2905,7 +2905,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   const who = el('div', { class: 'c-who' });
   const name = el('strong', {}, `${c.name}${down ? ' (down)' : ''}${yours ? ' - you' : ''}`);
   // On the DM's one screen a name opens the small menu (row-menu.js).
-  who.append(desk?.menu ? el('button', { class: 'c-name', type: 'button', 'data-who': c.id, 'data-keep': `who:${c.id}`, 'aria-haspopup': 'menu' }, name) : name);
+  who.append(desk?.menu ? el('button', { class: 'c-name', type: 'button', 'data-who': c.id, 'data-keep': `who:${c.id}`, 'data-press': `who|${state.fightId}|${c.id}`, 'aria-haspopup': 'menu' }, name) : name);
   // Whose side this line fights on. Heroes are always allies; anything else can
   // be flipped - the summoned bear and the charmed guard fight FOR the party.
   if (c.kind !== 'pc') {

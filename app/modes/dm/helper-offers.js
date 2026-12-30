@@ -37,10 +37,16 @@
  * `book` is on a work that reads the DM's book. Until the switch for books is on (Settings, Helpers)
  * it is a work for 'here', whatever its rung.
  *
+ * `record` is on one that reads the record of the evenings beside the book: it needs the switch for recaps too.
+ *
+ * With `scene` the page of the open scene may go along, so nothing out of it is taken to show how the book is
+ * written (voice.js). `manner` (facts) -> more for that, as voiceFor() in core/book-voice.js takes it.
+ *
  * A long work asks several questions about a whole chapter or book, in the server (lots.js). It has
  * instead of `build`
  *
- *   work     (facts) -> what core/book-works.js makes of it, or null when there is nothing to ask
+ *   work     (facts) -> what core/book-works.js or core/campaign-works.js makes of it, also later, or null or
+ *            { refusal } when there is nothing to ask
  *
  * `facts` are what helper.js says of this moment. In them `here` is true when a model on
  * this computer answers. Only then may a build() take anything off a page or a person.
@@ -48,7 +54,7 @@
 
 import { TABS, DRAFT_MOST, bare, draftAsk, draftsOf, keepLine, numbersOf, openGaps, wordsOf } from '../../core/screen.js';
 import { changePart, isShownPage, newPage, partsOf, recapsIn } from '../../core/pages.js';
-import { writePerson } from '../../core/campaign.js';
+import { changeCampaign, writePerson } from '../../core/campaign.js';
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import { THINGS } from '../../core/scene-things.js';
@@ -59,14 +65,18 @@ import { chapterWork, holesWork, openIn as openAll, settledIn } from '../../core
 import { fitAsk, fitWords, fitWrong } from '../../core/fit.js';
 import { ideaAsk, layIdea } from './screen-things.js';
 import { fitHere, setFit } from './screen-main.js';
-import { booksOut } from './screen-model.js';
+import { booksOut, recapsOut } from './screen-model.js';
 import { layDrafts } from './screen-campaign.js';
 import { CRIES, SMALL, changeable, changedAsk, changesFrom, foeAsk, foeNext, foePicked, isFree, nextUp, smallAsk, smallWrong, waysAsk, waysFrom } from '../../core/play-works.js';
 import { QUICK_FOES } from '../../core/fight.js';
 import { CONDITIONS } from '../../core/rules2024.js';
 import { CLASSES, classOf } from '../../ui/classes.js';
-import { CUT_RECORD, askedAbout, keepChange, leftOpen, nightNow, recordOf, says, toSheet } from './after.js';
+import { CUT_RECORD, askedAbout, eveningsOf, keepChange, leftOpen, nightNow, openNow, recordOf, says, toSheet } from './after.js';
+import { MOST_FATES, checkWork, fatesAsk, fatesFrom, fatesWanted, layFates, wordWanted } from '../../core/campaign-works.js';
+import { endOf } from '../../core/life.js';
+import { readWorld } from '../../core/ties.js';
 import { cueNow, keepCue } from './social.js';
+import { textsHere } from './voice.js';
 import { statOf } from './fightdesk.js';
 import { questsOf } from './quests.js';
 import { noteFor, state as fight } from './runner.js';
@@ -136,7 +146,7 @@ const foe = (id, job, free, more) => ({
 /* ---- three ways on: the DM's words alone, or the book's scene beside them ---- */
 
 const ways = (id, job, out, more) => ({
-  id, job, rung: 'steady', form: 'ways', many: true, ...more,
+  id, job, rung: 'steady', form: 'ways', many: true, scene: true, ...more,
   when: (f) => (booksOut() !== out || !playing(f) || inFight(f) ? 0 : f.tab === 'out' ? 6 : f.tab === 'main' ? 5 : f.tab === 'talk' ? 2 : 0),
   words: (f) => ({ title: 'Three ways on', leaves: out ? 'what you type and this scene of your book' : 'what you type', from: (out || f.here) && f.scene ? `your words and ${nameOf(f.scene)}` : 'your words' }),
   needs: () => 'What did they do that nobody planned?',
@@ -154,7 +164,7 @@ const ways = (id, job, out, more) => ({
 /* ---- an idea for the scene ---- */
 
 const idea = (kind, tab, title) => ({
-  id: `idea-${kind}`, job: 'dm_scene_idea', rung: 'steady',
+  id: `idea-${kind}`, job: 'dm_scene_idea', rung: 'steady', scene: true,
   when: (f) => (!f.scene || f.run ? 0 : f.session ? 1.5 : f.tab === tab ? 7 : f.tab === 'campaign' ? 3 : f.tab === 'main' ? 2 : 0),
   words: () => ({ title, leaves: kind === 'map' ? 'your words and the party\'s level' : 'your words, the level, book names', from: 'your few words' }),
   needs: (f) => (f.here ? '' : `What ${THINGS[kind]}? A few words`),
@@ -174,7 +184,7 @@ const afterwards = (f, work, first) => (playing(f) || !f.after || !['main', 'cam
 export const OFFERS = [
   {
     // The pages of a book, so only a model on this computer does it, until the DM lets books out.
-    id: 'fill', job: 'dm_screen_draft', rung: 'steady', book: true, form: 'scene',
+    id: 'fill', job: 'dm_screen_draft', rung: 'steady', book: true, form: 'scene', scene: true,
     // While a session runs it is behind what the table waits for.
     when: (f) => (f.run || !f.open.length ? 0 : f.session ? 3 : 9),
     words: (f) => ({ title: f.open.length > DRAFT_MOST ? `Fill ${DRAFT_MOST} of the ${f.open.length} open things here` : `Fill the ${f.open.length === 1 ? 'open thing' : `${f.open.length} open things`} here`, leaves: 'this scene of your book', from: nameOf(f.scene) }),
@@ -241,6 +251,8 @@ export const OFFERS = [
   {
     // It has how a person feels and what was said, so it stays here.
     id: 'cue', job: 'social_cue', rung: 'here', where: () => 'talk',
+    // Lines of that very person, out of all of the book.
+    manner: (f) => ({ person: f.cue?.name || '', texts: textsHere(f.S) }),
     // With `npc` it is one offer: what the one on the stage says next, or else somebody new.
     when: (f) => (!talksNow(f) || inFight(f) ? 0 : f.tab === 'talk' ? 9 : f.tab === 'main' ? 7 : 0),
     words: (f) => ({ title: `What ${f.cue?.name || 'this person'} says next`, leaves: '', from: `how ${f.cue.name} feels and what they do now` }),
@@ -323,6 +335,35 @@ export const OFFERS = [
     put: (draft, S) => keepChange(draft.about, S),
   },
   {
+    // A first try for each of those who mattered, beside the DM's own fields on Wind down. Never in them.
+    id: 'fates', job: 'campaign_fates', rung: 'here', form: 'fates', always: true, where: () => 'main',
+    when: (f) => (!f.session && f.tab === 'main' && f.step === 'wind-down' && endOf(f.S.campaign).finishedAt && fatesWanted(f.S.campaign, f.S.people).length ? 9 : 0),
+    words: (f) => { const n = fatesWanted(f.S.campaign, f.S.people, f.only).length; return { title: `What became of ${n === 1 ? 'one of them' : `${n} of them`}, a first try`, leaves: `the record of all evenings, and the names, ties and standings of up to ${MOST_FATES} people and factions. You read it first`, from: 'the record of the evenings, their ties and standings' }; },
+    build: async (f) => {
+      const who = fatesWanted(f.S.campaign, f.S.people, f.only);
+      if (!who.length) return { refusal: 'Each of them has a line of yours, or a first try that waits.' };
+      const evenings = await eveningsOf(f.S);
+      if (!evenings.length) return { refusal: 'Nothing was written down of any evening, so there is nothing to go by.' };
+      return fatesAsk(evenings, who, readWorld({ campaign: f.S.campaign, people: f.S.people, heroes: f.all }));
+    },
+    // It belongs to the campaign it was asked in, whatever is open by now.
+    lay: async (text, made, ask, f) => {
+      const found = fatesFrom(text, ask.ids, ask.known);
+      if (!found.length) return 0;
+      let laid = [];
+      const saved = await changeCampaign(f.S.campaign, (c) => { laid = layFates(c, found, made); });
+      if (f.S.now()?.id === saved.id) f.S.adopt(saved);
+      return laid.length ? `fate:${laid[0].to.kind}/${laid[0].to.id}` : 0;
+    },
+  },
+  {
+    // Every evening held against the book, and at the end the last word. What it finds waits on Main (whole-check.js).
+    id: 'check', job: 'campaign_check', rung: 'deepest', book: true, record: true, long: true,
+    when: (f) => (playing(f) || !f.after || !['main', 'campaign'].includes(f.tab) ? 0 : f.step === 'wind-down' ? 8 : 1.1),
+    words: (f) => ({ title: `Check the whole campaign${wordWanted(f.S.campaign) ? ', and try the last word' : ''}`, leaves: `${f.S.scenes.length ? 'every scene of the book, with ' : ''}the record of all evenings${f.S.scenes.length ? ' and' : ', with'} what is open in your books${endOf(f.S.campaign).fates?.length ? ' and your lines on what became of them' : ''}`, from: 'the evenings and the book' }),
+    work: async (f) => checkWork({ campaign: f.S.campaign, scenes: f.S.scenes, evenings: await eveningsOf(f.S), open: (await openNow(f.S)).items }),
+  },
+  {
     id: 'next', where: () => 'campaign',
     when: (f) => afterwards(f, 'next', 9.2),
     words: () => ({ title: 'What to prepare next', leaves: '', from: 'what is open and what happened' }),
@@ -345,7 +386,7 @@ export const OFFERS = [
   idea('map', 'out', 'A map of this place'),
   {
     // The box in the card. It is always there, so it is no offer of its own.
-    id: 'ask', job: 'dm_ask', rung: 'quick', when: () => 0,
+    id: 'ask', job: 'dm_ask', rung: 'quick', scene: true, when: () => 0,
     words: (f) => ({ title: 'Your question', leaves: 'what you type', from: f.here && f.scene ? `your question and ${nameOf(f.scene)}` : 'your question' }),
     needs: () => 'Ask anything, short',
     build: (f) => ({ maxTokens: 350, temperature: 0.8, known: `${f.typed}\n${numbersOf(f.here ? f.scene : null, f.S.level)}`,
@@ -355,7 +396,7 @@ export const OFFERS = [
   },
 ];
 /** The rung of a work at this moment: a book stays here until the DM lets it out. */
-export const rungOf = (o) => (o.own ? '' : o.book && !booksOut() ? 'here' : o.rung);
+export const rungOf = (o) => (o.own ? '' : (o.book && !booksOut()) || (o.record && !recapsOut()) ? 'here' : o.rung);
 export const offerOf = (id) => OFFERS.find((o) => o.id === id) || null;
 
 /** Those that fit this moment, the best first. */

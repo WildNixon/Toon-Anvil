@@ -23,7 +23,7 @@ import * as live from '../../core/live.js';
 import { forCampaign, logAfter, wholeLog } from '../../core/events.js';
 import { playedOf } from '../../core/timeline.js';
 import {
-  listCampaigns, activeCampaign, changeCampaign, setActive,
+  listCampaigns, activeCampaign, changeCampaign, setActive, toPlay,
   newRegion, newFaction, currentRegion,
   newClock,
   listMaps, mapIsShown, changeMap, addMap, putOnTable, orderMaps, pinsInto, removeMap, logStanding,
@@ -46,6 +46,8 @@ import { linkable } from '../../ui/links.js';
 import { allPages, pagesOf } from '../../core/pages.js';
 import { broughtIn } from '../../core/life.js';
 import { heightPath, regionPins, regionsOf } from '../../core/heights.js';
+import { worldButton } from './world-bring.js';
+import { fits, listed, sideBySide, tuck, work } from './desk-fit.js';
 import { allOpen, goHeight, heightNow, heightsBar, isOpen, setOpen, settle, unfold } from './heights.js';
 import { pactLines, regionTab, regionsView } from './region.js';
 import { comingBox, counterButtons, countsBox, houseBox, placeTab } from './screen-campaign.js';
@@ -114,7 +116,7 @@ function ensureShelfListing() {
 /** Is it on the screen? The Campaign tab takes the name off its host when it is left. */
 const here = () => Boolean(container?.isConnected && container.dataset.rendered === 'dm-deck');
 
-/** `read` is every page of the campaign when the screen has only just asked for them. */
+/** `read` is every page of the campaign when the screen has only just asked for them. True when it was opened for one thing, and stands at that. */
 export async function render(root, desk, read = null) {
   container = root;
   const feed = live.fromHere();
@@ -144,7 +146,8 @@ export async function render(root, desk, read = null) {
   if (want?.adventure) openReview({ ...want.adventure, campaign, redraw: deckDraw });
   draw();
   if (want?.book) await openBook(want.book.slug, want.book.name);
-  if (want?.map && mapRecord?.id === want.map) showMap(want.pin);
+  const map = Boolean(want?.map) && mapRecord?.id === want.map;
+  if (map) showMap(want.pin);
   if (board) showBoard();
 
   if (unsubscribe) unsubscribe();
@@ -170,6 +173,7 @@ export async function render(root, desk, read = null) {
     await mapIdle();
     if (!left()) draw();
   });
+  return map || Boolean(board || want?.book || want?.adventure || highlightSlug);
 }
 
 async function refresh() {
@@ -259,7 +263,7 @@ function paint() {
   painted = heightPath(now);
   unfolded = allOpen();
   const drawn = now.h === 'region' ? [regionTab(S, now.id, regionDesk(), draw)]
-    : now.h === 'place' ? [placeTab(now.id === S.scene?.id ? S : screen.stand(now.id), { pinsTo })] : world(S);
+    : now.h === 'place' ? [placeTab(now.id === S.scene?.id ? S : screen.stand(now.id), { pinsTo, mapOf: (id) => maps.find((m) => m.id === id) || null })] : world(S);
   container.replaceChildren(...[campaign ? heightsBar(now, { campaign, pages: S.pages, scenes: S.scenes }) : null, ...drawn].filter(Boolean));
   settle(now, { campaign, scene: S.onStage });
   if (moved) arrive();
@@ -281,6 +285,8 @@ function arrive() {
 
 const pair = (...sides) => el('div', { class: 'desk-pair' }, sides.map((inside) => el('div', {}, inside)));
 
+const roomKeys = (rooms) => el('div', { class: 'heights-rooms', role: 'group', 'aria-label': 'More of the world' }, rooms.map(([key, words]) => unfold(key, key === 'quests' && openQuests(campaign) ? `${words} (${openQuests(campaign)})` : words, draw)));
+
 function world(S) {
   // A review in progress is the current work, and takes the whole of it.
   if (reviewing() && !benchFirst()) return [reviewPanel({ campaign, after: cameIn, redraw: deckDraw })];
@@ -297,11 +303,17 @@ function world(S) {
     ['books', 'Books', () => (bench() ? [] : [ingestPanel()])],
     ['campaigns', 'Campaigns', () => [campaignPanel()]],
   ];
+  // A part that is open, or a book that is filed, is the work then, and takes the length it needs.
+  if (fits(S) && !bench() && !rooms.some(([key]) => isOpen(key))) {
+    return [work('world', { top: [fresh, lostWords({ campaign, map: mapRecord, maps, redraw: draw }), campaign.sourceSlug && !broughtIn(campaign, pagesOf(pagesHere, campaign)) ? bookNudge() : null, dialsPanel()],
+      left: regionsPanel(), right: [sideBySide(clocksPanel(), comingBox(S)), countsBox(S), readyList(campaign, { always: true })],
+      folds: [tuck('factions', 'Who holds power', listed((campaign.factions || []).map((f) => f.name || 'No name')) || 'Nobody yet', factionsPanel()), roomKeys(rooms)] })];
+  }
   return [fresh, lostWords({ campaign, map: mapRecord, maps, redraw: draw }),
     // Filing a book is the current work too. A campaign founded on one that was not looked through yet has a line instead.
     bench() ? ingestPanel() : campaign.sourceSlug && !broughtIn(campaign, pagesOf(pagesHere, campaign)) ? bookNudge() : null,
     dialsPanel(),
-    el('div', { class: 'heights-rooms', role: 'group', 'aria-label': 'More of the world' }, rooms.map(([key, words]) => unfold(key, key === 'quests' && openQuests(campaign) ? `${words} (${openQuests(campaign)})` : words, draw))),
+    roomKeys(rooms),
     ...rooms.filter(([key]) => isOpen(key)).flatMap(([key, , make]) => make().map((panel) => { panel.dataset.room = key; return panel; })),
     regionsPanel(),
     pair([clocksPanel(), countsBox(S)], [comingBox(S), readyList(campaign, { always: true })]), factionsPanel()];
@@ -1202,6 +1214,9 @@ function regionsPanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(headed('Regions', 'regions', 'Add or change', 'Add or change regions'));
 
+  if (!campaign.regions.length || isOpen('regions')) {
+    panel.append(el('div', { class: 'btnrow' }, worldButton(() => screen.stand())), el('p', { class: 'muted fine' }, "The file of Azgaar's Fantasy Map Generator, with its picture if you have it. You can drop both here too."));
+  }
   if (!campaign.regions.length) {
     panel.append(el('p', { class: 'muted fine' },
       'A region is a place with its own sky and its own prices. Add the '
@@ -1461,7 +1476,7 @@ function campaignPanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Campaign'));
 
-  for (const c of all) {
+  for (const c of toPlay(all)) {
     const row = el('div', { class: 'desk-row' });
     row.append(el('strong', { class: 'grow' }, c.name));
     row.append(el('span', { class: 'muted fine' },
@@ -1509,7 +1524,7 @@ function campaignStartBlock({ hero = false } = {}) {
     hero,
     books: booksToBegin(shelfListing).filter((b) => b.extractedOk),
     shelfPending: shelfListing === null,
-    all,
+    all: toPlay(all),
     highlightSlug,
     onHighlight: () => { highlightSlug = null; },
     onNeedShelf: ensureShelfListing,

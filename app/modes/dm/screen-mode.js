@@ -22,12 +22,12 @@
  * this frame: its maps and its charts are not made again for every roll.
  */
 
-import { captureFields, el, getState, inTurn, keeping, restoreFields, sendTyped, setState, toast, watch } from '../../core/store.js';
+import { captureFields, el, getState, inTurn, keeping, keepsPlace, restoreFields, sendTyped, setState, toast, watch } from '../../core/store.js';
 import { go as openPlace } from '../../app.js';
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
-import { activeCampaign, castOf, changeCampaign, listCampaigns } from '../../core/campaign.js';
+import { activeCampaign, castOf, changeCampaign, isAway, listCampaigns, readAway, toPlay } from '../../core/campaign.js';
 import { derive } from '../../core/derive.js';
 import { allPages, changePage, keepPages, pagesOf } from '../../core/pages.js';
 import { heightPath } from '../../core/heights.js';
@@ -56,9 +56,15 @@ import { foesOf } from '../../core/scene-things.js';
 import { deskSide, toolsFor } from './side.js';
 import * as keys from './desk-keys.js';
 import * as rowMenu from './row-menu.js';
+import * as columns from './columns.js';
+import { comesBack, fits, leaves, onKind } from './desk-fit.js';
+import { deskRead, reads, tellRead } from './desk-read.js';
+import { tellNames } from './pointing.js';
 import { readSuggested } from './suggested.js';
 import { endedPanel } from '../lobby/close.js';
+import { awayNotice } from './wind-down.js';
 import * as life from '../../ui/life-row.js';
+import { keepVoice } from './voice.js';
 import { forgetShelf, listenForBooks, lookThrough, openWork } from './bring-in.js';
 
 export const title = 'Screen';
@@ -68,6 +74,9 @@ let container = null;
 let unsubscribe = null;
 let campaign = null;
 let everybody = [];
+// Nothing is saved in a campaign that is put away, so which of its scenes is read is known here alone: { id, screen }.
+let looked = null;
+const standsIn = () => (isAway(campaign) && looked?.id === campaign.id ? looked.screen : screenOf(campaign));
 let campaigns = [];
 const kept = keepPages();
 const turn = inTurn();
@@ -89,6 +98,7 @@ watch('part', ({ part }) => { if (left() || !isTab(part) || part === mine.tab) r
 watch('deep', ({ deep, part }) => { if (!left() && mine.tab === 'campaign' && part === 'campaign' && nest?.deck?.standsAt() !== deep) draw({ news: true }); });
 
 export async function render(root) {
+  if (shown) before = [shown, container];
   container = root;
   const feed = live.fromHere();
   nest = null;
@@ -99,7 +109,8 @@ export async function render(root) {
   const want = takeWanted(NAME);
   forgetShelf();
   const cast = db.list('npcs').catch(() => []);
-  const styles = loadSheet(new URL('./screen.css', import.meta.url).href).catch(() => {});
+  const styles = Promise.all(['./screen.css', './desk-fit.css'].map((f) => loadSheet(new URL(f, import.meta.url).href).catch(() => {})));
+  shown = null;
   const pages = allPages();
   const around = Promise.all([readQuests(true, pages), readPrep(true), readEvents(true, pages)]).catch(() => {});
   [campaign] = await Promise.all([oneThatIsOn(), dmData(), recover(() => { if (drawn && here()) draw(); }), kept.read(null, pages).catch(() => {}), styles, around]);
@@ -120,6 +131,7 @@ export async function render(root) {
   lookAtReady(pages);
   readSuggested().then((other) => { if (other && !left()) draw(); });
   lookForModel(() => { if (!left()) draw(); });
+  soundOut();
 
   hearElsewhere(container);
   if (unsubscribe) unsubscribe();
@@ -128,6 +140,8 @@ export async function render(root) {
 
 async function oneThatIsOn() {
   campaigns = await listCampaigns();
+  // Put away in another window, the one that is open here stays open, to be read.
+  if (campaign && !isAway(campaign) && isAway(campaigns.find((c) => c.id === campaign.id))) readAway(campaign.id);
   return activeCampaign(campaigns);
 }
 
@@ -137,6 +151,14 @@ async function reread() {
   [campaign, , , everybody] = all;
   await life.known({ campaign, pages: kept.all() });
   if (!left()) draw();
+  soundOut();
+}
+
+/** How the campaign's book is written, once: for a campaign from before the app knew that, and for one that has a book now. */
+async function soundOut() {
+  if (isAway(campaign)) return;          // nothing is saved in it
+  const saved = await keepVoice(campaign, { pages: kept.all(), people: everybody });
+  if (saved && saved.id === campaign?.id) adopt(saved);
 }
 
 async function hear(news) {
@@ -167,6 +189,7 @@ async function hear(news) {
     await life.known({ campaign, pages: kept.all() });
   }
   if (of('npcs')) { everybody = await db.list('npcs').catch(() => everybody); readTalks(campaign, everybody); }
+  if (of('campaigns', 'table', 'pages')) soundOut();
   await drawSoon();
 }
 
@@ -175,6 +198,7 @@ async function drawSoon() { await mapIdle(); if (!left()) draw({ news: true }); 
 
 keys.listen(() => (left() ? null : container), (tab) => go(tab));
 rowMenu.listen(() => (left() ? null : container));
+onKind(() => { if (!left()) draw(); });          // another kind of window has other columns
 onFightMoved(() => { if (!left()) draw(); });
 life.onMove(() => { if (!left() && mine.tab === 'main') drawSoon(); });
 listenForBooks(() => (left() ? null : stand()));
@@ -183,13 +207,23 @@ listenForBooks(() => (left() ? null : stand()));
 /* the screen as it stands                                             */
 /* ------------------------------------------------------------------ */
 
-const adopt = (saved) => { if (saved) campaign = saved; if (!left()) draw(); };
+const older = (saved) => saved.id === campaign?.id && String(saved.updatedAt || '') < String(campaign.updatedAt || '');
+/** What was just saved. Other news may have come while it was: an older copy never takes the place of a newer one. */
+const adopt = (saved) => { if (saved && !older(saved)) campaign = saved; if (!left()) draw(); };
 
 /** One thing at a time, the same press once. False when it was not saved, and it says so. */
 async function act(work, key = null) {
   const doing = turn(work, key);
   if (!doing) return false;
   try { await doing; return true; } catch (err) { toast(err.message || String(err), 'bad'); return false; } finally { if (!left()) draw(); }
+}
+
+/** Which scene, or which adventure, is open. */
+async function openAs(change) {
+  if (!isAway(campaign)) return save((c) => { c.screen = { ...(c.screen || {}), ...change }; });
+  looked = { id: campaign.id, screen: { ...standsIn(), ...change } };
+  draw();
+  return true;
 }
 
 /** Change the campaign as it is saved now. The change may run twice, so it works from what it is given. */
@@ -203,7 +237,7 @@ const write = async (page, change) => kept.put(await changePage(kept.get(page.id
 function stand(at = null) {
   const ctx = makeCtx({ redraw: draw });
   const pages = campaign ? pagesOf(kept.all(), campaign) : [];
-  const { root: opened, scene: on } = screenOf(campaign);
+  const { root: opened, scene: on } = standsIn();
   const { root, scenes } = scenesIn(pages, opened);
   const chosen = scenes.find((p) => p.id === on) || null;
   const scene = (at && pages.find((p) => p.id === at)) || chosen || scenes[0] || null;
@@ -212,7 +246,7 @@ function stand(at = null) {
   // Monsters the DM added stand with the book's.
   const found = { ...read, foes: scene ? foesOf(scene, read) : [] };
   const top = scene ? chapterOf(scenes, scene.id) : null;
-  return { ctx, campaign, pages, onStage: chosen?.id || null, all: campaigns, now: () => campaign, reread, toBoard, root, scenes, scene, heroes, found, run: getState().run,
+  return { ctx, campaign, pages, onStage: chosen?.id || null, all: toPlay(campaigns), now: () => campaign, reread, toBoard, root, scenes, scene, heroes, found, run: getState().run,
     level: heroes.length ? Math.round(heroes.reduce((n, d) => n + d.level, 0) / heroes.length) : 1,
     people: castOf(everybody.filter((p) => !p._error), campaign),
     gaps: scene ? openGaps(scene, read) : [], drafts: scene ? draftsOf(scene) : [], draftsOf,
@@ -225,10 +259,10 @@ function stand(at = null) {
     long: openLong, can: (job) => Boolean(whoDoes(job)),
     page: (change) => act(() => write(scene, change), `page:${scene.id}`),
     dayTurned: (struck) => act(() => dayTurned(campaign, struck, adopt)),
-    pickScene, pickRoot: (id) => save((c) => { c.screen = { ...(c.screen || {}), root: id, scene: null }; }) };
+    pickScene, pickRoot: (id) => openAs({ root: id, scene: null }) };
 }
 
-/** Main, at one of its two boards. */
+/** Main, at one of its boards. */
 function toBoard(id) {
   life.see(id);
   go('main');
@@ -239,6 +273,7 @@ function boardOf(S) {
   if (mine.tab !== 'main') return null;
   const at = life.board();
   if (!life.chosen() && ['bring-in', 'get-ready'].includes(at) && openWork(S)) return 'bring-in';
+  if (campaign && ['wind-down', 'put-away'].includes(at)) return at;
   // Run is for playing, also before the first session. The DM can still press the step.
   return at === 'bring-in' || (at === 'get-ready' && (life.chosen() || !S.run)) ? at : null;
 }
@@ -255,13 +290,16 @@ async function pickScene(id) {
   if (!page) return;
   forgetWriting();
   forgetThing();
-  const was = screenOf(campaign).scene;
+  const { onStage, scene: stood } = stand();
+  const was = stood?.id;            // the first one, when none was ever chosen
   // A page that is not of the open adventure: the one it is of opens with it, or else it would be no scene at all.
-  const { scenes } = scenesIn(pagesOf(kept.all(), campaign), screenOf(campaign).root);
+  const { scenes } = scenesIn(pagesOf(kept.all(), campaign), standsIn().root);
   const root = scenes.some((p) => p.id === id) ? {} : { root: page.within || 'own' };
-  if (!await save((c) => { c.screen = { ...(c.screen || {}), ...root, scene: id }; })) return;
+  if (!await openAs({ ...root, scene: id })) return;
   // Campaign was at the place of the last one, so it goes along.
-  if (mine.tab === 'campaign' && was !== id && getState().deep === heightPath({ h: 'place', id: was })) goHeight('place', id);
+  // So it does when Campaign was opened before the very first choice was saved: it began at the world.
+  const deep = getState().deep;
+  if (mine.tab === 'campaign' && ((was !== id && deep === heightPath({ h: 'place', id: was })) || (!onStage && deep === 'world'))) goHeight('place', id);
   // While it runs, a scene opens on the tab it is played on. A fight that is on stays in sight.
   if (getState().run && !fight.started) go(opensOn(page));
 }
@@ -294,7 +332,7 @@ let later = 0;
 const desk = { stand, reread,
   // Changed there: the row at the top and the side say it too, when what is done now is done.
   took: (saved) => {
-    if (same(saved) || (campaign?.id === saved.id && String(saved.updatedAt || '') < String(campaign.updatedAt || ''))) return;
+    if (same(saved) || older(saved)) return;
     campaign = saved;
     cancelAnimationFrame(later);
     later = requestAnimationFrame(() => { if (!left() && mine.tab === 'campaign') draw({ news: true }); });
@@ -304,7 +342,7 @@ function openCampaign() {
   const host = nest?.host || el('div', { class: 'heights-host', 'aria-busy': 'true' });
   host.dataset.rendered = 'dm-deck';
   const read = desk.pages;
-  const coming = import('./deck.js').then(async (deck) => { await deck.render(host, desk, read); if (nest?.host === host) nest.deck = deck; host.removeAttribute('aria-busy'); })
+  const coming = import('./deck.js').then(async (deck) => { const went = await deck.render(host, desk, read); if (nest?.host === host) nest.deck = deck; host.removeAttribute('aria-busy'); return went; })
     .catch((err) => { console.error('[screen] Campaign did not open', err); host.replaceChildren(el('p', { class: 'muted' }, 'This did not open. Check the connection and press Campaign again.')); });
   nest = { host, coming, deck: nest?.deck || null };
   return host;
@@ -325,6 +363,9 @@ function change(was, next) {
   next.scrollTop = scrollTop;
 }
 
+let shown = null;     // the tab that is drawn
+let before = null;    // [tab, container] of the last visit, until this one is drawn
+
 function paint({ news = false } = {}) {
   const { sources, monsters } = makeCtx({ redraw: draw });
   followHeroes(getState().characters || [], sources(), monsters);
@@ -342,20 +383,41 @@ function paint({ news = false } = {}) {
       await fillWith(stand(), [kept.get(id)].filter(Boolean));
     } } });
   S.board = boardOf(S);
+  tellNames(S);
+  tellRead(S);
+  const fit = fits(S);
   const at = mine.tab === 'campaign';
   if (at) S.height = heightNow(campaign, S);
-  const notices = el('div', { class: 'desk-notices' }, ...[mine.tab === 'main' ? endedPanel(campaign, draw) : null, sendNotice(), campaign ? dueStrip(() => ({ campaign, keep: adopt })) : null,
+  const notices = el('div', { class: 'desk-notices' }, ...[awayNotice(S), mine.tab === 'main' ? endedPanel(campaign, draw) : null, sendNotice(), campaign && !isAway(campaign) ? dueStrip(() => ({ campaign, keep: adopt })) : null,
     helperDrafts(S, mine.tab), !S.scene && campaign && mine.tab === 'main' && !S.board ? noScene(S) : null].filter(Boolean));
   const side = deskSide(S, mine.tab, tools);
+  const read = reads(S) ? deskRead(S, mine.tab, keys.allKeys()) : null;
+  if (before) leaves(...before); else if (shown && shown !== mine.tab) leaves(shown, container);
+  before = null;
   if (at && nest?.host.isConnected) {
     change(container.querySelector(':scope > .scr-bar'), sceneBar(S));
     change(container.querySelector('.desk-notices'), notices);
     change(container.querySelector('.desk > .desk-side'), side);
+    // The third column comes and goes with the width of the window.
+    const was = container.querySelector('.desk > .desk-read');
+    if (was && read) change(was, read);
+    else if (read) container.querySelector('.desk-middle').after(columns.handle('read'), read);
+    else if (was) { was.previousElementSibling.remove(); was.remove(); }
     if (nest.deck) nest.deck.heard(campaign, { all: !news });
   } else {
     if (!at) shutCampaign();
     const body = el('div', { class: 'scr-body', role: 'region', 'aria-label': TABS[mine.tab] }, at ? openCampaign() : { main: mainTab, combat: combatTab, out: outTab, talk: talkTab }[mine.tab](S));
-    container.replaceChildren(sceneBar(S), el('div', { class: 'desk' }, el('div', { class: 'desk-middle' }, notices, body), side));
+    container.replaceChildren(sceneBar(S), el('div', { class: 'desk' }, keepsPlace(`desk-middle:${mine.tab}`, el('div', { class: 'desk-middle' }, notices, body)),
+      read ? [columns.handle('read'), read] : null, columns.handle('side'), side));
+  }
+  container.classList.toggle('is-fit', fit);
+  container.querySelector('.desk').classList.toggle('has-read', Boolean(read));
+  columns.fit(container);
+  if (shown !== mine.tab) {
+    const tab = shown = mine.tab;
+    comesBack(tab, container);
+    // Campaign is read first, so what was open on it is there a moment later. Opened for a map or a book, it stands at that.
+    if (at) nest.coming.then((went) => { if (!went && !left() && mine.tab === tab) comesBack(tab, container); });
   }
   keys.mark(container);
   rowMenu.heard();
@@ -370,5 +432,5 @@ function sceneBar(S) {
       !S.scene ? (S.run ? 'There is no scene to run yet.' : 'A scene comes first.') : S.run ? 'Only what you kept is here.' : S.gaps.length ? `${S.gaps.length} still open in this scene.` : 'Nothing is open in this scene.'),
     S.scenes.length ? el('div', { class: 'scr-scene' }, step(-1, 'Before'), el('select', { 'aria-label': 'The scene', 'data-keep': 'scr:scene', onChange: (e) => pickScene(e.target.value) },
       S.scenes.map((p) => el('option', { value: p.id, selected: p === S.scene || null }, `${'\u2003'.repeat(Math.min(Math.max((p.depth || 1) - 1, 0), 3))}${p.name || 'No name'}`))), step(1, 'Next')) : null,
-    S.chapter.top && S.chapter.top !== S.scene ? el('span', { class: 'muted fine' }, S.chapter.top.name) : null);
+    S.chapter.top && S.chapter.top !== S.scene ? el('span', { class: 'muted fine' }, S.chapter.top.name) : null, columns.foldButton());
 }

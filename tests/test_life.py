@@ -82,8 +82,8 @@ class Worked(unittest.TestCase):
 
     def test_only_the_dm_ends_it(self):
         got = self.js("""const over = { ...c, life: { finishedAt: 'x' } }, away = { ...c, life: { finishedAt: 'x', putAwayAt: 'y' } };
-          return [at({ campaign: over, nights: 3 }), at({ campaign: over, table: { open: true, started: true } }), at({ campaign: away }), at({ campaign: { ...c, life: 'broken' }, nights: 3 })];""")
-        self.assertEqual([x[:2] for x in got], [["wind-down", "recap"], ["wind-down", "close"], ["put-away", "begin"], ["play", "start"]])
+          return [at({ campaign: over, nights: 3, ended: true }), at({ campaign: over, nights: 3 }), at({ campaign: over, table: { open: true, started: true } }), at({ campaign: away }), at({ campaign: { ...c, life: 'broken' }, nights: 3 })];""")
+        self.assertEqual([x[:2] for x in got], [["wind-down", "recap"], ["wind-down", "wind"], ["wind-down", "close"], ["put-away", "begin"], ["play", "start"]])
 
     def test_what_was_filed_is_kept_once(self):
         got = self.js("""const x = {}, a = { title: 'The March', body: 'Salt.' }; for (const as of ['lore', 'region']) l.keepFiled(x, { book: 'B', id: l.sectionId(a), as, ref: ['places', 'r'] });
@@ -330,13 +330,16 @@ class Row(Bell):
         page.keyboard.press("Space")
         page.keyboard.press("Escape")
         page.focus("main details > summary")
-        page.keyboard.press("Space")
+        for key in ("Shift+Tab", "Tab", "Space"):
+            page.keyboard.press(key)
+        self.assertTrue(page.evaluate("() => document.activeElement.matches('main details > summary') && document.activeElement.parentNode.open"))
         self.tab(page, "Campaign")
         page.fill("[data-keep='scr:house']", "A flask")
         page.keyboard.press("Space")
         self.assertEqual(page.input_value("[data-keep='scr:house']"), "A flask ")
         page.click(".life-camp")
         page.keyboard.press("Escape")
+        page.evaluate("() => document.activeElement.blur()")
         page.keyboard.press("Control+Space")
         page.wait_for_timeout(300)
         self.assertEqual(lines(), 0)
@@ -344,6 +347,142 @@ class Row(Bell):
         page.keyboard.press("Space")
         self.came(lines, 4)
         self.assertEqual(page.evaluate("() => scrollY"), at, "the page does not scroll")
+
+    def day(self):
+        return self.disk("campaigns", "c")["day"]
+
+    def clicked(self, page, sel):
+        """A press of the mouse, which leaves the focus there."""
+        page.click(sel)
+        page.wait_for_selector("#life:not([data-waits]) .life-go")
+
+    def test_after_a_press_of_the_mouse_space_is_the_next_thing(self):
+        page = self.cellar()
+        page.set_viewport_size({"width": 1366, "height": 768})
+        self.says(page, "the scene is a fight", "Bring the foes in")
+        self.clicked(page, "[data-keep='clock:1440']")
+        self.came(self.day, 13)
+        self.assertEqual(page.evaluate("() => document.activeElement.dataset.keep"), "clock:1440", "the focus is where the press was")
+        page.keyboard.press("Space")
+        self.says(page, "5 in the fight", "Start the fight")
+        self.assertEqual(self.day(), 13)
+        self.clicked(page, "[data-keep='scr:run']")
+        page.keyboard.press("Space")
+        self.says(page, "'s turn", "Next turn")
+        # A blow, a key of the desk, and Space more than once: the turn moves, and nobody is hit again.
+        who = "[...document.querySelectorAll('.combatant')].find((n) => n.innerText.includes('Ogre')).querySelector('[data-keep^=\"hit:\"]').dataset.keep.slice(4)"
+        ogre = page.evaluate("() => " + who)
+        self.assertTrue(page.evaluate("() => { window.blows = []; document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.matches('.life-go')) window.blows.push(b.dataset.keep || b.innerText); }, true); return true; }"))
+        page.fill(f"[data-keep='amount:{ogre}']", "5")
+        self.clicked(page, f"[data-keep='hit:{ogre}']")
+        hp = lambda: next(c["hp"] for c in self.disk("encounters", "current")["combatants"] if c["id"] == ogre)        # noqa: E731
+        most = next(c["hpMax"] for c in self.disk("encounters", "current")["combatants"] if c["id"] == ogre)
+        self.came(hp, most - 5)
+        turn = lambda: page.inner_text(".life-next")        # noqa: E731
+        for _ in range(3):
+            page.keyboard.press("ArrowDown")
+            page.focus(f"[data-keep='hit:{ogre}']")      # as a screen that is drawn again gives it back
+            was = turn()
+            page.keyboard.press("Space")
+            self.until(page, "(w) => document.querySelector('.life-next').innerText !== w", was)
+        self.assertEqual(hp(), most - 5)
+        self.assertEqual(page.evaluate("() => window.blows"), [f"hit:{ogre}"])
+        self.assertEqual(page.crashed, [])
+
+    def test_a_tick_set_with_the_mouse_is_not_taken_out_by_space(self):
+        page = self.cellar()
+        self.keep("campaigns", {**self.disk("campaigns", "c"), "screen": {"scene": "cellar", "house": [{"id": "h1", "text": "A flask", "on": False}]}})
+        page.reload()
+        self.tab(page, "Campaign")
+        page.click("[data-keep='height:world']")
+        self.says(page, "the scene is a fight", "Bring the foes in")
+        tick, on = "[data-keep='scr:house:h1']", lambda: self.disk("campaigns", "c")["screen"]["house"][0]["on"]
+        self.clicked(page, tick)
+        self.came(on, True)
+        page.focus(tick)
+        page.keyboard.press("Space")
+        self.says(page, "5 in the fight", "Start the fight")
+        self.assertTrue(on())
+        # Whoever comes to it by Tab sets it with Space.
+        self.tab(page, "Campaign")
+        page.focus(tick)
+        for key in ("Shift+Tab", "Tab", "Space"):
+            page.keyboard.press(key)
+        self.came(on, False)
+        self.says(page, "5 in the fight", "Start the fight")
+        self.assertEqual(page.crashed, [])
+
+    def test_whoever_goes_by_tab_presses_with_space(self):
+        page = self.cellar()
+        page.set_viewport_size({"width": 1366, "height": 768})
+        self.says(page, "the scene is a fight", "Bring the foes in")
+        page.focus("[data-keep='clock:60']")
+        page.keyboard.press("Tab")
+        page.keyboard.press("Tab")
+        self.assertEqual(page.evaluate("() => document.activeElement.dataset.keep"), "clock:1440")
+        page.keyboard.press("Space")
+        self.came(self.day, 13)
+        page.wait_for_timeout(300)
+        self.says(page, "the scene is a fight", "Bring the foes in")
+        self.assertEqual(self.day(), 13, "one press is one")
+
+    def test_a_sheet_and_a_list_have_space_themselves(self):
+        page = self.cellar()
+        page.set_viewport_size({"width": 1366, "height": 768})
+        self.says(page, "the scene is a fight", "Bring the foes in")
+        page.keyboard.press("?")
+        page.wait_for_selector(".key-list")
+        # The sheet came with a key, and has the focus on its button.
+        page.keyboard.press("Space")
+        page.wait_for_selector(".key-list", state="detached")
+        # Opened with the mouse, the list has the focus on its first button.
+        page.click(".life-camp")
+        page.wait_for_selector(".life-list button:focus")
+        page.keyboard.press("Space")
+        page.wait_for_selector("[aria-label='New name']")
+        page.keyboard.press("Escape")
+        page.click("#hour .clock-now")
+        page.wait_for_selector("#hour .clock-list button:focus")
+        page.keyboard.press("Space")
+        self.came(lambda: self.disk("campaigns", "c").get("time"), 490)
+        self.says(page, "the scene is a fight", "Bring the foes in")
+        # Something that comes up while the key is down is not answered, and nothing is done under it.
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.down("Space")
+        page.evaluate("() => { import('/ui/kit.js').then((k) => k.askSheet('Sure?', (done) => [Object.assign(document.createElement('button'), { className: 'sheet-act', type: 'button', textContent: 'Yes', onclick: () => { window.yes = true; done(1); } })])); }")
+        page.wait_for_selector(".sheet-act:focus")
+        page.keyboard.up("Space")
+        page.wait_for_timeout(300)
+        self.assertEqual((page.evaluate("() => window.yes"), page.locator(".sheet-act:focus").count()), (None, 1))
+        self.says(page, "the scene is a fight", "Bring the foes in")
+
+    def test_a_draft_that_takes_the_focus_leaves_space_to_the_row(self):
+        page = self.cellar()
+        page.set_viewport_size({"width": 1366, "height": 768})
+        self.says(page, "the scene is a fight", "Bring the foes in")
+        self.clicked(page, "[data-keep='clock:60']")
+        self.came(lambda: self.disk("campaigns", "c").get("time"), 540)
+        page.evaluate("""async () => { const { asDraft } = await import('/modes/dm/draft-keys.js'); const n = document.createElement('div'); window.kept = [];
+          const does = (what) => () => window.kept.push(what); asDraft(n, { key: 'x', name: 'x', keep: does('keep'), another: does('another'), drop: does('drop') }); document.body.append(n); n.focus(); }""")
+        self.assertEqual(page.evaluate("() => document.activeElement.dataset.draft"), "x")
+        page.keyboard.press("Space")
+        self.says(page, "5 in the fight", "Start the fight")
+        self.assertEqual(page.evaluate("() => window.kept"), [])
+
+    def test_no_letter_works_behind_the_list_of_campaigns(self):
+        page = self.desk("Main")
+        page.click(".life-camp")
+        page.wait_for_selector(".life-list button:focus")
+        side = "() => document.querySelector('.desk').classList.contains('is-side-shut')"
+        folded = page.evaluate(side)
+        for key in ("2", "b", "?", "]", "n"):
+            page.keyboard.press(key)
+        page.wait_for_timeout(300)
+        self.assertEqual((page.get_attribute(".scr-body", "aria-label"), page.evaluate(side), page.locator(".life-list").count(), page.locator(".key-list").count()), ("Main", folded, 1, 0))
+        page.keyboard.press("Escape")
+        self.assertEqual(page.locator(".life-list").count(), 0)
+        page.keyboard.press("2")
+        page.wait_for_selector(".scr-body[aria-label='Combat']")
 
     def test_another_campaign_and_another_name(self):
         self.keep("campaigns", {**CAMPAIGN, "id": "d", "name": "Ash on the Water", "active": False})

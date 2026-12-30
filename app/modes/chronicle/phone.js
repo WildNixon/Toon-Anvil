@@ -1,7 +1,8 @@
 /**
  * The Story on a phone: tonight's newest four things, one button to write, and four
  * doors. Behind them are the loose ends, the deeds, this hero's own night, and the
- * whole story with its filters. What the DM showed has a button of its own beside
+ * whole story with its filters. When a campaign is over and the DM gave them something
+ * to keep of it, that stands on top. What the DM showed has a button of its own beside
  * Tonight, while there is any.
  *
  * chronicle.js reads the lines and hands over what is counted, saved and exported, so
@@ -180,7 +181,8 @@ function hub(p) {
   // Their own evening, what the world did, and what mattered of everybody else's.
   const mine = part.filter((e) => !hero || e.characterId === hero || (e.characterId ? p.isNotable(e) : e.cat === 'session' || (e.cat === 'world' && p.isNotable(e))));
   const on = deedsOn(p.events, story, hero);
-  const four = newest(thingsOf([...mine].reverse(), p), on, 4);
+  // What they keep of a campaign that is over takes the place of one of the four.
+  const four = newest(thingsOf([...mine].reverse(), p), on, p.kept.length ? 3 : 4);
   const night = range === 'all' ? null : nightsOf(story).find((n) => n.events.includes(part[0]));
   const ends = p.threads();
   const deeds = awardedDeeds(p.events, hero);
@@ -193,6 +195,8 @@ function hub(p) {
   return frame('story', { label: 'Story',
     top: [el('h2', { class: 'f-title' }, 'Story'), storySwitch()],
     look: [
+      p.kept.length ? el('button', { type: 'button', class: 'f-row s-kept', 'data-door': 'kept', 'data-keep': 'door:kept', onClick: to('kept') }, icon('scroll', 22),
+        el('span', { class: 'f-row-words' }, el('span', { class: 's-said' }, el('strong', {}, 'What you keep')), el('small', {}, p.kept.join(', ')))) : null,
       el('div', { class: 's-head' }, el('h3', { class: 'f-head' }, WHEN[range] || 'Lately', ' ',
         el('small', {}, [night && `Session ${night.n}.`, four.length ? 'Newest first' : ''].filter(Boolean).join(' '))),
       from ? el('button', { type: 'button', class: 'f-quiet', 'data-door': 'dm', 'data-keep': 'door:dm', onClick: to('dm') }, 'From the DM', el('span', { class: 's-count' }, String(from))) : null),
@@ -276,6 +280,7 @@ function endsPage(p) {
 }
 
 const PAGES = {
+  kept: ['What you keep', (p) => p.keptPage() || el('p', { class: 'fine f-lead' }, 'The DM has taken it back.')],
   ends: ['Loose ends', endsPage, (p) => el('button', { type: 'button', class: 'act f-main', onClick: () => go('rp') }, p.threads().length ? 'Settle one in Roleplay' : 'Go to Roleplay')],
   deeds: ['Deeds', (p) => p.deedsPanel()],
   night: ['Your night', nightPage],

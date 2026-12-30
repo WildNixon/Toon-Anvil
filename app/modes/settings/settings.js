@@ -26,6 +26,7 @@ import {
   catalogueSection, serviceSections, spendSection,
 } from './connectors-panel.js';
 import { helpersPanel } from './helpers.js';
+import { eveningPanel, forgetFree, readFree } from './free.js';
 import { fresh, keepingFocus, whyNoKeys } from './keys.js';
 import { forgetList } from './jobs.js';
 import { creditsPanel } from './credits.js';
@@ -49,7 +50,9 @@ export async function render(root) {
   odd = [];
   copies = null;            // they were read for the last visit
   if (!fresh()) forgetList();
+  forgetFree();
   draw();
+  if (session.isDm()) readFree(() => { if (container?.isConnected) draw(); });
   const done = sessionStorage.getItem('toonanvil.restored');
   if (done) {
     sessionStorage.removeItem('toonanvil.restored');
@@ -84,6 +87,7 @@ function drawAll() {
   container.append(storagePanel());
   container.append(backupPanel());
   container.append(appearancePanel());
+  if (session.isDm()) container.append(eveningPanel(draw));
   container.append(movedPanel());
   container.append(seatPanel());
   container.append(rulesPanel());

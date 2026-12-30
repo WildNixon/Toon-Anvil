@@ -8,7 +8,7 @@
  */
 
 import { toast } from '../../core/store.js';
-import { capabilities, capabilitiesOn, dealFor, dealName, generateText, inCents, onTerms } from '../../core/providers.js';
+import { capabilities, capabilitiesOn, dealFor, dealName, generateText, goesOut, inCents, lettersIn, onTerms } from '../../core/providers.js';
 
 export const FILL = 'dm_screen_draft';
 const JOB = FILL;
@@ -23,6 +23,8 @@ export const canWrite = () => here === true;
 export const knowsModels = () => here !== null;
 /** Has the DM let books go to a service? */
 export const booksOut = () => caps?.booksAway === true;
+/** And recaps, which are the DM's own words? */
+export const recapsOut = () => caps?.recapAway === true;
 /** Does the model that does it run on this computer? An Ollama elsewhere is free, and not here. */
 export const isHere = (deal) => deal?.service === 'ollama' && !deal.away;
 /* "This computer's model" on the helper's card is the DM's word for every written thing asked on this screen, and not for the card alone. */
@@ -34,8 +36,8 @@ export async function stayHere(on) { hereOnly = on; if (on) capsHere = await cap
 export const whoDoes = (job) => dealFor(hereOnly ? capsHere : caps, job);
 /** Could anybody do it, whatever was chosen for now? */
 export const couldDo = (job) => Boolean(dealFor(caps, job));
-/** ", by OpenRouter (Ink), 2 cents" beside a button that costs money. */
-export const priceWords = (job) => { const d = whoDoes(job); return d?.paid ? ` (${dealName(d)}, ${inCents(d.cents)})` : ''; };
+/** " (OpenRouter (Ink), 2 cents)" beside a button that costs money or sends words away. */
+export const priceWords = (job) => { const d = whoDoes(job); return goesOut(d) ? ` (${dealName(d)}, ${inCents(d.cents)})` : ''; };
 export const writingNow = () => at;
 export const lastTrouble = () => trouble;
 /** One question at a time, whoever asks it. Null when another is under way: `free()` when it is done. */
@@ -63,8 +65,8 @@ export const lookForModel = (then) => capabilities().then(async (c) => {
 /**
  * Ask each of `jobs`, one after the other, until one fails or the DM stops it.
  * A job is { ask: { system, prompt }, use(text), words? }. With `words` it is the
- * job that may go out, and they are what the DM reads before it does. use(text, made) saves what came
- * and answers how many of it could be used. `from` says what it was made of, and `typed` what the DM typed for it.
+ * job that may go out, and they are what the DM reads before it does. `goes` is how the book is written, along() of voice.js. use(text, made) saves what came
+ * and answers how many of it could be used. `sends` says what of the scene goes, for the box that asks when the price is another one than beside the button. `from` says what it was made of, and `typed` what the DM typed for it.
  */
 export async function writeAll(jobs, redraw, tokens = 700) {
   const held = hold(jobs.length);
@@ -77,10 +79,15 @@ export async function writeAll(jobs, redraw, tokens = 700) {
   for (const job of jobs) {
     if (mine.stop) break;
     let since = 0;
+    const { system, prompt } = job.ask;
+    const { goes } = job;
+    const letters = goes ? goes.letters(system, prompt) : lettersIn(system + prompt);
     // eslint-disable-next-line no-await-in-loop
-    const got = await onTerms(job.words ? IDEA : JOB, (agreed) => { since = Date.now(); return generateText({ agreed, capability: job.words ? IDEA : JOB, maxTokens: tokens, temperature: 0.7, rung, ...job.ask }); },
-      job.words ? { words: job.words, always: true, rung } : { shown: whoDoes(JOB), rung }).catch(() => ({ ok: false }));
+    const got = await onTerms(job.words ? IDEA : JOB, (agreed, deal) => { since = Date.now(); return generateText({ agreed, capability: job.words ? IDEA : JOB, maxTokens: tokens, temperature: 0.7, rung, ...job.ask, ...(goes ? { system: goes.system(system), samples: goes.samples(deal) } : {}) }); },
+      job.words ? { words: job.words, always: true, rung, letters } : { shown: whoDoes(JOB), rung, letters, words: job.sends || '', too: goes?.leaves || '' }).catch(() => ({ ok: false }));
     if (!got.ok) { trouble = got.reason || 'The model did not answer.'; break; }
+    const copied = goes?.wrong(got.text, job.typed || '');
+    if (copied) { trouble = copied; mine.done += 1; continue; }
     // eslint-disable-next-line no-await-in-loop
     try { kept += await job.use(got.text, madeBy(got, Date.now() - since, job.from || '', job.typed || '')); } catch (err) { trouble = err.message || String(err); break; }
     mine.done += 1;

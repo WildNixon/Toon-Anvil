@@ -37,7 +37,8 @@ function choices() {
   ].filter(([, list]) => list.length);
 }
 
-export function open() {
+/** `mode` is the place it opens at. */
+export function open(mode = 'table') {
   if (document.querySelector('.look-as')) return;
   const groups = choices();
   const all = groups.flatMap(([, list]) => list);
@@ -83,7 +84,7 @@ export function open() {
     try { frame.contentWindow.addEventListener('keydown', esc, true); } catch { /* it did not load */ }
   });
   desk.inert = true;
-  show(now, 'table');
+  show(now, mode);
   document.body.append(sheet);
   back.focus();
 }

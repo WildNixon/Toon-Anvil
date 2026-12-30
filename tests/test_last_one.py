@@ -124,6 +124,14 @@ class AtOnce(LiveServer):
         self.assertEqual({r.body["error"] for r in out if r.status == 409}, {"Not enough coin"})
         self.assertEqual(self.has(), (50000, ["Plate Armor"]))
 
+    def test_a_campaign_that_is_put_away_sells_nothing(self):
+        self.sandbox.write_record("campaigns", "c", {**CAMPAIGN, "life": {"putAwayAt": "2026-12-30T00:00:00Z"}})
+        got = self.buy()
+        self.assertEqual(got.status, 403, got.body)
+        self.assertIn("is put away", got.body["error"])
+        self.assertEqual(self.has(), (200000, []))
+        self.assertEqual(self.sales(), [])
+
     def test_the_answer_was_lost_and_it_is_asked_again(self):
         out = self.rush([lambda: self.buy(act="it-same-one") for _ in range(8)])
         self.assertEqual({r.status for r in out}, {200})
@@ -283,7 +291,7 @@ class AtTheButton(Screens):
                 r.continue_()
         page.route("**/api/buy", lose)
         for road in ("changes", "characters", "events"):       # the whole line is down, and what is on the screen is old
-            page.route(f"**/api/{road}*", lambda r: r.abort())
+            page.route(f"**/api/{road}**", lambda r: r.abort())
         page.click(self.BUY)
         self.shows(page, "However often you press, it is bought once", "#toast")
         self.assertEqual(self.owns("kim"), (49, 1), "it had arrived")
@@ -309,7 +317,7 @@ class AtTheButton(Screens):
                 r.continue_()
         page.route("**/api/buy", lose)
         for road in ("changes", "characters", "events"):
-            page.route(f"**/api/{road}*", lambda r: r.abort() if page.down else r.continue_())
+            page.route(f"**/api/{road}**", lambda r: r.abort() if page.down else r.continue_())
         page.click(self.BUY)
         self.shows(page, "However often you press, it is bought once", "#toast")
         self.assertEqual((self.owns("kim"), len(page.asked)), ((49, 1), 3), "it had arrived")
@@ -501,7 +509,7 @@ class InTheHand(Screens):
                 r.continue_()
         page.route("**/api/buy", lose)
         for road in ("changes", "characters", "events"):       # the whole line is down, and what is on the screen is old
-            page.route(f"**/api/{road}*", lambda r: r.abort())
+            page.route(f"**/api/{road}**", lambda r: r.abort())
         page.click(self.GO)
         self.shows(page, "However often you press, it is bought once", "#toast")
         self.assertEqual(self.owns("kim")[1], 2, "it had arrived")

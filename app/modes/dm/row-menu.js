@@ -18,6 +18,7 @@ import { card, fighter } from './fighter.js';
 import { at, handIn, inSight, mark, pick } from './picked.js';
 import { setNote, state } from './runner.js';
 import { openMonster } from './shared.js';
+import { NAMES, about } from './pointing.js';
 
 const REST_MS = 350;
 const press = (n) => { if (!n || n.disabled) return false; n.click(); return true; };
@@ -194,16 +195,20 @@ let tip = null;              // { node, on }
 let wait = null;
 function quiet() {
   clearTimeout(wait);
+  wait = null;
   tip?.remove();
   tip = null;
 }
 function rest(n) {
   quiet();
-  wait = setTimeout(() => {
-    const c = n.isConnected && !menu && desk()?.contains(n) && fighter(n.dataset.who);
-    if (!c) return;
+  const mine = wait = setTimeout(async () => {
+    const there = () => n.isConnected && !menu && desk()?.contains(n);
+    const c = there() && fighter(n.dataset.who);
+    const says = c ? card(c) : there() && await about(n).catch(() => null);
+    // A rule is read first, and the pointer may be somewhere else by then.
+    if (!says || wait !== mine || !there()) return;
     // A press says the same out loud, so a reader of the screen misses nothing.
-    tip = el('div', { class: 'who-tip', 'aria-hidden': 'true' }, card(c));
+    tip = el('div', { class: 'who-tip', 'aria-hidden': 'true' }, says);
     document.body.append(tip);
     const r = n.getBoundingClientRect();
     const high = tip.getBoundingClientRect().height;
@@ -253,7 +258,7 @@ export function listen(box) {
     if (n && box()?.contains(n)) open(n.dataset.who, whereOf(e, n));
   });
   document.addEventListener('pointerover', (e) => {
-    const n = e.pointerType === 'mouse' && e.target.closest?.('[data-who]');
+    const n = e.pointerType === 'mouse' && e.target.closest?.(`[data-who], ${NAMES}`);
     if (n && box()?.contains(n)) rest(n); else quiet();
   });
   document.addEventListener('pointerdown', (e) => { quiet(); if (menu && !menu.node.contains(e.target)) shut(false); }, true);

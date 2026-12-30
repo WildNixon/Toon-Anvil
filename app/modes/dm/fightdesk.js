@@ -952,6 +952,8 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
       } }, `${a.name}, DC ${a.dc} ${ABILITY_NAMES[a.ability].slice(0, 3)}`,
     leftWords(c, cost) ? el('small', { class: 'acts-odds' }, leftWords(c, cost)) : null));
   }
+  // A press on an attack is about who swings, at whom and how, and not about the numbers that stand around.
+  box.dataset.press = JSON.stringify(['acts', fight.fightId, c.id, target?.id || null, edges.get(c.id) || '', flanks.has(c.id), nearNow(monsters).includes(c.id)]);
   if (buttons.children.length) box.append(buttons);
   if (spells.length) box.append(spellRow(c, spells, { monsters, redraw }));
 

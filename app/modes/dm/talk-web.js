@@ -20,6 +20,7 @@ import { FEELING, FROM, KIND, isSecret, openWeb, webKey, webLayer, webStyles } f
 import { btn, fine, fold } from './screen-parts.js';
 import { openEntry } from './shared.js';
 import { onStage, readyTalkWith } from './social.js';
+import { fits } from './desk-fit.js';
 
 const MARK = 'data-talk-web';
 const LISTED = 12;
@@ -117,5 +118,5 @@ function drawing(S) {
 export function talkWeb(S) {
   webStyles();
   const host = selfPainting(MARK, () => drawing(S), { class: 'talk-web-host' });
-  return el('section', { class: 'panel rivets scr-box', 'aria-label': 'Who and what is tied to whom' }, fold('talkweb', 'Who and what is tied to whom', host, true));
+  return el('section', { class: 'panel rivets scr-box', 'aria-label': 'Who and what is tied to whom' }, fold('talkweb', 'Who and what is tied to whom', host, !(fits(S) && onStage())));
 }

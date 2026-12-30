@@ -438,6 +438,16 @@ class TwoPhones(Screens):
         self.ready(kim, "Stealth").click()
         self.came(self.rolled, [("Stealth", False, [6])])
 
+    def test_a_list_read_too_early_does_not_hide_it(self):
+        """The hero is read after the list of heroes. What is laid between the two is in both."""
+        page = self.open("sheet")
+        early = self.get("/api/characters").body
+        page.route("**/api/characters", lambda r: r.fulfill(json=early) if r.request.method == "GET" else r.continue_())
+        self.lend("ann", "kim")
+        self.until(page, """async () => { const s = (await import('/core/store.js')).getState();
+          return s.character.effects?.length === 1 && s.characters.find((c) => c.id === 'kim').effects?.length === 1; }""")
+        self.assertEqual(page.crashed, [])
+
     def test_ten_minutes_end_it_where_no_turn_does(self):
         self.lend("ann", "kim")
         page = self.page(role="player", last="kim")
@@ -450,13 +460,14 @@ class TwoPhones(Screens):
         self.came(self.has, [])
         self.until(page, "() => !document.querySelector('main .effects')")
         # A phone whose clock is far ahead still leaves it a minute.
-        rec = self.disk("characters", "kim")
+        # It is laid and dated while the page is away, or the page would count from the day it was laid.
+        page.goto("about:blank")
         self.lend("ann", "kim", act="act-help-0002")
         rec = self.disk("characters", "kim")
         rec["effects"][0]["at"] = "2020-01-01T00:00:00Z"
         self.keep("characters", rec)
-        page.evaluate("() => { window.long = []; }")
-        page.evaluate("async () => (await import('/core/hand.js')).readHeroes()")
+        page.goto(f"{self.base}/#sheet")
+        self.on_them(page)
         self.came(self.has, [])
         self.assertIn(60000, page.evaluate("() => window.long"))
 

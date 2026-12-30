@@ -87,7 +87,7 @@ class TheStore(unittest.TestCase):
             campaigns: [{ id: 'camp', name: 'Camp', tableRules: { v: 1, seen: 2, set: { flanking: { on: true } }, own: [] } }], 'rules-dm': [{ id: 'camp', hidden: { set: {}, own: [] } }] };
           const back = t.readFile(JSON.stringify({ format: t.BACKUP_FORMAT, version: 6, records, events: [] }), compendium.classes.map((c) => c.id));
           say([t.BACKUP_VERSION, back.error ?? null, back.warnings ?? null, Object.keys(back.records).sort()]);""", H=AClassThatIsNotHere.HERO, C=record("stoker"))
-        self.assertEqual(got, [6, None, None, ["campaigns", "characters", "custom-spells", "homebrew", "rules-dm"]])
+        self.assertEqual(got, [7, None, None, ["campaigns", "characters", "custom-spells", "homebrew", "rules-dm"]])
 
 
 @unittest.skipUnless(NODE, "node is not installed")

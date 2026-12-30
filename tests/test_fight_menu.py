@@ -11,7 +11,7 @@ from pathlib import Path
 import tests.test_life as life
 import tests.test_words as words
 from tests._harness import table
-from tests.test_link import hero
+from tests.test_link import hero, place
 from tests.test_screen import Bell, page as book_page
 from tests.test_social import talk
 
@@ -52,7 +52,7 @@ class Fight(Bell):
 
     def hand(self, page, sel):
         """A press as a hand makes it: down, a moment, up, with no look in between at where the thing is now."""
-        b = page.locator(sel).bounding_box()
+        b = place(page, sel)
         page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
         page.mouse.down()
         page.evaluate("() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))")
@@ -337,6 +337,41 @@ class TheOrderAndTheBar(Fight):
         self.assertEqual(page.crashed, [])
 
 
+class NewsUnderTheFinger(Fight):
+    """News from the table draws the fight again between down and up: the press still counts, once."""
+
+    def under(self, page, sel):
+        page.wait_for_timeout(700)                    # what draws by itself is over
+        b = place(page, sel)
+        page.locator(sel).evaluate("(n) => { window.old = n; }")
+        page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+        page.mouse.down()
+        kim = self.disk("characters", "kim")
+        left = {**kim, "hp": {**kim["hp"], "current": kim["hp"]["current"] - 1}}
+        self.assertEqual(self.request("PUT", "/api/characters/kim?changed=hp", left, token=self.dm).status, 200)
+        self.until(page, "() => !window.old.isConnected")
+        page.mouse.up()
+
+    def test_an_attack_in_the_bar(self):
+        page = self.fight()
+        page.click(OGRE + " .c-hp", position={"x": 2, "y": 2})
+        self.picked(page, "Ogre")
+        self.under(page, "[data-fight-bar] .acts-list button:has-text('Greatclub')")
+        self.until(page, "() => document.querySelectorAll('.swing').length === 1")
+        page.wait_for_timeout(600)
+        self.assertEqual(page.locator(".swing").count(), 1, "once")
+        self.assertEqual(page.crashed, [])
+
+    def test_a_name_and_a_button_of_the_bar(self):
+        page = self.fight()
+        self.under(page, "[data-keep='who:f3']")
+        page.wait_for_selector(".row-menu")
+        page.keyboard.press("Escape")
+        self.under(page, "[data-keep='bar:harm']")
+        self.until(page, FOCUS, "amount:f3")
+        self.assertEqual(page.crashed, [])
+
+
 class TheKeys(Fight):
     def test_reaction_move_and_the_scenes(self):
         page = self.fight()
@@ -493,6 +528,8 @@ class TheTalk(Fight):
         self.assertIn("Nobody is on stage", page.inner_text("[data-talk-web]"))
         self.keep("scenes", talk(cast=["marl", "orla"], speaker="marl"))
         page.reload()
+        # While somebody talks the talk has the room, and the picture is behind its fold.
+        page.click("[data-keep='scr:fold:talkweb'] > summary")
         self.middle(page, "Old Marl")
         self.assertIn("On stage now", page.inner_text("[data-talk-web]"))
         page.locator("[data-talk] .talk-who button").last.click()

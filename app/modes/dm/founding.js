@@ -22,6 +22,7 @@ import { saveCampaign, setActive, newCampaign } from '../../core/campaign.js';
 import { log } from '../../core/events.js';
 import { CATEGORIES } from '../../core/shelf.js';
 import { bookChosen } from '../../core/books-read.js';
+import { keepVoice } from './voice.js';
 
 /** 'Plane-Shift_Kaladesh.pdf' -> 'Plane Shift Kaladesh'. */
 export function cleanTitle(name) {
@@ -63,6 +64,8 @@ export async function foundCampaign({ name = '', book = null, existingCount = 0 
   c.active = existingCount === 0;
   await saveCampaign(c);
   await setActive(c.id);
+  // How the book is written, while it is on the shelf: it may leave. A big one takes a while, and nobody waits for it.
+  if (book) keepVoice(c);
   await log('campaign_founded',
     book ? { name: c.name, source: book.name } : { name: c.name },
     { campaignId: c.id });

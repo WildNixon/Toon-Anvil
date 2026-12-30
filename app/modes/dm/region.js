@@ -21,6 +21,8 @@ import { box, btn, fine, fold, line, pick } from './screen-parts.js';
 import { roadBox } from './screen-scene.js';
 import { openQuests, stageQuests } from './quests.js';
 import { bookLink, openMonster } from './shared.js';
+import { personName } from './pointing.js';
+import { fits, listed, tuck, work } from './desk-fit.js';
 
 const nameOf = (x) => x?.name || 'No name';
 export const heldWords = (campaign, region) => { const f = holderOf(campaign, region); return f ? `Held by ${nameOf(f)}` : 'Nobody holds it'; };
@@ -192,13 +194,13 @@ function meetBox(S, region, desk) {
 }
 
 const said = (p) => { const words = String(p.notes?.at?.(-1) || '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'); return words ? el('p', { class: 'muted fine' }, words.slice(0, 110)) : null; };
-export const personRow = (p) => el('div', { class: 'desk-row' }, el('div', { class: 'grow' }, bookLink('people', p.id, nameOf(p)), said(p)));
+export const personRow = (S, p) => el('div', { class: 'desk-row' }, el('div', { class: 'grow' }, personName(S, p), said(p)));
 
 function peopleBox(S, region) {
   const all = S.pages.filter((p) => isPlace(p) && regionOf(S.campaign, p, S.scenes)?.id === region.id);
   const people = peopleOf(region, all, S.people);
-  return box('Its people', people.length ? people.slice(0, 6).map(personRow) : fine('Nobody yet. Whoever has this region or one of its places written as where they are stands here.'),
-    people.length > 6 ? fold(`region-people:${region.id}`, `And ${people.length - 6} more`, people.slice(6, 60).map(personRow)) : null);
+  return box('Its people', people.length ? people.slice(0, 6).map((p) => personRow(S, p)) : fine('Nobody yet. Whoever has this region or one of its places written as where they are stands here.'),
+    people.length > 6 ? fold(`region-people:${region.id}`, `And ${people.length - 6} more`, people.slice(6, 60).map((p) => personRow(S, p))) : null);
 }
 
 export function regionTab(S, id, desk, redraw) {
@@ -208,6 +210,12 @@ export function regionTab(S, id, desk, redraw) {
       btn('To the world', () => goHeight('world'), { kind: 'small' })));
   }
   const here = (q) => q.regionId === region.id;
+  const quests = openQuests(desk.campaign, here) ? stageQuests(desk.campaign, here) : null;
+  if (fits(S)) {
+    return work('region', { about: region.id, left: [headBox(S, region, desk), placesBox(S, region, redraw)], right: [peopleBox(S, region), quests, meetBox(S, region, desk)], folds: [
+      tuck('region-roads', 'Roads from here', 'Which regions lie beside this one', roadsBox(S, region)),
+      tuck('road', 'On the road', 'Miles, water and food, day by day', roadBox(S))] });
+  }
   return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, headBox(S, region, desk), placesBox(S, region, redraw), roadBox(S)),
-    el('div', { class: 'cockpit-rail' }, roadsBox(S, region), meetBox(S, region, desk), peopleBox(S, region), openQuests(desk.campaign, here) ? stageQuests(desk.campaign, here) : null));
+    el('div', { class: 'cockpit-rail' }, roadsBox(S, region), meetBox(S, region, desk), peopleBox(S, region), quests));
 }

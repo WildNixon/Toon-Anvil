@@ -11,6 +11,7 @@ import { el, toast } from '../../core/store.js';
 import { chooseRung, inCents, letBooksAway, modelsOnRung, money } from '../../core/providers.js';
 import { amountField, isBusy, once, whyNoKeys } from './keys.js';
 import { choose, listFor, modelList, openList } from './jobs.js';
+import { programs } from './free.js';
 
 const line = (text, style = '') => el('p', { class: 'muted', style: `font-size:14px;margin:6px 0 0;${style}` }, text);
 const warning = (text) => line(text, 'color:var(--accent-text)');
@@ -68,7 +69,7 @@ function limits(ctx) {
   const spent = has.eveningSpent ? money(has.eveningSpent) : 'Nothing';
   return [el('h3', { style: 'margin-top:18px' }, 'Limits'),
     limitRow('evening', ctx, { title: 'Most to spend in one evening', now: dollars(has.eveningCents), own: has.eveningOwn, outside: has.eveningOutside, example: '1.00',
-      more: `${spent} was spent in the last 12 hours. An evening is the last 12 hours, whether or not the table was open. At the limit the app asks no paid service any more. `
+      more: `${spent} was spent in the last 12 hours.${has.overnight ? ` ${money(has.overnight)} of it is for work that is out overnight.` : ''} An evening is the last 12 hours, whether or not the table was open. At the limit the app asks no paid service any more. `
         + 'It can go over by one call that turns out dearer than its price said.' }),
     limitRow('press', ctx, { title: 'Most for one press without asking twice', now: dollars(has.pressCents), own: has.pressOwn, outside: has.pressOutside, example: '0.25',
       more: 'A press that costs more, or gives no price, asks you a second time before anything is sent.' }),
@@ -90,7 +91,7 @@ function books(ctx) {
       : 'Your books stay on this computer. Every work that reads them uses Here, whatever you choose for the others.'),
     whyNoKeys(ctx) ? null : el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(on), 'data-act': 'books-away', disabled: isBusy(),
       style: 'display:flex;margin-top:8px;text-align:left', onClick: flip }, 'Let a service read parts of my books'),
-    line(`With this on, parts of the book leave this computer and go to that company: a scene, a chapter, or the whole book, by what you press. With the whole book go the lines you kept in its scenes, your own too.${kept.length ? ` ${and(kept)} ${kept.length === 1 ? 'keeps' : 'keep'} it for up to ${Math.max(...caps.rungs.map((r) => r.keptDays || 0))} days.` : ''} `
+    line(`With this on, parts of the book leave this computer and go to that company: a scene, a chapter, or the whole book, by what you press. With the whole book go the lines you kept in its scenes, your own too. A few short passages of the book a campaign came from go along with the other written works too, to show how it is written.${kept.length ? ` ${and(kept)} ${kept.length === 1 ? 'keeps' : 'keep'} it for up to ${Math.max(...caps.rungs.map((r) => r.keptDays || 0))} days.` : ''} `
       + 'Many books may not be passed on. Whether you may is for you to know. Turned off, every service that was chosen for these works is let go.'),
     caps.ollamaElsewhere ? warning(`Your Ollama runs on another computer (${caps.ollamaElsewhere}), so this switch counts for it too.`)
       : line('A model in Ollama that runs at its own service, and an Ollama on another computer, count as leaving this one.')].filter(Boolean);
@@ -106,6 +107,7 @@ export function helpersPanel(ctx) {
     line('Automatic takes the first service that has a key: Anthropic first, then OpenAI. The model on this computer comes last, and works when there is no key. '
       + 'If you want it to do a work although you have a key, choose Ollama for that rung here, or for one job further down.'),
     ...ctx.caps.rungs.map((r) => rungRow(r, ctx)),
+    ...programs(ctx),
     ...books(ctx),
     kept.length ? line(`${and(names)}: the company keeps what is sent for up to ${Math.max(...kept.map((r) => r.keptDays))} days.`) : null,
     ...limits(ctx));

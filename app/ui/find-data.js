@@ -13,7 +13,7 @@
 
 import { classNamed, getState, plainLinks, refs, sources, watch } from '../core/store.js';
 import { compendium, compendiumWithCustom, db } from '../core/db.js';
-import { CAMPAIGN_KEY, castOf, listMaps, mapIsShown } from '../core/campaign.js';
+import { castOf, listMaps, mapIsShown, pickFrom } from '../core/campaign.js';
 import { CATEGORIES, describe, EVENT_TYPES, forCampaign, OF_A_RULE, wholeLog } from '../core/events.js';
 import { isShownPage, keepPages, pagesOf, partsOf, shownTo } from '../core/pages.js';
 import { QUICK_FOES } from '../core/fight.js';
@@ -354,10 +354,7 @@ function makeHeld(seat) {
   async function readCampaign() {
     await reading('places', () => db.list('campaigns'), (all) => {
       // As activeCampaign() picks it, but never from a list read before.
-      let last = null;
-      try { last = localStorage.getItem(CAMPAIGN_KEY); } catch { /* private mode */ }
-      const list = some(all);
-      me.campaign = list.find((c) => c.active) || list.find((c) => c.id === last) || list[0] || null;
+      me.campaign = pickFrom(some(all));
       drawCampaign();
       drawPeople();
       drawPages();

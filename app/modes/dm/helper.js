@@ -20,8 +20,8 @@
 import { el, getState, repaint, selfPainting, toast } from '../../core/store.js';
 import { go as openPlace } from '../../app.js';
 import * as session from '../../core/session.js';
-import { capabilitiesOn, dealName, generateText, inCents, lettersIn, onSpent, onTerms, spendSummary } from '../../core/providers.js';
-import { TABS, oddNumber } from '../../core/screen.js';
+import { capabilitiesOn, costWords, dealName, generateText, inCents, onSpent, onTerms, spendSummary } from '../../core/providers.js';
+import { TABS, oddNumber, wordsOf } from '../../core/screen.js';
 import { newId } from '../../core/pages.js';
 import { askSheet } from '../../ui/kit.js';
 import * as life from '../../ui/life-row.js';
@@ -35,9 +35,10 @@ import { OFFERS, foeNow, isFast, offerOf, offersFor, openIn, recapHere, rolled, 
 import { askLong, longOpen, longPart } from './long-work.js';
 import { lookAtLot, lotAtWork, lotWords, onLot } from './lots.js';
 import { cueNow } from './social.js';
+import { along, leavesToo, soundsLine } from './voice.js';
 import { lastNight } from './after.js';
 import { asDraft, madeLine } from './draft-keys.js';
-import { typing } from './desk-keys.js';
+import { askIsHere, typing } from './desk-keys.js';
 
 const CARD = 'data-helper';
 const DRAFTS = 'data-helper-drafts';
@@ -111,18 +112,23 @@ function dealOf(o, made = null) {
 /** The DM keeps to the model on this computer, and it is not running. Nothing goes to a service instead. */
 const hereIsOff = () => pref.here && knowsModels() && !canWrite();
 
+/** What of this moment has to do with how the book is written: the scene that goes along already is no sample of it. */
+const mannerOf = (o, f) => ({ not: o.scene && f.scene ? wordsOf(f.scene) : '', ...(o.manner?.(f) || {}) });
+/** "this scene of your book, and how your book is written, in a few words". What goes along stands before what else is said there. */
+const sends = (o, f) => o.words(f).leaves.replace(/(?:\. .*)?$/, (rest) => leavesToo(f.S.campaign, o.job, o.scene ? `${f.scene?.id} ${f.scene?.updatedAt}` : '', () => mannerOf(o, f)) + rest);
+
 /** [ "Quick, about 0.05 cents", "Sends only what you type" ] */
 const terms = (o, f, deal) => (deal === undefined ? ['Asking what it costs', ''] : !deal ? [hereIsOff() && !view.rung ? 'You chose this computer\'s model, and it does not run now. Start it, or press its button again to use a service' : 'No model is set up for this', '']
   : noRoom(deal) ? [`Tonight's limit of $${(night.most / 100).toFixed(2)} has no room for this`, 'Settings can raise it']
-  : deal.paid ? [`${rungName(deal)}, ${inCents(deal.cents)}`, `Sends only ${o.words(f).leaves}`] : !isHere(deal) ? ['Your Ollama on another computer, free', `Sends only ${o.words(f).leaves}`] : ['Here, free', 'Nothing leaves this computer']);
+  : deal.paid ? [`${rungName(deal)}, ${inCents(deal.cents)}`, `Sends only ${sends(o, f)}`] : !isHere(deal) ? ['Your Ollama on another computer, free', `Sends only ${sends(o, f)}`] : ['Here, free', 'Nothing leaves this computer']);
 
 /* ------------------------------------------------------------------ */
 /* one press                                                           */
 /* ------------------------------------------------------------------ */
 
 const costs = (got) => { const c = got.spend?.cents; return c ? ` It cost ${inCents(c)}.` : ''; };
-const readFirst = (words) => (deal) => askSheet('Read what is sent', (done) => el('div', { class: 'helper-read' }, el('p', { class: 'fine' }, `These words go to ${dealName(deal)}. It costs ${inCents(deal.cents)}.${deal.keptDays ? ` The company keeps them for up to ${deal.keptDays} days.` : ''}`),
-  el('blockquote', {}, words), el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(true) }, 'Send them')), 'Do not send');
+const readFirst = (words, too) => (deal) => askSheet('Read what is sent', (done) => el('div', { class: 'helper-read' }, el('p', { class: 'fine' }, `These words go to ${dealName(deal)}. ${costWords(deal)}${deal.keptDays ? ` The company keeps them for up to ${deal.keptDays} days.` : ''}`),
+  el('blockquote', {}, words), too ? fine(`With them goes ${too.replace(/^, and /, '')}.`) : null, el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(true) }, 'Send them')), 'Do not send');
 
 /**
  * Ask for one thing. A second press while it is under way sends nothing. `old` is the draft it takes the place of,
@@ -139,6 +145,10 @@ async function run(id, { typed = '', old = null, made: was = null, about = null,
   if (!held) { toast('The model is still writing', 'warn'); return; }
   const f = (here) => factsOf({ S, tab }, { here, typed: typed.trim().slice(0, LONG), only, kind, seed, old, about, scene });
   const asks = {};
+  const manners = {};
+  // How the book is written, that of the campaign the press was in.
+  const goes = (here) => (manners[here] ||= along(S.campaign, o.job, mannerOf(o, f(here))));
+  const promptOf = (ask) => (turn > 1 ? `${ask.prompt}\n\nThis is try number ${turn}. Make it another one.` : ask.prompt);
   const askFor = async (here) => {
     const g = f(here);
     if (!g.typed && o.needs?.(g)) return { refusal: 'Type a few words first. Nothing was sent.' };
@@ -154,6 +164,7 @@ async function run(id, { typed = '', old = null, made: was = null, about = null,
   let to = null;
   try {
     let since = 0;
+    let manner = null;
     let ask = await askFor(isHere(shown));
     if (ask.refusal) throw new Error(ask.refusal);
     const out = !isHere(shown) ? ask : await askFor(false);
@@ -162,11 +173,15 @@ async function run(id, { typed = '', old = null, made: was = null, about = null,
       ask = await askFor(isHere(deal));
       if (ask.refusal) return { ok: false, reason: ask.refusal };
       since = Date.now();
-      return generateText({ capability: o.job, agreed, rung: rung || undefined, system: ask.system, maxTokens: ask.maxTokens, temperature: ask.temperature, form: o.form,
-        prompt: turn > 1 ? `${ask.prompt}\n\nThis is try number ${turn}. Make it another one.` : ask.prompt });
-    }, { shown: anew ? was?.on || null : shown, rung, letters: out.refusal ? 0 : lettersIn(out.system + out.prompt), words: out.prompt || '', always: o.always === true, ask: o.always ? readFirst(out.prompt) : null });
+      manner = goes(isHere(deal));
+      return generateText({ capability: o.job, agreed, rung: rung || undefined, system: manner.system(ask.system), samples: manner.samples(deal), maxTokens: ask.maxTokens, temperature: ask.temperature, form: o.form,
+        prompt: promptOf(ask) });
+    }, { shown: anew ? was?.on || null : shown, rung, letters: out.refusal ? 0 : goes(false).letters(out.system, promptOf(out)), words: out.prompt || '', too: goes(false).leaves, always: o.always === true, ask: o.always ? readFirst(out.prompt, goes(false).leaves) : null });
     if (!got.ok) throw new Error(`${got.reason || 'The model did not answer.'}${costs(got)}`);
     const text = String(got.text || '').trim();
+    // What the DM typed, and the notes a recap is made of, may come back as they went.
+    const copied = manner.wrong(text, [typed, ask.known || '']);
+    if (copied) throw new Error(`${copied}${costs(got)}`);
     const g = f(isHere(got.deal));
     const made = madeBy(got, Date.now() - since, ask.from || o.words(g).from, typed.trim(), rung);
     const place = o.where?.(g) || tab;
@@ -443,6 +458,7 @@ function card() {
   const deal = dealOf(ask);
   const any = OFFERS.some((o) => o.job && couldDo(o.job));
   const known = knowsModels();
+  if (any) queueMicrotask(askIsHere);        // when it is drawn, and what had the hand has it again
   const lacking = fit.find((o) => rungOf(o) === 'here' && !dealOf(o));
   const lacks = !known ? null : !any ? missing('any', 'No model is set up. One on this computer is free and private. A key for a service makes it quick.')
     : lacking ? missing('here', `${lacking.words(f).title}: only with a model on this computer${lacking.book ? ', or when you let a service read your books' : ''}.`) : null;
@@ -454,6 +470,7 @@ function card() {
     any ? words('ask', { label: 'Ask in your own words', off: Boolean(writingNow()) || !deal || noRoom(deal), go: (typed) => run('ask', { typed }) }) : null,
     any ? el('p', { class: 'muted fine helper-terms' }, `${terms(ask, f, deal).filter(Boolean).join('. ')}.`, isHere(deal) && f.scene ? ' It reads the scene too.' : '', whoLine([...first, ask])) : null,
     lacks,
+    any ? el('div', { class: 'helper-sounds' }, soundsLine(S)) : null,
     el('div', { class: 'helper-free' }, el('span', { class: 'fine' }, 'No service:'),
       // It is there while it is chosen, also when that model is off: it is the way back.
       canWrite() || pref.here ? btn('This computer\'s model', () => { view.rung = ''; remember({ here: !pref.here }); said.clear(); repaint(CARD); stayHere(pref.here).then(() => now.S.redraw()); }, { pressed: pref.here, keep: 'helper:here' }) : null,

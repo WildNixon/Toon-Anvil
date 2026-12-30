@@ -17,7 +17,7 @@ export const tellFacts = (facts) => { known = facts; };
 export const fighter = (id) => state.combatants.find((c) => c.id === id) || null;
 export const heroOf = (c) => (c.kind === 'pc' && known.heroes.find((d) => d.id === c.characterId)) || null;
 
-const speedOf = (stat, d) => (stat ? stat.speed || '30 ft.'
+export const speedOf = (stat, d) => (stat ? stat.speed || '30 ft.'
   : d ? Object.entries(d.speeds || {}).filter(([, n]) => n).map(([how, n]) => `${how === 'walk' ? '' : `${how} `}${n} ft.`).join(', ') || '0 ft.' : null);
 
 /** "HP 41/68, AC 11, Speed 40 ft.", and what lies on them. */
@@ -30,13 +30,13 @@ export function numbers(c) {
     has: [has.join(', '), againstWords(now.conditions), c.concentrating && `Concentrating on ${c.concentrating}`, c.reacted && 'Reaction used'].filter(Boolean) };
 }
 
-/** Their attacks in a line each: "Greatclub +6, 2d8+4 bludgeoning". */
-export function attacks(c) {
-  const d = heroOf(c);
+/** Attacks in a line each, "Greatclub +6, 2d8+4 bludgeoning", of a hero as derive() has them or of a stat block. */
+export function attackLines({ d = null, stat = null }) {
   if (d) return (d.attacks || []).map((a) => `${a.name} ${sign(a.attackBonus)}, ${a.damage}${a.damageBonus ? sign(a.damageBonus) : ''}${a.damageTypes?.[0] ? ` ${a.damageTypes[0]}` : ''}`);
-  const stat = c.kind === 'pc' ? null : statOf(c, known.monsters);
   return stat ? readActions(stat).filter((a) => a.kind === 'attack').map((a) => `${a.name} ${sign(a.bonus)}, ${a.parts.map((p) => `${p.dice} ${p.type}`).join(' and ')}`) : [];
 }
+
+export const attacks = (c) => attackLines({ d: heroOf(c), stat: c.kind === 'pc' ? null : statOf(c, known.monsters) });
 
 /** "Spell slots: level 1, 3 of 4". */
 export function slotsLeft(d) {

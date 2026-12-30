@@ -156,7 +156,7 @@ async function call(path, body, { timeout = 60000 } = {}) {
     if (data.spend) tellSpent();
     if (!res.ok) {
       return { ok: false, reason: data.error || `server said ${res.status}`, status: res.status, askAgain: data.askAgain,
-        askTwice: data.askTwice, cents: data.cents, terms: data.terms, spend: data.spend };
+        askTwice: data.askTwice, waits: data.waits, cents: data.cents, terms: data.terms, spend: data.spend };
     }
     return { ok: true, ...data };
   } catch (err) {
@@ -193,13 +193,16 @@ export const letRecapsAway = (on) => change({ recapAway: on });
 /** May a service outside this computer read parts of the DM's books? Off until the DM says so. */
 export const letBooksAway = (on) => change({ booksAway: on });
 
-/** Several questions about one book, asked one after the other by the server (tools/lots.py). `body.do` is terms, start, stop or taken. */
+/**
+ * Several questions about one book, asked one after the other by the server (tools/lots.py), or sent to be done overnight
+ * (tools/overnight.py). `body.do` is terms, start, overnight, stop, taken or close.
+ */
 export const askLot = (body) => call('/api/lot', body);
-/** How far that is: the lot, null for none, or undefined when nobody said. */
-export async function lotNow() {
+/** How far they are: { lot, nights }, `lot` null for none, or undefined when nobody said. */
+export async function lotsNow() {
   try {
     const res = await fetch(`${serverBase()}/api/lot`, { headers: authHeaders() });
-    return res.ok ? (await res.json()).lot : undefined;
+    return res.ok ? await res.json() : undefined;
   } catch { return undefined; }
 }
 export const spentNow = () => tellSpent();
@@ -226,8 +229,17 @@ export function dealFor(caps, job, how = null) {
   return deal?.service ? deal : null;
 }
 
-/** "OpenRouter (Ink: Quill One)" */
-export const dealName = (deal) => `${deal.label}${deal.name ? ` (${deal.name})` : ''}`;
+/** Do the words leave this computer? A paid service has them, and so has an Ollama on another one, which is free. */
+export const goesOut = (deal) => Boolean(deal?.paid || deal?.away);
+
+/** "OpenRouter (Ink: Quill One)", "Ollama (quill:7b), on another computer" */
+export const dealName = (deal) => `${deal.label}${deal.name ? ` (${deal.name})` : ''}${deal.away ? ', on another computer' : ''}`;
+
+/** Who wrote it, for "Written by ...". */
+export const writerName = (deal) => (goesOut(deal) ? dealName(deal) : 'the model on this computer');
+
+/** "It costs: about 0.2 cents.", "It is free." */
+export const costWords = (deal) => (deal.cents === 0 ? 'It is free.' : `It costs: ${inCents(deal.cents)}.`);
 
 /** Whoever is sent to by the order of the lists and not by a choice is said so,
  * and so is a company that keeps what is sent. '' when there is neither. */
@@ -239,17 +251,21 @@ export const dealNotes = (deal) => [
 export const lettersIn = (words) => new TextEncoder().encode(words).length;
 
 const terms = (deal) => deal && { service: deal.service, model: deal.model, cents: deal.cents };
-const same = (a, b) => JSON.stringify(terms(a) || null) === JSON.stringify(terms(b) || null);
+// The same model may answer on another computer since: that is another place to send to.
+const same = (a, b) => JSON.stringify(terms(a) || null) === JSON.stringify(terms(b) || null) && Boolean(a?.away) === Boolean(b?.away);
 
 /**
- * Do a job that may be paid for, on terms the DM has seen.
+ * Do a job that may be paid for, or whose words may leave this computer, on terms the DM has seen.
  *
  * What a page knows can be hours old, and the choice made on another device
  * since. So it is read anew first, and `send` is given the terms to hand to the
  * server (and after them all that is known of who does it), which refuses when they are not the ones of that moment. The DM is
- * asked when `always`, or when the terms are not those `shown` beside the button.
+ * asked when `always`, or when the terms are not those `shown` beside the button. What stays on this computer is
+ * never asked about. An Ollama on another one is free, and is asked about all the same: goesOut().
  *
- * `letters` is how long the words are, for a job whose price goes by that, and
+ * `words` are what the DM reads that goes, and `too` what goes along with them: the `leaves` of along() in voice.js.
+ * `letters` is how long the words are, for a job whose price goes by that: a number, or a
+ * function of what the server says now, where it goes by a switch what is sent. And
  * `seconds` how long a sound is to be. `ask`
  * is another way to ask than the browser's own box, which cuts long words short.
  *
@@ -257,7 +273,7 @@ const same = (a, b) => JSON.stringify(terms(a) || null) === JSON.stringify(terms
  * generateText. A press dearer than the DM's limit for one is asked about a
  * second time, when the server says so.
  */
-export async function onTerms(job, send, { how = null, shown = null, words = '', always = false, letters = 0, seconds = 0, rung = null, ask: asking = null } = {}) {
+export async function onTerms(job, send, { how = null, shown = null, words = '', too = '', always = false, letters = 0, seconds = 0, rung = null, ask: asking = null } = {}) {
   let ask = always;
   for (let i = 0; i < 4; i += 1) {
     const before = cached;
@@ -267,9 +283,10 @@ export async function onTerms(job, send, { how = null, shown = null, words = '',
     // The same answer again is the same object, so that no screen is drawn for nothing.
     if (JSON.stringify(before) === JSON.stringify(caps)) cached = before;
     let deal = dealFor(caps, job, how);
-    if (rung || (deal?.paid && (letters || seconds))) {
+    const long = typeof letters === 'function' ? letters(caps) : letters;
+    if (rung || (deal?.paid && (long || seconds))) {
       try {
-        const query = new URLSearchParams({ ...(letters ? { letters } : {}), ...(seconds ? { seconds } : {}), ...(rung ? { rung } : {}) });
+        const query = new URLSearchParams({ ...(long ? { letters: long } : {}), ...(seconds ? { seconds } : {}), ...(rung ? { rung } : {}) });
         const res = await fetch(`${serverBase()}/api/providers?${query}`, { headers: authHeaders() });
         const said = await res.json();
         deal = dealFor(said, job, how);
@@ -277,9 +294,9 @@ export async function onTerms(job, send, { how = null, shown = null, words = '',
       } catch { deal = null; }
       if (!deal) return { ok: false, reason: 'The app did not give a price, so nothing was sent.' };
     }
-    if (deal?.paid && (ask || !same(deal, shown))) {
+    if (goesOut(deal) && (ask || !same(deal, shown))) {
       const yes = asking ? await asking(deal)
-        : window.confirm(`These words go to ${dealName(deal)}:\n\n${words}\n\nIt costs: ${inCents(deal.cents)}.${dealNotes(deal) ? `\n\n${dealNotes(deal)}\n\n` : ' '}Send them?`);
+        : window.confirm(`These words go to ${dealName(deal)}:\n\n${words}\n\n${too ? `With them goes ${too.replace(/^, and /, '')}.\n\n` : ''}${costWords(deal)}${dealNotes(deal) ? `\n\n${dealNotes(deal)}\n\n` : ' '}Send them?`);
       if (!yes) {
         return { ok: false, reason: 'Nothing was sent.' };
       }
@@ -323,7 +340,7 @@ export async function tryKey(service) {
  */
 export async function generateText({
   prompt, system = null, provider = null, maxTokens = 400, temperature = 0.9,
-  capability = null, agreed = undefined, rung = undefined, form = undefined,
+  capability = null, agreed = undefined, rung = undefined, form = undefined, samples = undefined,
 } = {}) {
   if (!prompt || !String(prompt).trim()) {
     return { ok: false, reason: 'nothing to write about' };
@@ -336,6 +353,8 @@ export async function generateText({
   // by the server, because otherwise a typo would pick the privacy policy.
   return call('/api/llm', {
     prompt, system, provider, maxTokens, temperature, capability, agreed, rung, form,
+    // Passages of the DM's book, in a field of their own: the server says whether they go.
+    samples,
   }, { timeout: 130000 });     // longer than the server waits: an answer is paid for
 }
 

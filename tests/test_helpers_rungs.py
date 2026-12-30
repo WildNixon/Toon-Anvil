@@ -91,7 +91,7 @@ class WhichModel(Rungs, LiveServer):
         self.assertEqual(self.press(VOICE).status, 200)
         self.assertEqual(self.press(IDEA).status, 200)
         self.assertEqual(self.models(), ["ink/quill-1", "claude-sonnet-5-6"], "only that rung")
-        self.assertAlmostEqual(self.will("npc_voice")["cents"], 120 * 2e-4 + 180 * 1e-3)
+        self.assertAlmostEqual(self.will("npc_voice")["cents"], 850 * 2e-4 + 180 * 1e-3)
         self.rung("quick")
         self.assertEqual(self.will("npc_voice")["model"], "claude-haiku-5-5")
 
@@ -293,7 +293,7 @@ class Limits(Rungs, LiveServer):
 
     def test_a_long_press_is_held_to_what_it_will_cost(self):
         """The usual press fits, and this one is known not to."""
-        long = {**IDEA, "prompt": "well " * 30000, "rung": "deepest"}
+        long = {**IDEA, "prompt": "well " * 75000, "rung": "deepest"}
         deal = self.will("dm_scene_idea", rung="deepest")
         agreed = {**{k: deal[k] for k in ("service", "model", "cents")}, "twice": {"cents": 9999}}
         for spent, limit, name in ((98, 100, "overEvening"), (0, 98 + 100, "overBudget")):
@@ -310,7 +310,7 @@ class Limits(Rungs, LiveServer):
 
     def test_a_long_press_nobody_answered_counts_as_long(self):
         self.limit(spend.EVENING_ENV, 100_000)
-        long = {**IDEA, "prompt": "well " * 30000, "rung": "deepest"}
+        long = {**IDEA, "prompt": "well " * 75000, "rung": "deepest"}
         deal = self.will("dm_scene_idea", rung="deepest")
         self.box.hangs = True
         self.post("/api/llm", {**long, "agreed": {**{k: deal[k] for k in ("service", "model", "cents")}, "twice": {"cents": 9999}}})

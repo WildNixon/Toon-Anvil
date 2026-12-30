@@ -157,6 +157,19 @@ plan; none of its rules are carried over here. Drawing 9.
 | 1366 by 768, screens long | 2.5 | 1.9 | 1.2 | 1.2 | 1.3 |
 | 1920 by 1080, screens long | 1.3 | 1.0 | 1.0 | 1.0 | 1.0 |
 
+**Built (D5a), measured with a full evening:** a long text to read aloud, six checks, five people of
+the scene, eight in the fight and a party of five. Screens long, before and after:
+
+| While a session runs | Main | Combat | Out of combat | Talk | Campaign: a place, a region, the world |
+|---|---|---|---|---|---|
+| 1366 by 768 | 4.5 to 1 | 3.2 to 1 | 3.4 to 1 | 1.7 to 1 | 1.9, 1.5 and 2.3 to 1 |
+| 1920 by 1080 | 2.0 to 1 | 1.5 to 1 | 1.9 to 1 | 1.2 to 1 | 1.2, 1.2 and 1.7 to 1 |
+
+A long text scrolls in its own box, and what is read now and then is in a fold that says what is in it.
+Set up is still a long page: it is work done at leisure. It has no third column, for the work needs the
+width, and is as long as it was. A browser leaves about 650 of the 768: there the bars at the top and the
+rows stand closer, and the same things are in sight. tests/test_desk_fits.py measures all of it.
+
 So a large screen is nearly right already, and the small laptop is where the DM scrolls in the
 middle of a fight. The app already has keys for the five tabs, next turn, harm, heal, conditions
 and calling a save.

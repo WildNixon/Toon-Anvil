@@ -203,6 +203,7 @@ def save_job(job, service=None, model=None) -> None:
             raise NotSaved("That service cannot do this job." if service not in cap["providers"] or service not in KEYS
                            else "Recaps stay on this computer. Turn on the switch for them first." if _reads_evening(cap)
                            else "Your books stay on this computer. Turn on the switch for them first." if _reads_books(cap)
+                           else "This reads your book and the record of your evenings, so they stay on this computer. Turn on both switches first." if _reads_both(cap)
                            else "That service cannot do this job.")
         if service in KEYS and not key_for(KEYS[service]):
             raise NotSaved(f"{SERVICE[service]} has no key yet.")
@@ -259,13 +260,13 @@ def rung_choice(rung) -> dict | None:
 def save_recap_away(on) -> None:
     """May a service outside this computer smooth recaps? Turning it on sends
     nothing and chooses nobody. Turning it off lets a chosen service go."""
-    _save_switch(AWAY, RECAP_JOBS, on)
+    _save_switch(AWAY, RECAP_JOBS + WHOLE_JOBS, on)
 
 
 def save_books_away(on) -> None:
     """May a service outside this computer read parts of the DM's books? The same
     way: on sends nothing, and off lets go of every service that was chosen for it."""
-    _save_switch(BOOKS_AWAY, BOOK_JOBS, on)
+    _save_switch(BOOKS_AWAY, BOOK_JOBS + WHOLE_JOBS, on)
 
 
 def _save_switch(name: str, over: tuple, on) -> None:
@@ -460,7 +461,7 @@ def rung_services(rung) -> tuple:
 def _rung_of(cap: dict) -> str:
     """The rung of a job when nobody says another. The DM's own words stay here,
     and a book does until the DM turns its switch on."""
-    return HERE if cap.get("contentClass") == "user" and not (_reads_books(cap) and books_away()) else cap.get("rung") or "steady"
+    return HERE if cap.get("contentClass") == "user" and not _goes_by_rung(cap) else cap.get("rung") or "steady"
 
 
 def _typical(row: dict) -> dict:
@@ -676,7 +677,8 @@ def _must_stay(cap: dict, service, model, sure: bool = False) -> str | None:
     asked anew which models it has, and one it does not name is refused."""
     if cap.get("contentClass") != "user" or service != "ollama" or _let_out(cap):
         return None
-    switch = " The switch for books in Settings, under Helpers, counts for it too." if _reads_books(cap) \
+    switch = " The switches for books and for recaps in Settings count for it too." if _reads_both(cap) \
+        else " The switch for books in Settings, under Helpers, counts for it too." if _reads_books(cap) \
         else " The switch for recaps in Settings counts for it too." if _reads_evening(cap) else " This one sends your own writing, so it may not go there."
     if not _ollama_here():
         return f"Your Ollama runs on another computer ({_shown(_ollama_base())}). Nothing was sent.{switch}"
@@ -915,11 +917,11 @@ FREE_TRY = ("openrouter", "retrodiffusion")
 LOCAL_LLM = ("ollama",)
 LOCAL = ("ollama", "sd-local")
 
-# The two jobs that read the record of an evening, the DM's own words, and may
+# The jobs that read the record of an evening, the DM's own words, and may
 # leave this computer when the DM has turned that on. Named here and not in the
 # catalogue: no other job can be let out by a line in a file.
 RECAP = "session_recap"
-RECAP_JOBS = (RECAP, "what_changed")
+RECAP_JOBS = (RECAP, "what_changed", "campaign_fates")
 AWAY = "recapAway"                          # among the choices of JOBS; only a true `true` is on
 
 # The works that read a book, which has a switch of its own. Each is marked
@@ -927,6 +929,41 @@ AWAY = "recapAway"                          # among the choices of JOBS; only a 
 # A foe that is not of the free rules is the DM's own words, or a book's.
 BOOK_JOBS = ("dm_screen_draft", "dm_chapter_draft", "dm_book_holes", "dm_fit_fight", "foe_turn_own", "three_ways_book")
 BOOKS_AWAY = "booksAway"                    # beside the other one, and as strict
+# What reads the book and the record of the evenings together. It is in neither list
+# above, because one switch is not enough for it: it takes both.
+WHOLE_JOBS = ("campaign_check",)
+
+
+# The works that write in the manner of the campaign's book (MANNER in app/core/book-voice.js). The
+# page may send a few short passages of that book beside each, in a field of their own.
+MANNER = ("dm_screen_draft", "dm_chapter_draft", "dm_scene_idea", "npc_voice", "small_things", "three_ways",
+          "three_ways_book", "session_recap", "dm_ask", "social_cue", "campaign_fates", "campaign_check")
+MOST_SAMPLES = 8000                         # letters of them
+
+
+def samples_wrong(cap_id, samples) -> str | None:
+    """Why this is nothing that may be sent as passages, or None."""
+    if not isinstance(samples, str) or len(samples.encode("utf-8", "replace")) > MOST_SAMPLES:
+        return "The passages of your book are too long to send. Nothing was sent."
+    if cap_id not in MANNER:
+        return "This work takes no passages of a book. Nothing was sent."
+    return None
+
+
+def samples_go(now: dict) -> bool:
+    """May passages of the DM's book go with a request to this service and model?
+    Only the switch for books lets them out, whatever the job: the one for recaps
+    does not. A model on this computer may have them, and it is asked anew
+    whether it is one, for a model can be exchanged for one that runs elsewhere."""
+    if books_away():
+        return True
+    return now.get("service") == "ollama" and _at_home(_ollama_base()) \
+        and (row := _ollama_row(now.get("model"), _ollama_rows(fresh=True))) is not None and not _runs_elsewhere(row, now.get("model"))
+
+
+def with_samples(system: str | None, samples: str) -> str:
+    """The same as joinSystem() of the page, or the two do not agree on the price."""
+    return "\n\n".join(x for x in (system, samples) if x)
 
 
 def recap_away() -> bool:
@@ -950,9 +987,19 @@ def _reads_evening(cap: dict) -> bool:
     return cap.get("id") in RECAP_JOBS
 
 
+def _reads_both(cap: dict) -> bool:
+    return cap.get("id") in WHOLE_JOBS
+
+
 def _let_out(cap: dict) -> bool:
     """Has the DM said that the words of this job may leave this computer?"""
-    return (_reads_evening(cap) and recap_away()) or (_reads_books(cap) and books_away())
+    return (_reads_evening(cap) and recap_away()) or _goes_by_rung(cap)
+
+
+def _goes_by_rung(cap: dict) -> bool:
+    """Is it let out, and done on its own rung then without anybody being chosen for it? A book is.
+    The record of an evening alone is not: for that the DM chooses somebody."""
+    return (_reads_books(cap) and books_away()) or (_reads_both(cap) and cap.get("book") is True and books_away() and recap_away())
 
 
 def _may_do(cap: dict, service) -> bool:
@@ -1404,8 +1451,8 @@ def _done_by(cap_id: str | None, cap: dict) -> tuple[str | None, str | None, str
     service, model = choice["service"], choice.get("model")
     who = SERVICE.get(service, service)
     if not _may_do(cap, service):
-        switch = _reads_evening(cap) or _reads_books(cap)
-        return None, None, (f"{'Recaps' if _reads_evening(cap) else 'Your books'} stay on this computer, so {who} is not used. Settings can change that."
+        switch = _reads_evening(cap) or _reads_books(cap) or _reads_both(cap)
+        return None, None, (f"{'Your book and your evenings' if _reads_both(cap) else 'Recaps' if _reads_evening(cap) else 'Your books'} stay on this computer, so {who} is not used. Settings can change that."
                             if switch and service in KEYS and service in cap["providers"]
                             else f"{who} cannot do this job. Choose another in Settings.")
     if service in KEYS and not key_for(KEYS[service]):
@@ -1434,8 +1481,8 @@ def plan(cap_id: str | None, how: str, provider: str | None = None, seconds: flo
         row = rung_row(rung)
         if how != "text" or not cap_id or cap.get("internal") or not row:
             refusal = "That is not a rung for this job. Nothing was sent."
-        elif cap.get("contentClass") == "user" and rung != HERE and not (_reads_books(cap) and books_away()):
-            refusal = STAYS if _reads_books(cap) else "This one sends your own writing, so only a model on this computer may do it."
+        elif cap.get("contentClass") == "user" and rung != HERE and not _goes_by_rung(cap):
+            refusal = STAYS if _reads_books(cap) else STAYS_BOTH if _reads_both(cap) else "This one sends your own writing, so only a model on this computer may do it."
         elif secrets_damaged():
             refusal = _done_by(cap_id, cap)[2]
         else:
@@ -1467,6 +1514,8 @@ def plan(cap_id: str | None, how: str, provider: str | None = None, seconds: flo
             model, name = _behind(row, service) if row else (None, None)
         if not service and _reads_books(cap):
             return {"refusal": STAYS if not books_away() else "No model is set up for this. Start Ollama, or add a key in Settings."}
+        if not service and _reads_both(cap):
+            return {"refusal": STAYS_BOTH if not _goes_by_rung(cap) else "No model is set up for this. Start Ollama, or add a key in Settings."}
         if not service and local_only:
             # Deliberately NOT falling back to a hosted model. This capability
             # carries the user's own writing, and the whole point of the rule is
@@ -1517,13 +1566,15 @@ def plan(cap_id: str | None, how: str, provider: str | None = None, seconds: flo
             "name": choice.get("name") or name or model, "rung": None if chosen or how != "text" else rung, "cents": None if cents is None else cents * longer,
             "longer": longer, "paid": service in KEYS,
             # Free, and not here all the same: the page must not say that nothing leaves.
-            **({"away": True} if how == "text" and _goes_away(service, model) else {}),
+            **({"away": True} if (how == "text" and _goes_away(service, model)) or (service == "sd-local" and not _at_home(_sd_base())) else {}),
             "automatic": bool(how == "text" and service in KEYS and not chosen and cap_id != "connector_test" and not rung_choice(rung)),
             **_kept_for(price_of(service, model, prices) if how == "text" else None)}
 
 
 STAYS = ("This reads your book, so only a model on this computer may do it. Start Ollama and pull a model, "
          "or let a service read parts of your books: Settings, under Helpers.")
+STAYS_BOTH = ("This reads your book and the record of your evenings, so only a model on this computer may do it. Start Ollama and pull "
+              "a model, or turn on two switches in Settings: the one for books, under Helpers, and the one for recaps.")
 
 
 def _dearer(service: str, model: str | None, prices: dict, tokens: float) -> float:
@@ -1676,6 +1727,40 @@ def _try_retro() -> dict:
             "leftCents": None if left is None else left * 100}
 
 
+def anthropic_ask(model: str, prompt: str, *, max_tokens: int, effort: str, system: str | None = None, book: str | None = None,
+                  schema: dict | None = None, remember: bool = True) -> dict:
+    """What Anthropic is sent for one question, at once or overnight. `remember`:
+    a book is to be found again by the next question. Room to think comes on top of `max_tokens`."""
+    # No temperature: this version of the API refuses one.
+    payload = {
+        "model": model, "max_tokens": max_tokens + ROOM_BY_EFFORT[effort],
+        "messages": [{"role": "user", "content": prompt if not book else [
+            {"type": "text", "text": book, **({"cache_control": {"type": "ephemeral"}} if remember else {})},
+            {"type": "text", "text": prompt}]}],
+    }
+    how = {} if re.search(r"claude-3|(haiku|sonnet)-4-5|(opus|sonnet)-4-(0|1|2025)", model) else {"effort": effort}
+    if schema:
+        how["format"] = {"type": "json_schema", "schema": schema}
+    if how:
+        payload["output_config"] = how
+    if system:
+        payload["system"] = system
+    return payload
+
+
+def anthropic_said(data: dict, model: str, cap_id: str | None) -> dict:
+    """An answer of theirs, whichever way it came: as generate_text() gives it back."""
+    u = data.get("usage") or {}
+    text = "".join(b.get("text", "") for b in data.get("content") or [] if b.get("type") == "text")
+    out = {"provider": "anthropic", "model": model, "capability": cap_id,
+           "usage": _usage(u.get("input_tokens"), u.get("output_tokens"),
+                           u.get("cache_read_input_tokens"), u.get("cache_creation_input_tokens"))}
+    why = data.get("stop_reason")
+    if not isinstance(why, str) or why not in STOPPED or (why == "max_tokens" and cap_id == "connector_test"):
+        return _told(out, text)
+    return _stopped(out, why, bool(text.strip()))
+
+
 def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens: int = 400,
                   temperature: float = 0.9, cap_id: str | None = None, *, book: str | None = None,
                   schema: dict | None = None, line: Line | None = None) -> dict:
@@ -1726,31 +1811,8 @@ def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens:
                          data.get("response"), cut=data.get("done_reason") == "length")
 
         if chosen == "anthropic":
-            # No temperature: this version of the API refuses one.
-            payload = {
-                "model": model, "max_tokens": max_tokens + thinking,
-                "messages": [{"role": "user", "content": prompt if not book else [
-                    {"type": "text", "text": book, "cache_control": {"type": "ephemeral"}},
-                    {"type": "text", "text": prompt}]}],
-            }
-            how = {} if re.search(r"claude-3|(haiku|sonnet)-4-5|(opus|sonnet)-4-(0|1|2025)", model) else {"effort": effort}
-            if schema:
-                how["format"] = {"type": "json_schema", "schema": schema}
-            if how:
-                payload["output_config"] = how
-            if system:
-                payload["system"] = system
-            data = _whole(chosen, f"{ANTHROPIC_URL}/messages", payload, _anthropic_headers(), line, SILENCE if line else TIMEOUT)
-            u = data.get("usage") or {}
-            text = "".join(b.get("text", "") for b in data.get("content", [])
-                           if b.get("type") == "text")
-            out = {"provider": chosen, "model": model, "capability": cap_id,
-                   "usage": _usage(u.get("input_tokens"), u.get("output_tokens"),
-                                   u.get("cache_read_input_tokens"), u.get("cache_creation_input_tokens"))}
-            why = data.get("stop_reason")
-            if not isinstance(why, str) or why not in STOPPED or (why == "max_tokens" and cap_id == "connector_test"):
-                return _told(out, text)
-            return _stopped(out, why, bool(text.strip()))
+            payload = anthropic_ask(model, prompt, max_tokens=max_tokens, effort=effort, system=system, book=book, schema=schema)
+            return anthropic_said(_whole(chosen, f"{ANTHROPIC_URL}/messages", payload, _anthropic_headers(), line, SILENCE if line else TIMEOUT), model, cap_id)
 
         messages = ([{"role": "system", "content": system}] if system else []) + [
             {"role": "user", "content": f"{book}\n\n{prompt}" if book else prompt}]

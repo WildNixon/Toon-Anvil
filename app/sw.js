@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.17.0';
+const VERSION = 'toon-anvil-v3.18.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -35,9 +35,9 @@ const SHELL = [
   './index.html',
   './app.js',
   './manifest.webmanifest',
-  './icons/helm-32.png',
-  './icons/helm-180.png',
-  './icons/helm-192.png',
+  './icons/forge-32.png',
+  './icons/forge-180.png',
+  './icons/forge-192.png',
   './ui/design.css',
   './ui/class-themes.css',
   './ui/classes.js',
@@ -72,6 +72,7 @@ const SHELL = [
   './ui/frame-pack.css',
   './modes/sheet/phone.js',
   './modes/chronicle/phone.js',
+  './modes/chronicle/kept.js',
   './modes/rp/phone.js',
   './modes/table/phone.js',
   './modes/pack/phone.js',
@@ -161,6 +162,12 @@ const SHELL = [
   './core/live.js',
   './core/rng.js',
   './core/campaign.js',
+  './core/campaign-file.js',
+  './core/campaign-works.js',
+  './core/campaign-folder.js',
+  './core/world-file.js',
+  './core/awake.js',
+  './core/spoken.js',
   './core/tablerules.js',
   './core/trackers.js',
   './core/falls.js',
@@ -275,6 +282,7 @@ const SHELL = [
   './modes/dm/after.js',
   './modes/dm/long-work.js',
   './modes/dm/lots.js',
+  './modes/dm/voice.js',
   './modes/dm/helper.js',
   './modes/dm/side.js',
   './modes/dm/row-menu.js',
@@ -286,11 +294,21 @@ const SHELL = [
   './modes/dm/screen-main.js',
   './modes/dm/bench.js',
   './modes/dm/bring-in.js',
+  './modes/dm/world-bring.js',
+  './modes/dm/spoken-note.js',
   './modes/dm/get-ready.js',
+  './modes/dm/wind-down.js',
+  './modes/dm/campaign-acts.js',
   './modes/dm/next-form.js',
   './modes/dm/screen-scene.js',
   './modes/dm/screen-campaign.js',
   './modes/dm/screen.css',
+  './modes/dm/desk-fit.css',
+  './modes/dm/desk-fit.js',
+  './modes/dm/desk-read.js',
+  './modes/dm/columns.js',
+  './modes/dm/pointing.js',
+  './core/book-voice.js',
   './core/book-works.js',
   './core/play-works.js',
   './core/fit.js',
@@ -304,6 +322,7 @@ const SHELL = [
   './modes/dm/suggested.js',
   './modes/dm/prep.js',
   './modes/dm/tonight.js',
+  './modes/dm/whole-check.js',
   './core/prep.js',
   './core/recap.js',
   './core/nextsession.js',
@@ -408,6 +427,7 @@ const SHELL = [
   './modes/settings/keys.js',
   './modes/settings/jobs.js',
   './modes/settings/helpers.js',
+  './modes/settings/free.js',
   './homebrew/parse-content.js',
   // Found by the gym's import-graph walk the first time it ran: perf.js is
   // a STATIC import of app.js, so an install that had never loaded it would
@@ -638,11 +658,14 @@ const SHELL = [
   './assets/art/species/orc-male.png',
   './assets/art/species/tiefling-female.png',
   './assets/art/species/tiefling-male.png',
-  './assets/logo/mark-dm.svg',
-  './assets/logo/mark-player.svg',
-  './assets/logo/stacked-player.svg',
-  './assets/logo/words-dm.svg',
-  './assets/logo/words-player.svg',
+  './assets/logo/forge-mark-dm.svg',
+  './assets/logo/forge-mark-player.svg',
+  './assets/logo/forge-stacked-player-light.svg',
+  './assets/logo/forge-stacked-player.svg',
+  './assets/logo/forge-words-dm-light.svg',
+  './assets/logo/forge-words-dm.svg',
+  './assets/logo/forge-words-player-light.svg',
+  './assets/logo/forge-words-player.svg',
 ];
 
 self.addEventListener('install', (event) => {

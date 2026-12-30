@@ -457,15 +457,35 @@ export const withCounts = (page, foes) => {
   const own = runOf(page).counts;
   return own && typeof own === 'object' ? foes.map((f) => (Number.isInteger(own[f.id]) && own[f.id] >= 0 && own[f.id] <= 20 ? { id: f.id, count: own[f.id] } : f)) : foes;
 };
+const holeId = (page, kind, text) => `hole-${longHash(`${page.id}\n${kind}\n${cut(text, 300).toLowerCase()}`)}`;
 /** What a model noticed: it waits beside what waits already. Of what waits the oldest goes when there is too much. What the DM kept stays. */
 export const putNoticed = (page, found, made = null) => {
   const had = noticedOf(page);
-  const mine = found.filter((x) => Object.hasOwn(HOLES, x.kind) && cut(x.text, 300)).map((x) => ({ id: `hole-${longHash(`${page.id}\n${x.kind}\n${cut(x.text, 300).toLowerCase()}`)}`, kind: x.kind, text: cut(x.text, 300), ...madeOf(made) }));
+  const mine = found.filter((x) => Object.hasOwn(HOLES, x.kind) && cut(x.text, 300)).map((x) => ({ id: holeId(page, x.kind, x.text), kind: x.kind, text: cut(x.text, 300), ...madeOf(made) }));
   const all = [...had, ...mine.filter((x, i) => ![...had, ...mine.slice(0, i)].some((h) => h.id === x.id))];
   const waits = all.filter((x) => !x.kept).slice(-MOST_NOTICED);
   return { ...page, noticed: all.filter((x) => x.kept || waits.includes(x)) };
 };
 const MOST_NOTICED = 20;
+/**
+ * `page` is `was` under another id: a copy. The ids of what is open are made of the page's, so they are worked
+ * out anew, and what was filled, left out, drafted or noticed there stays so. The links in its words may
+ * have changed with it, so the first gap of the one is the first of the other, and not the one with the same words.
+ */
+export function gapsMoved(was, page) {
+  const to = new Map();
+  const other = (x) => (to.has(x?.id) ? { ...x, id: to.get(x.id) } : x);
+  const now = { ...page };
+  const seen = noticedOf(page);
+  noticedOf(was).forEach((x, i) => { if (x.id === holeId(was, x.kind, x.text)) to.set(x.id, holeId(page, seen[i].kind, seen[i].text)); });
+  if (Array.isArray(page.noticed)) now.noticed = page.noticed.map(other);
+  const mine = gapsOf(now);
+  gapsOf(was).forEach((g, i) => { if (mine[i]?.kind === g.kind) to.set(g.id, mine[i].id); });
+  if (Array.isArray(page.drafts)) now.drafts = page.drafts.map(other);
+  const { lines, skip } = runOf(page);
+  if (Array.isArray(lines) || Array.isArray(skip)) now.run = { ...page.run, ...(Array.isArray(lines) ? { lines: lines.map(other) } : {}), ...(Array.isArray(skip) ? { skip: skip.map((id) => to.get(id) || id) } : {}) };
+  return now;
+}
 export const keepNoticed = (page, id) => ({ ...page, noticed: noticedOf(page).map((x) => (x.id === id ? { ...x, kept: true } : x)) });
 export const dropNoticed = (page, id) => ({ ...page, noticed: without(noticedOf(page), id) });
 export const draftsOf = (page) => list(page?.drafts).filter((d) => d && typeof d === 'object' && typeof d.id === 'string' && str(d.text).trim());
@@ -530,6 +550,8 @@ export function oddNumber(draft, known = '') {
   }
   return null;
 }
+/** Those numbers alone, in few words: ["DC 14", "200 gp"]. */
+export const numbersSaid = (text) => [...new Set(NUMBERS.flatMap(([kind, how]) => numbersIn(text, how).map(({ n }) => (kind === 'a DC' ? `DC ${n}` : kind === 'a price' ? `${n} gp` : `${n} hit points`))))];
 /** What a draft for this scene may say of them: what the page has, what the DM kept, and the usual DC. */
 export const numbersOf = (page, level = 1) => [`DC ${usualDc(level)}`, page ? wordsOf(page) : '', ...linesOf(page).map((l) => l.text)].join('\n');
 

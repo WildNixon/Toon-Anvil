@@ -123,6 +123,7 @@ from table import (PICTURE_FIELD, PICTURE_TYPES, Damaged, FileBusy,  # noqa: E40
                    light_record, list_map, patiently, picture_of, plain_json, read_map, read_page,
                    read_record, set_aside, write_whole)
 import buying  # noqa: E402
+import ending  # noqa: E402
 import landing  # noqa: E402
 import giving  # noqa: E402
 import shape  # noqa: E402
@@ -527,6 +528,7 @@ def restore_events(events: list[dict]) -> int:
 
     DATA.mkdir(parents=True, exist_ok=True)
     with _write_lock:
+        together.mend(DATA)
         have = Counter(key(ev) for ev in read_events(lambda _: True, 0))
         new = []
         for ev in events:
@@ -680,6 +682,10 @@ def change_together(mod, who: dict | None, ident: str, records: dict, lines: lis
     nothing could be written.
     """
     files, now = {}, write_stamp()
+    why = next(filter(None, (ending.shut(DATA, kind, rid, rec) for (kind, rid), rec in records.items())), None) \
+        or ending.shut_lines(DATA, lines)       # a shop's sale is a line and no record of the shop
+    if why:
+        raise together.Refused(why, 403)
     for (kind, rid), rec in records.items():
         if kind in table.PACKS:
             rec = table.plain_veils(rec)
@@ -1286,8 +1292,13 @@ def restore_copy(kind: str, rid: str, day: str, clock: str = "") -> tuple[dict, 
             pass
         except Damaged:
             set_aside(path, damaged_dir())
+        why = ending.shut(DATA, kind, rid, now, rec)
+        if why and (now is not None or kind != "campaigns"):
+            raise together.Refused(why, 403)
         if now is not None:
             keep_replaced(kind, rid, path)
+            if kind == "campaigns":
+                ending.keep_ours(now, rec)     # an old copy does not put it away again
         if kind == "campaigns":
             # One campaign is being played at a time: the one being played now.
             rec["active"] = bool(now.get("active")) if now else bool(rec.get("active")) \
@@ -2953,6 +2964,10 @@ class Handler(SimpleHTTPRequestHandler):
             except Damaged:
                 damaged = True
             mod = self._table()
+            # A backup that is put back is as it was, also what was put away.
+            shut = None if "restore" in query and not player else ending.shut(DATA, parts[1], rid, stored, payload)
+            if parts[1] == "campaigns" and ("restore" not in query or player):
+                ending.keep_ours(stored, payload)
             live = _live_talk(parts[1], stored)    # before what was changed is laid into it
             linked = 0
             if stored is not None and (seen := self._reads(stored, me)) != stored:
@@ -3017,6 +3032,8 @@ class Handler(SimpleHTTPRequestHandler):
                               "can be put back in Settings.", "damaged": True}, 409)
             if not allowed:
                 return self._send_json(*refusal)
+            if shut:
+                return self._send_json({"error": shut}, 403)
             if parts[1] == "characters" and (wrong := shape.impossible_in_hero(payload, keys, before)):
                 return self._send_json({"error": f"not saved: the hero's {wrong}"}, 400)
             if held is not None:
@@ -3148,6 +3165,15 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": "bad json body"}, 400)
             return self._land(payload)
 
+        if parsed.path == "/api/campaign":
+            payload = self._read_json()          # drain before judging
+            allowed, err = self._dm_or_solo("only the DM decides about a campaign")
+            if not allowed:
+                return self._send_json(*err)
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            return self._campaign_act(payload)
+
         if parsed.path == "/api/copies/restore":
             payload = self._read_json()          # drain before judging
             allowed, err = self._dm_or_solo("only the DM can put back a daily copy")
@@ -3168,6 +3194,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": "that copy is not kept any more"}, 404)
             except Damaged:
                 return self._send_json({"error": "that copy is damaged too"}, 409)
+            except together.Refused as no:
+                return self._send_json({"error": no.words}, no.status)
             # Authorless: every screen has to read it again, the asker's too.
             self._rules_told(rid, shown, None)
             return self._send_json({"ok": True, "id": rid, "updatedAt": rec["updatedAt"],
@@ -3406,6 +3434,9 @@ class Handler(SimpleHTTPRequestHandler):
                 # goes through safe_id because it becomes part of the record
                 # other seats read; the name is display-only and table.py
                 # trims it.
+                camp = ending.campaigns(DATA).get(safe_id(str(payload.get("campaignId") or "")))
+                if camp and camp[2]:
+                    return self._send_json({"error": f"{camp[0]} is put away. Take it out again to play it."}, 409)
                 out = mod.open_table(
                     payload.get("name") or "DM",
                     campaign_id=safe_id(str(payload.get("campaignId") or ""))
@@ -3607,6 +3638,21 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": wrong}, 400)
             return self._send_json({"ok": True, "sounds": soundpack.listing(DATA / "sounds", whole=True)})
 
+        if parsed.path == "/api/spoken":
+            # The DM's own spoken note, for a program on this computer (tools/spoken.py).
+            payload = self._read_json()          # drain before judging
+            allowed, err = self._dm_or_solo("only the DM has notes written down")
+            if not allowed:
+                return self._send_json(*err)
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            tools_on_path()
+            import spoken                                  # noqa: PLC0415
+            try:
+                return self._send_json({"ok": True, "text": spoken.write_down(payload.get("sound"))})
+            except spoken.Refused as no:
+                return self._send_json({"error": no.words}, no.status)
+
         if parsed.path == "/api/lot":
             # Several questions about one book, one after the other (tools/lots.py).
             payload = self._read_json()
@@ -3618,9 +3664,14 @@ class Handler(SimpleHTTPRequestHandler):
             tools_on_path()
             import connectors                              # noqa: PLC0415
             import lots                                    # noqa: PLC0415
+            import overnight                               # noqa: PLC0415
             try:
-                does = payload.get("do")
-                if does == "terms":
+                does, night = payload.get("do"), str(payload.get("id")).startswith("night-")
+                if does == "overnight":
+                    out = overnight.send(payload)
+                elif night and does in ("stop", "taken", "close"):
+                    out = overnight.taken(payload["id"], payload.get("n"), payload) if does == "taken" else getattr(overnight, does)(payload["id"])
+                elif does == "terms":
                     out = lots.terms(payload)
                 elif does == "start":
                     out = lots.start(payload)
@@ -3628,6 +3679,8 @@ class Handler(SimpleHTTPRequestHandler):
                     out = lots.stop(payload.get("id"))
                 elif does == "taken":
                     out = lots.taken(payload.get("id"), payload.get("n"), payload)
+                elif does == "close":
+                    out = lots.close(payload.get("id"), payload.get("lose"))
                 else:
                     raise lots.Refused("That is not something the helper can be asked. Load the page again.")
             except lots.Refused as no:
@@ -3685,10 +3738,22 @@ class Handler(SimpleHTTPRequestHandler):
             # Who does it NOW. A page can be hours old, and the choice made on
             # another device since: words and money go only to the service and
             # model, at the price, that the page says it showed.
-            now = connectors.plan(
-                cap_id, how, payload.get("provider"), seconds,
-                letters=len(f"{system or ''}{prompt}".encode("utf-8", "surrogatepass")),
-                rung=payload.get("rung"))
+            def planned():
+                return connectors.plan(
+                    cap_id, how, payload.get("provider"), seconds,
+                    letters=len(f"{system or ''}{prompt}".encode("utf-8", "surrogatepass")),
+                    rung=payload.get("rung"))
+            now = planned()
+            # Passages of the DM's book, to show how it is written. The page only hands them
+            # over: whether they go is decided here, for whoever does it at this moment.
+            samples = payload.get("samples")
+            if samples and how == "text" and not now.get("refusal"):
+                wrong = connectors.samples_wrong(cap_id, samples)
+                if wrong:
+                    return self._send_json({"ok": False, "error": wrong}, 400)
+                if connectors.samples_go(now):
+                    system = connectors.with_samples(system, samples)
+                    now = planned()
             if now.get("refusal"):
                 return self._send_json({"ok": False, "capability": cap_id, "error": now["refusal"]}, 502)
             said = payload.get("agreed")
@@ -3849,6 +3914,7 @@ class Handler(SimpleHTTPRequestHandler):
 
         DATA.mkdir(parents=True, exist_ok=True)
         with _write_lock:
+            together.mend(DATA)
             if EVENT_LOG.exists() and EVENT_LOG.stat().st_size > MAX_LOG_BYTES:
                 stamp = time.strftime("%Y%m%d-%H%M%S")
                 try:
@@ -3893,6 +3959,11 @@ class Handler(SimpleHTTPRequestHandler):
                     if not events:
                         return self._send_json({"ok": True, "written": 0, "rev": _rev})
                 events = mod.stamp_events(events, who, idle)
+                if who and who.get("role") == "player":
+                    events = ending.outside(DATA, events)
+            why = ending.shut_lines(DATA, events)
+            if why:
+                return self._send_json({"error": why}, 403)
             for ev in events:
                 ev.setdefault("ts", line_stamp())
             append_events(events)
@@ -3926,6 +3997,130 @@ class Handler(SimpleHTTPRequestHandler):
             some = mod is not None and all(mod.for_some(ev) for ev in said)
             rev = bump("events", None, self._client(), said if some else None)
         return self._send_json({"ok": True, "written": len(events), "rev": rev})
+
+    # ---- the end of a campaign (tools/ending.py) -------------------------
+
+    @staticmethod
+    def _stays(kind: str, rid: str, path: Path) -> str | None:
+        """Why this record may not simply be removed, or None."""
+        if kind not in ending.OWNED:
+            return None
+        try:
+            stored = read_record(path)
+        except (Damaged, FileNotFoundError):
+            return None
+        why = ending.shut(DATA, kind, rid, stored)
+        if why or kind != "campaigns":
+            return why
+        # With things of its own left it is deleted by name, all of it at once.
+        try:
+            own = ending.holds(DATA, rid, [])["counts"]
+        except Damaged:
+            own = {"?": 2}
+        return "A campaign is deleted with all that belongs to it. Put it away first." if sum(own.values()) > 1 else None
+
+    @staticmethod
+    def _campaign_held(cid: str | None) -> tuple:
+        """(answer, status). Called under _write_lock."""
+        path = kind_dir("campaigns") / f"{cid}.json"
+        if not cid or not path.exists():
+            return {"error": "that campaign is not here any more"}, 404
+        try:
+            held = ending.holds(DATA, cid, event_files())
+        except Damaged as err:
+            return {"error": f"A file that may belong to it cannot be read: {err}. "
+                             "Put back a daily copy in Settings, then try again.", "damaged": True}, 409
+        life = ending.life_of(read_record(path))
+        return {"ok": True, "id": cid, **{k: held[k] for k in ("counts", "events", "mark")}, "heroes": len(held["heroes"]),
+                "records": held["records"], "saved": life.get("fileMark") == held["mark"], "fileAt": life.get("fileAt")}, 200
+
+    def _campaign_act(self, payload: dict):
+        """Put a campaign away, take it out again, say that its file was saved, or delete it."""
+        cid, do = safe_id(payload.get("id")), payload.get("do")
+        if do not in ("away", "back", "filed", "delete"):
+            return self._send_json({"error": "bad request"}, 400)
+        path = kind_dir("campaigns") / f"{cid}.json"
+        mod = self._table()
+        with _write_lock:
+            together.mend(DATA)
+            if not cid or not path.exists():
+                return self._send_json({"error": "that campaign is not here any more"}, 404)
+            try:
+                camp = read_record(path)
+            except Damaged:
+                return self._send_json({"error": "not saved: the saved file is damaged. A daily copy can be put back in Settings.", "damaged": True}, 409)
+            life, now = dict(ending.life_of(camp)), write_stamp()
+            at_table = mod.read() if mod else {}
+            if do in ("away", "delete") and at_table.get("open") and at_table.get("campaignId") == cid:
+                return self._send_json({"error": "The table is open with this campaign. Close the table first."}, 409)
+            if do == "delete":
+                return self._campaign_gone(mod, cid, camp, payload)
+            if do == "away":
+                life.setdefault("putAwayAt", now)
+                camp["active"] = False
+            elif do == "back":
+                life.pop("putAwayAt", None)
+                life.pop("finishedAt", None)       # back to Play. What was written for its end stays.
+            else:
+                held, status = self._campaign_held(cid)
+                if status != 200:
+                    return self._send_json(held, status)
+                if payload.get("mark") != held["mark"]:
+                    return self._send_json({"error": "Something in the campaign changed while the file was saved. Save the file again."}, 409)
+                life.update(fileAt=now, fileMark=held["mark"])
+            camp.update(life=life, id=cid, updatedAt=now)
+            text = json.dumps(camp, ensure_ascii=False, indent=1)
+            keep_yesterday("campaigns", cid, path)
+            write_whole(path, text)
+            keep_copy("campaigns", cid, text, time.time(), every=COPY_EVERY)
+        # Authorless: the screen that asked has to read it again too.
+        return self._send_json({"ok": True, "record": camp, "rev": bump("campaigns", cid, None)})
+
+    def _campaign_gone(self, mod, cid: str, camp: dict, payload: dict):
+        """Delete a campaign for good. Called under _write_lock."""
+        global _SEAL                                              # noqa: PLW0603
+        if not ending.life_of(camp).get("putAwayAt"):
+            return self._send_json({"error": "Put the campaign away first. Then it can be deleted."}, 409)
+        name = ending.text_of(camp.get("name")).strip()
+        if name and ending.text_of(payload.get("name")).strip() != name:
+            return self._send_json({"error": "That is not the name of this campaign. Nothing was deleted."}, 409)
+        said, status = self._campaign_held(cid)
+        if status != 200:
+            return self._send_json(said, status)
+        if not said["saved"]:
+            return self._send_json({"error": "Save a file of the campaign first. Something changed since the last one, or there is none."}, 409)
+        now, new, gone = time.time(), {}, []
+        for kind, rid in said["records"]:
+            path = kind_dir(kind) / f"{rid}.json"
+            keep_copy(kind, rid, patiently(path.read_text, "utf-8"), now)
+            gone.append(f"{kind}/{rid}.json")
+        for rid, hero in ending.heroes_in(DATA, cid).items():
+            path = kind_dir("characters") / f"{rid}.json"
+            keep_copy("characters", rid, patiently(path.read_text, "utf-8"), now)
+            text = json.dumps({**ending.freed(hero, cid), "updatedAt": write_stamp()}, ensure_ascii=False, indent=1)
+            new[f"characters/{rid}.json"] = lambda to, text=text: to.write_text(text, encoding="utf-8")
+        for path in event_files():
+            with path.open("rb") as fh:
+                has = any(ending.line_of(line, cid) for line in fh)
+            if has:
+                new[path.name] = lambda to, path=path: ending.without(path, cid, to)
+        together.sweep(DATA, secrets.token_hex(8), new, gone)
+        if mod:
+            mod.forget_evening(cid)
+        # What is remembered of the log is of another log now, and so is every place in it a browser holds.
+        _SEAL = secrets.token_bytes(32)
+        with _spent_lock:
+            _spent.update(files=[], by={})
+        with _readers_lock:
+            _readers.update(files=[], changed={}, count=0, notes=[])
+        for kind in sorted({k for k, _ in said["records"]} - {"campaigns"}):
+            bump(kind, None, None, unseen=True)        # no player need know that there was anything
+        for name in new:
+            if name.startswith("characters/"):
+                bump("characters", name[11:-5], None)
+        bump("events", None, None)
+        return self._send_json({"ok": True, "deleted": cid, **{k: said[k] for k in ("counts", "events", "heroes")},
+                                "rev": bump("campaigns", cid, None)})
 
     def _moves(self, mod, events: list) -> tuple[list, tuple | None]:
         """(what of these lines is still to be written, a refusal or None), for
@@ -4044,6 +4239,9 @@ class Handler(SimpleHTTPRequestHandler):
             if not path.exists():
                 return self._send_json({"error": "not found"}, 404)
             gone, shown = None, self._rules_shown(parts[1])
+            why = self._stays(parts[1], rid, path)
+            if why:
+                return self._send_json({"error": why}, 403)
             try:
                 gone = read_record(path)
                 text, when = patiently(path.read_text, "utf-8"), path.stat().st_mtime
@@ -4269,6 +4467,15 @@ class Handler(SimpleHTTPRequestHandler):
             if not allowed:
                 return self._send_json(*err)
             return self._send_json({"copies": copies_kept(), "days": COPY_DAYS})
+
+        if parts == ["api", "campaign"]:
+            # What belongs to it, in numbers, and how it is now: before a file of it is saved, and before it is deleted.
+            allowed, err = self._dm_or_solo("only the DM decides about a campaign")
+            if not allowed:
+                return self._send_json(*err)
+            with _write_lock:
+                together.mend(DATA)
+                return self._send_json(*self._campaign_held(safe_id((query.get("id") or [""])[0])))
 
         if parts == ["api", "shelf"]:
             # The whole collection grouped by what each book IS. Deliberately
@@ -4550,6 +4757,15 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": "not found"}, 404)
             return self._send_file(path, "audio/mpeg")
 
+        if parts == ["api", "spoken"]:
+            # Is whisper.cpp running here? The DM's to know, as the notes are the DM's.
+            allowed, err = self._dm_or_solo("only the DM has notes written down")
+            if not allowed:
+                return self._send_json(*err)
+            tools_on_path()
+            import spoken                                  # noqa: PLC0415
+            return self._send_json(spoken.found(fresh=parse_qs(urlparse(self.path).query).get("fresh", ["0"])[0] == "1"))
+
         if parts == ["api", "providers"]:
             # Reports only WHETHER each connector is configured - never a key's
             # value, so this is safe for the browser to hold and display.
@@ -4591,7 +4807,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json(*refusal)
             tools_on_path()
             import lots                                    # noqa: PLC0415
-            return self._send_json(lots.state())
+            import overnight                               # noqa: PLC0415
+            return self._send_json({**lots.state(), **overnight.state()})
 
         if parts == ["api", "models"]:
             # Asked with the DM's key, for whoever may choose.
@@ -4616,6 +4833,7 @@ class Handler(SimpleHTTPRequestHandler):
                 me = self._viewer()
                 if me is not None and me.get("role") != "dm":
                     said.pop("limits", None)               # the DM's own to know
+                    said.pop("overnight", None)
                 return self._send_json(said)
             except Exception as exc:                       # noqa: BLE001
                 return self._send_json({
@@ -5121,6 +5339,10 @@ def main() -> int:
     srv = Server((args.host, args.port), Handler)
     # After the port is ours: a second start on it ends above.
     threading.Thread(target=_keep_clear, daemon=True).start()
+    # What the DM sent to be done overnight is found again, and counts as spent before the next press.
+    tools_on_path()
+    import overnight                                       # noqa: PLC0415
+    overnight.wake()
     if args.host in ("0.0.0.0", ""):
         # 0.0.0.0 is a bind address, not a place a browser can go - print
         # the two URLs people actually type.

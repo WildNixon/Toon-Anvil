@@ -16,6 +16,8 @@ import { TABS } from '../../core/screen.js';
 import { showSheet } from '../../ui/kit.js';
 import { DRAFT_KEYS, draftKey } from './draft-keys.js';
 import { ACTS, act } from './row-menu.js';
+import * as columns from './columns.js';
+import { holdKey } from './spoken-note.js';
 import { at, healsNow, inSight, leftField, mark, pick, pickedIn, rowsOf } from './picked.js';
 
 export { mark };
@@ -25,10 +27,24 @@ const PLACES = { 1: 'main', 2: 'combat', 3: 'out', 4: 'talk', 5: 'campaign' };
 const click = (n) => { if (!n || n.disabled) return false; n.click(); return true; };
 const button = (sel) => ({ here }) => click(here.querySelector(sel));
 
+let soon = null;                // the field was asked for before there was one: the press that did
+/** There is one now. It gets the hand when nobody has gone on to something else: helper.js. */
+export function askIsHere() {
+  if (!soon) return;
+  const { here } = soon;
+  soon = null;
+  const at = document.activeElement;
+  if (at && at !== document.body && at.dataset.keep !== 'helper:fold') return;
+  if (here.isConnected) here.querySelector('[data-keep="helper:ask"]')?.focus({ preventScroll: true });
+}
+
 function helper({ here }) {
-  const fold = here.querySelector('[data-keep="helper:fold"]');
-  if (fold?.getAttribute('aria-expanded') === 'false') fold.click();
-  const to = here.querySelector('[data-keep="helper:ask"]') || fold;
+  columns.shut(false);          // it stands in the side column
+  const fold = () => here.querySelector('[data-keep="helper:fold"]');
+  if (fold()?.getAttribute('aria-expanded') === 'false') fold().click();       // which draws it anew
+  const ask = here.querySelector('[data-keep="helper:ask"]');
+  const to = ask || fold();
+  soon = to && !ask ? { here } : null;
   to?.scrollIntoView({ block: 'nearest' });
   to?.focus({ preventScroll: true });
   return Boolean(to);
@@ -56,6 +72,8 @@ export const KEYS = [
   { group: 'On every tab', keys: ['t'], says: 'Move the clock, out of a fight', by: 'ui/clock-row.js' },
   { group: 'On every tab', keys: ['/'], says: 'Find anything', run: () => click(document.querySelector('#find')) },
   { group: 'On every tab', keys: ['a'], says: 'Ask the helper', run: helper },
+  { group: 'On every tab', keys: ['b'], says: 'Fold the side column, or bring it back', run: () => columns.toggle() },
+  { group: 'On every tab', keys: ['v'], says: 'Hold it and speak a note, where whisper.cpp runs on this computer', run: ({ key }) => holdKey(key) },
   { group: 'On every tab', keys: ['?'], says: 'All the keys', run: () => { keySheet(); return true; } },
   { group: 'On every tab', keys: ['Escape'], shows: 'Esc', says: 'Close what is open', by: 'whatever is open' },
   { group: 'In a fight', keys: ['n'], says: 'Next turn', run: button('[data-keep="fight:next"]') },
@@ -78,8 +96,8 @@ function keySheet() {
 }
 
 export const typing = (n) => Boolean(n?.isContentEditable || n?.matches?.('textarea, select, input:not([type=checkbox], [type=radio], [type=button])'));
-/** Something lies over the desk, and has the keys. */
-const covered = (e) => Boolean(e.target.closest?.('.row-menu') || document.querySelector('.sheet-backdrop, dialog[open], [role=dialog]'));
+/** Something lies over the desk, and has the keys: a sheet, a menu, the list of campaigns, the presses of the clock. What is coming due is only read. */
+export const covered = () => Boolean(document.querySelector('.sheet-backdrop, dialog[open], [role=dialog], .row-menu, .life-list, .clock-list:not(.is-due)'));
 /**
  * Ctrl, Alt or Meta is held. AltGr is how some keyboards type [ and ], and is
  * none of them. Nor is Option on a Mac, which types them on a German, a French
@@ -105,7 +123,7 @@ export function listen(box, go) {
       return;
     }
     // R is a reaction here, and another one in a draft that has the hand.
-    if (covered(e) || (draftKey(e.key) && e.target.closest?.('.is-draft'))) return;
+    if (covered() || (draftKey(e.key) && e.target.closest?.('.is-draft'))) return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const it = KEYS.find((k) => k.run && k.keys.includes(key));
     // A key that is held down is one press, but for the arrows.

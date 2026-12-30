@@ -602,14 +602,25 @@ code { font-family: var(--code); font-size: .9em; }
   padding: 9px 18px;
   display: flex; align-items: center; gap: 18px;
 }
-/* The logo (ui/logo.js). It has its own dark outline, so it stands on any bar.
-   The player's dress is gold, the DM's steel. docs/DESIGN.md has the rules. */
-.logo { flex: none; width: auto; height: 36px; aspect-ratio: 210 / 40; background: url('../assets/logo/words-player.svg') center / contain no-repeat; }
-:root[data-seat='dm'] .logo { background-image: url('../assets/logo/words-dm.svg'); }
-.logo.is-mark { height: 30px; aspect-ratio: 1; background-image: url('../assets/logo/mark-player.svg'); }
-.logo.is-stacked { height: 118px; aspect-ratio: 185 / 120; margin: 0 auto 16px; background-image: url('../assets/logo/stacked-player.svg'); }
+/* The logo (ui/logo.js). A bar is dark in both themes and has the pale letters;
+   on a page they follow the theme (below, with .is-page). The player's dress is
+   gold, the DM's steel. docs/DESIGN.md has the rules. */
+.logo { flex: none; width: auto; height: 36px; aspect-ratio: 271 / 40; background: url('../assets/logo/forge-words-player.svg') center / contain no-repeat; }
+:root[data-seat='dm'] .logo { background-image: url('../assets/logo/forge-words-dm.svg'); }
+@media (max-width: 1100px) { .logo.brand { height: 32px; } }      /* beside a hero's whole bar */
+.logo.is-mark { height: 30px; aspect-ratio: 1; background-image: url('../assets/logo/forge-mark-player.svg'); }
+.logo.is-stacked { height: 118px; aspect-ratio: 183 / 130; margin: 0 auto 16px; background-image: url('../assets/logo/forge-stacked-player.svg'); }
 .welcome-card > .logo.is-words { margin: 0 auto 14px; }
 .logo.is-page { display: none; margin: 0 auto 14px; }
+/* Pale letters are lost on a pale page. The three ways to a theme are told above, at --d-chrome. */
+@media not all and (prefers-color-scheme: dark) {
+  :root:not([data-theme]) :is(.logo.is-page, .welcome-card > .logo.is-words) { background-image: url('../assets/logo/forge-words-player-light.svg'); }
+  :root:not([data-theme])[data-seat='dm'] :is(.logo.is-page, .welcome-card > .logo.is-words) { background-image: url('../assets/logo/forge-words-dm-light.svg'); }
+  :root:not([data-theme]) .logo.is-stacked { background-image: url('../assets/logo/forge-stacked-player-light.svg'); }
+}
+:root[data-theme='light'] :is(.logo.is-page, .welcome-card > .logo.is-words) { background-image: url('../assets/logo/forge-words-player-light.svg'); }
+:root[data-theme='light'][data-seat='dm'] :is(.logo.is-page, .welcome-card > .logo.is-words) { background-image: url('../assets/logo/forge-words-dm-light.svg'); }
+:root[data-theme='light'] .logo.is-stacked { background-image: url('../assets/logo/forge-stacked-player-light.svg'); }
 
 /* The menu: five places. In the bar on a wide screen, at the foot of a phone,
    and down the left side of the DM's desk (see "the menu, seat by seat"). */
@@ -1585,7 +1596,7 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
 @media (max-width: 720px) {
   .topbar { gap: 8px; padding: 4px 10px; }
   /* The title, the switch and Find need the room of the words. */
-  :root[data-seat='dm'] .brand { height: 32px; aspect-ratio: 1; background-image: url('../assets/logo/mark-dm.svg'); }
+  :root[data-seat='dm'] .brand { height: 32px; aspect-ratio: 1; background-image: url('../assets/logo/forge-mark-dm.svg'); }
   .logo.is-page { display: block; }
 
   .ribbon { gap: 7px; }
@@ -1771,6 +1782,16 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
 .deed-stones .is-set { background: #fff; }
 
 /* The DM's word on them, at the foot of any of the DM's pages. */
+/* What a player keeps of a campaign that is over (modes/chronicle/kept.js). */
+.kept-all { display: grid; gap: 14px; margin-bottom: 14px; }
+.kept { margin: 0; }
+.kept-part { margin-top: 14px; }
+.kept-part h4 { margin: 0 0 4px; }
+.kept-word { padding-left: 14px; border-left: 4px solid var(--accent); font-size: 17px; }
+.kept-word p:last-child { margin-bottom: 0; }
+.kept-fates { list-style: none; margin: 0; padding: 0; }
+.kept-fates li { padding: 6px 0; border-top: 1px solid var(--etch); overflow-wrap: anywhere; }
+.kept-fates li:first-child { border-top: 0; }
 .deeds-desk { position: fixed; z-index: 180; left: calc(var(--side) + 14px); bottom: calc(var(--foot) + 14px); width: min(400px, calc(100vw - var(--side) - 28px));
   max-height: 60vh; overflow-y: auto; box-sizing: border-box; padding: 12px 14px; background: var(--panel); color: var(--ink);
   border: 1px solid var(--line); border-left: 5px solid var(--gold); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, .3); font-family: var(--ui); }

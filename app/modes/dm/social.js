@@ -25,7 +25,7 @@ import * as session from '../../core/session.js';
 import { castOf, setShown, writePerson } from '../../core/campaign.js';
 import { standingWords } from '../../core/regard.js';
 import { tiesOf } from '../../core/ties.js';
-import { capabilities, dealFor, generateText, onTerms } from '../../core/providers.js';
+import { capabilities, dealFor, generateText, goesOut, onTerms } from '../../core/providers.js';
 import {
   attitudeOf, byHand, catchClaim, cueAsk, cueFor, cueKept, cueTooLong, endOf, hidden, inWords, isOver, openScene, playTurn, preview, rankReplies,
   readShort, standing, tagsOf, takeBack, bandOf,
@@ -35,6 +35,7 @@ import {
 } from '../../core/scenes.js';
 import { oneAtATime, secondTap } from '../../ui/taps.js';
 import { homeOf } from './trades.js';
+import { along, textsOfBook } from './voice.js';
 
 const LONG = 200;
 const TITLE = 120;
@@ -145,7 +146,7 @@ async function readOnce() {
   // Not waited for: it asks other programs whether they are there.
   capabilities().then((c) => {
     const deal = dealFor(c, 'social_cue');
-    if (local !== Boolean(deal && !deal.paid)) { local = !local; paintTalks(); }
+    if (local !== Boolean(deal && !goesOut(deal))) { local = !local; paintTalks(); }
   }, () => {});
 }
 
@@ -723,12 +724,14 @@ function anotherWay(scene, t, npc, mine) {
       view.other = { key, busy: true };
       paintTalks();
       const { maxTokens, system, prompt } = cueAsk(scene, npc, mine.cue, rules);
-      const r = await onTerms('social_cue', (agreed) => generateText({ agreed, capability: 'social_cue', maxTokens, system, prompt }))
+      const goes = along(camp, 'social_cue', { person: nameOf(scene, npc), texts: await textsOfBook(camp).catch(() => []) }, false);
+      const r = await onTerms('social_cue', (agreed, deal) => generateText({ agreed, capability: 'social_cue', maxTokens, system: goes.system(system), samples: goes.samples(deal), prompt }))
         .catch(() => ({ ok: false }));
       if (view.other?.key !== key) return;
-      const text = r.ok ? cueKept(r.text) : '';
+      const copied = r.ok ? goes.wrong(r.text, mine.cue) : '';
+      const text = r.ok && !copied ? cueKept(r.text) : '';
       view.other = text ? { key, text, cut: r.cut === true || cueTooLong(r.text) } : null;
-      if (!text) toast(r.reason || 'It wrote nothing. Try again.', 'warn');
+      if (!text) toast(copied || r.reason || 'It wrote nothing. Try again.', 'warn');
       paintTalks();
     }, { off: other?.busy }));
 }

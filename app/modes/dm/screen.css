@@ -118,6 +118,16 @@
 .helper-drafts { display: grid; gap: 14px; margin-bottom: 14px; }
 .helper-drafts:empty { display: none; }
 .helper-draft { margin: 0; }
+/* What the helper sounds like: a line on the card, and the sheet it opens. */
+.helper-sounds { margin: -4px 0; }
+:root[data-seat='dm'] .helper-sounds button.act { min-height: 24px; padding: 2px 0; border: 0; background: none; font-size: 13px; line-height: 1.3; text-align: left; text-decoration: underline; text-underline-offset: 3px; white-space: normal; }
+.sounds { max-width: 70ch; }
+.sounds h4 { margin: 14px 0 4px; }
+.sounds p { margin: 0 0 6px; }
+.sounds textarea { width: 100%; }
+.sounds .talk-tick { display: flex; gap: 8px; align-items: flex-start; min-height: 28px; }
+.sounds-says { padding-left: 10px; border-left: 3px solid var(--gold); }
+.sounds-list { display: grid; gap: 6px; margin: 6px 0; padding: 0; list-style: none; }
 /* One of several out of one answer: they are read as a list. */
 .helper-draft.is-line { padding: 10px 16px; }
 .helper-draft.is-line > p { margin: 0 0 4px; }
@@ -142,7 +152,7 @@
   .desk .cockpit { grid-template-columns: minmax(0, 1fr); }
   .desk .cockpit-rail { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
   .desk .cockpit-rail > * { margin: 0; min-width: 0; }
-  .desk-side { position: sticky; top: 102px; max-height: calc(100vh - 110px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  .desk-side { position: sticky; top: calc(var(--bars, 94px) + 8px); max-height: calc(100vh - var(--bars, 94px) - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
   /* The helper is first, but for somebody who waits. Then it is short: one offer, and the rest by a press. */
   .desk-side > .helper { order: -1; }
   .desk-side > .desk-waits[data-waits] { order: -2; }
@@ -158,7 +168,7 @@
 /* On a low screen two offers stand, so that the party stays in sight, and none while somebody waits. The others are under More. */
 @media (min-width: 1200px) and (max-height: 800px) {
   .helper:not(:has([data-keep='helper:more'][aria-pressed='true'])) .helper-offer ~ .helper-offer ~ .helper-offer,
-  .desk-side:has(> .desk-waits[data-waits]) > .helper:not(:has([data-keep='helper:more'][aria-pressed='true'])) :is(.helper-offer, .helper-missing) { display: none; }
+  .desk-side:has(> .desk-waits[data-waits]) > .helper:not(:has([data-keep='helper:more'][aria-pressed='true'])) :is(.helper-offer, .helper-missing, .helper-sounds) { display: none; }
 }
 
 /* A fight of ten fits a small laptop: one line for each of them. */
@@ -325,6 +335,40 @@
 @media (min-width: 900px) { .ready-only { position: absolute; top: 12px; right: 18px; } }
 
 .ready-table .check-row, .ready-day { padding: 6px 0; }
+
+/* The end of a campaign: "Wind down" and "Put away" (wind-down.js). */
+.end-top { display: grid; gap: 12px; align-items: start; grid-template-columns: minmax(0, 1fr); }
+.end-top > *, .end-side > * { margin: 0; min-width: 0; }
+.end-side { display: grid; gap: 12px; }
+.board :is(.end-top, [data-end-part]) .panel { margin: 0; }
+.end-top .check-row { padding: 7px 0; }
+.end-top .check-row.is-plain { grid-template-columns: minmax(0, 1fr) auto; }
+@media (min-width: 1100px) { .end-top { grid-template-columns: minmax(0, 1fr) 300px; } }
+.end-list, .end-read { list-style: none; margin: 0; padding: 0; }
+.end-who { display: grid; gap: 2px 14px; padding: 8px 0; border-top: 1px solid var(--etch); }
+.end-who:first-child { border-top: 0; }
+.end-name { min-width: 0; overflow-wrap: anywhere; }
+.end-name .fine { margin: 0; }
+.end-line { display: grid; gap: 3px; min-width: 0; }
+.end-line textarea { width: 100%; min-height: 0; resize: vertical; }
+.end-line .talk-tick { display: flex; gap: 8px; align-items: center; min-height: 28px; font-size: 14px; color: var(--muted); }
+@media (min-width: 760px) { .end-who { grid-template-columns: 180px minmax(0, 1fr); } }
+.end-read li { padding: 4px 0; }
+.end-word { white-space: pre-wrap; overflow-wrap: anywhere; }
+.end-first { font-weight: 600; }
+.end-draft:not([hidden]) { display: grid; gap: 4px; margin-top: 4px; padding: 8px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 5px; }
+.end-draft p { margin: 0; max-width: 75ch; overflow-wrap: anywhere; }
+.end-draft .act, .whole-row .act { min-height: 28px; }
+.whole-list { list-style: none; margin: 0; padding: 0; }
+.whole-row { display: grid; gap: 4px 14px; align-items: center; padding: 5px 0; border-top: 1px solid var(--etch); overflow-wrap: anywhere; }
+.whole-row:first-child { border-top: 0; }
+.whole-row .btnrow, .whole-row .fine { margin: 0; }
+.whole-found { margin-top: 10px; }
+@media (min-width: 760px) { .whole-row { grid-template-columns: minmax(0, 1fr) auto; } }
+.end-delete { display: grid; gap: 8px; }
+.end-delete button { justify-self: start; }
+.away-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 8px 14px; border-left: 4px solid var(--accent); }
+.away-notice p, .away-notice .btnrow { margin: 0; }
 .ready-day { display: grid; gap: 8px; }
 .ready-door { display: grid; justify-items: center; align-content: start; gap: 4px; text-align: center; }
 .ready-door p { margin: 0; font-size: 13px; line-height: 1.35; }
@@ -392,3 +436,22 @@
 .heights-host .clock-cards.is-few > .clock-row { flex: 1 1 112px; min-width: 0; max-width: 150px; text-align: center; }
 .heights-host .btnrow + :is(.chart, .scr-line, .region-set, .scr-pair, .fine) { margin-top: 12px; }
 .heights-host .ripples:not([hidden]) + * { margin-top: 10px; }
+
+/* A note the DM speaks, and the plain mark while it is listened to. */
+.desk-spoken { display: grid; gap: 6px; }
+.desk-spoken:empty { display: none; }
+.desk-spoken > * { margin: 0; }
+.desk-spoken .spoken-row { align-items: center; }
+.desk-spoken kbd { padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); color: var(--ink); font: 600 13px/1.35 var(--ui); }
+.desk-spoken textarea { min-height: 84px; }
+.spoken-hold { touch-action: none; user-select: none; }
+.spoken-hold.is-on { outline: 3px solid var(--on-accent-2); outline-offset: -5px; }
+.spoken-mark { position: fixed; z-index: 70; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 16px; border: 2px solid var(--accent); border-radius: 6px; background: var(--panel); color: var(--ink); font: 600 16px/1.3 var(--ui); pointer-events: none; }
+.spoken-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); }
+
+/* What a map maker's file holds, looked at before anything is written. */
+.world-look { display: grid; gap: 4px; }
+.world-look label.world-tick { display: flex; align-items: center; gap: 10px; min-height: 32px; margin: 0; color: var(--ink); font: 15px/1.35 var(--ui); }
+.world-look label.world-tick > input { width: 20px; height: 20px; flex: none; margin: 0; }
+.world-look label.world-tick > select { width: auto; min-width: 0; }
+.world-look p { margin: 4px 0; }

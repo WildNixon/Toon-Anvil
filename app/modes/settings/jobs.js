@@ -20,7 +20,11 @@ const AUTOMATIC = {
 const USE = { llm: 'a use', image: 'a picture', sfx: 'a sound' };
 
 const RECAP = 'session_recap';
-const CHANGED = 'what_changed';      // the same switch: it reads the record of the evening too
+// The same switch: they read the record of the evenings too. What each of them sends:
+const RECORD = { what_changed: 'the record of the evening, and the names of your open clocks, quests and steps', campaign_fates: 'the record of all evenings, and the names, ties and standings of your people and factions' };
+const WHOLE = 'campaign_check';      // reads the book as well: both switches
+/** What such a job says of itself. */
+const recordWords = (what, on) => (on ? `This reads ${what}. You let a service have that, with the switch for recaps.` : `This reads ${what}, so only a model on this computer may do it. The switch for recaps counts for it too.`);
 let picking = null;        // { job, service, rows, error }: a list that is open
 
 const keptLine = (days) => `The company keeps what is sent for up to ${days} days`;
@@ -113,20 +117,20 @@ function recapSwitch(cap, chosen, ctx) {
     const r = await letRecapsAway(!on);
     if (r.ok) { picking = null; drop('find-model'); }
     await ctx.recheck();
-    toast(!r.ok ? `Not saved. ${r.reason}` : !on ? 'Now choose who smooths recaps, and who says what changed. Until then nothing leaves.'
+    toast(!r.ok ? `Not saved. ${r.reason}` : !on ? 'Now choose who smooths recaps, who says what changed, and who tries what became of them. Until then nothing leaves.'
       : `Recaps stay on this computer.${was ? ` ${was} is not used for them any more.` : ''}`, r.ok ? 'ok' : 'bad');
   });
   return [el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(on), 'data-act': 'recap-away',
-    disabled: isBusy(), style: 'display:flex;margin-top:8px;text-align:left', onClick: flip }, 'Let a service outside this computer smooth recaps, and say what changed'),
+    disabled: isBusy(), style: 'display:flex;margin-top:8px;text-align:left', onClick: flip }, 'Let a service outside this computer read recaps and the record of the evenings'),
   el('p', { class: 'muted', style: 'font-size:14px;margin:2px 0 0' },
-    'The words of a recap are yours, and they can hold what the players have not found out. What changed also sends the names of your open clocks, quests and steps. With this on, and a service chosen below, '
+    'The words of a recap are yours, and they can hold what the players have not found out. What changed also sends the names of your open clocks, quests and steps, and what became of them the names and ties of your people. With this on, and a service chosen below, '
     + 'they go to that company each time you say yes, and it may keep a copy for a while. OpenRouter is asked not to use services that '
     + 'train on them. What Anthropic and OpenAI do with them is in their own terms. Turned off, only a model on this computer may do it.')];
 }
 
 /** Who does a job when nobody was chosen for it. */
 function automatic(cap, caps) {
-  if (cap.contentClass === 'user' && !(cap.book && caps.booksAway === true)) return 'Automatic: this computer';
+  if (cap.contentClass === 'user' && !(cap.book && caps.booksAway === true && (cap.id !== WHOLE || caps.recapAway === true))) return 'Automatic: this computer';
   if (cap.kind !== 'llm') return AUTOMATIC[cap.kind];
   const rung = caps.rungs?.find((r) => r.id === cap.rung);
   return `Automatic: ${rung ? `${rung.name}${rung.service ? `, ${rung.modelName}` : ''}` : 'see Helpers above'}`;
@@ -172,8 +176,8 @@ export function jobRow(cap, ctx) {
   }
   if (cap.contentClass === 'user' && cap.id !== RECAP) {
     row.append(el('p', { class: 'muted', style: 'font-size:14px;margin:6px 0 0' },
-      cap.id === CHANGED ? (caps.recapAway === true ? 'This reads the record of the evening, and the names of your open clocks, quests and steps. You let a service have that, with the switch for recaps.'
-        : 'This reads the record of the evening, and the names of your open clocks, quests and steps, so only a model on this computer may do it. The switch for recaps counts for it too.')
+      RECORD[cap.id] ? recordWords(RECORD[cap.id], caps.recapAway === true)
+        : cap.id === WHOLE ? `This reads your book and the record of all evenings. ${caps.booksAway === true && caps.recapAway === true ? 'You let a service do that, with both switches.' : 'A service may do it only with both switches on: the one for books, further up under Helpers, and the one for recaps.'}`
         : !cap.book ? 'This sends your own writing, so only a model on this computer may do it.'
         : caps.booksAway === true ? 'This reads your book. You let a service do that, further up under Helpers.'
           : 'This reads your book, so only a model on this computer may do it. The switch for that is further up, under Helpers.'));

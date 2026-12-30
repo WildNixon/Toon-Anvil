@@ -5,7 +5,7 @@
 
 import { toast } from '../../core/store.js';
 import * as session from '../../core/session.js';
-import { activeCampaign } from '../../core/campaign.js';
+import { activeCampaign, isAway } from '../../core/campaign.js';
 import { log } from '../../core/events.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, SESSION_MOMENT } from '../../ui/moments.js';
@@ -27,7 +27,9 @@ export const hostTable = (name = '') => once(() => host(name));
 async function host(name = '', { quiet = false } = {}) {
   // Resolved at click time, not draw time: the campaign picked ten
   // seconds ago is the one the table should carry.
-  const camp = await activeCampaign().catch(() => null);
+  // One that is put away is only looked at.
+  const on = await activeCampaign().catch(() => null);
+  const camp = isAway(on) ? null : on;
   const out = await session.openTable(name.trim() || 'DM', camp ? { campaignId: camp.id, campaignName: camp.name } : {});
   if (out?.error || out?.status === 403) {
     // The server only lets the machine it runs on open a table - a
@@ -52,9 +54,14 @@ async function start(via) {
   // Begun already, by a press this button had not heard of.
   if (session.isOpen() && session.started()) return true;
   const opened = !session.isOpen();
+  // On the DM's screens a campaign that is put away stands open to be read. In the Lobby nothing is picked then.
+  const on = opened && via !== 'lobby' ? await activeCampaign().catch(() => null) : null;
+  if (isAway(on)) { toast(`${on.name} is put away. Take it out again, or go to another campaign first.`, 'warn'); return false; }
   if (opened && !await host('', { quiet: true })) return false;
   const out = await session.setStarted(true);
   if (!out?.ok) { toast(out?.error || 'The server said no', 'bad'); return false; }
+  // Now, and not when the rest below is done: by then the DM may have pressed Set up again.
+  runScreen(true);
   await session.refresh().catch(() => {});
   // Every other seat is watching the same flag and leaves the queue on
   // its own - nobody has to be told to navigate. Of a table that was opened
@@ -70,6 +77,5 @@ async function start(via) {
   const campaignId = session.current()?.campaignId;
   await log('session_start', { at: new Date().toISOString(), via },
     { characterId: null, ...(campaignId ? { campaignId } : {}) }).catch(() => {});
-  runScreen(true);
   return true;
 }
