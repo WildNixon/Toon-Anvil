@@ -174,6 +174,8 @@ class AtTheTable(Effects):
         self.table()
         ann = self.phone("ann", self.ann)
         ann.click("#modes [data-place='now']")
+        ann.wait_for_selector("main .scene .room-one.is-me")
+        ann.wait_for_selector("main button")
         ann.evaluate("""async () => { const kit = await import('/ui/kit.js');
           const b = document.querySelector('main button'); b.focus(); window.back = kit.holdFocus(b); b.blur(); }""")
         you(ann)

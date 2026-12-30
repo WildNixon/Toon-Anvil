@@ -460,7 +460,7 @@ class TheDesk(unittest.TestCase):
         self.assertEqual(got, [True, [[True, [["turned off"]]], [False, [["turned on"]]]], 2])
 
     def test_a_file_out_and_in(self):
-        own = {**STRESS, "rules": [], "source": {"from": "book", "file": "FILENAME.pdf", "page": 417}}
+        own = {**STRESS, "rules": [], "source": {"from": "book", "file": "FILENAME.pdf", "page": 417093}}
         got = ask(DESK + f"""const own = {json.dumps(own)}, hunt = {json.dumps(HUNT)};
           await C.changeCampaign(desk.campaign, (c) => {{ c.tableRules.own = [own]; c.tableRules.set = {{ 'own-k3x9': {{ on: true, only: ['kim'] }}, flank: {{ on: true, settings: {{ gives: 'adv' }} }} }}; }});
           await db.put('rules-dm', {{ id: 'camp', hidden: {{ set: {{ 'own-q7ra': {{ on: true }} }}, own: [hunt] }}, counts: {{ 'own-q7ra': {{ table: 4 }} }}, log: [] }});
@@ -473,7 +473,7 @@ class TheDesk(unittest.TestCase):
           const again = D.filePlan(two, whole);
           say([JSON.stringify(plain), JSON.stringify(whole), before, two.campaign.tableRules, two.dm.hidden, again.own.length, again.moves.length, S.getState().tableRules === null || S.getState().tableRules.get('flank').state.on])""")
         plain, whole, before, laid, hidden, new, moves, _ = got
-        for word in ("Marsh", "own-q7ra", "FILENAME", "417", "kim"):
+        for word in ("Marsh", "own-q7ra", "FILENAME", "417093", "kim"):
             self.assertNotIn(word, plain)
         self.assertNotIn("FILENAME", whole)
         self.assertNotIn('"counts"', whole)

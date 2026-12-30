@@ -3440,8 +3440,9 @@ export const FLOWS = [
       c.ok(await goToMode(doc, 'Setup', 'Ingest a homebrew page'),
         'the workshop opens');
 
-      const drop = doc.querySelector(
-        '[aria-label="Drop homebrew pages or PDF books"]');
+      // The heading stands a moment before the shelf is read and drawn.
+      const drop = await waitFor(() => doc.querySelector(
+        '[aria-label="Drop homebrew pages or PDF books"]'), { timeout: 8000 });
       c.ok(!!drop, 'the drop zone is there');
       if (!drop) return;
 
