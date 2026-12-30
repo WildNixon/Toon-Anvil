@@ -898,6 +898,11 @@ The page exists and four rules can be switched, none of which enters the sheet's
 - **Files:** `app/homebrew/reader.js`, `mapping.js`, new `app/homebrew/rules-found.js`, `homebrew-ui.js`, `tablerules.js`, `app/modes/dm/mechanics.js`.
 - **Tests:** invented pages for each cue; a subclass is not also a rule; another game's page is named and not filed; "it is the app's rule" changes no switch and no number; made twice opens the first; a graded run over the test set of PDF kinds, outside the repository, where each false "this is a rule" is counted and a cue that fails is taken out.
 
+- **Built:** the form ("Write a rule"); all 44 rows that waited for it, 37 as words that are ready to be changed, five as counts, and two that are played: "Better and worse passes" and "Hard ground" with the length of a leap; the reader's kind `rule` (`tools/pdf_rules.py`); the part "From your books" with the roads of section 5 (`app/core/bookrules.js`, `app/modes/dm/rules-found.js`).
+- **Other than planned:** it stands on the page Mechanics and not in the library. What was said of a book's rule is in the DM's own record, by book, page and title, so it holds for one campaign and outlives a second reading. "Read it" is no button, for the text stands there. The app does not say what your book's settings are: it shows the book's words on the app's rule, and the DM sets it.
+- **How well a title is recognised:** over the 102 different titles found in 38 books, 19 were matched to a rule of the app, read by eye: most are right and three or four are loose. A looser way matched 33, about a third of them wrong, and was dropped: a wrong guess costs more than none.
+- **Open:** a rule of a book with a die table, an affliction or a call is kept as words until P8 and P9. A skill challenge as one card. Tried in one browser only.
+
 ### P6. Lists that are closed today · middle · rows: 6 · waits for P3
 
 Conditions of the table's own; damage words such as "silvered" (the metals and materials of your books); the older six-step exhaustion; the older encounter difficulty; coin names.

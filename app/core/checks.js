@@ -231,14 +231,61 @@ export function tally(marks) {
 /* a check in a book's words                                           */
 /* ------------------------------------------------------------------ */
 
-const ONE = `(${Object.values(ABILITY_NAMES).join('|')}) \\((${Object.keys(SKILLS).join('|')})\\)`;
-const ASKED = new RegExp(`\\bDC (\\d{1,2}) ${ONE}(?: or ${ONE})? check`, 'gi');
+const str = (x) => (typeof x === 'string' ? x : '');
+
+/** The words of a page's text without its links and its marks. */
+export const bare = (text) => str(text).replace(/\[([^[\]\n]*)\]\([a-z]+\/[^()[\] \n]+\)/g, '$1').replace(/[*_]{1,3}(?=\S)|(?<=\S)[*_]{1,3}/g, '')
+  .replace(/\u2019/g, "'");
+
+// Not after "ft." or "Mr.", and not inside "(1d6 + 2)."
+export const sentences = (text) => bare(text).split(/(?<=[.!?]["”']?)(?<!\b(?:ft|vs|Mr|Mrs|Dr|St|p|pp|etc)\.)\s+(?=["“'(]?[\p{Lu}\d])|\n+/u).map((s) => s.trim()).filter(Boolean);
+
+const LONG = `(?:${Object.values(ABILITY_NAMES).join('|')})`;
+const SKILL = `(?:${Object.keys(SKILLS).join('|')})`;
+// "Dexterity", "Dexterity (Stealth)", "Intelligence (Arcana or Religion)", and two of them.
+const ONE = `${LONG}(?: \\([^()]{3,60}\\))?`;
+const KIND = '(check|saving throw|save)\\b';
+// The number before or after, and the skill with or without its ability.
+const ASKED = [`\\bDC (\\d{1,2}) (?:group )?(${ONE}(?: or ${ONE})?|${SKILL}(?: or ${SKILL})?) ${KIND}`,
+  `\\b(${ONE}(?: or ${ONE})?|${SKILL}(?: or ${SKILL})?) ${KIND} \\(DC (\\d{1,2})\\)`].map((x) => new RegExp(x, 'gi'));
+const PARTS = new RegExp(`\\b(${LONG})\\b(?: \\(([^()]*)\\))?|\\b(${SKILL})\\b`, 'gi');
+const EACH = new RegExp(`\\b${SKILL}\\b`, 'gi');
 const TOOL_LIKE = /(tools|kit|supplies|utensils)$/i;
+const TOOL = /\b((?:thieves'|tinker's|smith's|cook's|healer's|navigator's|forgery|disguise|herbalism|poisoner's|climber's)\s+(?:tools|kit|utensils|supplies))\b/i;
+const abilityOf = (word) => ABILITIES.find((a) => ABILITY_NAMES[a].toLowerCase() === word.toLowerCase());
+
+/**
+ * Every check and save that one sentence asks for with a number, in the order
+ * they stand: [{ ask, dc }]. This is the one reader of such words: the buttons
+ * "Call it" and the Screen both go by it. `tools`: see asksIn().
+ */
+export function askedIn(sentence, tools = []) {
+  const low = sentence.toLowerCase();
+  let tool = null;
+  for (const t of tools) {
+    const at = low.indexOf(t.name.toLowerCase());
+    if (at >= 0 && (!tool || at < tool.at)) tool = { ...t, at };
+  }
+  const plain = tool ? null : TOOL.exec(sentence)?.[1];
+  if (plain) tool = { name: plain };
+  const found = ASKED.flatMap((re, n) => [...sentence.matchAll(re)].map((m) => (
+    { at: m.index, dc: Number(n ? m[3] : m[1]), what: n ? m[1] : m[2], save: /^sav/i.test(n ? m[2] : m[3]) })));
+  return found.filter((m) => m.dc > 0).sort((a, b) => a.at - b.at).flatMap(({ dc, what, save }) => [...what.matchAll(PARTS)].flatMap(([, long, inner, alone]) => {
+    const ability = long ? abilityOf(long) : null;
+    if (save) return ability ? [{ ask: { skill: null, tool: null, ability: '', save: ability }, dc }] : [];
+    const skills = alone ? [alone] : [...str(inner).matchAll(EACH)].map((m) => m[0]);
+    return (skills.length ? skills : [null]).map((said) => {
+      const skill = said && said.toLowerCase();
+      const usual = plain ? SKILLS[skill] : tool ? tool.ability : SKILLS[skill];
+      return { ask: { skill, tool: tool ? tool.name : null, ability: !ability || ability === usual ? '' : ability, save: null }, dc };
+    });
+  }));
+}
 
 /**
  * The checks a text asks for with a number: "a DC 15 Dexterity (Sleight of
  * Hand) check" gives [{ ask, dc }], `ask` as callLines() takes it. "or" between
- * two gives both; the same twice is one. "DC 8 plus", a save, and a DC that a
+ * two gives both, and so does "Intelligence (Arcana or Religion)"; the same twice is one. "DC 8 plus", a save, and a DC that a
  * creature rolls against give none.
  *
  * `tools` are the names a tool may go by. One counts when it ends in tools,
@@ -252,26 +299,12 @@ export function asksIn(text, tools = []) {
     .sort((a, b) => b.name.length - a.name.length);
   const out = [];
   const seen = new Set();
-  const plain = String(text || '').replace(/[_*]/g, '').replace(/\u2019/g, "'");
-  for (const sentence of plain.split(/(?<=[.!?])\s+|\n+/)) {
-    const low = sentence.toLowerCase();
-    let tool = null;
-    for (const t of known) {
-      const at = low.indexOf(t.name.toLowerCase());
-      if (at >= 0 && (!tool || at < tool.at)) tool = { ...t, at };
-    }
-    for (const m of sentence.matchAll(ASKED)) {
-      for (const [long, said] of [[m[2], m[3]], [m[4], m[5]]]) {
-        if (!long) continue;
-        const skill = said.toLowerCase();
-        const ability = ABILITIES.find((a) => ABILITY_NAMES[a].toLowerCase() === long.toLowerCase());
-        const usual = tool ? tool.ability : SKILLS[skill];
-        const ask = { skill, tool: tool ? tool.name : null, ability: ability === usual ? '' : ability, save: null };
-        const key = JSON.stringify([ask, m[1]]);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        out.push({ ask, dc: Number(m[1]) });
-      }
+  for (const sentence of sentences(String(text || ''))) {
+    for (const one of askedIn(sentence, known)) {
+      const key = JSON.stringify(one);
+      if (one.ask.save || seen.has(key)) continue;
+      seen.add(key);
+      out.push(one);
     }
   }
   return out;

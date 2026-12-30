@@ -117,7 +117,7 @@ export function catalogueSection(caps) {
 
   const no = caps.notOffered;
   if (no) {
-    const box = el('details', { style: 'margin-top:10px' });
+    const box = el('details', { id: 'not-offered', style: 'margin-top:10px' });
     box.append(el('summary', { style: 'cursor:pointer;font-size:13px;padding:12px 0' },
       'What is deliberately not offered'));
     // Every key except the intro, rather than a hardcoded list: a refusal

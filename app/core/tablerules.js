@@ -41,7 +41,7 @@
  */
 
 /** The version of the file. A campaign founded now starts from the book as of this one. */
-export const RULES_VERSION = 4;
+export const RULES_VERSION = 5;
 export const RULE_FILE = 'table-rules.json';
 
 /** How far the app carries a rule or a setting, the furthest first. */
@@ -207,6 +207,21 @@ export function byFace(rules, kind) {
   const r = settingsOf(rules, 'natural-rolls');
   return Boolean(r?.on && (kind === 'save' ? r.saves : ['check', 'skill', 'tool'].includes(kind) && r.checks));
 }
+
+/**
+ * What a check came to, for a table that knows more than passed and failed:
+ * 'well', 'price' (it failed by so little that it passes at a price), or null.
+ * `own` is heroCheck()'s. Where a 20 or a 1 decided, by how much says nothing.
+ */
+export function degreeOf(rules, passed, { total, nat = null }, dc, naturals = false) {
+  const r = settingsOf(rules, 'degrees');
+  if (!r?.on || !Number.isFinite(total) || !Number.isFinite(dc)) return null;
+  if (passed) return r.well > 0 && total - dc >= r.well ? 'well' : null;
+  return r.price > 0 && dc - total > 0 && dc - total <= r.price && !(naturals && nat === 1) ? 'price' : null;
+}
+
+/** The words after "passed" and "failed". */
+export const DEGREE = { well: 'well', price: 'by a little: it can pass at a price' };
 
 /** Is this rule for that hero? */
 export const reaches = (rule, heroId) => (!rule.state.only || rule.state.only.includes(heroId)) && !rule.state.not.includes(heroId);
@@ -390,6 +405,8 @@ function effectSeen(x, deep = 0) {
 const COUNT = { shape: ['score', 'points', 'die'], on: ['hero', 'table', 'item'], whose: ['dm', 'player'], back: ['short', 'long', 'level', 'never'] };
 const DICE = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20'];
 export const COUNT_MOST = 100;
+/** How long the words of a rule may be. One that is nothing but words may be a page of a book. */
+export const wordsMost = (kind) => (kind === 'words' ? 3000 : 600);
 function countSeen(r) {
   const small = (n) => Number.isInteger(n) && n >= 0 && n <= COUNT_MOST;
   const out = {};
@@ -429,7 +446,7 @@ function ownSeen(r, reached) {
   if (!isOwn(r.id) || typeof r.name !== 'string' || !KINDS.includes(r.kind) || filled(r.hidden) || filled(r.secret) || r.seen === 'secret') return null;
   const out = { id: r.id, name: cut(r.name, 80), kind: r.kind };
   for (const k of ['family', 'scope']) if (typeof r[k] === 'string' && WORD.test(r[k])) out[k] = r[k];
-  for (const k of ['says', 'onSays', 'offSays']) if (typeof r[k] === 'string') out[k] = cut(r[k], 600);
+  for (const k of ['says', 'onSays', 'offSays']) if (typeof r[k] === 'string') out[k] = cut(r[k], k === 'says' ? wordsMost(r.kind) : 600);
   if (dict(r.source) && SOURCES.includes(r.source.from)) out.source = { from: r.source.from };
   if (Array.isArray(r.hooks)) out.hooks = r.hooks.slice(0, 40).filter((h) => typeof h === 'string' && WORD.test(h));
   Object.assign(out, countSeen(r));

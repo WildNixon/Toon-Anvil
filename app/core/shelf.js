@@ -258,8 +258,11 @@ export function verdictLine(res) {
   return `${res.alreadyKnown ? 'Already on the shelf,' : 'Filed'} under ${label}. ${res.say || ''}`.trim();
 }
 
+/** A book's text for the eye: a table without its rules, a list with its dots. */
+export const bookWords = (t) => String(t || '').replace(/^\s*\|[\s|:-]+\|\s*$\n?/gm, '').replace(/^\s*\|(.*)\|\s*$/gm, (_, r) => r.split('|').map((c) => c.trim()).join(' | ')).replace(/^- /gm, '\u2022 ');
+
 /** A file the reader left beside a book: a list, or null when there is none. */
-async function leaf(book, file) {
+export async function bookLeaf(book, file) {
   const res = await fetch(`${serverBase()}/library/extracted/${encodeURIComponent(book)}/${file}`, { headers: authHeaders() });
   if (res.status === 404) return null;
   const said = await res.json().catch(() => null);
@@ -275,9 +278,9 @@ async function leaf(book, file) {
  */
 export async function getAdventure(book, name = book) {
   try {
-    const tree = await leaf(book, 'sections.json');
+    const tree = await bookLeaf(book, 'sections.json');
     if (tree) {
-      const [monsters, items, shelf] = await Promise.all([leaf(book, 'monster.json'), leaf(book, 'magic_item.json'), jfetch('/api/library')]);
+      const [monsters, items, shelf] = await Promise.all([bookLeaf(book, 'monster.json'), bookLeaf(book, 'magic_item.json'), jfetch('/api/library')]);
       const here = (x) => x?.url?.includes(`/${encodeURIComponent(book)}/`);
       const row = (Array.isArray(shelf.documents) ? shelf.documents : []).find((d) => here(d?.adventure) || here(d?.places));
       const places = here(row?.places) ? row.places : null;

@@ -234,10 +234,10 @@ class ThePage(Desk):
         page.fill(".mech input[type=search]", "disease")
         self.shows(page, "Poison and oil on a weapon", ".mech-list")
         page.fill(".mech input[type=search]", "")
-        self.rule(page, "items-switched-off", "Magic items")
+        self.rule(page, "move-an-enchantment", "Magic items")
         text = self.side(page)
         self.assertIn("Not built yet", text)
-        self.assertIn("For now: Take the item off, or end its attunement.", text)
+        self.assertIn("For now: Change the item by hand in the pack.", text)
         self.assertEqual(page.locator(".mech-foot").count(), 0)
         self.assertEqual(self.faults, [])
 

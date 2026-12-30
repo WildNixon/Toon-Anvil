@@ -464,7 +464,7 @@ say({ counts, cases: [
   asksIn('A DC 12 Intelligence (Athletics) check with a Lute.', tools),
   asksIn('The save DC equals 8 plus your modifier. A DC 15 Constitution saving throw. DC 8 plus Wisdom (Insight) check. The total is the DC for a creature to find you with a Wisdom (Perception) check.', tools),
   asksIn('', tools), asksIn(null), asksIn('a DC 150 Wisdom (Insight) check', tools)] });""")
-        self.assertEqual(got["counts"], {"equipment": 14, "magic-items": 13, "monsters": 11, "glossary": 8, "spells": 2, "classes": 1})
+        self.assertEqual(got["counts"], {"equipment": 15, "magic-items": 13, "monsters": 11, "glossary": 8, "spells": 2, "classes": 1})
         lock = {"skill": "sleight of hand", "tool": "Thieves' Tools", "ability": "dex", "save": None}
         self.assertEqual(got["cases"], [
             [{"ask": lock, "dc": 15}],                        # the tool's ability is not known: written out
@@ -474,6 +474,16 @@ say({ counts, cases: [
              {"ask": {"skill": "acrobatics", "tool": None, "ability": "", "save": None}, "dc": 20}],
             [{"ask": {"skill": "athletics", "tool": None, "ability": "int", "save": None}, "dc": 12}],   # a lute is no tool for a check in a book
             [], [], [], []])
+
+    def test_the_buttons_and_the_screen_read_the_same(self):
+        got = ask(START + CALLS + """
+const { checksIn } = await import(app + 'core/screen.js');
+const short = ({ ask, dc }) => [ask.save ? `${ask.save} save` : ask.skill, ask.tool, ask.ability, dc].map((x) => x ?? '').join('|');
+say(["A DC 15 Dexterity check using thieves’ tools opens it.", 'A DC 13 Intelligence (Arcana or Religion) check tells.', 'A DC 14 Perception check, or a Stealth check (DC 12).',
+  'A DC 14 [Dexterity (Thieves’ Tools)](pages/x) check.', 'It is 5 ft. DC 11 Strength or Dexterity saving throw.', 'DC 8 plus Wisdom (Insight) check.']
+  .map((t) => [asksIn(t).map(short), checksIn(t).map(short)]));""")
+        both = [["|thieves' tools|dex|15"], ["arcana|||13", "religion|||13"], ["perception|||14", "stealth|||12"], ["|Thieves' Tools|dex|14"]]
+        self.assertEqual(got, [[x, x] for x in both] + [[[], ["str save|||11", "dex save|||11"]], [[], []]])
 
     def test_a_call_is_written_at_once_and_is_in_no_feed(self):
         got = ask(START + CALLS + """

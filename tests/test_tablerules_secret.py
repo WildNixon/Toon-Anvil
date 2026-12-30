@@ -167,16 +167,17 @@ class WhatASeatIsSent(Ruled):
 
     def test_a_text_has_an_end(self):
         self.sandbox.write_record("campaigns", "camp", {"id": "camp", "tableRules": {"set": {}, "own": [
-            {"id": "own-aaaa", "name": "n" * 5000, "kind": "words", "says": "s" * 5000}]}})
-        got = self.rules()["own"][0]
-        self.assertLess(len(got["name"]) + len(got["says"]), 1000)
+            {"id": "own-aaaa", "name": "n" * 5000, "kind": "tracker", "says": "s" * 5000, "onSays": "s" * 5000},
+            {"id": "own-aaab", "name": "n" * 5000, "kind": "words", "says": "s" * 5000, "onSays": "s" * 5000}]}})
+        # A rule that is nothing but words may be a page of a book.
+        self.assertEqual([[len(r[k]) for k in ("name", "says", "onSays")] for r in self.rules()["own"]], [[80, 600, 600], [80, 3000, 600]])
 
     def test_a_name_nobody_may_read_is_not_told_by_where_a_text_is_cut(self):
         """Cut inside a link, what is left looks like none, and its label stood there."""
         self.sandbox.write_record("npcs", "npc-baron-vex", {"id": "npc-baron-vex", "name": "Vex", "shown": False})
         link = "[Baron Vex](people/npc-baron-vex)"
         def rule(text):
-            return {"id": "own-aaaa", "name": text(80), "kind": "words", "says": text(600), "onSays": text(600), "offSays": text(600), "starts": 1,
+            return {"id": "own-aaaa", "name": text(80), "kind": "words", "says": text(3000), "onSays": text(600), "offSays": text(600), "starts": 1,
                     "steps": [{"from": 1, "says": text(400)}], "rules": [{"type": "x", "text": text(400)}],
                     "settings": [{"key": "a", "kind": "choice", "says": text(200), "options": [{"v": "b", "says": text(200)}]}]}
         for back in range(len(link) + 4):

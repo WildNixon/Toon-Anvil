@@ -111,6 +111,17 @@ export const subclassAt = (cls) => (cls?.custom ? cls.subclassLevel || 3
 export const columnsAt = (columns, level) => (columns || []).map((c) => ({ name: c.name,
   value: String(atSteps(c.steps, level) || '').replace(/^1(?=d)/, '') })).filter((c) => c.value);
 
+/**
+ * How far a leap goes after 10 feet on foot (SRD 5.2.1, "Long Jump" and "High
+ * Jump"): in feet, the Strength score and 3 with its modifier. Null for a hero
+ * who cannot leave the spot. `d` is a derived sheet.
+ */
+export const leapOf = (d) => (d.speeds?.walk > 0 ? { far: d.abilities.str, high: Math.max(0, 3 + d.mods.str) } : null);
+export const leapSays = (d) => {
+  const at = leapOf(d);
+  return at ? `Jump: ${at.far} feet long, ${at.high} feet high. Half as far without a run of 10 feet.` : null;
+};
+
 /** The same for every class of a derived hero, by the class's name. One that is how many a pool of its own name holds is said by the pool. */
 export function columnsOf(d) {
   const by = new Map(d.features.filter((f) => f.columns?.length).map((f) => [f.className, f]));

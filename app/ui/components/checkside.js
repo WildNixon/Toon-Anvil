@@ -24,6 +24,7 @@ import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import * as sfx from '../../core/sfx.js';
 import { chanceWords } from '../../core/fight.js';
+import { DEGREE, degreeOf } from '../../core/tablerules.js';
 import { tiltWords } from '../../core/tilts.js';
 import { CHECK_TYPES, askWords, chanceOf, heroCheck, madeIt, readCalls } from '../../core/checks.js';
 import { buzz } from '../buzz.js';
@@ -356,7 +357,9 @@ function answeredLine(c) {
   const { total } = at;
   const d = c.dc === null ? null : sheetOf(c.hero);
   const own = d && heroCheck(d, c.ask, sources().equipment, c.dc, getState().tableRules)?.own;
-  const how = c.dc === null ? 'the DM has it' : madeIt(own, at, c.dc) ? 'made it' : 'failed';
+  const passed = c.dc !== null && madeIt(own, at, c.dc);
+  const degree = c.dc === null || c.ask.save ? null : DEGREE[degreeOf(getState().tableRules, passed, at, c.dc, own?.naturals)];
+  const how = c.dc === null ? 'the DM has it' : `${passed ? 'made it' : 'failed'}${degree ? ` ${degree}` : ''}`;
   // "Ada Reed, Thieves' Tools: 12, failed.": one colon, before the number.
   return el('div', { class: 'strip save-said check-said', role: 'status', tabindex: '-1', 'data-check': keyOf(c) },
     `${whose(c, ', ')}${askWords(c.ask, sources().equipment)}: ${total}, ${how}.`);

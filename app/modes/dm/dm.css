@@ -433,6 +433,7 @@
 :where([data-seat='dm']) .quest-head .btnrow, :where([data-seat='dm']) .quest-offer .btnrow { gap: 6px; }
 :where([data-seat='dm']) .quest-head strong, :where([data-seat='dm']) .quest-offer .grow { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
 :where([data-seat='dm']) .quest-row > .fine { margin: 2px 0; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .quest-over { margin: 4px 0; overflow-wrap: anywhere; }
 :where([data-seat='dm']) .quest-offer select { width: auto; max-width: 150px; }
 :where([data-seat='dm']) .quest-board .eyebrow { margin: 14px 0 0; }
 :where([data-seat='dm']) .quest-step {

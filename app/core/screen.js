@@ -40,6 +40,7 @@
 import { ABILITIES, ABILITY_NAMES, CR_XP, SKILLS, fightDifficulty } from './rules2024.js';
 import { checkChance, critsOn, hitChance, multiattack, readActions, spread, usualDamage } from './fight.js';
 import { byFace, settingsOf } from './tablerules.js';
+import { askedIn, bare, sentences } from './checks.js';
 import { foesOn } from './adventure.js';
 import { longHash, partsOf } from './pages.js';
 
@@ -51,29 +52,12 @@ const sum = (a) => a.reduce((n, x) => n + x, 0);
 export const TABS = { main: 'Main', combat: 'Combat', out: 'Out of combat', talk: 'Talk', campaign: 'Campaign' };
 export const isTab = (t) => Object.hasOwn(TABS, t);
 
-/** The words of a page's text without its links and its marks. */
-export const bare = (text) => str(text).replace(/\[([^[\]\n]*)\]\([a-z]+\/[^()[\] \n]+\)/g, '$1').replace(/[*_]{1,3}(?=\S)|(?<=\S)[*_]{1,3}/g, '')
-  .replace(/\u2019/g, "'");
-
-// Not after "ft." or "Mr.", and not inside "(1d6 + 2)."
-const sentences = (text) => bare(text).split(/(?<=[.!?]["”']?)(?<!\b(?:ft|vs|Mr|Mrs|Dr|St|p|pp|etc)\.)\s+(?=["“'(]?[\p{Lu}\d])|\n+/u).map((s) => s.trim()).filter(Boolean);
+export { bare };
 
 /* ------------------------------------------------------------------ */
 /* the checks in a text                                                */
 /* ------------------------------------------------------------------ */
 
-const LONG = Object.values(ABILITY_NAMES).join('|');
-const SKILL = Object.keys(SKILLS).join('|');
-const abilityOf = (word) => ABILITIES.find((a) => ABILITY_NAMES[a].toLowerCase() === str(word).toLowerCase()) || null;
-
-// The number before or after, and the skill with or without its ability.
-const ASKED = new RegExp([
-  `DC (?<a>\\d{1,2}) (?:group )?(?<b>${LONG})(?: \\((?<c>${SKILL})(?:,? (?:or|and) [^()]{3,30})?\\))?(?: or (?:${LONG})(?: \\((?:${SKILL})\\))?)? (?<d>check|saving throw|save)`,
-  `DC (?<e>\\d{1,2}) (?<f>${SKILL}) check`,
-  `(?<g>${LONG})(?: \\((?<h>${SKILL})\\))? (?<i>check|saving throw|save) \\(DC (?<j>\\d{1,2})\\)`,
-  `(?<k>${SKILL}) check \\(DC (?<l>\\d{1,2})\\)`,
-].join('|'), 'gi');
-const TOOL = /\b((?:thieves'|tinker's|smith's|cook's|healer's|navigator's|forgery|disguise|herbalism|poisoner's|climber's)\s+(?:tools|kit|utensils|supplies))\b/i;
 const FAILED = /\b(?:on a fail(?:ed|ure)|if (?:the|this|that|a|it|they|she|he|nobody|no one|everyone)\b[^.]{0,60}\bfails?|a fail(?:ed|ure)\b|fails? (?:the|this|by)|failing|otherwise)\b/i;
 const HARM = /(?:\b\d+\s*\(\d+d\d+(?:\s*[+-]\s*\d+)?\)|\b\d+d\d+(?:\s*[+-]\s*\d+)?)\s+\w+ damage\b/i;
 
@@ -84,26 +68,17 @@ export function checksIn(text) {
   for (const para of str(text).split(/\n{2,}/)) {
     const said = sentences(para);
     said.forEach((s, n) => {
-      const all = [...s.matchAll(ASKED)];
-      all.forEach((m, at) => {
-        const g = m.groups;
-        const dc = Number(g.a || g.e || g.j || g.l);
-        const skill = str(g.c || g.f || g.h || g.k).toLowerCase() || null;
-        const ability = abilityOf(g.b || g.g);
-        const save = /sav/i.test(g.d || g.i || '') ? ability : null;
-        // "A creature can end it with a DC 13 save" is the same check only when all of it is the same.
-        const ask = { skill: save ? null : skill, tool: save ? null : TOOL.exec(s)?.[1] || null,
-          ability: save || (skill && SKILLS[skill] === ability) ? '' : ability || '', save };
+      askedIn(s).forEach(({ ask, dc }, at) => {
         const key = JSON.stringify([ask, dc]);
-        if (seen.has(key) || dc < 1) return;
+        if (seen.has(key)) return;
         seen.add(key);
         // What failing does stands in the same sentence or in the next ones, up to the next check.
         const rest = [];
         for (let i = n; i < said.length && i <= n + 3; i += 1) {
-          if (i > n && [...said[i].matchAll(ASKED)].length) break;
+          if (i > n && askedIn(said[i]).length) break;
           rest.push(said[i]);
         }
-        const cost = rest.find((x) => FAILED.test(x)) || (save && rest.find((x) => HARM.test(x) || /\bor (?:be|take|have|fall|become)\b/i.test(x))) || '';
+        const cost = rest.find((x) => FAILED.test(x)) || (ask.save && rest.find((x) => HARM.test(x) || /\bor (?:be|take|have|fall|become)\b/i.test(x))) || '';
         out.push({ ask, dc, text: at ? '' : s, cost });
       });
     });

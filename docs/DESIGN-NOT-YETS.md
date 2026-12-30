@@ -446,7 +446,7 @@ A switch that takes Composure out in the simulator. Any change to the target tab
 
 **Built after 3.17.0.** As designed below, but for this: what is judged is in `tools/landing.py`, beside
 `tools/buying.py`; `do_PUT` is as it was; a 409 says `moved` (the records that changed) or `lost` (the sheets
-that cannot be read); the conditions a failed save puts on somebody are in the act too; the screen works from
+that cannot be read); the conditions a failed save puts on somebody are in the act too, and so is the spell the save was asked for (`lay`); the screen works from
 the heroes it has and is sent the newer ones when they moved. The tests are in `tests/test_landing.py`.
 
 Changelog: 3.12.0. Middle. Changes `serve.py` (hard rule). After the checks are joined; not at the same time as FIGHT-A1 in `runner.js`.

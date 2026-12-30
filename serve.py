@@ -674,14 +674,15 @@ def day_kept(cid):
         return None
 
 
-def change_together(mod, who: dict | None, ident: str, records: dict, lines: list, answer: dict) -> None:
+def change_together(mod, who: dict | None, ident: str, records: dict, lines: list, answer: dict, also: dict | None = None) -> None:
     """Write several records and the Story's lines about them, all or none.
 
     `records` is {(kind, id): record}, worked out from what is on disk under
     the _write_lock that the caller still holds. `lines` are {type, characterId,
     payload}. An act asked again by the same `who` with the same `ident` never
-    comes this far: together.said_before() has its answer. Raises OSError when
-    nothing could be written.
+    comes this far: together.said_before() has its answer. `also` are other acts
+    that are done by this one, {ident: answer}. Raises OSError when nothing could
+    be written.
     """
     files, now = {}, write_stamp()
     why = next(filter(None, (ending.shut(DATA, kind, rid, rec) for (kind, rid), rec in records.items())), None) \
@@ -693,6 +694,8 @@ def change_together(mod, who: dict | None, ident: str, records: dict, lines: lis
             rec = table.plain_veils(rec)
         files[f"{kind}/{rid}"] = {**rec, "id": rid, "updatedAt": now}
         keep_yesterday(kind, rid, kind_dir(kind) / f"{rid}.json")
+    for other, said in (also or {}).items():
+        files[f"acts/{other}"] = {"id": other, "who": (who or {}).get("id") or "here", "at": time.time(), "answer": said}
     told = [{"id": f"{ident}-{i}", "ts": line_stamp(), "actor": "table", **ln} for i, ln in enumerate(lines)]
     if told and mod is not None:
         idle = time.time() - EVENT_LOG.stat().st_mtime if EVENT_LOG.exists() else 0
@@ -2177,7 +2180,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _land(self, payload: dict):
         """A save the DM applies, through the same act as _give: the fight,
-        every sheet it hurts and the Story at once. Judged in landing.py."""
+        every sheet it hurts, the spell on whoever failed and the Story at once.
+        Judged in landing.py."""
         mod = self._table()
         seated = bool(mod and mod.read().get("open"))
         who = self._viewer() if seated else None
@@ -2197,8 +2201,17 @@ class Handler(SimpleHTTPRequestHandler):
                 else:
                     fight = fight_kept() if seated else None
                     records, lines, answer = landing.land(payload, fight, _hero_kept, seated)
+                    also = {}
+                    if payload.get("lay") is not None:
+                        try:
+                            lay = landing.spell_of(payload, ident)
+                            more, told, said = self._lay_with(lay, mod, who, records, seated)
+                            records, lines, also = {**records, **more}, lines + told, {lay["act"]: said}
+                        except together.Refused as no:
+                            said = {"error": no.words}         # the blow is one thing, and stands without it
+                        answer["lay"] = said
                     was = {("encounters", "current"): copy.deepcopy(fight)} | {k: _hero_kept(k[1]) for k in records if k[0] == "characters"}
-                    change_together(mod, who, ident, records, lines, answer)
+                    change_together(mod, who, ident, records, lines, answer, also)
                     for (kind, rid), rec in records.items():
                         self._settle_after(kind, rid, was[(kind, rid)], rec, who)
                 # As they stand now: what was settled is in it, and what came after an answer that was lost.
@@ -2206,7 +2219,27 @@ class Handler(SimpleHTTPRequestHandler):
         except together.Refused as no:
             return self._send_json({"error": no.words, **no.more}, no.status)
         now["heroes"] = {h: rec for h, rec in now["heroes"].items() if isinstance(rec, dict)}
-        return self._send_json({"ok": True, "again": answer.get("again", False), **now})
+        return self._send_json({"ok": True, "again": answer.get("again", False), **({"lay": answer["lay"]} if "lay" in answer else {}), **now})
+
+    def _lay_with(self, lay, mod, who, landed, seated) -> tuple:
+        """The spell of a save, on everybody as the blow leaves them: what _lay()
+        says, or Refused. An act of its own, so its caster's page is not asked for it too."""
+        # A file that cannot be read says so too, or run() would trip over it with the blow half begun.
+        if (together.folder(DATA) / f"{lay['act']}.json").exists():
+            raise together.Refused("That was already given.")
+        heroes = {**heroes_seen(), **{rid: rec for (kind, rid), rec in landed.items() if kind == "characters"}}
+        fight = landed.get(("encounters", "current")) if seated else self._own_fight(lay.get("fight"))
+        if lay.get("held"):
+            by = heroes.get(lay["by"])
+            row = next((c for c in (fight or {}).get("combatants") or [] if isinstance(c, dict) and c.get("id") == lay["by"]), {})
+            if by is giving.UNREAD or (by.get("concentration") if by else row.get("concentrating")) != lay["held"]:
+                name = (by.get("name") if isinstance(by, dict) else row.get("name")) or "the caster"
+                raise together.Refused(f"{name} is not concentrating on it" if by or row else "That hero is not here.")
+        ask = {k: v for k, v in lay.items() if k not in ("held", "fight")}
+        records, lines, said = self._lay(ask, mod, who, True, fight, heroes, lay["act"])
+        if not seated:
+            lines = [{**ln, "unmet": [*table.unmet(fight), *ln.get("unmet", [])]} for ln in lines]
+        return records, lines, said
 
     @staticmethod
     def _own_fight(raw):
@@ -5122,7 +5155,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if p.suffix.lower() in (".html", ".htm", ".md", ".json", ".txt"):
                     found.append({"name": p.name, "size": p.stat().st_size,
                                   "url": f"/examples/{p.name}"})
-            return self._send_json({"dir": str(EXAMPLES), "files": found})
+            return self._send_json({"files": found})      # no folder: a phone may ask too
 
         if len(parts) == 2 and parts[0] == "examples":
             name = parts[1]

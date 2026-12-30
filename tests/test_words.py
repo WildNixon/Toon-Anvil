@@ -87,9 +87,18 @@ class Screens(Browser):
         self.assertEqual(page.crashed, [])
 
     def came(self, ask, want):
+        """Asked until it is so. What is not saved yet, a record or a part of one, is no answer yet."""
         end = link.time.monotonic() + 8
-        while (got := ask()) != want and link.time.monotonic() < end:
+
+        def now():
+            try:
+                return ask()
+            except (KeyError, IndexError, FileNotFoundError) as err:
+                return err
+        while (got := now()) != want and link.time.monotonic() < end:
             self.contexts[-1].pages[0].wait_for_timeout(50)
+        if isinstance(got, Exception):
+            raise got
         self.assertEqual(got, want)
 
 

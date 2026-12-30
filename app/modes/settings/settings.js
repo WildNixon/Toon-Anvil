@@ -82,6 +82,8 @@ function draw() {
 }
 
 function drawAll() {
+  // The page is drawn again when an answer arrives: what was opened stays open.
+  const open = [...container.querySelectorAll('details[id]')].filter((d) => d.open).map((d) => d.id);
   container.innerHTML = '';
   container.append(pageLogo());
   container.append(storagePanel());
@@ -96,6 +98,10 @@ function drawAll() {
   container.append(connectorPanel());
   container.append(ambiencePanel());
   container.append(creditsPanel());
+  for (const id of open) {
+    const fold = container.querySelector(`#${id}`);
+    if (fold) fold.open = true;
+  }
 }
 
 /* ------------------------------------------------------------------ */

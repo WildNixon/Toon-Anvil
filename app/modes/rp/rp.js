@@ -505,14 +505,17 @@ function questDone(key = null) {
 }
 
 function visited() {
+  const regions = (campaign?.regions || []).map((r) => r?.name).filter(Boolean);
   beatForm({
     title: 'Visited somewhere',
     submit: 'Record the place',
     fields: [
       { key: 'name', label: 'Where did you go?', required: true,
-        placeholder: 'The drowned quarter' },
+        placeholder: 'The drowned quarter', suggest: regions },
     ],
-    async onSubmit({ name }) {
+    async onSubmit({ name: typed }) {
+      // As the DM has it, so that the Story says one place in one way.
+      const name = regions.find((r) => r.toLowerCase() === typed.toLowerCase()) || typed;
       await log('location_visited', { name });
       return [`Logged ${name}`, 'ok'];
     },

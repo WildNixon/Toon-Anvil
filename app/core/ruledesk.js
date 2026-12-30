@@ -20,6 +20,8 @@
  *              `bare`: nothing was laid down of this rule before, and Undo leaves nothing.
  *              A rule the DM made, changed or removed has no moves, and
  *              `own`: { id, secret, was, now }, each { record, state, count } or null
+ *   books    { key: { did, rule, book, title, page } }   what the DM said of a
+ *            rule that a book of theirs brings: core/bookrules.js
  *   left     what the campaign's `set` was after the last change made here. When
  *            it is something else, a copy was put back: noticeOutside()
  *
@@ -32,7 +34,7 @@ import { derive } from './derive.js';
 import { logAfter, logAll, RULE_STAMPED } from './events.js';
 import * as session from './session.js';
 import { getState, isObject, setState, toast } from './store.js';
-import { bounded, changesAScore, isOwn, joinRules, mayBeSecret, ruleLine, RULE_FILE, valueSays } from './tablerules.js';
+import { bounded, changesAScore, isOwn, joinRules, mayBeSecret, ruleLine, RULE_FILE, valueSays, wordsMost } from './tablerules.js';
 import { hasMark, heights, markOne, moveIn, standOf, topOf } from './trackers.js';
 
 const LOG_MOST = 200;
@@ -599,6 +601,21 @@ export function recordOf(desk, id) {
   return from.find((r) => r?.id === id) || null;
 }
 
+/* ---------- the rules of the DM's books ---------- */
+
+/** What the DM said of one, or null. Of a rule that is gone nothing is said: then it is to be looked at again. */
+export function saidOfBook(desk, key) {
+  const x = dict(desk.dm?.books)[key];
+  return isObject(x) && (x.did === 'not' || (['app', 'own'].includes(x.did) && desk.rules.get(x.rule))) ? x : null;
+}
+
+/** Say it, or with null take it back. No rule is switched and none is changed by it. */
+export const sayOfBook = (desk, key, said) => changeDm(desk, (d) => {
+  d.books = dict(d.books);
+  if (said) d.books[key] = said; else delete d.books[key];
+  return d;
+});
+
 /* ------------------------------------------------------------------ */
 /* counting                                                            */
 /* ------------------------------------------------------------------ */
@@ -899,7 +916,7 @@ const SAID = ['name', 'says', 'onSays', 'offSays', 'note'];
 function cleanOwn(r) {
   const out = { id: r.id };
   for (const k of PLAIN) if (typeof r[k] === 'string' && /^[A-Za-z0-9:_-]{1,60}$/.test(r[k])) out[k] = r[k];
-  for (const k of SAID) if (typeof r[k] === 'string') out[k] = r[k].slice(0, k === 'name' ? 80 : TEXT_MOST);
+  for (const k of SAID) if (typeof r[k] === 'string') out[k] = r[k].slice(0, k === 'name' ? 80 : k === 'says' ? wordsMost(r.kind) : TEXT_MOST);
   if (isObject(r.source)) out.source = { from: ['srd', 'house', 'book', 'own'].includes(r.source.from) ? r.source.from : 'own' };
   for (const k of ['settings', 'rules', 'steps', 'hooks', 'also', 'range', 'dice', 'raises', 'lowers', 'spend']) {
     if (Array.isArray(r[k])) out[k] = structuredClone(r[k]).slice(0, 40);

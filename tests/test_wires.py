@@ -378,3 +378,29 @@ class Setup(Screens):
         page.click("#moved > summary")
         said = page.inner_text("#moved")
         self.assertEqual([n for n in names if n not in said], ["Screen"], "the one they stand on now")
+
+    def test_a_fold_stays_open_when_an_answer_comes_late(self):
+        """The page draws itself again when the sums arrive, and shut what was just opened."""
+        page = self.open("settings", role="dm")
+        for fold in ("Where did the old screens go?", "What is deliberately not offered"):
+            page.evaluate("""async (fold) => {
+              const { render } = await import('/modes/settings/settings.js');
+              const root = document.querySelector('main');
+              const real = window.fetch;
+              let go;
+              const held = new Promise((done) => { go = done; });
+              window.fetch = async (url, ...rest) => {
+                if (String(url).includes('/api/spend')) { window.asked = true; await held; }
+                return real(url, ...rest);
+              };
+              window.asked = false;
+              window.letGo = async () => { go(); await window.drawn; window.fetch = real; };
+              window.find = () => [...document.querySelectorAll('details')].find((d) => d.querySelector('summary').textContent === fold);
+              window.drawn = render(root);
+            }""", fold)
+            self.until(page, "() => window.asked && Boolean(window.find())")
+            page.evaluate("() => { window.was = window.find(); window.was.open = true; }")
+            page.evaluate("() => window.letGo()")
+            with self.subTest(fold):
+                self.assertFalse(page.evaluate("() => window.was.isConnected"), "it was not drawn again")
+                self.assertTrue(page.evaluate("() => window.find().open"))
