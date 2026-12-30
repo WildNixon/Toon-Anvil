@@ -9,11 +9,16 @@
  * Every maker of sheets names the boxes in their own way. Names are compared
  * without spaces and signs, and a proficiency is told by its bonus, so a sheet
  * with ticks nobody can read is read all the same.
+ *
+ * A PDF with no boxes, or what its boxes leave open, is read out of its words:
+ * sheetwords.js.
  */
 
 import { derive } from './derive.js';
 import { ABILITIES, ABILITY_NAMES, abilityMod, POINT_BUY_COST, proficiencyBonus, SKILLS } from './rules2024.js';
 import { answer, pickBackground, pickSpecies } from './levelup.js';
+import { readBoth } from './sheetplaces.js';
+import { readWords, storyCut } from './sheetwords.js';
 import { blankHero } from './transfer.js';
 
 export const flat = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
@@ -119,36 +124,55 @@ function spellsIn(boxes, words, classes, lists, find) {
   return { spells: once.map((r) => r.spell), gifts: rows.filter((r) => r.from && !mine.includes(r.from)).map((r) => ({ spell: r.spell.name, from: r.from })) };
 }
 
+/** What stands in the boxes for a story, with the name of each before it. */
+const STORY_BOX = /backstory|biography|personality|ideals?$|bonds?$|flaws?$|appearance|allies|characterhistory|characterstory|storynotes|additionalnotes|^notes?$/;
+function storyIn(boxes) {
+  const out = [];
+  for (const [k, v] of Object.entries(boxes)) {
+    const own = flat(k.split('.').at(-1)).replace(/\d{1,3}$/, '');
+    if (!STORY_BOX.test(own) || String(v).trim().length < 12) continue;
+    const label = k.split('.').at(-1).replace(/[_\d]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim();
+    out.push(/story|biography|history/.test(own) ? String(v).trim() : `${label}: ${String(v).trim()}`);
+  }
+  return out.join('\n\n');
+}
+
 /**
  * What a PDF says: { name, classes, species, background, scores, skills, expertise, spells, items, coins,
- * said, words, missing, strange }. `lists` is what the app knows: { classes, species, backgrounds, spells, items, homebrew }.
+ * said, words, story, likely, missing, strange }. `likely` has what was not filled in because the words only hint at it
+ * or say two things (see readWords). `laid` is the text with its columns kept apart. `lists` is what the app knows: { classes, species, backgrounds, spells, items, homebrew }.
  */
-export function readSheet({ boxes = {}, text = '' }, lists) {
+export function readSheet({ boxes = {}, text = '', laid = '', places = [] }, lists) {
   const all = byName(boxes);
   const filled = Object.keys(boxes).length > 5;
-  const words = filled ? Object.values(boxes).join('\n') : text;
+  const told = filled ? storyIn(boxes) : '';
+  // With boxes, only what the player wrote as a story is read as words: the page itself is full of printed labels.
+  const w = filled ? told && readWords(told, lists) : readBoth(text, laid, lists, places);
+  const words = filled ? Object.values(boxes).join('\n')
+    // "Wisdom" on a sheet is a score, and no answer to "which ability".
+    : w.sure.replace(new RegExp(`\\b(?:${Object.values(ABILITY_NAMES).join('|')})\\b`, 'gi'), ' ');
+  const likely = {};
+  const hint = (key) => { if (w?.likely?.[key]) likely[key] = w.likely[key]; };
   const missing = [];
   const strange = [];
 
   const level = first(all, NAMES.level);
   const subclass = first(all, NAMES.subclass);
-  let row = first(all, NAMES.classes);
-  // A sheet without boxes: "Wizard 3" or "Level 3 Wizard" somewhere in its words.
-  if (!row && !filled) {
-    const some = lists.classes.map((c) => c.name.replace(/[^A-Za-z ]/g, '.')).join('|');
-    row = (new RegExp(`(?:level\\s+\\d{1,2}\\s+(?:${some})\\b)|(?:\\b(?:${some})\\b[^\\n\\d]{0,30}\\d{1,2})`, 'i').exec(text) || [''])[0];
-  }
-  const classes = classesIn(row, lists, { level, subclass, words });
-  if (!classes.length) missing.push('class');
+  const row = first(all, NAMES.classes);
+  const classes = row || !w ? classesIn(row, lists, { level, subclass, words }) : w.classes;
+  if (!classes.length) { missing.push('class'); hint('classes'); }
   if (row && !classes.length) strange.push(`Class: ${row}`);
-  if (classes.some((c) => c.unsure)) missing.push('level');
+  if (classes.some((c) => c.unsure)) { missing.push('level'); if (!row) hint('level'); }
 
   const pick = (list, kind, label) => {
     const said = first(all, NAMES[kind]);
-    // Without boxes a species' name can stand anywhere, "Human" in a sentence too: only a line that says what it is counts.
-    const loose = filled ? '' : (new RegExp(`(?:${kind === 'species' ? 'race|species' : kind})\\s*[:\\n]?\\s*([^\\n]{3,40})`, 'i').exec(text) || [])[1];
-    const hit = known(list, said || loose);
-    if (!hit) missing.push(kind);
+    const hit = known(list, said) || (!said && w ? list.find((x) => x.id === w[kind]) : null);
+    if (!hit) {
+      missing.push(kind);
+      hint(kind);
+      // A box that says something nobody knows here is not put right by a story: the story is only shown.
+      if (said && w?.[kind]) likely[kind] = [{ value: w[kind], quote: w.quotes?.[kind] || '' }];
+    }
     if (!hit && said) strange.push(`${label}: ${said}`);
     return hit?.id || null;
   };
@@ -159,8 +183,9 @@ export function readSheet({ boxes = {}, text = '' }, lists) {
   for (const ab of ABILITIES) {
     const n = scoreOf(all, ab);
     if (n !== null) scores[ab] = n;
+    else if (!filled && w.scores[ab] !== undefined) scores[ab] = w.scores[ab];
   }
-  if (Object.keys(scores).length < 6) missing.push('scores');
+  if (Object.keys(scores).length < 6) { missing.push('scores'); if (!filled) hint('scores'); }
 
   const total = classes.reduce((n, c) => n + c.level, 0) || 1;
   const bonus = proficiencyBonus(total);
@@ -175,11 +200,14 @@ export function readSheet({ boxes = {}, text = '' }, lists) {
     const over = n - abilityMod(scores[ability]);
     if (over >= 2 * bonus) { skills.push(id); expertise.push(id); } else if (over >= bonus) skills.push(id);
   }
+  if (!heard && !filled && w.heard) { heard = 1; skills.push(...w.skills); expertise.push(...w.expertise); }
   if (!heard) missing.push('skills');
+  if (!filled) hint('skills');
 
   const bare = (t) => flat(t.replace(/\s*[([][^)\]]{0,24}[)\]]\s*$/, '').replace(/\s*[*\u2020]+\s*$/, ''));
   const spellBy = new Map(lists.spells.map((x) => [flat(x.name), x]));
-  const { spells, gifts } = spellsIn(boxes, words, classes, lists, (t) => spellBy.get(bare(t)));
+  const { spells, gifts } = filled ? spellsIn(boxes, words, classes, lists, (t) => spellBy.get(bare(t)))
+    : { spells: w.spells.map((id) => lists.spells.find((x) => x.id === id)).filter(Boolean), gifts: [] };
 
   const itemBy = new Map(lists.items.map((i) => [flat(i.name), i]));
   const find = (name) => [name, name.replace(/s$/i, ''), name.replace(/es$/i, ''), name.replace(/\s*\([^)]*\)\s*$/, ''), /\(/.test(name) ? name.split(',')[0] : ''].map((n) => itemBy.get(flat(n))).find(Boolean);
@@ -210,15 +238,18 @@ export function readSheet({ boxes = {}, text = '' }, lists) {
   for (const x of packed(/^(eq|equip|gear|inventory|item)/)) put(x, true);
   // What is swung stands in the pack as well, or only here. A spell or a fist is no thing.
   for (const x of packed(/^(wpnname|weaponname|weapon)/)) if (find(x.name) || /, \+\d$/.test(x.name)) put(x, false);
+  if (!filled) for (const x of w.things) put({ ...x, box: '' }, true);
   const coins = {};
-  for (const [k, names] of Object.entries(COINS)) { const n = numberIn(first(all, names)); if (n > 0) coins[k] = n; }
+  for (const [k, names] of Object.entries(COINS)) { const n = numberIn(first(all, names)) ?? (filled ? 0 : w.coins[k]); if (n > 0) coins[k] = n; }
 
   const said = {};
-  for (const k of ['hp', 'ac', 'speed', 'initiative', 'prof', 'dc']) { const n = numberIn(first(all, NAMES[k])); if (n !== null) said[k] = n; }
-  const name = first(all, NAMES.name);
-  if (!name) missing.push('name');
+  for (const k of ['hp', 'ac', 'speed', 'initiative', 'prof', 'dc']) { const n = numberIn(first(all, NAMES[k])); if (n !== null) said[k] = n; else if (!filled && w.said[k] !== undefined) said[k] = w.said[k]; else if (!filled) hint(k); }
+  const name = first(all, NAMES.name) || w?.name || '';
+  if (!name) { missing.push('name'); hint('name'); }
+  if (!filled) strange.push(...w.strange.filter((x) => !strange.includes(x)));
+  const story = filled ? storyCut(told) : w.story;
   return { filled, name, classes: classes.map(({ unsure, ...c }) => c), species, background, scores, skills, expertise, spells: spells.map((x) => x.id), gifts,
-    items: [...items.values()], loose: [...loose.values()].slice(0, 60), coins, said, words, missing, strange };
+    items: [...items.values()], loose: [...loose.values()].slice(0, 60), coins, said, words, story, likely, missing, strange };
 }
 
 /* ------------------------------------------------------------------ */
@@ -270,7 +301,7 @@ export function answerFrom(hero, read, sources) {
 /** The hero that a sheet makes, before anybody looked: { hero, guessed }. `carry` makes a thing of the pack out of one of read.items. */
 export function heroFrom(read, sources, lists, carry) {
   let hero = { ...blankHero(), name: read.name.slice(0, 120) || 'New Character', classes: read.classes.length ? read.classes : [{ class: 'fighter', subclass: null, level: 1 }],
-    currency: read.coins, startingEquipment: 'skipped', startingEquipmentBg: 'skipped', abilityMethod: 'manual' };
+    ...(read.story ? { story: read.story } : {}), currency: read.coins, startingEquipment: 'skipped', startingEquipmentBg: 'skipped', abilityMethod: 'manual' };
   if (read.background) hero = pickBackground(hero, read.background, lists);
   if (read.species) hero = pickSpecies(hero, read.species, null);
   hero.abilities = { ...hero.abilities, ...read.scores };

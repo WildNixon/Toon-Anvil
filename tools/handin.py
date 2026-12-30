@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 import re
+import time
+from collections import Counter
 from pathlib import Path
 
 import shape
@@ -30,7 +32,7 @@ ID = re.compile(r"hand-[0-9a-f]{16}\Z", re.ASCII)
 # What a sheet can say of a hero. Whose they are, what lies on them and what was
 # played is never a PDF's to say.
 FIELDS = ("name", "ruleset", "species", "background", "classes", "abilities", "abilityMethod", "abilityBonuses", "skills", "expertise",
-          "feats", "choices", "toggles", "spells")
+          "feats", "choices", "toggles", "spells", "story")
 NEW_ONLY = ("inventory", "currency", "startingEquipment", "startingEquipmentBg")
 
 
@@ -157,9 +159,189 @@ def merged(rec: dict, now: dict | None, hp=None) -> dict:
     return out
 
 
+def columns_apart(laid: str) -> str | None:
+    """A page with its columns one after the other, or None when it has none.
+
+    `laid` is the page as it looks, with spaces for the room between its words.
+    Read line by line, two columns run through each other, and "her brother" on
+    the right has what the hero on the left is. A table of labels and values
+    looks the same but has single words on one side: that is read across.
+    """
+    lines = [ln.rstrip() for ln in laid.split("\n") if ln.strip()]
+    ends = Counter()
+    for ln in lines:
+        for gap in re.finditer(r"(?<=\S) {3,}(?=\S)", ln):
+            ends[gap.end()] += 1
+    if not ends:
+        return None
+    # The right column begins at one place, give or take a letter.
+    at = max(ends, key=lambda x: (ends[x - 1] + ends[x] + ends[x + 1], ends[x]))
+    out, left, right, both, words = [], [], [], 0, [0, 0]
+
+    def done():
+        for side in (left, right):
+            if side:
+                # A sentence may go on at the top of the next column.
+                out.append("\n".join(side) + ("" if side is left and right and re.search(r"[a-z,] [a-z]+,?$", side[-1]) else "\n"))
+            side.clear()
+    for ln in lines:
+        cut = next((g for g in re.finditer(r"(?<=\S) {3,}(?=\S)", ln) if abs(g.end() - at) < 2), None)
+        lead = len(ln) - len(ln.lstrip())
+        if cut:
+            both += 1
+            for n, (side, part) in enumerate(((left, ln[:cut.start()]), (right, ln[cut.end():]))):
+                side.append(part.strip())
+                words[n] += len(re.findall(r"[^\W\d_]{2,}|\d+", part))
+        elif abs(lead - at) < 2:
+            right.append(ln.strip())
+        elif len(ln) <= at:
+            left.append(ln.strip())
+        else:
+            done()
+            out.append(ln.strip())
+    done()
+    return "\n".join(out) if both >= 3 and min(words) >= both * 1.7 else None
+
+
+def _laid(page) -> str:
+    """The page as it looks, or nothing: some pages cannot be laid out, and their plain words do."""
+    try:
+        return page.extract_text(extraction_mode="layout", layout_mode_space_vertically=False) or ""
+    except Exception:                                          # noqa: BLE001
+        return ""
+
+
+MOST_CELLS, MOST_PLACED = 1000, 4000  # of one page, and of all
+MOST_DRAWN = 4_000_000                # bytes of what draws one page
+
+
+def _marks(path: Path, pages: int, until: float, tick):
+    """Each letter of each page with its place: [(x, y down from the top, width, size, letter)].
+
+    pdfplumber's own reader, without its lines and pictures, which take long
+    and say nothing here. It follows drawings inside drawings, and those are
+    what the boxes of a sheet become when it is printed to a PDF.
+    """
+    from pdfminer.converter import PDFLayoutAnalyzer           # noqa: PLC0415
+    from pdfminer.layout import LTChar                         # noqa: PLC0415
+    from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager  # noqa: PLC0415
+    from pdfminer.pdfpage import PDFPage                       # noqa: PLC0415
+    got = []
+
+    class Letters(PDFLayoutAnalyzer):
+        def paint_path(self, *_a, **_k):
+            pass
+
+        def render_image(self, *_a, **_k):
+            pass
+
+        def receive_layout(self, ltpage):
+            top, left, look = ltpage.y1, ltpage.x0, [ltpage]
+            while look and len(got) < 40_000:
+                for item in look.pop():
+                    if isinstance(item, LTChar):
+                        # What stands on its side is an ornament, and would lie across the lines.
+                        if item.upright and item.size > 0.5:
+                            got.append((item.x0 - left, top - item.matrix[5], item.x1 - item.x0, item.size, item.get_text()))
+                    elif hasattr(item, "__iter__"):
+                        look.append(item)
+    shared = PDFResourceManager()
+    interpreter = PDFPageInterpreter(shared, Letters(shared))
+    with path.open("rb") as fh:
+        for n, page in enumerate(PDFPage.get_pages(fh, maxpages=pages)):
+            if time.monotonic() > until:
+                return
+            if sum(len(c.get_data()) for c in page.contents if hasattr(c, "get_data")) <= MOST_DRAWN:
+                interpreter.process_page(page)
+            tick(n + 1)
+            yield got
+            got = []
+
+
+def _marks_plain(reader, pages: int, until: float, tick):
+    """The same without pdfplumber: pieces of text, their width by guess."""
+    for n in range(pages):
+        got = []
+        page = reader.pages[n]
+        top = float(page.mediabox.top)
+
+        def visit(text, cm, tm, _font, size, got=got, top=top):
+            if len(got) < 20_000 and text.strip():
+                x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+                y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+                tall = abs(size * (tm[3] * cm[3] or 1)) or 10
+                for i, line in enumerate(text.strip("\n").split("\n")):
+                    got.append((x, top - y + i * tall, len(line) * tall * 0.5, tall, line))
+        if time.monotonic() > until:
+            return
+        page.extract_text(visitor_text=visit)
+        tick(n + 1)
+        yield got
+
+
+def cells(marks: list) -> list:
+    """Letters put together: [[x, y, width, size, text]], one for what stands on a line without a gap."""
+    marks = [m for m in marks if all(-20_000 < v < 20_000 for v in m[:4])]
+    marks.sort(key=lambda m: (m[1], m[0]))
+    lines, out = [], []
+    for m in marks:
+        # The same line, give or take: a big number beside small words has its own foot.
+        if lines and m[1] - lines[-1][0][1] < 0.2 * min(m[3], lines[-1][0][3]):
+            lines[-1].append(m)
+        else:
+            lines.append([m])
+    for line in lines:
+        line.sort(key=lambda m: m[0])
+        now, end, gaps, space, last = None, 0.0, [], False, None
+        for x, y, wide, size, text in line:
+            if not text.strip():
+                space = True
+                continue
+            if last and last[0] == text and abs(x - last[1]) < 0.15 * size:
+                continue                                       # printed twice, to be bold
+            gap = x - end
+            if now is None or gap > 0.75 * size or gap < -1.5 * size or not 0.75 < size / now[3] < 1.34:
+                if now:
+                    out.append((now, gaps))
+                now, gaps = [x, y, 0.0, size, ""], []
+            elif space or gap > 0.17 * size:
+                now[4] += " "
+                gaps.append(gap)
+            now[4] += text
+            last, space, end = (text, x), False, x + wide
+            now[2] = end - now[0]
+        if now:
+            out.append((now, gaps))
+    done = []
+    for (x, y, wide, size, text), gaps in out:
+        # L E T T E R S set wide apart are one word.
+        if len(gaps) > 2 and all(len(w) == 1 for w in text.split()):
+            text = text.replace(" ", "")
+        done.append([round(x, 1), round(y, 1), round(wide, 1), round(size, 1), text[:300]])
+        if len(done) >= MOST_CELLS:
+            break
+    return done
+
+
+def places(path: Path, reader, pages: int, tick) -> list:
+    """The words of each page with their places. Empty when nobody can say."""
+    until, left, out = time.monotonic() + 12, MOST_PLACED, []
+    for how in (lambda: _marks(path, pages, until, tick), lambda: _marks_plain(reader, pages, until, tick)):
+        try:
+            for marks in how():
+                out.append(cells(marks)[:left])
+                left -= len(out[-1])
+            return out
+        except Exception:                                      # noqa: BLE001
+            out, left = [], MOST_PLACED
+    return out
+
+
 def read_pdf(path: Path, tick) -> dict:
-    """What a character sheet says: its boxes, and its words. In the process of
-    tools/pdf_guard.py, never in the server's own."""
+    """What a character sheet says: its boxes, its words, and in `laid` the
+    words again as they stand on the page. `places` has them with where they
+    stand (cells()), for the pages of a printed form. In the process of tools/pdf_guard.py,
+    never in the server's own."""
     from extras import READ_PDF, require                       # noqa: PLC0415
     require(READ_PDF[:1], "Reading a character PDF")
     from pypdf import PdfReader                                # noqa: PLC0415
@@ -186,8 +368,16 @@ def read_pdf(path: Path, tick) -> dict:
                 if note.get("/Subtype") == "/Widget":
                     put(note.get("/T"), note.get("/V"))
         tick(0)
-        count, text = len(reader.pages), []
+        count, text, laid = len(reader.pages), [], []
+        until = time.monotonic() + 10
         for n in range(min(count, 12)):
-            text.append(reader.pages[n].extract_text() or "")
+            page = reader.pages[n]
+            text.append(page.extract_text() or "")
             tick(n + 1)
-    return {"boxes": boxes, "text": "\n".join(text)[:120_000], "pages": count}
+            # With boxes nobody reads the page, and laying out takes as long again.
+            if len(boxes) <= 5 and len(text[-1]) <= 30_000 and time.monotonic() < until:
+                laid.append(_laid(page)[:60_000])
+                text[-1] = columns_apart(laid[-1]) or text[-1]
+                tick(n + 1)
+        placed = places(path, reader, min(count, 12), tick) if len(boxes) <= 5 else []
+    return {"boxes": boxes, "text": "\n".join(text)[:120_000], "laid": "\n\n".join(laid)[:120_000], "places": placed, "pages": count}

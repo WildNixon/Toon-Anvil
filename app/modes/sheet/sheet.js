@@ -663,6 +663,9 @@ function rareFold(d, ch) {
   whenTyped(pron, saveIdentity);
   whenTyped(blurb, saveIdentity);
   fold.append(el('div', { class: 'hero-identity' }, pron, blurb));
+  const story = el('textarea', { rows: '6', maxlength: '60000', class: 'hero-story', placeholder: 'their story', 'aria-label': 'Their story', 'data-keep': `${id}:story` }, ch.story || '');
+  whenTyped(story, () => saveCharacter((c) => { c.story = story.value.trim() || null; return c; }));
+  fold.append(el('div', { class: 'eyebrow' }, 'Their story, for you and the DM'), story);
 
   // hp.override wins inside derive when set; clearing it hands the maximum
   // back to the 2024 fixed-value rule.

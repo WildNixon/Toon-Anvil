@@ -140,6 +140,7 @@
 .stepper .act { min-width: 44px; min-height: 44px; }
 :where([data-seat='player']) .hero-identity { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; margin-bottom: 12px; }
 :where([data-seat='player']) .hero-identity input { width: 100%; min-width: 0; }
+.hero-story { width: 100%; margin-bottom: 12px; }
 :where([data-seat='player']) .hero-max { margin-top: 4px; }
 :where([data-seat='player']) .hero-max input { width: 96px; }
 
