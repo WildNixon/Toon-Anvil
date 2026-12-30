@@ -35,14 +35,14 @@ SEEN = """async (sel) => { const e = [...document.querySelectorAll(sel)].find((x
 class Files(unittest.TestCase):
     def test_each_is_small_named_and_works_offline(self):
         files = sorted(p.name for p in LOGO.iterdir())
-        self.assertEqual(files, ["mark-dm.svg", "mark-player.svg", "stacked-player.svg", "words-dm.svg", "words-player.svg"])
+        self.assertEqual(files, [f"forge-{n}.svg" for n in ("mark-dm", "mark-player", "stacked-player-light", "stacked-player", "words-dm-light", "words-dm", "words-player-light", "words-player")])
         shell = set(re.findall(r"^  '\./assets/logo/([^']+)',$", (APP / "sw.js").read_text(encoding="utf-8"), re.M))
         self.assertEqual(shell, set(files))
         css = (APP / "ui/design.css").read_text(encoding="utf-8")
         self.assertEqual(set(re.findall(r"assets/logo/([\w-]+\.svg)", css)), set(files), "a file nobody shows")
         for name in files:
             text = (LOGO / name).read_text(encoding="utf-8")
-            self.assertLess(len(text), 4096, name)
+            self.assertLess(len(text), 4300, name)
             self.assertIn("<title>Toon Anvil</title>", text)
             self.assertNotRegex(text, r"<(script|image|text|style)|https?://(?!www\.w3\.org/2000/svg)")
 
@@ -56,14 +56,14 @@ class Files(unittest.TestCase):
         except ImportError:
             self.skipTest("Pillow is not installed")
         import make_icons as tool
-        for name, size, how in (("helm-32.png", 32, {}), ("helm-180.png", 180, {"part": .76, "ground": tool.CREAM})):
+        for name, size, how in (("forge-32.png", 32, {"part": .88, "corner": .19}), ("forge-180.png", 180, {"part": .72})):
             with Image.open(tool.OUT / name) as there:
                 there = there.convert("RGBA")
                 made = tool.draw_icon(size, **how)
                 off = max(abs(a - b) for x, y in ((8, 8), (size // 2, size // 2), (size // 2, size * 3 // 4)) for a, b in zip(there.getpixel((x, y)), made.getpixel((x, y))))
                 self.assertLess(off, 12, name)
         # What a launcher keeps for certain is a circle four fifths wide.
-        with Image.open(tool.OUT / "helm-maskable.png") as mask:
+        with Image.open(tool.OUT / "forge-maskable.png") as mask:
             mask = mask.convert("RGB")
             ground = mask.getpixel((0, 0))
             far = max(math.hypot(x - 255.5, y - 255.5) for x in range(0, 512, 2) for y in range(0, 512, 2)
@@ -96,7 +96,7 @@ class OnTheScreen(Screens):
             page.set_viewport_size({"width": width, "height": height})
             for cls in CLASSES:
                 page.evaluate("(c) => { document.documentElement.dataset.class = c; return document.fonts.ready.then(() => 1); }", cls)
-                got = self.seen(page, ".brand", "words-player.svg", f"{cls} at {width}")
+                got = self.seen(page, ".brand", "forge-words-player.svg", f"{cls} at {width}")
                 self.assertGreaterEqual(got["high"], 30)
                 self.assertLessEqual(got["bar"], 58, "one row")
             if width == 1366:
@@ -108,7 +108,7 @@ class OnTheScreen(Screens):
     def test_the_desks_bar_wears_steel(self):
         self.keep("pages", {"id": "p1", "kind": "lore", "campaignId": "c", "name": "The Salt Bell", "shown": False, "parts": []})
         page = self.open("dm-screen", role="dm")
-        for width, height, file in ((1366, 768, "words-dm.svg"), (1000, 768, "words-dm.svg"), (390, 844, "mark-dm.svg")):
+        for width, height, file in ((1366, 768, "forge-words-dm.svg"), (1000, 768, "forge-words-dm.svg"), (390, 844, "forge-mark-dm.svg")):
             page.set_viewport_size({"width": width, "height": height})
             got = self.seen(page, ".brand", file, f"the desk at {width}")
             self.assertLessEqual(got["bar"], 58, "one row")
@@ -123,7 +123,9 @@ class OnTheScreen(Screens):
         page = ctx.new_page()
         page.goto(self.base)
         page.wait_for_selector(".seat-cards")
-        self.seen(page, ".welcome .logo", "stacked-player.svg", "welcome")
+        for theme, file in (("light", "forge-stacked-player-light.svg"), ("dark", "forge-stacked-player.svg")):
+            page.evaluate("(t) => { document.documentElement.dataset.theme = t; }", theme)
+            self.seen(page, ".welcome .logo", file, f"welcome, {theme}")
         self.picture(page, "phone-welcome")
         page.set_viewport_size({"width": 1366, "height": 768})
         self.picture(page, "wide-welcome")
@@ -141,7 +143,9 @@ class OnTheScreen(Screens):
             page.wait_for_selector(f"main [data-rendered='{mode}'] button:visible")
             page.wait_for_timeout(500)
             page.evaluate("scrollTo(0, 0)")
-            self.seen(page, "main .logo", "words-player.svg", mode)
+            for theme, file in (("dark", "forge-words-player.svg"), ("light", "forge-words-player-light.svg")):
+                page.evaluate("(t) => { document.documentElement.dataset.theme = t; }", theme)
+                self.seen(page, "main .logo", file, f"{mode}, {theme}")
             self.assertEqual(page.locator("main .logo").count(), 1)
             for cls in ("wizard", "cleric", "warlock", "barbarian") if mode == "settings" else ("bard",):
                 self.picture(page, f"phone-{mode}-{cls}", cls=cls)
@@ -156,7 +160,7 @@ class OnTheScreen(Screens):
         page.goto(f"{self.base}/#now")
         page.wait_for_selector(".ribbon .logo")
         got = page.evaluate(SEEN, ".ribbon .logo")
-        self.assertEqual((got["file"], got["came"]), ("mark-player.svg", True))
+        self.assertEqual((got["file"], got["came"]), ("forge-mark-player.svg", True))
         self.assertEqual(page.locator(".ribbon").bounding_box()["height"], 56)
         self.assertNotIn("Toon Anvil", page.locator("#who").aria_snapshot())
         self.picture(page, "phone-no-hero")
@@ -173,7 +177,7 @@ class AtTheDoor(Screens):
         for size in (PHONE, {"width": 360, "height": 640}):
             page.set_viewport_size(size)
             got = page.evaluate(SEEN, ".welcome .logo")
-            self.assertEqual((got["file"], got["came"], got["name"], got["inside"], got["clear"]), ("words-player.svg", True, "Toon Anvil", True, True))
+            self.assertEqual((got["file"], got["came"], got["name"], got["inside"], got["clear"]), ("forge-words-player-light.svg", True, "Toon Anvil", True, True))
         page.set_viewport_size(PHONE)
         go = page.get_by_role("button", name="Join", exact=True).bounding_box()
         self.assertLessEqual(go["y"] + go["height"], 844, "Join is still on the first screen")

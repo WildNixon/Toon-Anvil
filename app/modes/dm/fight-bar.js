@@ -63,7 +63,7 @@ function bar(S) {
     const lines = d ? [attacks(c).join(' \u00b7 '), slotsLeft(d)].filter(Boolean) : [];
     return [el('div', { class: 'bar-who' }, el('strong', {}, `${c.name}${c.hp <= 0 ? ' (down)' : ''}`), el('span', {}, says.join(' \u00b7 ')),
       has.length ? el('span', { class: 'bar-has' }, has.flatMap((t, i) => [i ? ' \u00b7 ' : '', ...(i ? [t] : ruleNames(t))])) : null, c.dmNote ? el('span', { class: 'who-note' }, `Your note: ${c.dmNote}`) : null),
-    el('div', { class: 'bar-acts', role: 'group', 'aria-label': `For ${c.name}` },
+    el('div', { class: 'bar-acts', role: 'group', 'aria-label': `For ${c.name}`, 'data-press': `bar|${state.fightId}|${c.id}` },
       ACTS.map(({ id, key, label, says: title }) => el('button', { type: 'button', class: 'act ghost small', title, 'aria-keyshortcuts': key, 'data-keep': `bar:${id}`,
         'aria-pressed': id === 'reaction' ? String(Boolean(c.reacted)) : null, onClick: (e) => act(e.currentTarget.closest('.desk'), id, c.id) }, label, ' ', el('kbd', { 'aria-hidden': 'true' }, key))),
       more ? el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'bar:read', onClick: more.run }, more.label) : null),

@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.17.0';
+const VERSION = 'toon-anvil-v3.18.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -35,9 +35,9 @@ const SHELL = [
   './index.html',
   './app.js',
   './manifest.webmanifest',
-  './icons/helm-32.png',
-  './icons/helm-180.png',
-  './icons/helm-192.png',
+  './icons/forge-32.png',
+  './icons/forge-180.png',
+  './icons/forge-192.png',
   './ui/design.css',
   './ui/class-themes.css',
   './ui/classes.js',
@@ -647,11 +647,14 @@ const SHELL = [
   './assets/art/species/orc-male.png',
   './assets/art/species/tiefling-female.png',
   './assets/art/species/tiefling-male.png',
-  './assets/logo/mark-dm.svg',
-  './assets/logo/mark-player.svg',
-  './assets/logo/stacked-player.svg',
-  './assets/logo/words-dm.svg',
-  './assets/logo/words-player.svg',
+  './assets/logo/forge-mark-dm.svg',
+  './assets/logo/forge-mark-player.svg',
+  './assets/logo/forge-stacked-player-light.svg',
+  './assets/logo/forge-stacked-player.svg',
+  './assets/logo/forge-words-dm-light.svg',
+  './assets/logo/forge-words-dm.svg',
+  './assets/logo/forge-words-player-light.svg',
+  './assets/logo/forge-words-player.svg',
 ];
 
 self.addEventListener('install', (event) => {

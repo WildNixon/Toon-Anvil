@@ -2193,7 +2193,7 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
     if (isShared()) say.append(el('p', { class: 'fine', 'data-unmet': '' }, 'Players do not see the foes yet. They see them when you roll initiative.'));
   }
 
-  const controls = el('div', { class: 'btnrow' });
+  const controls = el('div', { class: 'btnrow', 'data-press': `turn|${state.fightId}|${state.round}|${upId()}|${state.combatants.length}` });
   if (!state.started && !empty) {
     controls.append(el('button', {
       class: 'act',
@@ -2535,7 +2535,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   const who = el('div', { class: 'c-who' });
   const name = el('strong', {}, `${c.name}${down ? ' (down)' : ''}${yours ? ' - you' : ''}`);
   // On the DM's one screen a name opens the small menu (row-menu.js).
-  who.append(desk?.menu ? el('button', { class: 'c-name', type: 'button', 'data-who': c.id, 'data-keep': `who:${c.id}`, 'aria-haspopup': 'menu' }, name) : name);
+  who.append(desk?.menu ? el('button', { class: 'c-name', type: 'button', 'data-who': c.id, 'data-keep': `who:${c.id}`, 'data-press': `who|${state.fightId}|${c.id}`, 'aria-haspopup': 'menu' }, name) : name);
   // Whose side this line fights on. Heroes are always allies; anything else can
   // be flipped - the summoned bear and the charmed guard fight FOR the party.
   if (c.kind !== 'pc') {
@@ -2657,7 +2657,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
       toggle.setAttribute('aria-expanded', String(now));
     },
   }, 'More');
-  row.append(el('div', { class: 'c-act' }, amount, dmgType,
+  row.append(el('div', { class: 'c-act', 'data-press': `blow|${state.fightId}|${c.id}` }, amount, dmgType,
     el('button', { class: 'act small', 'data-keep': `hit:${c.id}`, onClick: () => apply(-1) }, 'Hit'),
     el('button', { class: 'act ghost small', 'data-keep': `heal:${c.id}`, onClick: () => apply(+1) }, 'Heal'),
     toggle));
