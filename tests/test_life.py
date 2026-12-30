@@ -14,6 +14,7 @@ import unittest
 
 import tests.test_v361_adventure as adventure
 import tests.test_words as words
+from tests.test_link import hero
 from tests.test_screen import APP, BELL, Bell
 from tests.test_words import CAMPAIGN, Screens
 
@@ -241,11 +242,13 @@ class Row(Bell):
         self.assertEqual(page.crashed, [])
 
     def test_an_open_table_goes_by_the_new_name(self):
-        self.post("/api/table/open", {"name": "DM", "campaignId": "c", "campaignName": CAMPAIGN["name"]})
+        dm = self.post("/api/table/open", {"name": "DM", "campaignId": "c", "campaignName": CAMPAIGN["name"]}).body["token"]
+        named = lambda: self.get("/api/table", token=dm).body["campaignName"]
         self.keep("campaigns", {**CAMPAIGN, "name": "The Bell Below"})
-        self.assertEqual(self.get("/api/table").body["campaignName"], "The Bell Below")
+        self.assertEqual(named(), "The Bell Below")
+        self.assertNotIn("Bell", self.get("/api/table").raw.decode(), "whoever has no seat is not told")
         (self.sandbox.data / "campaigns" / "c.json").unlink()
-        self.assertEqual(self.get("/api/table").body["campaignName"], CAMPAIGN["name"], "of one that is gone, the name it had")
+        self.assertEqual(named(), CAMPAIGN["name"], "of one that is gone, the name it had")
 
     def test_started_from_the_row_the_table_opens_too(self):
         self.played(3)
@@ -299,6 +302,24 @@ class Row(Bell):
             page.click(GO)
             self.came(lambda: self.disk("encounters", "current").get("turn"), turn)
         self.assertEqual(page.evaluate("location.hash"), "#dm-stage", "it stays where the DM is")
+        self.assertEqual(page.crashed, [])
+
+    def test_on_the_stage_the_row_follows_the_buttons_of_the_stage(self):
+        """It said "Close the table" all through a fight that was begun there, and Space would have closed it."""
+        self.keep("characters", hero("ann", "Ann Ashdown"))
+        self.host()
+        page = self.open("dm-stage", role="dm", token=self.dm)
+        page.wait_for_selector("#life:not([data-waits]) .life-go")
+        before = page.get_attribute(GO, "data-says")
+        self.press(page, "Everyone")
+        self.press(page, "Roll initiative & start")
+        self.says(page, "'s turn", "Next turn")
+        page.evaluate("() => { document.activeElement.blur(); window.confirm = () => { window.asked = true; return true; }; }")
+        page.keyboard.press("Space")
+        self.came(lambda: self.disk("encounters", "current").get("turn"), 1)
+        self.assertIsNone(page.evaluate("() => window.asked || null"))
+        page.click("main button:text-is('Clear')")
+        self.until(page, "(w) => document.querySelector('.life-go').dataset.says === w", before)
         self.assertEqual(page.crashed, [])
 
     def test_space_is_only_the_rows_when_nothing_else_has_it(self):

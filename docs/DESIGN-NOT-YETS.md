@@ -1,8 +1,8 @@
 # The Not yets: every one in the changelog, and a design for each that is open
 
 **Status at 3.15.0.** Built: LOOT-a, LOOT-c, FIGHT-A2, FIGHT-B, BREW-H1, BREW-H1s,
-BREW-H2, and all the checks. Partly: FIGHT-A1. Built and waiting for people: TALK-C and
-TABLE. **Not built: TALK-B, SAVE-1, LOOT-b, FIGHT-C1, FIGHT-C2.** Left out by your
+BREW-H2, FIGHT-A1, all the checks, and TALK-B and SAVE-1 after 3.17.0. Built and waiting for people: TALK-C and
+TABLE. **Not built: LOOT-b, FIGHT-C1, FIGHT-C2.** Left out by your
 decision: TALK-A. The later Not yets of 3.15.0 are not designed here; they are in
 `docs/PROPOSAL-UNFINISHED.md`.
 
@@ -29,13 +29,13 @@ large is more than one step.
 |---|---|---|---|---|
 | 3.12.0 | "No table of people has played a talk. The odds are worked out and simulated, and whether it feels right only a table can say." | Open. Code cannot close it. **The kit is built** | small (the kit) | TABLE |
 | 3.12.0 | ""Say it another way" asks a model on your own computer for other words. It has not been tried with a real one." | **The code and the trial are built.** The trial is open | small, and a trial by a person | TALK-C |
-| 3.12.0 | "The words that come with the app for each kind of person can be looked up by a player who opens its files. What you write yourself cannot." | Open | middle | TALK-B |
+| 3.12.0 | "The words that come with the app for each kind of person can be looked up by a player who opens its files. What you write yourself cannot." | **Built** after 3.17.0 | middle | TALK-B |
 | 3.12.0 | "Composure is left out." | Open, by your own decision D7 | large, if built at all | TALK-A |
-| 3.12.0 | "Reloading the DM's screen in the moment after Apply can still leave a hero unhurt: the fight and each sheet are saved one after the other." | Open | middle | SAVE-1 |
+| 3.12.0 | "Reloading the DM's screen in the moment after Apply can still leave a hero unhurt: the fight and each sheet are saved one after the other." | **Built** after 3.17.0 | middle | SAVE-1 |
 | 3.11.0 | "An unidentified thing cannot be sold in a shop, only handed over or traded." | **Built** after 3.12.0 (3.15.0) | none | LOOT-a |
 | 3.11.0 | "The app has no rules for curses. It shows the words you wrote." | Open | middle to large | LOOT-b |
 | 3.11.0 | "No table of people has played a night on this version yet." | Open. **The kit is built** | with the kit | TABLE |
-| 3.10.0 | "A failed save does not set the condition by itself, and the DM says who stands near a Hobgoblin Captain." | The captain: built (3.15.0). The condition: built for a save the DM calls and a monster's own; open for a player's spell | middle; small | FIGHT-A1, FIGHT-A2 |
+| 3.10.0 | "A failed save does not set the condition by itself, and the DM says who stands near a Hobgoblin Captain." | The captain: built (3.15.0). The condition: built, for a player's spell after 3.15.0 | middle; small | FIGHT-A1, FIGHT-A2 |
 | 3.10.0 | "A cast made while no fight runs is not kept for a later one." | Built (3.15.0) | small | FIGHT-B |
 | 3.10.0 | "Several small stacks of one material are not added together." | **Built** after 3.12.0 (3.15.0) | none | LOOT-c |
 | 3.10.0 | "No table of people has played a night on this version yet." | Open. **The kit is built** | with the kit | TABLE |
@@ -64,7 +64,9 @@ repository, so a line number given for it is for the crew's own copy.
 
 ## TALK-B. The app's own words for each kind of person
 
-**State at 3.15.0: not built.**
+**Built after 3.17.0.** As designed below, but for this: the DM's page keeps the file through `keepDmsFiles()`
+in `core/db.js`, a browser that becomes a player's lets go of its copy, and the proof with a service worker is
+in `tests/test_scene_screens.py` and not in `tools/gym.py`.
 
 Changelog: 3.12.0. Middle. Changes `serve.py` (hard rule). After the checks' guard hand.
 
@@ -442,7 +444,10 @@ A switch that takes Composure out in the simulator. Any change to the target tab
 
 ## SAVE-1. One press of Apply is one act
 
-**State at 3.15.0: not built.**
+**Built after 3.17.0.** As designed below, but for this: what is judged is in `tools/landing.py`, beside
+`tools/buying.py`; `do_PUT` is as it was; a 409 says `moved` (the records that changed) or `lost` (the sheets
+that cannot be read); the conditions a failed save puts on somebody are in the act too; the screen works from
+the heroes it has and is sent the newer ones when they moved. The tests are in `tests/test_landing.py`.
 
 Changelog: 3.12.0. Middle. Changes `serve.py` (hard rule). After the checks are joined; not at the same time as FIGHT-A1 in `runner.js`.
 
@@ -974,7 +979,7 @@ The checks design does not touch these two files. Its crafting counts raw materi
 
 ## FIGHT-A1. A failed save sets the condition by itself
 
-**Partly built (3.15.0).** The design below was written on 3.12.0. Since then:
+**Built, the rest after 3.15.0.** The design below was written on 3.12.0. Since then:
 
 - Built, in another shape than below: a called save carries one or two conditions
   with their end (`call.puts`, not `cond` and `condEnds`), a monster's save fills
@@ -987,11 +992,10 @@ The checks design does not touch these two files. Its crafting counts raw materi
   The fight keeps how each cast's save ended (`casts`, taken out for a player in
   `tools/table.py`), so the line says who has the condition, or that nobody failed,
   and the DM can put it away. The caster still closes the spell on their own phone.
-- **Open, middle:** a player's own spell. `onFail` in `effects.json`, `laysOf`,
-  `notFor` with the kinds of creature, `landingOf`, `layFailed`, and `castOnce()`
-  that no longer asks "Who gets it?". It needs `effects.json`, `cast.js` and the
-  giving door together. Until then the caster says it, and the form says so.
-- **Open:** an attack with a save inside it, and the save repeated each turn.
+- Built after 3.15.0: a player's own spell (`onFail` and `only` in `effects.json`,
+  `laysOf`, `layFailed`). The phone still asks "Who gets it?", with "Leave it to the save" first, because
+  closing that question is how a cast is taken back; it goes away when the DM's Apply has given it.
+- Built after 3.15.0: an attack with a save inside it, and the save repeated each turn. `docs/COMBAT.md` has both.
 
 Changelog: 3.10.0. Middle, the largest of the fight items. No hard-rule file. After the checks' guard (`effects.json`) and phone hand (`cast.js`).
 
@@ -2983,7 +2987,7 @@ craft hand side by side. Then one joiner for `sw.js` and `index.html`.
 
 ## A suggested order of building
 
-**Mostly done.** What is left: TALK-B, then SAVE-1 (both `serve.py`); FIGHT-C2, then
+**Mostly done.** What is left: FIGHT-C2, then
 FIGHT-C1; the rest of FIGHT-A1; and LOOT-b once the other branch is decided. The rest
 of this section is as it was.
 
@@ -3071,7 +3075,7 @@ nothing.
 
 14. FIGHT-A2: the DM says who is near the captain, once a fight. The other way is to measure on the map, which only works when every token is placed.
 15. FIGHT-B: ten minutes. Any number works.
-16. FIGHT-A1: an attack that has a save inside it (a Ghoul's claw) is left to the DM. Which eleven spells are marked first is a list in the section, to change as you like.
+16. FIGHT-A1: an attack that has a save inside it (a Ghoul's claw) has its button now. Which eleven spells are marked first is a list in the section, to change as you like.
 
 **Homebrew**
 

@@ -6,14 +6,14 @@
  * export `title`.
  */
 
-import { initDb, db, changeRecord, compendia, compendium as book, openRealStore, again, dataFile, listTogether,
+import { initDb, db, changeRecord, compendia, compendium as book, openRealStore, again, dataFile, keepDmsFiles, listTogether,
   compendiumWithCustom, ownComputer } from './core/db.js';
 import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onListenerTime,
   classNamed, listsHere, notHere, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
 import { setContext, subscribe as onEvent } from './core/events.js';
-import { activeCampaign, heardOwnRules, pickActive, placeRules, rulesMoved } from './core/campaign.js';
-import { derive } from './core/derive.js';
+import { activeCampaign, heardCounts, heardOwnRules, pickActive, placeRules, readCampaigns, rulesMoved } from './core/campaign.js';
+import { derive, hpInLine } from './core/derive.js';
 import { settleDeathSaves } from './core/engine.js';
 import * as session from './core/session.js';
 import { BACKUP_KINDS, contentsOf, countOf, keepIn, sandboxFile } from './core/transfer.js';
@@ -197,6 +197,7 @@ async function nameSpells() {
   } catch { /* read again with the next change of the homebrew or the spells */ }
 }
 watch('tableRules', () => { recompute(); });
+watch('ruleCounts', () => { recompute(); });
 // Picked up, levelled, or changed by the DM: the page follows the hero.
 for (const key of ['character', 'homebrew', 'ready']) watch(key, () => wearLook());
 
@@ -317,20 +318,8 @@ function reconcileHp(character, state = getState()) {
   if (homebrew?.some((h) => h._error)) return character;
   // So may a species or a feat that this screen does not have.
   if (notHere(character, listsHere(state), homebrew).length) return character;
-  const storedMax = Number(character.hp?.max || 0);
-  const d = derive(character, sources(state));
-  if (storedMax === d.hp.max) return character;
-
-  const wasFull = character.hp?.current === undefined
-    || Number(character.hp.current) >= storedMax;
-  return {
-    ...character,
-    hp: {
-      ...character.hp,
-      max: d.hp.max,
-      current: wasFull ? d.hp.max : Math.min(Number(character.hp.current), d.hp.max),
-    },
-  };
+  const hp = hpInLine(character, derive(character, sources(state)).hp);
+  return hp === character.hp ? character : { ...character, hp };
 }
 
 /**
@@ -483,6 +472,7 @@ export function wearLook() {
   const before = root.dataset.class;
   const { character, ready } = getState();
   root.dataset.seat = session.isDm() ? 'dm' : 'player';
+  keepDmsFiles(session.isDm() ? 'dm' : session.isOpen() ? 'player' : 'alone');
   // Until the heroes are read, the look from last time is the best guess.
   if (!ready && !session.isDm()) return;
   wearClass(!session.isDm() && theme.classColours() ? classOf(character) : null);
@@ -966,19 +956,18 @@ function askAgainFor(kind, read = () => db.list(kind)) {
  * campaign, for the stamp of just these rules.
  */
 let rulesDrawn;
+let countsDrawn = null;
 async function readRules() {
   try {
-    const c = await pickActive(await again(() => db.list('campaigns')));
-    if (rulesMoved(c) || getState().tableRules !== rulesDrawn) {
-      await session.refresh();
-      await placeRules(c);
-    }
+    const c = await pickActive(await again(readCampaigns));
+    if (rulesMoved(c) || getState().tableRules !== rulesDrawn) await session.refresh();
+    await placeRules(c);
   } catch (err) {
     if (!isAnswer(err)) askAgainFor('campaigns');
   }
-  const was = rulesDrawn;
-  rulesDrawn = getState().tableRules;
-  return was !== rulesDrawn;
+  const was = [rulesDrawn, countsDrawn];
+  ({ tableRules: rulesDrawn, ruleCounts: countsDrawn } = getState());
+  return was[0] !== rulesDrawn || was[1] !== countsDrawn;
 }
 
 /** The feed asks one question before it starts, and that can be lost too. */
@@ -1022,7 +1011,9 @@ async function watchTheTable() {
     // A seat can see heroes that a stranger at the door could not.
     const heroes = await listTogether('characters').catch(() => null);
     if (heroes) setState({ characters: heroes });
-    await readRules();     // a seat reads a campaign that a stranger may not
+    const others = await readRules();     // a seat reads a campaign that a stranger may not
+    // Nobody else draws them: whoever asks next hears that nothing has changed.
+    if (others && HERO_SCREENS.includes(getState().mode)) await renderMode();
     renderNav();
     if (!getState().ephemeral) await mountGates();
   });
@@ -1137,11 +1128,35 @@ async function watchTheTable() {
   // record is read again with every campaign, and when the DM comes back to this window from another of theirs.
   const rulesAgain = async () => {
     await heardOwnRules();
+    await heardCounts();
+    const counts = getState().ruleCounts;
     if (!await readRules()) return;
+    // A count of their own that the DM moved is told to whoever plays: what stands at a height may have to be played.
+    if (counts !== getState().ruleCounts && session.isOpen() && !session.isDm() && getState().characterId) {
+      const said = (await import('./ui/counts.js')).movedSays(getState().characterId, counts, getState().ruleCounts);
+      if (said) toast(said);
+    }
     if (HERO_SCREENS.includes(getState().mode)) await renderMode();
     renderWho();
   };
-  live.subscribe(['campaigns', 'rules-dm'], rulesAgain);
+  // A count may fall at a rest or with a new day: the DM's screen lets it. It looks by itself whether there is one.
+  const falls = () => { if (session.isDm() && getState().tableRules?.list.some((r) => r.lowers?.length)) import('./core/falls.js').then((m) => m.letFall(), () => {}); };
+  live.subscribe(['events', 'campaigns'], falls);
+  onEvent((e) => { if (e?.type === 'rest_long' || e?.type === 'day_advanced') falls(); });
+  watch('tableRules', falls);
+  falls();
+  // A hidden hero who attacks or casts aloud is hidden no more: the DM's screen sees to it, and tells the DM.
+  let hides = null;
+  const hiding = () => {
+    if (!session.isDm() || !(hides || getState().characters?.some((c) => c.effects?.some?.((e) => e?.key === 'own:hidden' && !e.over)))) return;
+    hides ||= import('./modes/dm/hidden.js');
+    hides.then((m) => m.hearHiding(), () => { hides = null; });
+  };
+  live.subscribe(['events', 'characters'], hiding);
+  watch('characters', hiding);
+  hiding();
+  // A count that moved can also bring a height nobody had reached, and its words are in the campaign.
+  live.subscribe(['campaigns', 'rules-dm', 'rule-counts'], rulesAgain);
   window.addEventListener('focus', () => { if (db.mode === 'server' && session.isDm()) rulesAgain(); });
 }
 
@@ -1259,11 +1274,12 @@ export function startSandbox() {
   location.href = url.toString();
 }
 
-function leaveSandbox(count) {
+function leaveSandbox(count, keep) {
   if (count > 0) {
     const ok = window.confirm(
-      `Leaving the sandbox discards ${count} unsaved item${count === 1 ? '' : 's'}.\n\n`
-      + 'Use "Keep what I made" first if you want to bring any of it with you.\n\n'
+      (sandboxKept ? 'What you made or changed here since you last saved is lost when you leave.\n\n'
+        : `Leaving the sandbox discards ${count} unsaved item${count === 1 ? '' : 's'}.\n\n`)
+      + `Use "${keep}" first if you want to bring any of it with you.\n\n`
       + 'Leave anyway?',
     );
     if (!ok) return;
@@ -1377,7 +1393,7 @@ function mountSandboxBar() {
   const leave = document.createElement('button');
   leave.textContent = 'Leave sandbox';
   leave.addEventListener('click',
-    () => leaveSandbox(Number(bar.dataset.count || 0)));
+    () => leaveSandbox(Number(bar.dataset.count || 0), keep.textContent));
 
   bar.append(keep, dl, leave);
   document.body.append(bar);
@@ -1461,10 +1477,10 @@ async function findSeat() {
 /** The rules of the table before the first sheet is drawn. Lost for good after a few tries, the page opens without them and asks again. */
 async function findRules(seat) {
   try {
-    const list = await again(() => db.list('campaigns'));
+    const list = await again(readCampaigns);
     await seat;                // it brings the stamp of the rules
     await placeRules(await activeCampaign(list));
-    rulesDrawn = getState().tableRules;
+    ({ tableRules: rulesDrawn, ruleCounts: countsDrawn } = getState());
   } catch (err) { if (!isAnswer(err)) askAgainFor('campaigns'); }
 }
 

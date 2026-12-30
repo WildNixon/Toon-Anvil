@@ -26,6 +26,7 @@ import * as sfx from '../../core/sfx.js';
 import { chanceWords } from '../../core/fight.js';
 import { tiltWords } from '../../core/tilts.js';
 import { CHECK_TYPES, askWords, chanceOf, heroCheck, madeIt, readCalls } from '../../core/checks.js';
+import { buzz } from '../buzz.js';
 import { cardModel, pushRollCard } from './rollcard.js';
 
 const TRIES = 12;                 // CHECK_TRIES in tools/table.py: so many second tries of one throw
@@ -46,7 +47,6 @@ const redrawNow = () => { if (drawAgain && drawnFor === here()) drawAgain(); };
 
 const keyOf = (c) => `${c.call}|${c.hero}`;
 const digits = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b % 10).join('');
-const buzz = (ms) => { try { navigator.vibrate?.(ms); } catch { /* not on this device */ } };
 
 /* ------------------------------------------------------------------ */
 /* what this phone rolled or typed, until the DM has it                */

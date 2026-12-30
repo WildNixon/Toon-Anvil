@@ -456,12 +456,12 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
         # Public, like forgeOpen: every seat's lobby watches this to know
         # when to stop waiting. It is not a secret and it is not a permission.
         "started": bool(data.get("started")),
-        # Also public: the queue tells everyone what the room is playing.
-        # The NAME is already player-visible through redact_campaign; the
-        # rest of the campaign record never rides the table status.
-        "campaignId": data.get("campaignId"),
+        # For every seat: the queue tells them what the room is playing.
+        # Nobody without one learns it, and the id is made of the name.
+        # The rest of the campaign record never rides the table status.
+        "campaignId": data.get("campaignId") if me else None,
         # As it is called now: it may have another name since the table opened.
-        "campaignName": _campaign_name(data.get("campaignId")) or data.get("campaignName"),
+        "campaignName": (_campaign_name(data.get("campaignId")) or data.get("campaignName")) if me else None,
         # Which rules this table plays by, for a phone to say which it has. None: as the app plays.
         # The screens play by the campaign that is marked, also when the table was opened with another.
         "rules": _shown(data.get("open") and campaign_marked() or data.get("campaignId"))[1],
@@ -997,8 +997,9 @@ def _odds_sent(odds, foes: set, show: str) -> dict | None:
 @reads_links
 def redact_encounter(record: dict, profile: dict | None) -> dict | None:
     """Only the heroes until the DM rolls initiative (_lined_up). From then on:
-    a foe is what _FOE_SEEN says and no more, its hit points only when the DM
-    chose to show them, and of `odds` as much as the table's rule lets out.
+    a foe is what _FOE_SEEN says and no more, its hit points and its Armor Class
+    only when the DM chose to show them, and of `odds` as much as the table's
+    rule lets out.
 
     Done HERE rather than in the renderer, for the same reason the permission
     table is enforced on the server: hiding a number in the UI leaves it in the
@@ -1016,6 +1017,14 @@ def redact_encounter(record: dict, profile: dict | None) -> dict | None:
         return record
     if not record.get("started"):
         return _lined_up(record, profile)
+    own = profile.get("characterIds") or []
+
+    def armour(c):
+        # A fight from before there was a switch has no word on it, and that is a
+        # no. Which stat block it is says more than the number, and stays the DM's.
+        foe = c.get("kind") != "pc" or c.get("side") == "enemy" and c.get("characterId") not in own
+        return record.get("showMonsterAc") is True or not foe
+
     # What the fight is worth is how hard the DM made it - never a player's,
     # whatever is decided about hit points. Nor is what the DM was told at the
     # start of a turn: a recharge is rolled there.
@@ -1031,7 +1040,8 @@ def redact_encounter(record: dict, profile: dict | None) -> dict | None:
     # An effect on a hero is said aloud. One on a foe may be the DM's secret;
     # its conditions are in its line already.
     if "timers" in record:
-        record["timers"] = [t for t in record.get("timers") or []
+        # `again` is the save that ends it, with the DC, and that is the DM's.
+        record["timers"] = [{k: v for k, v in t.items() if k != "again"} for t in record.get("timers") or []
                             if isinstance(t, dict) and t.get("on") in heroes]
     # What a foe can shrug off, what it adds to a save, what it has left to do
     # with (legendary actions, a breath that is back, its reaction) and the saves
@@ -1042,8 +1052,8 @@ def redact_encounter(record: dict, profile: dict | None) -> dict | None:
         # Where a token stands on a map the players cannot see is not theirs.
         no = ("x", "y", "mapId") if hidden_map(c.get("mapId"), profile) else ()
         if c.get("kind") == "pc":
-            return {k: v for k, v in c.items() if k not in ("xp", "ruleCounts", "dmNote", *no)}
-        return {k: c[k] for k in _FOE_SEEN if k in c and k not in no}
+            return {k: v for k, v in c.items() if k not in ("xp", "ruleCounts", "dmNote", *no, *(() if armour(c) else ("ac",)))}
+        return {k: c[k] for k in (*_FOE_SEEN, *(("ac",) if armour(c) else ())) if k in c and k not in no}
 
     if "odds" in record:
         foes = {c["id"] for c in _dicts(record.get("combatants")) if c.get("kind") != "pc" and isinstance(c.get("id"), str)}
@@ -1119,7 +1129,7 @@ def without_effects(hero: dict) -> None:
     import giving      # it needs this file first                # noqa: PLC0415
     effects, hero["effects"] = hero.get("effects"), []
     try:
-        giving.keep_hp(hero, giving.hp_given(effects), [], [])
+        giving.keep_hp(hero, effects, [], [])
     except (AttributeError, TypeError, ValueError, OverflowError):
         pass                       # they were no effects at all
 
@@ -1413,6 +1423,11 @@ RULE_NEVER = {"ability_set", "ability_increase", "spell_dc", "hp_max", "hp_bonus
 # Where one ability may stand for another. Only what is named here: the sheet reads
 # hit points with no scope at all, so a word nobody thought of could reach them.
 RULE_SCOPES = {"unarmored_defense", "attack", "spell_attack", "initiative", "save"}
+# What a count is made of, for a phone to draw it: how it is used, whose it is, who moves it, when a pool comes back.
+RULE_COUNT = {"shape": {"score", "points", "die"}, "on": {"hero", "table", "item"}, "whose": {"dm", "player"},
+              "back": {"short", "long", "level", "never"}}
+RULE_DICE = {"d4", "d6", "d8", "d10", "d12", "d20"}
+RULE_COUNT_MOST = 100
 RULE_REFUSED = ("not saved: a rule of the table cannot change an ability score, a spell save DC "
                 "or the most hit points a hero has.")
 _NO_KEYS = {"__proto__", "constructor", "prototype"}
@@ -1497,6 +1512,24 @@ def _values_seen(values, settings: list) -> dict:
     return {s["key"]: values[s["key"]] for s in settings if s["key"] in values and fits(s, values[s["key"]])}
 
 
+def _count_seen(r: dict) -> dict:
+    """What a rule counts, from closed lists and whole numbers within bounds."""
+    def small(n):
+        return _whole(n, 0, RULE_COUNT_MOST)
+    out = {k: r[k] for k, may in RULE_COUNT.items() if isinstance(r.get(k), str) and r[k] in may}
+    if isinstance(r.get("range"), list) and len(r["range"]) == 2 and all(small(n) for n in r["range"]) and r["range"][0] <= r["range"][1]:
+        out["range"] = list(r["range"])
+    if small(r.get("starts")):
+        out["starts"] = r["starts"]
+    if isinstance(r.get("dice"), list) and (dice := [d for d in r["dice"][:6] if isinstance(d, str) and d in RULE_DICE]):
+        out["dice"] = dice
+    falls = [{"at": x["at"], "by": x["by"]} for x in _dicts(r.get("lowers"))[:4]
+             if isinstance(x.get("at"), str) and x["at"] in ("long", "day") and small(x.get("by"))]
+    if falls:
+        out["lowers"] = falls
+    return out
+
+
 def _own_rule_seen(r: dict, reached) -> dict | None:
     """A rule the DM made, field by field, or None when it is none a player may have."""
     if not isinstance(r.get("id"), str) or not _OWN_RULE.match(r["id"]) or not isinstance(r.get("name"), str) \
@@ -1510,6 +1543,7 @@ def _own_rule_seen(r: dict, reached) -> dict | None:
         out["source"] = {"from": r["source"]["from"]}       # never the file's name or its page
     if isinstance(r.get("hooks"), list):
         out["hooks"] = [h for h in r["hooks"][:40] if isinstance(h, str) and _RULE_WORD.match(h)]
+    out.update(_count_seen(r))
     for key, seen in (("settings", _settings_seen(r.get("settings"))), ("rules", _effects_seen(r.get("rules")))):
         if seen:
             out[key] = seen
@@ -1860,14 +1894,25 @@ def redact_rules_dm(record: dict, profile: dict | None) -> dict | None:
 
 
 def redact_rule_counts(record: dict, profile: dict | None) -> dict | None:
-    """The counts of the rules this campaign shows now, or None: there is none."""
+    """The counts of the rules this campaign shows now, or None: there is none.
+    Whoever has no seat is sent none: the record goes by the campaign's id."""
     if profile is None or profile.get("role") == "dm":
         return record
-    if not isinstance(record, dict) or not isinstance(record.get("counts"), dict):
+    if profile.get("role") == "unseated" or not isinstance(record, dict) or not isinstance(record.get("counts"), dict):
         return None
     shown = _shown(record.get("id"))[0]
     counts = {rid: c for rid in record["counts"] if rid in shown and (c := _counts_of(record, rid))}
     return {"id": record["id"], "counts": counts} if counts else None
+
+
+# All that somebody without a seat is sent of a campaign. A field that is not
+# here is not told, and in it nothing that says which book it is out of.
+STRANGER_SEES = ("active", "day", "seed", "tableRules", "currentRegionId", "regions", "factions", "clocks", "createdAt", "updatedAt")
+OF_A_BOOK = ("book", "adventure", "source", "sourceName", "sourceSlug")
+
+
+def _without_book(record: dict) -> dict:
+    return {k: v for k, v in record.items() if k not in OF_A_BOOK}
 
 
 def player_life(life) -> dict | None:
@@ -1965,6 +2010,10 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     # Only a hidden map's id: one that is gone was never a secret.
     if hidden_map(record.get("mapId"), profile):
         out["mapId"] = None
+    if profile.get("role") == "unseated":      # the name is for the table, and the id is made of it
+        out = {"id": "the-adventure", "name": "The adventure", **{k: out[k] for k in STRANGER_SEES if k in out}}
+        for k in ("regions", "factions", "clocks"):
+            out[k] = [_without_book(x) for x in out[k] if isinstance(x, dict)]
     return out
 
 
@@ -2353,7 +2402,7 @@ def redact_map(record: dict, profile: dict | None) -> dict | None:
     to read. What a pin opens is named only when they can read that too.
 
     Serve.py asks this one who may have the picture as well: whoever is given
-    no `image` here is refused it there.
+    no `image` here is refused it there. Whoever has no seat is given no picture.
     """
     if not isinstance(record, dict):
         return record
@@ -2361,9 +2410,12 @@ def redact_map(record: dict, profile: dict | None) -> dict | None:
         return record
     if record.get("shown", True) is not True:
         return None
+    unseated = profile.get("role") == "unseated"
+    if unseated and str(record.get("id")).startswith("map-camp-"):
+        return None                            # an older campaign's first map: its id is made of the adventure's name
     # Its place in the DM's list: a gap in the numbers is a map nobody told them of.
     out = {k: v for k, v in record.items() if k != "order"}
-    if profile.get("role") == "unseated":
+    if unseated:
         out.pop("image", None)                 # a table's map is for the table
         out.pop("picture", None)
     cache: dict = {}
@@ -2591,10 +2643,22 @@ def redact_chest(record: dict, profile: dict | None) -> dict | None:
 def redact_custom(record: dict, profile: dict | None) -> dict | None:
     """The DM's own monsters, items and spells are everybody's to look up, but for
     those kept back (`dmOnly`), as what an adventure brought in is: their names
-    alone tell the story."""
+    alone tell the story. One without a seat is not told which book it is out of."""
     if profile is None or profile.get("role") == "dm":
         return record
-    return record if isinstance(record, dict) and not record.get("dmOnly") else None
+    if not isinstance(record, dict) or record.get("dmOnly"):
+        return None
+    return record if profile.get("role") != "unseated" else _without_book(record)
+
+
+def redact_monster(record: dict, profile: dict | None) -> dict | None:
+    """As above. What it takes to hit one is told in the fight, when the DM turns
+    that on (redact_encounter), and not on this road. For every monster: one
+    without it would say that it waits in the next fight."""
+    out = redact_custom(record, profile)
+    if out is None or profile is None or profile.get("role") == "dm":
+        return out
+    return {k: v for k, v in out.items() if k not in ("ac", "acNote")}
 
 
 SPELL_BOOK = Path(__file__).resolve().parent.parent / "app" / "data" / "compendium" / "spells.json"
@@ -2927,7 +2991,7 @@ PLAYER_SEES = {
     "rule-counts": redact_rule_counts,
     "shops": redact_shop,        # the shelf and its prices, less what is kept for friends
     "homebrew": redact_homebrew,  # the rules everybody plays by, less the spells kept back
-    "custom-monsters": redact_custom,     # a shared bestiary, like the bundled one
+    "custom-monsters": redact_monster,    # a shared bestiary, like the bundled one
     "custom-items": redact_item,
     "custom-spells": redact_custom,
     "profiles": OPEN,            # who is at the table: a name and a colour
@@ -2964,6 +3028,15 @@ def hidden_from(profile: dict | None, kind: str, record: dict | None) -> bool:
         PLAYER_SEES[kind], "__wrapped__", PLAYER_SEES[kind])(record, profile) is None
 
 
+def unnamed(value):
+    """`value` without the id of its campaign or of a map, at any depth, for
+    whoever has no seat: they are made of the campaign's name. The first map of
+    an older campaign is `map-<its id>`, and is named where it is gone, too."""
+    if isinstance(value, dict):
+        return {k: unnamed(v) for k, v in value.items() if k not in ("campaignId", "mapId")}
+    return [unnamed(v) for v in value] if isinstance(value, list) else value
+
+
 def hidden_map(rid, profile: dict | None) -> bool:
     """Is there a map of this id that the reader must not learn of?"""
     rec = _read_by_id("maps", rid)
@@ -2995,10 +3068,11 @@ WORLD_TYPES = {
 
 def not_theirs(ev: dict, profile: dict) -> bool:
     """What happened with an effect is the server's to write. Only that one
-    ended is also a player's to say, of their own hero: their rest did it."""
+    ended is also a player's to say, of their own hero: their rest did it. And
+    whose night it was is theirs to say of nobody else: a count may fall by it."""
     if ev.get("type") in ("effect_given", "effect_gained", "effect_back"):
         return True
-    return ev.get("type") == "effect_ended" and ev.get("characterId") not in (profile.get("characterIds") or [])
+    return ev.get("type") in ("effect_ended", "rest_long") and ev.get("characterId") not in (profile.get("characterIds") or [])
 
 
 def _campaign_subject_is_public(campaign_id, kind, payload, cache) -> bool:
@@ -3192,6 +3266,7 @@ ASIDES = (*SUGGESTED, SESSION_ANSWER, SOCIAL_MOVE, *CHECKS)
 OWN_WORDS = HAS_READERS + (
     "npc_met", "npc_relationship", "dialogue_beat", "choice_made", "promise_made", "promise_kept",
     "promise_broken", "quest_step", "quest_complete", "location_visited",
+    "inspiration_gained", "inspiration_spent",
     # That a hero began to make a thing. That it is finished is not here: the DM
     # writes that for a player's hero when the day turns.
     "making_begun")
@@ -3413,6 +3488,9 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             continue
         if ev.get("type") in OWN_WORDS and str(ev.get("characterId")) in others:
             return "that hero has another player, and only they write their lines"
+        if ev.get("type") in ("inspiration_gained", "inspiration_spent") and isinstance(ev.get("payload"), dict) \
+                and ev["payload"].get("by") is not None and profile is not None and profile.get("role") != "dm":
+            return "only the DM says what the DM gave"
         if ev.get("type") == "npc_relationship" and str(ev.get("id")).startswith("scn-") \
                 and profile is not None and profile.get("role") != "dm":
             # The end of a talk writes its lines under ids made of the talk's, and
@@ -3930,6 +4008,8 @@ def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
             return False
     if kind in _WORLD_ONLY:
         return False
+    if kind == "campaign_founded" and profile.get("role") == "unseated":      # it is the name, and the book's
+        return False
     if kind == WORD:
         return word_for(ev, profile, seen)
     if kind == "traded":              # what two heroes gave each other is theirs to tell
@@ -4056,6 +4136,9 @@ def _heard(events: list, profile: dict, seen: dict) -> list:
             ev = _cast_heard(ev)
         if kind in CHECKS:
             ev = _check_heard(ev)
+        if kind == "attack" and isinstance(ev.get("payload"), dict):
+            # Whether it hit is said aloud. What it had to reach is the DM's.
+            ev = dict(ev, payload={k: v for k, v in ev["payload"].items() if k != "ac"})
 
         out.append(ev)
     return out

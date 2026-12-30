@@ -136,6 +136,55 @@ export function heroProblems(data, classIds = null) {
   return [...new Set(out)];
 }
 
+/**
+ * A hero out of a backup with the numbers put right that no hero can have:
+ * { hero, said }, where `said` names each. What is broken otherwise stays, for heroProblems() to say.
+ */
+export function mendNumbers(data) {
+  const said = [];
+  if (!isObject(data)) return { hero: data, said };
+  const hero = structuredClone(data);
+  const fit = (v, low, high, none) => (v == null || v === '' || typeof v === 'object' || !Number.isFinite(Number(v)) ? none
+    : Math.max(low, Math.min(high, Math.trunc(Number(v)))));
+  const put = (at, key, now, what) => {
+    said.push(`${what} was ${JSON.stringify(at[key]) ?? 'missing'} and comes back as ${now}.`);
+    at[key] = now;
+  };
+  if (Array.isArray(hero.classes) && hero.classes.length <= 20 && hero.classes.every(isObject)) {
+    let left = 20;
+    hero.classes.forEach((c, i) => {
+      const most = left - (hero.classes.length - 1 - i);      // each class after this one keeps a level
+      const now = fit(c.level, 1, most, 1);
+      if (Number(c.level) !== now) put(c, 'level', now, `The ${c.class} level`);
+      left -= now;
+    });
+  }
+  if (isObject(hero.abilities)) {
+    for (const ab of ABILITIES) {
+      const v = hero.abilities[ab];
+      if (!Number.isFinite(v) || v < 1 || v > 30) put(hero.abilities, ab, fit(v, 1, 30, 10), ab.toUpperCase());
+    }
+  }
+  for (const k of ['hp', 'currency']) {
+    for (const [key, v] of Object.entries(isObject(hero[k]) ? hero[k] : {})) {
+      if (v != null && typeof v !== 'boolean' && !Number.isFinite(v)) put(hero[k], key, fit(v, -1e9, 1e9, 0), k === 'hp' ? `Hit points (${key})` : key);
+    }
+  }
+  return { hero, said };
+}
+
+/** What a restore will have to say about these heroes, in sentences. */
+export const oddHeroes = (heroes) => (heroes || []).map(readHero).filter((x) => x.word).map((x) => x.word);
+
+/** One hero of a backup: { hero, word }. `hero` is null when it cannot come back, and `word` says what is wrong. */
+function readHero(row) {
+  const { hero, said } = mendNumbers(row);
+  const name = typeof row.name === 'string' && row.name ? row.name : row.id;
+  const wrong = heroProblems(hero);
+  if (wrong.length) return { hero: null, word: `${name} is damaged and is left out. ${wrong.join(' ')} The rest of the file is good.` };
+  return { hero, word: said.length ? `${name} has numbers no hero can have. ${said.join(' ')}` : '' };
+}
+
 /** A checked hero, with whatever an older file left out filled in. */
 export function tidyHero(data) {
   const hero = { ...blankHero(), currency: {}, ...data };
@@ -150,8 +199,9 @@ export function tidyHero(data) {
  * Read a file's text. { heroes, records, events } or { error }.
  * `records` is null for a file that holds a single hero. A backup says in
  * `warnings` which hero has a class that is neither in it nor in `classIds`:
- * the sheet of such a hero says so and counts nothing on it, and everything
- * else in the file is good.
+ * the sheet of such a hero says so and counts nothing on it. It says too which
+ * hero came with impossible numbers, put right here, and which one is left out
+ * because it cannot be read. One hero never keeps the rest of the file shut.
  */
 export function readFile(text, classIds = null) {
   let data;
@@ -191,22 +241,29 @@ export function readFile(text, classIds = null) {
   }
   const known = classIds && new Set([...classIds, ...(records.homebrew || []).filter((r) => r.kind === 'class').map((r) => r.id)]);
   const warnings = [];
-  for (const h of records.characters || []) {
-    const wrong = heroProblems(h);
-    const odd = known && !wrong.length ? [...new Set(h.classes.map((c) => c.class.toLowerCase()))].filter((id) => !known.has(id)) : [];
+  const heroes = [];
+  const lost = [];
+  for (const row of records.characters || []) {
+    const { hero: h, word } = readHero(row);
+    if (word) warnings.push(word);
+    if (!h) { lost.push(`${row.name || row.id} is damaged. ${heroProblems(mendNumbers(row).hero).join(' ')}`); continue; }
+    heroes.push(h);
+    const odd = known ? [...new Set(h.classes.map((c) => c.class.toLowerCase()))].filter((id) => !known.has(id)) : [];
     if (odd.length) {
       warnings.push(`${h.name || h.id} has ${odd.length > 1 ? 'classes that are' : 'a class that is'} not in this file and not here: ${inWords(odd)}. `
         + `The hero comes back, and ${odd.length > 1 ? 'those classes count once they are' : 'that class counts once it is'} added.`);
     }
-    if (wrong.length) {
-      return { error: `${h.name || h.id} is damaged. ${wrong.join(' ')} Nothing was changed.` };
-    }
   }
+  if (heroes.length) records.characters = heroes; else delete records.characters;
   const events = data.events || [];
   if (!Array.isArray(events) || !events.every((e) => isObject(e) && typeof e.type === 'string')) {
     return { error: 'Its Story is damaged. Nothing was changed.' };
   }
-  return { heroes: records.characters || [], records, events, exportedAt: data.exportedAt, ...(warnings.length ? { warnings } : {}) };
+  // Left out one by one until nothing remains: then there is nothing to bring back.
+  if (lost.length && !events.length && !Object.values(records).some((rows) => rows.length)) {
+    return { error: `${lost.join(' ')} Nothing was changed.` };
+  }
+  return { heroes, records, events, exportedAt: data.exportedAt, ...(warnings.length ? { warnings } : {}) };
 }
 
 /* ------------------------------------------------------------------ */

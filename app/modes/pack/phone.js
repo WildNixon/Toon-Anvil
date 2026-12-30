@@ -21,6 +21,7 @@ import { frame, openPage, pageOf, pageTop, sheetToo, switcher } from '../../ui/f
 import { builder, partners, tradeLine, tradesOf } from '../../ui/trade.js';
 import { armed, rollModeBar } from '../sheet/rollmode.js';
 import { useRow } from '../sheet/use.js';
+import { grownLines, wearRow, wearWords } from '../sheet/marks.js';
 import { aboutItem } from '../shop/describe.js';
 import { unmade } from '../shop/magic.js';
 import { fewWords, ownSheet, packTop } from '../shop/phone.js';
@@ -57,7 +58,7 @@ const line = ({ d, bag, redraw }, it, open) => {
   const left = charges(it, d, redraw);
   return el('li', {}, el('button', { type: 'button', class: `f-row p-thing${it.equipped ? ' is-on' : ''}`, 'data-thing': it.id, 'data-keep': `thing:${it.id}`, 'aria-haspopup': 'dialog', onClick: () => open(it) },
     itemArt(it), el('span', { class: 'f-row-words' }, el('strong', {}, it.name, n > 1 ? ` \u00d7${n}` : ''),
-      left, left?.textContent && !left.hidden ? null : el('small', { class: 'p-few' }, counts(it, d) || fewWords(it, bag.books()))),
+      left, left?.textContent && !left.hidden ? null : el('small', { class: 'p-few' }, counts(it, d) || fewWords(it, bag.books())), wearWords(it)),
     el('span', { class: 'p-marks' }, marks(it).map((m) => el('span', { class: 'f-tag' }, m)))));
 };
 
@@ -144,9 +145,11 @@ function thingSheet(parts, thing) {
     return [
       n > 1 || marks(it).length ? el('p', { class: 'p-says' }, [n > 1 ? `You have ${n}` : '', ...marks(it)].filter(Boolean).join('. '), '.') : null,
       rightNow(it, d).map((words) => el('p', { class: 'f-now' }, words)),
+      wearWords(it), ...grownLines(it),
       use?.textContent && !use.hidden && !consumable(it) ? use : null,
       big || null,
       rest.length ? el('div', { class: 'btnrow p-more' }, rest) : null,
+      wearRow(it, redraw),
       el('div', { class: 'btnrow p-away' },
         others.length && !off ? press('Give', `Give ${it.name}`, () => builder({ from: characterId, to: others.length === 1 ? others[0][0] : null, thing: it.id })) : null,
         off ? null : press('To the chest', `${it.name} to the party chest`, () => builder({ from: characterId, to: CHEST, thing: it.id })),
@@ -176,9 +179,11 @@ function hub(parts) {
     say: tradeLine(character.id, trades),
     foot: [switcher('What is shown', Object.entries(SHOWN).map(([id, [words]]) => [id, words]), show, (id) => { show = id; redraw(); }),
       el('button', { type: 'button', class: 'f-quiet p-give', 'data-door': 'trades', 'data-keep': 'door:trades', onClick: trades }, 'Give or trade')] });
+  const over = d.attuned - d.attunementLimit;
   const heavy = d.encumbrance && d.encumbrance !== 'unencumbered';
   box.querySelector('.f-top').after(el('dl', { class: 'p-numbers' },
     number(heavy ? cap(d.encumbrance) : 'Carrying', `${d.carried} of ${d.capacity} lb`), number('Attuned', `${d.attuned} of ${d.attunementLimit}`), number('Things', String(things.length))));
+  if (over > 0) box.querySelector('.p-numbers').after(el('p', { class: 'fine p-over' }, `You are attuned to ${d.attuned}. ${over === 1 ? 'One' : over} more than this table allows. Nothing is taken off.`));
   box.querySelector('.p-numbers > div').classList.toggle('is-heavy', Boolean(heavy));
   // Armed is armed wherever you are: advantage nobody can see is a wrong roll.
   if (armed()) box.querySelector('.p-numbers').after(el('div', { class: 'h-mode p-mode' }, rollModeBar()));

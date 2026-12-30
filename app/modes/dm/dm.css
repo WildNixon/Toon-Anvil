@@ -163,6 +163,7 @@
 :where([data-seat='dm']) .party-hp { min-width: 62px; }
 :where([data-seat='dm']) .party .is-key { font-weight: 700; }
 :where([data-seat='dm']) .party-said { color: var(--bad); font-size: 14px; font-weight: 500; }
+:where([data-seat='dm']) .party-stands { font-size: 14px; }
 :where([data-seat='dm']) .party-saves th[scope='row'] { border-bottom-color: var(--etch); color: var(--ink); overflow-wrap: anywhere; }
 :where([data-seat='dm']) .party-saves :is(td, th[scope='col']:not(:first-child)) { text-align: right; }
 :root[data-seat='dm'] .party-saves :is(th, td) { padding: 4px 3px; }
@@ -669,6 +670,8 @@
 :where([data-seat='dm']) .swing .btnrow { gap: 6px; align-items: center; }
 :where([data-seat='dm']) :is(.acts-all, .behind, .quick-foes) { margin-top: 8px; }
 :where([data-seat='dm']) :is(.acts-all, .behind, .quick-foes) > summary { cursor: pointer; min-height: 30px; font: 500 14px/1.3 var(--ui); color: var(--link, var(--accent-2)); }
+:where([data-seat='dm']) .acts-spells { margin-top: 8px; }
+:where([data-seat='dm']) .acts-spells .acts-list { margin-top: 4px; }
 :where([data-seat='dm']) .acts-all p { margin: 6px 0 0; font-size: 14px; line-height: 1.45; white-space: pre-line; }
 :where([data-seat='dm']) :is(.behind, .quick-foes) { border-top: 1px solid var(--etch); padding-top: 8px; margin-top: 12px; }
 :where([data-seat='dm']) :is(.behind, .quick-foes) .fine { margin: 4px 0 8px; }

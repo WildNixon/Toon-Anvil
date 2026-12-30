@@ -18,6 +18,8 @@ import { againstWords } from '../../core/conditions.js';
 import { db } from '../../core/db.js';
 import { nextUp } from '../../core/fight.js';
 import { isVeiled } from '../../core/veil.js';
+import { lowerWords } from '../../core/given.js';
+import { slowedSays } from '../../core/tilts.js';
 import * as session from '../../core/session.js';
 import { go, selectCharacter } from '../../app.js';
 import { art, conditionArt, itemArt, landScene, scene } from '../../ui/art.js';
@@ -32,6 +34,7 @@ import {
 } from '../../ui/components/liveside.js';
 import { betweenTurns, leftPanel } from '../../ui/components/fightside.js';
 import { rollModeBar } from '../sheet/rollmode.js';
+import { grownLines } from '../sheet/marks.js';
 import { useRow } from '../sheet/use.js';
 
 let show = 'act';         // which of the hero's four panels a phone shows
@@ -121,15 +124,17 @@ function stage(fight, redraw) {
 const number = (k, v) => (v === undefined || v === null ? null : el('div', { class: 'room-number' }, el('strong', {}, String(v)), el('span', {}, k)));
 
 /** The hero: how they are, and what is on them. */
-function you({ d, character, hpFlask, focusLine, effectsPanel, keptFailures, conditionsFold, inspire }) {
+function you({ d, character, hpFlask, focusLine, effectsPanel, keptFailures, conditionsFold, inspire, countsPanel }) {
   const box = el('section', { class: 'room-you panel rivets', 'aria-label': 'Your hero' });
   box.append(el('div', { class: 'room-vitals' },
     el('button', { type: 'button', class: 'room-hp', 'aria-label': `Hit points: ${d.hp.current} of ${d.hp.max}. Change them`, onClick: openHp }, hpFlask(d)),
     el('div', { class: 'room-numbers' }, number('AC', d.ac), number('Speed', d.speeds?.walk), number('Spell DC', d.spellcasting?.saveDc),
       character.inspiration ? el('button', { type: 'button', class: 'act small room-inspired', 'data-keep': 'inspire', onClick: () => inspire(false) }, art('rolls', 'inspiration', 32), 'Use Inspiration') : null)));
+  for (const w of lowerWords(character.effects)) box.append(el('p', { class: 'hero-note is-bad' }, w));
   if (d.concentration || character.concentrationLast) box.append(focusLine(d));
   for (const { name, text } of d.condition.lines) box.append(el('p', { class: 'hero-note is-bad condition-note' }, el('strong', {}, `${name}: `), text));
-  box.append(effectsPanel(), keptFailures(d), conditionsFold(d));
+  for (const x of d.slowed.filter((s) => s.rule)) box.append(el('p', { class: 'hero-note is-bad' }, slowedSays(x)));
+  box.append(effectsPanel(), keptFailures(d), conditionsFold(d), countsPanel(character.id, 'room-counts') || '');
   return box;
 }
 
@@ -138,7 +143,7 @@ const panelOf = (id, ...inside) => el('div', { class: 'room-panel', 'data-room':
 export function itemsPanel(d, redraw) {
   const things = (d.inventory || []).filter((it) => !isVeiled(it) && (chargeSpec(it) || consumable(it)));
   return things.length ? el('div', { class: 'panel rivets' }, el('h3', {}, 'What you can use'), things.map((it) => el('div', { class: 'item' }, itemArt(it),
-    el('div', { class: 'item-name' }, el('strong', {}, it.name), (it.qty || 1) > 1 ? ` x${it.qty}` : ''), useRow(it, d, redraw)))) : null;
+    el('div', { class: 'item-name' }, el('strong', {}, it.name), (it.qty || 1) > 1 ? ` x${it.qty}` : '', ...grownLines(it)), useRow(it, d, redraw)))) : null;
 }
 
 /** Attacks and spells, what is spent, what is used, checks and saves: four panels, of which a phone shows one. */
@@ -147,7 +152,7 @@ function deeds({ d, actBar, spendPanel, checkParts }, redraw) {
   const items = itemsPanel(d, redraw);
   const parts = [
     ['act', 'Act', actBar({ mine })],
-    ['powers', 'Powers', d.resources.length || d.toggles.length || d.spellcasting ? spendPanel(d) : null],
+    ['powers', 'Powers', d.resources.length || d.tablePools || d.toggles.length || d.spellcasting ? spendPanel(d) : null],
     ['items', 'Items', items],
     ['checks', 'Checks', el('div', {}, checkParts().slice(1).filter(Boolean))],
   ].filter(([, , body]) => body);

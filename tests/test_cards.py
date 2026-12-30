@@ -44,10 +44,11 @@ class Rules(AtTheTable):
           const words = c.stack(of(['a', 'word'], ['b', 'word'], ['t', 'trade']));
           return { urgent: say(two), turn: say(of(['t', 'trade']), { myTurn: true }), turnSave: say(two, { myTurn: true }),
             asked: say(of(['t', 'trade']), { myTurn: true, asked: true }), later: say(c.later(two, 's')), all: say(c.later(of(['t', 'trade']), 't')), fight: say(of(['t', 'trade'], ['f', 'fight'], ['s', 'save'])), fightOnly: say(of(['t', 'trade'], ['f', 'fight'])),
-            one: [words.up.title, words.up.ids, words.waiting], same: c.put(two, { id: 't', kind: 'trade', title: 'new' }).length, none: say([]) };
+            one: [words.up.title, words.up.ids, words.waiting], same: c.put(two, { id: 't', kind: 'trade', title: 'new' }).length, none: say([]),
+            behind: say(c.later(of(['t', 'trade'], ['u', 'turn']), 'u'), { myTurn: true, asked: true }) };
         }""")
         self.assertEqual(got, {"urgent": ["s", 1], "turn": [None, 1], "turnSave": ["s", 1], "asked": ["t", 0], "later": ["t", 1],
-                               "all": [None, 1], "fight": ["s", 2], "fightOnly": ["f", 1], "one": ["2 words for you", ["a", "b"], 1], "same": 2, "none": [None, 0]})
+                               "all": [None, 1], "fight": ["s", 2], "fightOnly": ["f", 1], "one": ["2 words for you", ["a", "b"], 1], "same": 2, "none": [None, 0], "behind": ["t", 1]})
 
 
 class OnThePhone(AtTheTable):
@@ -276,7 +277,8 @@ class OnThePhone(AtTheTable):
 
     def test_a_trade_waits_until_the_turn_is_over(self):
         self.fight(turn=0)
-        kim = self.open("sheet", token=self.kim)
+        kim = self.open("now", token=self.kim)                   # they saw that it is their turn: elsewhere a card would say so first
+        kim.wait_for_selector("main .your-turn")
         kim.wait_for_selector("#modes [data-place='now']:has-text('Fight')")
         kim.click("#modes [data-place='pack']")
         kim.wait_for_function("async () => Boolean((await import('/ui/cards-live.js')))")

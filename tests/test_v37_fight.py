@@ -49,6 +49,34 @@ class Table(Screens):
         dm.set_viewport_size({"width": 1280, "height": 900})
         return dm
 
+    def alone(self, *heroes):
+        """The desk with no server behind it: these heroes are on this device only.
+        While window.slow a save of Ann's sheet is under way, and after that it fails."""
+        self.post("/api/table/close", {}, token=self.dm)
+        page = self.page(role="dm", last="kim")
+        page.crashed = []
+        page.on("pageerror", lambda e: page.crashed.append(str(e)))
+        page.add_init_script("localStorage.setItem('toonanvil.dataSource', 'local')")
+        page.goto(f"{self.base}/#home")
+        page.wait_for_selector("main [data-rendered] button:visible")
+        self.assertEqual(page.evaluate("async (all) => { const { db } = await import('/core/db.js'); for (const h of all) await db.put('characters', h); return db.mode; }", list(heroes)), "local")
+        page.goto(f"{self.base}/?again#dm-stage")
+        page.wait_for_selector("main [data-rendered='dm-stage'] button:visible")
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.evaluate("""() => { window.said = []; new MutationObserver(() => {
+          const t = document.querySelector('#toast'); if (t && !t.hidden) window.said.push(t.innerText.trim());
+        }).observe(document.querySelector('#toast'), { childList: true, subtree: true, attributes: true, characterData: true });
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (rec, ...more) {
+          if (!window.slow || rec?.id !== 'ann') return put.call(this, rec, ...more);
+          window.out = true;
+          const wait = () => { if (window.slow) this.get('ann').onsuccess = wait; else this.transaction.abort(); };
+          wait();
+          return this.get('ann');
+        };
+        window.hpOf = async (id) => (await (await import('/core/db.js')).db.get('characters', id)).hp.current; }""")
+        return page
+
     def line(self, dm, who):
         """By the name in the line, which another line may hold as a target."""
         return dm.locator(f".combatant:has(.c-who > strong:text-matches('^{who}( |$)'))")

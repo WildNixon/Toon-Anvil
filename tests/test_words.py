@@ -96,7 +96,7 @@ class Screens(Browser):
 class ToldWhileItReads(Screens):
     """A screen reads, somebody else changes the thing, and only then the old answer comes."""
 
-    def comes_late(self, mode, path, kind, record, role="player", first="now"):
+    def comes_late(self, mode, path, kind, record, role="player", first="now", words=None):
         page = self.open(first, role=role)
         self.heard_all(page)
         held = []
@@ -117,14 +117,14 @@ class ToldWhileItReads(Screens):
         self.heard_all(page)
         route, answer = held[0]
         route.fulfill(response=answer)
-        self.shows(page, record["name"], "main")
+        self.shows(page, words or record["name"], "main")
         self.assertEqual(page.crashed, [])
 
     def test_a_screen_that_takes_long_comes_all_the_same(self):
         # The page says after a while that it takes long, and offers to load again. Then the answer comes.
         page = self.page(last="kim")
         held = []
-        page.route("**/api/shops*", held.append)
+        page.route("**/api/shops*", lambda route: held.append(route))
         page.goto(f"{self.base}/#shop")
         self.shows(page, "This is taking a long time", "main")
         page.unroute("**/api/shops*")
@@ -138,6 +138,11 @@ class ToldWhileItReads(Screens):
 
     def test_the_lobby(self):
         self.comes_late("lobby", "**/api/campaigns*", "campaigns", {**CAMPAIGN, "name": "The Late Lantern"}, role="dm", first="dm-setup")
+
+    def test_the_mechanics(self):
+        count = lambda name: {**CAMPAIGN, "tableRules": {"v": 1, "set": {}, "own": [{"id": "own-late1", "name": name, "on": "hero", "range": {"min": 0, "max": 5}, "state": {"on": True}, "steps": []}]}}
+        self.keep("campaigns", count("Old Dread"))
+        self.comes_late("dm-mechanics", "**/api/campaigns*", "campaigns", count("New Dread"), role="dm", first="dm-setup", words="New Dread")
 
     def test_the_world_book(self):
         self.comes_late("dm-book", "**/api/npcs*", "npcs", {"id": "late", "campaignId": "c", "name": "Lantern Lou"}, role="dm", first="dm-setup")
@@ -285,15 +290,16 @@ class Refused(Screens):
 
     def test_the_story_missed_it_but_the_purse_did_not(self):
         page = self.open("shop")
-        pack.shop(page)
-        pack.ware(page, "Rope")
         self.drop(page, "/api/events", method="POST")
-        page.click(f"{pack.OWN} button[aria-label^='Buy Rope']")
-        self.told(page, "Not saved in the Story: the server is not answering.")
-        page.wait_for_selector(".action-sheet", state="detached")
-        self.shows(page, "49 GP", ".p-purse")
+        # What is bought is written with its line in one go (tests/test_last_one.py). Coin spent elsewhere is two saves still.
         page.click(".p-purse")
-        self.shows(page, "4 PP\n9 GP", ".purse-held")
+        page.fill("[aria-label='How much coin']", "1")
+        self.press(page, "Lose", ".action-sheet")
+        self.told(page, "Not saved in the Story: the server is not answering.")
+        self.came(lambda: sum((self.disk("characters", "kim")["currency"].get(c) or 0) * n
+                              for c, n in (("pp", 1000), ("gp", 100), ("ep", 50), ("sp", 10), ("cp", 1))), 4900)
+        pack.shut(page)
+        self.shows(page, "49 GP", ".p-purse")
 
     def test_a_refusal_is_a_sentence(self):
         self.keep("characters", hero("ren", "Ren"))
@@ -655,6 +661,27 @@ class LongLog(Screens):
         read = [n for url, n in page.asked if "limit=20" not in url]
         self.assertEqual(len(read), 1)
         self.assertLess(read[0], 2000)
+
+
+class TheSandbox(Browser):
+    def test_the_warning_on_leaving_names_the_button_that_is_there(self):
+        page = self.page(role="player", used=True)
+        page.goto(f"{self.base}/?storage=memory#sheet")
+        self.shows(page, "Leave sandbox", "#sandbox-bar")       # the app has opened its store
+        # The bar counts anew when the app's state moves, as it does after every save of a screen.
+        page.evaluate("""async (h) => { const { db } = await import('/core/db.js'); await db.put('characters', h);
+            (await import('/core/store.js')).setState({ characters: await db.list('characters') }); }""", hero("ann", "Ann"))
+        keep = page.locator("#sandbox-bar .keep")
+        for words in ("Save to my library", "Save again"):
+            with self.subTest(words):
+                page.wait_for_function("(w) => { const b = document.querySelector('#sandbox-bar .keep'); return b && !b.disabled && b.textContent === w; }", arg=words)
+                # Stay: what the warning says is asked for, and nothing is left.
+                page.evaluate("() => { window.confirm = (m) => { window.asked = m; return false; }; }")
+                self.press(page, "Leave sandbox")
+                self.assertIn(f'Use "{words}" first', page.evaluate("() => window.asked"))
+                self.assertEqual("unsaved item" in page.evaluate("() => window.asked"), words != "Save again", "what is in the library is not lost")
+                page.evaluate("() => { window.confirm = () => true; }")
+                keep.click()
 
 
 if __name__ == "__main__":

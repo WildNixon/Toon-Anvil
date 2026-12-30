@@ -6,6 +6,7 @@ than mocked away. The app is run from a copy, so nothing here reaches data/.
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -196,6 +198,37 @@ class Ports(unittest.TestCase):
             port = srv.server_address[1]
             self.assertFalse(run.free_port(port, "127.0.0.1"))
             self.assertFalse(run.free_port(port, "0.0.0.0"))
+
+
+class SomethingToTry(unittest.TestCase):
+    """Who has nothing of their own yet hears of the example, and where it is."""
+
+    def said(self, *inbox):
+        with tempfile.TemporaryDirectory(prefix="toon-anvil-test-") as d:
+            root = Path(d)
+            shutil.copytree(ROOT / "examples", root / "examples")
+            (root / "inbox").mkdir()
+            for name in ("README.txt", *inbox):
+                (root / "inbox" / name).write_text("x", encoding="utf-8")
+            out = io.StringIO()
+            with mock.patch.object(run, "ROOT", root), redirect_stdout(out):
+                run.run_checks()
+            return out.getvalue()
+
+    def test_the_example_is_offered_while_the_inbox_is_empty(self):
+        said = self.said()
+        self.assertIn("Example subclass", said)
+        self.assertIn("kindled-blade-fighter", said)
+        # Each step it names is on the screen.
+        bench = (ROOT / "app/homebrew/homebrew-ui.js").read_text(encoding="utf-8")
+        for words in ("Open library", "Try the example"):
+            self.assertIn(words, said)
+            self.assertIn(words, bench)
+
+    def test_and_not_when_a_file_waits(self):
+        said = self.said("mine.html")
+        self.assertNotIn("Example subclass", said)
+        self.assertIn("1 file(s) waiting", said)
 
 
 if __name__ == "__main__":

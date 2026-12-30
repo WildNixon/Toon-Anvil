@@ -109,7 +109,8 @@ class Asking(words.Screens):
     def test_a_screen_loads_no_code_for_one_small_helper(self):
         for mode, not_these in (("dm-book", ("dm/loot.js", "dm/generators.js", "dm/panels.js")),
                                 ("dm-story", ("dm/loot.js", "dm/generators.js", "dm/panels.js")),
-                                ("dm-stage", ("connectors-panel.js",))):
+                                ("dm-stage", ("connectors-panel.js",)),
+                                ("dm-screen", ("core/ruledesk.js",))):
             with self.subTest(mode):
                 got = " ".join(self.asked(mode).asked)
                 for script in not_these:

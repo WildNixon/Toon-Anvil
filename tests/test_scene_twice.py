@@ -30,7 +30,7 @@ SETUP = r"""
   globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
   globalThis.location = new URL(given.base);
   const really = globalThis.fetch;
-  const rules = JSON.parse(readFileSync(new URL(`${given.app}/data/social.json`), 'utf8'));
+  const rules = Object.assign({}, ...['social', 'social-dm'].map((n) => JSON.parse(readFileSync(new URL(`${given.app}/data/${n}.json`), 'utf8'))));
   // What is lost: [a word in "METHOD path", 'answer' or 'request', how many times].
   let losing = [];
   const lose = (...rows) => { losing = rows.map(([word, how = 'answer', times = 1]) => ({ word, how, times })); };

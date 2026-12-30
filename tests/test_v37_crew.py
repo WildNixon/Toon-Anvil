@@ -66,7 +66,7 @@ class OnePressOneBlow(Fight):
         ogre = self.shared()["combatants"][2]["hp"]
         self.ask()
         # Slow enough for the second press to fall while the first is saved.
-        dm.route("**/api/characters/*", lambda r: (dm.wait_for_timeout(200), r.continue_()))
+        dm.route("**/api/land", lambda r: (dm.wait_for_timeout(200), r.continue_()))
         dm.dblclick(APPLY)
         self.came(lambda: (self.hp("kim") < 28, self.hp("ann") < 28), (True, True))
         self.came(lambda: self.shared().get("call"), None)
@@ -81,36 +81,40 @@ class OnePressOneBlow(Fight):
         self.fight(dm, ("Ogre", 1))
         ogre = self.shared()["combatants"][2]["hp"]
         self.ask()
-        away = "**/api/characters/ann*"
-        dm.route(away, lambda r: r.fallback() if r.request.method == "GET" else r.abort())
+        # Her file cannot be read: the act is asked again without her.
+        ann = self.sandbox.data / "characters" / "ann.json"
+        whole = ann.read_text(encoding="utf-8")
+        ann.write_text(whole[:40], encoding="utf-8")
         dm.click(APPLY)
         self.shows(dm, "Apply to 1", ".call-open")
+        self.told(dm, "Ann Ashdown: the sheet could not be saved")
+        ann.write_text(whole, encoding="utf-8")
         self.assertEqual((self.hp("kim"), self.hp("ann")), (18, 28))
-        dm.unroute(away)
         dm.click(APPLY)
         self.came(lambda: self.hp("ann"), 18)
         self.came(lambda: self.shared().get("call"), None)
         self.assertEqual((self.hp("kim"), self.shared()["combatants"][2]["hp"]), (18, ogre - 10))
 
     def test_the_next_saves_form_keeps_what_was_typed(self):
-        dm = self.dm_page
+        # With no server: one sheet is saved after the other there.
+        dm = self.dm_page = self.alone(self.disk("characters", "kim"), self.disk("characters", "ann"))
+        hp = lambda who: dm.evaluate("(id) => window.hpOf(id)", who)
         dm.evaluate(LOW)
-        self.fight(dm, ("Ogre", 1))
+        self.press(dm, "Everyone")
+        self.press(dm, "Roll initiative & start")
         self.ask()
-        away, held = "**/api/characters/ann*", []
-        dm.route(away, lambda r: r.fallback() if r.request.method == "GET" else held.append(r) if not held else r.abort())
+        dm.evaluate("() => { window.slow = true; }")
         dm.click(APPLY)
-        self.came(lambda: self.hp("kim"), 18)
-        self.came(lambda: len(held), 1)
+        self.until(dm, "() => window.out")
         self.press(dm, "Call for a save")                     # while Ann's sheet is on its way
         dm.fill("[data-keep^='call:dc']", "17")
         dm.fill("[data-keep^='call:damage']", "33")
         dm.select_option("[data-keep^='call:type']", "fire")
-        held[0].abort()
+        dm.evaluate("() => { window.slow = false; }")
         self.shows(dm, "Apply to 1", ".call-open")            # the last save is back
-        dm.unroute(away)
+        self.assertEqual((hp("kim"), hp("ann")), (18, 28))
         dm.click(APPLY)
-        self.came(lambda: self.hp("ann"), 18)
+        self.came(lambda: hp("ann"), 18)
         dm.wait_for_selector(".call-form")
         self.assertEqual([dm.input_value(f"[data-keep^='call:{k}:']") for k in ("dc", "damage", "type")], ["17", "33", "fire"])
 

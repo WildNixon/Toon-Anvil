@@ -2,7 +2,7 @@
 
 Written 2026-12-27 against 3.15.0 as a proposal. On 2026-12-29 you asked for it to be added to
 the work, and each row was held against the code again: 3.15.2 (`d928533`) with the new balance
-measure on top (`48768fb`, not released yet). This is the one list of open work. Other plans say
+measure on top (`48768fb`, in 3.16.0). This is the one list of open work. Other plans say
 how a thing is to be built; whether it is built stands here.
 
 **Numbers.** Every row has a number of its own, PU-01 and on. It never changes and is never used
@@ -60,14 +60,14 @@ skipped, and the full job still runs it.
 | No. | Was | What | Size | State |
 |---|---|---|---|---|
 | PU-10 | ASK-01 | "On this computer" must be certain: a cloud model behind Ollama, or a system-wide proxy, can carry your words away today | S | **elsewhere** (your own computer) |
-| PU-11 | B7 | Behind a tunnel or a proxy the app can take a stranger for you. Only the page for keys looks for one today. **A game through a tunnel is to be refused**, in plain words | S | **being built** (`pu-holes`) |
-| PU-12 | B5 | The name of the adventure can be seen before joining | S | **being built** (`pu-holes`: mended there, not joined) |
-| PU-13 | B4 | One hero with impossible numbers makes a whole backup unreadable, and you hear of it only when you need it | M | **being built** (`pu-holes`) |
-| PU-14 | B6 | A page left open from an older version can wipe newer fields of the fight | S to M | **being built** (`pu-holes`) |
-| PU-15 | B3 | On Windows and macOS, a hero may be claimed twice by writing its id in other capitals (tried on an imitation, not on a real Windows disk) | S | **being built** (`pu-holes`) |
-| PU-16 | B, small | What is left of a refused request is read as the next one | S | **being built** (`pu-holes`) |
-| PU-17 | B, small | A player can send a line of 20 MB to the Story | S | **being built** (`pu-holes`) |
-| PU-18 | Credits | A page in Settings with the licence notes. There is none today | S | **being built** (`pu-holes`) |
+| PU-11 | B7 | Behind a tunnel or a proxy the app can take a stranger for you. Only the page for keys looks for one today. **A game through a tunnel is to be refused**, in plain words | S | **done** in 3.19.0 |
+| PU-12 | B5 | The name of the adventure can be seen before joining | S | **done** in 3.19.0 |
+| PU-13 | B4 | One hero with impossible numbers makes a whole backup unreadable, and you hear of it only when you need it | M | **done** in 3.19.0 |
+| PU-14 | B6 | A page left open from an older version can wipe newer fields of the fight | S to M | **done** in 3.19.0 |
+| PU-15 | B3 | On Windows and macOS, a hero may be claimed twice by writing its id in other capitals (tried on an imitation, not on a real Windows disk) | S | **done** in 3.19.0 |
+| PU-16 | B, small | What is left of a refused request is read as the next one | S | **done** in 3.19.0 |
+| PU-17 | B, small | A player can send a line of 20 MB to the Story | S | **done** in 3.19.0 |
+| PU-18 | Credits | A page in Settings with the licence notes. There is none today | S | **done** in 3.19.0 |
 
 Most of them touch `serve.py` or `tools/table.py`, so somebody who did not write it reviews it.
 
@@ -94,7 +94,7 @@ The script is `docs/PLAYTEST.md`, and `tools/tried.py` counts afterwards.
 | PU-22 | step 4 | `WHAT-WAS-TRIED.bat` on Windows | S | **waits for you** |
 | PU-23 | TALK-C | Real keys for paid services, and "Say it another way" with a real local model | S | **waits for you** |
 | PU-24 | step 4 | A background and a whole class out of a PDF, opened in the review; "Keep all spells" with a publisher's book | S | **waits for you** |
-| PU-25 | step 4 | The script has no word yet on the fight room that opens by itself, nor on hiding, nor on foes that stay hidden until initiative | S | **open** |
+| PU-25 | step 4 | The script has no word yet on the fight room that opens by itself, nor on hiding, nor on foes that stay hidden until initiative | S | **done** in 3.19.0 (steps 4 and 6 of `docs/PLAYTEST.md`, and a part "Another day" for what is new) |
 
 ### Step 5. The fight and the table, small things · M
 
@@ -102,30 +102,30 @@ These come before more rules.
 
 | No. | Was | What | Size | State |
 |---|---|---|---|---|
-| PU-26 | SAVE-1 | Apply hurts everybody or nobody, also when the page is reloaded just after | M | **open** |
-| PU-27 | FIGHT-A1 | A player's own spell sets its condition on a failed save; an attack with a save inside asks for it; the repeated save. A save the DM calls does set it | M | **open** |
+| PU-26 | SAVE-1 | Apply hurts everybody or nobody, also when the page is reloaded just after | M | **done** in 3.19.0 (`tools/landing.py`, `/api/land`). Not tried on a real phone's wifi or with a real power cut. With no server one sheet is still saved after the other |
+| PU-27 | FIGHT-A1 | A player's own spell sets its condition on a failed save; an attack with a save inside asks for it; the repeated save. A save the DM calls does set it | M | **done** in 3.19.0. For the 37 spells whose failed save is the effect; the rest is said on the caster's phone as before |
 | PU-28 | FIGHT-C2 | Heroism gives its temporary hit points each turn | M | **open** |
 | PU-29 | FIGHT-C1 | Magic Weapon on one weapon, not on all | M | **open** |
-| PU-30 | TALK-B | The app's own words for each kind of person stay with the DM. Every phone gets the file today | M | **open** |
-| PU-31 | C9 | Two phones can both buy the last one of a thing | M | **open** |
-| PU-32 | E6 | Uses a day and Legendary Resistance are counted; a foe's spells have buttons. Legendary actions are counted already | M | **open** |
+| PU-30 | TALK-B | The app's own words for each kind of person stay with the DM. Every phone got the file | M | **done** in 3.19.0 (`app/data/social-dm.json`, refused by `serve.py` to every seat but the DM's). The words are still in every copy of Toon Anvil that somebody downloads. The talk's grader (`foundry-gym/lanes/g5_social.py`) reads the old file alone and is pinned by its contract: before a new counted run of G5 it has to join the two |
+| PU-31 | C9 | Two phones can both buy the last one of a thing | M | **done** in 3.19.0 (`tools/buying.py`, `/api/buy`). Some of one kind, bought on a phone, are one act too. A page still open from an older version buys the old way until it is loaded again. What the thing is and does is still the phone's word: a player may write their own pack |
+| PU-32 | E6 | Uses a day and Legendary Resistance are counted; a foe's spells have buttons. Legendary actions are counted already | M | **done** in 3.19.0. Counted on the foe's row, so a reload keeps it; a spell with no save and no roll is said and counted, and played from its words |
 | PU-33 | E9 | Versatile, two-handed and off-hand; masteries that do something | M | **open** |
 | PU-34 | Limits | Coin gained and Build's limits are held by the server too | M | **open** |
 | PU-35 | C6 | Say which ability score a second class needs | S | **open**, comes with PU-19 |
-| PU-36 | C7 | "Your turn" on Market, Story, Roleplay and Build as well | S | **open** |
-| PU-37 | C8 | Both phones are told when a hero changes hands | S | **open** |
+| PU-36 | C7 | "Your turn" on Market, Story, Roleplay and Build as well | S | **done** in 3.19.0. The new phone said it on Now, the fight and Party; a wide screen also on Hero and Pack. Everywhere else a card says it now, and the menu has a dot on the fight (`turn()` in `app/ui/cards-live.js`) |
+| PU-37 | C8 | Both phones are told when a hero changes hands | S | **done** in 3.19.0 (`hands()` in `app/ui/cards-live.js`) |
 | PU-38 | C10 | Coins are written the same way in the Market and the pack | S | **open** |
 | PU-39 | E3 | An item that counts for nothing says so | S | **open**, after PU-19, which makes most count |
 | PU-40 | E7 | The bar for a turn shows more than 8 spells and 6 attacks, or says what it leaves out | S | **open** |
-| PU-41 | E11 | An iPhone cannot buzz: show it in another way | S | **open** |
-| PU-42 | E12 | The XP of a fight is shown | S | **open** |
-| PU-43 | E13 | The DM can give Heroic Inspiration | S | **open** |
-| PU-44 | E14 | A foe's Armor Class is sent to the phones once the fight runs: a switch for it, **off for players** | S | **open** |
-| PU-45 | Checks | Hiding that ends by itself on the DM's side | S | **open** |
+| PU-41 | E11 | An iPhone cannot buzz: show it in another way | S | **done** in 3.19.0 (`app/ui/buzz.js`: the one place that buzzes). Not tried on a real iPhone |
+| PU-42 | E12 | The XP of a fight is shown | S | **done** in 3.19.0 |
+| PU-43 | E13 | The DM can give Heroic Inspiration | S | **done** in 3.19.0 |
+| PU-44 | E14 | A foe's Armor Class is sent to the phones once the fight runs: a switch for it, **off for players** | S | **done** in 3.19.0. The DM's own monsters stay in the bestiary everybody may read, unless you keep one back, and their Armor Class is not sent there |
+| PU-45 | Checks | Hiding that ends by itself on the DM's side | S | **done** in 3.19.0 (`hearHiding()` in `app/modes/dm/hidden.js`). An attack roll and a spell with a Verbal component, nothing else. A spell that a feature makes silent the app cannot tell: "Still hidden" puts it back. A magic item used to attack is not heard: the DM presses that |
 | PU-46 | Checks | Halfling Luck and Indomitable Might counted in the chances. They are only named | S | **open** |
 | PU-47 | Checks | A second try for more than the open hero | S | **open** |
-| PU-48 | Words | The warning on leaving a sandbox names "Keep what I made". The button is called "Save to my library" | S | **open** |
-| PU-49 | Words | The start of the app looks for a `.json` example, and the one example is a web page, so it is never offered (`run.py`) | S | **open** |
+| PU-48 | Words | The warning on leaving a sandbox names "Keep what I made". The button is called "Save to my library" | S | **done** in 3.19.0 (`leaveSandbox` in `app/app.js` says what the button says) |
+| PU-49 | Words | The start of the app looks for a `.json` example, and the one example is a web page, so it is never offered (`run.py`) | S | **done** in 3.19.0 (`run.py` names it and where to press). Setup, "Open library", offered it already |
 | PU-50 | 3.15.2, Not yet | Foes stay hidden in the corners too: what was done before the table opened, effects of a lined-up foe, a hero on the foes' side | M | **done** in 3.16.0 |
 
 ### Step 6. Quicker on slow wifi · M
@@ -134,22 +134,23 @@ These come before more rules.
 |---|---|---|---|---|
 | PU-51 | D2 | One change is still read more than once: better than it was, and not measured again | M | **open** |
 | PU-52 | D3 | A reload asks for every file again. An unchanged one is answered with "not changed", but it is asked | S to M | **open** |
-| PU-53 | D4 | The full job on GitHub runs its parts one after another | S | **open** |
+| PU-53 | D4 | The full job on GitHub runs its parts one after another | S | **done**: measured, and left as it is. On 29 December `full` took 12 minutes, 10 of them the gym and 1.5 the game night, and `fast` beside it took 17.5. To split it makes nobody wait less |
 
 ### Step 7. The page Mechanics · L
 
 Seventeen packets, P0 to P16: `docs/ACTION-PLAN-MECHANICS.md`. P0 to P2 are in 3.15.0. There the
-page lists 215 rules: 9 can be changed and 180 are not built.
+page lists 215 rules: 9 can be changed and 180 are not built. With PU-54 and PU-55 it lists 267, and 225 are
+not built.
 
 | No. | Was | What | Size | State |
 |---|---|---|---|---|
-| PU-54 | P3 | Rules in the sheet's own sums: carrying by steps, the attunement limit | M | **being built** (`mechanics-next`: built there, not joined) |
-| PU-55 | P4 | Trackers: counts, things that grow, wear, points to spend | L | **being built** (`mechanics-next`: built there, not joined; what stays open stands in the plan) |
+| PU-54 | P3 | Rules in the sheet's own sums: carrying by steps, the attunement limit | M | **done** in 3.19.0 (`mechanics-next`, with 3.16.0 in it; reviewed and mended). Open: a limit by proficiency bonus, and the server does not check the chest's limit |
+| PU-55 | P4 | Trackers: counts, things that grow, wear, points to spend | L | **done** in 3.19.0 (`mechanics-next`, with 3.16.0 in it; reviewed and mended). Open, and in the plan: counts on a foe, clocks, skill challenges, firearms, gifts that come back by a deed, mutations, lists with a count |
 | PU-56 | P5 | Rules as words out of your books | L | **open** |
 | PU-57 | P6 | Lists that are closed today | M | **open**, after PU-54 |
 | PU-58 | P7 | The DM's presses: cover, falling, traps. Its half with dice waits for PU-68 | M | **open** |
 | PU-59 | P8 | Tables that do something | M | **open**, after PU-55 and PU-68 |
-| PU-60 | P9 | Poisons, diseases, afflictions. "Most hit points lowered by" is made early, on `mechanics-next` | M | **open**, after PU-55, PU-59 and PU-20 |
+| PU-60 | P9 | Poisons, diseases, afflictions. "Most hit points lowered by" is made early, in 3.19.0 | M | **open**, after PU-55, PU-59 and PU-20 |
 | PU-61 | P10, E10 | Companions, mounts and vehicles, and beasts for Wild Shape and familiars | L | **open** |
 | PU-62 | P11 | Moments of a turn and of a hit | M | **open**, after PU-27, PU-28 and PU-68 |
 | PU-63 | P12 | Days that cost and days that pay | L | **open**, after PU-55 |
@@ -172,7 +173,7 @@ page lists 215 rules: 9 can be changed and 180 are not built.
 | PU-75 | step 8 | A class of your own with its own slot table, and Pact Magic | M | **open** |
 | PU-76 | step 8 | "Save all" for a book's subclasses, and a filter on that list. "Save all" is there for pages you import | S | **open** |
 | PU-77 | BAL-01 and after | The written test campaign for Balance all, with a band of 5 points, which you chose on 26 December | M | **done** in 3.16.0 (`app/sim/written.js`) |
-| PU-78 | step 8 | Balance that sees more than damage. The harm a hero takes and the harm kept off friends count now. The reading of help out of a page, and features that change nothing, are being mended. Not weighed: a push, moving a friend, a bonus to friends' saves. It finds 71.5% of the biggest planted faults, where 80% was the aim | L | in part **done** in `48768fb`, not released; **being built** (`standard-in`) |
+| PU-78 | step 8 | Balance that sees more than damage. The harm a hero takes and the harm kept off friends count now. The reading of help out of a page, and features that change nothing, are being mended. Not weighed: a push, moving a friend, a bonus to friends' saves. It finds 71.5% of the biggest planted faults, where 80% was the aim | L | in part **done** in 3.16.0; **being built** (`standard-in`) |
 | PU-79 | step 8 | The comparison subclasses measured again, so that "plays most like" speaks. Those that ship are from an older measure, and the app does not use them | S, and hours of computing | **open** (`/sim/sim.html`) |
 
 ### Smaller, whenever a hand is near
@@ -186,7 +187,7 @@ page lists 215 rules: 9 can be changed and 180 are not built.
 | PU-84 | smaller | A picture for the map of an adventure | S | **open** |
 | PU-85 | UI plan | The quick button by hold and flick | S | **open** |
 | PU-86 | smaller | Containers, and the weight of coins | M | **open** |
-| PU-87 | smaller | Slower with a heavy pack | S | **being built** with PU-54 |
+| PU-87 | smaller | Slower with a heavy pack | S | **done** with PU-54, in 3.19.0 |
 | PU-88 | smaller | Two readers of checks in the code, where one would do (`core/screen.js` and `core/checks.js`) | S | **open** |
 | PU-89 | smaller | `.foundry/rules.md` has three empty headings from its template: The charts, Shared files, Closing a push. A change to that file needs your word | S | **waits for you** |
 | PU-90 | no test | The two faces for each species in Build have code and no test of their own | S | **open** |
@@ -200,8 +201,8 @@ The words are put right in the README, the changelog and `ATTRIBUTION.md`. The w
 
 | What was said | What is true | Row |
 |---|---|---|
-| The checks run green on every push | They fail, all five jobs | PU-01 to PU-07 |
-| The licence note for the rules is shown in the app under Credits | There is no such page. The file ships with the app | PU-18 |
+| The checks run green on every push | Failed on 3.15.2, all five jobs. Mended in 3.16.0 | PU-01 to PU-07 |
+| The licence note for the rules is shown in the app under Credits | It is, at the end of Settings, since 3.16.1 | PU-18 |
 | Homebrew never leaves the computer | True for paid services the app knows. "Local" is judged by the address only | PU-10 |
 | The server enforces everything "without exception" | Coin gained, and how much Build lets you pick, are held on the screen only | PU-34 |
 | "Plays most like" compares with 94 subclasses | It says nothing until they are measured again | PU-79 |

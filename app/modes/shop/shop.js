@@ -10,15 +10,17 @@
 
 import { getState, el, inTurn, keeping, sign, toast } from '../../core/store.js';
 import { db } from '../../core/db.js';
-import { log, logAfter, logAll, logOf } from '../../core/events.js';
+import { heard, log, logAfter, logAll, logOf } from '../../core/events.js';
 import { fmt } from '../../core/dice.js';
 import { tiltWords } from '../../core/tilts.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { offerDice } from '../sheet/extras.js';
 import { COIN_CP, fromCopper, subtractCoins, toCopper } from '../../core/rules2024.js';
+import { readHeroes } from '../../core/hand.js';
 import { saveCharacter, go } from '../../app.js';
 import { isVeiled, UNSAID } from '../../core/veil.js';
 import { screenIn } from '../../core/places.js';
+import { never } from '../../ui/cards.js';
 import { isPhone, openPage, pageOf, sheetToo } from '../../ui/frame.js';
 import { askSheet } from '../../ui/kit.js';
 import { asPrice, haggleRules, offerFor, repute } from './pricing.js';
@@ -468,6 +470,52 @@ async function notForSale(at, item, prices) {
   return getState().derived.copper < sum(prices) ? 'Not enough coin' : null;
 }
 
+/**
+ * What was asked and never answered, by hero, shop and thing. The next press
+ * of it asks again under the same name, whatever the label says by then: their
+ * own purchase makes a thing dearer.
+ */
+const unsure = new Map();
+
+/** "3 \u00d7 Rope", and one of it is only its name. */
+const manyOf = (n, name) => `${n > 1 ? `${n} \u00d7 ` : ''}${name}`;
+
+/**
+ * The server does it: coin, thing and the shop's lines in one go, or none of
+ * it. So two who press at the same moment do not both have the last one.
+ * `before`: this was asked already, and nobody knows whether it arrived.
+ * True when what was pressed now is bought. What an earlier press bought is
+ * only said, and whoever has the question open is still asked it.
+ */
+async function askShop(key, before, ask, lines) {
+  unsure.set(key, ask);
+  // The first carries the act as its id, the second the act and "-2" (tools/buying.py).
+  const isOf = (i) => i.id === ask.act || String(i.id).startsWith(`${ask.act}-`);
+  for (let n = 1; n <= Math.max(lines.length, before?.more.length + 1 || 0); n += 1) never(`item:${ask.act}${n > 1 ? `-${n}` : ''}`);       // what they buy themselves is no news to them
+  let said = null;
+  let err = null;
+  try { said = await db.buy(ask); } catch (e) { err = e; }
+  const read = await readHeroes().then(() => true, () => false);
+  const heroes = getState().characters || [];
+  // The answer was lost, or the table closed since, and the pack has it.
+  const there = heroes.flatMap((c) => c.inventory || []).filter(isOf);
+  const got = there.length ? { name: there[0].name, n: there.length, priceCp: sum(there.map((i) => i.costCp || 0)) } : null;
+  const no = err?.status && err.status < 500;
+  // "No" is the end of it only where the pack was really looked into.
+  if (said || got || (no && read && heroes.find((c) => c.id === ask.hero)?.inventory)) unsure.delete(key);
+  const old = Boolean(before) && (said ? Boolean(said.again) : true);
+  if (said || got) {
+    const it = said || got;
+    toast(`Bought ${manyOf(it.n, it.name)} for ${asPrice(it.priceCp)}${old ? '. Press Buy again if you want one more' : ''}`, 'ok');
+    // An earlier press may have been for more or fewer than this one.
+    for (const ev of lines.slice(0, it.n || 1)) heard(ev.type, ev.payload, { characterId: ev.characterId, campaignId: campaign?.id });
+  } else toast(`${err.message || err}${no ? '' : ' However often you press, it is bought once.'}`, 'bad');
+  const fresh = readShops().then(draw);
+  // Nobody answers: then whoever pressed has their button back with these words, and not once the shelves were asked for too.
+  if (said || got || no) await fresh; else fresh.catch(() => {});
+  return (said || got) && !old ? true : null;
+}
+
 /** True when it was bought: all of them, or none. */
 async function pay(item, prices) {
   const priceCp = sum(prices);
@@ -476,16 +524,18 @@ async function pay(item, prices) {
   // No price is not a gift.
   if (!prices.length) { toast('Not enough coin', 'bad'); return null; }
   const at = shop.id;
+  const key = JSON.stringify([characterId, at, item.key]);
+  const before = unsure.get(key);
   const refused = async () => {
     const why = await notForSale(at, item, prices);
     if (why) { draw(); toast(why, 'bad'); }
     return why;
   };
-  if (await refused()) return null;
+  if (!before && await refused()) return null;
 
   // "Weapon, +1" is a longsword or a bow: said before the coin goes.
-  let bought = carry(item, prices[0]);
-  if (item.kind === 'magic') {
+  let bought = before?.thing || carry(item, prices[0]);
+  if (!before && item.kind === 'magic') {
     const books = await smithy().catch(() => null);
     if (books) bought = await askMade(bought, books);
     if (!bought) return null;
@@ -494,6 +544,15 @@ async function pay(item, prices) {
   }
 
   const from = shop;
+  // Stamped with the campaign's day so the Deck's spending chart has a
+  // real x-axis - unstamped, every purchase piled up at day zero.
+  // One line for each: what is left on the shelf, and the next price, are counted from them.
+  const lines = prices.map((each) => purchaseEvent({ shop: from, row: item, name: bought.name, priceCp: each, characterId }, campaign));
+  if (db.mode === 'server') {
+    const { good, regionId, price } = lines[0].payload;
+    return askShop(key, before, { act: bought.id, hero: characterId, shop: at, key: item.key, priceCp: prices[0], thing: bought, said: { good, regionId, price },
+      more: lines.slice(1).map((ev) => ({ priceCp: ev.payload.priceCp, price: ev.payload.price })) }, lines);
+  }
   // What needs a question is bought one at a time (phone.js), so the others are as the shelf has them.
   const more = prices.slice(1).map((each) => carry(item, each));
   let short = false;
@@ -506,11 +565,7 @@ async function pay(item, prices) {
     return c;
   });
   if (short) { draw(); toast('Not enough coin', 'bad'); return null; }
-  toast(`Bought ${prices.length > 1 ? `${prices.length} × ` : ''}${bought.name} for ${asPrice(priceCp)}`, 'ok');
-  // Stamped with the campaign's day so the Deck's spending chart has a
-  // real x-axis - unstamped, every purchase piled up at day zero.
-  // One line for each: what is left on the shelf, and the next price, are counted from them.
-  const lines = prices.map((each) => purchaseEvent({ shop: from, row: item, name: bought.name, priceCp: each, characterId }, campaign));
+  toast(`Bought ${manyOf(prices.length, bought.name)} for ${asPrice(priceCp)}`, 'ok');
   await logAll(lines.map((ev) => [ev.type, ev.payload, { characterId: ev.characterId, campaignId: campaign?.id }])).catch((err) => toast(err.message, 'bad'));
   await readShops();
   draw();

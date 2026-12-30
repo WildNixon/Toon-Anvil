@@ -62,8 +62,8 @@ globalThis.fetch = async (url, opts) => {
 const started = new Date().toISOString();
 const copy = (x) => JSON.parse(JSON.stringify(x));
 const num = (prefix, n, wide = 3) => `${prefix}${String(n + 1).padStart(wide, '0')}`;
-const rules = await readFile(path.join(ROOT, 'app/data/social.json'), 'utf8').then(JSON.parse)
-  .catch((err) => fail(`app/data/social.json cannot be read: ${err.message}`));
+const rules = Object.assign({}, ...await Promise.all(['social.json', 'social-dm.json'].map((name) => readFile(path.join(ROOT, 'app/data', name), 'utf8')
+  .then(JSON.parse).catch((err) => fail(`app/data/${name} cannot be read: ${err.message}`)))));
 const version = await readFile(path.join(ROOT, 'VERSION'), 'utf8').catch((err) => fail(`VERSION cannot be read: ${err.message}`));
 
 /** A module of the app, with the functions this run asks. One that is not there ends the run. */

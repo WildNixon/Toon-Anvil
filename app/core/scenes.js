@@ -181,9 +181,19 @@ async function step(scene, fn, act = letters(10)) {
 }
 
 const engineOf = async (engine) => engine || import('./social.js');
+/** The words of a talk, the players' half and the DM's in one. Null when either cannot be had. */
+export async function talkWords() {
+  try {
+    return Object.assign({}, ...await Promise.all([dataFile('social.json'), dataFile('social-dm.json')]));
+  } catch { return null; }
+}
+/** Why talkWords() gave nothing: at an open table the server gives them to the DM's seat alone. */
+export const noWordsWhy = () => (session.isOpen() && !session.isDm()
+  ? 'Only the DM of this table can open a talk. Join as the DM.' : 'The words for talks could not be read. Load the app again.');
+
 async function rulesOf(rules) {
-  const all = rules || await dataFile('social.json', null);
-  if (!all) throw new Error('The words for talks could not be read. Load the app again.');
+  const all = rules || await talkWords();
+  if (!all) throw new Error(noWordsWhy());
   return all;
 }
 

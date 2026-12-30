@@ -206,11 +206,12 @@ def run_checks() -> Check:
     c.ok("Folders", "inbox/ and library/ ready")
 
     # --- something to try --------------------------------------------------
-    examples = list((ROOT / "examples").glob("*.json")) if (ROOT / "examples").exists() else []
+    examples = list((ROOT / "examples").glob("*.html")) if (ROOT / "examples").exists() else []
     inbox_files = [p for p in (ROOT / "inbox").iterdir()
                    if p.is_file() and p.suffix.lower() != ".txt"]
     if not inbox_files and examples:
-        c.ok("Example subclass", f"{examples[0].name} - open Homebrew to try it")
+        c.ok("Example subclass", f"{examples[0].stem}\n"
+             "        To try it: Dungeon Master, Workshop, Setup, Open library, Try the example")
     elif inbox_files:
         c.ok("Inbox", f"{len(inbox_files)} file(s) waiting")
 

@@ -16,7 +16,7 @@
  */
 
 import { cap, el, getState, inWords as listed, repaint, savedField, selfPainting, sign, sources, toast } from '../../core/store.js';
-import { dataFile, db } from '../../core/db.js';
+import { db } from '../../core/db.js';
 import { derive } from '../../core/derive.js';
 import { roll } from '../../core/dice.js';
 import { getContext, logAfter, logOf } from '../../core/events.js';
@@ -31,7 +31,7 @@ import {
   readShort, standing, tagsOf, takeBack, bandOf,
 } from '../../core/social.js';
 import {
-  changeScene, finish, goLive, handOf, lift, mayPrepare, moveFor, newScene, ownRoll, passMove, soundScene, useMove, waiting,
+  changeScene, finish, goLive, handOf, lift, mayPrepare, moveFor, newScene, noWordsWhy, ownRoll, passMove, soundScene, talkWords, useMove, waiting,
 } from '../../core/scenes.js';
 import { oneAtATime, secondTap } from '../../ui/taps.js';
 import { homeOf } from './trades.js';
@@ -42,7 +42,6 @@ const TITLE = 120;
 const GATHER_MS = 400;
 const LAST_TIME_MS = 12 * 3600 * 1000;
 const NOT_SAVED = 'Not saved. Try again.';
-const NO_WORDS = 'The words for talks could not be read. Load the app again.';
 const FINDS = [['motivation', 'What moves them'], ['pitfall', 'What puts them off'], ['objection', 'What they are not saying']];
 const OF_HAND = ['secret_learned', 'secret_used', 'promise_kept', 'encounter_end'];
 const MOODS = [['', 'as they are'], ['friendly', 'Friendly'], ['indifferent', 'Neither for nor against'], ['hostile', 'Hostile']];
@@ -132,7 +131,7 @@ const said = () => JSON.stringify([rows, moves, home, noWords, Boolean(rules), p
 async function readOnce() {
   const before = saves;
   await Promise.all([
-    rules ? null : dataFile('social.json', null).then((r) => { rules = r; noWords = !r; }, () => { noWords = true; }),
+    rules ? null : talkWords().then((r) => { rules = r; noWords = !r; }, () => { noWords = true; }),
     db.list('scenes').then((all) => {
       // Something was saved since it was asked for: this window is not told of that again, so it asks once more.
       if (saves !== before) { again = true; return; }
@@ -365,7 +364,7 @@ export function socialPanel({ campaign, open = false } = {}) {
 
 function paint() {
   const live = liveOnes();
-  if (noWords) return [el('section', { class: 'panel talk-panel' }, el('h3', {}, 'A talk'), el('p', { role: 'alert' }, NO_WORDS))];
+  if (noWords) return [el('section', { class: 'panel talk-panel' }, el('h3', {}, 'A talk'), el('p', { role: 'alert' }, noWordsWhy()))];
   if (!rules) return [];
   const late = ours().filter((s) => s.state === 'done' && s.due);
   const broken = rows.filter((s) => s._error);
@@ -466,7 +465,7 @@ function form(f) {
     fold(`${id}:more`, 'More', [
       line(`${id}:after`, 'What the party is after', f.after, (v) => { f.after = v; }, { tail: el('small', {}, 'Only you see this.') }),
       f.simple ? null : el('div', { class: 'talk-objections' }, el('span', { class: 'eyebrow' }, 'What they object to'),
-        fine('Left empty, they say what somebody of their kind would. Those words come with the app, so a player could look them up.'),
+        fine('Left empty, they say what somebody of their kind would. Those words come with Toon Anvil and are not sent to players. Words you write yourself are in no copy of the app.'),
         f.objections.map((o, i) => objectionField(f, o, i, set)),
         f.objections.length < 6 ? btn('Another', () => set({ objections: [...f.objections, blankObjection()] }), { name: 'Another objection' }) : null),
       f.simple ? null : el('div', { class: 'talk-pair' }, clock('interest', 'Interest to begin with'), clock('patience', 'Patience to begin with')),
@@ -1327,7 +1326,7 @@ export function personFields(who, save) {
         btn('Forget it', () => put((soc) => ({ ...soc, suspicion: 0 })), { name: 'They forget what they suspect' })) : null)];
   }
   // Made last: it draws at once, out of all that stands above.
-  const host = selfPainting('data-talk-person', () => (rules ? fields() : [fine(noWords ? NO_WORDS : 'Looking.')]), { class: 'talk-sheet' });
-  if (!rules) dataFile('social.json', null).then((r) => { rules = r; noWords = !r; host.paint(); }, () => { noWords = true; host.paint(); });
+  const host = selfPainting('data-talk-person', () => (rules ? fields() : [fine(noWords ? noWordsWhy() : 'Looking.')]), { class: 'talk-sheet' });
+  if (!rules) talkWords().then((r) => { rules = r; noWords = !r; host.paint(); }, () => { noWords = true; host.paint(); });
   return host;
 }

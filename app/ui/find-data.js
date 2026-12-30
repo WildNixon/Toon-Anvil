@@ -23,6 +23,7 @@ import { derive } from '../core/derive.js';
 import { standingWords } from '../core/regard.js';
 import { isVeiled } from '../core/veil.js';
 import { shownRules, stateSays, valueSays } from '../core/tablerules.js';
+import { countsHere } from '../core/trackers.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { makeFinder } from './find-index.js';
@@ -66,6 +67,7 @@ export function openFinds(changed) {
   });
   const stopOwn = session.onOwnChange(() => { if (mine.seat !== seatNow()) { forgetFinds(); changed({ gone: true }); } });
   const stopRules = watch('tableRules', () => { if (mine.seat === seatNow()) mine.rules(); });
+  const stopCounts = watch('ruleCounts', () => { if (mine.seat === seatNow()) mine.rules(); });
   const stopHeroes = watch('characters', () => { if (mine.seat === seatNow()) mine.heroes(); });
   return {
     finder: mine.finder,
@@ -81,6 +83,7 @@ export function openFinds(changed) {
       stopOwn();
       stopHeroes();
       stopRules();
+      stopCounts();
       mine.told.delete(changed);
       if (held === mine && !mine.told.size && !session.isDm()) forgetFinds();
       if (held?.seat !== seatNow()) forgetFinds();
@@ -209,6 +212,10 @@ function makeHeld(seat) {
    * The rules the table plays by. A player finds what the DM plays in another way
    * and has shown, which is what their own page "House rules" has: shownRules().
    */
+  /** Where a count stands, for its line: ", Kim 3, Bo 0". */
+  const standing = (r) => countsHere({ list: [r] }, getState().characters || [], getState().ruleCounts, { secret: dm })
+    .flatMap((c) => c.rows.map((x) => `, ${x.hero ? `${x.hero.name} ` : ''}${x.n} of ${x.top}`)).join('');
+
   function drawHouse() {
     const rules = getState().tableRules;
     if (!rules) { put('house', []); return; }
@@ -216,7 +223,7 @@ function makeHeld(seat) {
       : { id: 'all', name: 'House rules at this table', about: 'What your DM plays in another way than the book' };
     const family = new Map(rules.families.map((f) => [f.id, f.name]));
     put('house', [{ ...page, record: { page: page.about } }, ...(dm ? rules.list : shownRules(rules)).map((r) => ({
-      id: r.id, name: r.state.on || dm ? r.name : r.offName || r.name, about: `${family.get(r.family) || 'Rule'}, ${stateSays(r).toLowerCase()}`, hidden: dm && r.secret,
+      id: r.id, name: r.state.on || dm ? r.name : r.offName || r.name, about: `${family.get(r.family) || 'Rule'}, ${stateSays(r).toLowerCase()}${standing(r)}`, hidden: dm && r.secret,
       text: () => words(r.says, r.also || [], r.settings.filter((s) => dm || !s.dm).map((s) => `${s.says}: ${valueSays(s, s.now)}`)), record: r }))]);
   }
 

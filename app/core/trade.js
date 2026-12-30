@@ -33,12 +33,22 @@ export const copperOf = (coins) => Math.round(COINS.reduce((n, c) => n + num(coi
 const thingsOf = (bag) => (Array.isArray(bag?.inventory) ? bag.inventory : []);
 const chestName = 'Party chest';
 
-/** What is on one side, in words: ["2 x Rope", "5 GP"]. */
-export function sideWords({ items = [], coins = {} }) {
-  const cash = COINS.filter((c) => coins[c]).map((c) => `${coins[c]} ${c.toUpperCase()}`).join(', ');
-  return [...items.map((i) => (i.qty > 1 ? `${i.qty} x ${i.name}` : i.name)), ...(cash ? [cash] : [])];
+/** What says how worn a thing is, for whoever is offered it, or {}. As worn() in tools/trading.py has it. */
+export function wornIn(item) {
+  const n = item.marks?.wear;
+  if (isVeiled(item) || !Number.isInteger(n) || n < 1) return {};
+  return { marks: { wear: n }, ...Object.fromEntries(['kind', 'base'].filter((k) => typeof item[k] === 'string').map((k) => [k, item[k]])) };
 }
-export const sideSays = (side) => inWords(sideWords(side)) || 'nothing';
+
+function wordsOf({ items = [], coins = {} }, more) {
+  const cash = COINS.filter((c) => coins[c]).map((c) => `${coins[c]} ${c.toUpperCase()}`).join(', ');
+  const said = (i) => { const also = more(i); return also ? ` (${also})` : ''; };
+  return [...items.map((i) => (i.qty > 1 ? `${i.qty} x ${i.name}` : i.name) + said(i)), ...(cash ? [cash] : [])];
+}
+/** What is on one side, in words: ["2 x Rope", "5 GP"]. */
+export const sideWords = (side) => wordsOf(side, () => '');
+/** The same as one text. `more` says what else is to be read of a thing, or ''. */
+export const sideSays = (side, more = () => '') => inWords(wordsOf(side, more)) || 'nothing';
 
 const change = (cp) => {
   const out = { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 };
@@ -144,7 +154,7 @@ export function swapHere(sides, bags, mark) {
 }
 
 /** As look() in tools/trading.py has it. */
-const sameThing = (a, b) => {
+export const sameThing = (a, b) => {
   const bare = ({ qty, equipped, attuned, note, ...rest }) => JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]]));
   return bare(a) === bare(b);
 };
@@ -215,7 +225,7 @@ async function hereNow(what, body) {
     const items = (part?.items || []).map(({ id: tid, qty }) => {
       const there = thingsOf(bag).find((x) => x?.id === tid);
       if (!there || !Number.isInteger(qty) || qty < 1 || qty > countOf(there)) throw new Error(`${name} does not have that many any more.`);
-      return { id: tid, name: String(there.name || 'Something').slice(0, 200), qty, worth: worthOf(there) * qty, ...(isVeiled(there) ? { veiled: true } : {}) };
+      return { id: tid, name: String(there.name || 'Something').slice(0, 200), qty, worth: worthOf(there) * qty, ...(isVeiled(there) ? { veiled: true } : {}), ...wornIn(there) };
     });
     const coins = Object.fromEntries(Object.entries(part?.coins || {}).filter(([, n]) => n));
     if (Object.entries(coins).some(([c, n]) => !COINS.includes(c) || !Number.isInteger(n) || n < 0)) throw new Error('Coins are whole numbers, and none of them below nothing.');

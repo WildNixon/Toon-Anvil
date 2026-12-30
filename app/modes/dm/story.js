@@ -153,7 +153,9 @@ function storyLine(ev) {
     return `Told ${ev.for === 'party' ? 'everybody' : inWords([].concat(ev.for || []).map((id) => heroName(id, p)))}: ${p.name || 'a note'}`;
   }
   if ((ev.type === 'encounter_start' || ev.type === 'encounter_end') && p.difficulty) {
-    return `${ev.summary}, ${p.unrated ? 'at least ' : ''}${p.difficulty} difficulty`;
+    // What the beaten foes were worth. Lines from before it was written down have none.
+    const xp = p.earned ? `, ${p.unrated ? 'at least ' : ''}${p.earned.toLocaleString()} XP${p.heroes > 1 ? `, ${Math.floor(p.earned / p.heroes).toLocaleString()} for each hero` : ''}` : '';
+    return `${ev.summary}, ${p.unrated ? 'at least ' : ''}${p.difficulty} difficulty${xp}`;
   }
   return ev.summary || EVENT_TYPES[ev.type]?.label || ev.type;
 }

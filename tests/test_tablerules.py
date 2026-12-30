@@ -21,6 +21,10 @@ from tests.test_tablerules_secret import BOOK, COUNTS, DMS, FIXED, HUNT, RULES, 
 FILE = data("table-rules.json")
 RULE = {r["id"]: r for r in FILE["rules"]}
 PLAN = (ROOT / "docs" / "ACTION-PLAN-MECHANICS.md").read_text(encoding="utf-8")
+# The rows that came after the plan: | M-01 | name | family | says | stands | how | packet | n |
+LATER = {m[0]: m[1:] for m in re.findall(r"^\| (M-\d\d) \| (.*?) \| (.*?) \| .*? \| (?:lacks|partly) \| (.*?) \| (.*?) \| \d+ \|$",
+                                         (ROOT / "docs" / "MECHANICS-FROM-LIBRARY.md").read_text(encoding="utf-8"), re.M)}
+MAGIC = {"M-12", "M-34", *(f"M-{n}" for n in range(22, 29))}
 CARRIED = {"self", "press", "table", "words", "later"}
 BUILDER = "Playing the Game Character Creation Equipment Spells Feats Rules Glossary Gameplay Toolbox Magic Items"
 
@@ -30,17 +34,51 @@ class TheFile(unittest.TestCase):
         rows = re.findall(r"^\| ([A-G][\d.]+) \| (.*?) \| (has|partly|lacks) \| (.*?) \| (.*?) \|$", PLAN, re.M)
         want = {r[0] for r in rows if re.search(r"\bP\d", r[4])}
         self.assertGreater(len(want), 200)
+        want |= set(LATER)
         have = {x for r in FILE["rules"] for x in r.get("rows", [])}
         self.assertEqual((sorted(want - have), sorted(have - want)), ([], []))
 
     def test_the_families_are_the_ones_of_the_plan_and_none_is_empty(self):
         ids = [f["id"] for f in FILE["families"]]
         self.assertEqual([f["name"] for f in FILE["families"]], [
-            "The base of the game", "Fighting", "Dying and healing", "Rest", "Magic", "Gear and loads", "Building a hero",
+            "The base of the game", "Fighting", "Dying and healing", "Rest", "Magic", "Gear and loads", "Magic items", "Building a hero",
             "Minds, souls and standing", "Journey and world", "Between adventures", "Monsters", "The table"])
         order = [ids.index(r["family"]) for r in FILE["rules"]]
         self.assertEqual(order, sorted(order))
         self.assertEqual(set(order), set(range(len(ids))))
+
+    def test_the_rows_that_came_after_the_plan(self):
+        """52, each once, off, in the family and with the packet its table gives it."""
+        self.assertEqual(sorted(LATER), [f"M-{n:02}" for n in range(1, 53)])
+        family = {f["name"]: f["id"] for f in FILE["families"]}
+        how = {"runs itself": "self", "press": "press", "tracked": "table"}
+        built = {"M-31", "M-36"}                 # the party chest: test_v37_trade_screens.py; a use that comes back with a level: test_trackers.py
+        for row, (_, where, goes, packet) in LATER.items():
+            mine = [r for r in FILE["rules"] if row in r.get("rows", [])]
+            with self.subTest(row):
+                self.assertEqual(len(mine), 1)
+                r = mine[0]
+                self.assertEqual(r["family"], "magic-items" if row in MAGIC else family[where])
+                self.assertEqual((r["source"], r["book"]["on"]), ({"from": "house"}, False))
+                if row in built and not r.get("waits"):
+                    # The server does not check it, so it does not say "Works by itself".
+                    self.assertEqual(r["carried"], "table")
+                    continue
+                self.assertEqual(r["carried"], how[goes])
+                self.assertTrue(r["waits"] and r["today"], "it says what it waits for, and what the table does meanwhile")
+                if re.match(r"P\d", packet):
+                    self.assertEqual(r["waits"], re.match(r"P\d+", packet).group())
+                self.assertNotIn("before", r)
+
+    def test_magic_items_have_a_family_of_their_own(self):
+        ids = [f["id"] for f in FILE["families"]]
+        self.assertEqual(ids[ids.index("gear") + 1], "magic-items")
+        self.assertLessEqual({"attunement", "more-crafting", "sentient-items", "artifacts", "growing-items", "odd-tables"},
+                             {r["id"] for r in FILE["rules"] if r["family"] == "magic-items"})
+
+    def test_no_row_tells_how_many_books_it_is_from(self):
+        for r in FILE["rules"]:
+            self.assertNotRegex(json.dumps(r), r"(?i)\bM-\d+ |of \d+ books|\d books|your books", r["id"])
 
     def test_a_record_is_whole(self):
         self.assertEqual(len(RULE), len(FILE["rules"]))
@@ -102,12 +140,18 @@ class TheFile(unittest.TestCase):
         # What the app did before it had switches, or shows and leaves to the table.
         old = {i for i, r in RULE.items() if r.get("lock") or r.get("switchWaits") or r.get("kept")} | {"opportunity-attacks"}
         built = {i for i, r in RULE.items() if not r.get("waits")}
+        # Points that a player spends are read by their kind, and a ready one that others are made from has no switch to ask for.
+        old |= {i for i, r in RULE.items() if r.get("whose") == "player" or r.get("makes")}
+        self.assertIn("poolsOnSheet(sources.tableRules", code)
         self.assertEqual(sorted(built - old - asked), [], "nothing asks for these: they need `waits`")
         self.assertEqual(sorted(asked - built), [], "the app asks for these: take their `waits` out")
         for i in sorted(asked & built):
             self.assertIn(i, RULE)
         for i in sorted(built - asked):
             for s in RULE[i].get("settings", []):
+                if RULE[i].get("whose") == "player":
+                    self.assertIn(f"state.settings.{s['key']}", code)
+                    continue
                 self.assertTrue(s.get("waits") or RULE[i].get("kept"), f"{i}.{s['key']}: nothing asks for it")
 
     def test_the_sets_name_rules_and_values_that_are_there(self):
@@ -198,6 +242,19 @@ class HowTheyStand(unittest.TestCase):
         self.assertIn("rests", got[3])
         self.assertEqual(got[4:], [["opportunity-attacks"], ["opportunity-attacks", "own-abcd"]])
 
+    def test_poison_and_disease_each_find_all_four(self):
+        got = ask(NODE_DB + """const j = T.joinRules(book, {}); console.log(JSON.stringify(['poison', 'poisons', 'disease', 'diseases'].map((w) => T.searchRules(j, w).map((r) => r.id))))""")
+        for found in got:
+            self.assertLessEqual({"more-poisons", "poison-goods", "weapon-coating", "diseases"}, set(found))
+
+    def test_a_rule_that_moved_to_another_family_keeps_how_it_stood(self):
+        got = ask(NODE_DB + """const j = T.joinRules(book, { v: 1, seen: 2, set: { attunement: { on: true, settings: { limit: 5 } } }, own: [] }); const r = j.get('attunement');
+          console.log(JSON.stringify([r.state.on, r.family, T.byFamily(j).find((f) => f.id === 'magic-items').rules.some((x) => x.id === 'attunement')]))""")
+        self.assertEqual(got, [True, "magic-items", True])
+
+    def test_failing_by_so_much_is_to_have_a_button(self):
+        self.assertEqual((RULE["degrees"]["carried"], RULE["degrees"]["waits"]), ("press", "P5"))
+
     def test_no_rule_changes_a_sheet_that_has_none(self):
         """The sheets of eight made heroes, leaf for leaf, with no rules, an untouched table and everything set."""
         got = ask(NODE_DB + """const { forgeParty } = await import(app + 'core/pregen.js'); const D = await import(app + 'core/ruledesk.js');
@@ -205,9 +262,13 @@ class HowTheyStand(unittest.TestCase):
           const c = await compendia('classes', 'species', 'backgrounds', 'feats', 'equipment'); c.srdEffects = await dataFile('srd-effects.json');
           const was = S.sources({ compendium: c, homebrew: [] });
           const heroes = forgeParty(8, was, 7).map((h, i) => ({ ...(h.character || h), id: 'h' + i }));
-          const all = { seen: 1, set: Object.fromEntries(book.rules.map((r) => [r.id, { on: !r.book.on }])) };
-          console.log(JSON.stringify([heroes.length, ...[null, {}, { seen: 1 }, all].map((laid) => D.whatMoves(heroes, was, { ...was, tableRules: laid && T.joinRules(book, laid) }).length)]))""")
-        self.assertEqual(got, [8, 0, 0, 0, 0])
+          // Points to spend are the one thing a sheet gets by itself: they are looked at alone.
+          const all = { seen: 1, set: Object.fromEntries(book.rules.filter((r) => r.id !== 'luck-points').map((r) => [r.id, { on: !r.book.on }])) };
+          const moves = (laid) => D.whatMoves(heroes, was, { ...was, tableRules: laid && T.joinRules(book, laid) });
+          console.log(JSON.stringify([[heroes.length, ...[null, {}, { seen: 1 }, all].map((laid) => moves(laid).length)],
+            moves({ set: { 'luck-points': { on: true } } }).map((h) => h.moves.map((m) => [m.name, m.was, m.now]))]))""")
+        self.assertEqual(got[0], [8, 0, 0, 0, 0])
+        self.assertEqual(got[1], [[["Action, luck and fate points", None, 3]]] * 8)
 
 
 @unittest.skipUnless(NODE, "needs node")
@@ -399,7 +460,7 @@ class TheDesk(unittest.TestCase):
         self.assertEqual(got, [True, [[True, [["turned off"]]], [False, [["turned on"]]]], 2])
 
     def test_a_file_out_and_in(self):
-        own = {**STRESS, "rules": [], "source": {"from": "book", "file": "FILENAME.pdf", "page": 417}}
+        own = {**STRESS, "rules": [], "source": {"from": "book", "file": "FILENAME.pdf", "page": 417093}}
         got = ask(DESK + f"""const own = {json.dumps(own)}, hunt = {json.dumps(HUNT)};
           await C.changeCampaign(desk.campaign, (c) => {{ c.tableRules.own = [own]; c.tableRules.set = {{ 'own-k3x9': {{ on: true, only: ['kim'] }}, flank: {{ on: true, settings: {{ gives: 'adv' }} }} }}; }});
           await db.put('rules-dm', {{ id: 'camp', hidden: {{ set: {{ 'own-q7ra': {{ on: true }} }}, own: [hunt] }}, counts: {{ 'own-q7ra': {{ table: 4 }} }}, log: [] }});
@@ -412,7 +473,7 @@ class TheDesk(unittest.TestCase):
           const again = D.filePlan(two, whole);
           say([JSON.stringify(plain), JSON.stringify(whole), before, two.campaign.tableRules, two.dm.hidden, again.own.length, again.moves.length, S.getState().tableRules === null || S.getState().tableRules.get('flank').state.on])""")
         plain, whole, before, laid, hidden, new, moves, _ = got
-        for word in ("Marsh", "own-q7ra", "FILENAME", "417", "kim"):
+        for word in ("Marsh", "own-q7ra", "FILENAME", "417093", "kim"):
             self.assertNotIn(word, plain)
         self.assertNotIn("FILENAME", whole)
         self.assertNotIn('"counts"', whole)

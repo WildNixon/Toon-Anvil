@@ -20,6 +20,7 @@ ANN = {**hero("ann", "Ann Vell"), "campaignId": "c", "currency": {"gp": 12, "sp"
     {"id": "anvil", "name": "Travelling anvil", "kind": "gear", "qty": 1, "costCp": 900, "weight": "150 lb."}]}
 BOB = {**hero("bob", "Bob Tarn"), "campaignId": "c", "currency": {"gp": 5}, "inventory": [
     {"id": "lamp", "name": "Hooded <b>lamp</b>", "kind": "gear", "qty": 1, "costCp": 50, "weight": "2 lb."}]}
+CHEST = ":chest"
 WIDE = {"width": 1300, "height": 900}
 
 
@@ -88,7 +89,7 @@ class AtTheTable(Trading):
         self.press(ann, "Trade or give")
         ann.select_option(".trade-whos select", "bob")
         ann.wait_for_selector(".trade-cols section:nth-of-type(2)")
-        self.shows(ann, "Worn and attuned. It arrives neither worn nor attuned.", ".trade-cols")
+        self.shows(ann, "In use and attuned. It arrives neither in use nor attuned.", ".trade-cols")
         ann.click(".trade-thing label:has-text('Moonblade')")
         ann.click(".trade-thing label:has-text('Arrow')")
         ann.fill("[aria-label='How many Arrow']", "5")
@@ -281,6 +282,41 @@ class AtTheTable(Trading):
         dm.select_option("[aria-label='Whose trades']", "ann")
         self.assertEqual(dm.locator(".trade-log > ul > li").count(), 1)
 
+    def test_the_chest_has_a_limit_when_the_table_says_so(self):
+        # Ann has Strength 16 and carries 154 of 240 pounds, Bob 2 of 240. The chest holds 300.
+        self.keep("chests", {"id": "c", "campaignId": "c", "inventory": [{"id": "st", "name": "Statue", "qty": 2, "weight": "150 lb."}], "currency": {}})
+        big = {"id": "b", "name": "Bronze door", "kind": "gear", "qty": 1, "weight": "80 lb."}
+        self.keep("characters", {**BOB, "inventory": [*BOB["inventory"], big]})
+        bob, dm = self.phone("bob"), self.desk()
+        pack.trades(bob)
+        self.press(bob, "Party chest")
+        bob.wait_for_selector(".trade-thing")
+        self.assertNotIn("Holds", bob.inner_text(".trade-cols"))
+        bob.click(".action-sheet button:text-is('Close')")
+        camp = self.disk("campaigns", "c")
+        out = self.request("PUT", "/api/campaigns/c", {**camp, "tableRules": {"v": 1, "seen": 3, "set": {"chest-limit": {"on": True}}, "own": []}}, token=self.dm)
+        self.assertEqual(out.status, 200)
+        self.until(bob, "async () => (await import('/core/store.js')).sources().tableRules?.get('chest-limit')?.state.on")
+        pack.trades(bob)
+        self.press(bob, "Party chest")
+        self.shows(bob, "Holds 300 of 244 lb. That is what all heroes together can still carry.", ".trade-cols")
+        bob.click(".trade-thing label:has-text('Bronze door')")
+        self.shows(bob, "The party chest would hold 380 lb, and all heroes together can still carry 324 lb. The DM can still put it in.", ".trade-sum")
+        self.assertTrue(bob.is_disabled("button:text-is('Ask the DM')"))
+        self.fits(bob)
+        bob.click(".trade-thing label:has-text('Bronze door')")
+        bob.click(".trade-cols section:nth-of-type(2) .trade-thing label:has-text('Statue')")
+        self.until(bob, "() => ![...document.querySelectorAll('.action-sheet button')].find((b) => b.innerText === 'Ask the DM').disabled")
+        self.assertNotIn("would hold", bob.inner_text(".trade-sum"))
+        self.press(dm, "Move things")
+        dm.select_option(".trade-whos select[aria-label='From']", "bob")
+        dm.select_option(".trade-whos select[aria-label='To']", CHEST)
+        dm.click(".trade-thing label:has-text('Bronze door')")
+        self.shows(dm, "The party chest would hold 380 lb, and all heroes together can still carry 324 lb.", ".trade-sum")
+        self.assertNotIn("The DM can", dm.inner_text(".trade-sum"))
+        self.press(dm, "Do it")
+        self.shows(dm, "Bronze door", ".dm-trades")
+
     def test_with_the_keyboard(self):
         ann = self.phone("ann")
         pack.trades(ann)
@@ -294,6 +330,39 @@ class AtTheTable(Trading):
         self.assertEqual(ann.locator(".action-sheet").count(), 0)
         self.assertEqual(ann.evaluate("() => document.activeElement.innerText"), "Party chest")
 
+
+    def test_a_worn_thing_in_the_chest_says_so(self):
+        worn = {"id": "ax", "name": "Notched axe", "kind": "weapon", "qty": 1, "weight": "4 lb.", "marks": {"wear": 2}}
+        self.keep("chests", {"id": "c", "campaignId": "c", "inventory": [worn], "currency": {}})
+        self.request("PUT", "/api/campaigns/c", {**self.disk("campaigns", "c"), "tableRules": {"v": 1, "seen": 4, "set": {"wear": {"on": True}}, "own": []}}, token=self.dm)
+        bob = self.phone("bob")
+        self.until(bob, "async () => (await import('/core/store.js')).sources().tableRules?.get('wear')?.state.on")
+        pack.trades(bob)
+        self.press(bob, "Party chest")
+        self.shows(bob, "2 of 3 marks, \u22122 to attack rolls.", ".trade-thing .item-worn")
+        self.fits(bob)
+
+    def test_who_is_offered_a_worn_thing_reads_that_it_is(self):
+        axe = {"id": "ax", "name": "Notched axe", "kind": "weapon", "qty": 1, "weight": "4 lb.", "marks": {"wear": 2}, "equipped": True}
+        self.keep("characters", {**ANN, "inventory": [*ANN["inventory"], axe, {**axe, "id": "ay", "marks": {}, "equipped": False}]})
+        self.request("PUT", "/api/campaigns/c", {**self.disk("campaigns", "c"), "tableRules": {"v": 1, "seen": 4, "set": {"wear": {"on": True}}, "own": []}}, token=self.dm)
+        ann, bob, dm = self.phone("ann"), self.phone("bob", "rp"), self.desk("dm-stage")
+        pack.trades(ann)
+        self.press(ann, "Trade or give")
+        ann.select_option(".trade-whos select", "bob")
+        ann.wait_for_selector(".trade-cols section:nth-of-type(2)")
+        self.shows(ann, "In use. It arrives neither in use nor attuned.", ".trade-cols")
+        ann.click(".trade-thing:has(.item-worn) label")
+        says = "Notched axe (2 of 3 marks, \u22122 to attack rolls)"
+        self.shows(ann, f"Ann Vell gives: {says}", ".trade-sum")
+        self.press(ann, "Offer this gift")
+        self.shows(ann, says, ".trades")
+        self.press(bob, "Look")
+        self.shows(bob, f"You get: {says}", ".trade-one")
+        self.fits(bob)
+        self.press(bob, "Yes, trade")
+        self.press(dm, "Look")
+        self.shows(dm, f"Ann Vell gives: {says}", ".trade-one")
 
     def test_loot_into_the_chest_and_the_players_story(self):
         dm = self.desk("dm-world")

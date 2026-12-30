@@ -93,3 +93,6 @@ export function tiltWords({ up = [], down = [] } = {}) {
   return up.length && down.length
     ? [...up.map((n) => `${n} (advantage)`), ...down.map((n) => `${n} (disadvantage)`)] : [...up, ...down];
 }
+
+/** One thing that slows a hero, as derive has it in `slowed`: "Carrying by steps: speed -20 feet, and ...". */
+export const slowedSays = ({ why, n, harder }) => `${why}: speed ${-n} feet${harder ? ', and disadvantage on Strength, Dexterity and Constitution rolls' : ''}`;

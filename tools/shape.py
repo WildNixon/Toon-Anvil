@@ -8,14 +8,17 @@ was saved before this was asked. The two lists are the same list, but for what
 others laid on a hero (`effects`): the server writes that itself, and takes it
 out of a hero a player brings.
 
-Only kinds are judged: whether a level or a score is allowed by the rules is
-for others to say. What is missing or null is always fine.
+What is missing or null is always fine. Whether a level or a score is allowed by
+the rules is for others to say, but for the numbers that no hero at all can have:
+impossible_in_hero().
 
 A talk (`scenes`) and what a person of the DM's feels (`social` of an `npcs`)
 are judged the same way: SCENE and SOCIAL. Their twin is soundScene() in
 app/core/scenes.js, for one that was saved before this was asked.
 """
 from __future__ import annotations
+
+import math
 
 WORD, PLAIN, ANY = "word", "plain", "any"        # text; text, a number or a yes/no; anything but null
 PLAINS = {"": PLAIN}                             # an object that holds plain values only
@@ -123,8 +126,74 @@ def wrong_in(record: dict, kinds: dict, keys=None) -> str | None:
     return None
 
 
+def _hit_points(n) -> bool:
+    if isinstance(n, str):
+        try:
+            return not n.strip() or math.isfinite(float(n))
+        except ValueError:
+            return False
+    return n is None or isinstance(n, (int, float))
+
+
+def wrong_in_fight(fight: dict) -> str | None:
+    """What of a fight could not be read again, or None. A player's phone is sent
+    it row by row, and with one that is no row it is sent nothing at all."""
+    rows, timers = fight.get("combatants"), fight.get("timers")
+    if rows is not None and not (isinstance(rows, list) and all(
+            isinstance(c, dict) and not isinstance(c.get("id"), (list, dict))
+            and _hit_points(c.get("hp")) and _hit_points(c.get("hpMax")) for c in rows)):
+        return "combatants"
+    return None if timers is None or isinstance(timers, list) else "timers"
+
+
 def wrong_in_hero(hero: dict, keys=None) -> str | None:
     return wrong_in(hero, HERO, keys)
+
+
+ABILITIES = ("str", "dex", "con", "int", "wis", "cha")
+
+
+def _level(row: dict) -> float | None:
+    """A class's level as the app reads it, which takes "5" for 5."""
+    try:
+        return float(row.get("level"))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def impossible_in_hero(hero: dict, keys=None, was: dict | None = None) -> str | None:
+    """What no hero can have, in words, or None. A backup with such a hero could
+    not be read back (heroProblems() in app/core/transfer.js, and the bounds are
+    the same). Asked of a hero whose kinds are right. `keys`: only those are new.
+
+    `was` is the hero as saved: one from before this was asked still takes a hit,
+    and is put right one number at a time."""
+    new = hero if keys is None else {k: hero.get(k) for k in keys}
+    was = was if isinstance(was, dict) else {}
+
+    def rows(of) -> list:
+        return [c for c in of.get("classes") or [] if isinstance(c, dict)] if isinstance(of.get("classes"), list) else []
+
+    def total(of) -> float:
+        return sum(n for n in (_level(c) for c in rows(of)) if n is not None)
+
+    had = [c.get("level") for c in rows(was)]
+    for c in rows(new):
+        n = _level(c)
+        if c.get("level") is not None and c["level"] not in had and (n is None or not 1 <= n <= 20 or n != int(n)):
+            return f"{c.get('class') or 'class'} level is {str(c['level'])[:20]}, not 1 to 20"
+    if total(new) > max(20, total(was)):
+        return f"levels add up to {int(total(new))}, and 20 is the most"
+    for field in ("abilities", "hp", "currency"):
+        old = was.get(field) if isinstance(was.get(field), dict) else {}
+        for k, v in (new.get(field) or {}).items():
+            if v is None or isinstance(v, bool) or v == old.get(k):
+                continue
+            if field != "abilities" and isinstance(v, str):
+                return f"{field} ({k[:20]}) is not a number"
+            if field == "abilities" and k in ABILITIES and (isinstance(v, str) or not 1 <= v <= 30):
+                return f"{k.upper()} is {str(v)[:20]}, not 1 to 30"
+    return None
 
 
 def wrong_in_social(person: dict, keys=None) -> str | None:

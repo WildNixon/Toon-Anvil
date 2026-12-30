@@ -17,7 +17,9 @@
 import { el, getState } from '../../core/store.js';
 import { currentRegion } from '../../core/campaign.js';
 import { againstWords } from '../../core/conditions.js';
+import { lowerWords } from '../../core/given.js';
 import { nextUp } from '../../core/fight.js';
+import { slowedSays } from '../../core/tilts.js';
 import * as session from '../../core/session.js';
 import { go, selectCharacter } from '../../app.js';
 import { art, conditionArt, landScene } from '../../ui/art.js';
@@ -27,6 +29,7 @@ import { commandRows, isReady, unready } from '../../ui/commands.js';
 import { frame, liveSheet, scroller, sheetToo } from '../../ui/frame.js';
 import { icon } from '../../ui/icons.js';
 import { tabs } from '../../ui/kit.js';
+import { countNotes } from '../../ui/counts.js';
 import { rollHistory } from '../../ui/components/rollcard.js';
 import {
   dicePanel, doneStrip, fightAsItIs, fightAsks, fightIsOn, fightPanel, isMyTurn, liveCampaign, liveRecord, talkDoor, talkScreen, turnBanner, worldNow, worldStrip,
@@ -145,6 +148,8 @@ function closer(c) {
   const conds = c.conditions || [];
   const against = againstWords(conds);
   return el('p', { class: 'room-closer', role: 'status' }, el('strong', {}, c.name), `: ${is.said ? `${is.said.toLowerCase()}, ` : ''}${is.word}${is.said ? ' hit points' : ''}. `,
+    // Sent only when the DM shows it.
+    c.side === 'enemy' && Number.isFinite(c.ac) ? `Armor Class ${c.ac}. ` : '',
     conds.length ? `${conds.join(', ')}. ` : '', against ? `${against} ` : '', c.concentrating ? `Concentrating on ${c.concentrating}.` : '');
 }
 
@@ -163,6 +168,9 @@ function words({ d, fight, list, watching }) {
   if (last && last !== before) return el('p', { class: 'say-roll' }, rollLine(last));
   const note = d?.condition.lines[0];
   if (note) return el('p', { class: 'condition-note is-bad' }, el('strong', {}, `${note.name}: `), note.text);
+  // What the table counts, where it moves a number of theirs, and why they are slower or weaker than their sheet was.
+  const [weighs] = d ? [...countNotes(d.id), ...[...lowerWords(getState().character?.effects), ...d.slowed.filter((x) => x.rule).map(slowedSays)].map((x) => el('p', { class: 'hero-note is-bad' }, x))] : [];
+  if (weighs) return weighs;
   return el('p', {}, fight ? 'Tap somebody to see how they are. Tap a foe to aim at it.' : 'Tap a command to see what it will do. Nothing is spent until you tap again.');
 }
 
@@ -178,14 +186,15 @@ function changeSheet({ redraw }) {
 }
 
 /** The hero: what is on them, and what it means. */
-const youSheet = ({ focusLine, effectsPanel, keptFailures, conditionsFold, inspire, houseRulesLine }) => liveSheet('You', () => {
+const youSheet = ({ focusLine, effectsPanel, keptFailures, conditionsFold, inspire, houseRulesLine, countsPanel }) => liveSheet('You', () => {
   const { character, derived: d } = getState();
   const { speeds, spellcasting } = d;
   const fold = conditionsFold(d);
   return [el('p', { class: 'you-numbers' }, [`Armor Class ${d.ac}`, speeds?.walk ? `Speed ${speeds.walk}` : '', spellcasting?.saveDc ? `Spell save DC ${spellcasting.saveDc}` : ''].filter(Boolean).join(', ')),
+    ...[...lowerWords(character.effects), ...d.slowed.filter((x) => x.rule).map(slowedSays)].map((x) => el('p', { class: 'hero-note is-bad' }, x)),
     d.concentration || character.concentrationLast ? focusLine(d) : null,
     ...d.condition.lines.map(({ name, text }) => el('p', { class: 'hero-note is-bad condition-note' }, el('strong', {}, `${name}: `), text)),
-    effectsPanel(), keptFailures(d),
+    effectsPanel(), keptFailures(d), countsPanel(character.id),
     el('button', { type: 'button', class: 'act ghost', 'data-keep': 'inspire', onClick: () => inspire(!character.inspiration) }, art('rolls', 'inspiration', 32), character.inspiration ? 'Use Inspiration' : 'Gain Inspiration'),
     fold, ...houseRulesLine()];
 });

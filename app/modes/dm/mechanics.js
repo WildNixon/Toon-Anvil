@@ -16,7 +16,8 @@
  * would close on each letter.
  */
 
-import { cap, el, getState, inWords, keeping, saveJson, sources, toast } from '../../core/store.js';
+import { cap, el, getState, inWords, keeping, saveJson, sources, toast, watch } from '../../core/store.js';
+import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { query, RULE_STAMPED } from '../../core/events.js';
@@ -24,13 +25,16 @@ import {
   bounded, byFamily, CARRIED, inUse, mayBeSecret, reaches, searchRules, stateSays, valueSays,
 } from '../../core/tablerules.js';
 import {
-  applyWaiting, changeRule, dropSet, dropWaiting, filePlan, heroesHere, hideRule, history, lastChange, mayWait, moveSays,
-  noticeOutside, readDesk, recordOf, rulesFile, saveSet, setPlan, setsOf, showRule, standsInTheWay, stateAfter, takePlan,
-  toBook, trial, undo, whatMoves, whoItIsAbout, whoseIsBehind,
+  applyWaiting, changeRule, countsAt, dropSet, dropWaiting, filePlan, heroesHere, hideRule, history, isCounted, lastChange, mayWait, moveLine, moveSays, newOwnId, nextHeight,
+  noticeOutside, overAttuned, overTop, raiseThing, readDesk, recordOf, removeOwn, rulesFile, saveOwn, saveSet, setPlan, setsOf, showRule, standsInTheWay,
+  stateAfter, takePlan, thingsOf, toBook, trial, trialOwn, undo, whatMoves, whoItIsAbout, whoseIsBehind,
 } from '../../core/ruledesk.js';
+import { calledAt, countsHere, doesAt, fallsSays, heightAt, heights, isCount, isGrowth, isPool, topOf } from '../../core/trackers.js';
 import { loadSheet, tabs } from '../../ui/kit.js';
 import { secondTap } from '../../ui/taps.js';
 import { go } from '../../app.js';
+import { countRows, press as pressCount } from './counting.js';
+import { draftOf as formOf, formPart, hasThing, recordFrom, wrongWith } from './rule-form.js';
 import { openAt, takeWanted } from './shared.js';
 
 export const title = 'Mechanics';
@@ -45,6 +49,9 @@ const MOVES_SHOWN = 6;
 const view = { tab: null, text: '', show: 'all', far: '', at: null, listAt: 0, lines: HISTORY_PAGE };
 const folds = new Map();          // what somebody opened or shut: '<tab>:<family>' -> open
 const drafts = new Map();         // rule -> { settings, not }, chosen and not pressed
+let form = null;                  // a count of the DM's own that is being made or changed: rule-form.js
+const halfDone = new Map();       // what it was begun from -> { form, fresh }: a form that was left stays as it was typed
+let removing = null;              // the id of a rule that is asked about before it goes, or 'undo'
 let plan = null;                  // a set or a file that is being looked at
 let setName = '';
 let withSecret = false;
@@ -75,7 +82,7 @@ async function readFight() {
 }
 
 async function readBehind() {
-  const since = desk && history(desk).find((e) => e.moves.some((m) => !m.secret))?.at;
+  const since = desk && history(desk).find((e) => (e.own ? !e.own.secret : e.moves.some((m) => !m.secret)))?.at;
   if (!since || !session.isOpen()) { behind = []; return; }
   const lines = await query({ type: RULE_STAMPED, since }).catch(() => []);
   const names = new Map((getState().characters || []).map((c) => [c.id, c.name]));
@@ -94,14 +101,16 @@ async function read() {
 
 export async function render(container) {
   root = container;
+  const feed = live.fromHere();
   const wanted = takeWanted(HERE);
-  if (wanted) view.at = wanted;
+  if (wanted && !/^(make|change)\b/.test(wanted)) view.at = wanted;
   await Promise.all([loadSheet('./modes/dm/mechanics.css'), read()]);
   if (container !== root) return;
+  if (desk && /^(make|change)\b/.test(wanted || '')) startForm(wanted.split(':')[1] || null, wanted.startsWith('change'));
   draw();
 
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['campaigns', 'rules-dm', 'rule-counts', 'encounters', 'characters', 'table', 'shops', 'homebrew', 'events'], async (news) => {
+  unsubscribe = feed.subscribe(['campaigns', 'rules-dm', 'rule-counts', 'encounters', 'characters', 'table', 'shops', 'homebrew', 'events'], async (news) => {
     if (!onScreen()) { unsubscribe?.(); unsubscribe = null; return; }
     try {
       if (live.onlyEvents(news)) {
@@ -155,6 +164,41 @@ function place() {
   };
 }
 
+/* ---------- a count of one's own ---------- */
+
+/** Open the form: at a rule of one's own that is changed, at one that another is made like, or with a name and nothing else. */
+function startForm(id = null, change = false, name = '') {
+  const from = JSON.stringify([desk.campaign.id, id, change, name]);
+  const rule = id && desk.rules.get(id);
+  const record = rule?.makes ? { ...rule.makes, like: rule.id } : (rule?.own && structuredClone(recordOf(desk, id))) || { name };
+  if (rule?.own && !change) { delete record.id; record.name = ''; }
+  const fresh = formOf(record, { id: change ? id : null });
+  const left = halfDone.get(from);
+  // One that nobody has typed in is made anew: the rule it was made from may be another by now.
+  form = left && JSON.stringify(left.form) !== left.fresh ? left.form : fresh;
+  if (form === fresh) halfDone.set(from, { form, fresh: JSON.stringify(fresh) });
+  view.at = 'form';
+}
+/** It is saved, or the DM does not want it. */
+function dropForm() {
+  for (const [from, x] of halfDone) if (x.form === form) halfDone.delete(from);
+  form = null;
+}
+/** Is the rule that this form changes another by now, on some other screen of the DM's? */
+const changedSince = (d) => Boolean(d.id) && JSON.stringify(d.record) !== JSON.stringify(recordOf(desk, d.id));
+/** The form beside what is there now: a rule or a thing that is gone goes from it, and one nobody typed in is made anew. */
+function formInLine() {
+  if (form.thing && !hasThing(heroes().heroes, form.thing)) form.thing = null;
+  if (!form.id) return;
+  if (!desk.rules.get(form.id)) {
+    dropForm();
+    toast('This rule was removed on another screen.', 'warn');
+  } else if (changedSince(form) && [...halfDone.values()].some((x) => x.form === form && x.fresh === JSON.stringify(form))) {
+    startForm(form.id, true);
+  }
+}
+const make = (...how) => { if (view.at === null) view.listAt = window.scrollY; startForm(...how); open('form'); };
+
 const draftOf = (id) => drafts.get(id) || {};
 function choose(id, change) {
   const d = structuredClone(draftOf(id));
@@ -174,6 +218,8 @@ function open(at) {
   const from = view.at;
   view.at = at;
   if (at !== 'sets') plan = null;
+  if (at !== 'form') form = null;
+  removing = null;
   draw();
   const alone = window.matchMedia('(max-width: 900px)').matches;
   if (at === null) {
@@ -221,7 +267,9 @@ function paint() {
       button('Open the Deck', () => go('dm-deck'), ''))];
   }
   const { rules } = desk;
-  if (!['sets', 'history', null].includes(view.at) && !rules.get(view.at)) view.at = null;
+  if (view.at === 'form' && form) formInLine();
+  if (view.at === 'form' && !form) view.at = null;
+  if (!['sets', 'history', 'form', null].includes(view.at) && !rules.get(view.at)) view.at = null;
   view.tab ||= inUse(rules).length ? 'use' : 'all';
   const side = el('div', { class: 'mech-side panel', 'data-at': view.at || '' }, ...sidePart());
   side.addEventListener('keydown', (e) => { if (e.key === 'Escape' && view.at) { e.preventDefault(); open(null); } });
@@ -237,6 +285,7 @@ function topPart(rules) {
     el('div', { class: 'mech-line' },
       el('p', { class: 'mech-sum' }, el('strong', {}, n ? `As the 2024 rules, with ${many(n, 'change')}` : 'As the 2024 rules'),
         secret ? `, ${secret} secret` : ''),
+      small('Make a count', () => make(), { 'aria-pressed': String(view.at === 'form') }),
       small('Sets', () => open('sets'), { 'aria-pressed': String(view.at === 'sets') }),
       small('What changed', () => open('history'), { 'aria-pressed': String(view.at === 'history') })),
     fight ? el('div', { class: 'strip mech-fight' },
@@ -256,7 +305,7 @@ const behindSays = () => (behind.length === 1
 const fromBooks = (rules) => rules.list.filter((r) => r.own && r.source?.from === 'book');
 
 function filtered(list) {
-  const is = { all: () => true, on: (r) => r.state.on, off: (r) => !r.state.on && !r.waits, changed: (r) => r.differs,
+  const is = { all: () => true, on: (r) => r.state.on, off: (r) => !r.state.on && !r.waits && !r.makes, changed: (r) => r.differs,
     moves: (r) => r.differs && touches(r).length > 0, secret: (r) => r.secret }[view.show];
   return list.filter((r) => is(r) && (!view.far || r.goes === view.far));
 }
@@ -365,6 +414,7 @@ const headPart = (name) => [
 function sidePart() {
   if (view.at === 'sets') return setsPart();
   if (view.at === null) return restPart();
+  if (view.at === 'form') return formSide();
   if (view.at === 'history') return [...headPart('What changed'), ...historyPart()];
   return rulePart(desk.rules.get(view.at));
 }
@@ -372,6 +422,8 @@ function sidePart() {
 /** Nothing is open: what there is to know before one is. Only a wide screen shows it. */
 function restPart() {
   return [el('h3', {}, 'What changed'), ...historyPart(),
+    part('A count of your own', says('Stress, a standing, a doom that comes nearer: say what it is called, how far it goes, and what happens on the way.'),
+      small('Make a count of your own', () => make())),
     part('How this page works',
       says('Open a rule to read it. What it would change is worked out before you press anything.'),
       el('dl', { class: 'mech-words' }, ...[
@@ -398,7 +450,7 @@ function countedSays({ heroes: all, table, left }) {
   return [NOT_COUNTED, table || !all.length ? '' : 'No table is open. These are all the heroes on this computer.',
     left.length ? `Counted: heroes with a seat or in the fight. Not counted, and the rule is for them too: ${inWords(names)}.` : ''].filter(Boolean).join(' ');
 }
-const withRules = (rules) => ({ ...sources(), tableRules: rules });
+const withRules = (rules) => ({ ...sources(), tableRules: rules, ruleCounts: countsAt(desk) });
 /** What this rule moves on the sheets as it stands now, against how it would be without it. */
 function touches(r) {
   if (!canPress(r)) return [];
@@ -418,20 +470,25 @@ function rulePart(r) {
   const still = r.kept || r.waits ? [] : r.settings.filter((s) => !s.press);
   const out = [...headPart(r.name),
     el('p', { class: 'mech-chips' }, ...stateChips(r), el('span', { class: 'mech-far' }, farSays(r))),
-    says(r.says, 'mech-lead'), says(sourceSays(r), 'fine muted'), says(r.note), says(r.today && (r.waits ? `What it does now: ${r.today}` : r.today)),
+    says(r.says, 'mech-lead'), says(sourceSays(r), 'fine muted'), says(r.note), says(r.today && (r.waits ? `For now: ${r.today}` : r.today)),
     r.replaces?.length ? says(`It takes the place of ${inWords(r.replaces.map(nameOf))}.`) : null,
     r.lock === 'always' ? says('This cannot be switched off: the app would stop making sense. Every sheet and every fight is built on it.') : null,
     r.waits ? laterPart(r) : null,
+    r.makes ? makesPart(r) : null,
     r.kept ? keptPart(r) : null,
     r.waiting ? waitingPart(r) : null,
     settings.length ? part('Settings', ...settings.map((s) => settingPart(r, s, backs))) : null,
     still.length ? part('How the app does it', el('dl', { class: 'mech-still' }, ...still.flatMap((s) => [el('dt', {}, s.says), el('dd', {}, cap(valueSays(s, s.now)))])),
       says('Changing this is not built yet.', 'fine muted')) : null,
     !r.waits && r.switchWaits ? says('A switch for this is not built yet.', 'fine muted') : null,
-    canPress(r) && ['effect', 'tracker'].includes(r.kind) ? forWhomPart(r) : null,
+    // What the DM comes back for stands first: the counts and their buttons.
+    canPress(r) && r.state.on && (isCount(r) || isGrowth(r)) ? nowPart(r) : null,
+    r.own && (heights(recordOf(desk, r.id)).length || r.rules?.length) ? heightsPart(r) : null,
+    canPress(r) && ['effect', 'tracker'].includes(r.kind) && r.on !== 'table' && r.on !== 'item' && r.id !== 'wear' ? forWhomPart(r) : null,
     canPress(r) ? dry : null,
-    canPress(r) && r.state.on ? nowPart(r) : null,
+    canPress(r) && r.state.on && !(isCount(r) || isGrowth(r)) ? nowPart(r) : null,
     canPress(r) ? knowsPart(r) : null,
+    r.own ? ownPart(r) : null,
     r.see?.length ? part('See also', el('div', { class: 'btnrow' }, r.see.filter((id) => desk.rules.get(id)).map((id) => small(nameOf(id), () => open(id))))) : null,
     history(desk, r.id).length ? part('History', ...historyPart(r.id)) : null,
     canPress(r) ? foot : null,
@@ -448,8 +505,109 @@ function laterPart(r) {
   const would = r.settings.map((s) => (s.options ? `${s.says}: ${s.options.map((o) => o.says).join(', or ')}.` : `${s.says}.`));
   return part('Not built yet',
     says(`The app cannot do this yet, so there is nothing to switch.${r.book?.on ? ' The 2024 rules have it.' : ''}`),
-    r.carried && r.carried !== 'later' ? says(`When it comes: ${CARRIED[r.carried].toLowerCase()}.`) : null,
-    would.length ? says(`You would set: ${would.join(' ')}`) : null);
+    r.carried && r.carried !== 'later' ? says(`When it comes: ${CARRIED[r.carried].replace(/^./, (c) => c.toLowerCase())}.`) : null,
+    would.length ? says(`You would set: ${would.join(' ')}`) : null,
+    r.asCount ? says('You can make this as a count of your own.') : null,
+    r.asCount ? small('Make it as a count', () => make(null, false, r.name)) : null);
+}
+
+/** A ready one that others are made from: each that is made has a switch of its own. */
+function makesPart(r) {
+  const made = desk.rules.list.filter((x) => x.like === r.id);
+  return part(made.length ? 'The ones you made' : 'Make one', says(r.acts),
+    made.length ? el('div', { class: 'btnrow' }, made.map((x) => small(`${x.name}: ${stateSays(x).toLowerCase()}`, () => open(x.id)))) : null,
+    button(made.length ? 'Make another' : 'Make one', () => make(r.id), ''));
+}
+
+/** Every height, the ones nobody has reached with them: this is the DM's page. */
+const heightsPart = (r) => part(heights(recordOf(desk, r.id)).length ? 'Its heights' : 'What it does', el('ul', { class: 'mech-moves' },
+  r.rules?.some((e) => e.each) ? el('li', {}, `For each point: ${doesAt({ rules: r.rules.filter((e) => e.each) }, 1).join(', ')}`) : null, heights(recordOf(desk, r.id)).map((s) => el('li', {}, `${isGrowth(r) ? 'Height' : 'From'} ${s.from}: ${s.says}`,
+  s.rules?.length ? ` (${doesAt({ steps: [s] }, s.from).join(', ')})` : ''))), isCount(r) && fallsSays(r) ? says(fallsSays(r)) : null);
+
+/** Asked before a rule goes with what it has counted. `go_` is the press. */
+function askRemove(r, go_) {
+  const c = countsAt(desk).counts[r.id] || {};
+  const n = isGrowth(r) ? thingsOf(r, getState().characters || []).length : Object.values(c.heroes || {}).filter(Boolean).length;
+  const goes = isGrowth(r) ? (n ? `${many(n, 'thing grows', 'things grow')} by it. What they give goes with the rule.` : '')
+    : c.table ? `The table has a count of ${c.table}. It goes with the rule.` : n ? `${many(n, 'hero has a count. It goes', 'heroes have a count. It goes')} with the rule.` : '';
+  return el('div', { class: 'strip mech-behind', role: 'group', 'aria-label': `Remove ${r.name}` }, el('span', { class: 'grow' }, `Remove "${r.name}"? ${goes} One Undo brings it back.`.replace('  ', ' ')),
+    small('Remove it', () => { removing = null; act(go_, `${r.name} is removed.`); }),
+    small('Keep it', () => { removing = null; draw(); }));
+}
+
+/** Change it, make another, or take it away. */
+function ownPart(r) {
+  const shaped = isCount(r) || isPool(r) || isGrowth(r);
+  if (removing === r.id) return askRemove(r, (d) => removeOwn(d, r.id, { fight }));
+  return part('It is your own', el('div', { class: 'btnrow' },
+    shaped ? small('Change it', () => make(r.id, true)) : null,
+    shaped ? small('Make another like this', () => make(r.id)) : null,
+    small('Remove it', () => { removing = r.id; draw(); })));
+}
+
+/* ---------- the form ---------- */
+
+function formSide() {
+  const d = form;
+  const dry = el('div', { class: 'mech-dry', 'aria-live': 'polite' });
+  const foot = el('div', { class: 'mech-foot' });
+  paintDry = () => {
+    dry.replaceChildren(...formDry(d).filter(Boolean));
+    foot.replaceChildren(...formFoot(d).filter(Boolean));
+  };
+  const changed = () => paintDry();
+  const out = [...headPart(d.id ? `Change ${desk.rules.get(d.id)?.name || 'it'}` : 'Make a count of your own'),
+    changedSince(d) ? el('div', { class: 'strip mech-behind mech-moved', role: 'group', 'aria-label': 'The rule was changed' },
+      el('span', { class: 'grow' }, 'This rule was changed since you began. Here is what you had typed. Saving puts it in the place of the change.'),
+      small('Start from the rule as it is now', () => { root.querySelector('.mech-form').remove(); dropForm(); make(d.id, true); })) : null,
+    el('div', { class: 'mech-form' }, ...formPart(d, { heroes: heroes().heroes, changed, redraw: draw })), dry, foot];
+  paintDry();
+  return out;
+}
+
+/** Who stands over a top that is lower now, by name. */
+const overNow = (d) => (d.id && isCount(desk.rules.get(d.id)) ? overTop(desk, d.id, d.top)
+  .map((h) => ({ ...h, name: (getState().characters || []).find((x) => x.id === h.id)?.name })).filter((h) => h.name) : []);
+
+function formDry(d) {
+  const wrong = wrongWith(d);
+  if (wrong) return [says(wrong, 'mech-no')];
+  const record = { ...recordFrom(d), id: d.id || 'own-trial000' };
+  const on = d.id ? desk.rules.get(d.id).state.on : true;
+  const { heroes: all } = heroes();
+  const over = overNow(d);
+  const moved = d.secret ? [] : whatMoves(all, withRules(desk.rules), withRules(trialOwn(desk, record, on)));
+  const acts = d.on === 'item' && !d.spent ? 'No number changes yet. It begins asleep, and you give it the first height.'
+    : 'No number changes now. It starts below everything it does.';
+  return [el('h4', {}, d.id ? 'If you save this' : 'If you turn it on'),
+    over.length ? says(`${inWords(over.map((h) => `${h.name} stands at ${h.n}`))}. The new top is ${d.top}.`, 'mech-no') : null,
+    !on ? says('It is off, so nothing changes now.') : d.secret ? says('Nobody is told, and no number on a sheet changes.') : null,
+    ...(on && !d.secret ? movesPart(moved, all, acts) : []),
+    says(countedSays(heroes()), 'fine muted')];
+}
+
+function formFoot(d) {
+  const shut = wrongWith(d) ? { disabled: true } : {};
+  const save = (how, words) => act(async (now) => {
+    // Asked again at the press: another screen may have been faster than the news of it.
+    if (d.thing && !d.id && d.on === 'item' && !hasThing([await db.get('characters', d.thing.hero)], d.thing)) throw new Error('That thing is not in the pack any more.');
+    const here = d.id ? await readDesk() : now;
+    if (d.id && !here?.rules.get(d.id)) throw new Error('This rule was removed on another screen.');
+    const record = { ...recordFrom(d), id: d.id || newOwnId() };
+    const next = await saveOwn(here, record, { fight, secret: d.secret, ...how });
+    if (d.thing && !d.id && record.on === 'item') await raiseThing(next.campaign, next.rules.get(record.id), d.thing.hero, d.thing.item, 0);
+    dropForm();
+    view.at = record.id;
+    return next;
+  }, words);
+  const leave = button(d.id ? 'Leave it as it was' : 'Never mind', () => { dropForm(); open(d.id || null); });
+  if (d.id) {
+    const over = overNow(d);
+    return [over.length ? button(`Save, and put ${inWords(over.map((h) => h.name))} on ${d.top}`, () => save({ lower: true }, `${d.name} is changed.`), '', shut) : null,
+      button(over.length ? 'Save, and leave them where they are' : 'Save the change', () => save({}, `${d.name} is changed.`), over.length ? 'ghost' : '', shut), leave];
+  }
+  return [button('Make it and turn it on', () => save({ on: true }, () => `${d.name} is on.${d.secret ? ' Nobody was told.' : ''}`), '', shut),
+    button('Make it, leave it off', () => save({ on: false }, `${d.name} is made. It is off.`), 'ghost', shut), leave];
 }
 
 /** A switch the app had before this page. It stays where it is, and is shown here too. */
@@ -523,9 +681,6 @@ function forWhomPart(r) {
 
 /* ---------- before the press ---------- */
 
-const worth = (v, feet) => (v === null ? 'nothing' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : `${v}${feet ? ' ft' : ''}`);
-const moveLine = (m) => `${m.name} from ${worth(m.was, m.feet)} to ${worth(m.now, m.feet)}`;
-
 /** Each hero for whom something moves, and in one line those for whom nothing does. `acts` is what changes where no number does. */
 function movesPart(moved, all, acts) {
   if (!moved.length) return [says(all.length ? acts || 'Nothing in what the sheets work out changes for any hero.' : 'There is no hero to work this out for.')];
@@ -535,6 +690,9 @@ function movesPart(moved, all, acts) {
     moves.length > MOVES_SHOWN ? el('details', {}, el('summary', {}, `and ${moves.length - MOVES_SHOWN} more`), moves.slice(MOVES_SHOWN).map(moveLine).join('; ')) : null))),
   rest.length ? says(`${inWords(rest)}: nothing changes.`) : null];
 }
+
+/** Who has more items attuned than they may. They keep them. */
+const overPart = (all, src) => overAttuned(all, src).map((h) => says(`${h.name} has ${many(h.has, 'item')} attuned, and ${h.most} is the most. Nothing is taken off.`));
 
 function aboutPart(r, all, goesOff) {
   const about = whoItIsAbout(r, all, withRules(desk.rules));
@@ -565,12 +723,14 @@ function dryPart(r) {
   const turned = then.on !== r.state.on;
   const { clash, needs } = then.on ? standsInTheWay(desk.rules, r.id) : { clash: [], needs: [] };
   const said = moveSays(r, { from: stateAfter(r), to: then }).filter((x) => !/^turned o/.test(x));
+  const will = withRules(trial(desk, [{ id: r.id, to: press.to }]));
   return [el('h4', {}, press.head),
     turned ? says(then.on ? r.onSays : r.offSays) : null,
     said.length ? el('ul', { class: 'mech-moves' }, said.map((x) => el('li', {}, cap(x)))) : null,
     clash.length ? says(`It cannot be on together with ${inWords(clash.map((c) => c.name))}. Turn that off first.`, 'mech-no') : null,
     needs.length ? says(`It needs ${inWords(needs.map((n) => n.name))}, which is off.`, 'mech-no') : null,
-    ...movesPart(whatMoves(all, withRules(desk.rules), withRules(trial(desk, [{ id: r.id, to: press.to }]))), all, r.acts),
+    ...movesPart(whatMoves(all, withRules(desk.rules), will), all, r.acts),
+    ...(r.id === 'attunement' ? overPart(all, will) : []),
     r.id === 'dying' && r.state.settings.keep !== 'healed' && then.settings.keep === 'healed'
       ? says('Failures a hero still carries from the last time are forgotten when they next drop to 0.') : null,
     r.waiting ? says('What waits for this fight to end goes on waiting, except what you change here.') : null,
@@ -615,12 +775,55 @@ function footPart(r) {
 
 /* ---------- now, and who knows ---------- */
 
+/** One press on a count. The page hears of it by itself on other screens, and here it is read again. */
+async function step(rule, hero, by) {
+  if (!await pressCount(desk.campaign, rule, hero, by, { fight })) return;
+  await again();
+}
+async function again() {
+  desk = await readDesk() || desk;
+  if (onScreen()) draw();
+}
+
+// A count that fell at a rest was moved by this screen itself, and no news comes of that.
+watch('ruleCounts', () => {
+  if (onScreen() && desk && !busy && view.at !== 'form' && JSON.stringify(countsAt(desk).counts) !== JSON.stringify(getState().ruleCounts?.counts || {})) again();
+});
+
+/** The things that grow by this rule: who has it, how far it is, one height up or down. */
+function thingRows(r) {
+  const has = thingsOf(r, getState().characters || []);
+  const steps = heights(recordOf(desk, r.id));
+  const go_ = (t, by) => async () => {
+    if (busy || secondTap(`${HERE}:thing`)) return;
+    try {
+      const { to } = await raiseThing(desk.campaign, desk.rules.get(r.id), t.hero.id, t.item.id, by, { fight });
+      toast(`${t.item.name}: ${heightAt({ steps }, to)?.says || 'asleep again'}`, 'ok');
+    } catch (err) { toast(err.message || String(err), 'bad'); }
+    await again();
+  };
+  if (!has.length) return [says('No thing here has it any more. "Make another like this" gives it to another one.')];
+  return has.map((t) => {
+    const next = steps.find((s) => s.from > t.n);
+    const level = (t.hero.classes || []).reduce((n, c) => n + (Number(c.level) || 0), 0);
+    return el('div', { class: 'count-row is-thing' }, el('span', { class: 'grow' }, el('strong', {}, `${t.item.name}, ${t.hero.name}`),
+      el('small', {}, t.n ? `${calledAt(heightAt({ steps }, t.n)) || 'Awake'}, height ${t.n}` : 'Asleep'),
+      next?.level && level >= next.level ? el('small', { class: 'is-ready' }, `${t.hero.name} is level ${level}: ${t.item.name} can become more. ${next.says}`) : null),
+    el('span', { class: 'count-step' }, small('One down', go_(t, -1), { 'aria-label': `${t.item.name}, ${t.hero.name}: one height down`, disabled: nextHeight({ steps }, t.n, -1) === t.n || null }),
+      small('One height up', go_(t, 1), { 'aria-label': `${t.item.name}, ${t.hero.name}: one height up`, disabled: !next || null })));
+  });
+}
+
 function nowPart(r) {
   const all = heroes().heroes;
+  if (isGrowth(r)) return part('Who it touches right now', ...thingRows(r));
+  const count = isCount(r) && countsHere({ list: [r] }, all, countsAt(desk), { secret: true })[0];
+  if (count) return part('Who it touches right now', ...(count.rows.length ? countRows(count, step) : [says('It is for no hero who is here.')]));
   const moved = touches(r);
   const not = all.filter((h) => !reaches(r, h.id)).map((h) => h.name);
   return part('Who it touches right now', ...(moved.length ? movesPart(moved, all.filter((h) => reaches(r, h.id))) : [says(r.acts || 'It moves no number on any sheet now.')]).filter(Boolean),
-    aboutPart(r, all.filter((h) => reaches(r, h.id)), false), not.length ? says(`Not for: ${inWords(not)}.`) : null);
+    aboutPart(r, all.filter((h) => reaches(r, h.id)), false),
+    ...(r.id === 'attunement' ? overPart(all, withRules(desk.rules)) : []), not.length ? says(`Not for: ${inWords(not)}.`) : null);
 }
 
 function knowsPart(r) {
@@ -652,10 +855,20 @@ function historyPart(id = null) {
   return [el('ul', { class: 'mech-history' }, shown.map((e) => el('li', { class: e.undone ? 'is-undone' : null },
     el('div', { class: 'grow' },
       el('span', { class: 'mech-when' }, whenSays(e), e.undone ? ' · taken back' : ''),
-      e.name ? el('strong', {}, e.name) : null,
+      e.name ? el('strong', {}, e.name) : null, e.own?.secret ? el('span', { class: 'muted' }, ' (secret)') : null,
       ...historyMoves(e, id)),
-    e.id === last ? small(e.moves.length > 1 ? `Undo all ${e.moves.length}` : 'Undo', () => act((d) => undo(d, { fight }), 'Taken back. What was done meanwhile stays done.')) : null))),
+    e.id === last ? undoPart(e) : null))),
   lines.length > shown.length && !id ? small(`Show ${Math.min(HISTORY_PAGE, lines.length - shown.length)} more`, () => { view.lines += HISTORY_PAGE; draw(); }) : null].filter(Boolean);
+}
+
+/** Undo of "Made" is asked about when something has been counted since: it goes with the rule. */
+function undoPart(e) {
+  const made = e.own && !e.own.was && desk.rules.get(e.own.id);
+  if (made && isCounted(desk, made.id, getState().characters || [])) {
+    if (removing === 'undo') return askRemove(made, (d) => undo(d, { fight }));
+    return small('Undo', () => { removing = 'undo'; draw(); });
+  }
+  return small(e.moves.length > 1 ? `Undo all ${e.moves.length}` : 'Undo', () => act((d) => undo(d, { fight }), 'Taken back. What was done meanwhile stays done.'));
 }
 
 function historyMoves(e, id) {

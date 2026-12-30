@@ -9,7 +9,8 @@ it did, and it stays when it is over. No page writes one.
     rev             moves with every change of what is in it. A yes names the
                     one it was said to, so nobody agrees to what they did not see
     sides           two of {hero, name, items, coins, yes, worth}. `hero` is an id,
-                    or CHEST, or DM for loot. items: {id, name, qty, print, worth}
+                    or CHEST, or DM for loot. items: {id, name, qty, print, worth},
+                    and of a worn one its marks, so that both read which it is
     gone            why it could not be done, until it is changed
     moved           [[{id, was, name, qty, veil?}], ...] what went from each side,
                     for taking it back. `veil` is true when nobody had said what
@@ -139,6 +140,17 @@ def get_coins(purse, coins) -> dict:
     return {**(purse or {}), **{c: held_plain(held((purse or {}).get(c)) + n) for c, n in coins.items() if n}}
 
 
+def worn(item) -> dict:
+    """What says how worn a thing is, for whoever is offered it, or {}. The
+    screen has the words, by the rule of the table. Nobody has said what a
+    veiled thing is, and heights of a thing that grows are not told here."""
+    marks = item.get("marks")
+    n = marks.get("wear") if isinstance(marks, dict) else None
+    if veiled(item) or not whole(n) or n < 1:
+        return {}
+    return {"marks": {"wear": n}, **{k: item[k] for k in ("kind", "base") if isinstance(item.get(k), str)}}
+
+
 def offer(ask, bag, name: str) -> dict:
     """What somebody asks to move out of this bag, checked and written down."""
     ask = ask if ask is not None else {}
@@ -160,7 +172,7 @@ def offer(ask, bag, name: str) -> dict:
             raise Refused(f"{name} has only {count(there)} of {there.get('name') or 'that'}.")
         items.append({"id": tid, "name": str(there.get("name") or "Something")[:200], "qty": n,
                       "print": look(there), "worth": worth(there) * n,
-                      **({"veiled": True} if veiled(there) else {}),
+                      **({"veiled": True} if veiled(there) else {}), **worn(there),
                       **({"attunement": True} if there.get("attunement") else {}),
                       **({"worn": True} if there.get("equipped") or there.get("attuned") else {})})
     coins = {}
@@ -616,13 +628,14 @@ class Desk:
 # into a trade or a thing later on.
 TRADE_FIELDS = ("id", "kind", "state", "rev", "by", "campaignId", "startedAt", "ended", "endedBy", "note", "gone", "updatedAt")
 SIDE_FIELDS = ("hero", "name", "coins", "yes")
-OFFERED_FIELDS = ("id", "name", "qty", "attunement", "worn", "veiled")
+OFFERED_FIELDS = ("id", "name", "qty", "attunement", "worn", "veiled", "marks", "kind", "base")
 CHEST_FIELDS = ("id", "campaignId", "currency", "updatedAt")
 # As carry() in stock.js, loot.js and the sheet write a thing. Taken out of the
 # chest it is whole again, for that is read from the disk.
 THING_FIELDS = ("id", "name", "customName", "kind", "category", "qty", "weight", "damage", "properties", "mastery", "ac",
                 "armorClass", "base", "bonus", "rarity", "magical", "attunement", "attunementNote", "equipped", "attuned",
-                "charges", "valueGp", "costCp", "notes", "text", "homebrew", "veil", "strength", "stealth", "made")
+                "charges", "valueGp", "costCp", "notes", "text", "homebrew", "veil", "strength", "stealth", "made",
+                "marks")
 
 
 def _only(record, fields) -> dict:

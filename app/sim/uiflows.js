@@ -3440,6 +3440,7 @@ export const FLOWS = [
       c.ok(await goToMode(doc, 'Setup', 'Ingest a homebrew page'),
         'the workshop opens');
 
+      // The heading stands a moment before the shelf is read and drawn.
       const drop = await waitFor(() => doc.querySelector(
         '[aria-label="Drop homebrew pages or PDF books"]'), { timeout: 8000 });
       c.ok(!!drop, 'the drop zone is there');
@@ -5747,11 +5748,20 @@ export async function runLobbyHostFlow(CheckClass) {
     check.ok(/Playing Gym Night/.test(mainText(doc)),
       'and the queue says what the room is playing');
 
-    // Over HTTP, not just on the screen: the table record itself carries it.
-    const st = await api('/api/table');
+    // Over HTTP, not just on the screen: the table record itself carries it,
+    // for whoever has a seat. The page holds the DM's token.
+    const token = frame.contentWindow.localStorage.getItem('toonanvil.token');
+    check.ok(!!token, 'the page holds the seat of the DM');
+    const st = await api('/api/table', { headers: { 'X-Toon-Token': token || '' } });
     check.eq(st.body.campaignName, 'Gym Night',
-      'the table status carries the campaign for every seat');
+      'the table status carries the campaign for a seat');
     check.ok(!!st.body.campaignId, 'id too', String(st.body.campaignId));
+
+    // Somebody with no seat hears that a table is open, and not what is played.
+    const stranger = (await api('/api/table')).body;
+    check.ok(stranger.open === true, 'a stranger hears that the table is open');
+    check.ok(!stranger.campaignName && !stranger.campaignId,
+      'and neither the name nor the id of what is played', JSON.stringify([stranger.campaignName, stranger.campaignId]));
   } catch (err) {
     error = `${err.name}: ${err.message}`;
   } finally {

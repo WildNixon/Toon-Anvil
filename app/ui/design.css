@@ -1379,6 +1379,7 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
   body:has(.card-up) #quick { bottom: calc(24px + var(--foot) + var(--notice, 0px)); }
   body:has(#quick) .end-turn { width: calc(100% - 44px); }     /* the button does not cover it */
   body:has(#quick) #view { padding-bottom: 76px; }
+  body:has(#quick):has(.card-up:not(.is-number)):not(:has(.frame)) #view { padding-bottom: calc(76px + var(--notice, 0px)); }
 }
 .quick-ways .act { flex: 1 1 30%; min-height: 48px; }
 .quick-parts .panel { margin: 10px 0 0; }
@@ -1716,6 +1717,10 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
    table's second colour. */
 .your-turn { animation: rollcard-in .18s ease-out, your-turn-pulse 1.6s ease-in-out 2; }
 @keyframes your-turn-pulse { 50% { box-shadow: 0 0 0 6px var(--gold-soft); } }
+/* In place of a buzz, where a phone has none (ui/buzz.js): a light round the edge, slow enough for everybody's eyes. */
+.buzz-flash { position: fixed; inset: 0; z-index: 195; pointer-events: none; opacity: 0; box-shadow: inset 0 0 0 5px var(--gold), inset 0 0 46px 14px var(--gold); animation: buzz-flash .8s ease-in-out; }
+.buzz-flash.is-twice { animation-iteration-count: 2; }
+@keyframes buzz-flash { 40% { opacity: .85; } }
 .dice-row.fresh { animation: rollcard-in .25s ease-out; }
 .moment-session .moment-card { border-color: var(--accent-2); }
 .moment-session .moment-title { color: var(--accent-2); }
@@ -1942,3 +1947,30 @@ body.sandbox #view { padding-bottom: 86px; }
 .own-sound > summary { padding: 6px 0; }
 /* A low window, or one the keyboard has halved, is for the boxes to fill in. */
 @media (max-height: 740px) { .welcome-card > .art-scene { display: none; } }
+
+/* Credits, in Settings: tables wider than a phone, and a licence set in lines. */
+#credits :is(p, li, td, a, code) { overflow-wrap: anywhere; }
+#credits .prose-table { overflow-x: auto; margin: 0 0 10px; }
+#credits .prose-table :is(td, th) { padding: 3px 10px 3px 0; text-align: left; vertical-align: top; min-width: 90px; border-bottom: 1px solid var(--etch); }
+#credits blockquote { margin: 0 0 10px; padding-left: 14px; border-left: 3px solid var(--accent); }
+#credits pre { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#credits h4 { margin: 18px 0 6px; }
+
+/* What the table counts: ui/counts.js for a hero, modes/dm/counting.js for the DM. */
+.count { padding: 10px 0; border-bottom: 1px solid var(--etch); overflow-wrap: anywhere; }
+.count:last-of-type { border-bottom: 0; }
+.count p { margin: 4px 0 0; }
+.count p:empty { display: none; }
+.count-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.count-head > strong { flex: 1 1 140px; min-width: 0; }
+.count-at { font-weight: 700; font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
+.count-at small { font-weight: 400; color: var(--muted); }
+.count-bar { display: block; height: 8px; margin: 6px 0; border-radius: 4px; background: var(--etch); overflow: hidden; }
+.count-bar > span { display: block; height: 100%; background: var(--accent-2-fill); }
+.count-does { font-weight: 600; }
+.count-row { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.count-row > .grow { flex: 1; min-width: 0; }
+.count-row > .grow small { display: block; color: var(--muted); }
+.count-step { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.count-step .act { min-width: 44px; min-height: 44px; font-size: 18px; }
+.count-step .count-at { min-width: 62px; text-align: center; }

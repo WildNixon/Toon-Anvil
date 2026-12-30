@@ -18,6 +18,7 @@
 import { d20, roll } from './dice.js';
 import { defaultRng } from './rng.js';
 import { atSteps, isExhaustion } from './rules2024.js';
+import { poolsAfterRest } from './tablerules.js';
 
 /* ------------------------------------------------------------------ */
 /* attacks                                                             */
@@ -619,6 +620,7 @@ export function shortRest(character, derived, { dice = null, spendHitDice = 0, r
       if (r.current < r.max) resourceState[r.name] = Math.min(r.max, r.current + r.shortRest);
     } else if (r.recharge === 'short') delete resourceState[r.name];
   }
+  for (const p of derived.tablePools || []) if (p.back === 'short') delete resourceState[p.key];
 
   const pools = derived.hitDice?.pools || [];
   const { spent, rolled } = rollHitDice(pools, derived, { dice, any: spendHitDice, rng });
@@ -698,7 +700,7 @@ export function longRest(character, derived, { over = null, spellOver = true, re
       // A slot made of Sorcery Points is gone in the morning, spent or not.
       ...(character.madeSlots ? { madeSlots: null } : {}),
       ...(character.pactUsed ? { pactUsed: 0 } : {}),
-      resourceState: {},
+      resourceState: poolsAfterRest(character.resourceState, derived.tablePools, ['short', 'long']),
       ...easeExhaustion(character, derived, rest?.exhaustion ?? 1),
       deathSaves: { successes: 0, failures: 0 },
       ...(character.concentration && !spellOver ? {} : { concentration: null,

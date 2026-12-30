@@ -97,6 +97,8 @@ button.f-row { cursor: pointer; }
   }
   /* With no scene there are rows to press: it lies over the last ones, and over no button under them. */
   body:has(.frame):not(:has(.frame .scene)) .card-up { top: auto; bottom: calc(var(--look-bottom) + 6px); }
+  /* And what it lies over can be scrolled out from under it. */
+  body:has(.frame):not(:has(.frame .scene)):has(.card-up:not(.is-number)) .f-look.f-scroll { padding-bottom: calc(var(--notice, 0px) + 12px); scroll-padding-bottom: calc(var(--notice, 0px) + 12px); }
   body:has(.frame) #toast { top: calc(var(--look-top) - 42px); bottom: auto; }
   body:has(.frame) #rollcards { bottom: calc(var(--look-bottom) + 6px); }
   body:has(.frame):not(:has(.frame .scene)):has(.card-up) #rollcards { bottom: calc(var(--look-bottom) + var(--notice, 0px) + 12px); }
@@ -298,6 +300,10 @@ button.h-number { border-width: 2px; border-bottom-width: 4px; cursor: pointer; 
 .h-abilities :is(dt, abbr) { font: 500 13px/1.3 var(--ui); color: var(--muted); text-decoration: none; }
 .h-abilities dd { margin: 0; font: 700 18px/1.2 var(--ui); }
 .h-abilities small { display: block; font: 500 13px/1.2 var(--ui); color: var(--muted); }
+.is-hero .f-say .h-counts { flex: 0 1 auto; min-width: 0; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); text-align: left; font: 700 15px/1.2 var(--ui); text-decoration: underline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.is-hero .f-say > .h-choices:not(:last-child) { flex: none; width: auto; }
+.f-counts > h3 { display: none; }
+.p-over { margin: 0; padding: 0 10px 8px; }
 .h-rules { margin: 0; padding: 0 10px 8px; }
 .is-hero .f-say { padding: 0 10px; min-height: 44px; background: var(--gold-soft); }
 .h-choices { width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); text-align: left; font: 500 15px/1.2 var(--ui); cursor: pointer; }

@@ -68,6 +68,8 @@ TARGETS = [
     ("PUT", "/api/encounters/fuzz-probe", True),
     ("PUT", "/api/profiles/fuzz-probe", True),
     ("POST", "/api/events", True),
+    ("POST", "/api/buy", True),
+    ("POST", "/api/land", True),
     ("POST", "/api/appgym", True),
     ("POST", "/api/sim", True),
     ("POST", "/api/pdf", True),

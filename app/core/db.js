@@ -172,7 +172,7 @@ async function pastEvents(have, incoming) {
     .sort((a, b) => String(a.ts || '').localeCompare(String(b.ts || '')));
 }
 
-function changedKeys(a, b) {
+export function changedKeys(a, b) {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== 'updatedAt'
     && !k.includes(',') && JSON.stringify(a[k]) !== JSON.stringify(b[k]));
 }
@@ -476,6 +476,9 @@ class ServerAdapter {
       err.damaged = body?.error === 'unreadable record';   // asking again will not mend it
       // 409: the record as it stands, for whoever has to try again.
       if (res.status === 409 && body?.record) err.stored = body.record;
+      // And of a save that was applied: whose records moved, and whose sheet is lost.
+      if (body?.moved) err.moves = body.moved;
+      if (body?.lost) err.lost = body.lost;
       throw err;
     }
     return res.json().catch(silent);
@@ -534,14 +537,16 @@ class ServerAdapter {
    * somebody else changed since `base`. changeRecord() below is the caller.
    * `sure`: fields it asks about even when they are not changed here, or not there.
    * `restore`: it comes out of a backup, so what lay on a fight comes along.
+   * `knows`: every field of a fight this page writes. One that is not here and
+   * not in that list is kept: only a newer page can have written it.
    */
-  async put(kind, record, base = null, { check = false, wait = 0, restore = false, sure = [] } = {}) {
+  async put(kind, record, base = null, { check = false, wait = 0, restore = false, sure = [], knows = null } = {}) {
     const keys = base ? [...new Set([...changedKeys(base, record), ...sure])] : [];
     if (check && !keys.length) return base;
     // Out of a backup it is put back as it was: nothing ends or begins by it.
     const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : restore ? '?restore=1' : '';
     const body = check
-      ? { ...record, _was: Object.fromEntries(keys.map((k) => [k, base[k]])) } : record;
+      ? { ...record, _was: Object.fromEntries(keys.map((k) => [k, base[k]])), ...(knows ? { _knows: knows } : {}) } : record;
     try {
       const out = await this.#json(`/api/${kind}/${encodeURIComponent(record.id)}${only}`, {
         method: 'PUT', body: JSON.stringify(body), wait,
@@ -595,6 +600,23 @@ class ServerAdapter {
 
   /** Lay an effect on somebody, take it off or use it up. The server decides, and asked twice with one `act` it does it once. */
   give(ask) { return again(() => this.#json('/api/give', { method: 'POST', body: JSON.stringify(ask), wait: 12000 }), [500, 1500]); }
+
+  /** Buy one thing: coin, thing and the shop's line at once, or none of it. Asked twice with one `act` it is bought once. */
+  buy(ask) {
+    const body = JSON.stringify(ask);
+    return again(() => this.#json('/api/buy', { method: 'POST', body, wait: 12000, keepalive: body.length < 15000 }), [500, 1500]);
+  }
+
+  /** Apply a save: the fight, the sheets and the Story at once, or none of it (tools/landing.py). Asked twice with one `act` it is one blow. */
+  async land(ask) {
+    try {
+      const out = await again(() => this.#json('/api/land', { method: 'POST', body: JSON.stringify(ask), wait: 12000 }), [500, 1500]);
+      return { ...out, heroes: Object.values(out.heroes || {}).map((h) => this.#newest(h)) };
+    } catch (err) {
+      for (const [id, hero] of Object.entries(err.moves?.heroes || {})) this.heroes.set(id, soundHero(hero));
+      throw err;
+    }
+  }
 
   async appendEvents(events) {
     const body = JSON.stringify(events);
@@ -975,8 +997,8 @@ const cache = new Map();
 // /sim/data/... and 404.
 const dataUrl = (path) => new URL(`../data/${path}`, import.meta.url).href;
 
-async function readJson(url, what) {
-  const res = await fetch(url);
+async function readJson(url, what, headers = {}) {
+  const res = await fetch(url, { headers });
   if (!res.ok) throw Object.assign(new Error(`${what} -> ${res.status}`), { status: res.status });
   return res.json();
 }
@@ -1024,11 +1046,14 @@ export async function compendiumWithCustom(name) {
   return [...base, ...merged];
 }
 
+/** What the server gives to the DM's seat alone (serve.py, DMS_FILES), so the page says who asks. */
+const DMS_FILES = ['social-dm.json'];
+
 /** Load a non-compendium data file (srd-effects, spell-mechanics). Kept, as a compendium file is. */
 export async function dataFile(name, fallback = null) {
   try {
     if (!cache.has(name)) {
-      const p = again(() => readJson(dataUrl(name), name));
+      const p = again(() => readJson(dataUrl(name), name, DMS_FILES.includes(name) ? authHeaders() : {}));
       cache.set(name, p);
       p.catch(() => cache.delete(name));
     }
@@ -1037,6 +1062,29 @@ export async function dataFile(name, fallback = null) {
     if (fallback !== null) return fallback;
     throw new Error(`data file ${name}: ${err.message}`);
   }
+}
+
+let filesFor = null;
+/**
+ * What becomes of those files with the seat of this browser ('dm', 'player' or
+ * 'alone'), as often as it is said. The service worker asks without a seat and
+ * is refused at an open table, so a DM's page reads them once through it, and
+ * they are there on a day with no network. A player's page lets go of them.
+ */
+export function keepDmsFiles(seat) {
+  if (seat === filesFor) return;
+  filesFor = seat;
+  const read = () => DMS_FILES.forEach((name) => readJson(dataUrl(name), name, authHeaders()).catch(() => {}));
+  const worker = navigator.serviceWorker;      // none on a phone at a plain address
+  if (worker) worker.oncontrollerchange = seat === 'dm' ? read : null;
+  // Kept, so that the page that shows them asks no second time.
+  if (seat === 'dm') DMS_FILES.forEach((name) => dataFile(name).catch(() => {}));
+  if (seat !== 'player') return;
+  DMS_FILES.forEach((name) => cache.delete(name));
+  globalThis.caches?.keys().then((keys) => keys.forEach(async (key) => {
+    const kept = await caches.open(key);
+    DMS_FILES.forEach((name) => kept.delete(dataUrl(name)));
+  })).catch(() => {});
 }
 
 /** Load several at once: `const {spells, monsters} = await compendia('spells','monsters')` */

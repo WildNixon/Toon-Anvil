@@ -16,3 +16,4 @@
 .house h4 { margin: 14px 0 4px; }
 .house-lately { margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.45; }
 .house-lately li { padding: 4px 0; }
+.house-rule .house-count-line { color: var(--muted); font-size: 15px; }
