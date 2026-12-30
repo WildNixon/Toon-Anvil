@@ -31,7 +31,7 @@
  * the UI is still a number sitting in the payload.
  */
 
-import { el, getState, inWords, setState, sign, toast } from '../../core/store.js';
+import { el, getState, inWords, setState, sign, sources as sourcesNow, toast, watch } from '../../core/store.js';
 import { bringing, rulesNow } from '../../core/given.js';
 import { derive } from '../../core/derive.js';
 import {
@@ -858,6 +858,13 @@ export function savedNumbers(c, characters, sources) {
   const ch = c.kind === 'pc' && (characters || []).find((x) => x.id === c.characterId);
   return ch ? heroNumbers(ch, derive(ch, sources)) : {};
 }
+
+// The Stage may have drawn, and sent, before the page had the new rule: the phones went without odds until the next step.
+watch('tableRules', () => {
+  if (!rules || !isShared()) return;
+  followHeroes(getState().characters || [], sourcesNow());
+  publish({ quiet: true });
+});
 
 export const isLinked = (c) => c.kind === 'pc' && saved.has(c.characterId);
 
@@ -2269,7 +2276,8 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
       },
     }, state[field] ? `${words}: shown` : `${words}: hidden`);
     controls.append(shows('showMonsterHp', 'Enemy HP', 'Whether players see enemy hit points as numbers or as a band'),
-      shows('showMonsterAc', 'Enemy AC', 'Whether players see the Armor Class of enemies'));
+      shows('showMonsterAc', 'Enemy AC', (settingsOf(getState().tableRules, 'odds')?.show || 'numbers') === 'numbers'
+        ? 'Whether players see the Armor Class of enemies. The odds they see are numbers, and by those it can be worked out: Mechanics, "The odds players see"' : 'Whether players see the Armor Class of enemies'));
   }
   if (characters.length || !empty) {
     controls.append(el('button', { class: 'act ghost small', 'data-keep': 'fight:give', onClick: () => giveEffect() }, 'Give an effect'));
