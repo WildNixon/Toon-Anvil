@@ -23,6 +23,12 @@ and are left as they are.
   `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
   `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 
+### Fixed
+- **The spell lands with the blow.** After a failed save the damage was saved first and the spell itself
+  (Hold Person) right after it, so a DM's page that was lost in between left somebody hurt and free. Now both
+  are one request: either all of it is there or none, also when the answer is lost or the server stops half
+  way. When the caster has let go of the spell, the damage still lands and the screen says why the spell did not.
+
 ## [3.19.0] - 2026-12-30
 
 Reload any page that is still open: the shop and the fight ask the server in a new way.
