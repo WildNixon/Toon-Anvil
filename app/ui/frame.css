@@ -129,6 +129,9 @@ button.f-row { cursor: pointer; }
 .scene .room-one.is-up { width: 72px; background: rgba(66, 45, 22, .95); }
 .scene .room-one.is-aim { outline: 3px solid #fff; outline-offset: 1px; }
 .scene .room-name { min-height: 0; -webkit-line-clamp: 1; }
+.scene .room-name:has(.room-no) { display: flex; justify-content: center; white-space: pre; }
+.scene .room-kind { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.scene .room-no { flex: none; }
 .scene .room-bar { height: 5px; margin-top: 0; }
 .scene .room-face { height: 32px; }
 .is-camp .room-one { width: 78px; }

@@ -71,7 +71,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.18.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.18.1 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 3.18 takes the DM's screen from the first book to the last session and gives it a
 helper that writes like your book. 3.13 to 3.15 gave the DM one screen for the whole evening and the players an app
