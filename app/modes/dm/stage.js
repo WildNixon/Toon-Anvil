@@ -55,6 +55,7 @@ let npcs = [];
 let onCampaign = null;
 let onSaved = null;
 let lateQuests = false;
+let onDrawn = null;         // whoever stands round the Stage and goes by the fight
 let leversOpen = false;   // forge, grants and seats, on this screen
 
 export function render(root, context, activeCamp = null, extra = {}) {
@@ -66,6 +67,7 @@ export function render(root, context, activeCamp = null, extra = {}) {
   onCampaign = extra.onCampaign || null;
   onSaved = extra.onSaved || null;
   lateQuests = extra.lateQuests || false;
+  onDrawn = extra.onDrawn || null;
   draw();
 }
 
@@ -219,6 +221,7 @@ function paint() {
 
   cockpit.append(main, rail);
   box.append(cockpit);
+  onDrawn?.();
 }
 
 /**

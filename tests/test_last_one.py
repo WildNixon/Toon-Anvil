@@ -209,6 +209,18 @@ class AtOnce(LiveServer):
         self.assertEqual(self.buy(more=[{"priceCp": PLATE["priceCp"]}]).body["error"], "Not enough coin", "one could be paid")
         self.assertEqual((self.has(), len(self.sales())), ((200000, []), 1))
 
+    def test_a_hero_is_no_longer_after_it_than_a_save_may_make_them(self):
+        """PUT holds a player's hero to so many letters, and to fewer in texts with links. This road wrote past both."""
+        self.shop(stock=[{**ROPE, "qty": 99}])
+        for text, many in (("x" * 90_000, 20), ("[a](b) " * 12_000, 3)):
+            thing = {"name": "Rope", "kind": "gear", "text": text}
+            res = self.buy(key="k1", thing=thing, more=[{"priceCp": 100}] * (many - 1))
+            self.assertEqual((res.status, self.has(), self.sales()), (413, (200000, []), []), many)
+            self.assertIn("too long", res.body["error"])
+        self.assertEqual(self.buy(key="k1", thing=thing).status, 200, "one of them has room")
+        self.assertEqual(self.buy(key="k1", thing=thing, more=[{"priceCp": 100}] * 2, token=self.dm).status, 200, "the DM saves what they like")
+        self.assertEqual([self.buy(key="k1", thing=thing).status, self.buy(key="k1").status], [413, 200], "past the limit no more links, and still a rope")
+
     def test_with_no_table_open(self):
         self.assertEqual(self.post("/api/table/close", {}, token=self.dm).status, 200)
         self.assertEqual([self.buy(token="none").status for _ in range(2)], [200, 409])
@@ -455,6 +467,26 @@ class InTheHand(Screens):
         self.assertEqual((self.owns("kim"), self.owns("bo"), len(self.story("purchase"))), ((50, 0), (49, 1), 1))
         self.assertTrue(page.locator(pack.OWN).count(), "the question is open still")
         self.assertEqual(page.crashed, [])
+
+    def test_the_sheet_is_opened_again_while_the_first_is_on_its_way(self):
+        page = self.sheet()
+        held = []
+        page.route("**/api/buy", lambda r: held.append(r))
+        page.click(self.GO)
+        self.came(lambda: len(held), 1)
+        page.click(".sheet-x")
+        page.wait_for_selector(pack.OWN, state="detached")
+        pack.ware(page, "Rope")
+        page.click(self.GO)
+        self.shows(page, "still being bought", "#toast")
+        self.until(page, "() => /^Buy 1/.test(document.querySelector('[data-keep=buy]').innerText)")
+        held[0].continue_()
+        page.unroute("**/api/buy")
+        self.shows(page, "Bought Rope for 1 GP", "#toast")
+        self.assertEqual((self.owns("kim"), len(self.story("purchase"))), ((49, 1), 1))
+        page.click(self.GO)                                       # and another one is meant
+        page.wait_for_selector(pack.OWN, state="detached")
+        self.assertEqual((self.owns("kim")[1], page.crashed), (2, []))
 
     def test_the_answer_is_lost_and_it_is_pressed_again(self):
         page = self.sheet(2)

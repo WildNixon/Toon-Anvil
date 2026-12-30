@@ -2143,6 +2143,11 @@ class Handler(SimpleHTTPRequestHandler):
                 shop = table._read_by_id("shops", payload.get("shop"))
                 records, lines, answer = buying.buy(
                     payload, hero, shop, shop_sold(payload["shop"]) if shop else {}, day_kept((shop or {}).get("campaignId")), ident)
+                if seated and who.get("role") != "dm":
+                    # As a save is held to in do_PUT, or this would be the way round it.
+                    was, new = (json.dumps(h, ensure_ascii=False, indent=1) for h in (hero, records["characters", hid]))
+                    if len(new) > max(PLAYERS_MOST, len(was)) or "](" in new and linked_letters(records["characters", hid]) > max(linked_letters(hero), LONG_LINKED):
+                        raise together.Refused("Not bought: this hero is too long to be saved with it.", 413)
                 change_together(mod, who, ident, records, lines, answer)
         except together.Refused as no:
             return self._send_json({"error": no.words, **no.more}, no.status)

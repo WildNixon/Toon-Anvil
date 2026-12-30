@@ -67,7 +67,7 @@ class AtTheDoors(Seated):
             self.assertNotRegex((method(AT, body, token=self.ann) if body else method(AT, token=self.ann)).raw.decode(), r"\b8[67]\b")
 
     def test_a_monster_of_the_dms_own(self):
-        king = {"id": "zorg", "name": "Zorg", "ac": 87, "acText": "", "hp": 40, "cr": 1, "crText": "1"}
+        king = {"id": "zorg", "name": "Zorg", "ac": 87, "acText": "", "acNote": "87 with a shield", "hp": 40, "cr": 1, "crText": "1"}
         self.sandbox.write_record("custom-monsters", "zorg", king)
         fight = lined(*ROWS[:2], {**foe("c3", "Zorg", ac=87, conditions=[]), "monsterId": "zorg"}, started=True, round=1, fightId="f-1", showMonsterHp=False)
         own = lambda: [m.get("name") for m in self.get("/api/custom-monsters", token=self.ann).body]
@@ -77,6 +77,7 @@ class AtTheDoors(Seated):
                 for token in (self.ann, None):
                     self.assertNotRegex(self.get(path, token=token).raw.decode(), r"\b87\b", (path, shown))
         self.assertEqual((own(), self.get(AT, token=self.ann).body["combatants"][2].get("ac")), (["Zorg"], 87))
+        self.assertEqual(self.get("/api/custom-monsters/zorg", token=self.dm).body["acNote"], "87 with a shield")
         self.assertEqual(self.get("/api/custom-monsters/zorg", token=self.dm).body["ac"], 87)
         # Kept back, with the switch on and the odds in full: the fight says the number the DM shows, and which monster it is nobody is told.
         self.sandbox.write_record("custom-monsters", "zorg", {**king, "dmOnly": True})

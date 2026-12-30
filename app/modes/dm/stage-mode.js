@@ -145,9 +145,9 @@ function paint() {
   container.innerHTML = '';
   const box = el('div', {});
   container.append(box);
-  tellRow();
   stage.render(box, makeCtx({ redraw: draw }), campaign, {
     npcs,
+    onDrawn: tellRow,      // also when the Stage draws only itself, as it does for each step of the fight
     lateQuests,
     // Saved already, by the reminders at the top.
     onSaved: (saved) => { campaign = saved; draw(); },

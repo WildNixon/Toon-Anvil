@@ -295,7 +295,8 @@ button.h-number { border-width: 2px; border-bottom-width: 4px; cursor: pointer; 
 .h-abilities :is(dt, abbr) { font: 500 13px/1.3 var(--ui); color: var(--muted); text-decoration: none; }
 .h-abilities dd { margin: 0; font: 700 18px/1.2 var(--ui); }
 .h-abilities small { display: block; font: 500 13px/1.2 var(--ui); color: var(--muted); }
-.h-counts { justify-self: start; margin: 0 10px 8px; min-height: 44px; text-align: left; white-space: normal; }
+.is-hero .f-say .h-counts { flex: 0 1 auto; min-width: 0; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); text-align: left; font: 700 15px/1.2 var(--ui); text-decoration: underline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.is-hero .f-say > .h-choices:not(:last-child) { flex: none; width: auto; }
 .f-counts > h3 { display: none; }
 .p-over { margin: 0; padding: 0 10px 8px; }
 .h-rules { margin: 0; padding: 0 10px 8px; }

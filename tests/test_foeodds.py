@@ -366,6 +366,16 @@ class AtTheTable(Table):
         self.rule("words")
         self.assertNotIn('"p"', json.dumps(self.sent().get("odds")))
 
+    def test_another_kind_of_odds_needs_no_step_of_the_fight(self):
+        """The Stage sent the fight before the page had the new rule, and not again after."""
+        dm = self.begin(("Goblin Warrior", 1))
+        kind = lambda: next((("words" if "word" in v else "numbers") for s in (self.sent().get("odds") or {}).get("sheets", []) for v in s.values() if v), None)  # noqa: E731
+        self.came(kind, "numbers")
+        for show in ("words", "numbers") * 4:
+            self.rule(show)
+            self.came(kind, show)
+        self.assertEqual(dm.crashed, [])
+
     def test_a_phone_draws_the_order_without_an_armor_class(self):
         self.begin(("Reed Horror", 1))
         kim = self.open("now", token=self.kim)

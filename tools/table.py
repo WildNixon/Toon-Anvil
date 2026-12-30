@@ -2629,7 +2629,7 @@ def redact_monster(record: dict, profile: dict | None) -> dict | None:
     out = redact_custom(record, profile)
     if out is None or profile is None or profile.get("role") == "dm":
         return out
-    return {k: v for k, v in out.items() if k != "ac"}
+    return {k: v for k, v in out.items() if k not in ("ac", "acNote")}
 
 
 SPELL_BOOK = Path(__file__).resolve().parent.parent / "app" / "data" / "compendium" / "spells.json"

@@ -80,11 +80,12 @@ function hub({ d, character, redraw, classLine, inspire, choicesLeft, does, gran
   const dice = d.hitDice.pools.reduce((n, p) => [n[0] + p.left, n[1] + p.max], [0, 0]);
   const on = onThem(character, d);
   const to = (page_) => () => openPage('sheet', page_, redraw);
+  const counts = countsLine(character.id);
   return frame('hero', { label: 'Hero',
     top: [el('h2', { class: 'f-title' }, d.name || 'Unnamed', ' ', el('small', {}, classLine(d))),
       el('button', { type: 'button', class: `f-quiet h-inspired${character.inspiration ? ' is-lit' : ''}`, 'data-keep': 'inspire', 'aria-label': character.inspiration ? 'Heroic Inspiration: ready. Use it' : 'Gain Heroic Inspiration', onClick: () => inspire(!character.inspiration) }, art('rolls', 'inspiration', 32), character.inspiration ? 'Use it' : 'Gain it')],
-    look: [wants, page, countsLine(character.id), rules ? el('p', { class: 'fine h-rules' }, houseRulesLine()) : null],
-    say: left ? el('button', { type: 'button', class: 'h-choices', 'data-door': 'choices', 'data-keep': 'door:choices', onClick: to('choices') }, el('strong', {}, `${left} choice${left === 1 ? '' : 's'} to make`), ' ', el('small', {}, 'It is part of who they are')) : null,
+    look: [wants, page, rules ? el('p', { class: 'fine h-rules' }, houseRulesLine()) : null],
+    say: [left ? el('button', { type: 'button', class: 'h-choices', 'data-door': 'choices', 'data-keep': 'door:choices', onClick: to('choices') }, el('strong', {}, `${left} choice${left === 1 ? '' : 's'} to make`), ' ', counts ? null : el('small', {}, 'It is part of who they are')) : null, counts],
     act: doors(
       door({ id: 'checks', label: 'Checks', pic: 'die', sub: `Best: ${cap(skill)} ${sign(bonus)}`, onClick: to('checks') }),
       door({ id: 'attacks', label: 'Attacks', pic: 'combat', sub: atk ? `${atk.name} ${sign(atk.attackBonus)}` : 'Nothing in hand', onClick: to('attacks') }),
