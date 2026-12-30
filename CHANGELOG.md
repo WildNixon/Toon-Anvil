@@ -23,6 +23,11 @@ and are left as they are.
   `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
   `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 
+## [3.22.0] - 2026-12-30
+
+Reload any page that is still open: the rules of the table may be longer now.
+Rules in your own words, the rules your books bring, and a spell that lands with the blow.
+
 ### Added
 - **Rules in your own words.** Mechanics has "Write a rule": a name, what your table does, and who sees it.
   Players read it under "House rules at this table", or only you do. It can be for some heroes only. A text
