@@ -89,6 +89,7 @@ What is not finished, in one list, with the order and how far each thing is:
 
 | Area | What it does |
 |---|---|
+| **Characters from a PDF** | In the Lobby. A player sends their filled-in sheet, answers what could not be read, and the DM gets them fitted to the rules, adds notes, and approves or sends back. The player saves the approved sheet as a new PDF. Needs the packages of `requirements.txt` on the DM's computer. |
 | **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance (one, or all of a book at once), play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
 | **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour, once you have measured the reference corpus again (see the limits below). |
 | **Build** | One step at a time or all on one page. Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. Species, backgrounds, feats and whole classes of your own, and spells you make. |

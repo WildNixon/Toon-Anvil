@@ -166,6 +166,9 @@ async function begin(title, get, again = false) {
   await new Promise((drawn) => { afterPress(() => { app.draw(); drawn(); }); });
 }
 
+/** Measure one that is saved, from another screen. The workshop has its answer. */
+export const measureOne = (title, get) => begin(title, get);
+
 const toPanel = () => { const p = document.querySelector('.hb-balance'); p?.scrollIntoView({ block: 'start' }); p?.querySelector('h3')?.focus({ preventScroll: true }); };
 
 /** The button of a book, of the saved homebrew, or of several pages on the bench. */

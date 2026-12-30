@@ -28,6 +28,7 @@
 /tools/ending.py     -export-ignore
 /tools/extras.py     -export-ignore
 /tools/giving.py     -export-ignore
+/tools/handin.py     -export-ignore
 /tools/leftovers.py  -export-ignore
 /tools/leftovers.json -export-ignore
 /tools/lots.py       -export-ignore

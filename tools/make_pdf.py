@@ -159,9 +159,17 @@ def build(sheet: dict, out_path: Path) -> Path:
     src = sheet.get("source") or {}
     flow.append(Paragraph(
         f"{told(sheet.get('className') or sheet.get('class', ''))} &middot; level {told(sheet.get('level'))} &middot; "
+        + (f"{told(sheet.get('about'))} &middot; " if sheet.get("about") else "") +
         f"D&amp;D {told(sheet.get('ruleset', '2024'))}"
         + (f" &middot; {told(src.get('document'))}" if src.get("document") else ""),
         st["sub"]))
+
+    # --- what the DM said to a character that was handed in
+    notes = [n for n in sheet.get("notes") or [] if isinstance(n, dict)]
+    if notes or sheet.get("approved"):
+        flow.append(Paragraph(told(sheet.get("approved") or "Notes"), st["h2"]))
+        for n in notes:
+            flow.append(Paragraph(f"<b>{told(n.get('about'))}:</b> " + told(n.get("text")).replace("\n", "<br/>"), st["body"]))
 
     # --- abilities
     ab = sheet.get("abilities", {})
@@ -221,6 +229,14 @@ def build(sheet: dict, out_path: Path) -> Path:
                 f"+{told(r['dice'])} {told(r.get('type'))} on {told(r.get('trigger'))}"
                 for r in riders), st["note"]))
 
+    skills = [k for k in sheet.get("skills") or [] if isinstance(k, dict)]
+    if skills:
+        flow.append(Paragraph("Skills", st["h2"]))
+        cells = [f"{'[x]' if k.get('proficient') else '[ ]'} {k.get('name')} {sign(k.get('mod', 0))}{' (expertise)' if k.get('expertise') else ''}" for k in skills]
+        third = -(-len(cells) // 3)
+        flow.append(grid([[cells[r + c * third] if r + c * third < len(cells) else "" for c in range(3)] for r in range(third)],
+                         [58 * mm] * 3, st))
+
     tools = [str(t) for t in sheet.get("tools") or []]
     if tools:
         flow.append(Paragraph("Tools", st["h2"]))
@@ -250,6 +266,13 @@ def build(sheet: dict, out_path: Path) -> Path:
     if sc and sc.get("alwaysPrepared"):
         flow.append(Paragraph("Always prepared", st["h2"]))
         flow.append(Paragraph(told(" · ".join(str(x) for x in sc["alwaysPrepared"])), st["body"]))
+
+    own = sheet.get("spells") or {}
+    for title, names in (("Cantrips", own.get("cantrips")), ("Prepared spells", own.get("prepared")),
+                         ("Pack", [*(sheet.get("pack") or []), *(sheet.get("coins") or [])])):
+        if names:
+            flow.append(Paragraph(title, st["h2"]))
+            flow.append(Paragraph(told(" \u00b7 ".join(str(x) for x in names)), st["body"]))
 
     # --- actions and stances
     actions = sheet.get("actions") or []

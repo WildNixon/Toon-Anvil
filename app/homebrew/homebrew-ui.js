@@ -37,7 +37,7 @@ import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
 import { noAnswer, nowReading, readAgain, readingWords, SAY_ELSE, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
-import { balanceButton, balancePanel, bookRead, howGoodFold, libraryRead, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
+import { balanceButton, balancePanel, bookRead, howGoodFold, libraryRead, measureOne, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
 import { cautionsOf, doubtsOf, isConfirmed, keyOf, leftWords, notJudgedWords, offWords, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
 import { byOf, inPoints, nameOf, namedBy, STANDARD } from '../sim/measured.js';
 import { recompute, go } from '../app.js';
@@ -771,6 +771,8 @@ const asItem = ({ _from, ...brew }, where, from, more = {}) => ({ key: keyOf(bre
 const itemsOfBench = () => onBench().filter((b) => b.features && !b._other).map((b) => asItem(b, b._saved ? 'saved' : 'bench', 'the pages you imported', { uid: b._uid }));
 /** One an older measure moved is measured with its author's numbers: `old` says which those are, and what stands there now. */
 const asSaved = (b, from) => (isOldBalance(b, STANDARD) ? asItem(fromOwnNumbers(reopen(b)), 'saved', from, { old: balancedNumbers(b) }) : asItem(reopen(b), 'saved', from));
+/** For a hero that was handed in: is their subclass as strong as it may be? The answer comes up in the workshop. */
+export const balanceSaved = (id, title) => measureOne(title, async () => itemsOfSaved().filter((x) => x.id === id));
 const itemsOfSaved = () => getState().homebrew.filter((b) => !b._error && b.features && (b.kind || 'subclass') === 'subclass').map((b) => asSaved(b, 'your homebrew'));
 
 /** The subclasses of a book as it is read now: [{ rec, page, brew }], `brew` as it would lie on the bench. */

@@ -1218,6 +1218,7 @@ async function mountGates() {
         await session.refresh();
         await refreshChrome();
         if (picked === 'new') return newHero();
+        if (picked === 'pdf') return go('lobby');
         if (picked) {
           await selectCharacter(picked);
           // Say where to go rather than inheriting whatever the boot mode
@@ -1457,7 +1458,7 @@ for (const m of MODES.filter(({ id }) => ['now', 'fight', 'sheet', 'build', 'dm-
   const { load } = m;
   m.load = () => Promise.all([load(), withSpells()]).then(([mod]) => mod);
 }
-async function withSpells() {
+export async function withSpells() {
   const spells = await book('spells');
   const { compendium } = getState();
   if (compendium.spells !== spells) setState({ compendium: { ...compendium, spells } });
@@ -1613,6 +1614,7 @@ async function boot() {
   if (db.mode === 'server') {
     again(() => import('./modes/table/heard.js')).then((m) => m.listen()).catch(() => {});
     again(() => import('./ui/trade.js')).then((m) => m.listen()).catch(() => {});
+    again(() => import('./ui/handin.js')).then((m) => m.listen()).catch(() => {});
     again(() => import('./ui/quick.js')).then((m) => m.listen()).catch(() => {});
     again(() => import('./ui/cards-live.js')).then((m) => m.listen()).catch(() => {});
   }

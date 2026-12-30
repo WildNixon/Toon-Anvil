@@ -127,6 +127,7 @@ const SHELL = [
   // The DM's: at an open table it is refused here, and a DM's page brings it (keepDmsFiles in core/db.js).
   './data/social-dm.json',
   './core/veil.js',
+  './ui/handin.js',
   './ui/trade.js',
   './modes/dm/trades.js',
   './core/giving.js',
@@ -404,6 +405,9 @@ const SHELL = [
   './core/speak.js',
   './core/deeds.js',
   './core/export.js',
+  './core/sheetread.js',
+  './core/fitrules.js',
+  './core/handins.js',
   './core/transfer.js',
   './core/pregen.js',
   './version.js',

@@ -208,6 +208,9 @@ def _do(job, ask, tick):
     if job == "book":
         import split_pdf                                       # noqa: PLC0415
         return split_pdf.split(path, Path(ask["folder"]), ask["digest"], tick=tick, fifth=bool(ask.get("fifth")))
+    if job == "sheet":
+        import handin                                          # noqa: PLC0415
+        return handin.read_pdf(path, tick)
     if job == "text":
         from extras import READ_PDF, require                   # noqa: PLC0415
         require(READ_PDF[:1], "Reading PDFs")

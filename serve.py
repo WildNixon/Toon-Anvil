@@ -126,6 +126,7 @@ import buying  # noqa: E402
 import ending  # noqa: E402
 import landing  # noqa: E402
 import giving  # noqa: E402
+import handin  # noqa: E402
 import shape  # noqa: E402
 import together  # noqa: E402
 import trading  # noqa: E402
@@ -403,6 +404,7 @@ _write_lock = threading.Lock()
 # pdfplumber passes into one output dir; the second request gets a 409 with the
 # hash, and the page follows the first reading.
 _shelving: dict[str, str] = {}
+_sheets_read: set[str] = set()      # the seats whose character PDF is being read now
 _coming: set[Path] = set()        # the files this server writes uploads to
 LEFT_ALONE = 300.0                # seconds untouched, and nobody is at it any more
 
@@ -2703,6 +2705,187 @@ class Handler(SimpleHTTPRequestHandler):
             sys.stderr.write(f"  a book was not filed: {type(exc).__name__}: {exc}\n")
             return {"error": "The book could not be filed. Drop it again."}, 500
 
+    # ---- characters handed in as a PDF: tools/handin.py -----------------
+    def _hander(self):
+        """(seat, are they the DM, their profile) of who asks, or None for
+        somebody with no seat. With no table open, whoever is here is both."""
+        mod = self._table()
+        if mod and mod.read().get("open"):
+            who = self._viewer()
+            return None if not who or who == self.UNSEATED else (who["id"], who.get("role") == "dm", who)
+        return None if self._viewer() == self.UNSEATED or self._as else ("here", True, None)
+
+    NO_SEAT = {"error": "join the table first", "needsJoin": True}, 401
+
+    def _handins(self, rest: list) -> None:
+        me = self._hander()
+        if me is None:
+            return self._send_json(*self.NO_SEAT)
+        seat, dm, who = me
+        if not rest:
+            rows = [r for r in handin.everyone(DATA) if handin.seen_by(r, seat, dm)]
+            return self._send_json([{**r, "mine": r.get("seat") == seat, **({"approved": self._reads(r["approved"], who)} if r.get("approved") else {})}
+                                    for r in rows])
+        try:
+            rec = handin.of(DATA, rest[0])
+            if len(rest) != 2 or rest[1] != "pdf" or not handin.seen_by(rec, seat, dm):
+                raise handin.No("That character is not here.", 404)
+            body = (handin.folder(DATA) / f"{rec['id']}.pdf").read_bytes()
+        except FileNotFoundError:
+            return self._send_json({"error": "That PDF is not here any more."}, 404)
+        except handin.No as no:
+            return self._send_json({"error": no.words}, no.status)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/pdf")
+        # Somebody else made it. It is saved, and never opened as a page of ours.
+        self.send_header("Content-Disposition", 'attachment; filename="character.pdf"')
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        return None
+
+    def _take_sheet(self) -> None:
+        """A character's PDF arrives: kept, read in a process of its own, and
+        what it says is the answer. Judged by its head, as a book is."""
+        self.close_connection = True
+        me = self._hander()
+        if me is None:
+            return self._refuse(*self.NO_SEAT)
+        seat, _, who = me
+        n, err = self._book_length()
+        if not err and n > handin.MOST_BYTES:
+            err = {"error": f"This PDF has {-(-n // (1 << 20))} MB. A character sheet may have {handin.MOST_BYTES >> 20} MB at most."}, 413
+        if err:
+            return self._refuse(*err)
+        with _write_lock:
+            busy = seat in _sheets_read
+            _sheets_read.add(seat)
+        if busy:
+            return self._refuse({"error": "Your last PDF is still being read. Wait a moment."}, 429)
+        ident = f"hand-{secrets.token_hex(8)}"
+        tmp = handin.folder(DATA) / f"{ident}.part"
+        try:
+            _, err = self._receive_book(n, tmp)
+            if err:
+                return self._refuse(*err)
+            answer, status = self._read_sheet(tmp, ident, seat, who)
+            try:
+                self._send_json(answer, status)
+            except ConnectionError:
+                pass
+        finally:
+            with _write_lock:
+                _sheets_read.discard(seat)
+            patiently(lambda: tmp.unlink(missing_ok=True))
+        return None
+
+    def _read_sheet(self, tmp: Path, ident: str, seat: str, who) -> tuple[dict, int]:
+        import pdf_guard                                       # noqa: PLC0415
+        name = unquote(self.headers.get("X-Filename") or "")
+        name = re.sub(r"[/\\\x00-\x1f]", "", name).strip()[:120] or "character.pdf"
+        try:
+            said = pdf_guard.run("sheet", {"path": str(tmp)}, ident, name)
+        except ImportError as exc:
+            import extras                                      # noqa: PLC0415
+            return {"error": str(exc).split(". ")[0] + ".", "why": "packages",
+                    **({"fix": extras.how_to()} if self._is_local() else {})}, 501
+        except pdf_guard.Unread as exc:
+            locked = "locked" in str(exc) or "crypt" in str(exc).lower()
+            return {"error": "This PDF is locked with a password. Save it without one, and try again." if locked
+                    else "This PDF could not be opened. Save or print it to a new PDF, and try that one."}, 422
+        except (pdf_guard.Heavy, pdf_guard.Stopped):
+            return {"error": "This PDF is too heavy to be read as a character sheet."}, 422
+        try:
+            with _write_lock:
+                handin.room_for(DATA, seat)
+                tmp.replace(tmp.with_name(f"{ident}.pdf"))
+                write_whole(handin.folder(DATA) / f"{ident}.json", json.dumps(
+                    {"id": ident, "seat": seat, "by": str((who or {}).get("name") or "You")[:60], "state": "read", "at": now_iso(), "file": name},
+                    ensure_ascii=False, indent=1))
+        except handin.No as no:
+            return {"error": no.words}, no.status
+        return {"id": ident, "file": name, **said}, 200
+
+    def _handin(self, ask: dict) -> None:
+        me = self._hander()
+        if me is None:
+            return self._send_json(*self.NO_SEAT)
+        seat, dm, who = me
+        try:
+            with _write_lock:
+                together.mend(DATA)
+                rec = handin.of(DATA, ask.get("id"))
+                if not handin.seen_by(rec, seat, dm):
+                    raise handin.No("That character is not here.", 404)
+                out = self._handin_do(ask, rec, seat, dm, who)
+        except handin.No as no:
+            return self._send_json({"error": no.words}, no.status)
+        except together.Refused as no:
+            return self._send_json({"error": no.words}, no.status)
+        # Whose it is, and that it is a hero's, is for the two who may know. The rest look, and find nothing new.
+        bump("handins", None, None)
+        return self._send_json(out)
+
+    def _handin_do(self, ask: dict, rec: dict, seat: str, dm: bool, who) -> dict:
+        """One step of one of them, under the _write_lock."""
+        do, state, now = ask.get("do"), rec.get("state"), now_iso()
+        path = handin.folder(DATA) / f"{rec['id']}.json"
+
+        def keep(**more) -> dict:
+            new = {**rec, **more}
+            write_whole(path, json.dumps(new, ensure_ascii=False, indent=1))
+            return {"ok": True, "id": rec["id"], "state": new["state"]}
+        if do == "drop":
+            if rec.get("seat") != seat and state == "sent":
+                raise handin.No("Answer them first. Only the player takes back what waits.", 403)
+            handin.drop(DATA, rec["id"])
+            return {"ok": True, "id": rec["id"], "state": "gone"}
+        if do == "send":
+            if rec.get("seat") != seat:
+                raise handin.No("Only its player hands that in.", 403)
+            if state not in ("read", "back", "sent"):
+                raise handin.No("The DM has said yes to that one already.")
+            base = ask.get("base")
+            if base is not None:
+                if not safe_id(base) or not (dm or base in (who or {}).get("characterIds", [])):
+                    raise handin.No("That is not your hero.", 403)
+                if _hero_kept(base) in (None, giving.UNREAD):
+                    raise handin.No("That hero is not here any more.", 404)
+            return keep(state="sent", sentAt=now, hero=handin.hero_of(ask.get("hero")), base=base,
+                        say=str(ask.get("say") or "").strip()[:handin.WORDS], said=handin.light(ask.get("said") or {}))
+        if do not in ("back", "approve"):
+            raise handin.No("bad request", 400)
+        if not dm:
+            raise handin.No("Only the DM answers that.", 403)
+        if state != "sent":
+            raise handin.No("That one does not wait any more. Look again.")
+        notes = handin.notes_of(ask.get("notes"))
+        if ask.get("sentAt") != rec.get("sentAt"):
+            raise handin.No("The player has changed it since you looked. Look again.")
+        if do == "back":
+            if not notes:
+                raise handin.No("Say what has to change, so that they know.", 400)
+            return keep(state="back", notes=notes, answeredAt=now)
+        hid = rec.get("base") or f"ch-{rec['id'][5:]}"
+        kept = _hero_kept(hid) if rec.get("base") else None
+        if rec.get("base") and kept in (None, giving.UNREAD):
+            raise handin.No("That hero is not here any more. Send it back, and they can hand it in as a new one.")
+        # The DM says yes to what they looked at: fitted to the rules, or as it was handed in.
+        rec = {**rec, "hero": handin.hero_of(ask.get("hero") or rec["hero"])}
+        hero = {**handin.merged(rec, kept if rec.get("base") else None, ask.get("hp")), "id": hid}
+        if not rec.get("base"):
+            hero["createdAt"] = now
+        if (wrong := shape.impossible_in_hero(hero, None, kept)):
+            raise handin.No(f"The hero's {wrong}.", 400)
+        mod = self._table()
+        change_together(mod, who, f"{rec['id']}-yes", {("characters", hid): hero}, [], {"ok": True})
+        if not rec.get("base") and mod and rec.get("seat") != "here":
+            mod.set_owner(rec["seat"], hid, force=True)
+            bump("table", None, None)
+        return {**keep(state="approved", notes=notes, answeredAt=now, heroId=hid, approved=hero,
+                       changes=handin.changes_of(ask.get("changes"))), "heroId": hid}
+
     def _shelf_guard(self):
         """(allowed, response_tuple). The forge posture exactly: with no table
         open the door is open - solo must not grow a login - and the moment a
@@ -3137,6 +3320,11 @@ class Handler(SimpleHTTPRequestHandler):
 
         if parsed.path == "/api/shelf":
             return self._take_book(parsed)     # before anything reads the body
+        if parsed.path == "/api/handin/pdf":
+            return self._take_sheet()
+        if parsed.path == "/api/handin":
+            payload = self._read_json()
+            return self._handin(payload) if payload is not None else self._send_json({"error": "bad json body"}, 400)
 
         if parsed.path not in self.WAITING_POSTS and self._waits():
             if not self._drain():
@@ -4446,6 +4634,11 @@ class Handler(SimpleHTTPRequestHandler):
             allowed, err = self._shelf_guard()
             if not allowed:
                 return self._send_json(*err)
+
+        if parts == ["api", "handins"]:
+            return self._handins([])
+        if len(parts) == 4 and parts[:2] == ["api", "handins"]:
+            return self._handins(parts[2:])
 
         if parts == ["api", "health"]:
             said = {

@@ -213,12 +213,9 @@ ${brew.source?.licenseUrl ? `Source licence: ${esc(brew.source.licenseUrl)}` : '
 </div></body></html>`;
 }
 
-/** Compact JSON the PDF writer consumes. */
-export function sheetJson(brew, level, sources) {
-  const { derived: d } = sheetData(brew, level, sources);
+/** The numbers of a derived sheet, as the PDF writer takes them. */
+function numbersJson(d) {
   return {
-    name: brew.name, class: brew.class, className: brew.class ? classNamed(brew.class) : '', level,
-    ruleset: brew.ruleset, source: brew.source || null,
     ac: d.ac, acSource: d.acSource, hp: d.hp.max, hitDie: d.hitDice.die,
     initiative: d.initiative, speed: d.speeds.walk, otherSpeeds: otherSpeeds(d),
     proficiencyBonus: d.proficiencyBonus, passivePerception: d.passivePerception,
@@ -248,9 +245,33 @@ export function sheetJson(brew, level, sources) {
       name: t.name, options: (t.options || []).map((o) => o.label),
     })),
     features: d.features.map((f) => ({ name: f.name, level: f.level, origin: f.origin })),
+  };
+}
+
+/** Compact JSON the PDF writer consumes. */
+export function sheetJson(brew, level, sources) {
+  const { derived: d } = sheetData(brew, level, sources);
+  return {
+    name: brew.name, class: brew.class, className: brew.class ? classNamed(brew.class) : '', level,
+    ruleset: brew.ruleset, source: brew.source || null,
+    ...numbersJson(d),
     rollTables: (brew.rollTables || []).map((t) => ({
       name: t.name, die: t.die, entries: t.entries,
     })),
+  };
+}
+
+/** The same for a hero, with their people, skills, spells and pack. `spells` is the compendium's list. */
+export function heroSheetJson(hero, d, { species, background, spells = [] } = {}) {
+  const named = (ids) => (ids || []).map((id) => spells.find((s) => s.id === id)?.name).filter(Boolean);
+  return {
+    name: hero.name, className: (hero.classes || []).map((c) => `${classNamed(c.class)} ${c.level}`).join(' / '), level: d.level,
+    ruleset: hero.ruleset, ...numbersJson(d),
+    about: [species, background].filter(Boolean).join(', '),
+    skills: Object.entries(d.skills).map(([name, s]) => ({ name: name.replace(/\b\w/g, (m) => m.toUpperCase()), mod: s.mod, proficient: s.proficient, expertise: s.expertise })),
+    spells: { cantrips: named(hero.spells?.known), prepared: named(hero.spells?.prepared) },
+    pack: (hero.inventory || []).map((i) => `${i.name}${(i.qty || 1) > 1 ? ` x${i.qty}` : ''}`),
+    coins: Object.entries(hero.currency || {}).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k.toUpperCase()}`),
   };
 }
 

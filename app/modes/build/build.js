@@ -19,7 +19,7 @@ import { backgroundGifts, skillRoom } from '../../core/feats.js';
 import { activeCampaign } from '../../core/campaign.js';
 import * as live from '../../core/live.js';
 import {
-  forget, levelChanges, openQuestions, pickBackground, pickSpecies,
+  answer, levelChanges, openQuestions, pickBackground, pickSpecies,
 } from '../../core/levelup.js';
 import { lookAhead, remember, stepsView, takenBack, undone, wayOf, wayRow } from './steps.js';
 import { saveCharacter, selectCharacter, go } from '../../app.js';
@@ -203,6 +203,7 @@ function rosterPanel(characters, active) {
     row.append(el('button', { class: 'act', onClick: createCharacter }, 'New character'));
     row.append(el('button', { class: 'act ghost', onClick: importCharacter }, 'Import JSON'));
   }
+  if (db.mode === 'server' && !session.isDm()) row.append(el('button', { class: 'act ghost', onClick: () => go('lobby') }, 'From a PDF'));
   if (active) {
     row.append(el('button', { class: 'act ghost', onClick: exportCharacter }, 'Export'));
     if (mayForge) {
@@ -1148,24 +1149,6 @@ function choiceField(c) {
       onClick: () => update({ abilityBonuses: {} }) }, 'Clear the typed bonuses'));
   }
   return box;
-}
-
-/**
- * Written down by setChoice, as Play does it: a pick a rest can change goes
- * with the stances, and one that is part of who they are does not.
- */
-function answer(next, c, v) {
-  setChoice(next, c, v || '');
-  if (c.panel !== 'feats') return next;
-  next.choices = { ...(next.choices || {}) };
-  // Another feat asks other questions, and another spell list has other spells.
-  if (c.feat) forget(next.choices, c.key);
-  if (c.key.endsWith(':list')) {
-    for (const part of ['cantrip-1', 'cantrip-2', 'spell']) {
-      delete next.choices[`${c.parent}:${part}`];
-    }
-  }
-  return next;
 }
 
 function featsPanel() {

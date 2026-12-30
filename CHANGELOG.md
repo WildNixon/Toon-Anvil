@@ -38,6 +38,17 @@ and are left as they are.
 - **Look ahead.** What one or more levels of any class would bring, without changing the hero.
 - **Spells to look through.** In the spell step the list stands there by level with how each one begins,
   for somebody who does not know the names yet.
+- **A character out of a PDF.** In the Lobby a player sends the PDF of their filled-in sheet, from the phone too.
+  The app reads class, scores, skills, spells and pack, and asks only for what it could not read. The DM sees them
+  in the Lobby already **fitted to the rules**, with each change in words: scores, skills, spells and levels that
+  no rule allows come down to what is allowed. The DM can take the hero as handed in, bring the scores to 27
+  points, take magic things out, keep hit points that were rolled, test a homebrew subclass with the balancer,
+  write a note on each part, and approve it or send it back. The player hears it at once, has the hero, and can
+  save the approved sheet as a new PDF with the DM's notes. The forge may be closed: nothing is made before the
+  DM says yes. Alone, the hero is there at once. Sheets with boxes to fill in are read, also those whose file does
+  not list its boxes, as the best known export has it. Of a scan or a photo the player fills in the rest, and the
+  DM has the PDF beside it. Reading needs `pypdf`, saving the approved sheet needs `reportlab`, both on the DM's
+  computer (`requirements.txt`).
 - **Several things in one leftover part of a book.** Where a book prints its names like its text, the
   Workshop now finds them and gives each a row and a button of its own. On 35 invented texts written
   after the rules for it were fixed, joined in twos and threes, it found 83 to 91 in 100 of the things
