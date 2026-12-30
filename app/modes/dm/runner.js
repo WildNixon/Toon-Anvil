@@ -45,13 +45,14 @@ import { counted, laidOn } from '../../core/laid.js';
 import { againstWords } from '../../core/conditions.js';
 import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
 import { cryptoRng } from '../../core/rng.js';
-import { log, logAfter, query, RULE_STAMPED, setContext, subscribe } from '../../core/events.js';
+import { linesOf, log, logAfter, query, RULE_STAMPED, setContext, subscribe, tellLines } from '../../core/events.js';
 import { byFace, isOn, settingsOf } from '../../core/tablerules.js';
 import { standingAt } from '../../core/trackers.js';
 import { CONDITIONS, CR_XP, SKILLS, encounterBudget, fightDifficulty } from '../../core/rules2024.js';
 import { title } from '../../core/feats.js';
 import * as rules3 from '../../core/fight.js';
-import { changeRecord, db, CLIENT_ID } from '../../core/db.js';
+import { changedKeys, changeRecord, db, CLIENT_ID } from '../../core/db.js';
+import { newAct } from '../../core/hand.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, roundMoment } from '../../ui/moments.js';
@@ -1447,15 +1448,21 @@ export async function applyToHero(id, delta, damageType = null, parts = null) {
   return outcome(res, delta);
 }
 
+/** A hero with that condition, or without it: { hero, moved, ended }. Nothing is saved. */
+function conditioned(hero, condition, on) {
+  const had = (hero.conditions || []).filter((x) => x !== condition);
+  const moved = on !== (hero.conditions || []).includes(condition);
+  const out = conditionEnds(moved ? { ...hero, conditions: on ? [...had, condition] : had } : hero, moved && on && condition);
+  return { hero: out.hero, moved, ended: out.events };
+}
+
 /** Give or take one condition on the sheet of a row. */
 async function heroCondition(c, condition, on) {
   let moved = false;
   let ended = [];
   await changeHero(c, (hero) => {
-    const had = (hero.conditions || []).filter((x) => x !== condition);
-    moved = on !== (hero.conditions || []).includes(condition);
-    const out = conditionEnds(moved ? { ...hero, conditions: on ? [...had, condition] : had } : hero, moved && on && condition);
-    ended = out.events;
+    const out = conditioned(hero, condition, on);
+    ({ moved, ended } = out);
     return out.hero;
   });
   if (moved) {
@@ -1541,6 +1548,11 @@ export async function addEffect(id, name, ends = null) {
   // their sheet, that stays when the effect goes.
   if (cond && isLinked(c)) await setHeroCondition(id, what, true);
   else if (cond && !c.conditions.includes(what)) toggleCondition(id, what);
+  timed(id, what, cond, ends);
+}
+
+/** When an effect ends, in the fight. A condition with no end needs no timer. */
+function timed(id, what, cond, ends) {
   if (ends) {
     // "The end of their next turn", said while they are up, is not the end
     // of this one: that end is counted and passed.
@@ -1635,8 +1647,8 @@ export function answerCall(id, answer) { return Boolean(state.call) && rules3.an
 // The heroes who had what a save left them, by the id of the call: a fight read
 // again from the server may still have them waiting for it.
 const paid = new Map();
-// The saves being applied, by id: the call while it is on its way to the
-// table, and null once the table has it and the sheets are being written.
+// The saves being applied, by id: the call while it is on its way, and null
+// once the sheets are being written one by one (landOneByOne).
 const applying = new Map();
 // The casts whose save is landing: who has the spell is known when it has.
 const landing = new Set();
@@ -1663,9 +1675,11 @@ function outOfCall(ids) {
  * [{ id, name, pass, amount, healed, stays, downed, puts }], or to null when this
  * save is being applied already: a second press is no second blow.
  *
- * The fight goes to the table first, and `atTable` is called when it is there.
- * Two windows of one DM may both press: the server takes one of them, and the
- * other does nothing more, or a hero would be hurt twice.
+ * With a server it is one act: the fight, the sheets and the Story, all or
+ * none (landTogether). Two windows of one DM may both press: the server takes
+ * one of them, and the other does nothing. With no server there is one window,
+ * and it saves one sheet after the other. `atTable` is called when the save is
+ * off the desk and that begins.
  */
 export async function applyCall(statOf = (c) => c.stat || null, atTable = () => {}) {
   const call = callShown();
@@ -1676,7 +1690,198 @@ export async function applyCall(statOf = (c) => c.stat || null, atTable = () => 
   if (!settled.length) return [];
   applying.set(call.id, call);
   landing.add(event);
-  try { return await landAll(call, settled, atTable, statOf); } finally { applying.delete(call.id); landing.delete(event); }
+  try {
+    return await (db.mode === 'server' ? landTogether(call, settled.map((d) => d.id), statOf) : landOneByOne(call, settled, atTable, statOf));
+  } finally { applying.delete(call.id); landing.delete(event); }
+}
+
+const ELSEWHERE = 'The fight was changed in another window and is shown as it is now. Nothing was applied from here.';
+// The act of a save, by the save's id, until it is known what became of it. Pressed again it is the same act, and nobody is hurt twice.
+const acts = new Map();
+
+/** The conditions of a failed save for one with a sheet: { got, never }, by name. */
+function barred(c, names, statOf) {
+  const never = cannotHave(c, statOf(c));
+  return { got: names.filter((n) => !never.includes(n.toLowerCase())), never: names.filter((n) => never.includes(n.toLowerCase())) };
+}
+
+/** What a save does to a hero as they are in `hero`: { next, lines, took, shocks }. Nothing is saved. */
+function heroBlow(c, call, hero, names) {
+  const lines = [];
+  const say = (type, payload) => lines.push([type, payload, { characterId: c.characterId }]);
+  const out = { next: hero, lines, took: { amount: 0, downed: false }, shocks: 0, killed: null };
+  const parts = leftOn(call, c.id, hero);
+  if (hurts(parts)) {
+    const struck = strikeHero(hero, rules, -parts.reduce((n, p) => n + p.amount, 0), null, parts);
+    const { landed, downed, ended, killed, toll, shocks: shook } = outcome(struck.res, 0);
+    Object.assign(out, { next: struck.hero, took: { amount: landed, downed }, shocks: shook, killed });
+    say('damage_taken', { target: c.name, amount: landed, via: 'dm' });
+    for (const ev of [...(ended ? [ended] : []), ...toll]) say(ev.type, ev.payload);
+    if (downed) say('downed', { name: c.name, target: c.name });
+  }
+  for (const name of names) {
+    const { hero: next, moved, ended } = conditioned(out.next, name, true);
+    out.next = next;
+    if (moved) say('condition_gained', { condition: name });
+    for (const ev of moved ? ended : []) say(ev.type, ev.payload);
+  }
+  return out;
+}
+
+/** What is new between two copies of a record, as /api/land takes it. */
+const newIn = (from, to, keys = changedKeys(from, to)) => {
+  const only = (rec) => Object.fromEntries(keys.filter((k) => k in rec).map((k) => [k, rec[k]]));
+  return { record: only(to), changed: keys, was: only(from) };
+};
+
+/**
+ * applyCall() with a server. At a table this is the one write of the fight
+ * that is out (`sending`), so whatever is pressed or heard meanwhile goes after
+ * it, on top of it. Until the server says yes, what is on this screen can be
+ * put back: `undo`.
+ */
+async function landTogether(call, ids, statOf) {
+  const table = isShared();
+  if (table) {
+    while (sending) await sending; // eslint-disable-line no-await-in-loop
+    // The answers of a moment ago go first: a page loaded again now has them.
+    if (!base || unread || unsent()) {
+      const out = await publish({ quiet: true });
+      if (!out.ok) throw new Error(out.moved ? ELSEWHERE : `Nothing was applied. ${out.error || ''}`);
+    }
+    if (state.call?.id !== call.id) throw new Error(ELSEWHERE);
+  }
+  const work = landNow(call, ids, statOf, table);
+  if (!table) return work;
+  // Whoever waits for the fight to be sent hears how it went, and no error.
+  sending = work.then(() => ({ ok: true }), (err) => ({ ok: false, moved: Boolean(err.moved), lost: false, error: String(err.message) }));
+  try { return await work; } finally {
+    sending = null;
+    if (unread) recover();
+    else if (unsent()) publish({ quiet: true });
+  }
+}
+
+async function landNow(call, ids, statOf, table) {
+  const undo = structuredClone(snapshot());
+  // As it is at this moment: somebody may have been hit since the press.
+  const took = rules3.settleCall(state.call?.id === call.id ? state.call : call, state.combatants, { statOf, rng: cryptoRng('save'), lain }).filter((d) => ids.includes(d.id));
+  const did = rules3.landCall(state, took, { linked: isLinked, by: creditedHero() });
+  // In the rows that are there: the screen holds them.
+  for (const now of did.fight.combatants) Object.assign(find(now.id), now);
+  state.call = did.fight.call;
+  state.asked = did.fight.asked;
+  state.casts = did.fight.casts || {};
+  const foes = took.filter((d) => !isLinked(find(d.id))).map((d) => ({ ...d, downed: d.falls }));
+  let todo = took.filter((d) => isLinked(find(d.id))).map((d) => {
+    const c = find(d.id);
+    return { d, c, hero: (getState().characters || []).find((x) => x.id === c.characterId) };
+  });
+  if (call.puts) {
+    const { names, ends } = call.puts;
+    const over = (c) => ends && { ...ends, whose: ends.whose === 'self' ? c.id : ends.whose };
+    for (const d of foes) if (!d.pass) d.puts = await putOn(find(d.id), call.puts, statOf); // eslint-disable-line no-await-in-loop
+    for (const t of todo) {
+      if (t.d.pass) continue;
+      t.d.puts = barred(t.c, names, statOf);
+      if (ends) for (const name of t.d.puts.got) timed(t.c.id, name, true, over(t.c));
+    }
+    if (call.from?.event) state.casts = rules3.putBy(state.casts, call.from.event, names, [...foes, ...todo.map((t) => t.d)]);
+  }
+  const mine = fightKey(snapshot());
+  const back = () => {
+    const more = fightKey(snapshot()) !== mine;
+    adopt(undo);
+    followHeroes(getState().characters, rules, blocks);
+    if (more) toast('What you pressed meanwhile was not kept either: do it again if you still want it.', 'warn');
+  };
+  const again = acts.has(call.id);
+  const act = acts.get(call.id) || newAct();
+  acts.set(call.id, act);
+  const missed = [];
+  let still = true;
+  for (let tries = 1; ; tries += 1) {
+    for (const t of todo) t.blow = heroBlow(t.c, call, t.hero, t.d.puts?.got || []);
+    const hit = todo.filter((t) => changedKeys(t.hero, t.blow.next).length);
+    const lines = linesOf([...did.events.map((ev) => [ev.type, ev.payload, { characterId: ev.characterId }]), ...todo.flatMap((t) => t.blow.lines)]);
+    if (table) state.odds = oddsNow();
+    const sent = structuredClone(snapshot());
+    const edit = (base?.edit || 0) + 1;
+    const now = { ...sent, edit, by: CLIENT_ID };
+    // A field only a newer page knows is left as it is, and what lies on the rows is the server's.
+    const fight = table && newIn(base, now, changedKeys(base, now).filter((k) => k === 'edit' || k === 'by' || (FIELDS.includes(k) && k !== 'effects')));
+    let reply;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      reply = await db.land({ act, heroes: hit.map((t) => ({ id: t.hero.id, ...newIn(t.hero, t.blow.next) })), lines, ...(table ? { fight } : {}) });
+    } catch (err) {
+      const { moves, lost } = err;
+      if (moves && tries < 10) {
+        const other = moves.fight;
+        // Our own last write whose answer was lost, or another window's odds: this goes on top of it.
+        const same = other && ((other.by === CLIENT_ID && other.edit === edit) || onlyOdds(base, other));
+        if ('fight' in moves && !same) {
+          acts.delete(call.id);
+          settleAndTell(other);
+          throw Object.assign(new Error(ELSEWHERE), { moved: true });
+        }
+        if (same) base = other;
+        for (const t of todo) t.hero = moves.heroes?.[t.hero.id] || t.hero;
+        continue;
+      }
+      if (lost && tries < 10) {
+        const gone = todo.filter((t) => lost.includes(t.hero.id));
+        todo = todo.filter((t) => !gone.includes(t));
+        for (const { c, d } of gone) {
+          missed.push({ ...d, why: 'the saved file is damaged or gone' });
+          if (d.puts) rules3.dropTimers(state, (t) => t.on === c.id && d.puts.got.includes(t.name));
+        }
+        still = askAgain(call, gone.map((t) => t.d.id));
+        continue;
+      }
+      back();
+      if (err.status) { if (err.status < 500) acts.delete(call.id); throw err; }
+      const words = `No answer, so it is not known yet whether this was applied. ${table ? 'The fight is being read again.' : 'Press Apply again.'} Nobody is hurt twice.`;
+      // Read again before anything is sent. No trouble is set: its "up to date again" would take these words off the screen.
+      if (table) unread = true;
+      throw new Error(words);
+    }
+    acts.delete(call.id);
+    const theirs = todo.filter((t) => reply.heroes.some((h) => h.id === t.hero.id) || !hit.includes(t));
+    paid.set(call.id, [...(paid.get(call.id) || []), ...theirs.map((t) => t.d.id)]);
+    // Written by an earlier press whose answer never came: what it did is what is so.
+    const before = again && reply.again;
+    if (table) {
+      if (!before && reply.fight?.edit === edit && reply.fight.by === CLIENT_ID) {
+        base = reply.fight;
+        state.effects = base.effects || null;
+        settled = sent;
+      } else settleAndTell(reply.fight || null);
+      clearTimeout(retryTimer);
+      setTrouble(null);
+    }
+    const { characters, characterId } = getState();
+    const fresh = (x) => reply.heroes.find((h) => h.id === x.id) || x;
+    setState({ characters: (characters || []).map(fresh), ...(reply.heroes.some((h) => h.id === characterId) ? { character: fresh({ id: characterId }) } : {}) });
+    followHeroes(getState().characters, rules, blocks);
+    if (before) {
+      const late = todo.filter((t) => !theirs.includes(t));
+      todo = theirs;
+      if (!table) askAgain(call, late.map((t) => t.d.id));
+    } else tellLines(lines);
+    for (const { c, blow: b } of todo) {
+      if (b.killed) toast(b.killed, 'bad');
+      shockFrom(c, b.shocks);
+    }
+    if (missed.length) notLanded(call, missed, still);
+    return [...foes, ...todo.map((t) => ({ ...t.d, ...t.blow.took }))];
+  }
+}
+
+function notLanded(call, missed, back) {
+  toast(`${missed.map((d) => d.name).join(' and ')}: the sheet could not be saved (${missed[0].why}), so nothing landed on them. ${back
+    ? 'They are still in the save. Press Apply again.'
+    : `Another save is open by now, so put it on by hand with Hit: ${missed.map((d) => `${d.name} ${leftWords(call, d.id)}`).join('; ')}.`}`, 'bad');
 }
 
 /** Which conditions this one never has, by their stat block or their sheet and by what lies on them. Lower case. */
@@ -1704,7 +1909,7 @@ async function putOn(c, { names, ends }, statOf) {
   return out;
 }
 
-async function landAll(call, settled, atTable, statOf) {
+async function landOneByOne(call, settled, atTable, statOf) {
   const heroes = settled.filter((d) => isLinked(find(d.id)));
   const did = rules3.landCall(state, settled, { linked: isLinked, by: creditedHero() });
   // In the rows that are there: the screen holds them.
@@ -1712,14 +1917,12 @@ async function landAll(call, settled, atTable, statOf) {
   state.call = did.fight.call;
   state.asked = did.fight.asked;
   state.casts = did.fight.casts || {};
-  if ((await publish({ quiet: true })).moved) {
-    throw new Error('The fight was changed in another window and is shown as it is now. Nothing was applied from here.');
-  }
+  await publish({ quiet: true });
   applying.set(call.id, null);
   atTable();
   const done = settled.filter((d) => !heroes.includes(d)).map((d) => ({ ...d, downed: d.falls }));
   const missed = [];
-  // The sheets first and the Story after them: the table has closed the save by
+  // The sheets first and the Story after them: the save is off the desk by
   // now, so a hero who still waits when this page goes away is never hurt.
   const tells = [];
   for (const d of heroes) {
@@ -1732,10 +1935,7 @@ async function landAll(call, settled, atTable, statOf) {
     } catch (err) { missed.push({ ...d, why: String(err.why || err.message || err) }); }
   }
   if (missed.length) {
-    const back = askAgain(call, missed.map((d) => d.id));
-    toast(`${missed.map((d) => d.name).join(' and ')}: the sheet could not be saved (${missed[0].why}), so nothing landed on them. ${back
-      ? 'They are still in the save. Press Apply again.'
-      : `Another save is open by now, so put it on by hand with Hit: ${missed.map((d) => `${d.name} ${leftWords(call, d.id)}`).join('; ')}.`}`, 'bad');
+    notLanded(call, missed, askAgain(call, missed.map((d) => d.id)));
   }
   for (const ev of did.events) {
     // eslint-disable-next-line no-await-in-loop
@@ -1771,9 +1971,6 @@ async function landOnHero(c, call) {
     res = out.res;
     return out.hero;
   });
-  // From the moment it is saved. The fight may have been read again meanwhile.
-  paid.set(call.id, [...(paid.get(call.id) || []), c.id]);
-  if (state.call?.id === call.id) outOfCall([c.id]);
   if (!res) return { amount: 0, downed: false };
   const { landed, downed, ended, killed, toll, shocks: shook } = outcome(res, 0);
   if (killed) toast(killed, 'bad');

@@ -123,6 +123,7 @@ from table import (PICTURE_FIELD, PICTURE_TYPES, Damaged, FileBusy,  # noqa: E40
                    light_record, list_map, patiently, picture_of, plain_json, read_map, read_page,
                    read_record, set_aside, write_whole)
 import buying  # noqa: E402
+import landing  # noqa: E402
 import giving  # noqa: E402
 import shape  # noqa: E402
 import together  # noqa: E402
@@ -2148,6 +2149,39 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json({"error": no.words, **no.more}, no.status)
         return self._send_json(answer)
 
+    def _land(self, payload: dict):
+        """A save the DM applies, through the same act as _give: the fight,
+        every sheet it hurts and the Story at once. Judged in landing.py."""
+        mod = self._table()
+        seated = bool(mod and mod.read().get("open"))
+        who = self._viewer() if seated else None
+        if seated and (not who or who == self.UNSEATED):
+            return self._send_json({"error": "join the table first", "needsJoin": True}, 401)
+        if seated and who.get("role") != "dm":
+            return self._send_json({"error": "only the DM applies a save"}, 403)
+        ident = payload.get("act")
+        if not isinstance(ident, str) or not together.ID.match(ident) or ident.startswith("settle-"):
+            return self._send_json({"error": "bad request"}, 400)
+        try:
+            with _write_lock:
+                together.mend(DATA)
+                answer = together.said_before(DATA, ident, who["id"] if seated else "here")
+                if answer is not None:
+                    answer = {**answer, "again": True}
+                else:
+                    fight = fight_kept() if seated else None
+                    records, lines, answer = landing.land(payload, fight, _hero_kept, seated)
+                    was = {("encounters", "current"): copy.deepcopy(fight)} | {k: _hero_kept(k[1]) for k in records if k[0] == "characters"}
+                    change_together(mod, who, ident, records, lines, answer)
+                    for (kind, rid), rec in records.items():
+                        self._settle_after(kind, rid, was[(kind, rid)], rec, who)
+                # As they stand now: what was settled is in it, and what came after an answer that was lost.
+                now = {"fight": fight_kept() if seated else None, "heroes": {h: _hero_kept(h) for h in answer.get("heroes", [])}}
+        except together.Refused as no:
+            return self._send_json({"error": no.words, **no.more}, no.status)
+        now["heroes"] = {h: rec for h, rec in now["heroes"].items() if isinstance(rec, dict)}
+        return self._send_json({"ok": True, "again": answer.get("again", False), **now})
+
     @staticmethod
     def _own_fight(raw):
         rows = raw.get("combatants") if isinstance(raw, dict) else None
@@ -3102,6 +3136,12 @@ class Handler(SimpleHTTPRequestHandler):
             if payload is None:
                 return self._send_json({"error": "bad json body"}, 400)
             return self._buy(payload)
+
+        if parsed.path == "/api/land":
+            payload = self._read_json()
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            return self._land(payload)
 
         if parsed.path == "/api/copies/restore":
             payload = self._read_json()          # drain before judging

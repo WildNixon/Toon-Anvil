@@ -571,12 +571,15 @@ class TheDesk(Table):
         dm.click("button[aria-label='Ann Ashdown failed']")
         self.came(lambda: len(((self.shared().get("call") or {}).get("answers")) or {}), 1)
         was, before = self.shared(), self.disk("characters", "ann")["hp"]["current"]
-        # Not a word of any fight arrives, and nothing goes out.
-        dm.route("**/api/encounters**", lambda r: r.abort())
         dm.click(".call-open button:text-matches('^Apply')")
         self.came(lambda: self.disk("characters", "ann")["hp"]["current"] < before, True)
         hurt = self.disk("characters", "ann")["hp"]["current"]
-        self.assertEqual(self.put("/api/encounters/current", {**was, "edit": was["edit"] + 1, "by": "other"}, token=self.dm).status // 100, 2)
+        dm.wait_for_timeout(600)                                    # the save itself is one act, and it is there
+        # From here not a word of any fight arrives, and the DM's next step does not go out.
+        dm.route("**/api/encounters**", lambda r: r.abort())
+        self.press(dm, "Next turn")
+        dm.wait_for_timeout(300)
+        self.assertEqual(self.put("/api/encounters/current", {**was, "edit": self.shared()["edit"] + 1, "by": "other"}, token=self.dm).status // 100, 2)
         # Now its sends arrive, and nobody redraws the desk: it has to send on by itself.
         left = dm.evaluate("""async () => {
           const r = await import('/modes/dm/runner.js');
@@ -618,7 +621,7 @@ class TheDesk(Table):
         self.assertEqual(dm.crashed + other.crashed, [])
 
     def test_nobodys_blow_waits_for_the_story(self):
-        """The save is closed at the table by then: a desk that was loaded anew while
+        """Their lines come with the blows, in one act: a desk that was loaded anew while
         the lines were on their way hurt the ogre, and nobody else ever."""
         dm = self.desk()
         dm.evaluate(FALLS, LOW)
@@ -630,14 +633,11 @@ class TheDesk(Table):
         dm.click(".call-form button:text-is('Ask 3')")
         for who in ("Kim Ironhand", "Ann Ashdown"):
             dm.click(f"button[aria-label='{who} failed']")
-        held, slow = [], [True]
-        dm.route("**/api/events", lambda r: held.append(r) if r.request.method == "POST" and slow[0] else r.fallback())
+        # Not a line leaves the page by itself.
+        dm.route("**/api/events", lambda r: r.abort() if r.request.method == "POST" else r.fallback())
         dm.click(".call-open button:text-is('Apply to 3')")
         self.came(lambda: [self.disk("characters", who)["hp"]["current"] for who in ("kim", "ann")], [18, 18])
-        self.came(lambda: len(held), 1)
         self.assertEqual({c["name"]: c["hp"] for c in self.shared()["combatants"]}["Ogre"], 58)
-        slow[0] = False
-        held[0].continue_()
         # And the Story reads as it did.
         self.came(lambda: [(e["type"], e["payload"]["target"]) for e in self.story() if e["type"].startswith("damage_")],
                   [("damage_dealt", "Ogre"), ("damage_taken", "Kim Ironhand"), ("damage_taken", "Ann Ashdown")])
@@ -654,13 +654,15 @@ class TheDesk(Table):
         dm.click(".call-form button:text-is('Ask 3')")
         for who in ("Kim Ironhand", "Ann Ashdown"):
             dm.click(f"button[aria-label='{who} failed']")
-        dm.route("**/api/characters/ann**", lambda r: r.abort() if r.request.method != "GET" else r.fallback())
+        ann = self.sandbox.data / "characters" / "ann.json"
+        whole = ann.read_text(encoding="utf-8")
+        ann.write_text(whole[:40], encoding="utf-8")                # her file is damaged
         dm.click(".call-open button:text-is('Apply to 3')")
         self.shows(dm, "Apply to 1", ".call-open")
+        ann.write_text(whole, encoding="utf-8")
         self.assertIn("Ann Ashdown", dm.inner_text(".call-open"))
         self.came(lambda: self.disk("characters", "kim")["hp"]["current"], 18)
         self.assertEqual(self.disk("characters", "ann")["hp"]["current"], 28)
-        dm.unroute("**/api/characters/ann**")
         dm.click(".call-open button:text-is('Apply to 1')")
         self.came(lambda: self.disk("characters", "ann")["hp"]["current"], 18)
         self.assertEqual({c["name"]: c["hp"] for c in self.shared()["combatants"]}["Ogre"], 58)
@@ -677,14 +679,14 @@ class TheDesk(Table):
         dm.click("button[aria-label='Ann Ashdown failed']")
         self.came(lambda: len(((self.shared().get("call") or {}).get("answers")) or {}), 2)
         held, slow = [], [True]
-        dm.route("**/api/encounters/**", lambda r: r.fallback() if r.request.method == "GET" or not slow[0] else held.append(r))
+        dm.route("**/api/land", lambda r: r.fallback() if not slow[0] else held.append(r))
         dm.click(".call-open button:text-is('Apply to 2')")
         self.shows(dm, "Applying", ".call-open")
         self.assertTrue(dm.is_disabled(".call-open button:text-is('Applying')"))
         self.assertTrue(dm.is_disabled(".call-open button:text-is('Drop it')"))
         again = "() => import('/modes/dm/runner.js').then((m) => m.applyCall())"
         self.assertIsNone(dm.evaluate(again))
-        self.assertEqual(self.disk("characters", "ann")["hp"]["current"], 28)        # the table first
+        self.assertEqual(self.disk("characters", "ann")["hp"]["current"], 28)        # nobody before it is all written
         slow[0] = False
         for r in held:
             r.continue_()
@@ -694,7 +696,7 @@ class TheDesk(Table):
         self.assertEqual(dm.crashed, [])
 
     def test_a_fight_read_again_in_the_middle_hurts_nobody_twice(self):
-        """The sheet was saved and the fight was not, and another window's fight took its place."""
+        """It was all written and no answer came, and another window changed the fight meanwhile."""
         dm = self.desk()
         dm.evaluate(FALLS, LOW)
         self.fight(dm, ("Ogre", 1))
@@ -706,49 +708,49 @@ class TheDesk(Table):
         dm.click(".call-form button:text-is('Ask 2')")
         dm.click("button[aria-label='Ann Ashdown failed']")
         self.came(lambda: len(((self.shared().get("call") or {}).get("answers")) or {}), 2)
-        away = "**/api/encounters/**"
-        dm.route(away, lambda r: r.fallback() if r.request.method == "GET" else r.abort())
+        away = "**/api/land"
+        dm.route(away, lambda r: (r.fetch(), r.abort()))
         dm.click(".call-open button:text-is('Apply to 2')")
         self.came(lambda: self.disk("characters", "ann")["hp"]["current"], 18)
         shown = self.shared()
-        self.assertEqual(len(shown["call"]["targets"]), 2)
+        self.assertIsNone(shown["call"])
         # It did something there: a write with nothing new in it takes no place.
         next(c for c in shown["combatants"] if c["name"] == "Ogre")["conditions"] = ["Prone"]
         self.assertEqual(self.put("/api/encounters/current", {**shown, "edit": shown["edit"] + 1, "by": "other"}, token=self.dm).status // 100, 2)
+        self.until(dm, "() => !document.querySelector('.call-open')")   # the screen has read what is so
         dm.unroute(away)
-        self.shows(dm, "Apply to 1", ".call-open")                  # the ogre's blow was in the fight that was lost
-        self.assertNotIn("Ann Ashdown", dm.inner_text(".call-open"))
-        dm.click(".call-open button:text-is('Apply to 1')")
-        self.came(lambda: self.shared().get("call"), None)
-        self.assertEqual({c["name"]: c["hp"] for c in self.shared()["combatants"]}["Ogre"], 58)
+        dm.wait_for_timeout(600)
+        self.assertEqual([(c["hp"], c["conditions"]) for c in self.shared()["combatants"] if c["name"] == "Ogre"], [(58, ["Prone"])])
         self.assertEqual(self.disk("characters", "ann")["hp"]["current"], 18)
         self.assertEqual(dm.crashed, [])
 
     def test_a_hero_missed_while_another_save_is_open(self):
-        """The next save was asked before the sheet's own save failed: the DM is told what to put on by hand."""
-        dm = self.desk()
-        self.fight(dm, ("Ogre", 1))
-        self.cast("Ice Storm", {**BALL, "damage": [{"amount": 10, "type": "cold"}, {"amount": 4, "type": "bludgeoning"}]})
-        self.cast("Hold Person", HOLD)
-        self.until(dm, "() => document.querySelectorAll('.cast-call').length === 2")
-        dm.click("button[aria-label='Ask for the save against Ice Storm, cast by Kim Ironhand']")
-        dm.click(".call-who button:text-is('Ann Ashdown')")
-        dm.click(".call-form button:text-is('Ask 1')")
+        """The next save was asked before the sheet's own save failed: the DM is told what to put on by hand.
+        With no server, where one sheet is saved after the other: at a table it is one act."""
+        dm = self.alone(self.disk("characters", "kim"), self.disk("characters", "ann"))
+        self.press(dm, "Everyone")
+        self.press(dm, "Roll initiative & start")
+
+        def ask(damage):
+            self.press(dm, "Call for a save")
+            dm.click(".call-who button:text-is('Ann Ashdown')")
+            dm.fill("[data-keep^='call:dc']", "13")
+            if damage:
+                dm.fill("[data-keep^='call:damage']", damage)
+                dm.select_option("[data-keep^='call:type']", "cold")
+            dm.click(".call-form button:text-is('Ask 1')")
+        ask("14")
         dm.click("button[aria-label='Ann Ashdown made it']")
-        held, slow = [], [True]
-        dm.route("**/api/characters/ann**", lambda r: r.fallback() if r.request.method == "GET" else held.append(r) if slow[0] else r.abort())
+        dm.evaluate("() => { window.slow = true; }")
         dm.click(".call-open button:text-is('Apply to 1')")
-        self.came(lambda: len(held), 1)                             # her sheet is on its way
-        self.press(dm, "Ask for the save")
-        dm.click(".call-form button:text-is('Ask 1')")
-        self.shows(dm, "Hold Person", ".call-open")
-        slow[0] = False
-        for r in held:
-            r.abort()
-        self.told(dm, "Another save is open by now, so put it on by hand with Hit: Ann Ashdown 5 cold and 2 bludgeoning.")
+        self.until(dm, "() => window.out")                          # her sheet is on its way
+        ask("")
+        self.shows(dm, "Ann Ashdown", ".call-open")
+        dm.evaluate("() => { window.slow = false; }")
+        self.told(dm, "Another save is open by now, so put it on by hand with Hit: Ann Ashdown 7 cold.")
         self.assertFalse(dm.evaluate("() => window.said.some((t) => t.includes('still in the save'))"))
-        self.came(lambda: (self.shared().get("call") or {}).get("label"), "Hold Person")
-        self.assertEqual(self.disk("characters", "ann")["hp"]["current"], 28)
+        self.assertEqual(dm.locator(".call-one.is-waiting").count(), 1)     # the second save, and nobody has answered it
+        self.assertEqual(dm.evaluate("() => window.hpOf('ann')"), 28)
 
     def test_the_evasion_of_a_hero(self):
         rogue = {"classes": [{"class": "rogue", "subclass": None, "level": 9}]}

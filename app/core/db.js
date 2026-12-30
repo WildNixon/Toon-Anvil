@@ -172,7 +172,7 @@ async function pastEvents(have, incoming) {
     .sort((a, b) => String(a.ts || '').localeCompare(String(b.ts || '')));
 }
 
-function changedKeys(a, b) {
+export function changedKeys(a, b) {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== 'updatedAt'
     && !k.includes(',') && JSON.stringify(a[k]) !== JSON.stringify(b[k]));
 }
@@ -476,6 +476,9 @@ class ServerAdapter {
       err.damaged = body?.error === 'unreadable record';   // asking again will not mend it
       // 409: the record as it stands, for whoever has to try again.
       if (res.status === 409 && body?.record) err.stored = body.record;
+      // And of a save that was applied: whose records moved, and whose sheet is lost.
+      if (body?.moved) err.moves = body.moved;
+      if (body?.lost) err.lost = body.lost;
       throw err;
     }
     return res.json().catch(silent);
@@ -597,6 +600,17 @@ class ServerAdapter {
   buy(ask) {
     const body = JSON.stringify(ask);
     return again(() => this.#json('/api/buy', { method: 'POST', body, wait: 12000, keepalive: body.length < 15000 }), [500, 1500]);
+  }
+
+  /** Apply a save: the fight, the sheets and the Story at once, or none of it (tools/landing.py). Asked twice with one `act` it is one blow. */
+  async land(ask) {
+    try {
+      const out = await again(() => this.#json('/api/land', { method: 'POST', body: JSON.stringify(ask), wait: 12000 }), [500, 1500]);
+      return { ...out, heroes: Object.values(out.heroes || {}).map((h) => this.#newest(h)) };
+    } catch (err) {
+      for (const [id, hero] of Object.entries(err.moves?.heroes || {})) this.heroes.set(id, soundHero(hero));
+      throw err;
+    }
   }
 
   async appendEvents(events) {

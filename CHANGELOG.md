@@ -78,6 +78,13 @@ and are left as they are.
   is told there is no such file. No phone keeps it, and a browser that becomes a player's lets go of
   it. Playing alone or with no network works as before. The words are still in every copy of Toon
   Anvil, so who downloads the app can read them there; what you write yourself is in no copy.
+- **One press of Apply hurts everybody or nobody.** A page loaded again just after the DM applied a
+  save could leave the save closed and a hero unhurt. Now the fight, every sheet, the conditions of a
+  failed save and the lines in the Story go in one request, and the server writes all of it or none
+  (`/api/land`, `tools/landing.py`). When the answer is lost, the screen says it does not know, reads
+  the fight again, and a second press is the same press: nobody is hurt twice. The button says
+  "Applying" until the answer is there, and what the DM presses meanwhile is sent after it. With no
+  server, one sheet is still saved after the other.
 - The page Mechanics hears what another screen changes while it is being opened, as the other pages do.
 - **The last one of a thing is sold once.** Two phones could both buy it. Now the coin goes, the
   thing comes and the shop writes it down in one go, or none of it happens: who is too late keeps
