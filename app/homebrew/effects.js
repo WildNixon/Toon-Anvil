@@ -93,6 +93,20 @@ export const EFFECT_TYPES = {
     fields: { value: 'formula', unless: 'unlessWorn' },
     example: { value: 10 },
   },
+  half_proficiency: {
+    label: 'Half proficiency',
+    hint: 'Half the proficiency bonus for every skill the hero is not proficient in',
+    fields: {},
+    example: {},
+  },
+  // A question for the hero in Build. A class of the table's own asks more of them (class.js); here it is this one.
+  choice: {
+    label: 'Expertise',
+    hint: 'Skills in which the proficiency bonus counts twice. The player chooses them in Build, from the skills the hero is proficient in',
+    always: true,
+    fields: { count: 'picks' },
+    example: { key: 'expertise-gift', name: 'Expertise', from: 'expertise', count: [[1, 2]] },
+  },
   ability_set: {
     label: 'An ability score that is set',
     hint: 'Such as Strength 19 while it is worn. A score that is higher already is left alone',
@@ -320,6 +334,8 @@ export function describeEffect(effect) {
     case 'hp_bonus': return `${plus(effect)} Hit Points`;
     case 'spell_dc': return `${plus(effect)} to the spell save DC`;
     case 'speed_bonus': return `${Array.isArray(effect.value) ? `Feet of speed: ${plus(effect)}` : `${plus(effect)} feet of speed`}${effect.unless ? `, ${UNLESS_WORN[effect.unless] || effect.unless}` : ''}`;
+    case 'half_proficiency': return 'Half the proficiency bonus on skills without proficiency';
+    case 'choice': return effect.from === 'expertise' ? `Expertise in ${effect.only?.length ? effect.only.join(', ') : `${(effect.count || [[1, 1]]).map(([l, n], i) => (i ? `${n} from level ${l}` : n)).join(', ')} of the hero's skills`}` : effect.name || t.label;
     case 'ability_set':
       return `${(effect.ability || '').toUpperCase()} becomes ${effect.value} when it was lower`;
     case 'unarmed_strike':
@@ -433,6 +449,14 @@ export function effectProblems(effect, columns = []) {
       if (need('value', 'Say how many') && !isWhole(e.value, 2, 4)) bad('value', 'A whole number from 2 to 4');
       if (e.weapons !== undefined && e.weapons !== 'pact') bad('weapons', 'It counts for every attack');
       break;
+    // Other questions belong to a class and are checked there.
+    case 'choice':
+      if (e.from !== 'expertise') break;
+      need('key', 'Give it a name');
+      need('name', 'Give it a name');
+      if (!Array.isArray(e.count) || !e.count.length || !e.count.every((s, i) => Array.isArray(s) && isWhole(s[0], 1, 20) && isWhole(s[1], 1, 6) && (!i || s[0] > e.count[i - 1][0]))) bad('count', 'A whole number from 1 to 6');
+      if (e.only !== undefined && !(Array.isArray(e.only) && e.only.length)) bad('count', 'Name at least one skill');
+      break;
     case 'ac_bonus':
       if (need('value', 'Say how much') && !isWhole(e.value, 1, 5)) bad('value', 'A whole number from 1 to 5');
       break;
@@ -524,6 +548,6 @@ export function effectProblems(effect, columns = []) {
 
 /** Structural validation. Returns [] when the effect is well-formed. */
 export function validateEffect(effect, columns = []) {
-  if (!EFFECT_TYPES[effect?.type]) return [`unknown effect type "${effect?.type}"`];
+  if (!EFFECT_TYPES[effect?.type] || (effect.type === 'choice' && effect.from !== 'expertise')) return [`unknown effect type "${effect?.type}"`];
   return effectProblems(effect, columns).map((p) => p.code);
 }

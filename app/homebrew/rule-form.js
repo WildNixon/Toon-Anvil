@@ -43,7 +43,7 @@ const LABELS = {
   rollTable: 'Table', response: 'What it does', replaces: 'In place of the pool of that name that the class has',
   gives: 'What the friends get', amount: 'How much', to: 'How many friends', feet: 'Within this many feet', when: 'When it happens', lasts: 'How long it lasts',
   react: "It takes the hero's Reaction", once: 'Only on the first hit of each turn', self: 'The hero gets it too', conc: 'Only while the hero concentrates on it',
-  abilities: 'Only these saves. None ticked means all', weapons: 'For', unless: 'Only when',
+  abilities: 'Only these saves. None ticked means all', weapons: 'For', unless: 'Only when', count: 'How many skills',
 };
 const labelOf = (field, kind, type) => (kind === 'rollMode' ? 'The hero rolls with'
   : field === 'value' && type === 'ability_set' ? 'The score'
@@ -116,7 +116,7 @@ export function ruleLine(effect, have) {
 
 /** What the sheet does not do with this rule, in words, or null. */
 export function idleWords(e, have) {
-  if (!EFFECT_TYPES[e.type]) return 'This kind of rule cannot be changed here';
+  if (!EFFECT_TYPES[e.type] || (e.type === 'choice' && e.from !== 'expertise')) return 'This kind of rule cannot be changed here';
   if (e.requiresToggle && !stanceWords(e.requiresToggle, have)) return `It waits for a stance that this ${have.called || 'subclass'} does not have, so it does nothing`;
   switch (e.type) {
     case 'proficiency': {
@@ -179,6 +179,8 @@ export function begin(type, feature, have) {
     delete effect.range; delete effect.forcedMove;
     if (type === 'action_option') effect.save = null;
   }
+  // Two features that ask the same are two questions.
+  if (type === 'choice') Object.assign(effect, { key: `expertise-${slug(feature.id || feature.name)}`, name: 'Expertise', count: [[Number(feature.level) || 1, 2]] });
   if (type === 'ability_substitution') effect.scope = ['save_dc'];
   if (type === 'resource') Object.assign(effect, { max: 'pb' });
   if (type === 'trigger') effect.rollTable = have.tables[0] || null;
@@ -310,6 +312,7 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
       (v) => { set(field, v || null); then?.(v); });
     switch (kind) {
       case 'number': case 'number?': return number(e[field], (v) => set(field, v ?? undefined), { min: 0 });
+      case 'picks': return number(e.count?.at(-1)[1], (v) => { delete e.only; set('count', [[e.count?.[0][0] || 1, v]]); }, { min: 1 });
       case 'ability': return opt(ABILITY, e[field] ? null : 'Choose one');
       case 'ability?': return opt(ABILITY, field === 'ability' ? 'The best the hero has' : 'None');
       case 'damageType?': return opt(pairs(DAMAGE), 'The same as the weapon');

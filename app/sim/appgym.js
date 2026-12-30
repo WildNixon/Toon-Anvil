@@ -2877,7 +2877,8 @@ export const SUITES = [
             always_prepared_spells: (d) => d.grantedSpells, roll_table: (d) => d.rollTables, toggle: (d) => d.toggles,
             trigger: (d) => d.triggers, reaction_option: (d) => d.reactions, initiative_bonus: (d) => d.initiative, extra_attacks: (d) => d.attacksPerAction,
             attack_bonus: (d) => d.attacks[0].attackBonus, damage_bonus: (d) => d.attacks[0].damageBonus, hp_bonus: (d) => d.hp.max,
-            spell_dc: (d) => d.saveDcs[0].saveDc, speed_bonus: (d) => d.speeds.walk };
+            spell_dc: (d) => d.saveDcs[0].saveDc, speed_bonus: (d) => d.speeds.walk,
+            half_proficiency: (d) => d.skills.arcana.mod, choice: (d) => d.choices.map((x) => x.key) };
           // Help for friends has no place on the hero's own sheet. It is played in the test fights, and it says so before and after it is picked.
           const { inert } = await import('./executable.js');
           const help = begin('friend_help', feature, whatItHas(brew(), sources)).effect;

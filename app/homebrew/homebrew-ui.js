@@ -1523,14 +1523,15 @@ function redrawAt(at) {
 /** Draw, and put the focus on the first thing to fill in. */
 function intoForm(id) {
   draw();
-  [...container.querySelectorAll('.rule-form [data-keep]')].find((n) => n.dataset.keep.startsWith(`rule:${id}:`))?.focus();
+  // A kind with nothing to fill in has its buttons alone.
+  ([...container.querySelectorAll('.rule-form [data-keep]')].find((n) => n.dataset.keep.startsWith(`rule:${id}:`)) || container.querySelector('.rule-form button'))?.focus();
 }
 
 /** One rule in words, with a tick to say whether it counts. */
 function ruleRow(s, at, have, f) {
   const on = isOn(s);
   const words = ruleLine(s.effect, have);
-  const known = EFFECT_TYPES[s.effect.type];
+  const known = EFFECT_TYPES[s.effect.type] && !(s.effect.type === 'choice' && s.effect.from !== 'expertise');
   const changed = s.was && !(same(s.was.effect, s.effect) && s.was.on === on);
   const small = (text, cls) => (text ? el('small', { class: cls }, text) : null);
   const button = (label, onClick, key) => el('button', {

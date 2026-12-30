@@ -678,7 +678,12 @@ export function derive(character, sources = {}) {
     const own = saveDcs.find((x) => x.name === e._from?.className) || casting || saveDcs[0];
     return { ...e, from: e._from?.name, ...(e.save ? { saveDc: own?.saveDc ?? null } : {}) };
   });
-  const reactions = byType('reaction_option').map((e) => ({ ...e, from: e._from?.name }));
+  // "1d10 + dex" off the damage, as a number the fight can throw. Plain dice stay as they are.
+  const lessOf = (e) => { const said = e.response?.dice;
+    if (typeof said !== 'string' || !/[a-z]{2,}/i.test(said)) return e;
+    const dice = said.match(/\d*d\d+/gi) || [];
+    return { ...e, response: { ...e.response, dice: [...dice, Math.max(0, amount({ _from: e._from }, said.replace(/\d*d\d+/gi, '0')))].join(' + ') } }; };
+  const reactions = byType('reaction_option').map((e) => ({ ...lessOf(e), from: e._from?.name }));
   const rollTables = byType('roll_table').map((e) => ({ ...e, from: e._from?.name }));
   const triggers = byType('trigger').map((e) => ({ ...e, from: e._from?.name }));
   const choices = picks.list;

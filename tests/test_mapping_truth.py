@@ -122,7 +122,7 @@ console.log(JSON.stringify([
             ["fighter", 3, "**Growl.** As an action, one creature must make a Wisdom saving throw or be frightened.\n\n**Bite.** One creature takes 2d6 cold damage."],
             ["fighter", 3, "**Growl.** As an action, one creature must make a Wisdom saving throw or be frightened.\n\n**Doze.** You sleep well."],
         )
-        self.assertEqual([[e["type"] for e in g["on"]] for g in got], [[], [], ["action_option"]])
+        self.assertEqual([[e["type"] for e in g["on"]] for g in got], [[], ["action_option"], ["action_option"]], "under headings of their own the first is a button, and only the first")
 
     def test_the_names_in_a_table_of_spells(self):
         got = ask("""
@@ -163,7 +163,8 @@ class TheBundledClasses(unittest.TestCase):
     CONDITIONS = {"Intimidating Presence": ["frightened"], "Stunning Strike": ["stunned"], "Abjure Foes": ["frightened"]}
     SAVES = {"Intimidating Presence": "wis", "Land's Aid": "con", "Abjure Foes": "wis"}
     # Simply on for the hero, so a wrong one stands on the sheet all day.
-    ALWAYS = ("damage_rider", "resistance", "immunity", "condition_immunity", "crit_range", "ac_formula", "unarmed_strike", "speed_grant")
+    ALWAYS = ("damage_rider", "resistance", "immunity", "condition_immunity", "crit_range", "ac_formula", "unarmed_strike", "speed_grant",
+              "initiative_bonus", "save_bonus", "attack_bonus", "damage_bonus", "hp_bonus", "ac_bonus", "spell_dc", "speed_bonus", "extra_attacks", "half_proficiency", "choice")
 
     def test_nothing_false_is_taken_of_them(self):
         got = ask("""
