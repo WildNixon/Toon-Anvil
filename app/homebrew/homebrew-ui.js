@@ -18,6 +18,7 @@ import { authHeaders } from '../core/session.js';
 import { bookWords, bring, doorPanel, fromBook, kindWords, useDoor } from './door.js';
 import { blankBrew, contentRow, headFields, leftRows, missing, placeOf, underFeatures, wordsForm } from './correct.js';
 import { idFor, understand } from './reader.js';
+import { guessedFirst, leftoverRow, leftoverWords, misfiledIn, misfiledWords } from './leftovers.js';
 import {
   blankOrigin, bundledSubclasses, finishedOrigin, isOrigin, openOrigin, originLacks, originLine, originReview, originTouched, otherKindThere, PICKED_AT, readOrigin, removeWords,
   takenWords, toolsHere,
@@ -367,12 +368,14 @@ function dropPanel() {
       head.append(el('span', { style: 'flex:1;font-size:13px' }, doc.document));
       head.append(el('span', { class: 'muted', style: 'font-size:11px' },
         doc.why === 'twin' ? 'Here already, under another name' : doc.why === 'game' ? 'For another game' : (kindWords(doc.contents) || 'Nothing found in it') + (doc.stale || doc.gone ? ', read by an older reader' : '')));
+      const wrong = misfiledIn(doc.document, doc.other);
+      if (wrong) head.append(el('span', { class: 'chip', title: 'Parts that read like something else than they are filed as' }, `${wrong} to look at`));
       if (doc.subclasses?.length) head.append(balanceButton(doc.document, () => itemsOfBook(doc.document)));
       panel.append(head);
 
       if (open) {
         const box = el('div', {
-          style: 'margin:4px 0 10px 16px;max-height:280px;overflow-y:auto',
+          style: 'margin:4px 0 10px 16px;max-height:max(280px,60vh);overflow-y:auto',
         });
         const q = dropFilter.trim().toLowerCase();
         const subs = (doc.subclasses || [])
@@ -488,10 +491,12 @@ function dropPanel() {
             `${KIND_LABEL[kind] || kind} (${rows.length})`));
           if (TO_READ.has(kind)) box.append(el('p', { class: 'muted', style: 'font-size:12px' }, kind === 'rule'
             ? 'The book brings these rules. None of them is switched on: read them here, and agree on them at your table.'
-            : kind === 'unclassified' ? 'What is in none of the lists of this book. You can read it here.'
+            : kind === 'unclassified' ? leftoverWords(doc.document, rows)
               : isOrigin({ kind }) ? 'Open the review of one, look it over and save it: Build then has it, marked "(homebrew)". You can read them here too.' : 'Build cannot use these yet. You can read them here.'));
+          const misfiled = kind === 'unclassified' ? null : misfiledWords(doc.document, rows, kind);
+          if (misfiled) box.append(el('p', { class: 'is-warn', style: 'font-size:12px' }, misfiled));
           if (kind === 'spell') box.append(...allSpellsRow(doc, rows.length));
-          for (const [i, r] of rows.entries()) {
+          for (const [i, r] of guessedFirst(doc.document, rows, kind)) {
             const nth = rows.slice(0, i).filter((x) => x.title === r.title && x.page === r.page).length;
             const row = el('div', { style: ROW });
             row.append(el('span', { class: 'chip' }, kind === 'unclassified' ? 'other' : kind.replace(/_/g, ' ')));
@@ -505,7 +510,7 @@ function dropPanel() {
             if (TO_READ.has(kind)) {
               row.append(el('button', { class: 'act small', 'aria-label': `Read ${r.title}`, 'aria-expanded': 'false',
                 onClick: (e) => readBelow(e.target, row, `/library/extracted/${doc.document}/${kind}.json`, i, r.title) }, 'Read'));
-              box.append(row);
+              box.append(...leftoverRow(doc.document, r, row, leftoverTools(doc.document, kind, i, r, nth)));
               continue;
             }
             row.append(el('button', {
@@ -516,7 +521,7 @@ function dropPanel() {
               }),
             }, 'Parse'));
             if (kind === 'spell') row.append(el('button', { class: 'act ghost small', 'aria-label': `Open ${r.title} in the spell maker`, onClick: () => spellToMaker(doc.document, i, r.title) }, 'Open in the spell maker'));
-            box.append(row);
+            box.append(...leftoverRow(doc.document, r, row, leftoverTools(doc.document, kind, i, r, nth)));
           }
         }
 
@@ -613,7 +618,19 @@ function allSpellsRow(doc, n) {
   was.left?.length ? el('ul', { style: 'font-size:13px' }, was.left.map((words) => el('li', {}, words))) : null].filter(Boolean);
 }
 
-/** Ingest one drop-folder file through the right adapter. */
+/** What a part that no list took, or a wrong one, can be opened with (leftovers.js). */
+function leftoverTools(book, kind, i, r, nth) {
+  const url = `/library/extracted/${book}/${kind}.json`;
+  return { kind, draw, stageAll, saved: readOwn,
+    fetchPart: async () => {
+      const res = await fetch(`${serverBase()}${url}`, { headers: authHeaders() });
+      if (!res.ok) throw new Error('the book did not answer');
+      return theOne(await res.json(), i, r.title);
+    },
+    openFeat: () => openRow('feat', url, i, book, r.title, `p${r.page} ${nth}`),
+    toSpell: async (record, missing) => (await import('../modes/dm/shared.js')).openInWorld('spells', { name: record.name, from: 'record', record, missing }) };
+}
+
 /** The words of one entry of a book, under its row; a second press puts them away. */
 async function readBelow(button, row, url, index, name) {
   const open = button.getAttribute('aria-expanded') === 'true';
@@ -631,6 +648,7 @@ async function readBelow(button, row, url, index, name) {
   } catch { text.textContent = await noAnswer('It could not be read. Try it again.'); }
 }
 
+/** Ingest one drop-folder file through the right adapter. */
 async function ingestDropFile(f) {
   if (f.kind !== 'content' && f.kind !== 'subclass' && f.kind !== 'subclass-merge' && f.kind !== 'pdf') {
     // The same readers as for a file that is dropped.

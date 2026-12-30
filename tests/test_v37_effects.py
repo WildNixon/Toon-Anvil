@@ -161,6 +161,22 @@ class AtTheTable(Effects):
         self.told(bob, "Bless is still there")
         self.came(lambda: self.has("bob"), ["Bless"])
 
+    def test_the_keys_stay_with_the_sheet_when_its_button_is_gone(self):
+        self.table()
+        ann = self.phone("ann", self.ann)
+        self.cast(ann, level=1)
+        self.pick(ann, "Bob")
+        ann.click("#modes [data-place='now']")
+        you(ann)
+        # The focus is lost just while the press is being done: the note stands in the sheet and on the page behind it.
+        ann.evaluate("""() => { const b = [...document.querySelectorAll('.action-sheet button')].find((n) => n.innerText.trim() === 'Let it go');
+          b.addEventListener('click', () => setTimeout(() => document.activeElement.blur())); b.focus(); b.click(); }""")
+        self.shows(ann, "I still have it", ".action-sheet")
+        ann.wait_for_timeout(300)
+        self.assertFalse(ann.evaluate("Boolean(document.activeElement.closest('main'))"), "the keys went behind the sheet")
+        ann.keyboard.press("Escape")
+        ann.wait_for_selector(".action-sheet", state="detached", timeout=3000)
+
     def test_the_reply_is_lost_and_it_still_arrives_once(self):
         self.table()
         ann, bob = self.phone("ann", self.ann), self.phone("bob", self.bob)

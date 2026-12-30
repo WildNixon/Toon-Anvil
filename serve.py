@@ -4343,6 +4343,7 @@ class Handler(SimpleHTTPRequestHandler):
             # Which shelf category (if any) each extraction belongs to, so the
             # workshop can badge a document without a second request.
             tools_on_path()
+            import leftovers                                   # noqa: PLC0415
             import shelf as shelf_mod                          # noqa: PLC0415
             cat_by_doc = {}
             # Books whose PDF is still here, so that they can be read again.
@@ -4389,12 +4390,15 @@ class Handler(SimpleHTTPRequestHandler):
                         except ValueError:
                             continue
                         if isinstance(rows, list) and rows:
+                            # What a part that no list took looks like, and one that reads like another kind than it is filed as: a guess, for the DM to say yes or no to.
+                            looks = leftovers.looks(f, rows, kind)
                             other[kind] = [
                                 {"title": r.get("title") or "(untitled)",
                                  "chars": len(r.get("text") or ""),
                                  "confidence": r.get("confidence"),
-                                 "page": r.get("page")}
-                                for r in rows
+                                 "page": r.get("page"),
+                                 **({"looks": like} if like else {})}
+                                for r, like in zip(rows, looks)
                             ]
 
                     seen = shelf_mod.found_in({"outputDir": str(d)})
