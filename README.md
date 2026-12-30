@@ -877,7 +877,7 @@ Two rules keep it honest:
 - **The coverage bar rises when the suite grows.** A fixed bar goes green
   forever while the ratio of tested to shipped quietly falls.
 
-**Include UI tier** drives the real app the way a person does — 78 journeys
+**Include UI tier** drives the real app the way a person does — 79 journeys
 that click, type, and then check what the *screen* says. It builds a
 character, levels it, damages it, rests it off, toggles conditions, generates
 a shop and buys something, is given a thing and told later what it is, runs an
