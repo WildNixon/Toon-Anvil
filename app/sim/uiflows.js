@@ -3734,10 +3734,11 @@ export const FLOWS = [
         try { parsed = JSON.parse(captured); } catch { /* leave null */ }
         c.ok(!!parsed, 'the bundle is valid JSON');
         // With a thing in the drawer, left there by a_veiled_gift, it goes out as a
-        // backup with a number: an older app would drop the drawer without a word.
+        // backup with a number: an older app would drop the drawer without a word. So does a
+        // campaign that keeps how its book is written: an older app would hand it to a phone.
         const made = parsed?.records || parsed || {};
         c.eq([parsed?.kind || parsed?.format, parsed?.version],
-          made.drawer?.length ? ['toon-anvil-backup', 4] : ['toon-anvil-sandbox', undefined], 'the bundle identifies itself');
+          made.campaigns?.some((x) => x.voice) ? ['toon-anvil-backup', 7] : made.drawer?.length ? ['toon-anvil-backup', 4] : ['toon-anvil-sandbox', undefined], 'the bundle identifies itself');
         c.ok((made.characters || []).length > 0,
           'the bundle carries the characters made here');
       }

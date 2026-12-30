@@ -151,6 +151,25 @@ class Heights(Screens):
     def way(self, page):
         return page.locator(".heights-way > :is(button, [aria-current])").all_inner_texts()
 
+    def test_campaign_opened_before_the_first_choice_is_saved(self):
+        """It opens at the world, for no scene was chosen yet, and goes to the place once the choice is saved."""
+        camp = self.disk("campaigns", "c")
+        camp.pop("screen", None)
+        self.keep("campaigns", camp)
+        page = self.page(role="dm")
+        page.goto(f"{self.base}/#dm-screen/out")
+        page.wait_for_selector("[data-keep='scr:scene']")
+        held = []
+        page.route("**/api/campaigns/c*", lambda r: held.append(r) if r.request.method == "PUT" and not held else r.fallback())
+        page.select_option("[data-keep='scr:scene']", "cellar")
+        page.locator("#modes [data-place]", has_text="Campaign").first.click()
+        page.wait_for_selector("[data-keep='height:world'][aria-pressed='true']")
+        self.assertTrue(held)
+        for r in held:
+            r.continue_()
+        page.wait_for_selector("[data-keep='height:place'][aria-pressed='true']")
+        self.assertTrue(page.url.endswith("/place/cellar"), page.url)
+
     def test_down_to_a_place_and_up_again(self):
         page = self.at()
         self.stands(page, "The world", "world")

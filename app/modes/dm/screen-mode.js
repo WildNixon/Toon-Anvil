@@ -287,13 +287,16 @@ async function pickScene(id) {
   if (!page) return;
   forgetWriting();
   forgetThing();
-  const was = stand().scene?.id;        // the first one, when none was ever chosen
+  const { onStage, scene: stood } = stand();
+  const was = stood?.id;            // the first one, when none was ever chosen
   // A page that is not of the open adventure: the one it is of opens with it, or else it would be no scene at all.
   const { scenes } = scenesIn(pagesOf(kept.all(), campaign), standsIn().root);
   const root = scenes.some((p) => p.id === id) ? {} : { root: page.within || 'own' };
   if (!await openAs({ ...root, scene: id })) return;
   // Campaign was at the place of the last one, so it goes along.
-  if (mine.tab === 'campaign' && was !== id && getState().deep === heightPath({ h: 'place', id: was })) goHeight('place', id);
+  // So it does when Campaign was opened before the very first choice was saved: it began at the world.
+  const deep = getState().deep;
+  if (mine.tab === 'campaign' && ((was !== id && deep === heightPath({ h: 'place', id: was })) || (!onStage && deep === 'world'))) goHeight('place', id);
   // While it runs, a scene opens on the tab it is played on. A fight that is on stays in sight.
   if (getState().run && !fight.started) go(opensOn(page));
 }

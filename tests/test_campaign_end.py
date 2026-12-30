@@ -359,6 +359,7 @@ class Beside(Two):
             except Died:
                 finished = False
             together._left.clear()               # another run of the server knows nothing of this one
+            ending._known.clear()                # or one step less, when the disk gives a file its old number again
             serve.finish_acts()
             if (folder / "campaigns" / "c.json").exists():
                 self.assertEqual(self.files(), was, f"step {n}")

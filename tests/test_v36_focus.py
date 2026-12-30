@@ -361,6 +361,9 @@ class Volume(Screens):
         page.evaluate("""() => { window.started = []; const real = AudioBufferSourceNode.prototype.start;
           AudioBufferSourceNode.prototype.start = function (...a) { if (this.buffer.length > 1) window.started.push(this.buffer.length); return real.apply(this, a); }; }""")
         box = page.locator("#volume")
+        # The cards of Settings that ask the server first are drawn when it has answered: not under the drag.
+        page.wait_for_function("""() => { const now = document.querySelector('#volume'); if (window.wasBox !== now) { window.wasBox = now; window.since = performance.now(); }
+          return performance.now() - window.since > 700; }""")
 
         def drag(to):
             box.scroll_into_view_if_needed()
