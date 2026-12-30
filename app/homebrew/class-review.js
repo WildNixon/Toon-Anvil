@@ -170,7 +170,7 @@ function letGo(o, c) {
 function leftOut(o, at, draw) {
   if (!o._left?.length) return null;
   return el('div', { class: 'hb-left' }, el('details', { 'data-keep': `${at}:left` },
-    el('summary', {}, `${o._left.length} ${o._left.length === 1 ? 'part' : 'parts'} of the page not taken in: the level table does not name ${o._left.length === 1 ? 'it' : 'them'}`),
+    el('summary', {}, `${o._left.length} ${o._left.length === 1 ? 'part' : 'parts'} of the page not taken in: ${o._table ? `the level table does not name ${o._left.length === 1 ? 'it' : 'them'}` : 'it looks like the title over the subclasses'}`),
     el('p', {}, 'What belongs to a subclass comes in as a page of its own, once this class is saved. What belongs to the class is taken in here.'),
     o._left.map((f) => el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, `L${f.level} ${f.name}`),
       small('Take it in', () => { o._left = o._left.filter((x) => x !== f); o.features.push(benchedPart(o, f)); draw(); }, { 'aria-label': `Take in ${f.name}` })))));
