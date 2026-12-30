@@ -149,11 +149,16 @@ class TheDesk(Table):
         self.came(lambda: self.disk("characters", "kim").get("toGive") or [], [])
         dm.wait_for_timeout(300)
         self.assertEqual(dm.locator(".cast-owed").count(), 0)
-        # Its turn ends: the save again, against the DC of the caster's sheet.
+        # Its turn ends: the save again, against the DC of the caster's sheet. Left for a round, it is still one.
         self.up(dm, "Bandit")
         self.assertEqual(dm.locator(".again-call").count(), 0)
         self.press(dm, "Next turn")
         self.shows(dm, "Bandit saves again against Hold Person: WIS save DC 14", ".again-call")
+        self.press(dm, "Next turn")
+        self.up(dm, "Bandit")
+        self.press(dm, "Next turn")
+        self.shows(dm, "Ogre's turn", ".fight-now")
+        self.assertEqual(dm.locator(".again-call").count(), 1)
         shoot(dm, "again", ".again-call")
         dm.reload()
         self.shows(dm, "Bandit saves again", ".again-call")

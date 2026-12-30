@@ -1213,8 +1213,9 @@ const upId = () => (state.started ? state.combatants[state.turn]?.id ?? null : n
 /** What the top of the fight says about the turn that just began. */
 function noteStep(did) {
   const { [did?.to.id]: waited, ...next } = state.notes?.next || {};
+  const due = did?.from ? dueNow(did.from, did.ended) : [];
   noted(did ? rules3.stepLines(did, nameOf, stillFrom) : [], did ? waited : state.notes?.id === upId() ? state.notes?.kept : '', next,
-    [...(state.notes?.again || []), ...(did?.from ? dueNow(did.from, did.ended) : [])]);
+    [...(state.notes?.again || []).filter((x) => find(x.on) && !due.some((y) => y.id === x.id)), ...due]);     // one nobody asked waits as one
 }
 /** What says on an effect that its bearer saves again as their turn ends. Three saves in a row are the DM's to count. */
 const SAVES_AGAIN = /\bsave again at the end of each of your turns\b|\bwhen you fail the save at the end of your turn\b/i;
@@ -1237,7 +1238,7 @@ export function dropAgain(id) {
   const { again = [], lines = [], kept, next } = state.notes || {};
   if (again.some((x) => x.id === id)) noted(lines.filter((x) => x !== kept), kept, next, again.filter((x) => x.id !== id));
 }
-/** They made it: what they saved against is over. Answers its name. */
+/** They made it: what they saved against is over. */
 async function endAgain(x) {
   for (const id of x.timers || []) await endEffect(id); // eslint-disable-line no-await-in-loop
   if (!x.effect) return;
@@ -1737,13 +1738,14 @@ export async function applyCall(statOf = (c) => c.stat || null, atTable = () => 
     if (call.lays) await layFailed(call, done, statOf);
     if (call.again && done.length) {
       dropAgain(call.again.id);
-      for (const d of done) if (d.pass) { await endAgain(call.again); d.ends = call.again.label; } // eslint-disable-line no-await-in-loop
+      for (const d of done.filter((x) => x.pass)) {
+        try {
+          await endAgain(call.again);                     // eslint-disable-line no-await-in-loop
+          d.ends = call.again.label;
+        } catch (err) { toast(`${call.again.label} could not be taken off ${d.name}, take it off by hand: ${err.message || err}`, 'bad'); }
+      }
     }
     return done;
-  } catch (err) {
-    if (applying.get(call.id)) throw err;
-    toast(String(err.message || err), 'bad');            // the save has landed: only what comes after it did not
-    return [];
   } finally { applying.delete(call.id); landing.delete(event); }
 }
 
