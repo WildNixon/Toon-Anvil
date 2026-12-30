@@ -7,7 +7,7 @@
  * purse and the shelf allow, and is worked out anew whenever either changes.
  */
 
-import { cap, el, getState, sources } from '../../core/store.js';
+import { cap, el, getState, sources, toast } from '../../core/store.js';
 import { consumable } from '../../core/charges.js';
 import { hourWords } from '../../core/worldtime.js';
 import { currentRegion, priceModFor } from '../../core/campaign.js';
@@ -100,7 +100,10 @@ function buySheet(p, at, key) {
       // "Weapon, +1" is asked about in a sheet of its own, and there is only ever one.
       const asks = item.kind === 'magic' && (!p.books || unmade(item, p.books));
       if (asks) done(true); else sheetToo();
-      const bought = await p.buy(item, prices.slice(0, n)).catch(() => null);
+      // Null at once: it was pressed before, in a sheet that was closed since.
+      const going = p.buy(item, prices.slice(0, n));
+      if (!going) toast(`${item.name} is still being bought. Wait a moment.`);
+      const bought = await Promise.resolve(going).catch(() => null);
       busy = false;
       if (asks) return;
       if (bought) done(true); else sheetToo();
