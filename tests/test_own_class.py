@@ -11,6 +11,7 @@ import json
 import unittest
 
 import tests.test_words as words
+from tests.doors import hero_page, hub, spell_card
 from tests.own_class_pages import LAMPLIGHTER, STOKER, TINKER, level_table
 from tests.test_items import NODE, ask
 from tests.test_link import hero
@@ -490,8 +491,11 @@ class AtTheTable(Origins):
         self.keep("homebrew", shielded())
         self.keep("characters", kim(5))
         page = self.open("sheet")
-        self.shows(page, "Coil Limit 3", "main")
-        self.shows(page, "Coil Die d6", "main")
+        page.click("[data-keep='hero:who']")
+        self.shows(page, "Coil Limit 3", ".action-sheet")
+        self.shows(page, "Coil Die d6", ".action-sheet")
+        page.click(".sheet-x")
+        hero_page(page, "features")
         self.shows(page, "3 at once", "main")
         page.locator(".stone-line .gem-row").first.click()
         self.shows(page, "Spend Coils: how many?")
@@ -500,10 +504,9 @@ class AtTheTable(Origins):
         self.shows(page, "on 2d6")
         page.click("button[aria-label='Give back one: Coils']")
         self.came(lambda: (self.kim().get("resourceState") or {}).get("Coils"), 4)
-        page.click("main button:text-is('Short rest')")
-        page.wait_for_timeout(300)
-        if page.locator("dialog button, .sheet-actions button").count():
-            page.locator("dialog button, .sheet-actions button").first.click()
+        hub(page)
+        page.click("[data-door='rest']")
+        page.click(".action-sheet button:text-is('Short rest')")
         self.came(lambda: (self.kim().get("resourceState") or {}).get("Coils", 5), 5)
         self.assertEqual(page.crashed, [])
 
@@ -514,10 +517,14 @@ class AtTheTable(Origins):
         token = self.seat("Kim", "kim")
         page = self.open("sheet", token=token)
         page.set_viewport_size({"width": 390, "height": 844})
+        hero_page(page, "features")
         self.shows(page, "Coils", "main")
-        page.click("main button:text-is('Spells')")
-        self.shows(page, "Cast (1 die)", "main")
-        page.locator("main button", has_text="Cast (3 dice)").first.click()
+        hero_page(page, "spells")
+        spell_card(page, "Shield")
+        self.assertEqual(page.inner_text(".action-sheet .f-main"), "Cast at level 1, 1 die")
+        page.click(".sheet-x")
+        spell_card(page, "Fly")
+        self.press(page, "Cast at level 3, 3 dice", ".action-sheet")
         page.locator("button:text-is('Give it')").click()
         self.came(lambda: (self.kim().get("resourceState") or {}).get("Coils"), 2)
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
@@ -530,6 +537,7 @@ class AtTheTable(Origins):
         self.keep("characters", kim(5))
         self.host()
         page = self.open("sheet", token=self.seat("Kim", "kim"))
+        hero_page(page, "features")
         self.shows(page, "Coils", "main")
         names = "async () => (await import('/core/store.js')).getState().homebrew[0].spellList.map((s) => s.name)"
         self.assertEqual(page.evaluate(names), ["Shield"])

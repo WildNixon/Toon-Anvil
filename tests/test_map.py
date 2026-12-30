@@ -237,7 +237,7 @@ class OnTheTable(Drawn):
         self.fight(0)
         phone = self.open("table", token=self.kim)
         first = self.wire(phone)
-        phone.get_by_role("tab", name="The map").or_(phone.locator("button:text-is('The map')")).first.click()
+        phone.click("[data-door='map']")
         self.drawn(phone)
         phone.wait_for_timeout(300)
         self.assertEqual(len([p for p in self.paths(first) if "/picture" in p]), 1)
@@ -262,25 +262,30 @@ class OnTheTable(Drawn):
         phone.wait_for_function("() => parseFloat(document.querySelector('.map-pin').style.left) > 11")
         desk.wait_for_timeout(500)
         self.assertTrue([p for p in self.paths(moved) if "/maps/map-c?changed=pins" in p], "it was saved")
-        self.assertLess(self.size(moved), 20_000)
+        # Not the rulebook: Campaign is on the one screen now, which reads the spells once.
+        self.assertLess(self.size([r for r in moved if "/data/compendium/" not in r.url]), 20_000)
         self.assertLess(self.size(seen), 20_000)
         self.assertEqual(len(base64.b64decode(self.disk("maps", "map-c")["image"].split(",")[1])),
                          len(png(1000, 1000)))
         # With the server gone, the map stays through a redraw.
+        self.press(phone, "Later", ".card-up")                  # that there is a fight
         phone.route("**/api/**", lambda r: r.abort())
-        phone.locator("button:text-is(\"Everyone's numbers\")").first.click()
-        phone.locator("button:text-is('The map')").first.click()
+        phone.click(".f-back")
+        phone.click("[data-door='numbers']")
+        phone.click(".f-back")
+        phone.click("[data-door='map']")
         self.drawn(phone)
         phone.unroute("**/api/**")
         # And after a reload it is there again.
         phone.reload()
-        phone.locator("button:text-is('The map')").first.click()
+        phone.click("[data-door='map']")
         self.drawn(phone)
         self.assertEqual(phone.crashed + desk.crashed, [])
 
     def test_a_browser_that_left_cannot_open_the_picture_again(self):
         self.keep("maps", a_map())
         phone = self.open("table", token=self.kim)
+        phone.click("[data-door='map']")
         self.drawn(phone)
         url = self.get("/api/maps/map-c", token=self.kim).body["picture"]["url"]
         ask = """([url, seat]) => fetch(url, { headers: seat ? { 'X-Toon-Token': seat } : {} })
@@ -294,6 +299,7 @@ class OnTheTable(Drawn):
     def test_an_older_svg_map_still_shows_and_not_as_the_app(self):
         self.keep("maps", a_map(image=data_url(SVG.encode(), "image/svg+xml")))
         phone = self.open("table", token=self.kim)
+        phone.click("[data-door='map']")
         self.drawn(phone)
         self.assertTrue(phone.get_attribute(".map-img", "src").startswith("data:image/svg+xml"))
 
@@ -302,6 +308,7 @@ class OnTheTable(Drawn):
         phone = self.page(token=self.kim, last="kim")
         phone.route("**/picture?**", lambda r: r.abort())
         phone.goto(f"{self.base}/#table")
+        phone.click("[data-door='map']")
         self.shows(phone, "The picture of the map did not load.", "main")
         phone.unroute("**/picture?**")
         self.press(phone, "Try again")
@@ -311,6 +318,7 @@ class OnTheTable(Drawn):
         self.big([pin("mill", label="Old mill", kind="location", x=0.2, y=0.2, note="")])
         desk = self.open("dm-deck", role="dm", token=self.dm)
         phone = self.open("table", token=self.kim)
+        phone.click("[data-door='map']")
         for page in (desk, phone):
             self.drawn(page)
             page.locator(".map-pin").focus()

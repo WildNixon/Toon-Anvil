@@ -340,6 +340,7 @@ class Prep(Screens):
         phone.wait_for_timeout(700)
         self.assertEqual(phone.locator(".handout").count(), 0, "once")
         phone.evaluate("() => { location.hash = '#chronicle'; }")
+        phone.click("[data-door='dm']")
         self.shows(phone, "And it rained.", ".chron-recaps")
 
     def soon(self):
@@ -353,6 +354,9 @@ class Prep(Screens):
         self.came(lambda: (self.disk("campaigns", "c").get("nextSession") or {}).get("place"), "At Kim's")
         for mode in ("table", "lobby"):
             phone = self.open(mode, token=self.kim)
+            if mode == "table":
+                self.shows(phone, "Are you coming?", "[data-door='next']")
+                phone.click("[data-door='next']")
             self.shows(phone, "At Kim's", ".next-session")
             self.assertEqual(phone.locator(".next-own").count(), 1, "for their own hero, and nobody else's")
         phone.locator(".next-own input").fill("Half an hour late")
@@ -363,6 +367,8 @@ class Prep(Screens):
         self.shows(desk, "Kim Ironhand cannot", ".next-answers")
         self.assertEqual(desk.locator(".next-answers [data-answer]").count(), 1, "the newest one counts")
         other = self.open("table", token=self.bo)
+        other.click("[data-door='world']")
+        self.shows(other, "At Kim's", ".next-session")
         self.assertNotIn("Kim Ironhand cannot", other.locator("main").inner_text())
         with phone.expect_download() as got:
             self.press(phone, "Save to my calendar")
@@ -376,7 +382,11 @@ class Prep(Screens):
         for hours, there in ((4, 0), (6, 1)):
             self.camp(nextSession={"id": "ns-1", "at": ago, "zone": "UTC", "hours": hours, "place": ""})
             for mode in ("table", "lobby"):
-                self.assertEqual(self.open(mode, token=self.kim).locator(".next-session").count(), there, (mode, hours))
+                phone = self.open(mode, token=self.kim)
+                if mode == "table":
+                    self.assertEqual(phone.locator("[data-door='next']").count(), there, (mode, hours))
+                    phone.click("[data-door='world']")
+                self.assertEqual(phone.locator(".next-session").count(), there, (mode, hours))
 
 
 if __name__ == "__main__":

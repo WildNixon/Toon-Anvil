@@ -286,10 +286,10 @@ export const doorTo = (doc, label) => {
 
 function openPlace(doc, label) {
   const at = SCREEN[label] || label;
-  // The Stage has an address and no button.
-  if (at === 'dm-stage') {
+  // The Stage has an address and no button. So has the Deck: it leads to the world on Campaign.
+  if (at === 'dm-stage' || at === 'dm-deck') {
     if (doc.documentElement.dataset.seat !== 'dm') return false;
-    doc.defaultView.location.hash = '#dm-stage';
+    doc.defaultView.location.hash = `#${at}`;
     return true;
   }
   const door = doorTo(doc, label);
@@ -298,6 +298,18 @@ function openPlace(doc, label) {
   // The door of a place opens its first part. The others stand beside it.
   if (door.dataset.mode !== at) doc.querySelector(`#parts [data-mode="${at}"]`)?.click();
   return true;
+}
+
+/** The world on Campaign folds what is used now and then. The journeys use all of it, and it stays open. */
+async function unfoldAll(doc) {
+  const shut = () => doc.querySelector('main [data-keep^="open:"][aria-expanded="false"]');
+  for (let i = 0; i < 20 && shut(); i += 1) {
+    const { keep } = shut().dataset;
+    shut().click();
+    // eslint-disable-next-line no-await-in-loop
+    await waitFor(() => (shut()?.dataset.keep !== keep ? true : null), { timeout: 3000 });
+  }
+  await waitUntilSettled(doc);
 }
 
 /** Every door this seat has, by its word: the menu, the fold in it, and what is behind the hero's name. */
@@ -325,8 +337,10 @@ export async function goToMode(doc, label, expect = null) {
   if (!openPlace(doc, label)) return false;
   // The last screen stands until the new one is here, and it is quiet too.
   const id = (SCREEN[label] || label).split('/')[0];
-  await waitFor(() => (doc.querySelector(`main > [data-rendered="${id}"]`)?.childElementCount ? true : null), { timeout: 8000 });
+  // Campaign draws itself inside the DM's one screen.
+  await waitFor(() => (doc.querySelector(`main > [data-rendered="${id}"], main > * [data-rendered="${id}"]`)?.childElementCount ? true : null), { timeout: 8000 });
   await waitUntilSettled(doc);
+  if (id === 'dm-deck') await unfoldAll(doc);
   if (expect) {
     const test = typeof expect === 'function'
       ? expect
@@ -2534,7 +2548,7 @@ export const FLOWS = [
     async run(c, { doc }) {
       c.feature('ui', 'deck', 'clocks', 'world');
       c.ok(await ensureSeat(doc, 'dm'), "the DM's shell is on");
-      c.ok(await goToMode(doc, 'Deck', 'Pressure'), 'the Deck carries clocks');
+      c.ok(await goToMode(doc, 'Deck', 'Start a clock'), 'the Deck carries clocks');
 
       const name = doc.querySelector('main input[aria-label="Clock name"]');
       c.ok(!!name, 'a clock can be started by name');
@@ -2628,6 +2642,7 @@ export const FLOWS = [
           setField(name, 'Gym Realm');
           button(doc, 'Found the campaign')?.click();
           await waitUntilSettled(doc);
+          await unfoldAll(doc);
         }
       }
 
@@ -2959,6 +2974,7 @@ export const FLOWS = [
           setField(name, 'Gym Realm');
           button(doc, 'Found the campaign')?.click();
           await waitUntilSettled(doc);
+          await unfoldAll(doc);
         }
       }
 
@@ -3016,6 +3032,7 @@ export const FLOWS = [
         setField(founding, 'Gym Realm');
         button(doc, 'Found the campaign')?.click();
         await waitUntilSettled(doc);
+        await unfoldAll(doc);
       }
       const page = `${'The weir was built twice. '.repeat(40)}GYMEND`;
       setField(doc.querySelector('main textarea[aria-label="Setting text"]'),
@@ -3280,6 +3297,7 @@ export const FLOWS = [
           setField(name, 'Gym Realm');
           button(doc, 'Found the campaign')?.click();
           await waitUntilSettled(doc);
+          await unfoldAll(doc);
         }
       }
 
@@ -5055,7 +5073,7 @@ export async function runChartBoard(CheckClass) {
     frame.contentWindow.location.reload();
     await loaded();
     const doc = frame.contentDocument;
-    await waitFor(() => doorTo(doc, 'Deck'), { timeout: 15000 });
+    await waitFor(() => doorTo(doc, 'Screen'), { timeout: 15000 });
     check.ok(await goToMode(doc, 'Stage', 'Charts for the players'), 'the Stage has a way to the board');
     allButtons(doc).find((b) => b.textContent.startsWith('Charts for the players'))?.click();
     const board = await waitFor(() => doc.querySelector('#chart-board'), { timeout: 8000 });
@@ -5137,6 +5155,9 @@ export async function runChartBoard(CheckClass) {
       [['standings', true], ['clocks', false], ['spotlight', false]], 'and the DM keeps the whole board');
 
     // A phone changes a hero while the DM is in the middle of something.
+    await waitUntilSettled(doc);
+    // The campaign is new, so what is used now and then is still folded away.
+    await unfoldAll(doc);
     await waitUntilSettled(doc);
     const disk = async () => (await asDm('/api/campaigns/gym-board-camp')).body;
     const news = async () => {
@@ -6000,7 +6021,7 @@ export async function runPhoneLayout(CheckClass) {
         String(doc.documentElement.scrollWidth));
     };
 
-    check.ok(await goToMode(doc, 'Play', 'Abilities'), 'the sheet opens');
+    check.ok(await goToMode(doc, 'Play', 'Proficiency'), 'the sheet opens');
     // A narrow window with the side column open: the card is slimmer than the
     // screen says, and its buttons once lay across the next column.
     frame.style.width = '1000px';
@@ -6013,6 +6034,17 @@ export async function runPhoneLayout(CheckClass) {
     frame.style.width = '390px';
     await waitUntilSettled(doc);
     noSideScroll('the sheet');
+    // The Hero is one screen on a phone, and what it holds stands behind six doors.
+    check.ok(!!await waitFor(() => doc.querySelectorAll('main .f-door').length === 6), 'the hero has six doors');
+    check.ok(doc.documentElement.scrollHeight <= 844, 'and does not scroll', String(doc.documentElement.scrollHeight));
+    doc.querySelector("[data-door='checks']")?.click();
+    check.ok(!!await waitFor(() => doc.querySelectorAll('main .skill').length === 18), 'behind Checks stand all the skills');
+    doc.querySelector("[data-keep='skill:stealth']")?.click();
+    const dc = await waitFor(() => doc.querySelector(".action-sheet [data-keep='check:dc']"));
+    check.ok(!!dc && parseFloat(win.getComputedStyle(dc).fontSize) >= 16, 'inputs are 16px or more - under that iOS zooms the page on focus');
+    doc.querySelector('.sheet-x')?.click();
+    doc.querySelector('.f-back')?.click();
+    await waitUntilSettled(doc);
 
     // Five places in sight, and one short row over the page.
     const places = [...doc.querySelectorAll('#modes .place:not(.is-quiet)')].map((b) => b.getBoundingClientRect());
@@ -6023,9 +6055,8 @@ export async function runPhoneLayout(CheckClass) {
     check.ok(!!doc.querySelector('#modehead h2')?.textContent, 'a reader still hears which screen it is');
     doc.querySelector('.rb-hp')?.click();
 
-    const anyInput = doc.querySelector('main input[type=number], main input[type=text]');
-    check.eq(anyInput ? win.getComputedStyle(anyInput).fontSize : 'none',
-      '16px', 'inputs are 16px - under that iOS zooms the page on focus');
+    const typed = doc.querySelector('#hp-amount');
+    check.ok(!!typed && parseFloat(win.getComputedStyle(typed).fontSize) >= 16, 'and so is the box for hit points');
 
     const adjust = [...doc.querySelectorAll('.rb-adjust button')];
     check.ok(adjust.length >= 3, 'a tap on the hit points opens the way to change them');

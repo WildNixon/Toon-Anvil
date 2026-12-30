@@ -19,9 +19,10 @@ enforcing who may see and change what.
 It runs entirely on your machine. No account, no upload, no network beyond
 your own wifi. Writing help, portraits and sound are optional connectors,
 priced and explained before you commit a key. What you write leaves the
-machine only when you choose a paid service for a job and say yes: a recap, a
-portrait, or the few words you type for a monster, an item, a map, a picture or a
-sound. Your homebrew and the pages of your books are not sent to a paid service.
+machine only when you choose a paid service for a job and say yes: a portrait,
+or the few words you type for a monster, an item, a map, a picture or a sound. A
+recap and parts of your books can go too, but both are off until you turn them on
+in Settings, and each press names who gets it and for how much.
 
 **On Windows:** [download the ZIP](https://github.com/WildNixon/Toon-Anvil/archive/refs/heads/main.zip),
 extract it, and double-click **1-INSTALL-Toon-Anvil**. On macOS and Linux:
@@ -70,7 +71,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.16.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.17.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 3.13 to 3.15 gave the DM one screen for the whole evening and the players an app
 with five places, made the fight open by itself on every phone, and let a table
@@ -89,7 +90,7 @@ What is not finished, in one list, with the order and how far each thing is:
 | **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance (one, or all of a book at once), play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
 | **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour, once you have measured the reference corpus again (see the limits below). |
 | **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. Species, backgrounds, feats and whole classes of your own, and spells you make. |
-| **The encounter room** | Opens by itself on each phone when the DM rolls initiative, in the place of Now: the turn order, your hit points, attacks, spells, what you can spend, potions, checks and saves, your reaction, and what the DM asks. It says how the fight went and leads back. |
+| **The encounter room** | Opens by itself on each phone when the DM rolls initiative, in the place of Now: the turn order, everybody in one scene, your three commands with what each will do, your odds against the foe you aim at as far as the DM shows them, what you can spend, potions, checks and saves, your reaction, and what the DM asks. It says how the fight went and leads back. |
 | **Now and Hero** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. A thing the DM has not said the truth of is only its look. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. A card for the talk that is on. |
 | **Combat** | Encounters, initiative order, adding your character, SRD monsters, or custom combatants. |
 | **Market** | The shops the DM has opened, at SRD prices with per-shop variance. Only the DM makes a shop. Every thing says what it is and does. Goods that were sold come in again as the days pass, more often in a city than in a hamlet, and what the party buys up gets dearer for a while. A hero haggles by Persuasion, Intimidation or Deception, as far as the DM allows. A shop that likes the party charges less and shows what it keeps under the counter, and good custom can raise its regard by one step. |
@@ -163,7 +164,7 @@ bundled as woff2, no CDN. [docs/DESIGN.md](https://github.com/WildNixon/Toon-Anv
 plaque** in the top bar says which at all times. Solo,
 clicking the plaque flips the app; at a table it is a lock, because the
 table decides. The Hero app has five places at the foot of a phone: **Now**, **Hero**,
-**Pack**, **Story** and **Party**. Build stands behind the hero's name when the
+**Pack**, **Story** and **Party**. On a phone each is one screen that does not scroll away, with the rest behind doors, and a command is made ready before it is rolled. Build stands behind the hero's name when the
 forge is open or a level-up waits. While the DM's fight is on, **Now** becomes **Fight**. Alone, **Combat** has the
 place of Party. The **hero ribbon** follows you everywhere: name, HP bar with quick damage/heal, AC,
 conditions, character switcher, its damage the same engine rule as the
@@ -319,6 +320,13 @@ standard failure modes at once — a key sitting in `localStorage` where any
 injected script can read it, and provider CORS refusing a browser-origin
 request.
 
+**Five sizes of model.** Settings, Helpers, has five rungs: Here, Quick, Steady,
+Deep and Deepest. Each written job names its rung. On Automatic the first service
+on it that has a key does the work: Anthropic first, then OpenAI. The model on
+this computer comes last, and does it when there is no key. You can put another
+model behind a rung, or choose one for a single job. If you want a job to stay
+with Ollama although you have a key, choose Ollama for it there.
+
 The cheapest thing to add is a local model: install Ollama, pull a model, and
 the writing assistant works with no key and no cost.
 
@@ -369,11 +377,17 @@ recorded. Set a cap in Settings (or `TOON_ANVIL_BUDGET_CENTS`) and the server
 refuses a paid call that may not fit under it, or whose price nobody gives. A
 call that costs more than its price said can still go over.
 
-Nine of these jobs are built: a voice for an NPC, a smoother recap, a reaction
-said another way, a draft for what a scene leaves open, an idea for a monster, an
-item or a map, a portrait, a picture of a monster or an item, a drawn map, and a
-sound. Four are marked as not built yet: deeper tables, lore told back in two
-lines, effects read out of homebrew, and a spell in plain words.
+Two smaller limits are there from the start: one dollar for an evening (the
+last twelve hours, whether or not the table was open), and 25 cents for one press,
+above which the app asks you a second time. Both can be changed in Settings.
+
+These jobs are built: a voice for an NPC, a smoother recap, a reaction said
+another way, a draft for what a scene or a whole chapter leaves open, a look
+through the book for holes, a fight fitted to the party, a rule in plain words, a
+question of your own, an idea for a monster, an item or a map, a portrait, a
+picture of a monster or an item, a drawn map, and a sound. Four are marked as not
+built yet: deeper tables, lore told back in two lines, effects read out of
+homebrew, and a spell in plain words.
 
 ## Playing together on one network
 

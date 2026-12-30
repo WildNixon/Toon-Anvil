@@ -1,0 +1,114 @@
+/* The rows of a phone (ui/frame.css) for the Party and the talk. Nothing here is for a wide screen. */
+
+/* ---------- the Party ---------- */
+.p-go { flex: none; font: 700 22px/1 var(--ui); color: var(--accent-text); }
+.p-new { margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: var(--ok-fill); color: var(--zinc); font: 700 13px/1.4 var(--ui); }
+.p-heroes > li { margin: 0 -10px; padding: 0 10px; }
+.p-heroes > .is-mine { background: var(--paper); }
+.p-hero { min-height: 67px; }
+.p-heroes.is-many .p-hero { min-height: 55px; padding: 2px 0; }
+.is-many .p-hero .f-row-side > * { line-height: 1.2; }
+.p-face { flex: none; width: 48px; display: grid; place-items: center; color: var(--accent-text); }
+.p-face .pixel-art { width: 48px; height: 48px; }
+.is-many .p-face .pixel-art { width: 40px; height: 40px; }
+.p-hero :is(.p-name, .p-line) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-hero .p-name { font: 700 15px/1.3 var(--ui); }
+.p-hero .room-bar { display: block; width: min(120px, 100%); height: 7px; margin-top: 3px; }
+.p-hero .f-row-side { max-width: 42%; }
+.p-hero .p-on { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent-text); }
+.p-hero .f-tag { margin-right: 6px; }
+.is-party .party-waiting { margin: 0; padding: 8px 10px; font-size: 13px; }
+.is-party .f-act { padding-bottom: 8px; }
+.p-line-go { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); text-align: left; font: 500 15px/1.3 var(--ui); cursor: pointer; }
+.p-line-go > :first-child { flex: 1 1 auto; min-width: 0; }
+.p-line-go :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-line-go strong { font: 700 15px/1.3 var(--ui); }
+.p-line-go small { font: 500 13px/1.3 var(--ui); color: var(--muted); }
+.p-help { padding: 0; }
+.p-numbers strong { font: 700 18px/1.3 var(--ui); }
+.p-drink { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.p-drink > strong { flex: 1 1 50%; min-width: 0; overflow-wrap: anywhere; font: 700 15px/1.3 var(--ui); }
+.p-drink .item-use { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.p-drink .item-charges { flex: 1 1 auto; font: 500 13px/1.3 var(--ui); }
+.p-drink .act { min-height: 48px; font-size: 15px; }
+
+/* What other screens draw too, in the letters of a phone. */
+/* The quick button floats over the last line: it can be scrolled clear of it. */
+:is(.is-party, [class*='is-party-']) .f-scroll::after { content: ''; display: block; height: 62px; }
+[class*='is-party-'] .f-scroll > .world { margin: 0; padding: 8px 10px; }
+[class*='is-party-'] .world img { max-width: 100%; }
+.is-party-numbers .party { padding-left: 14px; padding-right: 10px; }
+.is-party-numbers .party > table, .is-party-numbers .party-saves { width: 100%; table-layout: auto; }
+.is-party-numbers .party :is(th, td) { padding-left: 3px; padding-right: 3px; }
+.is-party-numbers .party th[scope="row"] { overflow-wrap: anywhere; }
+[class*='is-party-'] .f-scroll :is(h2, h3, .world-place) { font-size: 22px; }
+[class*='is-party-'] .f-scroll :is(h4, .sub-head, .f-lead strong) { font-size: 15px; }
+[class*='is-party-'] .f-scroll :is(.eyebrow, .party-passive, .lvl, .hero-tag, .party-said, .timeline-when, .vh, th, td, small, .fine, .muted) { font-size: 13px; }
+[class*='is-party-'] .f-scroll :is(p, li, summary, label) { font-size: 15px; }
+[class*='is-party-'] .f-scroll p.fine { font-size: 13px; }
+[class*='is-party-'] .f-scroll summary { min-height: 44px; padding: 12px 0; line-height: 20px; }
+[class*='is-party-'] .f-scroll button:not(.map-pin, .map-token) { min-width: 44px; }
+[class*='is-party-'] .f-scroll *, .f-sheet .p-help { text-transform: none; letter-spacing: 0; }
+.is-party .f-say p, .f-sheet > p:not(.fine) { font: 500 15px/1.4 var(--ui); }
+.f-sheet > .sub-head { font-size: 15px; }
+@media (max-width: 980px) {
+  :root[data-seat='player'] .action-sheet:has(.p-help, .p-numbers, .is-list) .sheet-act { min-height: 48px; font-size: 18px; }
+  .f-sheet .p-numbers ~ .f-main, .f-sheet .fine { font-family: var(--ui); }
+  .f-sheet .p-numbers ~ .f-main { font-size: 18px; }
+}
+
+/* ---------- the talk ---------- */
+.frame.talk-card { margin: 0 auto; overflow-wrap: anywhere; }
+.frame.talk-card .f-back { flex: none; }
+.frame.talk-card p { margin: 0; font: 500 15px/1.35 var(--ui); }
+.frame.talk-card .fine { font-size: 13px; }
+.talk-stage { position: absolute; inset: 0; overflow: hidden; background: var(--ink); }
+.talk-stage > .art-scene { position: absolute; inset: 0; width: 100%; max-width: none; height: 100%; margin: 0; border-radius: 0; }
+.talk-stage > .art-scene > img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+.talk-look { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+.talk-look > * { flex: none; }
+.frame.talk-card .talk-look ul { list-style: none; margin: 0; padding: 0; }
+.talk-look :is(.talk-cast, .talk-party) { display: flex; align-items: flex-end; justify-content: center; gap: 8px; }
+.frame.talk-card .talk-look .talk-party { margin-top: auto; gap: 4px; }
+.talk-look :is(.talk-cast, .talk-party) > li { flex: 0 1 100px; min-width: 0; display: grid; justify-items: center; gap: 2px; }
+.talk-look .talk-party > li { flex-basis: 84px; }
+.talk-look .talk-cast > .is-speaking { flex-basis: 150px; }
+.talk-figure { display: grid; place-items: center; padding: 4px; border: 2px solid var(--line); border-radius: 50% 50% 8px 8px; background: var(--panel); color: var(--muted); }
+.is-speaking > .talk-figure { padding: 6px; border-color: var(--gold); color: var(--accent-text); }
+.talk-name { max-width: 100%; padding: 1px 6px; border-radius: 4px; background: var(--panel); color: var(--ink); font: 500 13px/1.3 var(--ui); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.is-speaking > .talk-name { font-weight: 700; border: 1px solid var(--gold); }
+.talk-look .talk-said { display: grid; gap: 6px; }
+.talk-look .talk-said > li { padding: 8px 10px; border-radius: 8px; background: var(--panel); color: var(--ink); font: 500 15px/1.35 var(--ui); }
+.talk-look .talk-said .chip { font-size: 13px; }
+.talk-look .talk-band { align-self: center; padding: 3px 10px; border-radius: 8px; background: var(--panel); color: var(--ink); justify-content: center; font-weight: 700; }
+.talk-found { padding: 6px 10px; border-radius: 8px; background: var(--panel); color: var(--ink); font: 500 15px/1.35 var(--ui); }
+.talk-found h4 { margin: 0; font-size: 15px; }
+.is-talk .f-act { padding-bottom: 8px; }
+.is-talk .f-act .talk-line { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 13px; }
+.is-talk .f-act .talk-line select { flex: 1 1 0; width: auto; min-width: 0; min-height: 44px; margin: 0; }
+.talk-ways.is-four { grid-template-columns: 1fr 1fr; margin: 0; }
+.talk-ways.is-list { grid-template-columns: 1fr; margin: 0; }
+:is(.is-four, .is-list) > .talk-pick { position: relative; min-height: 56px; border: 2px solid var(--line); border-bottom-width: 4px; border-radius: 10px; background: var(--panel); }
+.is-four > .talk-pick :is(strong, small), .is-list > .talk-pick :is(strong, small) { font: 700 15px/1.3 var(--ui); }
+.is-four > .talk-pick small, .is-list > .talk-pick small { font: 500 13px/1.3 var(--ui); }
+.talk-pick .talk-knows { color: var(--accent-text); }
+.talk-turn { position: absolute; inset: 0; padding: 10px; }
+.frame.talk-card .talk-turn > * + * { margin-top: 10px; }
+.talk-turn .talk-last { padding-left: 10px; border-left: 3px solid var(--accent); }
+.talk-turn .talk-pick { min-height: 48px; font-size: 13px; }
+.talk-turn .talk-pick strong { font-size: 15px; }
+.talk-turn .talk-line, .is-list ~ details .talk-line { font-size: 13px; }
+.talk-turn .act, .is-list ~ details .act { min-height: 48px; font-size: 15px; }
+.is-list ~ details :is(input, select) { min-height: 48px; }
+.talk-turn .talk-line input, .talk-turn .talk-line select { min-height: 48px; }
+.talk-turn .talk-roll { padding: 0; border: 0; }
+.talk-turn .is-manner .talk-pick { flex-basis: 28%; padding: 6px 4px; }
+.is-talk-way .talk-dice strong { font: 700 22px/1.2 var(--ui); }
+.is-talk-way .f-say > div { display: grid; gap: 2px; padding: 4px 0; }
+.is-talk .f-say > div { display: grid; gap: 2px; padding: 4px 0; }
+.is-talk-way .f-foot .talk-send { margin: 0; font-size: 18px; }
+.talk-door > summary { flex-wrap: nowrap; }
+.talk-door > summary::before { content: none; }
+.talk-door .talk-title { flex: 1 1 auto; min-width: 0; font: 700 15px/1.3 var(--ui); }
+.talk-door small { flex: none; max-width: 45%; font: 500 13px/1.3 var(--ui); color: var(--muted); }
+.talk-door .talk-go { font: 700 22px/1 var(--ui); color: var(--accent-text); }

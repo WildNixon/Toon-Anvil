@@ -11,6 +11,7 @@ import os
 import re
 
 import tests.test_words as words
+from tests.doors import hero_page
 from tests.test_link import hero
 from tests.test_words import Screens
 
@@ -45,12 +46,12 @@ class Casting(Screens):
     def kim(self):
         return self.disk("characters", "kim")
 
-    def book(self, token=None, tab="Spells"):
-        """The sheet, once it has saved what a first look at a hero saves."""
+    def book(self, token=None, door="spells"):
+        """The Hero on a phone, at one of its doors, once it has saved what a first look at a hero saves."""
         page = self.open("sheet", token=token)
         page.evaluate(FALLS, 0.6)
-        if tab:
-            page.click(f"main .tabs button:text-is('{tab}')")
+        if door:
+            hero_page(page, door)
         page.wait_for_timeout(300)
         return page
 
@@ -61,10 +62,25 @@ class Casting(Screens):
         return token
 
     def row(self, page, spell):
-        return page.locator("main .spell", has=page.locator(f"summary strong:text-is('{spell}')"))
+        return page.locator("main .f-row.spell", has=page.locator(f"strong:text-is('{spell}')"))
 
-    def cast(self, page, spell, button="Cast"):
-        self.row(page, spell).locator(f"button:text-is('{button}')").click()
+    def card(self, page, spell, way=None):
+        """Its card, where the ways to pay for it stand, and one of them chosen."""
+        self.row(page, spell).click()
+        page.wait_for_selector(f"{SHEET} .f-card")
+        if way:
+            page.click(f"{SHEET} .f-ways button:has-text('{way}')")
+
+    def cast(self, page, spell, way=None):
+        self.card(page, spell, way)
+        page.click(f"{SHEET} .f-main")
+
+    def slots(self, page, level):
+        """The stones of one level, on the page of the spells."""
+        fold = page.locator("main details[data-keep='fold:slots']")
+        if fold.get_attribute("open") is None:
+            fold.locator("> summary").click()
+        return fold.locator(".stone-line", has_text=f"Level {level}")
 
     def asked(self, page):
         page.wait_for_selector(f"{SHEET} .cast-asks")
@@ -100,7 +116,7 @@ class Asked(Casting):
         self.assertEqual(len(said), 3, said)
         for part in ("concentrating on Bless", "Guiding Bolt with a slot this turn", "100"):
             self.assertIn(part, " ".join(said))
-        self.assertEqual(page.locator(f"{SHEET} button").all_inner_texts(),
+        self.assertEqual(page.locator(f"{SHEET} button:not(.sheet-x)").all_inner_texts(),
                          ["Cast it anyway, and let Bless go", "I have it: do not ask again, and cast it", "Not now"])
         shoot(page, "three-questions")
         self.fits(page, SHEET)
@@ -121,8 +137,7 @@ class Asked(Casting):
     def test_nothing_to_ask_asks_nothing(self):
         self.caster("cleric", 5, ["cure-wounds", "bless"], concentration="Bless")
         page = self.book()
-        self.cast(page, "Cure Wounds")
-        page.click(f"{SHEET} button:has-text('Level 1')")
+        self.cast(page, "Cure Wounds", "Level 1")
         # Who it heals is all that is asked, and of nothing it would cost.
         page.wait_for_selector(f"{SHEET} .give-who")
         self.assertEqual(page.locator(f"{SHEET} .cast-asks").count(), 0)
@@ -171,8 +186,18 @@ class SlowPhone(Casting):
             route.fallback()
         for path in ("**/spell-mechanics.json*", "**/api/characters/kim*", "**/api/events"):
             page.route(path, late)
-        page.evaluate("""async () => { const at = () => [...document.querySelectorAll('main .spell button')].find((b) => b.textContent === 'Cast');
-          for (let i = 0; i < 5; i += 1) { at().click(); await new Promise((r) => { setTimeout(r, 500); }); } }""")
+        # Its row, however often, opens one card; and then the button of the card, and the row and the button again.
+        page.evaluate("""async () => { const press = (at) => document.querySelector(at).click();
+          for (let i = 0; i < 5; i += 1) { press('main .f-row.spell'); await new Promise((r) => { setTimeout(r, 100); }); } }""")
+        page.wait_for_selector(f"{SHEET} .f-main")
+        page.wait_for_timeout(1000)
+        self.assertEqual(page.locator(SHEET).count(), 1)
+        page.evaluate("""async () => { const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+          for (let i = 0; i < 5; i += 1) {
+            if (!document.querySelector('.action-sheet .f-main')) document.querySelector('main .f-row.spell').click();
+            while (!document.querySelector('.action-sheet .f-main')) await wait(20);
+            document.querySelector('.action-sheet .f-main').click(); await wait(500);
+          } }""")
         self.until(page, "() => window.said.some((t) => t.includes('Fireball cast at level 3'))")
         page.wait_for_timeout(1500)
         self.assertEqual(self.kim()["slotState"], {"3": 1})
@@ -242,7 +267,7 @@ class SlowPhone(Casting):
 
     def test_a_slot_tapped_away_does_not_pay_for_a_refused_one(self):
         page = self.refused()
-        page.locator("main .stone-line", has_text="Level 3").locator("button:not(.stone-back)").first.click()
+        self.slots(page, 3).locator("button:not(.stone-back)").first.click()
         self.came(lambda: self.kim().get("slotState"), {"3": 1})
         page.wait_for_timeout(600)
         self.cast(page, "Fireball")
@@ -264,7 +289,7 @@ class SlowPhone(Casting):
         page.route("**/api/characters/kim*", hang)
         self.cast(page, "Fireball")
         self.came(lambda: page.wait_for_timeout(20) or len(held), 1)
-        page.locator("main .stone-line", has_text="Level 3").locator("button:not(.stone-back)").first.click()
+        self.slots(page, 3).locator("button:not(.stone-back)").first.click()
         page.wait_for_timeout(200)
         down[0] = False
         held[0].abort()                          # it never reached the server; the tap after it does
@@ -288,14 +313,19 @@ class Rituals(Casting):
     def test_with_no_slot_left(self):
         self.caster("wizard", 3, ["detect-magic", "find-familiar", "magic-missile"], slotState={"1": 4, "2": 2})
         page = self.book()
-        row = self.row(page, "Detect Magic")
-        self.assertTrue(row.locator("button:text-is('Cast')").is_disabled())
-        self.assertIn("no slot, 10 minutes", row.locator(".cast-ritual").inner_text())
-        self.assertIn("70 minutes", self.row(page, "Find Familiar").locator(".cast-ritual").inner_text())
-        self.assertEqual(self.row(page, "Magic Missile").locator(".cast-ritual").count(), 0)
+        ways = lambda: page.locator(f"{SHEET} .f-ways strong").all_inner_texts()  # noqa: E731
+        # Each row says that there is no slot, and the card what there is instead.
+        for spell, left in (("Detect Magic", ["Ritual, 10 minutes"]), ("Find Familiar", ["Ritual, 70 minutes"]), ("Magic Missile", [])):
+            self.assertIn("No slot left", self.row(page, spell).inner_text())
+            self.card(page, spell)
+            self.assertEqual([t.strip() for t in ways()], left)
+            self.assertEqual(page.locator(f"{SHEET} .f-main").count(), len(left))
+            page.click(f"{SHEET} button:text-is('Back')")
+        self.fits(page, "main .f-rows")
+        self.card(page, "Detect Magic")
         shoot(page, "ritual")
-        self.fits(page, "main .spell")
-        row.locator(".cast-ritual").click()
+        self.fits(page, SHEET)
+        page.click(f"{SHEET} button:text-is('Cast it as a Ritual')")
         self.told(page, "Detect Magic cast as a Ritual, 10 minutes")
         self.came(lambda: [(p["spell"], p["level"], p["ritual"], p["minutes"]) for p in self.spells()], [("Detect Magic", 1, True, 10)])
         self.assertEqual((self.kim()["slotState"], self.kim()["concentration"]), ({"1": 4, "2": 2}, "Detect Magic"))
@@ -303,7 +333,7 @@ class Rituals(Casting):
     def test_a_long_casting_ends_what_is_held(self):
         self.caster("wizard", 3, ["identify"], concentration="Bless", hasMaterials=["identify"])
         page = self.book()
-        self.row(page, "Identify").locator(".cast-ritual").click()
+        self.cast(page, "Identify", "Ritual")
         self.assertEqual(len(self.asked(page)), 1)
         self.answer(page, "Cast it, and let Bless go")
         self.came(lambda: self.kim()["concentration"], None)
@@ -311,20 +341,20 @@ class Rituals(Casting):
     def test_plant_growth_says_what_its_other_way_needs(self):
         self.caster("druid", 5, ["plant-growth"])
         page = self.book()
-        self.row(page, "Plant Growth").locator("summary").click()
-        self.shows(page, "Its 8 hours need Concentration", "main")
+        self.card(page, "Plant Growth")
+        page.click(f"{SHEET} .fold summary")
+        self.shows(page, "Its 8 hours need Concentration", SHEET)
 
 
 class Said(Casting):
     def test_the_slots_say_how_many_targets(self):
         self.caster("wizard", 5, ["hold-person", "fly"])
         page = self.book()
-        self.cast(page, "Hold Person")
-        page.wait_for_selector(SHEET)
-        self.assertEqual(page.locator(f"{SHEET} button").all_inner_texts()[:2],
-                         ["Level 2: 1 target, WIS save DC 14", "Level 3: 2 targets, WIS save DC 14"])
+        self.card(page, "Hold Person")
+        self.assertEqual(page.locator(f"{SHEET} .f-ways small").all_inner_texts(), ["1 target, WIS save DC 14", "2 targets, WIS save DC 14"])
         shoot(page, "targets")
-        page.click(f"{SHEET} button:has-text('Level 3')")
+        page.click(f"{SHEET} .f-ways button:has-text('Level 3')")
+        page.click(f"{SHEET} button:text-is('Cast at level 3')")
         # Nobody runs a fight, so the player says it.
         self.told(page, "Hold Person cast at level 3. Tell the DM: WIS save DC 14, 2 targets")
         self.assertEqual((self.spells()[0]["targets"], self.spells()[0]["ask"]["save"]), (2, "wis"))
@@ -334,6 +364,23 @@ class Said(Casting):
         page.click(f"{SHEET} button:has-text('let Hold Person go')")
         page.click(f"{SHEET} button:text-is('Give it')")       # only Kim is here, and ticked
         self.told(page, "Fly cast at level 3, 1 target")
+
+    def test_a_spell_that_rolls_to_hit_can_be_given_advantage(self):
+        self.caster("wizard", 3, ["ray-of-sickness"])
+        page = self.book()
+        way = lambda: page.locator(f"{SHEET} .f-switch [aria-pressed=true]").inner_text()  # noqa: E731
+        self.card(page, "Ray of Sickness", "Level 1")
+        page.click(f"{SHEET} button:text-is('Advantage')")
+        self.assertEqual(way(), "Advantage")
+        # Put away uncast, the next roll of anything is a plain one.
+        page.click(f"{SHEET} button:text-is('Back')")
+        self.card(page, "Ray of Sickness", "Level 1")
+        self.assertEqual(way(), "Normal")
+        page.click(f"{SHEET} button:text-is('Advantage')")
+        page.click(f"{SHEET} .f-main")
+        self.came(lambda: len(self.spells()), 1)
+        self.shows(page, "advantage", "#rollcards")
+        self.assertEqual(page.evaluate("async () => (await import('/modes/sheet/rollmode.js')).armed()"), None)
 
     def test_in_a_fight_the_dm_is_asked_or_the_player_is_told_he_was_not(self):
         self.caster("wizard", 5, ["fireball"])
@@ -379,7 +426,7 @@ class Materials(Casting):
         self.sells(page)
         self.cast(page, "Revivify")
         self.assertIn("300", self.asked(page)[0])
-        self.assertEqual(page.locator(f"{SHEET} button").all_inner_texts(), ["Cast anyway", "Not now"])
+        self.assertEqual(page.locator(f"{SHEET} button:not(.sheet-x)").all_inner_texts(), ["Cast anyway", "Not now"])
         self.answer(page, "Cast anyway")
         self.came(lambda: len(self.spells()), 2)
         self.assertEqual(len(self.spells()[1]["without"]), 1)
@@ -423,14 +470,14 @@ class Materials(Casting):
     def test_a_pearl_is_asked_about_once(self):
         self.caster("wizard", 5, ["identify"])
         page = self.book()
-        self.row(page, "Identify").locator(".cast-ritual").click()
+        self.cast(page, "Identify", "Ritual")
         self.asked(page)
         shoot(page, "pearl")
         self.answer(page, "I have it: do not ask again")
         self.came(lambda: self.kim().get("hasMaterials"), ["identify"])
         self.came(lambda: len(self.spells()), 1)
         page.wait_for_timeout(600)
-        self.row(page, "Identify").locator(".cast-ritual").click()
+        self.cast(page, "Identify", "Ritual")
         self.came(lambda: len(self.spells()), 2)
         self.assertEqual(page.locator(SHEET).count(), 0)
         self.assertEqual([s for s in self.spells() if "without" in s], [], "they have it, the first time too")
@@ -439,39 +486,46 @@ class Materials(Casting):
 class OneSlotATurn(Casting):
     def test_the_bar_says_it_the_second_asks_and_one_back_forgets(self):
         self.caster("wizard", 5, ["fireball", "magic-missile"])
-        page = self.book(self.table(), tab=None)
+        page = self.book(self.table())
         page.click("#modes [data-place='now']")
-        self.shows(page, "Used", ".left-bar")
+
+        def act(spell, way=None):
+            """From the commands under the scene: ready, a way to pay for it, and go."""
+            page.locator(".f-cmd", has_text=spell).click()
+            if way:
+                page.click(f".f-ways button:has-text('{way}')")
+            page.wait_for_timeout(300)                         # sooner it is a bounce of the thumb
+            page.click("[data-keep='ready:go']")
+        page.wait_for_selector(".left-bar")
         self.assertEqual(page.locator(".left-slot").count(), 0)
-        page.click(".act-bar button:has-text('Fireball')")
+        act("Fireball")
         self.shows(page, "Spell slot: used on Fireball", ".left-bar")
         shoot(page, "slot-of-the-turn")
         self.fits(page, ".left-bar")
-        page.click(".act-bar button:has-text('Magic Missile')")
-        page.click(f"{SHEET} button:has-text('Level 2')")
+        act("Magic Missile", "Level 2")
         self.assertIn("Fireball", self.asked(page)[0])
         self.answer(page, "Not now")
         self.assertEqual((self.kim()["slotState"], len(self.spells())), ({"3": 1}, 1))
         # The slot given back was a slip, so this turn has had none.
-        page.click(".room-do .tab:has-text('Powers')")
+        page.click(".f-tabs .tab:has-text('Powers')")
         page.locator("main .stone-line", has_text="Level 3").locator(".stone-back").click()
         page.wait_for_selector(".left-slot", state="detached")
-        page.click(".room-do .tab:has-text('Act')")
-        page.click(".act-bar button:has-text('Magic Missile')")
-        page.click(f"{SHEET} button:has-text('Level 2')")
+        page.click(".f-tabs .tab:has-text('Act')")
+        act("Magic Missile", "Level 2")
         self.shows(page, "Spell slot: used on Magic Missile", ".left-bar")
         # The next round is another turn.
         self.assertEqual(self.put("/api/encounters/current", {**FIGHT, "round": 2}, token=self.dm).status, 200)
         page.wait_for_selector(".left-slot", state="detached")
 
     def smite(self, page):
-        page.locator("main .play-columns .extra", has_text="Divine Smite").locator("input").check()
-        page.locator("main .attack", has_text="Unarmed Strike").locator("button").last.click()
+        page.click("main button[aria-label='Roll Unarmed Strike']")
+        page.locator(f"{SHEET} .extra", has_text="Divine Smite").locator("input").check()
+        page.click(f"{SHEET} .f-main")
 
     def test_a_smite_is_asked_about_before_the_dice(self):
         self.caster("paladin", 5, ["divine-smite"], resourceState={"Free Divine Smite": 0},
                     slotTurn={"turn": TURN, "spells": ["Bless"]})
-        page = self.book(self.table(), tab=None)
+        page = self.book(self.table(), door="attacks")
         before = self.kim()
         self.smite(page)
         self.assertIn("Bless", self.asked(page)[0])
@@ -488,7 +542,7 @@ class OneSlotATurn(Casting):
 
     def test_a_smite_that_misses_costs_nothing_and_counts_for_nothing(self):
         self.caster("paladin", 5, ["divine-smite"], resourceState={"Free Divine Smite": 0})
-        page = self.book(self.table(), tab=None)
+        page = self.book(self.table(), door="attacks")
         page.evaluate(FALLS, 0)
         before = self.kim()
         self.smite(page)
@@ -499,15 +553,15 @@ class OneSlotATurn(Casting):
 class FontOfMagic(Casting):
     def test_there_and_back(self):
         self.caster("sorcerer", 7, ["shield"], resourceState={"Sorcery Points": 5}, slotState={"4": 0})
-        page = self.book(tab=None)
-        slots = lambda: page.locator("main .stone-line", has_text="Level 3").inner_text()  # noqa: E731
-        was = slots()
+        page = self.book()
+        was = self.slots(page, 3).inner_text()
+        hero_page(page, "features")
         before = self.kim()
         self.press(page, "Font of Magic")
         page.wait_for_selector(SHEET)
         shoot(page, "font-of-magic")
         self.fits(page, SHEET)
-        offers = page.locator(f"{SHEET} button").all_inner_texts()
+        offers = page.locator(f"{SHEET} button:not(.sheet-x)").all_inner_texts()
         self.assertIn("Level 2 slot into 2 points", offers)
         self.assertIn("Level 3 slot into 2 points (1 is lost: 7 is your most)", offers)
         self.assertIn("Make a level 3 slot: 5 points, a Bonus Action", offers)
@@ -521,8 +575,10 @@ class FontOfMagic(Casting):
         self.press(page, "Font of Magic")
         self.answer(page, "Make a level 3 slot: 5 points, a Bonus Action")
         self.came(lambda: (self.kim()["resourceState"]["Sorcery Points"], self.kim().get("madeSlots")), (0, {"3": 1}))
+        hero_page(page, "spells")
+        self.assertNotEqual(self.slots(page, 3).inner_text(), was)
         self.shows(page, "1 made, until a Long Rest", "main")
-        self.assertNotEqual(slots(), was)
+        hero_page(page, "features")
         self.press(page, "Font of Magic")
         self.answer(page, "Level 2 slot into 2 points")
         self.came(lambda: self.kim()["resourceState"]["Sorcery Points"], 2)
@@ -533,9 +589,11 @@ class FontOfMagic(Casting):
 
     def test_only_for_who_has_the_points(self):
         self.caster("wizard", 7, ["shield"])
-        page = self.book(tab=None)
-        self.assertEqual(page.locator("text=Font of Magic").count(), 0)
-        self.assertFalse(re.search("Sorcery", page.inner_text("main")))
+        page = self.book(door=None)
+        for door in ("features", "spells"):
+            hero_page(page, door)
+            self.assertEqual(page.locator("text=Font of Magic").count(), 0)
+            self.assertFalse(re.search("Sorcery", page.inner_text("main")))
 
 
 if __name__ == "__main__":

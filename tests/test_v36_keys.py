@@ -572,8 +572,8 @@ class WhoDoesWhat(Kept, LiveServer):
         self.give("openai")
         self.assertTrue(self.voice(maxTokens=220).body["ok"])
         _w, _p, _k, body = self.box.asked[-1]
-        self.assertEqual((body["model"], "temperature" in body, body["output_config"]), ("claude-sonnet-5-6", False, {"effort": "low"}))
-        self.assertAlmostEqual(self.ledger()[-1]["cents"], 0.22)       # 100 in, 200 out
+        self.assertEqual((body["model"], "temperature" in body, body["output_config"]), ("claude-haiku-5-5", False, {"effort": "low"}))
+        self.assertAlmostEqual(self.ledger()[-1]["cents"], 0.011)      # 100 in, 200 out, on the rung Quick
         self.choose("npc_voice", "openai", "gpt-6-luna")
         self.assertTrue(self.voice().body["ok"])
         self.assertNotIn("max_tokens", self.box.asked[-1][3])
@@ -830,7 +830,11 @@ class TheCapHolds(Kept, LiveServer):
         res = self.buy("/api/image", face)
         self.assertEqual((res.status, "gives no price" in res.body["error"], self.box.asked), (402, True, []))
         self.assertEqual(self.keys({"name": connectors.CAP, "remove": True}).status, 200)
-        self.assertEqual(self.buy("/api/image", face).status, 200)
+        # Without a cap it goes, once the DM has said yes a second time: it may cost more than a press is meant to.
+        res = self.buy("/api/image", face)
+        self.assertEqual((res.status, res.body["askTwice"], res.body["cents"], len(self.box.asked)), (409, True, None, 0))
+        agreed = {**self.terms("/api/image", face), "twice": {"cents": None}}
+        self.assertEqual(self.post("/api/image", {**face, "agreed": agreed}).status, 200)
 
     def test_a_call_nobody_answered_is_written_down_as_not_known(self):
         self.choose("npc_portrait", "openrouter", "paint/brush")
@@ -1208,7 +1212,8 @@ class Ollama(Kept, LiveServer):
     def jobs(self):
         got = [c["id"] for c in connectors.catalogue()["capabilities"] if "ollama" in (c.get("providers") or [])]
         self.assertGreaterEqual(set(got), {"social_cue", "session_recap", "npc_voice", "connector_test"})
-        return got
+        # Those that read a whole chapter or book go by /api/lot (test_helper_books).
+        return [j for j in got if j not in ("dm_chapter_draft", "dm_book_holes")]
 
     def test_ollama_with_no_words_is_no_answer(self):
         for said in ({"response": ""}, {"response": " \n "}, {}, {"response": None}, {"response": 7}):

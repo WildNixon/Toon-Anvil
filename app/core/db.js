@@ -380,7 +380,7 @@ const SOUND = {
   name: 'word', speed: 'plain', acBonus: 'plain', initiativeBonus: 'plain', exhaustion: 'plain',
   spellcastingAbility: 'plain',
   classes: [{ class: 'word', subclass: 'word', level: 'plain' }],
-  skills: ['word'], expertise: ['word'], savingThrows: ['word'], conditions: ['word'], feats: ['any'],
+  skills: ['word'], expertise: ['word'], savingThrows: ['word'], conditions: ['word'], feats: ['any'], pins: ['word'],
   inventory: [{ name: 'word', damage: 'word', qty: 'plain', effects: [RULE] }],
   customFeatures: [{ name: 'word', text: 'word', effects: [RULE] }],
   effects: [{}],
@@ -928,11 +928,11 @@ export function changeRecord(kind, base, fn, { read = null, wait = 0, sure = [] 
 
 const lines = new Map();   // one for each record being changed right now
 
-/** A concentration that ended, a casting that was given or a new day may end what others have from it. */
+/** A concentration that ended, a casting that was given, a new day or another hour may end what others have from it. */
 const moves = (kind, was, now) => (kind === 'characters'
   ? was.concentrationId !== now.concentrationId || was.concentration !== now.concentration
     || JSON.stringify(was.toGive || null) !== JSON.stringify(now.toGive || null)
-  : kind === 'campaigns' && was.day !== now.day);
+  : kind === 'campaigns' && (was.day !== now.day || was.time !== now.time));
 
 async function changeNow(kind, base, fn, wait, sure) {
   let from = base;

@@ -51,6 +51,29 @@ export function subscribe(kinds, fn) {
   return () => subscribers.delete(entry);
 }
 
+const HEARD_MOST = 50;
+const heard = [];             // the last deliveries: { n, changes, gap }
+let deliveries = 0;
+
+/**
+ * For a screen that reads first and listens when it is drawn: asked before the
+ * first read, its `subscribe` also brings what was told between the two. It
+ * came too late for that read, and too early for that ear, and nobody says it
+ * twice: the shelf of a shop, a name on the list, stayed old until the next news.
+ */
+export function fromHere() {
+  const from = deliveries;
+  return { subscribe(kinds, fn) {
+    const stop = subscribe(kinds, fn);
+    const missed = heard.filter((h) => h.n > from);
+    const gap = deliveries - from > missed.length || missed.some((h) => h.gap);
+    const changes = missed.flatMap((h) => h.changes).filter((c) => !kinds || kinds.includes(c.kind));
+    let on = true;
+    if (gap || changes.length) queueMicrotask(() => { if (on) fn({ changes, gap, rev }); });
+    return () => { on = false; return stop(); };
+  } };
+}
+
 /**
  * Has the server stopped answering?
  *
@@ -137,6 +160,8 @@ function deliver(changes, gap) {
   // A gap means we were away longer than the server remembers, so we cannot
   // say what changed - only that something did. Subscribers are told, and the
   // honest response is a full re-read rather than a partial update.
+  heard.push({ n: deliveries += 1, changes, gap });
+  if (heard.length > HEARD_MOST) heard.shift();
   for (const { kinds, fn } of subscribers) {
     const mine = gap ? changes
       : changes.filter((c) => !kinds || kinds.has(c.kind));
@@ -300,12 +325,14 @@ function startStream() {
 /* ------------------------------------------------------------------ */
 
 let marked = false;
+let lost = false;     // it was asked for, and no answer came
 
 /**
  * Note where the server's count stands. Called before the first record is
  * read, so a change that lands between that read and the feed is still news.
  */
 export async function mark() {
+  lost = true;
   const res = await fetch(`${serverBase()}/api/changes?since=0`);
   // Said, so that whoever asked can ask again.
   if (!res.ok) throw Object.assign(new Error('the change feed did not answer'), { status: res.status });
@@ -313,6 +340,7 @@ export async function mark() {
   rev = now.rev || 0;
   run = now.run || null;
   marked = true;
+  lost = false;
 }
 
 /** Begin watching. Safe to call more than once. `shared` is for the gym. */
@@ -331,9 +359,14 @@ export async function start({ shared = null } = {}) {
 
   started = true;
   // Learn the current revision first, so the first message is not a flood of
-  // everything that happened before this browser existed.
+  // everything that happened before this browser existed. But when it was asked
+  // for before the first record was read, and lost, those records are older than
+  // any count learned now. What changed since would be told to nobody: so then
+  // everything is told once.
   try {
+    const late = lost;
     if (!marked) await mark();
+    if (late) rev = 0;
   } catch {
     // No server: this is a local-storage session and nothing else will ever
     // change the data. Staying 'off' is correct, not a failure.
@@ -349,6 +382,7 @@ export async function start({ shared = null } = {}) {
 export function stop() {
   started = false;
   marked = false;
+  lost = false;
   mode = 'off';
   stopPolling();
   clearTimeout(again);
@@ -360,4 +394,9 @@ export function stop() {
 /** Tell the screens to read `kind` again, when a read of it had failed. */
 export function wake(kind) {
   deliver([{ rev, kind, id: null, by: null }], false);
+}
+
+/** Tell the screens to read these of `kind` again: another part of this page has saved them. */
+export function wakeFor(kind, ids) {
+  deliver(ids.map((id) => ({ rev, kind, id, by: null })), false);
 }

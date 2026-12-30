@@ -308,7 +308,9 @@ class ThePagesWords(AtATable):
         ann = self.seat("Ann", "ann")
         self.camp(set={"critical-hits": {"on": True, "settings": {"damage": "most"}}, "flanking": {"on": True}, "initiative": {"on": True, "settings": {"rolls": "sides"}},
                        "rests": {"on": True, "settings": {"length": "slow", "hitPoints": "none"}}, "opportunity-attacks": {"on": False}, "natural-rolls": {"on": True}})
-        phone = self.open(token=ann, role="player", last="ann", hash_="sheet", size={"width": 380, "height": 640})
+        phone = self.page(role="player", token=ann, last="ann")
+        phone.set_viewport_size({"width": 380, "height": 640})
+        phone.goto(f"{self.base}/#sheet")
         phone.click("button:text-is('House rules at this table (6)')")
         self.shows(phone, "Rules your DM has shown you: 6.", ".house")
         at, top, room = phone.evaluate("() => { const s = document.querySelector('.action-sheet'); return [document.activeElement.textContent, s.scrollTop, s.scrollHeight - s.clientHeight]; }")

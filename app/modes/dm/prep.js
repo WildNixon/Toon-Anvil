@@ -17,15 +17,15 @@ import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { activeCampaign, castOf, changeCampaign } from '../../core/campaign.js';
 import { forCampaign, wholeLog } from '../../core/events.js';
-import { allPages, changePart, changePage, keepPages, newId, pagesOf, partsOf, recapsIn } from '../../core/pages.js';
+import { allPages, changePart, changePage, keepPages, pagesOf, partsOf, recapsIn } from '../../core/pages.js';
 import { STEPS, addLine, changeLine, linesOf, lookAtHeroes, newLine, putBack, removeLine, sheetsOf } from '../../core/prep.js';
-import { draftNight, keepRecap, nightsFor, opensNow, showRecap } from '../../core/recap.js';
-import { HOURS, fieldsOf, hoursOf, momentOf, zoneHere } from '../../core/nextsession.js';
-import { capabilities, dealFor, dealName, forget, generateText, inCents, lettersIn, onTerms } from '../../core/providers.js';
+import { LONGEST, draftNight, keepRecap, nightsFor, opensNow, showRecap, smoothAsk } from '../../core/recap.js';
+import { capabilities, dealFor, dealName, dealNotes, forget, generateText, inCents, lettersIn, onTerms } from '../../core/providers.js';
 import { heroTag } from '../../ui/classes.js';
 import { grow, linkable } from '../../ui/links.js';
 import { bestBlow, titleOf } from '../chronicle/recap.js';
 import { nextPanel, readAnswers } from '../table/next.js';
+import { nextForm, NEXT_SAID } from './next-form.js';
 import { dmThreads, readQuests } from './quests.js';
 import { allSheets, clueRow, endPrep, fightOf, onSheet, readPrep, sheetNow, tickButton } from './tonight.js';
 import { keepUndo } from './reveal.js';
@@ -50,6 +50,7 @@ let busy = false;
 
 export async function render(root) {
   container = root;
+  const feed = live.fromHere();
   const want = takeWanted('dm-prep');
   if (want?.recap) night = null;
   const pages = allPages();
@@ -66,7 +67,7 @@ export async function render(root) {
   });
 
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['campaigns', 'characters', 'npcs', 'pages', 'maps', 'table'], async (news) => {
+  unsubscribe = feed.subscribe(['campaigns', 'characters', 'npcs', 'pages', 'maps', 'table'], async (news) => {
     if (left()) { unsubscribe?.(); unsubscribe = null; return; }
     await read(news);
     if (!left()) draw();
@@ -111,7 +112,7 @@ function paint() {
   container.innerHTML = '';
   if (!campaign) {
     container.append(el('div', { class: 'panel rivets' }, el('h3', {}, 'No campaign yet'),
-      el('p', { class: 'muted' }, 'A prep sheet belongs to a campaign. Begin one in the Lobby or on the Deck.')));
+      el('p', { class: 'muted' }, 'A prep sheet belongs to a campaign. Begin one in the Lobby or on Campaign.')));
     return;
   }
   container.append(el('div', { class: 'desk-pair' }, recapPanel(), nextSession()));
@@ -312,29 +313,12 @@ function nextSession() {
     return box;
   }
   const had = campaign.nextSession && now ? campaign.nextSession : null;
-  const was = had ? fieldsOf(had.at) : { date: '', time: '19:00' };
-  const input = (key, label, attrs) => el('label', {}, el('span', {}, label), el('input', { 'data-keep': `next:${key}`, 'aria-label': label, ...attrs }));
-  const date = input('date', 'Day', { type: 'date', value: was.date });
-  const time = input('time', 'Time', { type: 'time', value: was.time });
-  const hours = input('hours', 'Hours', { type: 'number', min: '1', max: '24', step: '0.5', value: String(had?.hours || HOURS) });
-  const place = input('place', 'Where', { type: 'text', maxlength: '200', value: had?.place || '', placeholder: 'At Kim\'s, or a link' });
-  const value = (label) => label.querySelector('input').value;
-  const save = () => {
-    const at = momentOf(value(date), value(time));
-    if (!at) { toast('Choose a day and a time first', 'warn'); return; }
-    if (Date.parse(at) < Date.now()) { toast('That moment is past already', 'warn'); return; }
-    press(async () => {
-      // Another moment is another question. Another place is not.
-      const next = { id: had?.at === at ? had.id : newId('ns'), at, zone: zoneHere(), hours: hoursOf({ hours: value(hours) }), place: value(place).trim() };
-      campaign = await changeCampaign(campaign, (c) => { c.nextSession = next; });
-      setting = false;
-      await readAnswers(campaign);
-    }, 'Every player can see it in the Lobby and on Party');
-  };
-  box.append(el('div', { class: 'next-form' }, date, time, hours, place),
-    el('p', { class: 'muted fine' }, `By this device's clock (${zoneHere().replace(/_/g, ' ')}). Every phone shows its own time.`),
-    el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act small', onClick: save }, had ? 'Save it' : 'Ask who comes'),
-      now ? el('button', { type: 'button', class: 'act ghost small', onClick: () => { setting = false; redraw(); } }, 'Leave it as it is') : null));
+  const save = (next) => press(async () => {
+    campaign = await changeCampaign(campaign, (c) => { c.nextSession = next; });
+    setting = false;
+    await readAnswers(campaign);
+  }, NEXT_SAID);
+  box.append(...nextForm({ had, save, leave: now ? () => { setting = false; redraw(); } : null }));
   return box;
 }
 
@@ -399,7 +383,7 @@ function recapPanel() {
     panel.append(el('div', { class: 'recap-offer recap-ask', role: 'group', tabindex: '-1', 'aria-label': 'Send these words?' },
       el('p', {}, el('strong', {}, `These words go to ${dealName(ask.deal)}`)),
       el('p', { class: 'recap-words', tabindex: '0', role: 'region', 'aria-label': 'The words that are sent', style: 'max-height:40vh;overflow:auto' }, ask.text),
-      el('p', { class: 'muted fine' }, `It costs: ${inCents(ask.deal.cents)}. The company may keep a copy for a while.`),
+      el('p', { class: 'muted fine' }, `It costs: ${inCents(ask.deal.cents)}. ${dealNotes(ask.deal) || 'The company may keep a copy for a while.'}`),
       el('div', { class: 'btnrow' },
         el('button', { type: 'button', class: 'act small', 'data-keep': 'recap:send', onClick: () => ask.answer(true) }, 'Send them'),
         el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'recap:hold', onClick: () => ask.answer(false) }, 'Do not send'))));
@@ -417,10 +401,6 @@ function recapPanel() {
   return panel;
 }
 
-const SMOOTH = 'You rewrite the notes of a tabletop game master as a short "last time" that is read aloud. '
-  + 'Keep every name and every fact as it stands. Add nothing that is not there. No headings.';
-const LONGEST = 18000;       // in UTF-8: what the server lets a model write back
-
 /**
  * Only when the DM asks, and only the words in the box. A model on this computer
  * just does it. Before they go to a service, which the DM must have let have
@@ -433,9 +413,9 @@ async function smooth(id, text) {
   const mine = { id, ask: null };
   smoothing = mine;
   redraw();
-  const got = await onTerms('session_recap', (agreed) => generateText({ capability: 'session_recap', agreed,
-    maxTokens: Math.max(500, Math.ceil(lettersIn(text) / 3)), temperature: 0.5, system: SMOOTH, prompt: text }), {
-    always: true, letters: lettersIn(SMOOTH + text),
+  const words = smoothAsk(text);
+  const got = await onTerms('session_recap', (agreed) => generateText({ capability: 'session_recap', agreed, ...words }), {
+    always: true, letters: lettersIn(words.system + text),
     ask: (deal) => (left() ? false : new Promise((done) => {
       mine.ask = { deal, text, answer: (yes) => { mine.ask = null; redraw(); done(yes); } };
       redraw();

@@ -22,9 +22,11 @@ and are left as they are.
 - **The DM can give Heroic Inspiration** and take it back, under "Heroic Inspiration" in the party's
   table. The phone says so at once when that hero is open on it, and it is in the Story. A hero who
   has it is not given a second.
-- **The Armor Class of a foe is yours to tell.** Players no longer get it: the fight on their phones
-  says "AC ?", and that the DM says if it hits. "Enemy AC: hidden", beside "Enemy HP: hidden",
-  turns it on and off, also while the fight runs. A hero's own is there as before.
+- **The Armor Class of a foe is yours to tell.** Players have not been sent it since 3.17.0. Now the
+  fight on their screens says "AC ?", and that the DM says if it hits. "Enemy AC: hidden", beside
+  "Enemy HP: hidden", turns it on and off, also while the fight runs: a tap on a foe then says it.
+  *Odds players see* goes its own way, and the stat block of a monster you kept back stays kept back.
+  A monster of your own reaches a player's phone without that number, whether it is in a fight or not.
 - **Mechanics: magic items have a family of their own**, and 52 more rules stand in the list. They
   are not built yet and say so, with what a table can do for now. "Poison" and "disease" each
   find all the rules about both.
@@ -73,8 +75,8 @@ and are left as they are.
 - **The last one of a thing is sold once.** Two phones could both buy it. Now the coin goes, the
   thing comes and the shop writes it down in one go, or none of it happens: who is too late keeps
   the coin and reads that it is sold. When the answer is lost, press again: it is bought once, also
-  when the price has moved or you bought something else in between. No price below what a shop could
-  ask is taken.
+  when the price has moved or you bought something else in between. Some of one kind, bought in the
+  Market of a phone, are one act too: all of them, or none. No price below what a shop could ask is taken.
 - **A stranger behind a tunnel or a proxy is no longer taken for the DM.** A tunnel on your computer
   looked like you, so whoever had its address could open a table or read everything. What comes
   through one is now refused, with one sentence that says why. Your own wifi and this computer go on
@@ -112,6 +114,49 @@ and are left as they are.
 - **The script for an evening at the table** (`docs/PLAYTEST.md`) has the fight room that opens by itself,
   the foes nobody sees before initiative, and hiding. A new part goes through what came with
   3.16 and after it, for you and one phone.
+
+### Planned
+- **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
+  feet underneath, people moved by the attacks they make, and a talk drawn around the one person
+  to win over. One look for the players and one for the DM, the wiring and the flows, and the
+  pictures and sounds the players' screens will want. Nothing of it is built. See
+  `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
+  `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
+
+## [3.17.0] - 2026-12-29
+
+Reload any page that is still open. Wide screens and the DM's page look as they did, but for the
+new rule about odds and one thing: players are no longer sent the Armor Class of anyone in a fight
+but the heroes, on any screen.
+
+### Added
+- **A new player's phone.** Every player screen is now one frame that does not scroll away: what
+  you read stands at the top, what you look at in the middle, and what you press under the thumb.
+  It fits a small phone of 360 by 640. A fight changes the scene and nothing else moves.
+- **Three commands and More.** What your hero does most stands on Now and in the fight room. Pin
+  your own three under More: a pin keeps its place, also when its slot is spent or the thing is put
+  away, and then says why. An empty place is filled by what your hero is.
+- **Ready, then roll.** The first tap shows what a command will do, and the second one rolls it.
+  You see the number to hit, the least, the most and the usual damage, a critical hit, and for a
+  spell its area, its save and what a higher slot adds. Back spends nothing. What is promised comes
+  from the same sums as the roll.
+- **Your odds against a foe.** Aim at one, and the phone shows the chance and the number you need.
+  The DM decides how much players see under Mechanics, *Odds players see*: numbers, words, or
+  nothing. It starts with numbers.
+- **The Hero in six doors.** Checks, Attacks, Spells, Features, Defences and Rest, each saying what
+  is behind it. A check is made ready the same way, with the DC the DM said.
+- **Story, Party, Pack and Market in the same frame.** Tonight's newest things first with the rest
+  behind a door, a row for each hero, a sheet for each thing you carry, and a way to buy that stops
+  at your purse. A talk has a screen of its own.
+- **Keep a monster from the players.** The stat block of a monster of your own has the button *Keep
+  it from the players*. Until now a player who asked the server for your monsters could read them,
+  whatever the odds were set to. No screen of theirs shows them. Putting new words over a monster
+  leaves it kept back.
+
+### Changed
+- On a phone, what the table wants of you lies on the scene and never on a button, with a count.
+- Back on a phone closes the sheet, the page or the ready command that is on top, one at a time.
+- Hit points stand once on a phone, in the bar at the top. The large flask is for wide screens.
 
 ## [3.16.0] - 2026-12-29
 

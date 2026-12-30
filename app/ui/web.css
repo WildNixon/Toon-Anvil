@@ -39,6 +39,8 @@
 .is-cold > .web-arrow { fill: var(--chart-5); }
 .web-mark circle { fill: var(--paper); stroke: var(--line); }
 .web-mark text { fill: var(--ink); font: 700 13px/1 var(--ui); text-anchor: middle; dominant-baseline: central; }
+.web-secret { fill: var(--ink); color: var(--ink); font: italic 600 13px/1.2 var(--ui); text-anchor: middle; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
+.web-key .web-secret { stroke-width: 0; }
 .web-node { cursor: pointer; }
 .web-shape { fill: var(--ink); stroke: var(--paper); stroke-width: 2; }
 .web-node.is-middle .web-shape { fill: var(--accent); }

@@ -18,6 +18,7 @@ export const title = 'World';
 let unsubscribe = null;
 
 export async function render(root) {
+  const feed = live.fromHere();
   await dmData();
   const box = el('div', {});
   root.append(box);
@@ -27,7 +28,7 @@ export async function render(root) {
   const left = () => root.dataset.rendered !== 'dm-world';
   if (left()) return;
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe([...DM_CUSTOM, 'custom-spells'], async () => {
+  unsubscribe = feed.subscribe([...DM_CUSTOM, 'custom-spells'], async () => {
     if (left()) { unsubscribe?.(); unsubscribe = null; return; }
     await dmData();
     if (!left()) keeping(box, draw);

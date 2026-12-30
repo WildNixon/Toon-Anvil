@@ -44,7 +44,8 @@ class APhone(Behind, AtTheTable):
         return page
 
     def rest(self, page, which):
-        page.click(f"main button:text-is('{which} rest')")
+        page.click("[data-keep='now:rest']")
+        page.click(f".action-sheet button:text-is('{which} rest')")
         page.wait_for_timeout(300)
         if page.locator("button:text-is('Take the rest')").count():
             page.click("button:text-is('Take the rest')")
@@ -52,7 +53,8 @@ class APhone(Behind, AtTheTable):
     def test_a_potion_heals_who_was_hit(self):
         page = self.phone("pack", inventory=[{"id": "i1", "name": "Potion of Healing", "qty": 1}])
         self.hp(10)
-        page.click("button[aria-label='Drink Potion of Healing']")
+        page.click("[data-thing='i1']")
+        page.click(".action-sheet button[aria-label='Drink Potion of Healing']")
         self.told(page, "hit points back")
         now = self.disk("characters", "kim")
         self.assertEqual(now["inventory"], [])

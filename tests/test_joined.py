@@ -14,9 +14,11 @@ import unittest
 from unittest import mock
 
 import tests._harness  # noqa: F401  (the folder of tools)
+from tests import _phone_pack as pack
 import giving
 import table
 import trading
+from tests import doors
 from tests import test_casting as casting
 from tests import test_v37_fix_screens as screens
 from tests import test_v37_trade as trades
@@ -265,7 +267,7 @@ class Whole(trades.Table):
 DUST = {"id": "dust", "name": "Diamond dust", "qty": 2, "valueGp": 100, "kind": "gem"}
 
 
-class OnThePhone(screens.Table):
+class OnThePhone(doors.Doors, screens.Table):
     """Ann's own phone and the DM's desk, on a real server."""
 
     def table(self, **more):
@@ -327,8 +329,7 @@ class OnThePhone(screens.Table):
             gone.append(1)
             route.abort()
         ann.route("**/api/characters/ann*", lose)
-        self.cast(ann)
-        self.level(ann, 1)
+        self.cast(ann, level=1)
         ann.wait_for_selector(".action-sheet .cast-asks, .give-who")
         if ann.locator(".cast-asks").count():
             self.anyway(ann)
@@ -363,8 +364,7 @@ class OnThePhone(screens.Table):
                     route.fetch()
             return route.abort()
         ann.route("**/api/characters/ann*", lose)
-        self.cast(ann, "Longstrider")
-        self.level(ann, first)
+        self.cast(ann, "Longstrider", level=first)
         self.pick(ann, "Bob")
         self.came(self.spent, {str(first): 1})
         ann.wait_for_selector(".action-sheet", state="detached")
@@ -372,8 +372,7 @@ class OnThePhone(screens.Table):
         self.assertEqual((len(self.disk("characters", "ann")["toGive"]), self.has("bob")), (1, []))
         self.assertFalse(ann.evaluate("async () => (await import('/core/store.js')).getState().character.toGive"), "the page has not heard")
         lost["on"] = False
-        self.cast(ann, "Longstrider")
-        self.level(ann, second)
+        self.cast(ann, "Longstrider", level=second)
         self.pick(ann, "Bob")
         if first != second:                     # paid from another slot: who gets that is asked again
             self.told(ann, "paid for the first time you pressed")
@@ -412,8 +411,7 @@ class OnThePhone(screens.Table):
     def test_the_dm_is_not_asked_for_a_spell_that_was_taken_back(self):
         self.table()
         ann, dm = self.phone("ann", self.ann), self.desk()
-        self.cast(ann, "Hold Person")
-        self.level(ann, 2)
+        self.cast(ann, "Hold Person", level=2)
         self.shows(dm, "Ann cast Hold Person: WIS save", ".cast-call")
         ann.wait_for_selector(".give-who")
         ann.keyboard.press("Escape")
@@ -483,13 +481,14 @@ class OnThePhone(screens.Table):
         self.keep("encounters", {**self.disk("encounters", "current"), "edit": 5})
         self.keep("characters", {**self.disk("characters", "bob"), "inventory": [{**WAND, "effects": [], "attunement": True}]})
         ann, bob, dm = self.phone("ann", self.ann), self.phone("bob", self.bob), self.desk()
-        self.cast(ann)
-        self.level(ann, 1)
+        self.cast(ann, level=1)
         ann.wait_for_selector(".give-who")
         self.picture(ann, "1-ann-gives-bless")
         self.fits(ann)
         self.pick(ann, "Bob")
         self.told(ann, "Bless given")
+        self.shows(bob, "Bless", "[data-door='defences']")
+        self.overview(bob)
         self.shows(bob, "Bless", effects.PANEL)
         # The DM's Fireball.
         self.press(dm, "Call for a save")
@@ -525,6 +524,7 @@ class OnThePhone(screens.Table):
         self.came(lambda: len(self.story("effect_ended")), 1)
         # Bob's wand goes to Ann.
         bob.click("#modes [data-place='pack']")
+        pack.trades(bob)
         self.press(bob, "Trade or give")
         bob.select_option(".trade-whos select", "ann")
         bob.click(".trade-thing label:has-text('Wand of Fireballs')")
@@ -545,8 +545,7 @@ class OnThePhone(screens.Table):
         its = self.disk("characters", "ann")["inventory"][0]
         self.assertEqual((its["charges"], its["attuned"], its["listCp"]), (WAND["charges"], False, WAND["listCp"]))
         ann.click("#modes [data-place='pack']")
-        self.until(ann, "() => [...document.querySelectorAll('.item-name')].some((n) => n.innerText.includes('Wand of Fireballs'))")
-        ann.evaluate("() => document.querySelector('.item-name').scrollIntoView({ block: 'center' })")
+        self.until(ann, "() => [...document.querySelectorAll('.p-thing')].some((n) => n.innerText.includes('Wand of Fireballs'))")
         self.picture(ann, "8-ann-has-the-wand")
         self.fits(ann)
         self.assertEqual((ann.crashed, bob.crashed, dm.crashed), ([], [], []))

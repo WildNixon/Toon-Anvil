@@ -11,6 +11,8 @@ import json
 import unittest
 
 from tests._harness import hurt
+from tests import _phone_pack as pack
+from tests.doors import hero_page, hub
 from tests.test_items import data
 from tests.test_link import hero
 from tests.test_mechanics import Desk
@@ -69,9 +71,25 @@ class Played(Table):
     def attack(self, kim, name="Longsword"):
         n = len(self.story("attack"))
         kim.evaluate("async () => (await import('/ui/taps.js')).newTap?.('attack')")
-        kim.click(f"button[aria-label='Roll {name}']")
+        self.ready(kim, name)
+        kim.click(".action-sheet .f-main")
         self.came(lambda: len(self.story("attack")), n + 1)
         return self.story("attack")[-1]["payload"]
+
+    def ready(self, kim, name="Longsword"):
+        """The sheet of an attack, where what changes it stands."""
+        if not kim.locator(".action-sheet .f-main").count():
+            if not kim.locator("main .f-row.attack").count():
+                hero_page(kim, "attacks")
+            kim.click(f"button[aria-label='Roll {name}']")
+            kim.wait_for_selector(".action-sheet .f-main")
+
+    def house(self, kim):
+        """What the players read of the rules, from the first screen of the Hero."""
+        if kim.locator(".action-sheet").count():
+            kim.click(".action-sheet button:text-is('Back')")
+        hub(kim)
+        kim.click("button:text-is('House rules at this table (1)')")
 
     def ask(self, dm, ability="Dex", dc="15"):
         if ability:
@@ -91,23 +109,24 @@ class InTheFight(Played):
     def test_flanking(self):
         kim = self.phone(MID)
         plain = self.attack(kim)
+        self.ready(kim)
         self.assertEqual(kim.locator("input[aria-label='Flanking']").count(), 0)
         self.change("flanking", "Fighting", "Turn it on", gives="plus1")
-        box = kim.locator("main input[aria-label='Flanking']").first
-        box.wait_for(state="attached")
-        kim.evaluate("() => document.querySelector(\"main input[aria-label='Flanking']\").click()")
+        # It comes into the sheet that is open already.
+        kim.locator(".action-sheet input[aria-label='Flanking']").check()
         one = self.attack(kim)
         self.assertEqual((one["flank"], one["total"]), ("+1", plain["total"] + 1))
-        kim.click("button:text-is('House rules at this table (1)')")
+        self.house(kim)
         self.shows(kim, "What flanking gives: +1 to hit. Tick Flanking beside your extra dice", ".house")
         kim.click(".action-sheet button:text-is('Close')")
         self.change("flanking", "Fighting", gives="adv")
-        self.shows(kim, "Flanking", "main")
-        self.until(kim, "() => [...document.querySelectorAll('main .panel')].some((p) => p.innerText.includes('Advantage'))")
+        self.ready(kim)
+        self.until(kim, "() => /Flanking[^]*Advantage/.test(document.querySelector('.action-sheet .extra:has([aria-label=Flanking])')?.innerText || '')")
         two = self.attack(kim)
         self.assertEqual((two["flank"], two["total"]), ("Advantage", plain["total"]))
         self.change("flanking", "Fighting", "Turn it off")
-        self.until(kim, "() => !document.querySelector(\"main input[aria-label='Flanking']\")")
+        self.ready(kim)
+        self.until(kim, "() => !document.querySelector(\".action-sheet input[aria-label='Flanking']\")")
         self.assertNotIn("flank", self.attack(kim))
 
     def test_opportunity_attacks(self):
@@ -115,7 +134,7 @@ class InTheFight(Played):
         self.change("opportunity-attacks", "Fighting", "Turn it off")
         said = RULES["opportunity-attacks"]
         self.assertIn(f'"{said["offName"]}"', said["offSays"], "the DM is told what the players read")
-        kim.click("button:text-is('House rules at this table (1)')")
+        self.house(kim)
         self.shows(kim, said["offName"], ".house")
 
     def test_who_begins(self):
@@ -159,12 +178,19 @@ class InTheFight(Played):
         kim = self.phone(0.99)
         self.change("natural-rolls", "Fighting", "Turn it on")
         self.assertEqual(self.laid("natural-rolls")["settings"], {"checks": True, "saves": True}, "turned on, it does something")
-        kim.fill("main [data-keep='check:dc']", "30")
-        self.shows(kim, "5%", "main .skills")
-        kim.click("main button.skill:has-text('Arcana')")
+        hero_page(kim, "checks")
+        kim.click("main [data-keep='skill:arcana']")
+        kim.fill("[data-keep='check:dc']", "30")
+        self.shows(kim, "5%", ".action-sheet .f-odds")
+        kim.click(".action-sheet .f-main")
         self.shows(kim, "At this table a 20 on the die always makes it.", "#rollcards")
         self.change("natural-rolls", "Fighting", checks=False)
-        self.until(kim, "() => !document.querySelector('main .skills').innerText.includes('5%')")
+        self.until(kim, "async () => !(await import('/core/tablerules.js')).byFace((await import('/core/store.js')).getState().tableRules, 'check')")
+        kim.click("main [data-keep='skill:arcana']")
+        kim.fill("[data-keep='check:dc']", "30")
+        self.assertNotIn("5%", kim.inner_text(".action-sheet"))
+        self.shows(kim, "0%", ".action-sheet .f-odds")
+        kim.click(".action-sheet button:text-is('Back')")
         dm = self.desk()
         self.fight(dm, ("Goblin Warrior", 1))
         self.ask(dm, dc="30")
@@ -198,6 +224,7 @@ class TheRest(Played):
         kim.click("main button:text-matches('^Death save')")
         self.came(lambda: self.disk("characters", "kim").get("deathSaves"), {"successes": 0, "failures": 1, "keep": "long"})
         hurt(kim, 9, "Heal")
+        hero_page(kim, "defences")
         self.shows(kim, "1 failed death save still counts, until a long rest.", "main")
         self.assertEqual(self.disk("characters", "kim")["deathSaves"]["failures"], 1)
 
@@ -228,12 +255,15 @@ class TheRest(Played):
         self.keep("characters", {**hero("kim", "Kim Ironhand", hp=4), "exhaustion": 3, "hitDice": {"spent": {"fighter": 3}, "remaining": 0}})
         kim = self.phone(MID)
         self.change("rests", "Rest", hitPoints="none", hitDice="half", exhaustion=2, shortRests=1, length="slow", safe=True)
-        self.shows(kim, "The table allows 1 short rest a day.", "main")
-        kim.locator("main button:text-is('Short rest')").first.click()
+        kim.click("[data-door='rest']")
+        self.shows(kim, "The table allows 1 short rest a day.", ".action-sheet")
+        kim.click(".action-sheet button:text-is('Short rest')")
         self.shows(kim, "A short rest takes a night at this table.")
         kim.click("button:text-is('Take the rest')")
-        self.shows(kim, "You have taken it.", "main")
-        kim.locator("main button:text-is('Long rest')").first.click()
+        if not kim.locator(".action-sheet .hero-rests").count():
+            kim.click("[data-door='rest']")
+        self.shows(kim, "You have taken it.", ".action-sheet")
+        kim.click(".action-sheet button:text-is('Long rest')")
         for words in ("A long rest takes a week at this table.", "A long rest needs a safe place here. Ask the DM if this is one.", "gives no hit points back here"):
             self.shows(kim, words)
         kim.click("button:text-is('Take the rest')")
@@ -249,7 +279,7 @@ class ThePack(Played):
         rings = [{"id": f"i{n}", "name": f"Ring {n}", "qty": 1, "kind": "magic", "attunement": True, "attuned": n < 3} for n in range(4)]
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "inventory": rings})
         kim = self.open("pack", token=self.kim)
-        self.shows(kim, "3 of 3", ".pack-top")
+        self.shows(kim, "3 of 3", ".is-pack")
         page = self.mech()
         page.click(".mech-tabs button:text-is('All rules')")
         self.rule(page, "attunement", "Magic items")
@@ -257,12 +287,12 @@ class ThePack(Played):
         self.shows(page, "Kim Ironhand has 3 items attuned, and 2 is the most. Nothing is taken off.", ".mech-dry")
         self.assertIn("Items they may attune to from 3 to 2", self.side(page))
         self.change("attunement", "Magic items", limit=2)
-        self.shows(kim, "3 of 2", ".pack-top")
-        self.shows(kim, "One more than this table allows. Nothing is taken off.", ".pack-top")
+        self.shows(kim, "3 of 2", ".is-pack")
+        self.shows(kim, "One more than this table allows. Nothing is taken off.", ".is-pack")
         self.assertEqual([i["attuned"] for i in self.disk("characters", "kim")["inventory"]], [True, True, True, False])
         self.change("attunement", "Magic items", limit=4)
-        self.shows(kim, "3 of 4", ".pack-top")
-        self.assertNotIn("Nothing is taken off", kim.inner_text(".pack-top"))
+        self.shows(kim, "3 of 4", ".is-pack")
+        self.assertNotIn("Nothing is taken off", kim.inner_text(".is-pack"))
 
 
     def test_carrying_by_steps(self):
@@ -271,18 +301,21 @@ class ThePack(Played):
             {"id": "ls", "name": "Longsword", "kind": "weapon", "category": "Martial Melee Weapons", "damage": "1d8 slashing", "equipped": True, "qty": 1, "weight": "3 lb."},
             {"id": "an", "name": "Anvil", "kind": "gear", "qty": 1, "weight": "100 lb."}]})
         kim = self.phone(MID)
-        self.shows(kim, "Speed", "main")
-        self.assertEqual(kim.inner_text("main .is-speed .v"), "30")
+        speed = ".h-number:has-text('Speed') strong"
+        self.assertEqual(kim.inner_text(speed), "30")
         page = self.mech()
         page.click(".mech-tabs button:text-is('All rules')")
         self.rule(page, "carrying-by-steps", "Gear and loads")
         self.shows(page, "Kim Ironhand: Speed from 30 ft to 20 ft; The load from encumbered to slowed", ".mech-dry")
         self.change("carrying-by-steps", "Gear and loads", "Turn it on")
+        self.shows(kim, "feet, slowed", "main .hero-vitals")
+        self.assertEqual(kim.inner_text(speed), "20")
+        hero_page(kim, "defences")
         self.shows(kim, "Carrying by steps: speed -10 feet", "main")
-        self.assertEqual(kim.inner_text("main .is-speed .v"), "20")
-        kim.click("button:text-is('House rules at this table (1)')")
+        self.house(kim)
         self.shows(kim, "Lay something down and your Speed is back.", ".house")
         kim.click(".action-sheet button:text-is('Close')")
+        hero_page(kim, "defences")
         self.change("carrying-by-steps", "Gear and loads", first="quarter", firstBy=5, second="half", secondBy=10)
         self.shows(kim, "Carrying by steps: speed -5 feet", "main")
         rec = self.disk("characters", "kim")
@@ -291,20 +324,25 @@ class ThePack(Played):
         self.shows(kim, "Carrying by steps: speed -10 feet, and disadvantage on Strength, Dexterity and Constitution rolls", "main")
         self.assertTrue(self.attack(kim)["disadvantage"])
         self.shows(kim, "a heavy load", "#rollcards")
+        hero_page(kim, "defences")
         self.change("carrying-by-steps", "Gear and loads", harder=False)
         self.until(kim, "() => { const t = document.querySelector('main').innerText; return t.includes('speed -10 feet') && !t.includes('feet, and disadvantage'); }")
         kim = self.open("pack", token=self.kim)
-        self.shows(kim, "Heavily slowed", ".pack-top")
+        self.shows(kim, "Heavily slowed", ".is-pack")
         self.change("carrying-by-steps", "Gear and loads", "Turn it off")
-        self.shows(kim, "Encumbered", ".pack-top")
+        self.shows(kim, "Encumbered", ".is-pack")
 
+
+    def chest(self, kim):
+        pack.trades(kim)
+        self.press(kim, "Party chest")
 
     def test_the_party_chest_has_a_limit(self):
         # Kim and Ann can each carry 240 pounds, and Kim has 600.
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "inventory": [{"id": "an", "name": "Anvil", "kind": "gear", "qty": 3, "weight": "200 lb."}]})
         self.change("chest-limit", "Gear and loads", "Turn it on")
         kim = self.open("pack", token=self.kim)
-        self.press(kim, "Party chest")
+        self.chest(kim)
         self.shows(kim, "Holds 0 of 240 lb.", ".trade-cols")
         kim.click(".trade-thing label:has-text('Anvil')")
         go = kim.locator(".action-sheet button.sheet-act").first
@@ -317,7 +355,7 @@ class ThePack(Played):
         kim.click(".action-sheet button:text-is('Close')")
         self.change("chest-limit", "Gear and loads", "Turn it off")
         self.until(kim, "async () => !(await import('/core/store.js')).sources().tableRules.get('chest-limit').state.on")
-        self.press(kim, "Party chest")
+        self.chest(kim)
         kim.wait_for_selector(".trade-thing")
         self.assertNotIn("Holds", kim.inner_text(".trade-cols"))
 
@@ -334,7 +372,8 @@ class WhatIsCounted(Played):
             {"id": "ls", "name": "Longsword", "kind": "weapon", "category": "Martial Melee Weapons", "damage": "1d8 slashing", "equipped": True, "qty": 1},
             {"id": "cm", "name": "Chain Mail", "kind": "armor", "category": "Heavy Armor", "ac": "16", "equipped": True, "qty": 1}]})
         kim = self.open("pack", token=self.kim)
-        kim.wait_for_selector(".item")
+        kim.wait_for_selector(".p-thing")
+        pack.thing(kim, "Longsword")
         self.assertEqual(kim.locator(".item-marks").count(), 0)
         hit, harm, ac = self.sheet(kim)
         self.change("wear", "Gear and loads", "Turn it on")
@@ -343,16 +382,19 @@ class WhatIsCounted(Played):
         for n in (1, 2):
             kim.evaluate("async () => (await import('/ui/taps.js')).newTap('wear:ls:1')")
             kim.click(more)
-            self.shows(kim, f"{n} of 3 marks, \u2212{n} to attack rolls", ".item")
+            self.shows(kim, f"{n} of 3 marks, \u2212{n} to attack rolls", ".action-sheet .p-own")
+            self.shows(kim, f"{n} of 3 marks, \u2212{n} to attack rolls", ".p-thing.is-on")
+        pack.thing(kim, "Chain Mail")
         kim.click("button[aria-label='Chain Mail: one mark more']")
-        self.shows(kim, "1 of 3 marks, \u22121 to Armor Class", ".panel")
+        self.shows(kim, "1 of 3 marks, \u22121 to Armor Class", ".action-sheet .p-own")
         self.assertEqual(self.sheet(kim), [hit - 2, harm, ac - 1])
         self.shows(self.mech(), "Kim Ironhand: Armor Class from", ".mech-side")
         self.change("wear", "Gear and loads", most=2, weapon="both", armor="none", end="broken")
-        self.shows(kim, "2 of 2 marks, of no use until it is mended", ".item")
+        self.shows(kim, "2 of 2 marks, of no use until it is mended", ".p-thing.is-on")
         self.assertEqual(self.sheet(kim), [None, None, ac])
+        pack.thing(kim, "Longsword")
         kim.click("button[aria-label='Longsword: mend one']")
-        self.shows(kim, "1 of 2 marks, \u22121 to attack rolls, \u22121 to damage", ".item")
+        self.shows(kim, "1 of 2 marks, \u22121 to attack rolls, \u22121 to damage", ".p-thing.is-on")
         self.assertEqual(self.sheet(kim), [hit - 1, harm - 1, ac])
         self.change("wear", "Gear and loads", "Turn it off")
         self.until(kim, "() => !document.querySelector('.item-marks') && !document.querySelector('.item-worn')")
@@ -361,11 +403,27 @@ class WhatIsCounted(Played):
 
     def test_luck_points(self):
         kim = self.phone()
+        door = "[data-door='features']"
+        was = int(kim.inner_text(door).split(" to spend")[0].split()[-1])
         self.change("luck-points", "Minds, souls and standing", "Turn it on", most=2, back="short")
+        self.shows(kim, f"{was + 2} of {was + 2} to spend", door)
+        hero_page(kim, "features")
         self.shows(kim, "Action, luck and fate points", "main")
         kim.click("main .stone-line:has-text('Action, luck and fate points') button >> nth=0")
         self.came(lambda: self.disk("characters", "kim").get("resourceState"), {"rule:luck-points": 1})
         self.shows(kim, "roll once more, or have a foe roll once more", "body")
+
+class WhatPlayersSee(Played):
+    def test_the_odds(self):
+        """What is then sent is in tests/test_odds.py. Here: the DM reads what it costs, and the players what they get."""
+        kim = self.phone()
+        dm = self.mech()
+        dm.click(".mech-tabs button:text-is('All rules')")
+        self.rule(dm, "odds", "The table")
+        self.shows(dm, "Numbers let players work out a foe's Armor Class and saves.", ".mech-setting")
+        self.change("odds", "The table", show="words")
+        self.house(kim)
+        self.shows(kim, "Players see: Words: Likely, Even or Unlikely", ".house")
 
 
 class ZNothingLeftOut(unittest.TestCase):

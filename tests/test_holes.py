@@ -93,6 +93,13 @@ class TheNameOfTheAdventure(LiveServer):
     ASKED = ("table", "changes?since=0", "events", "events?cursor=", "health", "copies",
              *sorted(serve.KINDS), "characters/ann", "maps/m1", "shops/s1")
 
+    def test_nor_on_the_roads_that_came_with_the_helpers(self):
+        for path in ("lot", "models?rung=small", "providers", "spend", "appgym", "samples", "examples", "library", "shelf", "shelf/reading"):
+            with self.subTest(path):
+                raw = self.get(f"/api/{path}").raw.decode().lower()
+                self.assertNotIn("amber", raw)
+                self.assertNotIn(self.ID.lower(), raw)
+
     def test_a_stranger_does_not_hear_it(self):
         for path in self.ASKED:
             with self.subTest(path):

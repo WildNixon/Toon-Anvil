@@ -34,6 +34,8 @@ HERO = {
     "spellcastingAbility": PLAIN,
     "classes": [{"class": WORD, "subclass": WORD, "level": PLAIN}],
     "skills": [WORD], "expertise": [WORD], "savingThrows": [WORD], "conditions": [WORD], "feats": [ANY],
+    # The commands this player keeps on the first screen of a phone, "" for a place that fills itself (app/core/commands.js).
+    "pins": [WORD],
     "inventory": [{"name": WORD, "damage": WORD, "qty": PLAIN, "effects": [RULE]}],
     "customFeatures": [{"name": WORD, "text": WORD, "effects": [RULE]}],
     "hp": PLAINS, "currency": PLAINS, "abilities": PLAINS, "abilityBonuses": PLAINS, "deathSaves": PLAINS,

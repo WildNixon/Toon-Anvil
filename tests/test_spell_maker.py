@@ -10,6 +10,7 @@ from pathlib import Path
 
 from tests import test_asks as asks
 from tests import test_words as words
+from tests.doors import cast, hero_page
 from tests.test_link import hero
 from tests.test_words import Screens
 
@@ -66,9 +67,8 @@ class Making(Maker):
         self.assertEqual({k: rec[k] for k in STORM}, STORM)
         self.wizard()
         sheet = self.open("sheet")
-        sheet.click("button:text-is('Spells')")
-        row = sheet.locator(".spell", has_text="Brass Storm")
-        row.locator("button:text-is('Cast')").click()
+        hero_page(sheet, "spells")
+        cast(sheet, "Brass Storm")
         self.until(sheet, "() => window.said.some((t) => t.includes('Brass Storm'))")
         self.came(lambda: (self.disk("characters", "kim").get("slotState") or {}).get("1"), 1)
         self.assertEqual(sheet.crashed, [])
@@ -348,9 +348,9 @@ class Shelf(Maker):
         page.click("[aria-label='Make it: Moss Bed']")
         self.assertEqual(page.input_value("[aria-label='Its name']"), "Moss Bed")
         sheet = self.open("sheet")
-        sheet.click("button:text-is('Spells')")
+        hero_page(sheet, "spells")
         self.until(sheet, "() => [...document.querySelectorAll('.spell')].some((s) => s.innerText.includes('Burning Hands'))")
-        self.assertNotIn("Old Fire", sheet.inner_text("main .spell >> nth=0"))
+        self.assertNotIn("Old Fire", sheet.inner_text("main"))
         self.assertEqual(self.disk("homebrew", "circle-of-moss"), MOSS)
 
     def test_what_is_missing_is_left_out_for_good_and_asked_for_again(self):
@@ -395,7 +395,7 @@ class Shelf(Maker):
         # One that is there from before does no harm either.
         self.keep("custom-spells", {"id": "called-moss-bed", "name": "Moss Bed", "sameAs": "Moss Bed", "custom": True})
         sheet = self.open("sheet")
-        sheet.click("button:text-is('Spells')")
+        hero_page(sheet, "spells")
         self.until(sheet, "() => [...document.querySelectorAll('.spell')].some((s) => s.innerText.includes('Moss Bed'))")
         sheet.wait_for_timeout(1000)
         asked = []
@@ -409,7 +409,7 @@ class Shelf(Maker):
         self.wizard(classes=[{"class": "wizard", "subclass": "circle-of-moss", "level": 3}])
         has = "() => [...document.querySelectorAll('.spell')].some((s) => s.innerText.includes('%s'))"
         sheet = self.open("sheet")
-        sheet.click("button:text-is('Spells')")
+        hero_page(sheet, "spells")
         self.until(sheet, has % "Fireball")
         page = self.spells()
         page.click("[aria-label='Forget this name: Old Fire']")
@@ -532,14 +532,14 @@ class InAFight(asks.Table):
         dm = self.desk()
         self.fight(dm, ("Ogre", 1))
         kim = self.open("sheet", token=self.kim)
-        kim.click("button:text-is('Spells')")
-        kim.locator(".spell", has_text="Brass Storm").locator("button:text-is('Cast')").click()
+        hero_page(kim, "spells")
+        cast(kim, "Brass Storm")
         self.shows(dm, "Kim Ironhand cast Brass Storm: DEX save", ".cast-call")
         ask = self.story("spell_cast")[-1]["payload"]["ask"]
         self.assertEqual((ask["save"], ask["half"], ask["damage"][0]["type"]), ("dex", True, "fire"))
-        kim.locator(".spell", has_text="Oak Coat").locator("button:text-is('Cast')").click()
+        cast(kim, "Oak Coat")
         # A second slot in one turn is asked about first, as with the book's spells.
-        kim.locator(".action-sheet:has(.cast-asks) button").first.click()
+        kim.locator(".action-sheet:has(.cast-asks) .sheet-act").first.click()
         kim.click(".action-sheet .give-one:has-text('Ann')")
         kim.click(".action-sheet button:text-is('Give it')")
         self.came(lambda: [e["name"] for e in self.disk("characters", "ann").get("effects") or []], ["Oak Coat"])

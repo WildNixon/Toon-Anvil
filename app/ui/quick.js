@@ -14,7 +14,8 @@ import { openHp } from './ribbon.js';
 import { write } from './words.js';
 
 // Where a hero is played. Making one, or waiting for the DM, is no place for it.
-const PLACES = ['now', 'sheet', 'pack', 'chronicle', 'table', 'rp', 'shop'];
+// Only a phone has the button, and there Now and the Hero do all of this themselves.
+const PLACES = ['pack', 'chronicle', 'table', 'rp', 'shop'];
 let button = null;
 
 const sheet = () => again(() => import('../modes/sheet/sheet.js'));

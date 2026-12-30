@@ -18,7 +18,7 @@ import { carry, findInCatalog, loadCatalog } from '../shop/stock.js';
 import { askMade, smithy } from '../shop/magic.js';
 import * as gen from './generators.js';
 import { trapCalls } from './callit.js';
-import { capabilities, dealFor, dealName, generateText, inCents, onTerms } from '../../core/providers.js';
+import { capabilities, dealFor, dealName, dealNotes, generateText, inCents, onTerms } from '../../core/providers.js';
 import { drawPortrait } from '../../core/portraits.js';
 import { logAfter } from '../../core/events.js';
 import { activeCampaign, stampDay, writePerson } from '../../core/campaign.js';
@@ -459,7 +459,7 @@ function npcVoice(npc, redraw) {
   box.append(row);
   if (who) {
     box.append(el('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' },
-      `Sends the rolled name, trait, want and secret above to ${dealName(who)}, and nothing you wrote. It costs: ${inCents(who.cents)}.`));
+      `Sends the rolled name, trait, want and secret above to ${dealName(who)}, and nothing you wrote. It costs: ${inCents(who.cents)}. ${dealNotes(who)}`.trim()));
   }
   return box;
 }

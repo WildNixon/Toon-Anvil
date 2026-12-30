@@ -67,6 +67,16 @@ export function rumour(tables, seed = 1) {
   };
 }
 
+/** One small thing of a kind, in a line: a name, an inn, a rumour, a shop sign, or a cry in a fight. */
+export function small(tables, kind, seed = 1) {
+  const rng = streamFor(seed, `small:${kind}`);
+  if (kind === 'name') { const who = npc(tables, seed); return `${who.name}, who ${who.trait}`; }
+  if (kind === 'inn') { const inn = tavern(tables, seed); return `${inn.name}. ${inn.detail[0].toUpperCase()}${inn.detail.slice(1)}`; }
+  if (kind === 'rumour') return `They say ${rumour(tables, seed).text}`;
+  if (kind === 'sign') return `${rng.pick(tables.sign.first)} ${rng.pick(tables.sign.second)}, ${rng.pick(tables.sign.detail)}`;
+  return rng.pick(tables.cry[kind]);
+}
+
 /* ------------------------------------------------------------------ */
 /* traps                                                               */
 /* ------------------------------------------------------------------ */

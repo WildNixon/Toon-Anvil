@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import unittest
 
+from tests import _phone_pack as pack
+from tests.doors import hero_page
 from tests.test_link import hero
 from tests.test_mechanics_played import Played
 from tests.test_v37_fight import setUpModule, shoot, tearDownModule  # noqa: F401  (the browser is lent)
@@ -58,6 +60,11 @@ class Counts(Played):
         dm.evaluate("() => { location.hash = '#dm-screen/campaign'; }")
         return dm
 
+    def look(self, kim):
+        """The counts of a hero stand on the first screen of the Hero, and in a sheet behind that line."""
+        kim.click(".h-counts")
+        kim.wait_for_selector(".counts")
+
     def speed(self, page):
         return page.evaluate("async () => (await import('/core/store.js')).getState().derived.speeds.walk")
 
@@ -65,13 +72,14 @@ class Counts(Played):
 class OnEveryScreen(Counts):
     def test_a_count_of_ones_own_goes_everywhere(self):
         kim = self.phone()
-        self.assertEqual(kim.locator(".counts").count(), 0)
+        self.assertEqual(kim.locator(".counts, .h-counts").count(), 0)
         was = self.speed(kim)
         self.make("Dread", (2, "Shaken: your hands are not still", "Speed, in feet", "-10"), (4, "Broken: you want to go home", "Checks", "-2"), top="5", says="It rises when you see what should not be.", each=("Checks", "-1"))
         page = self.mech()
         shoot(page, "count-rule-1200")
         self.assertIn("From 4: Broken", page.inner_text(SIDE))
-        kim.wait_for_selector(".counts")
+        self.shows(kim, "Dread 0 of 5", ".h-counts")
+        self.look(kim)
         self.assertIn("0 of 5", kim.inner_text(".counts"))
         self.assertIn("Your DM moves this.", kim.inner_text(".counts"))
         self.assertEqual(kim.locator(".counts button").count(), 0)
@@ -84,7 +92,9 @@ class OnEveryScreen(Counts):
         self.assertNotIn("go home", kim.evaluate("async () => JSON.stringify((await import('/core/store.js')).getState().tableRules.list)"))
         self.assertEqual([e["payload"]["to"] for e in self.story("rule_step")], [1, 2])
         # Hero, Now: one line. The features name where it is from. House rules say where everybody stands.
-        kim.click(".tabs button:text-is('Features')")
+        self.shows(kim, "Dread 2 of 5", ".h-counts")
+        pack.shut(kim)
+        hero_page(kim, "features")
         self.shows(kim, "Table rule", "main")
         kim.evaluate("() => { location.hash = '#now'; }")
         self.shows(kim, "Dread 2 of 5: -2 to checks, Speed -10 feet.", ".count-note")
@@ -114,7 +124,7 @@ class OnEveryScreen(Counts):
         self.came(lambda: list(self.disk("rules-dm", "c")["counts"].values()), [{"table": 2}])
         self.assertIn("Secret", self.mech().inner_text(SIDE))
         kim.wait_for_timeout(600)
-        self.assertEqual((kim.locator(".counts").count(), self.story("rule_step"), self.counts()), (0, [], {}))
+        self.assertEqual((kim.locator(".counts, .h-counts").count(), self.story("rule_step"), self.counts()), (0, [], {}))
         self.assertNotIn("marsh", "".join(kim.evaluate("() => window.__heard")))
         dm = self.screen()
         self.shows(dm, "Only you see this", ".count")
@@ -127,13 +137,15 @@ class OnEveryScreen(Counts):
         self.came(lambda: list(self.disk("rules-dm", "c")["counts"].values()), [{"table": 3}])
         page.evaluate("""() => { const real = window.fetch; let n = 0; window.fetch = async (u, o) => { if (o?.method === 'PUT') await new Promise((r) => setTimeout(r, [25, 425, 150][n++ % 3])); return real(u, o); }; }""")
         kim.evaluate("""() => { const real = window.fetch; let n = 0; window.fetch = async (u, o) => { const a = await real(u, o); if (/rule-counts|campaigns/.test(String(u))) await new Promise((r) => setTimeout(r, [300, 40, 200, 0][n++ % 4])); return a; }; }""")
-        for _ in range(3):
+        for n in range(3):
             self.tap(page, f"{SIDE} button:text-is('Show it to the players')")
-            self.shows(kim, "3 of 9", ".counts")
+            self.shows(kim, "3 of 9", ".counts" if n else ".h-counts")
+            if not n:
+                self.look(kim)
             self.shows(page, "3 of 9", SIDE)
             page.wait_for_selector(f"{SIDE} button:text-is('Keep it to yourself')")
             self.tap(page, f"{SIDE} button:text-is('Keep it to yourself')")
-            self.until(kim, "() => !document.querySelector('.counts')")
+            self.until(kim, "() => !document.querySelector('.counts, .h-counts')")
             page.wait_for_selector(f"{SIDE} button:text-is('Show it to the players')")
 
     def test_undo_of_made_asks_when_something_was_counted(self):
@@ -213,7 +225,8 @@ class OnEveryScreen(Counts):
         self.make("Harbour Guild", (3, "Trusted: they lend you a boat", None, None), top="20")
         page, kim = self.mech(), self.phone()
         self.more(page, "Harbour Guild", "Kim Ironhand", times=6)
-        self.shows(kim, "6 of 20", ".counts")
+        self.shows(kim, "6 of 20", ".h-counts")
+        self.look(kim)
         page.click(f"{SIDE} button:text-is('Change it')")
         page.fill("[aria-label='It goes from 0 to']", "4")
         self.shows(page, "Kim Ironhand stands at 6. The new top is 4.", ".mech-dry")
@@ -222,7 +235,7 @@ class OnEveryScreen(Counts):
         page.click(f"{SIDE} button:text-is('Remove it')")
         self.shows(page, "1 hero has a count. It goes with the rule.", SIDE)
         self.tap(page, f"{SIDE} .strip button:text-is('Remove it')")
-        self.until(kim, "() => !document.querySelector('.counts')")
+        self.until(kim, "() => !document.querySelector('.counts, .h-counts')")
         self.came(self.counts, {})
         page.wait_for_function("() => !document.querySelector('.mech.is-open')")
         self.tap(page, ".mech-history button:text-is('Undo')")
@@ -254,6 +267,7 @@ class OnEveryScreen(Counts):
         self.foot(page, "Make it and turn it on")
         self.more(page, "Sleepless", "Kim Ironhand", times=3)
         kim = self.phone()
+        self.look(kim)
         self.shows(kim, "Falls by 2 at a long rest.", ".counts")
         self.came(lambda: bool(self.disk("rule-counts", "c").get("heard")), True)
         kim.evaluate("async () => { const a = await import('/core/events.js'); await a.log('rest_long', {}, { characterId: 'kim', campaignId: 'c' }); }")
@@ -283,19 +297,20 @@ class ThingsAndPoints(Counts):
         self.foot(page, "Make it and turn it on")
         self.shows(page, "Asleep", SIDE)
         self.shows(page, "Dawnpin can become more. Awake: it is warm", SIDE)
-        self.shows(kim, "nothing has woken yet", ".item")
+        pack.thing(kim, "Dawnpin")
+        self.shows(kim, "nothing has woken yet", pack.OWN)
         dm = self.screen()
         self.shows(dm, "Dawnpin can become more. Awake", ".count-row.is-thing")
         self.tap(page, "button[aria-label='Dawnpin, Kim Ironhand: one height up']")
-        self.shows(kim, "Awake: it is warm", ".item")
+        self.shows(kim, "Awake: it is warm", pack.OWN)
         kim.evaluate("async () => { (await import('/modes/sheet/houserules.js')).openHouseRules(); }")
         self.shows(kim, "Awake: it is warm", ".house")
-        kim.click(".action-sheet button:text-is('Close')")
+        pack.shut(kim)
         self.until(kim, f"async () => (await import('/core/store.js')).getState().derived.ac === {ac + 1}")
         dm.wait_for_function("() => !document.querySelector('.count-row.is-thing')")
         self.assertNotIn(b"lights the room", self.get("/api/campaigns", token=self.kim).raw)
         shoot(kim, "grow-pack")
-        kim.click(".item input[type=checkbox]")
+        pack.thing(kim, "Dawnpin", "Dawnpin equipped")
         self.until(kim, f"async () => (await import('/core/store.js')).getState().derived.ac === {ac}")
 
     def test_a_thing_that_has_left_the_pack_makes_no_rule(self):
@@ -327,6 +342,7 @@ class ThingsAndPoints(Counts):
         page.fill("[aria-label='How many']", "2")
         page.click(".mech-form label:has-text('With a new level')")
         self.foot(page, "Make it and turn it on")
+        hero_page(kim, "features")
         self.shows(kim, "Old friends", "main")
         kim.click("main .stone-line:has-text('Old friends') button >> nth=0")
         rid = self.own()[0]["id"]

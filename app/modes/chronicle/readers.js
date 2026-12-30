@@ -3,7 +3,8 @@
  * on the line itself. Roleplay and the Chronicle both use it.
  */
 
-import { el, toast } from '../../core/store.js';
+import { el, getState, toast } from '../../core/store.js';
+import * as session from '../../core/session.js';
 import { READERS, hasReaders, setReaders } from '../../core/events.js';
 import { notSaved } from '../../core/db.js';
 
@@ -31,22 +32,37 @@ export function readersField({ keep, value = 'dm' }) {
 export const hasChoice = (ev) => hasReaders(ev)
   && Boolean(ev.for || !/: -?\d+ \(d20:/.test(ev.payload?.text || ''));
 
+/** The hero in hand, when this person decides who reads that hero's lines. */
+export function ownHero() {
+  const { characterId } = getState();
+  if (!session.isOpen()) return characterId;
+  return (session.me()?.characterIds || []).includes(characterId) ? characterId : null;
+}
+
+/** Who reads a line now. No word at all is from before there was a choice. */
+export const readersOf = (ev) => ev.for || 'party';
+
+/** Save the choice and say what it means. False when it was not saved. */
+export async function changeReaders(ev, to) {
+  try { await setReaders(ev, to); } catch (err) { toast(notSaved(err), 'bad'); return false; }
+  toast({ me: `No other player and no DM screen shows it now. ${NOT_LOCKED}`, dm: 'You and the DM can read it now.',
+    party: 'The whole party can read it now.' }[to], 'ok');
+  return true;
+}
+
 /** The choice on a line already written, for whoever wrote it. */
 export function readersPick(ev, after) {
-  const was = ev.for || 'party';      // no word at all is from before there was a choice
+  const was = readersOf(ev);
   const select = el('select', {
     class: 'readers-pick', 'aria-label': `Who can read: ${String(ev.summary || '').slice(0, 60)}`,
     onChange: async () => {
       const to = select.value;
       select.disabled = true;
-      try { await setReaders(ev, to); } catch (err) {
+      if (!await changeReaders(ev, to)) {
         select.value = was;
         select.disabled = false;
-        toast(notSaved(err), 'bad');
         return;
       }
-      toast({ me: `No other player and no DM screen shows it now. ${NOT_LOCKED}`, dm: 'You and the DM can read it now.',
-        party: 'The whole party can read it now.' }[to], 'ok');
       await after();
     },
   }, choices(was));

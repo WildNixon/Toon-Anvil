@@ -1,4 +1,4 @@
-For Toon Anvil 3.16, with the checks.
+For Toon Anvil 3.17, with the checks.
 
 # One evening to try it out
 
@@ -78,8 +78,8 @@ Beside every tab of your screen, in "The party", open "A check". Three times:
    They stay hidden until you say otherwise, so step 6 can use it.
 2. One hero alone, with a DC you do tell and with help. Choose the skill first and
    say it aloud: help is for one skill and lies unused at another. A player whose
-   hero is proficient in it presses **Help another hero**, under the skills on
-   Hero, and has to pick that same skill there. At your screen, under **Who tries**,
+   hero is proficient in it presses **Help another hero**, on Hero behind
+   **Checks**, on the page **Tools**, and has to pick that same skill there. At your screen, under **Who tries**,
    press the names of all the others off. Tick **Tell them the DC**, press **Ask their
    phones**. The one who was helped sees "with advantage" on **Roll it**.
 3. One you ask for aloud. Press the names on again first. **Watch for it**, and they roll on their sheets as always.
@@ -117,7 +117,7 @@ Then **Next turn** as you go. In it, at least once each:
    Read who failed, by name, and press **Apply to** so many.
 2. **A reaction.** A player presses **Reaction!** in somebody else's turn. You press
    **They react** or **Not now**.
-3. **A hit.** A player rolls an attack on their sheet and says nothing. It waits on
+3. **A hit.** A player taps an attack, reads what it will do, taps again to roll, and says nothing. It waits on
    your screen with a button for each foe, and each says **hits** or **misses**. Press the
    one it was for, and **Missed** once. **Somebody else** is for a hit on a hero or an
    ally, or when more than six foes stand: leave it alone otherwise. Whoever you pick
@@ -277,7 +277,9 @@ of the steps to this table, and this table to the code.
 | The DM asks | `app/ui/components/checkside.js` | `askCard` |
 | Roll it | `app/ui/components/checkside.js` | `askCard` |
 | Send | `app/ui/components/checkside.js` | `askCard` |
-| Help another hero | `app/modes/sheet/sheet.js` | `skillsPanel` |
+| Help another hero | `app/modes/sheet/sheet.js` | `helpButton` |
+| Checks | `app/modes/sheet/phone.js` | `hub` |
+| Tools | `app/ui/checks.js` | `PAGES` |
 | To the fight | `app/modes/dm/tonight.js` | `stagePrep` |
 | Everyone | `app/modes/dm/runner.js` | `builder` |
 | Roll initiative & start | `app/modes/dm/runner.js` | `runnerPanel` |

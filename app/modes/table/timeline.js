@@ -11,10 +11,14 @@ import { el, linked } from '../../core/store.js';
 import { forCampaign } from '../../core/events.js';
 import { calendarOf, dayWords, festivalsOn, moonWords, moonsOn } from '../../core/calendar.js';
 import { lineOf, timelineOf } from '../../core/timeline.js';
+import { hourWords } from '../../core/worldtime.js';
 import { heroSay, timelineList } from '../../ui/timeline.js';
 import { shownEvents } from './notes.js';
 
 const view = { side: 'all', before: 20, after: 20 };
+
+/** All of it, for whoever is sent to one event: that one may stand under "Earlier". */
+export const wholeTimeline = () => Object.assign(view, { side: 'all', before: Infinity, after: Infinity });
 
 /** Festivals of the DM's own browser, which got the campaign whole. */
 const open = (cal) => cal && { ...cal, festivals: cal.festivals.filter((f) => f.shown === true) };
@@ -23,7 +27,7 @@ const open = (cal) => cal && { ...cal, festivals: cal.festivals.filter((f) => f.
 export function todayWords(campaign) {
   const cal = open(calendarOf(campaign));
   const day = Number(campaign.day) || 1;
-  return [dayWords(cal, campaign.day), [...festivalsOn(cal, day).map((f) => f.name), ...moonsOn(cal, day).map(moonWords)].join('. ')];
+  return [`${dayWords(cal, campaign.day)}${hourWords(campaign)}`, [...festivalsOn(cal, day).map((f) => f.name), ...moonsOn(cal, day).map(moonWords)].join('. ')];
 }
 
 /** The section, or null while the DM has shown nothing. `redraw` paints the screen again. */
@@ -33,5 +37,5 @@ export function timelinePanel(campaign, log, redraw) {
   const all = timelineOf({ campaign, pages: events, log: forCampaign(log, campaign.id).events, say: heroSay });
   return el('section', { class: 'panel rivets party-timeline', 'aria-label': 'Timeline' }, el('h3', {}, 'Timeline'),
     timelineList(all, { campaign, view, repaint: redraw, none: 'Nothing here.',
-      own: (page) => el('span', { class: 'grow' }, linked(lineOf(page))) }).filter(Boolean));
+      own: (page) => el('span', { class: 'grow', 'data-event': page.id }, linked(lineOf(page))) }).filter(Boolean));
 }

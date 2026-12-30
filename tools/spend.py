@@ -34,14 +34,21 @@ LEDGER = ROOT / "data" / "spend.jsonl"
 # it it could.
 BUDGET_ENV = "TOON_ANVIL_BUDGET_CENTS"
 
+# Two smaller limits, which are there without being asked for: what one evening
+# (the last twelve hours) may cost, and what one press may cost before the DM is asked a second time.
+EVENING_ENV = "TOON_ANVIL_EVENING_CENTS"
+PRESS_ENV = "TOON_ANVIL_PRESS_CENTS"
+EVENING_CENTS = 100.0
+PRESS_CENTS = 25.0
+EVENING_HOURS = 12
 
-def budget_cents() -> float | None:
-    """The cap, from the environment or secrets.json. None means uncapped."""
-    raw = os.environ.get(BUDGET_ENV)
+
+def _amount(name: str) -> float | None:
+    raw = os.environ.get(name)
     if not (raw or "").strip():             # set to nothing is not set
         try:
             import connectors                              # noqa: PLC0415
-            raw = connectors.setting(BUDGET_ENV)
+            raw = connectors.setting(name)
         except Exception:                                  # noqa: BLE001
             raw = None
     try:
@@ -49,6 +56,51 @@ def budget_cents() -> float | None:
     except (TypeError, ValueError):
         return None
     return val if val > 0 else None
+
+
+def budget_cents() -> float | None:
+    """The cap, from the environment or secrets.json. None means uncapped."""
+    return _amount(BUDGET_ENV)
+
+
+def evening_cents() -> float:
+    return _amount(EVENING_ENV) or EVENING_CENTS
+
+
+def press_cents() -> float:
+    return _amount(PRESS_ENV) or PRESS_CENTS
+
+
+def _this_evening(all_rows: list) -> float:
+    """What the last twelve hours cost. Whether a table was open is not asked:
+    an evening's preparing counts, and opening one again gives no new limit."""
+    start = time.time() - EVENING_HOURS * 3600
+
+    def when(row):
+        try:                                               # the ledger writes this computer's own time
+            return time.mktime(time.strptime(row["at"], "%Y-%m-%dT%H:%M:%S"))
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return 0
+    return sum(_cents(r) for r in all_rows if _cents(r) and when(r) >= start)
+
+
+def _dollars(cents: float) -> str:
+    if cents >= 100:
+        return f"${cents / 100:.2f}"
+    n = f"{cents:.1f}".removesuffix(".0") if cents >= 1 else f"{cents:.2g}"
+    return f"{n} {'cent' if n == '1' else 'cents'}"
+
+
+def tokens_cents(price: dict, sent: int, came: int, read: int = 0, written: int = 0) -> float:
+    """What so many tokens cost at this price. `sent` is without the two after
+    it: words the service had remembered, and words it was told to remember."""
+    over = price.get("over")
+    if over and sent + read + written > over["tokens"]:
+        price = over
+    each = price["inPerMTok"]
+    # Where no price for them is known they count as the dearer thing they are.
+    return (sent * each + came * price["outPerMTok"] + read * price.get("cacheReadPerMTok", each)
+            + written * price.get("cacheWritePerMTok", each * 1.25)) / 1e6
 
 
 def _cost_cents(kind: str, usage: dict, price: dict) -> float | None:
@@ -61,7 +113,7 @@ def _cost_cents(kind: str, usage: dict, price: dict) -> float | None:
             return None
         if "inPerMTok" not in price:
             return None
-        return (i / 1e6) * price["inPerMTok"] + (o / 1e6) * price["outPerMTok"]
+        return tokens_cents(price, i, o, usage.get("cacheReadTokens", 0), usage.get("cacheWriteTokens", 0))
     if kind == "image" and "perImage" in price:
         return float(price["perImage"])
     if kind == "sfx":
@@ -105,6 +157,9 @@ def record(*, cap_id, provider, model, kind, usage, prices, est_cents=None,
         "centsAreEstimate": cents is None or bool((price or {}).get("guess")),
         "seat": seat,
     }
+    for name in ("cacheReadTokens", "cacheWriteTokens"):
+        if usage.get(name):
+            row[name] = usage[name]
     if not_known:
         row["notKnown"] = True
     with _lock:
@@ -114,7 +169,8 @@ def record(*, cap_id, provider, model, kind, usage, prices, est_cents=None,
     return row
 
 
-# Calls under way: what each may cost at most. Only in memory, so that a crash
+# Calls under way: what each may cost at most, None where nobody gives a price.
+# Only in memory, so that a crash
 # leaves none behind.
 _lock = threading.RLock()
 _held: dict = {}
@@ -144,12 +200,15 @@ def _cents(row: dict) -> float:
 
 
 def reserve(est: float | None, most: float | None):
-    """Room under the cap for one paid call: (hold, None), or (None, refusal).
+    """Room under the cap and this evening's limit for one paid call: (hold,
+    None), or (None, refusal).
 
     Looked at and taken under one lock, so calls made at once see each other.
     A call goes ahead when the most it may cost still fits beside all that are
     under way. The last bit of a cap would be out of reach that way, so a call
     that is alone needs room only for what it should cost.
+
+    A refusal with `busy` is over as soon as what is under way has ended.
     """
     with _lock:
         cap = budget_cents()
@@ -170,16 +229,72 @@ def reserve(est: float | None, most: float | None):
             if est is None or most is None:
                 return no("This model gives no price, so your spending cap cannot be kept. "
                           "Choose another model in Settings, or remove the cap.")
-            under_way = sum(_held.values())
+            under_way = _under_way()
             if spent + under_way + most > cap:
                 if _held:
-                    return no("Another paid call is under way, and your spending cap may not have room "
-                              "for both. Try again when it is done.")
+                    refusal = no("Another paid call is under way, and your spending cap may not have room "
+                                 "for both. Try again when it is done.")[1]
+                    return None, {**refusal, "busy": True}
                 if spent + est > cap:
                     return no("This would go over your spending cap. Raise it in Settings to carry on.")
+        refusal = _evening_refusal(est, most)
+        if refusal:
+            return None, refusal
         hold = object()
-        _held[hold] = most or 0
+        _held[hold] = None if est is None else most
         return hold, None
+
+
+def _under_way() -> float:
+    return sum(most or 0 for most in _held.values())
+
+
+def _evening_refusal(est: float | None, most: float | None) -> dict | None:
+    """Why this evening's limit has no room for one more call, or None. Held
+    under the lock of `reserve`, and by the same rule as the cap.
+
+    A model with no price may still go: the DM was asked twice for it. But only
+    one at a time, so that what it took is in the ledger before the next one.
+    """
+    limit = evening_cents()
+    # What the disk did not take is not forgotten.
+    spent = _this_evening([*rows(), *(row for _path, row in _owed)])
+    since = f"in the last {EVENING_HOURS} hours"
+    no = lambda why: {"ok": False, "overEvening": True, "eveningCents": limit, "spentCents": round(spent, 4),
+                      "error": f"{why} Nothing was sent. You can raise the limit in Settings, under Helpers."}
+    if spent >= limit:
+        return no(f"Your limit for one evening is {_dollars(limit)}, and {_dollars(spent)} was spent {since}.")
+    if est is None or most is None:
+        return {**no(""), "busy": True, "error": "Another call to a model that gives no price is under way, and only one such may be. "
+                                   "Nothing was sent. Try again when it is done."} if None in _held.values() else None
+    if spent + _under_way() + most <= limit:
+        return None
+    if _held:
+        return {**no(""), "busy": True, "error": "Another paid call is under way, and your limit for one evening may not have room "
+                                   "for both. Try again when it is done."}
+    if spent + est > limit:
+        return no(f"This costs about {_dollars(est)}, and {_dollars(spent)} of your {_dollars(limit)} for one evening "
+                  f"was spent {since}.")
+    return None
+
+
+def twice(cents: float | None, said) -> dict | None:
+    """The question to ask a second time about a dear press, or None when it is
+    not dear, or was said yes to at this very price."""
+    limit = press_cents()
+    if cents is not None and cents <= limit:
+        return None
+    if isinstance(said, dict) and "cents" in said:
+        yes = said["cents"]
+        if yes is None or cents is None:
+            if yes is cents:
+                return None
+        elif not isinstance(yes, bool) and isinstance(yes, (int, float)) and cents <= yes + 1e-6:
+            return None
+    return {"ok": False, "askTwice": True, "cents": cents, "pressCents": limit, "error":
+            f"This costs about {_dollars(cents)}. That is more than the {_dollars(limit)} one press may cost without asking again."
+            if cents is not None else
+            f"This model gives no price, so it may cost more than the {_dollars(limit)} one press may cost without asking again."}
 
 
 def settle(hold, **row) -> dict | None:
@@ -231,6 +346,7 @@ def summary() -> dict:
         c["calls"] += 1
         c["cents"] += _cents(r)
     cap = budget_cents()
+    outside = lambda name: bool((os.environ.get(name) or "").strip())
     return {
         "calls": len(all_rows),
         "notKnown": sum(bool(r.get("notKnown")) for r in all_rows),
@@ -240,7 +356,13 @@ def summary() -> dict:
         "byCapability": by_cap,
         "budgetCents": cap,
         # Set outside the app: Settings cannot change that one.
-        "budgetOutside": bool((os.environ.get(BUDGET_ENV) or "").strip()),
+        "budgetOutside": outside(BUDGET_ENV),
+        # serve.py keeps this from the players.
+        "limits": {
+            "eveningCents": evening_cents(), "eveningSpent": round(_this_evening(all_rows), 4),
+            "eveningOwn": _amount(EVENING_ENV) is not None, "eveningOutside": outside(EVENING_ENV),
+            "pressCents": press_cents(), "pressOwn": _amount(PRESS_ENV) is not None, "pressOutside": outside(PRESS_ENV),
+        },
         "overBudget": bool(cap is not None and total >= cap),
         "ledger": str(LEDGER),
     }

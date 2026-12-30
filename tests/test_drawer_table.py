@@ -14,6 +14,7 @@ import unittest
 from unittest import mock
 
 import serve
+from tests import _phone_pack as pack
 from tests import _harness
 from tests.test_v37_trade_screens import Trading
 from tests.test_words import setUpModule, tearDownModule   # noqa: F401  # they open and shut the browser
@@ -117,12 +118,9 @@ class OneEvening(Trading):
         dm.locator(".drawer-thing").filter(has_text=what).locator("button:text-is('Say what it is')").click()
 
     def armor_class(self, page):
-        page.click("#modes [data-place='hero']")
-        page.wait_for_selector("main .is-ac")
-        n = int(re.search(r"\d+", page.inner_text("main .is-ac")).group())
-        page.click("#modes [data-place='pack']")
-        page.wait_for_selector(".trades button")
-        return n
+        """It is in the bar at the top, over every screen of a phone."""
+        page.wait_for_timeout(200)
+        return int(re.search(r"\d+", page.inner_text("#ribbon .rb-ac")).group())
 
     def drawer(self):
         return {r["thing"]["name"]: r for r in (json.loads(p.read_text(encoding="utf-8")) for p in (self.sandbox.data / "drawer").glob("*.json"))}
@@ -138,14 +136,17 @@ class OneEvening(Trading):
         self.shows(dm, "Out in the world (1)", "main")
         self.shows(ann, "Scratched grey band", "main")
         self.shows(ann, "Nobody has said what this is", "main")
-        self.assertEqual(ann.locator(".item").filter(has=ann.locator(".item-unsaid")).locator("button:has-text('Attun')").count(), 0)
+        self.assertEqual(pack.thing(ann, "Scratched grey band").locator("button:has-text('Attun')").count(), 0)
+        pack.shut(ann)
         before = self.armor_class(ann)
-        ann.check("input[aria-label='Scratched grey band equipped']")
+        pack.thing(ann, "Scratched grey band", "Scratched grey band equipped")
+        self.until(ann, "() => [...document.querySelectorAll('.p-thing.is-on')].some((n) => /Scratched grey band[^]*In use/.test(n.innerText))")
         self.assertEqual(self.armor_class(ann), before)
         self.fits(ann)
         self.picture(ann, "3-look")
         self.nobody_knows(RING)
 
+        pack.trades(ann)
         self.press(ann, "Trade or give")
         ann.select_option(".trade-whos select", "bob")
         ann.click(".trade-thing label:has-text('Scratched grey band')")
@@ -160,7 +161,7 @@ class OneEvening(Trading):
         self.press(dm, "Look")
         self.picture(dm, "6-approve")
         self.press(dm, "Approve", ".sheet-backdrop")
-        self.shows(bob, "Scratched grey band", "main .item-name:has(.item-unsaid)")
+        self.until(bob, "() => [...document.querySelectorAll('.p-thing')].some((n) => /Scratched grey band[^]*Nobody has said what this is/.test(n.innerText))")
         self.picture(bob, "7-bob-has-it")
         self.nobody_knows(RING)
         self.assertEqual(self.drawer()[RING]["to"], "ann", "it says who had it first")
@@ -177,11 +178,12 @@ class OneEvening(Trading):
         self.shows(dm, "Said what it is", "main")
         self.picture(dm, "9-said")
         self.shows(bob, RING, "main")
-        self.assertEqual(bob.locator(".item-unsaid").count(), 0)
-        bob.check(f"input[aria-label='{RING} equipped']")
+        self.assertEqual(bob.locator(".p-thing:has-text('Nobody has said')").count(), 0)
+        pack.thing(bob, RING, f"{RING} equipped")
+        self.shows(bob, "Worn", ".p-thing.is-on")
         self.assertEqual(self.armor_class(bob), bare, "it asks to be attuned to first")
-        self.press(bob, "Attune", "main")
-        bob.wait_for_selector("main button:text-is('Attuned')")
+        pack.thing(bob, RING, "Attune")
+        self.shows(bob, "Attuned", ".p-thing.is-on .p-marks")
         self.picture(bob, "10-told")
         self.assertEqual(self.armor_class(bob), bare + 1)
         thing = next(i for i in self.disk("characters", "bob")["inventory"] if i["name"] == RING)
@@ -217,17 +219,18 @@ class OneEvening(Trading):
         self.sandbox.write_record("shops", "s1", {"id": "s1", "name": "Wick's", "type": "general", "size": "town", "campaignId": "c",
                                                   "vendor": "Tobias", "standing": 0, "factionId": None, "stock": []})
         ann, had = self.phone("ann", "shop"), self.bag("ann")[1]
-        self.press(ann, "Wick's")
-        ann.click("summary:has-text('more in the pack')") if ann.locator("summary:has-text('more in the pack')").count() else None
-        row = ann.locator(".pack-lines li", has_text="Scratched grey band")
+        pack.shop(ann, "Wick's")
+        ann.click("[data-door='sell-here']")
+        row = ann.locator(".sell-rows li", has_text="Scratched grey band")
         self.assertIn("Nobody has said what this is.", row.inner_text())
         row.scroll_into_view_if_needed()
         self.picture(ann, "s2-row")
         self.fits(ann)
         self.nobody_knows(RING)
-        row.locator("button:text-is('Sell as it looks for 1 GP, 2 SP, 5 CP')").click()
+        row.locator("button").click()
         self.picture(ann, "s3-asked")
-        self.press(ann, "Sell it", ".action-sheet")
+        self.assertEqual(self.story("sale"), [])
+        ann.click("button[aria-label='Sell Scratched grey band as it looks for 1 GP, 2 SP, 5 CP']")
         self.came(lambda: len(self.story("sale")), 1)
         self.assertNotIn("Scratched grey band", self.bag("ann")[0])
         self.assertEqual(self.bag("ann")[1] - had, 125)
@@ -255,6 +258,7 @@ class OneEvening(Trading):
         self.give(dm, SWORD, "The party chest", "Scratched grey band", "An old sword.")
         self.shows(dm, "Out in the world (1)", "main")
         self.assertEqual([i["name"] for i in self.disk("chests", "c")["inventory"]], ["Scratched grey band"])
+        pack.trades(ann)
         self.press(ann, "Party chest")
         ann.click(".trade-thing label:has-text('Scratched grey band')")
         self.shows(ann, "Nobody has said what this is", ".trade-cols")
@@ -263,7 +267,8 @@ class OneEvening(Trading):
         self.shows(dm, "Ann Vell", ".trade-word")
         self.press(dm, "Look")
         self.press(dm, "Approve", ".sheet-backdrop")
-        self.shows(ann, "Scratched grey band", "main .item-name:has(.item-unsaid)")
+        pack.back(ann)
+        self.until(ann, "() => [...document.querySelectorAll('.p-thing')].some((n) => /Scratched grey band[^]*Nobody has said what this is/.test(n.innerText))")
         self.nobody_knows(SWORD)
         dm.wait_for_function("() => !document.querySelector('.action-sheet')")
         self.say(dm, SWORD)

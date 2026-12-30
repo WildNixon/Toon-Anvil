@@ -13,6 +13,7 @@ import re
 import unittest
 
 import tests.test_words as words
+from tests.doors import you
 from tests.test_checks_sheet import CARDS, FALL
 from tests.test_link import hero
 from tests.test_v37_fix_screens import DIE
@@ -326,16 +327,18 @@ class Hiding(Phone):
 
     def test_the_attack_that_ends_it_has_advantage_and_the_next_has_not(self):
         page = self.table(self.ROGUE, effects=[HIDDEN])
+        you(page)
         self.shows(page, "Hidden", ".effects")
         self.assertEqual(self.swing(page), [True, 2])
         self.told(page, "You are not hidden any more: you made an attack roll.")
         self.came(self.has, [])
-        self.until(page, "() => !document.querySelector('main .effects')")
+        self.until(page, "() => !document.querySelector('.effects')")
         self.assertEqual(self.swing(page), [False, 1])
         self.assertEqual(page.crashed, [])
 
     def test_supreme_sneak_leaves_it_to_the_dm(self):
         page = self.table({**self.ROGUE, "classes": [{"class": "rogue", "subclass": "thief", "level": 9}]}, effects=[HIDDEN])
+        you(page)
         self.shows(page, "Hidden", ".effects")
         self.assertEqual(self.swing(page), [True, 2])
         self.told(page, "Supreme Sneak: the DM says if you are still hidden.")
@@ -343,6 +346,7 @@ class Hiding(Phone):
 
     def test_a_spell_with_words_ends_it_and_one_without_does_not(self):
         page = self.table(self.ROGUE, effects=[HIDDEN])
+        you(page)
         self.shows(page, "Hidden", ".effects")
         come = """async (why) => { await (await import('/modes/sheet/extras.js')).comeOut(why); }"""
         spoken = """async () => { const { spokenOrAimed } = await import('/modes/sheet/cast.js');

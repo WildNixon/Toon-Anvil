@@ -1,10 +1,10 @@
 /**
  * Two tabs of the DM's one screen: Out of combat, for what is in the scene that
  * is no fight, and Talk, which is the talk of the Stage (social.js) with the
- * people of the scene beside it.
+ * people of the scene beside it, and over it who is tied to whom (talk-web.js).
  */
 
-import { el, toast } from '../../core/store.js';
+import { el, keepsPlace, toast } from '../../core/store.js';
 import { PACE, dayOnRoad, milesIn, roadOf } from '../../core/screen.js';
 import { turnDay } from '../../core/strikes.js';
 import { lines } from '../../ui/charts/index.js';
@@ -15,11 +15,12 @@ import { readyList } from './reveal.js';
 import { bookLink } from './shared.js';
 import { readyTalkWith, socialPanel } from './social.js';
 import { soundboard } from './soundboard.js';
+import { talkWeb } from './talk-web.js';
 import { thingsBox } from './screen-things.js';
 import { showOdds } from './screen-main.js';
 import { SKILLS } from '../../core/rules2024.js';
 import { callIt } from './callit.js';
-import { box, btn, checkName, fine, fold, gapList, keptLines, line, oddsLine, ownLine } from './screen-parts.js';
+import { box, btn, checkName, fine, fold, gapList, keptLines, line, noticedList, oddsLine, ownLine } from './screen-parts.js';
 
 /* ------------------------------------------------------------------ */
 /* Out of combat                                                       */
@@ -61,9 +62,9 @@ function trapsBox(S) {
 }
 
 function ifsBox(S) {
-  const kinds = ['if', 'own'];
+  const kinds = ['if', 'own', 'hole-door', 'hole-thread'];
   return box('If they...', S.found.ifs.map((i) => el('div', { class: 'scr-if' }, el('p', { class: 'scr-when' }, `If ${i.when}`), el('p', {}, i.text.charAt(0).toUpperCase() + i.text.slice(1)))),
-    keptLines(S, 'out', kinds), gapList(S, 'out', kinds), S.found.ifs.length || !S.run ? null : keptLines(S, 'out', kinds).length ? null : fine('Nothing is written down. Let it work, and let it cost them time.'), ownLine(S, 'out'));
+    keptLines(S, 'out', kinds), noticedList(S, 'out'), gapList(S, 'out', kinds), S.found.ifs.length || !S.run ? null : keptLines(S, 'out', kinds).length ? null : fine('Nothing is written down. Let it work, and let it cost them time.'), ownLine(S, 'out'));
 }
 
 /* ---- the road ---- */
@@ -72,7 +73,7 @@ let form = null;
 
 const saveRoad = (S, change) => S.save((c) => { c.screen = { ...(c.screen || {}), road: change(roadOf(c)) }; });
 
-function roadBox(S) {
+export function roadBox(S) {
   if (!S.campaign) return null;
   const road = roadOf(S.campaign);
   const more = [...keptLines(S, 'out', ['road']), ...gapList(S, 'out', ['road'])];
@@ -124,13 +125,13 @@ export function outTab(S) {
   const rest = partsOf(S.scene).filter((p) => p.as !== 'read');
   return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, aloud(S), S.found.road ? roadBox(S) : null, checksBox(S), trapsBox(S), ifsBox(S), thingsBox(S, 'map')),
     el('div', { class: 'cockpit-rail' }, S.found.road ? null : roadBox(S), thingsBox(S, 'item'), box('A sound for this', soundboard(S.redraw)),
-      box('The scene', rest.length ? fold(`text:${S.scene.id}`, 'What the book says', el('div', { class: 'scr-text' }, ...rest.flatMap((p) => prose(p.text))), true) : fine('No text on this page.'),
+      box('The scene', rest.length ? fold(`text:${S.scene.id}`, 'What the book says', keepsPlace(`text:${S.scene.id}`, el('div', { class: 'scr-text' }, ...rest.flatMap((p) => prose(p.text)))), true) : fine('No text on this page.'),
         S.scene.bookPage ? fine(`Page ${S.scene.bookPage} of the book`) : null, bookLink('pages', S.scene.id, 'Open it in the World book')),
       S.campaign ? readyList(S.campaign) : null));
 }
 
 export const noScene = (S) => box('No scene yet', fine('A scene is a part of an adventure you brought in, or a page of your own. Its checks, traps, foes and people come onto this screen by themselves.'),
-  el('div', { class: 'btnrow' }, btn('Bring in an adventure', () => S.ctx.goToLens('deck'), { kind: 'small' }), btn('Write a page', () => S.ctx.goToLens('book'))));
+  el('div', { class: 'btnrow' }, btn('Bring in an adventure', () => S.toBoard('bring-in'), { kind: 'small' }), btn('Write a page', () => S.ctx.goToLens('book'))));
 
 /* ------------------------------------------------------------------ */
 /* Talk                                                                */
@@ -144,8 +145,8 @@ export function talkTab(S) {
     if (!readyTalkWith([p.id])) toast('A talk is on already. End it first.', 'warn');
   }, { name: `Get a talk ready with ${p.name || 'nobody by name'}`, keep: `scr:talk:${p.id}` });
   const row = (p) => el('div', { class: 'desk-row' }, el('div', { class: 'grow' }, bookLink('people', p.id, p.name || 'No name'), p.notes?.length ? el('p', { class: 'muted fine' }, String(p.notes.at(-1)).replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').slice(0, 140)) : null), talkTo(p));
-  const kept = [...keptLines(S, 'talk'), ...gapList(S, 'talk')];
-  return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, socialPanel({ campaign: S.campaign, open: true }),
+  const kept = [...keptLines(S, 'talk'), ...noticedList(S, 'talk'), ...gapList(S, 'talk')];
+  return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, talkWeb(S), socialPanel({ campaign: S.campaign, open: true }),
     kept.length || (S.scene && !S.run) ? box('If they ask for more', kept, ownLine(S, 'talk')) : null),
   el('div', { class: 'cockpit-rail' }, box('People here', here.length ? here.map(row) : fine(S.scene ? 'The scene names nobody the World book knows.' : 'With a scene, the people it names stand here.'),
     rest.length ? fold('everybody', `Everybody else (${rest.length})`, rest.slice(0, 60).map(row)) : null),

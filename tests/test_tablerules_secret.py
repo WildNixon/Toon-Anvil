@@ -110,8 +110,10 @@ class WhatASeatIsSent(Ruled):
             for path, res in self.fetched(token, more):
                 with self.subTest(who, path=path):
                     self.assertIsNotNone(res.status)
+                    # A cursor is 44 random bytes in hex, and those spelled 777123 once.
+                    told = re.sub(rb'"cursor": "[0-9a-f]{88}"', b'"cursor": ""', res.raw)
                     for word in SECRETS:
-                        self.assertNotIn(word.encode(), res.raw)
+                        self.assertNotIn(word.encode(), told)
                     self.assertNotIn(b"rules-dm", res.raw)
         whole = b"".join(res.raw for _, res in self.fetched(self.dm))
         self.assertEqual([w for w in SECRETS if w.encode() not in whole], ["Dread"], "the rest is there, and the DM reads it")

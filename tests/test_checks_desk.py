@@ -12,6 +12,7 @@ import re
 import unittest
 
 import tests.test_link as link
+from tests.doors import hero_page, roll_check
 from tests.test_items import NODE, Screens, ask
 from tests.test_link import hero
 
@@ -174,7 +175,9 @@ window.EventSource = class extends Own { constructor(...a) { super(...a); this.a
 
     def roll(self, page, skill):
         before = len(self.rolls())
-        page.click(f".skill:has(.skill-name:text-matches('^{skill}'))")
+        if not page.locator(".f-checks-page").count():
+            hero_page(page, "checks")
+        roll_check(page, f"skill:{skill.lower()}")
         self.came(lambda: len(self.rolls()), before + 1)
         return self.rolls()[-1]["total"]
 
@@ -231,6 +234,7 @@ class AtTheTable(Table):
         # Nothing that left the desk or reached the phone holds the DC, and no verdict either.
         for page in (phone, other):
             self.heard_all(page)
+        other.click("[data-door='dice']")
         self.shows(other, f"Stealth\n{total}", "[data-feed='dice']")
         dc = re.compile(r"(?<![\w.])87(?!\w)")
         reached = self.reached(phone) + self.reached(other)
@@ -327,7 +331,7 @@ class AtTheTable(Table):
 
     def test_the_players_party_screen_has_none_of_it(self):
         phone = self.opened("table", self.kim, "player")
-        self.press(phone, "Everyone's numbers")
+        phone.click("[data-door='numbers']")
         phone.wait_for_selector(".party-now")
         self.assertEqual(phone.locator(".party select, .party [data-keep^='party:check'], .party [data-keep='party:passive']").count(), 0)
         self.assertNotIn("A check", phone.inner_text(".party"))
@@ -504,6 +508,7 @@ class Hiding(Table):
         self.shows(desk, "Kim Ironhand, DC 22 to find", HIDDEN)
         self.shows(desk, "Invisible", ".party-now")
         self.shows(phone, "Invisible")
+        hero_page(phone, "defences")                             # what it means stands behind the number that is on them
         self.shows(phone, "It takes a DC 22 Wisdom (Perception) check to find you.")
 
         # A second try stands in its place: 16 where it was 22, and the Spy's passive 16 is enough. A tie finds.

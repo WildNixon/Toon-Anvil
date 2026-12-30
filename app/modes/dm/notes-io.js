@@ -44,7 +44,7 @@ const dress = () => loadSheet(new URL('./notes-io.css', import.meta.url).href, '
 
 async function readWorld() {
   const campaign = await activeCampaign();
-  if (!campaign) throw new Error('Begin a campaign on the Deck first. Notes belong to one.');
+  if (!campaign) throw new Error('Begin a campaign first, on Main or on Campaign. Notes belong to one.');
   const [campaigns, people, pages] = await Promise.all([listCampaigns(), db.list('npcs'), db.list('pages')]);
   return { campaign, campaigns, people, pages };
 }

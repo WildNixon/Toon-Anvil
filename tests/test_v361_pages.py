@@ -6,6 +6,7 @@ import json
 import unittest
 from pathlib import Path
 
+from tests.doors import hero_page
 from tests.test_link import hero
 from tests.test_words import Screens, setUpModule, tearDownModule  # noqa: F401
 
@@ -114,7 +115,7 @@ class EveryKind(Door):
         page.locator("select", has=page.locator(f"option:text-is('{name}')")).select_option(label=name)
         self.came(lambda: page.wait_for_timeout(50) or len(held), 1)
         page.goto(f"{self.base}/#sheet")
-        page.click("main [data-rendered='sheet'] button:text-is('Features')")
+        hero_page(page, "features")
         page.wait_for_selector("main h3:text-is('Features')")
         self.assertNotIn("Signed Name", page.inner_text("main"))
         held[0][0].fulfill(response=held[0][1])
@@ -207,8 +208,8 @@ class Correcting(Door):
         self.assertEqual([(f["id"], f["level"]) for f in rec["features"]], [("stir", 1), ("bend", 2)])
         self.assertNotIn('"_', json.dumps(rec))
         sheet = self.to_the_sheet("Order of the Bent Spoon", "cleric", 3, "Stir", "You bend 3 spoons.")
-        sheet.click("main .tabs button:text-is('Numbers')")
-        self.assertIn("14", sheet.locator("main .is-ac").first.inner_text())
+        hero_page(sheet, "defences")
+        self.shows(sheet, "Armor Class 14", "main")
 
     def test_everything_can_be_put_right(self):
         page = self.bench()

@@ -12,6 +12,7 @@ import re
 import unittest
 
 import tests.test_link as link
+from tests import _phone_pack as pack
 from tests.test_items import NODE, ask
 from tests.test_link import hero
 from tests.test_market import CAMPAIGN, CLOAK, PLATE, ROPE, SHOP, Screens as Shown
@@ -381,22 +382,30 @@ class Screens(Shown):
         self.keep("shops", {**SHOP, "stock": [ROPE, PLATE, {**CLOAK, "reserve": False}, silver]})
         self.says(*[("purchase", {"stockKey": k}) for k in ("k1", "k1", "k1", "k3", "k4")])
         page = self.counter()
+        page.set_viewport_size({"width": 1300, "height": 900})
+        self.press(page, "Wick's")
         text = page.inner_text(".stall")
         days = re.search(r"Goods come in every 4 days, next in (\d) days?\.", text)
         self.assertTrue(days, text)
-        self.assertIn(f"More in {days.group(1)} day", page.inner_text(".goods tr:has(button):has-text('Rope')"))
-        self.assertIn("It may come back", page.inner_text(".goods tr:has(button):has-text('Cloak of Protection')"))
-        self.assertIn("There was only the one", page.inner_text(".goods tr:has(button):has-text('Ring of Three Wishes')"))
+        page.set_viewport_size(link.PHONE)
+        page.wait_for_selector(".frame.is-shop")
+        self.shows(page, f"New goods in {days.group(1)} day", ".is-shop .f-look")
+        self.assertIn(f"More in {days.group(1)} day", page.inner_text(".p-ware:has-text('Rope')"))
+        self.assertIn("It may come back", page.inner_text(".p-ware:has-text('Cloak of Protection')"))
+        self.assertIn("There was only the one", page.inner_text(".p-ware:has-text('Ring of Three Wishes')"))
+        pack.haggle(page)
         self.fits(page, ".haggle button")
         self.keep("campaigns", {**CAMPAIGN, "day": 12 + int(days.group(1))})
         page.reload()
-        self.press(page, "Wick's")
-        self.until(page, "() => !document.querySelector('.goods tr').parentNode.innerText.includes('More in')")
+        if not page.locator(".is-shop").count():
+            pack.shop(page, "Wick's")
+        self.until(page, "() => { const t = document.querySelector('.goods-rows')?.innerText; return Boolean(t) && !t.includes('More in'); }")
         self.assertEqual(page.crashed, [])
 
     def test_a_price_that_moved_sells_nothing_until_it_is_pressed_again(self):
         page = self.counter({**SHOP, "custom": {"on": False, "from": 0}})
         # Another phone buys one. This one's read of the Story is on its way when the old label is pressed.
+        pack.ware(page, "Rope")
         held, wait = [], [True]
         page.route(re.compile(r"/api/events\?cursor="), lambda r: held.append(r) if wait else r.continue_())
         self.says(("purchase", {"stockKey": "k1", "good": "rope", "regionId": "r1", "priceCp": 100}))
@@ -419,20 +428,20 @@ class Screens(Shown):
         page = self.counter({**SHOP, "custom": {"on": False, "from": 0}})
         self.says(("purchase", {"stockKey": "k1", "good": "rope", "regionId": "r1", "priceCp": 100}),
                   ("purchase", {"stockKey": "k1", "good": "rope", "regionId": "r1", "priceCp": 110}))
-        self.shows(page, "Bought up here: 10% dearer", ".goods")
-        self.shows(page, "1 GP, 1 SP", ".goods")
-        self.assertRegex(page.inner_text(".goods tr:has(button):has-text('Rope')"), r"\b1\b")
+        self.shows(page, "Bought up here: 10% dearer", ".goods-rows")
+        self.shows(page, "1 GP, 1 SP", ".goods-rows")
+        self.assertRegex(page.inner_text(".p-ware:has-text('Rope')"), r"\b1\b")
 
     def test_a_label_says_bought_up_from_one_percent(self):
         rope = {"stockKey": "k1", "good": "rope", "regionId": "r1", "priceCp": 100}
         self.keep("shops", {**SHOP, "custom": {"on": False, "from": 0}})
         self.says(("purchase", {**rope, "day": 3}))             # nine days ago: half a percent
         page, desk = self.counter(), self.desk()
-        for screen, where in ((page, ".goods"), (desk, self.FOLD)):
+        for screen, where in ((page, ".goods-rows"), (desk, self.FOLD)):
             self.shows(screen, "Rope", where)
             self.assertNotIn("Bought up here", screen.inner_text(where))
         self.says(("purchase", {**rope, "day": 4}))             # and one eight days ago: one and a half
-        self.shows(page, "Bought up here: 1% dearer", ".goods")
+        self.shows(page, "Bought up here: 1% dearer", ".goods-rows")
         self.shows(self.desk(), "Bought up here: 1% dearer", self.FOLD)
 
     def test_the_number_a_raised_shop_already_says_can_be_typed(self):
@@ -506,8 +515,9 @@ class Screens(Shown):
         page = self.counter()
         self.says(("purchase", {"stockKey": "gone", "good": "x", "priceCp": 19000}))
         self.shows(page, "Friendly: Tobias takes a twentieth off, for good custom.", ".stall-regard")
+        pack.haggle(page)
         self.shows(page, "You have Advantage", ".haggle")
-        self.assertNotIn("Cloak of Protection", page.inner_text(".goods"))
+        self.assertNotIn("Cloak of Protection", page.inner_text(".goods-rows"))
         self.assertEqual(self.disk("shops", "s1"), SHOP, "nothing was written")
 
         desk = self.desk()
@@ -515,7 +525,7 @@ class Screens(Shown):
         self.fits(desk, f"{self.FOLD} .shop-rule button")
         self.press(desk, "Set the regard to Friendly (2)", self.FOLD)
         self.came(lambda: [self.disk("shops", "s1").get(k) for k in ("standing", "custom")], [2, {"on": True, "from": 50000}])
-        self.shows(page, "Cloak of Protection", ".goods")
+        self.shows(page, "Cloak of Protection", ".goods-rows")
         desk.uncheck(f"{self.FOLD} input[aria-label='Good custom raises it by one step']")
         self.came(lambda: self.disk("shops", "s1")["custom"], {"on": False, "from": 50000})
         self.shows(desk, "the regard stays as you set it", self.FOLD)
@@ -529,16 +539,16 @@ class Screens(Shown):
         sent = []
         page.on("response", lambda r: sent.append(r) if "/api/shops" in r.url else None)
         page.goto(f"{self.base}/#shop")
-        self.press(page, "Wick's")
-        page.wait_for_selector(".stall")
+        pack.shop(page, "Wick's")
         self.assertEqual(page.locator(".stall-regard").count(), 0)
         # The shop's record is the same: only the Story moved.
         self.says(("purchase", {"stockKey": "gone", "good": "x", "priceCp": 19000}), token=self.dm)
         self.shows(page, "Friendly: Tobias takes a twentieth off, for good custom.", ".stall-regard")
-        self.shows(page, "9 SP, 5 CP", ".goods")
-        self.assertNotIn("Cloak of Protection", page.inner_text(".goods"))
+        self.shows(page, "9 SP, 5 CP", ".goods-rows")
+        self.assertNotIn("Cloak of Protection", page.inner_text(".goods-rows"))
         self.assertTrue(sent)
         self.assertNotIn("Cloak of Protection", " ".join(r.text() for r in sent))
+        pack.ware(page, "Rope")
         page.click("button[aria-label='Buy Rope for 9 SP, 5 CP']")
         self.came(lambda: [e["payload"]["priceCp"] for e in self.story("purchase")][2:], [95])
 
@@ -569,14 +579,19 @@ class Screens(Shown):
         desk.press(box, "Tab")
         self.came(lambda: (self.disk("shops", "s1").get("haggle") or {}).get("dc"), 30)
         page = self.counter()
+        pack.haggle(page)
         self.assertEqual(page.locator(".haggle button").count(), 3)
         self.fits(page, ".haggle button")
         page.click(".haggle button[data-way='intimidation']")          # nobody at first level reaches 30
         self.came(lambda: [(e["characterId"], e["payload"]["way"], e["payload"]["dc"], e["payload"]["attitude"]) for e in self.story("haggle")],
                   [("kim", "intimidation", 30, -10)])
+        page.wait_for_selector(".action-sheet", state="detached")
+        pack.haggle(page)
         self.until(page, "() => document.querySelector(\"[data-way='intimidation']\")?.disabled")
         self.shows(page, "Intimidation failed today", ".haggle")
         page.evaluate("() => { const b = document.querySelector(\"[data-way='deception']\"); b.click(); b.click(); }")
+        page.wait_for_selector(".action-sheet", state="detached")
+        pack.haggle(page)
         self.shows(page, "caught you in a lie", ".haggle")
         self.assertEqual((len(self.story("haggle")), page.locator(".haggle button").count()), (2, 0))
         self.assertEqual(page.crashed, [])

@@ -22,6 +22,7 @@ import unittest
 from fnmatch import fnmatch
 from urllib.parse import urlsplit
 
+from tests.doors import hero_page
 from tests._harness import ROOT, LiveServer, serve, hp_box, hurt, play_as
 import gym
 
@@ -177,13 +178,18 @@ class Browser(LiveServer):
             c.close()
         super().tearDown()
 
+    UNFOLDED = ("today", "regions", "clocks", "factions", "quests", "calendar", "maps", "charts", "house", "books", "campaigns", "places")
+
     def page(self, *, token=None, role="player", workers="block", last=None, used=False):
         """A device of its own. `workers` off, as on a plain LAN address."""
         ctx = _browser.new_context(viewport=PHONE, service_workers=workers,
                                    reduced_motion="reduce")
         self.contexts.append(ctx)
         keep = {"toonanvil.role": role, "toonanvil.token": token,
-                "toonanvil.lastCharacter": last, "toonanvil.usedServer": self.base if used else None}
+                "toonanvil.lastCharacter": last, "toonanvil.usedServer": self.base if used else None,
+                # The world on Campaign with every part unfolded, as a DM may leave it. A
+                # class that is about what is folded says so (tests/test_campaign_heights.py).
+                "toonanvil.heights": json.dumps({"open": self.UNFOLDED}) if role == "dm" and self.UNFOLDED else None}
         ctx.add_init_script(
             "if (!localStorage.getItem('seeded') && location.protocol.startsWith('http')) {"
             f"const k = {json.dumps({a: b for a, b in keep.items() if b})};"
@@ -479,8 +485,16 @@ class LostReads(Browser):
 
 
     def test_a_hit_that_lands_while_the_page_opens_is_shown(self):
+        self.lands_while_it_opens()
+
+    def test_it_is_shown_also_when_the_count_was_lost(self):
+        # The page notes how far the news is before it reads. That can be lost, and noted late it is too far on.
+        self.lands_while_it_opens(lost=4)
+
+    def lands_while_it_opens(self, lost=0):
         self.host()
         page = self.page(token=self.seat("Kim", "kim"))
+        gone = self.drop(page, r"/api/changes\?since=0$", times=lost)
 
         # The heroes have been read; the feed has not started.
         hits = []
@@ -496,6 +510,7 @@ class LostReads(Browser):
         page.goto(f"{self.base}/#sheet")
         self.until(page, "async () => (await import('/core/store.js'))"
                          ".getState().character?.hp.current === 7", timeout=6)
+        self.assertEqual(len(gone), lost)
 
     def test_a_damaged_hero_is_not_asked_for_without_end(self):
         self.host()
@@ -609,8 +624,11 @@ class OpenForHours(Browser):
 
     def test_somebody_elses_hit_leaves_my_sheet_alone(self):
         page = self.sheet()
-        page.evaluate("() => { document.querySelector('.hero').mine = true; "
-                      "document.querySelector('.cockpit-rail').firstChild.old = true; }")
+        # A finger is on a door the whole time: what is pressed is still there when it is lifted.
+        door = page.locator("[data-door='checks']").bounding_box()
+        page.evaluate("() => { document.querySelector('[data-door=checks]').mine = true; }")
+        page.mouse.move(door["x"] + 20, door["y"] + 20)
+        page.mouse.down()
         asked = []
         page.on("request", lambda r: asked.append(r.url) if "/api/" in r.url
                 and "/stream" not in r.url and "/health" not in r.url else None)
@@ -619,11 +637,15 @@ class OpenForHours(Browser):
             self.until(page, "async (n) => (await import('/core/store.js')).getState()"
                              ".characters.find((c) => c.id === 'ada').hp.current === n", hp)
         self.heard_all(page)
-        self.assertTrue(page.evaluate("() => document.querySelector('.hero').mine === true"),
-                        "the whole sheet was drawn again")
-        self.assertFalse(page.evaluate("() => !!document.querySelector('.cockpit-rail').firstChild.old"),
-                         "the side panels were not")
+        same = page.evaluate("() => document.querySelector('[data-door=checks]').mine === true")
         self.assertLessEqual(len(asked), 20, asked[:12])
+        page.mouse.up()
+        page.wait_for_timeout(300)
+        self.assertEqual((same, page.locator(".is-hero-checks").count()), (True, 1),
+                         "the whole sheet was drawn again, and the press was lost with it")
+        # Now shows the others, and there Ada's number has moved along.
+        page.click("#modes [data-place='now']")
+        self.shows(page, "11", ".scene-party")
         # And mine still arrives, in the number on the screen.
         self.hit("kim", 13)
         page.wait_for_function("() => /\\b13\\b/.test(document.querySelector('.rb-num')?.innerText)")
@@ -633,12 +655,14 @@ class OpenForHours(Browser):
         # decides what may be edited. On a busy machine that read takes a while,
         # and the sheet stood empty for as long as it took.
         page = self.sheet()
+        page.click("[data-keep='hero:who']")
         page.click("summary:has-text('Pronouns')")
         held = []
         page.route("**/api/encounters/current", lambda r: held.append(r))
         page.evaluate("""() => { window.gone = 0; const v = document.querySelector('#view');
-          new MutationObserver(() => { if (!v.querySelector('.hero-max input')) window.gone += 1; })
-            .observe(v, { childList: true, subtree: true }); v.querySelector('.hero-max input').was = true; }""")
+          new MutationObserver(() => { if (!v.querySelector('.hero-vitals') || !document.querySelector('.hero-max input')) window.gone += 1; })
+            .observe(document.body, { childList: true, subtree: true });
+          document.querySelector('.hero-max input').was = true; v.querySelector('.hero-vitals').was = true; }""")
         self.seat("Ren")
         for _ in range(100):
             if held:
@@ -651,7 +675,7 @@ class OpenForHours(Browser):
         page.unroute("**/api/encounters/current")
         for r in held:
             r.fallback()
-        page.wait_for_function("() => { const n = document.querySelector('.hero-max input'); return n && !n.was; }")
+        page.wait_for_function("() => { const n = document.querySelector('.hero-max input'); return n && !n.was && !document.querySelector('.hero-vitals').was; }")
         page.wait_for_timeout(100)
         self.assertEqual(page.evaluate("""() => { const n = document.querySelector('.hero-max input');
           return [window.gone, n.value, document.activeElement === n, document.querySelector('#view').children.length]; }"""),
@@ -661,6 +685,7 @@ class OpenForHours(Browser):
         # The phone marks one thing and the DM another. The hero with both was
         # in hand, and the sheet waited for the side panels before it said so.
         page = self.sheet()
+        hero_page(page, "defences")
         marked = "() => [...document.querySelectorAll('main button.chip.bad')].map((b) => b.textContent).sort().join()"
         held = []
         page.route("**/api/encounters/current", lambda r: held.append(r))
@@ -689,6 +714,7 @@ class OpenForHours(Browser):
         # with the hero as they then were. The DM marks Frightened before that
         # answer arrives, and the phone has read it.
         page = self.sheet()
+        hero_page(page, "defences")
 
         def dm_marks(*what):
             rec = {**self.get("/api/characters/kim", token=self.dm).body, "conditions": list(what)}
@@ -730,11 +756,13 @@ class OpenForHours(Browser):
         page.goto(f"{self.base}/#sheet")
         page.wait_for_selector("#rb-hp", state="attached")
         self.heard_all(page)
-        for mode, thing in (("sheet", ".hero-max input"), ("shop", "[aria-label='How much coin']")):
+        for mode, thing, field in (("sheet", "[data-keep='hero:who']", ".hero-max input"), ("shop", "main .p-purse", "[aria-label='How much coin']")):
             with self.subTest(mode=mode):
                 page.evaluate("(m) => { location.hash = m; }", mode)
-                page.wait_for_selector(thing, state="attached")
-                page.eval_on_selector(thing, "(n) => { n.value = '7'; }")
+                page.click(thing)
+                page.wait_for_selector(field, state="attached")
+                page.eval_on_selector(field, "(n) => { n.value = '7'; }")
+                page.click(".sheet-x")
                 held = []
                 page.route("**/api/**", lambda r: held.append(r) if r.request.method == "GET" and "/characters/" not in r.request.url else r.fallback())
                 first = page.evaluate("() => document.querySelector(\"[aria-label='Active character']\").value")
@@ -756,8 +784,10 @@ class OpenForHours(Browser):
                 for r in held:
                     r.fallback()
                 self.assertEqual(left, 0, "the last hero's screen is still there")
-                page.wait_for_selector(thing, state="attached")
-                self.assertNotEqual(page.input_value(thing), "7", "typed for the other one")
+                page.click(thing)
+                page.wait_for_selector(field, state="attached")
+                self.assertNotEqual(page.input_value(field), "7", "typed for the other one")
+                page.click(".sheet-x")
 
     def test_find_opens_the_other_hero_over_the_one_on_play(self):
         self.sandbox.write_record("characters", "ada", hero("ada", "Ada Vance"))
@@ -840,7 +870,7 @@ class OpenForHours(Browser):
         page.wait_for_selector(".roster-card:has-text('Ada Vance')")
         self.heard_all(page)
         in_hand = lambda who: self.until(page, "(w) => document.querySelector(\"[aria-label='Active character']\")?.value === w", who)  # noqa: E731
-        coin = "[aria-label='How much coin']"
+        coin, purse = "[aria-label='How much coin']", "main .p-purse"
         held = []
 
         def hold(what):
@@ -865,7 +895,9 @@ class OpenForHours(Browser):
         let_go("**/api/characters/ada")
         in_hand("ada")
         let_go("**/modes/shop/shop.js")
-        page.wait_for_selector(coin)                        # Ada's Market
+        page.click(purse)                                   # Ada's Market
+        page.wait_for_selector(coin)
+        page.click(".sheet-x")
         hold("**/api/shops*")
         play_as(page, "kim")
         in_hand("kim")
@@ -874,8 +906,9 @@ class OpenForHours(Browser):
                 break
             page.wait_for_timeout(50)
         self.assertTrue(held, "the Market was never drawn again, so this proved nothing")
-        self.assertEqual(page.locator(coin).count(), 0, "Ada's Market is still there to press")
+        self.assertEqual(page.locator(f"{coin}, {purse}").count(), 0, "Ada's Market is still there to press")
         let_go("**/api/shops*")
+        page.click(purse)
         page.wait_for_selector(coin)
 
     def test_memory_stays_level(self):

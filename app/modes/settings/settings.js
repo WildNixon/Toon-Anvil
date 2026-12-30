@@ -25,6 +25,7 @@ import {
 import {
   catalogueSection, serviceSections, spendSection,
 } from './connectors-panel.js';
+import { helpersPanel } from './helpers.js';
 import { fresh, keepingFocus, whyNoKeys } from './keys.js';
 import { forgetList } from './jobs.js';
 import { creditsPanel } from './credits.js';
@@ -35,6 +36,7 @@ import { soundButton } from '../../ui/soundtoggle.js';
 import * as audio from '../../core/audio.js';
 import * as sfx from '../../core/sfx.js';
 import { VERSION } from '../../version.js';
+import { pageLogo } from '../../ui/logo.js';
 
 export const title = 'Settings';
 
@@ -78,12 +80,15 @@ function draw() {
 
 function drawAll() {
   container.innerHTML = '';
+  container.append(pageLogo());
   container.append(storagePanel());
   container.append(backupPanel());
   container.append(appearancePanel());
   container.append(movedPanel());
   container.append(seatPanel());
   container.append(rulesPanel());
+  // Wherever the keys and the cap are. At a table the server tells only the DM.
+  if (caps?.rungs) container.append(helpersPanel(context()));
   container.append(connectorPanel());
   container.append(ambiencePanel());
   container.append(creditsPanel());
@@ -94,7 +99,7 @@ function drawAll() {
 /** The menu changed in 3.14, and people know the old one by heart. */
 function movedPanel() {
   const moves = session.isDm()
-    ? [['The Stage', 'Combat'], ['The Deck', 'Campaign, second part'], ['Prep, World, World book, Story, Setup, Lobby', 'Workshop, at the foot of the rail'], ['The rules your table plays by', 'Mechanics, in the Workshop']]
+    ? [['The Stage', 'Combat'], ['The Deck', 'Campaign, at The world'], ['Prep, World, World book, Story, Setup, Lobby', 'Workshop, at the foot of the rail'], ['The rules your table plays by', 'Mechanics, in the Workshop']]
     : [['Play', 'Now for your turn, Hero for your numbers'], ['Inventory and Market', 'Pack'], ['Chronicle and Roleplay', 'Story'], ['Build, Lobby and Settings', "behind your hero's name, at the top"]];
   return el('details', { class: 'panel rivets', id: 'moved' }, el('summary', {}, 'Where did the old screens go?'),
     el('ul', {}, moves.map(([was, now]) => el('li', {}, el('strong', {}, `${was}: `), `${now}.`))));
@@ -446,6 +451,8 @@ async function recheck() {
   return caps;
 }
 
+const context = () => ({ caps, spend: spendInfo, sandbox: Boolean(getState().ephemeral), redraw: draw, recheck });
+
 function connectorPanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Connectors'));
@@ -471,7 +478,7 @@ function connectorPanel() {
     panel.append(el('p', { class: 'muted' }, 'Checking...'));
     return panel;
   }
-  const ctx = { caps, spend: spendInfo, sandbox: Boolean(getState().ephemeral), redraw: draw, recheck };
+  const ctx = context();
   const why = whyNoKeys(ctx);
   if (why) panel.append(el('p', { class: 'keys-why', style: 'margin:12px 0' }, why));
   if (!caps.available) {

@@ -13,6 +13,7 @@ import unittest
 from unittest import mock
 
 import tests.test_moving_market as moving
+from tests import _phone_pack as pack
 from tests._harness import LiveServer, serve, table
 from tests.test_items import NODE
 from tests.test_link import hero
@@ -183,6 +184,31 @@ class AtOnce(LiveServer):
         self.shop(stock=[{**ROPE, "priceCp": 0}])
         self.assertEqual([self.buy(key="k1", priceCp=n).status for n in (0, 1)], [409, 200], "nothing goes for less than a copper")
 
+    def test_some_of_one_kind_are_one_act(self):
+        two = [{"priceCp": 101, "price": "a bit more"}, {"priceCp": 102, "price": "more yet"}]
+        res = self.buy(key="k1", act="it-three-of-them", more=two)
+        self.assertEqual((res.status, res.body["n"], res.body["priceCp"]), (200, 3, 303), res.body)
+        self.assertEqual(self.has(), (200000 - 303, ["Rope"] * 3))
+        self.assertEqual([(e["payload"]["priceCp"], e["payload"]["price"], e["payload"]["good"], e["payload"]["day"]) for e in self.sales()],
+                         [(100, "a sum", "x", 12), (101, "a bit more", "x", 12), (102, "more yet", "x", 12)])
+        things = json.loads((self.sandbox.data / "characters" / "h0.json").read_text(encoding="utf-8"))["inventory"]
+        self.assertEqual([(i["id"], i["costCp"], i["qty"]) for i in things], [("it-three-of-them", 100, 1), ("it-three-of-them-2", 101, 1), ("it-three-of-them-3", 102, 1)])
+        self.assertTrue(self.buy(key="k1", act="it-three-of-them", more=two).body["again"])
+        self.assertEqual(len(self.sales()), 3)
+
+    def test_some_of_one_kind_or_none(self):
+        dearer = {"priceCp": 100}
+        self.assertEqual(self.buy("h1", "k1").status, 200)
+        res = self.buy(key="k1", more=[dearer, dearer])
+        self.assertEqual((res.status, res.body["error"]), (409, "There are only 2 left"))
+        for more in ("x", [None], [{}], [{"priceCp": "5"}], [dearer] * 20):
+            self.assertEqual(self.buy(key="k1", more=more).status, 400, more)
+        for price in (1, 10 ** 6, -100):
+            self.assertIn("price", self.buy(key="k1", more=[{"priceCp": price}]).body["error"])
+        self.shop(stock=[{**PLATE, "qty": 2}])
+        self.assertEqual(self.buy(more=[{"priceCp": PLATE["priceCp"]}]).body["error"], "Not enough coin", "one could be paid")
+        self.assertEqual((self.has(), len(self.sales())), ((200000, []), 1))
+
     def test_with_no_table_open(self):
         self.assertEqual(self.post("/api/table/close", {}, token=self.dm).status, 200)
         self.assertEqual([self.buy(token="none").status for _ in range(2)], [200, 409])
@@ -190,10 +216,11 @@ class AtOnce(LiveServer):
 
 
 class AtTheButton(Screens):
-    """The press, on a phone whose line is bad."""
+    """The press on a wide screen, where the line is bad. A phone asks in a sheet: InTheHand."""
 
     def stall(self):
         page = self.page(token=self.kim, last="kim")
+        page.set_viewport_size({"width": 1300, "height": 900})
         page.crashed = []
         page.on("pageerror", lambda e: page.crashed.append(str(e)))
         page.goto(f"{self.base}/#shop")
@@ -366,6 +393,95 @@ class AtTheButton(Screens):
         self.assertEqual(self.disk("characters", "kim")["inventory"][-1]["costCp"], 100)
         page.goto(f"{self.base}/#chronicle")
         self.shows(page, "Bought Rope for 1 GP", "main")
+        self.assertEqual(page.crashed, [])
+
+
+class InTheHand(Screens):
+    """The same on a phone, where a sheet asks how many: they are one act, all of them or none."""
+    GO = "[data-keep='buy']"
+    owns, bo_buys = AtTheButton.owns, AtTheButton.bo_buys
+
+    def setUp(self):
+        super().setUp()
+        self.keep("shops", {**SHOP, "custom": {"on": False, "from": 0}, "stock": [ROPE]})
+        self.keep("characters", {**hero("bo", "Bo Reed"), "currency": {"gp": 50}, "inventory": []})
+        self.host()
+        self.kim, self.bo = self.seat("Kim", claim="kim"), self.seat("Bo", claim="bo")
+
+    def sheet(self, n=1):
+        page = self.page(token=self.kim, last="kim")
+        page.crashed = []
+        page.on("pageerror", lambda e: page.crashed.append(str(e)))
+        page.set_viewport_size({"width": 360, "height": 640})
+        page.goto(f"{self.base}/#shop")
+        pack.shop(page, "Wick's")
+        pack.ware(page, "Rope")
+        for _ in range(n - 1):
+            page.click("[aria-label='One more']")
+        return page
+
+    def spent(self):
+        return sum(e["payload"]["priceCp"] for e in self.story("purchase"))
+
+    def coin(self):
+        purse = self.disk("characters", "kim")["currency"]
+        return sum((purse.get(c) or 0) * n for c, n in (("pp", 1000), ("gp", 100), ("ep", 50), ("sp", 10), ("cp", 1)))
+
+    def test_three_are_one_act_and_no_news(self):
+        page = self.sheet(3)
+        asked = []
+        page.route("**/api/buy", lambda r: (asked.append(r.request.post_data_json), r.continue_()))
+        page.route("**/api/characters/*", lambda r: (asked.append("saved the hero") if r.request.method == "PUT" else None, r.continue_()))
+        page.click(self.GO)
+        page.wait_for_selector(pack.OWN, state="detached")
+        self.assertEqual((len(asked), len(asked[0]["more"])), (1, 2), asked)
+        said = self.story("purchase")
+        self.assertEqual(len(said), 3)
+        self.assertGreater(said[2]["payload"]["priceCp"], said[0]["payload"]["priceCp"], "each one makes the next dearer")
+        self.assertEqual([e["summary"] for e in said], [f"Bought Rope for {e['payload']['price']}" for e in said])
+        self.assertEqual((self.owns("kim")[1], 5000 - self.coin()), (3, self.spent()))
+        self.assertEqual(len({i["id"] for i in self.disk("characters", "kim")["inventory"]}), len(self.disk("characters", "kim")["inventory"]))
+        page.wait_for_timeout(500)
+        self.assertEqual(page.locator(".card-up").all_inner_texts(), [])
+        self.assertEqual(page.crashed, [])
+
+    def test_two_wanted_and_one_left(self):
+        self.keep("shops", {**SHOP, "custom": {"on": False, "from": 0}, "stock": [{**ROPE, "qty": 2}]})
+        page = self.sheet(2)
+        # Bo has one between the look at the shelf and the asking.
+        page.route("**/api/buy", lambda r: (self.bo_buys(), r.continue_()))
+        page.click(self.GO)
+        self.shows(page, "There is only 1 left", "#toast")
+        self.assertEqual((self.owns("kim"), self.owns("bo"), len(self.story("purchase"))), ((50, 0), (49, 1), 1))
+        self.assertTrue(page.locator(pack.OWN).count(), "the question is open still")
+        self.assertEqual(page.crashed, [])
+
+    def test_the_answer_is_lost_and_it_is_pressed_again(self):
+        page = self.sheet(2)
+        asked = []
+
+        def lose(r):
+            asked.append(r.request.post_data_json["act"])
+            if len(asked) <= 3:
+                r.fetch()
+                r.abort()
+            else:
+                r.continue_()
+        page.route("**/api/buy", lose)
+        for road in ("changes", "characters", "events"):       # the whole line is down, and what is on the screen is old
+            page.route(f"**/api/{road}*", lambda r: r.abort())
+        page.click(self.GO)
+        self.shows(page, "However often you press, it is bought once", "#toast")
+        self.assertEqual(self.owns("kim")[1], 2, "it had arrived")
+        self.until(page, "() => !document.querySelector('[data-keep=buy]').disabled")
+        # One this time: what is settled is the press before it, of two.
+        page.click("[aria-label='One fewer']")
+        page.click(self.GO)
+        self.shows(page, "Bought 2 \u00d7 Rope for", "#toast")
+        self.shows(page, "Press Buy again if you want one more", "#toast")
+        self.assertEqual((len(asked), len(set(asked))), (4, 1))
+        self.assertEqual((self.owns("kim")[1], len(self.story("purchase")), 5000 - self.coin()), (2, 2, self.spent()))
+        self.assertTrue(page.locator(pack.OWN).count(), "and whether one more is wanted is asked still")
         self.assertEqual(page.crashed, [])
 
 

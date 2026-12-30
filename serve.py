@@ -544,6 +544,13 @@ def restore_events(events: list[dict]) -> int:
     return len(new)
 
 
+def line_stamp() -> str:
+    """When a line was written, as a browser writes it. A screen leaves out what is from
+    before the table was opened, and that moment is kept to the thousandth: a line in whole
+    seconds, written in the second the table was opened in, looked older and was never shown."""
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def append_events(events: list[dict]) -> None:
     """Add lines to the live log. Called under _write_lock.
 
@@ -647,6 +654,14 @@ def campaign_played():
     return None
 
 
+def world_day_kept(cid):
+    """How far that campaign has come, the hour in it. For what lasts so many minutes."""
+    try:
+        return giving.world_day(read_record(kind_dir("campaigns") / f"{cid}.json")) if safe_id(cid) else None
+    except (Damaged, OSError):
+        return None
+
+
 def day_kept(cid):
     try:
         return read_record(kind_dir("campaigns") / f"{cid}.json").get("day") if safe_id(cid) else None
@@ -669,7 +684,7 @@ def change_together(mod, who: dict | None, ident: str, records: dict, lines: lis
             rec = table.plain_veils(rec)
         files[f"{kind}/{rid}"] = {**rec, "id": rid, "updatedAt": now}
         keep_yesterday(kind, rid, kind_dir(kind) / f"{rid}.json")
-    told = [{"id": f"{ident}-{i}", "ts": now_iso(), "actor": "table", **ln} for i, ln in enumerate(lines)]
+    told = [{"id": f"{ident}-{i}", "ts": line_stamp(), "actor": "table", **ln} for i, ln in enumerate(lines)]
     if told and mod is not None:
         idle = time.time() - EVENT_LOG.stat().st_mtime if EVENT_LOG.exists() else 0
         told = mod.stamp_events(told, who or {"role": "dm"}, idle, ours=True)
@@ -2014,9 +2029,9 @@ class Handler(SimpleHTTPRequestHandler):
             # A hero who was not here yet had given nothing that could end now.
             # With no table open the fight is on one screen, which asks by itself.
             return settle_effects(mod, who, fight_kept() if table else None, timed=table, ours=True)
-        if kind == "campaigns" and isinstance((now or {}).get("day"), int) \
-                and (before or {}).get("day") != now["day"]:
-            return settle_effects(mod, who, fight_kept() if table else None, day=(rid, now["day"]), timed=table, ours=True)
+        if kind == "campaigns" and giving.world_day(now) is not None \
+                and giving.world_day(before) != giving.world_day(now):
+            return settle_effects(mod, who, fight_kept() if table else None, day=(rid, giving.world_day(now)), timed=table, ours=True)
         return set()
 
     def _give(self, payload: dict):
@@ -2288,8 +2303,8 @@ class Handler(SimpleHTTPRequestHandler):
         def day_of(hero):
             for camp in (hero.get("campaignId"), table.get("campaignId"), (giver or {}).get("campaignId")):
                 if camp:
-                    day = day_kept(camp)
-                    return {"day": day} if isinstance(day, int) and not isinstance(day, bool) else {}
+                    day = world_day_kept(camp)
+                    return {"day": day} if day is not None else {}
             return {}
 
         now, lines = dict(unread), []
@@ -2414,6 +2429,34 @@ class Handler(SimpleHTTPRequestHandler):
             return True, None
         return False, ({"error": why, "needsJoin": who is None},
                        401 if who is None else 403)
+
+    def _may_spend(self) -> tuple | None:
+        """Why this request may ask no model, as (answer, status), or None."""
+        # THE GATE. These are the only routes that can spend the user's
+        # money, and until now they were the only POST routes with no
+        # guard of any kind - so under --lan any phone at the table could
+        # run up the DM's bill, with maxTokens unclamped.
+        #
+        # Loopback-or-DM, the same shape /api/table/open already uses:
+        # solo play on your own machine must not need a token, and once a
+        # table is open only the DM's token spends. Deliberately without
+        # close's local-machine hatch - that hatch is disaster recovery,
+        # and a spending hatch would simply be the hole again.
+        tbl = self._table()
+        if tbl is not None and tbl.read().get("open"):
+            who = tbl.whoami(self._token())
+            if not who:
+                return (
+                    {"ok": False, "error": "join the table first"}, 401)
+            if who.get("role") != "dm":
+                return (
+                    {"ok": False, "error": "only the DM's own key is spent "
+                     "here, and only the DM spends it."}, 403)
+        elif not self._is_local():
+            return (
+                {"ok": False, "error": "with no table open, only the "
+                 "machine running the server may use a connector."}, 403)
+        return None
 
     def _read_json(self, shape: str = "object", deep: bool = False):
         """The request body as JSON, or None when it is not the shape asked.
@@ -3472,6 +3515,10 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 if "recapAway" in payload:
                     connectors.save_recap_away(payload["recapAway"])
+                elif "booksAway" in payload:
+                    connectors.save_books_away(payload["booksAway"])
+                elif "rung" in payload:
+                    connectors.save_rung(payload["rung"], payload.get("service"), payload.get("model"))
                 elif "job" in payload:
                     connectors.save_job(payload["job"], payload.get("service"), payload.get("model"))
                 else:
@@ -3504,36 +3551,42 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": wrong}, 400)
             return self._send_json({"ok": True, "sounds": soundpack.listing(DATA / "sounds", whole=True)})
 
+        if parsed.path == "/api/lot":
+            # Several questions about one book, one after the other (tools/lots.py).
+            payload = self._read_json()
+            refusal = self._may_spend()
+            if refusal:
+                return self._send_json(*refusal)
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            tools_on_path()
+            import connectors                              # noqa: PLC0415
+            import lots                                    # noqa: PLC0415
+            try:
+                does = payload.get("do")
+                if does == "terms":
+                    out = lots.terms(payload)
+                elif does == "start":
+                    out = lots.start(payload)
+                elif does == "stop":
+                    out = lots.stop(payload.get("id"))
+                elif does == "taken":
+                    out = lots.taken(payload.get("id"), payload.get("n"), payload)
+                else:
+                    raise lots.Refused("That is not something the helper can be asked. Load the page again.")
+            except lots.Refused as no:
+                return self._send_json({"ok": False, "error": no.words, **no.more}, no.status)
+            return self._send_json(connectors.without_keys({"ok": True, **out}))
+
         if parsed.path.startswith("/api/llm") or parsed.path.startswith("/api/image") \
                 or parsed.path.startswith("/api/sfx"):
             payload = self._read_json()
             if payload is None:
                 return self._send_json({"error": "bad json body"}, 400)
 
-            # THE GATE. These are the only routes that can spend the user's
-            # money, and until now they were the only POST routes with no
-            # guard of any kind - so under --lan any phone at the table could
-            # run up the DM's bill, with maxTokens unclamped.
-            #
-            # Loopback-or-DM, the same shape /api/table/open already uses:
-            # solo play on your own machine must not need a token, and once a
-            # table is open only the DM's token spends. Deliberately without
-            # close's local-machine hatch - that hatch is disaster recovery,
-            # and a spending hatch would simply be the hole again.
-            tbl = self._table()
-            if tbl is not None and tbl.read().get("open"):
-                who = tbl.whoami(self._token())
-                if not who:
-                    return self._send_json(
-                        {"ok": False, "error": "join the table first"}, 401)
-                if who.get("role") != "dm":
-                    return self._send_json(
-                        {"ok": False, "error": "only the DM's own key is spent "
-                         "here, and only the DM spends it."}, 403)
-            elif not self._is_local():
-                return self._send_json(
-                    {"ok": False, "error": "with no table open, only the "
-                     "machine running the server may use a connector."}, 403)
+            refusal = self._may_spend()
+            if refusal:
+                return self._send_json(*refusal)
 
             try:
                 tools_on_path()
@@ -3556,6 +3609,11 @@ class Handler(SimpleHTTPRequestHandler):
                      "leave this machine or what it should cost. Refusing "
                      "rather than guessing."}, 400)
 
+            import lots                                    # noqa: PLC0415
+            if cap_id in lots.WORKS:
+                return self._send_json({"ok": False, "error": "This one is asked in several questions, and has a press of its own. "
+                                        "Nothing was sent."}, 400)
+
             how = {"/api/llm": "text", "/api/image": "image",
                    "/api/sfx/search": "find", "/api/sfx/generate": "make"}.get(parsed.path)
             if not how:
@@ -3573,7 +3631,8 @@ class Handler(SimpleHTTPRequestHandler):
             # model, at the price, that the page says it showed.
             now = connectors.plan(
                 cap_id, how, payload.get("provider"), seconds,
-                letters=len(f"{system or ''}{prompt}".encode("utf-8", "surrogatepass")))
+                letters=len(f"{system or ''}{prompt}".encode("utf-8", "surrogatepass")),
+                rung=payload.get("rung"))
             if now.get("refusal"):
                 return self._send_json({"ok": False, "capability": cap_id, "error": now["refusal"]}, 502)
             said = payload.get("agreed")
@@ -3590,15 +3649,22 @@ class Handler(SimpleHTTPRequestHandler):
                 or (now["service"] in connectors.FREE_TRY and how == "text" and cap_id == "connector_test")
             hold = None
             if not free:
-                hold, refusal = spend.reserve(now["cents"], connectors.most_cents(
+                # What THIS press costs, near enough, and never less than the usual one.
+                about = connectors.about_cents(cap, now, f"{system or ''}{prompt}")
+                hold, refusal = spend.reserve(about, connectors.most_cents(
                     cap, now, f"{system or ''}{prompt}", max_tokens))
                 if refusal:
                     return self._send_json(refusal, 402)
+                # After the limits: nobody is asked about what may not go anyway.
+                again = spend.twice(about, said.get("twice"))
+                if again:
+                    spend.settle(hold)
+                    return self._send_json(again, 409)
             row = {}
             try:
                 if how == "text":
                     out = connectors.generate_text(
-                        prompt, now, system=system, max_tokens=max_tokens,
+                        prompt, now, system=system, max_tokens=max_tokens, schema=lots.FORMS.get(str(payload.get("form"))),
                         temperature=_clamp(payload.get("temperature"), 0, 2, 0.9), cap_id=cap_id)
                 elif how == "image":
                     out = connectors.generate_image(prompt, now, size=str(payload.get("size") or "512x512"))
@@ -3622,7 +3688,7 @@ class Handler(SimpleHTTPRequestHandler):
                            "kind": cap.get("kind") or {"text": "llm", "image": "image"}.get(how, "sfx"),
                            "usage": out.get("usage"), "cost_cents": out.get("costCents"),
                            "prices": {who: connectors.price_of(who, now["model"], prices)},
-                           "est_cents": now["cents"], "not_known": not_known}
+                           "est_cents": now["cents"] if free else about, "not_known": not_known}
             except Exception as exc:                       # noqa: BLE001
                 # Never echo the request back: a provider error body can quote
                 # headers, and headers carry the key.
@@ -3772,7 +3838,7 @@ class Handler(SimpleHTTPRequestHandler):
                         return self._send_json({"ok": True, "written": 0, "rev": _rev})
                 events = mod.stamp_events(events, who, idle)
             for ev in events:
-                ev.setdefault("ts", now_iso())
+                ev.setdefault("ts", line_stamp())
             append_events(events)
         # "Only me" is news to nobody: no other screen shows the line, so
         # nothing says that one was written. One for the DM is still said, as
@@ -4443,13 +4509,14 @@ class Handler(SimpleHTTPRequestHandler):
                 fresh = asked.get("fresh", ["0"])[0]
                 said = connectors.describe(fresh=fresh not in ("0", "", "false"),
                                            letters=int(_clamp(asked.get("letters", ["0"])[0], 0, 10**7, 0)),
-                                           seconds=_clamp(asked.get("seconds", ["4"])[0], 0.5, 30, 4))
+                                           seconds=_clamp(asked.get("seconds", ["4"])[0], 0.5, 30, 4),
+                                           rung=asked.get("rung", [None])[0])
                 why = self._no_keys(writing=False)
                 # Whether THIS reader may add a key, and if not, why.
                 said["keys"] = {"mayChange": why is None, "why": why}
                 me = self._viewer()
                 if me is not None and me.get("role") != "dm":
-                    for name in ("jobs", "willDo", "tries", "recapAway"):
+                    for name in ("jobs", "willDo", "tries", "recapAway", "booksAway", "ollamaElsewhere", "rungs"):
                         said.pop(name, None)
                     for cap in said["capabilities"]:
                         cap.pop("readyProviders", None)     # it names who was chosen for the pictures
@@ -4461,14 +4528,25 @@ class Handler(SimpleHTTPRequestHandler):
                     "providers": {},
                 })
 
+        if parts == ["api", "lot"]:
+            # How far it is, and what came: the DM's alone, like all that a model writes.
+            refusal = self._may_spend()
+            if refusal:
+                return self._send_json(*refusal)
+            tools_on_path()
+            import lots                                    # noqa: PLC0415
+            return self._send_json(lots.state())
+
         if parts == ["api", "models"]:
             # Asked with the DM's key, for whoever may choose.
             why = self._no_keys(writing=False)
             if why:
                 return self._send_json({"error": why}, 403)
             import connectors                              # noqa: PLC0415
-            out = connectors.without_keys(connectors.models_for(
-                query.get("job", [""])[0], query.get("service", [""])[0]))
+            service = query.get("service", [""])[0]
+            out = connectors.without_keys(
+                connectors.models_on_rung(query["rung"][0], service) if "rung" in query
+                else connectors.models_for(query.get("job", [""])[0], service))
             return self._send_json(out, 200 if out.get("ok") else 502)
 
         if parts == ["api", "spend"]:
@@ -4478,7 +4556,11 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 tools_on_path()
                 import spend                               # noqa: PLC0415
-                return self._send_json(spend.summary())
+                said = spend.summary()
+                me = self._viewer()
+                if me is not None and me.get("role") != "dm":
+                    said.pop("limits", None)               # the DM's own to know
+                return self._send_json(said)
             except Exception as exc:                       # noqa: BLE001
                 return self._send_json({
                     "calls": 0, "cents": 0,

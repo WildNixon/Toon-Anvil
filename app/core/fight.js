@@ -124,14 +124,25 @@ export const DC_LADDER = [{ dc: 5, words: 'Very easy' }, { dc: 10, words: 'Easy'
  * Worked out and not thrown. Each die is laid over what the dice before it
  * could already make, so 17d6 is seventeen small sums and the answer is
  * exact. `crit` doubles the dice and never the flat bonus, as roll() does.
+ *
+ * The words may be anybody's: an item can say 9999d6. Past what any blow of the
+ * book comes to, the ends and the middle are worked out and no chance of each.
  */
+const MOST_FACES = 1200;
 export function spread(expr, { crit = false, crits = 'double' } = {}) {
   const spec = parse(expr);
   const way = crit ? crits || 'double' : 'none';
   const most = way === 'most' ? spec.dice.reduce((n, g) => n + g.sign * g.n * g.sides, 0) : 0;
-  let chances = new Map([[spec.flat * (way === 'all' ? 2 : 1) + most, 1]]);
+  const flat = spec.flat * (way === 'all' ? 2 : 1) + most;
+  const times = ['double', 'all'].includes(way) ? 2 : 1;
+  if (spec.dice.reduce((n, g) => n + g.n * times * g.sides, 0) > MOST_FACES) {
+    const all = (of) => Math.max(0, flat + spec.dice.reduce((n, g) => n + g.sign * g.n * times * of(g), 0));
+    const middle = all((g) => (g.sides + 1) / 2);
+    return { min: all((g) => (g.sign > 0 ? 1 : g.sides)), max: all((g) => (g.sign > 0 ? g.sides : 1)), mean: middle, chances: new Map([[middle, 1]]) };
+  }
+  let chances = new Map([[flat, 1]]);
   for (const g of spec.dice) {
-    for (let i = 0; i < (['double', 'all'].includes(way) ? g.n * 2 : g.n); i += 1) {
+    for (let i = 0; i < g.n * times; i += 1) {
       const next = new Map();
       for (const [total, p] of chances) {
         for (let face = 1; face <= g.sides; face += 1) {

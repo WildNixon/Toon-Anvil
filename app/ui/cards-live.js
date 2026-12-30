@@ -49,11 +49,11 @@ function saves() {
   lookAgain();                  // the screen draws its own a moment later
 }
 
-/** A check is rolled on Now, where its own card stands. Anywhere else this says that one waits. */
+/** A check is rolled on Now or in the fight that is on, where its own card stands. Anywhere else this says that one waits. */
 function checks() {
   if (!player() || !wantsCheck()) { dropKind('check'); return; }
   knock();
-  offer({ id: 'check', kind: 'check', title: 'The DM asks for a check', seen: () => !wantsCheck() || getState().mode === 'now' || onScreen('[data-check]'),
+  offer({ id: 'check', kind: 'check', title: 'The DM asks for a check', seen: () => !wantsCheck() || getState().mode === 'now' || (getState().mode === 'fight' && Boolean(fight?.started)) || onScreen('[data-check]'),
     yes: { label: 'Show it', run: () => go('now') } });
 }
 

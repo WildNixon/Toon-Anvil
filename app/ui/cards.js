@@ -56,7 +56,10 @@ const seenNow = () => cards.map((c) => `${c.id}:${Boolean(c.seen?.())}`).join('|
 export function paint() {
   painted = seenNow();
   if (cards.some((c) => c.seen)) (screen ||= new MutationObserver(drawn)).observe(document.body, { childList: true, subtree: true }); else screen?.disconnect();
-  const { up: card, waiting } = stack(cards.filter((c) => !c.seen?.()), { myTurn: myTurn(), asked });
+  const now = stack(cards.filter((c) => !c.seen?.()), { myTurn: myTurn(), asked });
+  // On a phone what the DM asks lies on the scene, where a card would lie on top of it: that one waits as a number.
+  const under = now.up && !asked && !now.up.body && document.querySelector('main .frame-asks');
+  const { up: card, waiting } = under ? { up: null, waiting: now.waiting + 1 } : now;
   if (!card && !waiting) { up?.node.remove(); up = null; return; }
   const key = JSON.stringify([card?.ids, card?.title, card?.text, card?.lines, card?.sign, waiting]);
   if (up?.key === key && up.node.isConnected && !card?.body) return;

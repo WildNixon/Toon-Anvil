@@ -8,6 +8,7 @@ from unittest import mock
 
 import tests.test_v37_effects as effects
 import tests.test_v37_fix_screens as screens
+from tests import doors
 from tests import test_v37_fix_rules as rules
 from tests import test_v37_last_back as back
 from tests import test_v37_last_rules as last
@@ -366,7 +367,7 @@ class TheEndOfASoloFight(effects.Effects):
         self.came(lambda: bool(heard[-1] and heard[-1]["started"]), False)
 
 
-class AtATable(screens.Table):
+class AtATable(doors.Doors, screens.Table):
     def test_the_dms_time_lasts_over_a_rest(self):
         self.table()
         hp = self.disk("characters", "ann")["hp"]
@@ -378,7 +379,8 @@ class AtATable(screens.Table):
                                                    "to": [{"hero": "bob"}], "time": time_}, token=self.dm)
                 self.assertEqual(self.has("bob"), ["Bless"])
                 ann = self.phone("ann", self.ann)
-                ann.click(f"main button:text-is('{kind} rest')")
+                ann.click("[data-door='rest']")
+                ann.click(f".action-sheet button:text-is('{kind} rest')")
                 if kind == "Short":
                     ann.click(".action-sheet button:text-is('Take the rest')")
                 self.told(ann, f"{kind} rest taken")
@@ -391,7 +393,7 @@ class AtATable(screens.Table):
         self.table()
         ann = self.phone("ann", self.ann)
         ann.route("**/api/give", lambda r: (r.fetch(), r.abort()))
-        ann.click("main .tabs button:text-is('Features')")
+        doors.hero_page(ann, "features")
         ann.locator("details.feature summary", has_text="Bardic Inspiration").first.click()
         ann.click(".give-at")
         self.pick(ann, "Bob")
@@ -407,6 +409,7 @@ class AtATable(screens.Table):
         self.table()
         self.give("ann", slotState={"2": 1}, toGive=[{"act": "a-other-0001", "name": "Aid", "spell": "aid", "level": 2, "took": {"slot": 2}}])
         ann = self.phone("ann", self.ann)
+        self.overview(ann)
         self.press(ann, "Give it", PANEL)
         ann.wait_for_selector(".give-who")
         self.request("POST", "/api/give", {"act": "a-other-0001", "do": "give", "key": "aid", "by": "ann", "level": 2, "to": [{"hero": "bob"}]}, token=self.ann)
@@ -425,12 +428,12 @@ class AtATable(screens.Table):
         self.came(lambda: self.has("bob"), ["Haste"])
         for spell, level in (("Hold Person", 2), ("Bane", 1)):
             ann.wait_for_timeout(700)
-            self.cast(ann, spell)
-            self.level(ann, level)
+            self.cast(ann, spell, level=level)
             self.anyway(ann)
             ann.wait_for_selector(".give-who")
             ann.reload()
-            ann.wait_for_selector("main .hero")
+            ann.wait_for_selector("main .hero-vitals")
+        self.overview(ann)
         self.press(ann, "Give it", f"{PANEL} .given-mine:has-text('Hold Person is paid')")
         self.pick(ann, "Goblin 5")
         self.shows(ann, "What Hold Person cost is back.", "#toast")

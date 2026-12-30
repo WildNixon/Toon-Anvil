@@ -8,6 +8,7 @@ from pathlib import Path
 
 import tests.test_words as words
 from tests._harness import ROOT
+from tests.doors import cast, hero_page, spell_card
 from tests.test_link import hero
 from tests.test_words import Screens
 
@@ -41,11 +42,11 @@ class OwnSpells(Caster):
         self.assertEqual(page.locator("text=off-list").count(), 0)
         page.evaluate("() => { location.hash = 'sheet'; }")
         page.wait_for_selector(".hero-vitals")
-        page.click("button:text-is('Spells')")
-        row = page.locator(".spell", has_text="Zap Bolt")
-        row.locator("summary").click()
-        self.shows(page, "A bolt that zaps.")
-        row.locator("button:text-is('Cast')").click()
+        hero_page(page, "spells")
+        spell_card(page, "Zap Bolt")
+        page.click(".action-sheet summary:text-is('The whole text')")
+        self.shows(page, "A bolt that zaps.", ".action-sheet")
+        page.click(".action-sheet .f-main")
         self.until(page, "() => window.said.some((t) => t.includes('Zap Bolt cast at level 1'))")
         kim = self.disk("characters", "kim")
         self.assertEqual((kim["slotState"]["1"], kim["concentration"]), (1, "Zap Bolt"))
@@ -55,11 +56,11 @@ class OwnSpells(Caster):
     def test_cantrips_too_and_one_that_was_removed_is_named(self):
         self.wizard(["fire-bolt", "zap-cantrip"], ["magic-missile", "gone-spell"])
         page = self.open("sheet")
-        page.click("button:text-is('Spells')")
+        hero_page(page, "spells")
         for name in ("Zap Cantrip", "Fire Bolt", "Magic Missile"):
-            self.assertEqual(page.locator(".spell summary", has_text=name).count(), 1, name)
+            self.assertEqual(page.locator("main .spell strong", has_text=name).count(), 1, name)
         self.shows(page, "Chosen, but not found here: gone-spell.")
-        page.locator(".spell", has_text="Zap Cantrip").locator("button:text-is('Cast')").click()
+        cast(page, "Zap Cantrip")
         self.until(page, "() => window.said.some((t) => t.includes('Zap Cantrip cast'))")
         self.assertEqual(page.crashed, [])
 
@@ -76,12 +77,12 @@ class OwnSpells(Caster):
         page.route("**/api/custom-spells*", drop)
         go = lambda where, wait: (page.evaluate("(h) => { location.hash = h; }", where), page.wait_for_selector(wait))  # noqa: E731
         go("sheet", ".hero-vitals")
-        page.click("button:text-is('Spells')")
+        hero_page(page, "spells")
         page.wait_for_selector(".spell:has-text('Zap Bolt')")
         lose[0] = 99                                        # and here it stays lost
         go("build", "main [data-rendered='build'] button:visible")
-        go("sheet", "button:text-is('Spells')")
-        page.click("button:text-is('Spells')")
+        go("sheet", ".hero-vitals")
+        hero_page(page, "spells")
         self.shows(page, "could not be read just now", "main")
         self.assertNotIn("Take it out in Build", page.inner_text("main"))
         lose[0] = 0

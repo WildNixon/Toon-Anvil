@@ -488,7 +488,7 @@ class OnTheScreens(AtTheTable):
     TOLD = "Players do not see the foes yet"
 
     def rows(self, page):
-        return page.locator("main .order .c-who strong").all_inner_texts()
+        return page.locator(".order .c-who strong").all_inner_texts()
 
     def how_many(self):
         there = (self.sandbox.data / "encounters/current.json").exists()
@@ -520,11 +520,14 @@ class OnTheScreens(AtTheTable):
         self.shows(kim, "No fight running", "main")
         desk.click("button:text-is('+ Kim Ironhand')")
         self.shows(kim, self.WAITS, "main")
+        kim.click("[data-door='lined']")
+        self.shows(kim, self.WAITS, ".action-sheet")
         self.assertEqual(self.rows(kim), ["Kim Ironhand - you"])
-        self.assertIn("You can roll your own initiative now", kim.locator("main").inner_text())
-        said = kim.locator("main").inner_text()
+        self.assertIn("You can roll your own initiative now", kim.locator(".action-sheet").inner_text())
+        said = kim.locator("body").inner_text()
         for words in ("Zorg", "enemy", "1 in the fight", "3 in the fight"):
             self.assertNotIn(words, said)
+        kim.click(".action-sheet .sheet-act")
         self.assertIsNone(kim.query_selector(".moment-fight"))
         self.assertIn("players do not see this one yet", desk.locator("main .order").inner_text())
         self.assertNotIn("players see:", desk.locator("main .order").inner_text())

@@ -158,3 +158,10 @@ export async function payCast(spell, how, mech, yes, { alone = null, owes = null
     if (!await askMore(yes, asks, spell, true)) return null;
   }
 }
+
+/** What would be asked if it were cast now, as words, for a forecast. Nothing is saved. */
+export function wouldAsk(spell, how, mech, { alone = null } = {}) {
+  const { character, derived } = getState();
+  const out = castNow(structuredClone(character), derived, spell, how, { mech, turn: turnNow(), agreed: [], remember: false, alone });
+  return (out.questions || []).map((q) => questionWords(q, spell));
+}

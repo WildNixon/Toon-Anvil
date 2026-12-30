@@ -10,6 +10,7 @@ import unittest
 
 import tests.test_words as words
 from tests._harness import LiveServer, table
+from tests.doors import hero_page
 from tests.test_asks import BALL, cast, wizard
 from tests.test_items import NODE, ask
 from tests.test_link import hero
@@ -598,7 +599,7 @@ class OnTheHero(Origins):
         self.assertEqual(page.evaluate("""async (h) => { const { db } = await import('/core/db.js'); await db.put('characters', h); return db.mode; }""", lone), "local")
         page.reload()
         self.shows(page, GONE + " Hit points are left as they were until it is.", ".not-here")
-        page.click("main button:text-is('Features')")
+        hero_page(page, "features")
         page.wait_for_timeout(300)
         self.assertEqual(page.evaluate("async () => (await (await import('/core/db.js')).db.get('characters', 'kim')).hp"), {"max": 37, "current": 33, "temp": 0})
 

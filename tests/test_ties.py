@@ -237,6 +237,8 @@ class OnTheScreens(Notes):
         kim = self.seat("Kim", "kim")
         phone = self.open("table", token=kim)
         self.heard_all(phone)
+        phone.click("[data-door='world']")
+        phone.wait_for_selector(".frame .world")
         self.assertEqual(phone.locator(".known").count(), 0)
         ties = [tie(1, "people", "npc-vex", "SECRET"), tie(2, "people", "npc-tam", "sister of")]
         self.assertEqual(self.put("/api/npcs/npc-mira", person("npc-mira", "Mira", *ties), token=self.dm).status, 200)

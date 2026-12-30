@@ -6,6 +6,7 @@ from __future__ import annotations
 import unittest
 
 import tests.test_words as words
+from tests.doors import check_page, hero_page
 from tests.test_checks_sheet import CARDS, FALL
 from tests.test_link import hero
 from tests.test_v37_fix_screens import DIE
@@ -26,6 +27,7 @@ class OneCheck(Screens):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), **who})
         self.host()
         phone = self.open("sheet", token=self.seat("Kim", "kim"))
+        hero_page(phone, "checks")
         desk = self.open("dm-stage", role="dm", token=self.dm)
         desk.click(f"{FOLD} > summary")
         return desk, phone
@@ -47,10 +49,17 @@ class OneCheck(Screens):
         phone.evaluate("() => document.querySelector('#rollcards').replaceChildren()")
         phone.evaluate(FALL, list(faces))
 
+    def roll(self, phone, at, ability="", dc=""):
+        """Make it ready, say there what the DM said and which ability, and roll it."""
+        phone.click(f'main [data-keep="{at}"]')
+        if ability:
+            phone.select_option("[data-keep='check:ability']", ability)
+        phone.fill("[data-keep='check:dc']", dc)
+        phone.click(".action-sheet .f-main")
+
     def test_tools_and_other_abilities(self):
         desk, phone = self.table(BOTH)
         tool = phone.locator("details[data-keep=\"tool:Thieves' Tools\"]")
-        tool.locator("summary").first.click()
         # what the desk asks, what the phone chooses, the faces, and how it reads: Dexterity +3, Intelligence +1, proficiency +2
         for what, skill, ability, faces, wait, said in (
             ("t:Thieves' Tools", "", "", (9,), "Thieves' Tools", "14 failed"),
@@ -61,24 +70,21 @@ class OneCheck(Screens):
         ):
             with self.subTest(wait):
                 self.assertEqual(self.ask(desk, what, skill, ability), f"still to roll {wait}")
+                check_page(phone, "Tools" if what.startswith("t:") else "Skills")
+                if what.startswith("t:") and tool.get_attribute("open") is None:
+                    tool.locator("summary").first.click()
                 if skill:
                     tool.locator("select").select_option(skill)
-                if ability:
-                    phone.select_option("[data-keep='check:ability']", ability)
                 self.fall(phone, *faces)
-                if what.startswith("t:"):
-                    tool.locator(".tool-roll button").click()
-                else:
-                    phone.locator("button.skill", has_text="Sleight of hand").click()
+                self.roll(phone, "tool:Thieves' Tools:roll" if what.startswith("t:") else "skill:sleight of hand", ability)
                 self.shows(desk, said, KIM)
         self.assertEqual(desk.crashed + phone.crashed, [])
 
     def test_every_second_try_reaches_the_desk(self):
         desk, phone = self.table({**BOTH, "inspiration": True, "effects": [DIE]})
         self.ask(desk, "s:stealth")
-        phone.fill("[data-keep='check:dc']", "28")
         self.fall(phone, 2, 3, 1, 12)
-        phone.locator("button.skill", has_text="Stealth").click()
+        self.roll(phone, "skill:stealth", dc="28")
         self.shows(desk, "7 failed", KIM)
         if phone.locator(f"{CARDS} .rc-more:visible").count():
             phone.click(f"{CARDS} .rc-more")
@@ -96,7 +102,8 @@ class OneCheck(Screens):
                                   "skills": ["intimidation"]})
         self.ask(desk, "s:intimidation")
         self.fall(phone, 3, 12)
-        phone.locator(".skill-other[aria-label^='Intimidation with Strength']").click()
+        self.assertIn("or as Strength", phone.inner_text("[data-keep='skill:intimidation']"))
+        self.roll(phone, "skill:intimidation", "str")
         self.shows(desk, "17 passed", KIM)
 
 

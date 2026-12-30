@@ -31,11 +31,26 @@ import { comeOut } from './extras.js';
  * it cannot be had, a spell is cast as its text and nothing is rolled.
  */
 let mechanics = null;
-function spellNumbers() {
-  mechanics ||= dataFile('spell-mechanics.json').then((x) => x.mechanics)
+let numbersNow = null;
+export function spellNumbers() {
+  mechanics ||= dataFile('spell-mechanics.json').then((x) => { numbersNow = x.mechanics; return numbersNow; })
     .catch(() => { mechanics = null; return null; });
   return mechanics;
 }
+
+/**
+ * What a casting at this level would do, by the numbers as far as they are here:
+ * { plan, ask, targets, known }. `plan` is what is rolled and may be null, `ask` is the
+ * save the DM is asked for. A forecast starts here and castIt() ends here.
+ */
+export function castPlan(spell, d, level = spell.level) {
+  const mech = howItWorks(spell, numbersNow);
+  const plan = planSpell(spell, mech, d, { slotLevel: level });
+  const targets = targetsAt(spell, level);
+  return { plan, targets, ask: askOf(spell, mech, plan, null, { d, targets }), known: Boolean(numbersNow || spell.custom) };
+}
+/** What rollSpell() is given besides the plan. */
+export const castHow = (plan, mode) => (plan?.kind === 'attack' ? { ...mode(), crits: settingsOf(getState().tableRules, 'critical-hits')?.damage } : {});
 
 /**
  * Cast a CHOSEN spell: pays for it, names it in the chronicle, takes up
@@ -56,7 +71,9 @@ export async function castSpell(spell, how, screen) {
   if (stillBusy(tap)) toast(`Still casting ${spell.name}`, 'info');
   if (secondTap(tap)) return;
   // Called off, the next tap is a new one. Cast, a thumb may still be bouncing.
-  if (await oneAtATime(tap, () => castOnce(spell, how, screen))) tapped(tap); else newTap(tap);
+  const cast = await oneAtATime(tap, () => castOnce(spell, how, screen));
+  if (cast) tapped(tap); else newTap(tap);
+  return Boolean(cast);
 }
 
 /**
@@ -82,7 +99,7 @@ async function castOnce(spell, how, screen) {
     if (pick === null) return false;
     pay = { pool: by.pool, level: levels[Number(pick)].level };
   }
-  if (spell.level > 0 && !how.points && !how.free && !how.pool && !how.ritual && !before) {
+  if (spell.level > 0 && !how.slot && !how.points && !how.free && !how.pool && !how.ritual && !before) {
     const { derived: d } = getState();
     const slots = slotChoices(d.spellcasting, spell, how.pact ?? null);
     if (slots.length > 1) {
@@ -159,7 +176,7 @@ async function castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes
 
   const { was, level, targets } = done;
   const plan = planSpell(spell, mech, was, { slotLevel: level });
-  const res = plan && rollSpell(plan, was, plan.kind === 'attack' ? { ...screen.rollMode(), crits: settingsOf(getState().tableRules, 'critical-hits')?.damage } : {});
+  const res = plan && rollSpell(plan, was, castHow(plan, screen.rollMode));
   const ask = askOf(spell, mech, plan, res, { d: was, targets });
   const line = castEvent(done.hero, spell, done, { res, ask });
   // Asked before the line is sent: the turn may move on while it travels.

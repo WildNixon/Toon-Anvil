@@ -95,7 +95,7 @@ class Desk(Browser):
             page.route("**/core/derive.js", lambda r: r.fulfill(content_type="text/javascript",
                                                                 body=text.replace("export function derive(", "function bareDerive(") + SLOWED))
         page.goto(f"{self.base}/#{hash_}")
-        page.wait_for_selector(f"[data-rendered='{hash_}'] :is(.mech, .panel)")
+        page.wait_for_selector(f"[data-rendered='{hash_}'] :is(.mech, .panel, .frame)")
         return page
 
     def rule(self, page, rid, family=None):

@@ -14,6 +14,7 @@
 
 import { getState, setState, el } from '../core/store.js';
 import { scene } from './art.js';
+import { logo } from './logo.js';
 import { db } from '../core/db.js';
 import * as session from '../core/session.js';
 import { heroPicks } from './welcome.js';
@@ -62,7 +63,7 @@ export function mountWaiting() {
   room = el('div', { class: 'welcome', role: 'dialog', 'aria-modal': 'true',
     'aria-label': 'Waiting for your DM' },
   el('div', { class: 'welcome-card', role: 'document' },
-    scene('first', 'waiting'), el('h2', {}, 'Waiting for your DM.'),
+    logo(), scene('first', 'waiting'), el('h2', {}, 'Waiting for your DM.'),
     el('p', { role: 'status' }, 'This page changes by itself.'),
     hero ? el('div', { class: 'btnrow join-go' }, el('button', { class: 'act ghost',
       onClick: () => { lookedAway = true; unmountRoom(); } }, `Read ${hero.name || 'my hero'}'s sheet`)) : null));
@@ -85,7 +86,7 @@ function card() {
 
 function drawJoin(onDone, prefillCode = null) {
   const c = card();
-  c.append(...[scene('first', 'welcome'), el('h2', {}, 'A table is open.')].filter(Boolean));
+  c.append(...[logo(), scene('first', 'welcome'), el('h2', {}, 'A table is open.')].filter(Boolean));
   c.append(el('p', {},
     prefillCode
       ? 'The link brought the code with it - just say who you are.'
@@ -169,7 +170,7 @@ const takenBy = (id) => (session.current()?.profiles || [])
 function drawClaim(onDone, trouble = '') {
   const c = card();
   const me = session.me();
-  c.append(...[scene('first', 'hero-door'), el('h2', {}, `Welcome, ${me?.name || 'traveller'}.`)].filter(Boolean));
+  c.append(...[logo(), scene('first', 'hero-door'), el('h2', {}, `Welcome, ${me?.name || 'traveller'}.`)].filter(Boolean));
 
   const status = session.current() || {};
   const claimed = new Set((status.profiles || [])

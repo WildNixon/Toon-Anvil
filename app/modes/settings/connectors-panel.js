@@ -71,7 +71,7 @@ function capabilityRow(cap, labels) {
     row.append(el('p', {
       style: 'font-size:12px;margin:4px 0 0;color:var(--accent-text)',
     }, 'It sends your own writing, so only a model on this computer may do it'
-      + `${cap.id === 'session_recap' ? ', unless you turn on the switch for it above' : ''}.`));
+      + `${['session_recap', 'what_changed'].includes(cap.id) || cap.book ? ', unless you turn on the switch for it above' : ''}.`));
   }
   if (cap.blockedBy) {
     row.append(el('p', { class: 'muted', style: 'font-size:12px;margin:4px 0 0' },

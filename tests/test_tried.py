@@ -23,6 +23,7 @@ import tests.test_checks_desk as desk
 import tests.test_scene_screens as scenes
 import tests.test_v37_crew as crew
 import tests.test_words as words
+from tests import doors
 from tests._harness import LiveServer, ROOT, serve
 import tried
 
@@ -391,7 +392,7 @@ class AnEvening(crew.Fight):
         self.press(dm, "Open it", ".talk-panel")
         self.press(dm, "Open it", ".talk-ask")
         self.shows(ann, "A talk: The toll at the bridge", ".talk-card")
-        ann.click(".talk-card .talk-pick:has-text('Appeal')")
+        scenes.speak(ann, "Appeal")
         self.press(ann, "Roll and send", ".talk-card")
         dm.wait_for_selector("[data-talk-move]")
         self.press(dm, "Use it", "[data-talk-move]")
@@ -441,14 +442,17 @@ class AnEvening(crew.Fight):
         self.press(dm, "Open it", ".talk-panel")
         self.press(dm, "Open it", ".talk-ask")
         self.shows(ann, "A talk: The toll at the bridge", ".talk-card")
-        ann.click(".talk-card summary:text-is('I prepared for this')")
+        ann.click(".talk-card [data-keep='talk:more']")
+        ann.click(".action-sheet summary:text-is('I prepared for this')")
         ann.fill("[data-keep^='talk:prep:']", "I asked the ferryman")
-        self.press(ann, "Send it to the DM", ".talk-card")
+        self.press(ann, "Send it to the DM", ".action-sheet")
         self.press(dm, "Allow it", "[data-talk-move]")
-        self.shows(ann, "The DM allowed it", ".talk-card")
+        self.shows(ann, "The DM allowed it", ".action-sheet")
+        ann.click(".action-sheet .sheet-act")
+        self.shows(ann, "What you prepared: allowed", ".talk-card")
+        scenes.speak(ann, "Appeal")
         ann.click(".talk-card summary:text-is('Play something')")
         ann.click(".talk-hand button:has-text('I asked the ferryman')")
-        ann.click(".talk-card .talk-pick:has-text('Appeal')")
         ann.click(".talk-card summary:text-is('Rolled real dice?')")
         ann.fill("[data-keep^='talk:total:']", "17")
         self.press(ann, "Send my total", ".talk-card")
@@ -457,6 +461,8 @@ class AnEvening(crew.Fight):
         self.assertEqual(self.disk("scenes", scenes.TALK["id"])["turns"][-1]["token"]["text"], "I asked the ferryman")
 
         ann.click("#modes [data-place='hero']")
+        doors.hero_page(ann, "checks")
+        doors.check_page(ann, "Tools")
         ann.click(".help-out")
         ann.wait_for_selector(".action-sheet select")
         ann.select_option(".action-sheet select", label="Religion")
@@ -489,7 +495,9 @@ class AnEvening(crew.Fight):
         # Dice are drawn in blocks. A 1 left over in the block at hand would be no hit.
         ann.evaluate("async () => { const { defaultRng } = await import('/core/rng.js'); for (let i = 0; i < 256; i += 1) defaultRng.float(); }")
         ann.click("#modes [data-place='hero']")
-        ann.click(".attack button.act")
+        doors.hero_page(ann, "attacks")
+        ann.locator("main button.attack").first.click()
+        ann.click(".action-sheet .f-main")
         dm.wait_for_selector(".hit-call")
         dm.click(".hit-call button:has-text('Ogre')")
         self.came(lambda: len(self.story("damage_dealt")), 1)
@@ -498,17 +506,20 @@ class AnEvening(crew.Fight):
         dm.fill("[data-keep^='call:dc']", "15")
         dm.fill("[data-keep^='call:damage']", "10")
         dm.click(".call-form button:text-matches('^Ask')")
-        kim.fill("[data-keep^='save-total:']", "3")
-        kim.click(".save-hand button:text-is('Send')")
+        # On the scene: for a tenth of a second it is a card at the foot, and that one goes with what is in it.
+        kim.click(".scene [data-keep^='save-total:']")
+        kim.keyboard.type("3")
+        kim.click(".scene .save-hand button:text-is('Send')")
         ann.click(".card-up button:text-matches('^Roll it')")
         self.came(lambda: len(self.story("save_rolled")), 2)
         self.shows(dm, "Apply to 2", ".call-open")
         dm.click(crew.APPLY)
         self.came(lambda: self.hp("kim"), 18)
-        ann.wait_for_timeout(300)
-        ann.click("main .tabs button:text-is('Spells')")
-        ann.locator("main .spell-row, main li, main .panel div", has_text="Cure Wounds").locator("button:text-is('Cast')").last.click()
-        ann.click(".action-sheet button:has-text('Level 1')")
+        self.press(ann, "Later", ".card-up:has-text('New in your pack')")       # it lies on the doors at the foot
+        doors.hero_page(ann, "spells")
+        doors.spell_card(ann, "Cure Wounds")
+        ann.click(".action-sheet .f-ways button:has-text('Level 1')")
+        ann.click(".action-sheet .f-main")
         ann.locator(".action-sheet .give-one:has-text('Kim Ironhand') input").check()
         self.press(ann, "Heal", ".action-sheet")
         self.came(lambda: len(self.story("healed")), 1)

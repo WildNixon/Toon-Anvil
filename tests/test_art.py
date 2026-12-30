@@ -33,8 +33,8 @@ class Pictures(unittest.TestCase):
         self.assertEqual(named, there)
 
     def test_all_of_them_work_offline(self):
-        shell = set(re.findall(r"^  '\./(assets/(?:art|logo)/[^']+)',$", (ROOT / "app/sw.js").read_text(), re.M))
-        there = {p.relative_to(ROOT / "app").as_posix() for d in ("art", "logo") for p in (ROOT / "app/assets" / d).rglob("*.png")}
+        shell = set(re.findall(r"^  '\./(assets/art/[^']+)',$", (ROOT / "app/sw.js").read_text(), re.M))
+        there = {p.relative_to(ROOT / "app").as_posix() for p in ART.rglob("*.png")}
         self.assertEqual(shell, there)
 
     def test_they_stay_small(self):
@@ -45,7 +45,7 @@ class Pictures(unittest.TestCase):
     def test_each_says_how_it_was_made(self):
         told = json.loads((ROOT / "docs/art-sources.json").read_text())
         there = {p.relative_to(ART).with_suffix("").as_posix() for p in ART.rglob("*.png")}
-        self.assertEqual(there | {"logo/wordmark"}, set(told["pictures"]))
+        self.assertEqual(there, set(told["pictures"]))
         self.assertEqual(set(told["pictures"].values()), set(told["orders"]))
 
     def test_only_people_of_the_free_rules(self):

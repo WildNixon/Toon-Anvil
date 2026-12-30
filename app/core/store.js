@@ -354,6 +354,7 @@ export const saveJson = (name, data) => saveFile(name, new Blob([JSON.stringify(
 export function captureFields(root) {
   const out = new Map();
   if (!root) return out;
+  [root, ...root.querySelectorAll('[data-scroll]')].forEach(lookAt);
   const active = root.ownerDocument.activeElement;
   for (const node of root.querySelectorAll('[data-keep]')) {
     const key = node.dataset.keep;
@@ -564,6 +565,58 @@ export function keeping(root, paint) {
   const out = paint();
   restoreFields(root, kept);
   return out;
+}
+
+/**
+ * How far a box was scrolled inside, by its name: a redraw builds it anew.
+ *
+ * The browser tells of a scroll with its next frame, and a redraw may come
+ * before that. So the box on the screen is asked itself, right before it goes
+ * (captureFields). One that is gone says 0 and is not listened to, nor is one
+ * that waits to be put where the last one was.
+ */
+const places = new Map();        // name -> { top, due } of the newest box of that name
+const placeOf = new WeakMap();   // box -> the same
+const isNewest = (box) => places.get(box.dataset.scroll) === placeOf.get(box);
+const isUp = (box) => box.isConnected && box.clientHeight > 0;
+function lookAt(box) {
+  const place = placeOf.get(box);
+  if (place && !place.due && isNewest(box) && isUp(box)) place.top = box.scrollTop;
+}
+/** Put it back. True when that is done, or no longer this box's to do. */
+function putBack(box) {
+  const place = placeOf.get(box);
+  if (!place.due || !isNewest(box)) return true;
+  if (!isUp(box)) return false;
+  box.scrollTop = place.top;
+  place.due = false;
+  return true;
+}
+/** It is off the page for a moment, which takes it back to its top: where it was, once it stands there again. */
+export function staysInPlace(box) {
+  lookAt(box);
+  const place = placeOf.get(box);
+  if (!place) return;
+  place.due = place.top > 0;
+  queueMicrotask(() => {
+    if (putBack(box) || typeof ResizeObserver === 'undefined') return;
+    const eyes = new ResizeObserver(() => { if (putBack(box)) eyes.disconnect(); });
+    eyes.observe(box);
+  });
+}
+/** A box that is scrolled inside, and stays where it was over a redraw. `name` says what is in it. */
+export function keepsPlace(name, box) {
+  const place = { top: places.get(name)?.top || 0, due: false };
+  places.set(name, place);
+  placeOf.set(box, place);
+  box.dataset.scroll = name;
+  box.addEventListener('scroll', () => lookAt(box), { passive: true });
+  staysInPlace(box);
+  return box;
+}
+/** The next one of this name, or of what stands in it (`name:...`), begins at its top. */
+export function fromItsTop(name) {
+  for (const key of [...places.keys()]) if (key === name || key.startsWith(`${name}:`)) places.delete(key);
 }
 
 /** A panel that can paint itself again, wherever it hangs: repaint() finds it by `mark`. */

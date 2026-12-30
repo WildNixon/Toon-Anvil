@@ -43,7 +43,7 @@ import { soundboard } from './soundboard.js';
 import { readyList } from './reveal.js';
 import { lookButton } from './look.js';
 import * as speak from '../../core/speak.js';
-import { hasQuests, stageQuests } from './quests.js';
+import { openQuests, stageQuests } from './quests.js';
 import { hasPrep, stagePrep } from './tonight.js';
 import { socialPanel } from './social.js';
 import * as live from '../../core/live.js';
@@ -80,8 +80,8 @@ export function arrived() {
   const rail = box.querySelector('.cockpit-rail');
   // One that was drawn since is there already.
   if (hasPrep(campaign) && !rail?.querySelector('[data-prep]')) rail?.append(fold('Prep sheet', stagePrep(campaign, deploy), false));
-  if (hasQuests(campaign) && !rail?.querySelector('[data-quests]')) rail?.append(fold('Quests', stageQuests(campaign)));
-  if (somethingDue(campaign) && !box.querySelector('.due-strip')) toast('A day you planned for has come. The Deck says what it brings.');
+  if (openQuests(campaign) && !rail?.querySelector('[data-quests]')) rail?.append(fold('Quests', stageQuests(campaign)));
+  if (somethingDue(campaign) && !box.querySelector('.due-strip')) toast('A day you planned for has come. Campaign says what it brings.');
 }
 
 /**
@@ -154,7 +154,7 @@ export function deskTools({ ctx: context, campaign: camp, npcs: people, redraw, 
 function paint() {
   box.innerHTML = '';
   // First, so what is published below carries the heroes as they are now.
-  followHeroes(getState().characters || [], ctx.sources());
+  followHeroes(getState().characters || [], ctx.sources(), ctx.monsters);
 
   box.append(sendNotice());
   if (campaign && onSaved) box.append(dueStrip(() => ({ campaign, keep: onSaved })));
@@ -211,7 +211,7 @@ function paint() {
   }
   if (campaign && !quiet) rail.append(fold('Prepared', preparedPanel()));
   const prep = campaign && hasPrep(campaign) ? fold('Prep sheet', stagePrep(campaign, deploy), false) : null;
-  const quests = campaign && hasQuests(campaign) ? fold('Quests', stageQuests(campaign)) : null;
+  const quests = campaign && openQuests(campaign) ? fold('Quests', stageQuests(campaign)) : null;
   if (!lateQuests) rail.append(...[prep, quests].filter(Boolean));
   rail.append(fold('Ambience', ambiencePanel()));
   rail.append(fold('Voice', voicePanel(), false));
@@ -236,7 +236,7 @@ export function ritualNotes(redraw) {
   });
 }
 
-/** Between fights: the clocks as they stand. They are moved on the Deck. */
+/** Between fights: the clocks as they stand. They are moved on Campaign. */
 function pressingPanel() {
   const clocks = drawChart(buildMetric('clocks', [], { campaign, seat: 'dm' }), { id: 'stage-clocks' });
   return el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, deckDay(campaign, campaign.day)), clocks);
@@ -361,7 +361,7 @@ export function boardPanel(camp = campaign) {
   db.get('maps', camp.mapId).then((rec) => {
     if (!rec) {
       host.append(el('p', { class: 'muted fine' },
-        'The campaign has no map on the Deck yet.'));
+        'The campaign has no map yet. Campaign has a place for one, under Maps.'));
       return;
     }
     const tokens = fight.combatants.map((c, i) => ({
@@ -439,7 +439,7 @@ function ambiencePanel() {
       panel.append(el('div', { class: 'btnrow' },
         el('button', {
           class: 'act small ghost',
-          title: sky?.summary || 'The bed that fits today in the Deck',
+          title: sky?.summary || 'The bed that fits today in the campaign',
           onClick: () => play(fit),
         }, `${bedsHere()[fit].label} for today's sky`)));
     }
@@ -679,10 +679,10 @@ function tableStrip() {
     const strip = el('div', { class: 'strip' });
     if (!campaign) {
       strip.append(el('span', { class: 'grow' },
-        'No campaign on the Deck yet. Start one from a book on your shelf.'));
+        'No campaign yet. Start one from a book on your shelf.'));
       strip.append(el('button', {
         class: 'act small', onClick: () => ctx.goToLens('deck'),
-      }, 'Go to the Deck'));
+      }, 'Go to Campaign'));
       return strip;
     }
     strip.append(el('span', { class: 'grow' },

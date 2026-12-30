@@ -27,6 +27,7 @@
 /tools/connectors.py -export-ignore
 /tools/extras.py     -export-ignore
 /tools/giving.py     -export-ignore
+/tools/lots.py       -export-ignore
 /tools/make_pdf.py   -export-ignore
 /tools/setup_app.py  -export-ignore
 /tools/shape.py      -export-ignore

@@ -21,6 +21,9 @@ export function storyOf(events, { hero = null, campaign = null } = {}) {
   return campaign ? forCampaign(events, campaign.id).events : events;
 }
 
+/** A rumour is the world's and nobody's own, and it is a loose end of every hero of its campaign. */
+export const isHeard = (e, campaign) => e.type === 'rumour_heard' && (!campaign || !e.campaignId || e.campaignId === campaign.id);
+
 /** Which ranges there is anything to choose between, newest first. */
 export function rangesOf(story, now = Date.now()) {
   const nights = nightsOf(story);

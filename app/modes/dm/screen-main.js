@@ -6,18 +6,25 @@
 import { el, getState, repaint, selfPainting, sign, toast } from '../../core/store.js';
 import { compendium } from '../../core/db.js';
 import { ABILITIES, ABILITY_NAMES, SKILLS } from '../../core/rules2024.js';
-import { PACE, TABS, askWords, duels, forecast, forecastWords, hardness, oddsOf, oddsWords, opensOn, usualDc } from '../../core/screen.js';
+import { PACE, TABS, askWords, duels, forecast, forecastWords, hardness, keepLine, setCounts, oddsOf, oddsWords, opensOn, usualDc } from '../../core/screen.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart, lines } from '../../ui/charts/index.js';
 import { statTile } from '../../ui/kit.js';
-import { addMonsters, bringToFight, runnerPanel, state as fight } from './runner.js';
+import { heroesFor } from '../../core/reveal.js';
+import { addCharacter, addMonsters, bringToFight, runnerPanel, startFight, state as fight, turn } from './runner.js';
 import * as desk from './fightdesk.js';
+import { deskHere, dress } from './fight-bar.js';
+import { slotsLeft } from './fighter.js';
 import { boardPanel, ritualNotes } from './stage.js';
 import { stagePrep, hasPrep } from './tonight.js';
 import { chartHeroes, openAt, openMonster } from './shared.js';
 import { stateSays, valueSays } from '../../core/tablerules.js';
 import { deckDay } from './days.js';
 import { thingsBox } from './screen-things.js';
+import { fillWith } from './screen-campaign.js';
+import { bringInBoard, waitingLine } from './bring-in.js';
+import { getReadyBoard } from './get-ready.js';
+import { fitFight, fitWords } from '../../core/fit.js';
 import { box, btn, fine, fold, gapList, keptLines, ownLine, chance, percent, pick } from './screen-parts.js';
 import { prose } from '../../ui/prose.js';
 
@@ -95,6 +102,9 @@ const big = (w) => w.replace(/^./, (c) => c.toUpperCase());
 export function showOdds(S, ask, dc) {
   Object.assign(asked, { what: ask.save ? `save:${ask.save}` : ask.skill && !ask.ability ? ask.skill : `ab:${ask.ability || 'dex'}`, dc });
   S.go('main');
+  // While the campaign is got ready they stand folded under the board.
+  const rest = document.querySelector('details[data-keep="scr:fold:numbers"]');
+  if (rest) rest.open = true;
   document.querySelector('[data-scr-odds]')?.scrollIntoView({ block: 'center' });
 }
 
@@ -160,7 +170,7 @@ function leftToDo(S) {
   return box('Still to do', open.length ? fine(`The book leaves ${S.gaps.length === 1 ? 'one thing' : `${S.gaps.length} things`} open in this scene. Fill them, or leave them out.`)
     : fine('This scene is ready. Press Run at the top to play it.'),
   el('div', { class: 'btnrow' }, open.map(([id, n], i) => btn(`${TABS[id]}: ${n} open`, () => S.go(id), { kind: i ? 'ghost small' : 'small', keep: `scr:todo:${id}` })),
-    btn('Fill them at once', () => S.go('campaign'), { off: !open.length, keep: 'scr:todo:all' })));
+    btn('Fill them at once', () => fillWith(S, [S.scene]), { off: !open.length, keep: 'scr:todo:all' })));
 }
 
 /** While it runs: the scene that is played, its words to read aloud, and its own tab. */
@@ -171,7 +181,18 @@ function playedNow(S) {
     at === 'main' ? null : el('div', { class: 'btnrow' }, btn(`Go to ${TABS[at]}`, () => S.go(at), { kind: 'small', keep: 'scr:play' })));
 }
 
+/** Once opened they stand open, also after a look at another tab. */
+let numbersOpen = false;
+
+/** Before the campaign is played Main is a board (ui/life-row.js says which), and all the rest stands folded under it. */
 export function mainTab(S) {
+  if (!S.board) return el('div', {}, waitingLine(S), numbers(S));
+  const rest = fold('numbers', S.scene ? 'This scene in numbers, the odds and the rules' : 'The party in numbers, the odds and the rules', numbers(S), numbersOpen);
+  rest.addEventListener('toggle', () => { if (rest.isConnected) numbersOpen = rest.open; });
+  return el('div', {}, ...(S.board === 'bring-in' ? [bringInBoard(S)] : [waitingLine(S), getReadyBoard(S)]), rest);
+}
+
+function numbers(S) {
   const { on, us, them } = sidesOf(S);
   const up = us.filter((h) => h.hp > 0).length;
   const spells = S.heroes.map((d) => [d.name, slotsLeft(d)]).filter(([, w]) => w);
@@ -190,25 +211,52 @@ export function mainTab(S) {
     rulesPanel()));
 }
 
-/** "Spell slots: level 1, 3 of 4". */
-function slotsLeft(d) {
-  const rows = (d.spellcasting?.slots || []).map((max, i) => ({ l: i + 1, max, left: Math.max(0, max - (Number(d.spellcasting.slotState?.[i + 1]) || 0)) })).filter((r) => r.max);
-  return rows.length ? `Spell slots: ${rows.map((r) => `level ${r.l}, ${r.left} of ${r.max}`).join('; ')}` : '';
-}
-
 /* ------------------------------------------------------------------ */
 /* Combat                                                              */
 /* ------------------------------------------------------------------ */
 
 const counts = new Map();       // scene and foe -> how many, when the DM changed it
 
+const foeKey = (S, f) => `${S.scene.id}:${f.id}`;
+const foeCount = (S, f) => counts.get(foeKey(S, f)) ?? (f.named ? 0 : f.count);
+const foesChosen = (S) => foesHere(S).map((f) => ({ ...f, n: foeCount(S, f) })).filter((f) => f.n);
+/** The fight of this scene made to fit the party, as core/fit.js works it out, or null. */
+export const fitHere = (S) => fitFight(foesChosen(S).map((f) => ({ id: f.id, name: f.m.name, stat: f.m, count: f.n })), S.heroes.map((d) => d.level));
+/** Have these many of them. A `line` that a model wrote of it goes with them. */
+export async function setFit(S, page, how, line = null) {
+  await S.write(page, (now) => { const next = setCounts(now, how); return line ? keepLine(next, line) : next; });
+  Object.keys(how).forEach((id) => counts.delete(`${page.id}:${id}`));
+}
+/** Those of them of whose kind none is in the fight yet. */
+export const foesWaiting = (S) => (S.scene ? foesChosen(S).filter((f) => !fight.combatants.some((c) => c.monsterId === f.m.id)) : []);
+
+/** Put the foes of the scene in the fight, as many as the DM said. `heroes` come in with them. */
+async function foesIn(S, chosen = foesChosen(S), heroes = []) {
+  if (!chosen.length) { toast('Say how many of them', 'warn'); return; }
+  if (await bringToFight(() => { heroes.filter((ch) => !fight.combatants.some((c) => c.characterId === ch.id)).forEach((ch) => addCharacter(ch, S.ctx.sources())); chosen.forEach((f) => addMonsters(f.m, f.n)); })) toast(`In the fight: ${chosen.map((f) => `${f.n} ${f.m.name}`).join(', ')}`, 'ok');
+}
+
+/** What the row at the top (ui/life-row.js) does with the fight, all of it on Combat. */
+export const fightHands = (S) => ({
+  foes: async () => {
+    S.go('combat');
+    // At a table only who came. Without one, everybody of this campaign.
+    const here = new Set(heroesFor(S.campaign).filter((h) => h.here).map((h) => h.id));
+    await S.act(() => foesIn(S, foesWaiting(S), (getState().characters || []).filter((c) => here.has(c.id))));
+  },
+  fight: async () => { S.go('combat'); await startFight(); S.redraw(); },
+  // The step is on the screen at once. What it ended on a hero is saved after it.
+  turn: async () => { const step = turn(1); S.redraw(); await step; S.redraw(); },
+});
+
 function sceneFoes(S) {
   const foes = foesHere(S);
   if (!foes.length) return null;
-  const key = (f) => `${S.scene.id}:${f.id}`;
-  const count = (f) => counts.get(key(f)) ?? (f.named ? 0 : f.count);
+  const key = (f) => foeKey(S, f);
+  const count = (f) => foeCount(S, f);
   const set = (f, n) => { counts.set(key(f), Math.max(0, Math.min(20, n))); S.redraw(); };
-  const chosen = foes.map((f) => ({ ...f, n: count(f) })).filter((f) => f.n);
+  const chosen = foesChosen(S);
+  const fit = S.run ? null : fitHere(S);
   const { xp, word } = hardness(chosen.map((f) => ({ stat: f.m, count: f.n })), S.heroes.map((d) => d.level));
   return box('Foes of this scene', foes.map((f) => el('div', { class: 'desk-row' },
     el('div', { class: 'stepper' }, btn('-', () => set(f, count(f) - 1), { name: `One fewer: ${f.m.name}`, keep: `scr:foe-:${f.id}` }), el('strong', { class: 'num' }, String(count(f))),
@@ -216,10 +264,8 @@ function sceneFoes(S) {
     el('button', { type: 'button', class: 'book-link grow', title: 'Read the stat block', onClick: () => openMonster(f.id) }, f.m.name),
     el('span', { class: 'muted fine' }, `CR ${f.m.crText ?? f.m.cr ?? '?'}${f.named ? '. Only named here' : ''}`))),
   S.heroes.length && chosen.length ? fine(`${word} for this party, ${xp.toLocaleString()} XP.`) : null,
-  btn('Put them in the fight', () => S.act(async () => {
-    if (!chosen.length) { toast('Say how many of them', 'warn'); return; }
-    if (await bringToFight(() => chosen.forEach((f) => addMonsters(f.m, f.n)))) toast(`In the fight: ${chosen.map((f) => `${f.n} ${f.m.name}`).join(', ')}`, 'ok');
-  }), { kind: 'small', keep: 'scr:foes' }));
+  fit ? el('p', { class: 'fine' }, `To fit the party: ${fitWords(fit)} `, btn('Do that', () => S.act(() => setFit(S, S.scene, fit.counts)), { name: 'Fit the fight to the party', keep: 'scr:fit' })) : null,
+  btn('Put them in the fight', () => S.act(() => foesIn(S)), { kind: 'small', keep: 'scr:foes' }));
 }
 
 const said = (name, list) => (list.length ? el('div', {}, el('h4', { class: 'eyebrow' }, name), list.map((t) => el('p', { class: 'scr-said' }, t))) : null);
@@ -229,7 +275,7 @@ export function combatTab(S) {
   const { waves, ways } = S.found;
   return el('div', { class: 'cockpit' },
     // First on the tab, for the damage field is the first one there.
-    el('div', { class: 'cockpit-main' }, ...ritualNotes(S.redraw), runnerPanel({ characters: getState().characters || [], sources: S.ctx.sources(), monsters: S.ctx.monsters, redraw: S.redraw, desk }),
+    el('div', { class: 'cockpit-main' }, ...ritualNotes(S.redraw), dress(runnerPanel({ characters: getState().characters || [], sources: S.ctx.sources(), monsters: S.ctx.monsters, redraw: S.redraw, desk: deskHere() }), S),
       fightLine(S)),
     el('div', { class: 'cockpit-rail' }, S.scene ? sceneFoes(S) : null, thingsBox(S, 'foe'),
       turns.length || waves.length || ways.length || S.scene ? box('When it turns', said('More of them, and alarms', waves), said('Another way out of it', ways), ...turns,

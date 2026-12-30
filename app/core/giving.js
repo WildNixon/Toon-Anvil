@@ -181,8 +181,8 @@ function settle(effects, bearer, fight, heroes, was = null, day = null, timed = 
       if (held === false && had?.why === 'concentration') continue;
       if (!held) why ||= 'concentration';
     }
-    if (!why && day !== null && Number.isInteger(e.day)) {
-      const gone = (day - e.day) * 1440;
+    if (!why && day !== null && e.day !== undefined) {
+      const gone = Math.round((day - e.day) * 1440);
       if (gone > 0 && gone >= minutes(e)) {
         if (had?.why === 'day' && day > (had.day ?? day)) continue;
         why = 'day';

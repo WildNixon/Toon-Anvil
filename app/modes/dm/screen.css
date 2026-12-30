@@ -75,14 +75,57 @@
 .desk-side { display: flex; flex-direction: column; gap: 14px; }
 .desk-side > * { margin: 0; flex: none; }     /* it scrolls: nothing in it is pressed flat */
 .desk-side-name { font: 600 16px/1.3 var(--ui); margin: 0 0 6px; }
+.desk-tonight .fine, .desk-tonight p { margin: 6px 0 0; }
 .desk-waits-list { display: grid; gap: 10px; }
-.desk-waits .fine { margin: 0; }
+.desk-waits .fine, .desk-waits-list > .panel { margin: 0; }
+.desk-waits-list > :empty { display: none; }
 .desk-waits [hidden] { display: none; }
 .desk-side .table-line { width: 100%; }
 .beside { max-height: 70vh; overflow-y: auto; }
 .beside-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .beside-head h2 { font-size: 18px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .beside-text { outline-offset: -2px; }
+
+/* The helper: what it can do now, a box to ask in, and what needs no service. */
+.helper { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.helper .fine, .helper-draft .fine { margin: 0; }
+.helper .desk-side-name { margin: 0; }
+.helper-fold { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 28px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.helper-fold kbd { margin-left: auto; }
+.helper kbd, .is-draft kbd { padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); color: var(--ink); font: 600 13px/1.35 var(--ui); }
+.helper-offer { display: grid; gap: 6px; }
+.helper-do { display: grid; gap: 0; width: 100%; padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; background: none; color: var(--ink); font: 14px/1.3 var(--ui); text-align: left; cursor: pointer; }
+.helper-do:hover:not(:disabled) { border-color: var(--accent); }
+.helper-do:disabled { cursor: default; }
+.helper-do span { color: var(--ink); font-size: 13px; }
+.helper-missing .act { min-height: 24px; padding: 0 6px; font-size: 13px; }
+.helper-words { display: flex; gap: 6px; }
+.helper-words input { flex: 1; min-width: 0; min-height: 32px; padding: 4px 8px; }
+.helper-kinds { display: grid; gap: 6px; }
+.helper-free, .helper-rungs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.helper-free .act, .helper-rungs .act { min-height: 28px; padding: 2px 8px; font-size: 13px; }
+.helper-rungs > p { flex-basis: 100%; }
+.helper-read blockquote { max-height: 45vh; margin: 8px 0; padding: 8px 12px; overflow-y: auto; border-left: 3px solid var(--line); white-space: pre-wrap; }
+/* Two rows of ways to fill a scene do not touch. */
+.scr-box > .btnrow + div > .btnrow:first-child { margin-top: 8px; }
+
+/* A long work: what it would cost, before it starts. */
+.helper-long { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 5px; font-size: 14px; }
+.helper-long .act, .helper .strip .act { min-height: 28px; }
+.helper .strip { margin: 0; }
+
+/* A draft that waits. Its keys show while it has the hand, for only then they work. */
+.helper-drafts { display: grid; gap: 14px; margin-bottom: 14px; }
+.helper-drafts:empty { display: none; }
+.helper-draft { margin: 0; }
+/* One of several out of one answer: they are read as a list. */
+.helper-draft.is-line { padding: 10px 16px; }
+.helper-draft.is-line > p { margin: 0 0 4px; }
+.helper-draft.is-line > .btnrow { margin: 0; }
+.is-draft:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.is-draft kbd { display: none; }
+.is-draft:focus-within kbd { display: inline; }
+@media (hover: none) { .helper kbd, .is-draft:focus-within kbd { display: none; } }
 
 /* On a phone what waits comes first, and the rest of the side under the work. */
 @media (max-width: 1199px) {
@@ -99,12 +142,23 @@
   .desk .cockpit { grid-template-columns: minmax(0, 1fr); }
   .desk .cockpit-rail { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
   .desk .cockpit-rail > * { margin: 0; min-width: 0; }
-  .desk-side { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  .desk-side { position: sticky; top: 102px; max-height: calc(100vh - 110px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  /* The helper is first, but for somebody who waits. Then it is short: one offer, and the rest by a press. */
+  .desk-side > .helper { order: -1; }
+  .desk-side > .desk-waits[data-waits] { order: -2; }
+  .desk-side > .desk-waits:not([data-waits]) { order: 1; }
+  .desk-side:has(> .desk-waits[data-waits]) > .helper:not(:has([data-keep='helper:more'][aria-pressed='true'])) .helper-offer ~ .helper-offer { display: none; }
 }
 @media (min-width: 1700px) {
   .desk { grid-template-columns: minmax(0, 1fr) 360px; }
   .desk .cockpit { grid-template-columns: minmax(0, 1fr) minmax(0, 400px); }
   .desk .cockpit-rail { display: flex; align-items: stretch; }
+}
+
+/* On a low screen two offers stand, so that the party stays in sight, and none while somebody waits. The others are under More. */
+@media (min-width: 1200px) and (max-height: 800px) {
+  .helper:not(:has([data-keep='helper:more'][aria-pressed='true'])) .helper-offer ~ .helper-offer ~ .helper-offer,
+  .desk-side:has(> .desk-waits[data-waits]) > .helper:not(:has([data-keep='helper:more'][aria-pressed='true'])) :is(.helper-offer, .helper-missing) { display: none; }
 }
 
 /* A fight of ten fits a small laptop: one line for each of them. */
@@ -116,17 +170,225 @@
 
 /* The key a button has, on the button. */
 @media (min-width: 981px) and (hover: hover) {
-  .desk [data-key] { position: relative; }
-  .desk [data-key]::after {
+  :is(.desk, .scr-bar) [data-key] { position: relative; }
+  :is(.desk, .scr-bar) [data-key]::after {
     content: attr(data-key); position: absolute; top: -7px; right: -5px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px;
     background: var(--panel); color: var(--ink); font: 600 11px/1.35 var(--ui); pointer-events: none;
   }
 }
 
-/* A right click on a fighter. */
-.row-menu {
-  position: fixed; z-index: 200; display: grid; min-width: 200px; padding: 4px;
-  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, .3);
+/* The small menu of a fighter, and the numbers that show over a name. */
+.row-menu, .who-tip {
+  position: fixed; z-index: 200; max-width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, .3); font: 14px/1.35 var(--ui);
 }
-.row-menu button { all: unset; box-sizing: border-box; padding: 9px 12px; border-radius: 4px; font-family: var(--ui); font-size: 15px; cursor: pointer; }
-.row-menu button:hover, .row-menu button:focus { background: var(--accent); color: var(--on-accent, var(--panel)); }
+.row-menu { padding: 4px; outline: 0; }
+.who-tip { padding: 6px 10px; pointer-events: none; }
+.row-menu-who { padding: 4px 8px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--etch); }
+.row-menu-who > *, .who-tip > * { display: block; overflow-wrap: anywhere; }
+.row-menu-who strong, .who-tip strong { font-size: 15px; }
+.row-menu-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.row-menu button { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; padding: 4px 10px; border-radius: 4px; font: 15px/1.2 var(--ui); cursor: pointer; }
+.row-menu button:disabled { color: var(--muted); cursor: default; }
+.row-menu button:not(:disabled):is(:hover, :focus) { background: var(--accent); color: var(--on-accent, var(--panel)); }
+.row-menu button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.row-menu small { font-size: 13px; }
+.row-menu kbd, .fight-bar kbd, .key-list kbd { padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; font: 600 13px/1.35 var(--ui); }
+@media (hover: none) { .row-menu kbd, .fight-bar kbd { display: none; } .row-menu button { min-height: 44px; } }
+
+.desk .c-name { min-height: 24px; padding: 0 2px; margin: 0 -2px; border: 0; border-radius: 3px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.desk .c-name:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+
+.action-sheet:has(.key-list) { width: min(980px, 100vw); max-width: none; max-height: 92vh; }
+.key-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 4px 24px; }
+.key-list h4 { margin: 8px 0 4px; font-size: 15px; }
+.key-list dl { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 4px 10px; margin: 0; font-size: 14px; }
+.key-list dd { margin: 0; }
+
+/* ---------- a fight that runs: the order over the list, and the bar under it ---------- */
+
+.turn-order { display: flex; gap: 4px; list-style: none; margin: 0 0 6px; padding: 2px; overflow-x: auto; scrollbar-width: thin; position: relative; }
+.turn-order li { flex: 0 0 auto; }
+.turn-one { display: grid; gap: 0; min-height: 36px; max-width: 150px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 5px; background: none; color: var(--ink); font: 500 14px/1.2 var(--ui); text-align: left; cursor: pointer; }
+.turn-one:hover { background: var(--etch); }
+.turn-one.is-foe { border-left: 4px solid var(--bad); }
+.turn-one small { font-size: 13px; }
+.turn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn-one.is-down .turn-name { text-decoration: line-through; }
+.turn-order [aria-current] .turn-one { background: var(--accent-2-fill); border-color: var(--accent-2-fill); color: var(--on-accent-2); font-weight: 700; }
+.turn-one.is-picked { outline: 2px solid var(--accent); outline-offset: 0; }
+
+.fight-bar { display: grid; gap: 4px; margin: 0 0 14px; padding: 7px 10px; border: 2px solid var(--accent); border-radius: 6px; background: var(--panel); font: 14px/1.35 var(--ui); }
+.bar-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
+.bar-who strong { font-size: 16px; }
+.bar-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.bar-acts .act { min-height: 28px; padding: 2px 9px; font-size: 14px; }
+.bar-can p { margin: 0; }
+.fight-bar .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; }
+.fight-bar .acts > * { margin: 0; }
+.fight-bar .acts > :is(.swings, [open]) { flex-basis: 100%; }
+.fight-bar .acts :is(.act, select) { min-height: 28px; }
+
+/* It stands still at the foot of the window while the list goes by under it. A row, or a
+   field in one, that is brought into sight stops above it: --bar is its height (picked.js). */
+.fight-bar { position: sticky; bottom: var(--foot); z-index: 5; max-height: 30vh; overflow-y: auto; }
+.has-bar .combatant, .has-bar .combatant :is(button, input, select, summary) { scroll-margin-bottom: calc(var(--bar, 0px) + var(--foot) + 6px); }
+/* The row over the list says both. */
+.has-bar :is(.lvl, .fight-now p) { display: none; }
+.fight-bar .acts-aim select { width: auto; }
+/* Beside the scene's own boxes there is no room for a line for each of them, so those go under it. */
+@media (min-width: 981px) and (max-width: 1199px) {
+  .desk .cockpit:has(.has-bar) { grid-template-columns: minmax(0, 1fr); }
+  .desk .cockpit:has(.has-bar) .cockpit-rail { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+  .desk .cockpit:has(.has-bar) .cockpit-rail > * { margin: 0; min-width: 0; }
+  .has-bar .c-act { grid-column: auto; padding-top: 0; }
+  .has-bar .order-head span:last-child:nth-child(5) { display: block; }
+}
+@media (min-width: 981px) {
+  .fight-bar { max-height: 46vh; }
+  .has-bar .order { margin: 4px 0 6px; --cols: 32px 28px minmax(120px, 1fr) minmax(110px, 150px) 50px auto; }
+  .has-bar .combatant { padding-block: 1px; }
+  .has-bar .order-head { padding-block: 0 2px; }
+  .has-bar .c-act :is(input, select, .act) { min-height: 28px; padding-block: 2px; }
+  /* Both stand in the bar, for the one that is picked. */
+  .has-bar .combatant :is(.c-against, .c-seen) { display: none; }
+  .has-bar .c-conds { flex-basis: auto; }
+  .has-bar .fight-head { margin-bottom: 4px; }
+  /* The save to call for and who the hits count for share a line. */
+  .has-bar .call-start:has(+ .credit) { float: left; margin: 2px 18px 0 0; }
+  .has-bar .credit { margin-top: 2px; min-height: 36px; }
+  .has-bar .order { clear: left; }
+}
+
+/* ---------- Talk: who and what is tied to whom (talk-web.js; the shapes are of ui/web.css) ---------- */
+
+.talk-web-host { margin-top: 6px; }
+.talk-web-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: 6px; }
+.talk-web-head p { margin: 0; }
+.talk-web-head .act { min-height: 28px; padding: 2px 9px; font-size: 14px; }
+.talk-web { display: grid; gap: 4px 16px; grid-template-columns: minmax(0, 1fr); }
+.talk-web-frame { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
+.talk-web-frame svg { display: block; margin: 0 auto; }
+.talk-web .web-said { min-height: 28px; padding: 4px 2px; font-size: 14px; }
+.talk-web .web-key { padding: 0 2px 4px; }
+.talk-web-words ul { list-style: none; margin: 0; padding: 0; font: 14px/1.45 var(--ui); }
+.talk-web-words li { padding: 5px 0; border-top: 1px solid var(--etch); overflow-wrap: anywhere; }
+.talk-web-words li:first-child { border-top: 0; }
+.talk-web-words small { display: block; color: var(--muted); font-size: 13px; }
+.talk-web-words .chip { margin-left: 6px; font-size: 13px; }
+.talk-web-words .web-name { min-height: 24px; padding: 2px 0; margin: 0; }
+@media (min-width: 900px) { .talk-web:not(.is-far) { grid-template-columns: minmax(0, 520px) minmax(0, 1fr); } .talk-web:not(.is-far) .talk-web-words { max-height: 320px; overflow-y: auto; } }
+
+/* ---------- the two boards on Main: "Bring in" and "Get ready" ---------- */
+
+.board { display: grid; gap: 12px; margin-bottom: 12px; grid-template-columns: minmax(0, 1fr); }
+.board > *, .board-pair .panel { margin: 0; }
+.board .btnrow + .fine { margin-top: 8px; }
+.board-waits { padding: 4px 14px; margin-bottom: 10px; }
+.board .panel h3 { margin: 0 0 6px; }
+.board-pair { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); align-items: start; }
+.board-pair > div { display: grid; gap: 12px; min-width: 0; }
+.board-next { margin: 0; padding-left: 22px; }
+.board-next li { padding: 3px 0; }
+.board .found { margin: 0; grid-template-columns: repeat(auto-fit, minmax(max(190px, 23%), 1fr)); }
+.read-bar { height: 18px; border: 1px solid var(--line); border-radius: 9px; background: var(--etch); overflow: hidden; }
+.read-bar span { display: block; height: 100%; background: var(--accent); }
+.read-words { margin: 8px 0 4px; font-weight: 600; }
+.read-say { margin: 0 0 6px; }
+
+.ready-rows, .ready-key { list-style: none; margin: 0; padding: 0; }
+.ready-rows > li + li { border-top: 1px solid var(--etch); }
+.ready-row {
+  display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr) 76px; gap: 2px 16px; align-items: center; width: 100%; min-height: 42px;
+  padding: 4px 8px; border: 0; border-left: 4px solid transparent; background: none; color: var(--ink); font: 400 15px/1.3 var(--ui); text-align: left; cursor: pointer;
+}
+.ready-row:hover { background: var(--etch); }
+.ready-row.is-next { border-left-color: var(--accent); }
+.ready-row small { display: block; font-size: 14px; color: var(--muted); }
+.ready-row.is-next .ready-name small { color: var(--accent-text); font-weight: 600; }
+.ready-name { min-width: 0; overflow-wrap: anywhere; }
+.ready-open { text-align: right; font-weight: 600; }
+.ready-bar { display: flex; gap: 2px; height: 14px; margin-bottom: 2px; }
+.ready-bar:empty { display: none; }
+.ready-bar > span { flex: 1 1 0; min-width: 6px; }
+/* Told apart by the pattern, and by the colour too. */
+.ready-bar > span, .ready-swatch { border: 1px solid var(--line); border-radius: 3px; background: var(--panel); }
+.ready-bar .is-book, .ready-swatch.is-book { background: var(--ok-fill); }
+.ready-bar .is-dm, .ready-swatch.is-dm { background: repeating-linear-gradient(135deg, var(--accent) 0 4px, var(--panel) 4px 7px); }
+.ready-bar .is-app, .ready-swatch.is-app { background: radial-gradient(circle, var(--ink) 1.6px, transparent 1.9px) 0 0 / 6px 6px var(--panel); }
+.ready-bar .is-open, .ready-swatch.is-open { background: var(--panel); border-style: dashed; }
+.ready-key { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; color: var(--muted); }
+.ready-key li { display: flex; align-items: center; gap: 6px; }
+.ready-swatch { display: inline-block; width: 26px; height: 14px; }
+.ready-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; margin: 6px 0 0 12px; }
+.ready-only { margin: 0 0 6px; font-size: 15px; line-height: 1.3; }
+@media (min-width: 900px) { .ready-only { position: absolute; top: 12px; right: 18px; } }
+
+.ready-table .check-row, .ready-day { padding: 6px 0; }
+.ready-day { display: grid; gap: 8px; }
+.ready-door { display: grid; justify-items: center; align-content: start; gap: 4px; text-align: center; }
+.ready-door p { margin: 0; font-size: 13px; line-height: 1.35; }
+.ready-door .big-code { margin: 0; font-size: 30px; }
+.ready-door .join-link { width: 100%; min-height: 28px; padding: 2px 6px; font-size: 14px; text-align: center; }
+.ready-door .qr { width: 128px; margin: 0; padding: 4px; }
+.ready-door .qr svg { display: block; width: 100%; height: auto; }
+@media (min-width: 900px) { .ready-table.has-door { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; } }
+@media (max-width: 720px) {
+  .ready-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 44px; }
+  .ready-how { grid-column: 1 / -1; grid-row: 2; }
+}
+
+.book-over { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; pointer-events: none; background: color-mix(in srgb, var(--bg) 82%, transparent); border: 4px dashed var(--accent); }
+.book-over p { margin: 0; padding: 14px 22px; border-radius: 6px; background: var(--panel); color: var(--ink); font: 600 20px/1.3 var(--ui); }
+
+/* ---------- Campaign: the world, a region, a place ---------- */
+
+.heights { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-bottom: 12px; }
+.heights-pick { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.heights-pick button { min-height: 32px; padding: 4px 14px; border: 0; border-right: 1px solid var(--line); background: var(--panel); color: var(--ink); font: 500 15px/1.3 var(--ui); cursor: pointer; }
+.heights-pick button:last-child { border-right: 0; }
+.heights-pick button:hover { background: var(--etch); }
+.heights-pick button[aria-pressed='true'] { background: var(--accent-2-fill); color: var(--on-accent-2); }
+.heights-pick button:focus-visible { outline-offset: -3px; }
+.heights-way { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font: 15px/1.3 var(--ui); min-width: 0; }
+.heights-way > :is(button, span) { min-height: 24px; display: inline-flex; align-items: center; }
+.heights-way [aria-current] { font-weight: 600; overflow-wrap: anywhere; }
+.heights-host > .panel, .heights-host > .desk-pair > div > .panel { margin-bottom: 12px; }
+.heights-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.heights-head .lvl { margin: 0; }
+.heights-rooms { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+.heights-host .act[aria-expanded='true'] { background: var(--accent-2-fill); border-color: var(--accent-2-fill); color: var(--on-accent-2); }
+.heights-form { display: grid; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--etch); }
+
+/* On a narrow screen it is moved sideways: made small, the names would cover each other. */
+.world-map-host { display: flex; overflow-x: auto; }
+.world-map { position: relative; margin: 0 auto; flex: none; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.world-map > :is(img, svg) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.world-map > img { object-fit: fill; opacity: .55; }
+.world-map line { stroke: var(--muted); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.world-map line.is-bad { stroke: var(--bad); stroke-dasharray: 6 4; }
+.world-map line.is-good { stroke: var(--ok); }
+.world-tie { position: absolute; transform: translate(-50%, -50%); max-width: 150px; padding: 1px 8px; border: 1px solid currentColor; border-radius: 10px; background: var(--panel); color: var(--ink); font: 600 13px/1.4 var(--ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.world-tie.is-bad, .pacts .is-bad { color: var(--bad-text, var(--bad)); }
+.region-card { display: grid; justify-items: start; gap: 1px; min-height: 52px; padding: 6px 10px; border: 1px solid var(--line); border-left: 4px solid var(--holder, var(--line)); border-radius: 6px; background: var(--panel); color: var(--ink); font: 14px/1.3 var(--ui); text-align: left; cursor: pointer; min-width: 0; }
+.region-card strong { font-size: 15px; overflow-wrap: anywhere; }
+.region-card .region-held { color: var(--muted); }
+.region-card:hover, .place-card:hover { border-color: var(--accent); }
+.region-card.is-here { box-shadow: 0 0 0 1px var(--accent); }
+/* As high as cardOn() in core/heights.js says, so that no card covers another. */
+.world-map .region-card > strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 2); overflow: hidden; }
+.world-map .region-card > .region-held { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.world-map .region-card { position: absolute; transform: translate(-50%, -50%); width: max-content; max-width: 176px; }
+.region-cards, .place-cards { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); }
+.world-map-host + .region-cards { margin-top: 8px; }
+.region-cards + *, .world-map-host + .heights-form { margin-top: 12px; }
+.place-card { display: grid; align-content: start; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: 15px/1.3 var(--ui); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.place-card small { color: var(--muted); font-size: 13px; }
+.pacts, .roads { list-style: none; margin: 8px 0; padding: 0; font: 15px/1.4 var(--ui); }
+.pacts li, .roads li { padding: 3px 0; }
+.region-set { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.region-set > * { flex: 1 1 180px; min-width: 0; }
+.heights-host .clock-cards.is-few { display: flex; flex-wrap: wrap; justify-content: space-around; gap: 10px; }
+.heights-host .clock-cards.is-few > .clock-row { flex: 1 1 112px; min-width: 0; max-width: 150px; text-align: center; }
+.heights-host .btnrow + :is(.chart, .scr-line, .region-set, .scr-pair, .fine) { margin-top: 12px; }
+.heights-host .ripples:not([hidden]) + * { margin-top: 10px; }
