@@ -259,6 +259,32 @@ class TheDesk(Table):
         self.assertNotIn("was not put on", " ".join(dm.evaluate("() => window.toasts")))
         self.assertEqual(dm.crashed, [])
 
+    def test_another_window_of_the_dm_gave_it_to_a_hero_meanwhile(self):
+        """The same with no damage and a sheet: the DM's page has not heard of it when the answer comes."""
+        dm = self.held(damage=())
+        self.only(dm, "Ann Ashdown")
+        dm.click(".call-form button:text-is('Ask 1')")
+        dm.click(".call-open button[aria-label='Ann Ashdown failed']")
+        gave, landed = [], []
+
+        def go(route):
+            if not gave:
+                gave.append(self.post("/api/give", {"act": "act-0001", "do": "give", "key": "hold-person", "by": "kim", "level": 2,
+                                                    "to": [{"hero": "ann"}]}, token=self.dm).status)
+            answer = route.fetch()
+            landed.append(1)
+            return route.fulfill(response=answer)
+        # The news of it is slower than the answer to the press.
+        dm.route("**/api/characters**", lambda r: r.fallback() if landed or r.request.method != "GET" else r.abort())
+        dm.route("**/api/land", go)
+        dm.evaluate("""() => { window.toasts = []; new MutationObserver(() => window.toasts.push(document.querySelector('#toast')?.innerText || ''))
+          .observe(document.body, { subtree: true, childList: true, characterData: true }); }""")
+        self.done(dm)
+        self.assertEqual(gave, [200])
+        dm.wait_for_timeout(300)
+        self.assertNotIn("was not put on", " ".join(dm.evaluate("() => window.toasts")))
+        self.assertEqual([x for x in dm.crashed if 'did not load' not in x], [])      # those were cut off here
+
     def test_a_sheet_that_was_lost_leaves_the_cast_unused(self):
         """Nobody got the spell yet. Once the sheet is there again it is the cast's own, and the phone asks no more."""
         dm = self.held(damage=("4",))

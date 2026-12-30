@@ -2039,6 +2039,7 @@ async function spellLanded(call, done, { got, lay, said }, statOf) {
   if (!lay) { for (const d of mine) if (hasIt(call, d)) d.laid = call.lays.name; return; }
   if (said?.error) {
     // The caster's phone was faster than this press: who has it has it, and it is not theirs to hear that it failed.
+    await readHeroes().catch(() => {});
     if (!mine.some((d) => hasIt(call, d))) notPut(call, mine, said.error);
     for (const d of mine) if (hasIt(call, d)) d.laid = call.lays.name;
     if (table) { gave(Boolean(call.lays.gave)); await publish({ quiet: true }); }

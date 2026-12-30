@@ -52,11 +52,14 @@ export function looksLike(title, rules) {
   return best?.rule || null;
 }
 
+/** The first `most` letters, and never half of one: a sign outside the common ones is two in a row, and no server takes one of them alone. */
+export const cut = (s, most) => String(s).slice(0, most).replace(/[\ud800-\udbff]$/, '');
+
 /** A name for one rule of one book that a second reading of the book does not change. */
 export const keysOf = (book, rows) => {
   const seen = new Map();
   return rows.map((r) => {
-    const name = `${book}|${r.page ?? ''}|${words(r.title).join(' ')}`.slice(0, 200);
+    const name = cut(`${book}|${r.page ?? ''}|${words(r.title).join(' ')}`, 200);
     const n = (seen.get(name) || 0) + 1;
     seen.set(name, n);
     return n > 1 ? `${name}|${n}` : name;
@@ -73,7 +76,7 @@ export const booksWithRules = (shelf) => Object.values(shelf?.categories || {}).
 export function wordsFor(text, most) {
   const all = String(text || '').replace(/\*\*|__/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   if (all.length <= most) return all;
-  const at = all.slice(0, most);
+  const at = cut(all, most);
   const end = Math.max(...['. ', '.\n', '! ', '? '].map((x) => at.lastIndexOf(x)));
   return (end > most / 2 ? at.slice(0, end + 1) : at).trim();
 }

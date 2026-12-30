@@ -81,9 +81,9 @@ class EveryReadyOne(unittest.TestCase):
     def test_the_name_of_a_rule_and_the_words_for_the_form(self):
         got = ask(DESK + """const B = await import(app + 'core/bookrules.js');
           const rows = [{ title: 'Tolls', page: 3 }, { title: 'Tolls', page: 3 }, { title: 'TOLLS!', page: 4 }];
-          say([B.keysOf('reed', rows), B.wordsFor('**One.** Two is here.  Three goes on and on', 24), B.wordsFor('a'.repeat(50), 24).length,
+          say([B.keysOf('reed', rows), B.wordsFor('**One.** Two is here.  Three goes on and on', 24), B.wordsFor('a'.repeat(50), 24).length, B.wordsFor('a'.repeat(23) + '\\u{1F514}'.repeat(5), 24).length,
             B.booksWithRules({ categories: { a: [{ document: 'reed', name: 'Reed.pdf', written: { rule: 2 } }, { document: 'x', name: 'X', written: { spell: 2 } }], b: [{ document: null, written: { rule: 1 } }] } }), B.booksWithRules(null)])""")
-        self.assertEqual(got, [["reed|3|tolls", "reed|3|tolls|2", "reed|4|tolls"], "One. Two is here.", 24, [{"book": "reed", "name": "Reed", "n": 2}], []])
+        self.assertEqual(got, [["reed|3|tolls", "reed|3|tolls|2", "reed|4|tolls"], "One. Two is here.", 24, 23, [{"book": "reed", "name": "Reed", "n": 2}], []])
 
     def test_what_is_said_of_one_switches_nothing(self):
         got = ask(DESK + """const before = JSON.stringify([desk.campaign.tableRules, desk.rules.list.map((r) => r.state)]);
@@ -275,6 +275,29 @@ class FromYourBooks(Played):
 
     def test_a_player_reads_nothing_of_a_book(self):
         self.assertIn(self.get("/library/extracted/Reed%20Almanac/rule.json", token=self.kim).status, (401, 403))
+
+    def test_a_book_that_could_not_be_read_is_read_at_the_next_press(self):
+        page, away = self.mech(), [1]
+        page.route("**/library/extracted/**", lambda r: r.fulfill(status=500, json={"error": "The disk is busy."}) if away else r.fallback())
+        page.click(".mech-tabs button:text-is('From your books')")
+        self.shows(page, "The disk is busy.", ".mech-book")
+        away.clear()
+        page.click(".mech-book button:text-is('Try again')")
+        page.wait_for_selector(".mech-book .mech-row")
+        self.assertEqual(page.locator(".mech-book .mech-row").count(), 3)
+
+    def test_a_rule_that_was_taken_away_is_to_be_looked_at_again(self):
+        gone = {"did": "own", "rule": "own-gonegone", "book": "Reed Almanac", "title": "Mudluck", "page": 15}
+        self.sandbox.write_record("rules-dm", "c", {"id": "c", "books": {"Reed Almanac|15|mudluck": gone, "Reed Almanac|99|moved": {**gone, "did": "not"}}})
+        self.shows(self.book(), "3 to look at", ".mech-book")
+
+    def test_a_book_that_was_read_again_shows_its_new_words(self):
+        page = self.book("Mudluck")
+        (serve.EXTRACTED / "Reed Almanac" / "rule.json").write_text(json.dumps([*RULES[:2], {**RULES[2], "text": "Mudluck goes from 0 to 9."}]), encoding="utf-8")
+        page.evaluate("() => { location.hash = '#dm-deck'; }")
+        page.wait_for_selector("main [data-rendered='dm-deck']")
+        page.evaluate("() => { location.hash = '#dm-mechanics'; }")
+        self.shows(page, "Mudluck goes from 0 to 9.", SIDE)
 
     def test_on_a_phone(self):
         self.mech().set_viewport_size({"width": 360, "height": 740})

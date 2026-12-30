@@ -8,7 +8,7 @@
  */
 
 import { bookLeaf, bookWords, listShelf } from '../../core/shelf.js';
-import { booksWithRules, keysOf, looksLike, wordsFor } from '../../core/bookrules.js';
+import { booksWithRules, cut, keysOf, looksLike, wordsFor } from '../../core/bookrules.js';
 import { byFamily, wordsMost } from '../../core/tablerules.js';
 import { sayOfBook, saidOfBook } from '../../core/ruledesk.js';
 import { el } from '../../core/store.js';
@@ -21,20 +21,24 @@ const picked = new Map();         // key -> the rule of the app that the DM chos
 export async function readBooks() {
   const shelf = await listShelf().catch(() => null);
   if (!shelf?.categories) return;
-  const now = booksWithRules(shelf);
-  // A book that was read again may have other rules in it.
-  for (const b of now) if (books.find((x) => x.book === b.book)?.n !== b.n) rows.delete(b.book);
-  books = now;
+  books = booksWithRules(shelf);
+  // A book may have been read again since: what was opened is fetched anew, and kept as it was where that fails.
+  await Promise.all([...rows.keys()].map((b) => (books.some((x) => x.book === b) ? fetchRules(b).catch(() => {}) : rows.delete(b))));
 }
 export const anyBooks = () => books.length > 0;
 
-async function rulesOf(book) {
-  if (!rows.has(book)) {
-    const all = (await bookLeaf(book, 'rule.json') || []).filter((r) => r?.title && r.text);
-    const keys = keysOf(book, all);
-    rows.set(book, all.map((r, i) => ({ key: keys[i], book, title: String(r.title), page: r.page, text: String(r.text), sort: r.record?.sort || '' })));
-  }
+async function fetchRules(book) {
+  const all = (await bookLeaf(book, 'rule.json') || []).filter((r) => r?.title && r.text);
+  const keys = keysOf(book, all);
+  rows.set(book, all.map((r, i) => ({ key: keys[i], book, title: String(r.title), page: r.page, text: String(r.text), sort: r.record?.sort || '' })));
   return rows.get(book);
+}
+const rulesOf = async (book) => rows.get(book) || fetchRules(book);
+
+/** How many of a book the DM has not looked at. Until it was opened its rules are not known, only how many there are. */
+function leftOf(desk, b) {
+  if (rows.has(b.book)) return rows.get(b.book).filter((r) => !saidOfBook(desk, r.key)).length;
+  return Math.max(0, b.n - Object.entries(desk.dm?.books || {}).filter(([key, x]) => x?.book === b.book && saidOfBook(desk, key)).length);
 }
 
 const MOST_ROW = 160;
@@ -46,18 +50,24 @@ const nameOf = (b) => books.find((x) => x.book === b)?.name || b;
 /** The folds of the tab. `on.fold` is the page's own, which remembers how each was left. */
 export function booksPart(on) {
   return books.map((b) => {
-    const said = () => Object.values(on.desk().dm?.books || {}).filter((x) => x?.book === b.book).length;
-    const left = Math.max(0, b.n - said());
+    // Once its rules are read, what was said of one that is gone does not count.
+    const count = el('span', { class: 'mech-count' });
+    const tell = () => { const left = leftOf(on.desk(), b); count.textContent = left ? `${left} to look at` : 'Looked through'; };
+    tell();
     return on.fold(`books:${b.book}`, books.length === 1, { class: 'mech-family mech-book' }, [
       el('span', { class: 'mech-name' }, b.name),
-      el('span', { class: 'mech-count' }, left ? `${left} to look at` : 'Looked through'),
+      count,
       el('span', { class: 'mech-about' }, `This book brings ${on.many(b.n, 'rule')} of its own. A book switches nothing on.`),
     ], () => {
       const list = (all) => (all.length ? all.map((r) => row(on, r)) : [el('p', {}, 'There is no rule in it any more. The book was read again.')]);
       if (rows.has(b.book)) return list(rows.get(b.book));
-      const host = el('div', { class: 'mech-found-rows' }, el('p', { class: 'muted', role: 'status' }, 'Reading it.'));
-      rulesOf(b.book).then((all) => host.replaceChildren(...list(all)),
-        (err) => { rows.delete(b.book); host.replaceChildren(el('p', { class: 'mech-no', role: 'status' }, `${err instanceof TypeError ? 'The book could not be read.' : err.message} Shut it and open it again.`)); });
+      const host = el('div', { class: 'mech-found-rows' });
+      const read = () => {
+        host.replaceChildren(el('p', { class: 'muted', role: 'status' }, 'Reading it.'));
+        rulesOf(b.book).then((all) => { host.replaceChildren(...list(all)); tell(); }, (err) => host.replaceChildren(
+          el('p', { class: 'mech-no', role: 'status' }, err instanceof TypeError ? 'The book could not be read.' : err.message), el('p', {}, on.small('Try again', read))));
+      };
+      read();
       return [host];
     });
   });
@@ -80,7 +90,7 @@ export const foundAt = (at) => (String(at || '').startsWith('book:') ? [...rows.
 export function foundPart(on, r) {
   const desk = on.desk();
   const said = saidOfBook(desk, r.key);
-  const at = { book: r.book, title: r.title.slice(0, 120), ...(r.page ? { page: r.page } : {}) };
+  const at = { book: r.book, title: cut(r.title, 120), ...(r.page ? { page: r.page } : {}) };
   const say = (did, words) => on.act((d) => sayOfBook(d, r.key, did && { ...at, ...did }), words);
   const words = on.part('What the book says', el('div', { class: 'mech-booktext' }, plain(r.text)));
   const head = [...on.head(r.title), el('p', { class: 'fine muted' }, `From "${nameOf(r.book)}"${r.page ? `, page ${r.page}` : ''}. Players are never sent the book's name or page. They read the words only if you keep the rule and show it.`)];
@@ -98,7 +108,7 @@ export function foundPart(on, r) {
     el('option', { value: '', selected: !now }, 'None of these'),
     ...byFamily(desk.rules, all).map((g) => el('optgroup', { label: g.name }, ...g.rules.map((x) => el('option', { value: x.id, selected: x.id === now }, x.name)))));
   const chosen = now && desk.rules.get(now);
-  const start = (kind) => on.write({ kind, name: r.title.slice(0, 80), says: wordsFor(plain(r.text), wordsMost(kind)), source: { from: 'book' }, ...(like ? { family: like.family } : {}) }, { key: r.key, ...at });
+  const start = (kind) => on.write({ kind, name: cut(r.title, 80), says: wordsFor(plain(r.text), wordsMost(kind)), source: { from: 'book' }, ...(like ? { family: like.family } : {}) }, { key: r.key, ...at });
   const count = on.button('Make it a count', () => start('tracker'));
   return [...head, words,
     on.part('Does the app have it?', el('p', {}, like ? `It looks like the app's ${like.name}. Look whether it is.` : 'No rule of the app has this name. If it is one of them all the same, choose it.'),
