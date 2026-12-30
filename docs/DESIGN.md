@@ -18,15 +18,16 @@ Nothing here changes a rule, a record or a permission. The one new record is the
 
 ## The logo
 
-An anvil in a helmet with a red plume, and the words Toon Anvil. The small files are in `app/assets/logo`; `design.css` (`.logo`) picks one, and `ui/logo.js` puts it on a page.
+An anvil that is made of a T and an A, with a die over it, and the words Toon Anvil. The small files are in `app/assets/logo`; `design.css` (`.logo`) picks one, and `ui/logo.js` puts it on a page.
 
-- **Two dresses.** Gold and cream for a player, steel for the DM's desk. The seat decides, never the class: the logo is the same on all twelve bars. Its own dark outline holds it on light and dark, so it gets no plate, shadow or glow.
+- **Two dresses.** Gold and copper for a player, steel with a red die for the DM's desk. The seat decides, never the class: the logo is the same on all twelve bars.
+- **Pale and dark letters.** A bar is dark in both themes and takes the pale ones. On a page they follow the theme: the files that end in `-light` are for a light page. No plate, shadow or glow.
 - **Three shapes.** The words on one line for a bar or the head of a page, stacked for a title page, the mark alone where words do not fit.
 - **Clear space.** A quarter of its height on every side; in a bar, at least 8px.
 - **Smallest size.** With words 28px high, the mark alone 16px. Never stretched, turned or recoloured.
 - **Where.** The bar at the top, for the DM and for a player on a wide screen. On a player's phone that bar is the hero's, and the logo must not push it: there it stands on welcome, the join gate, the Lobby and Settings, and the mark takes the place of the figure while there is no hero. On the DM's phone the mark alone is in the bar.
 - **The name.** It is a picture called "Toon Anvil" for a screen reader, except where the name stands beside it.
-- **Icons.** `tools/make_icons.py` makes every icon and the Windows shortcut's from `docs/logo-mark.png`, on cream for phones.
+- **Icons.** `tools/make_icons.py` makes every icon and the Windows shortcut's from `docs/logo-mark.png`, on a dark ground, because the face of the anvil is cream.
 
 ## Players: twelve classes
 
