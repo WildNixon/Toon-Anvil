@@ -17,6 +17,7 @@ from tests import _flat_sheets as flat
 from tests._harness import ROOT  # noqa: F401  # it puts tools/ on the path
 from tests._sheets import SHEET, sheet_pdf
 from tests.test_sheet_words import read
+import extras
 import handin
 
 ALL = [*flat.FIRST, *flat.SECOND, *flat.THIRD, *flat.OWN]
@@ -83,11 +84,13 @@ class ReadsByPlace(unittest.TestCase):
         self.assertEqual([(g["spell"], g["from"]) for g in mixed["gifts"]], [("Bless", "Magic Initiate"), ("Light", "Old Staff")])
         self.assertEqual((sorted(plain["spells"]), plain["gifts"]), (["bless", "fireball", "fly", "light", "shield"], []))
 
+    @unittest.skipIf(extras.missing(extras.WRITE_PDF), "needs reportlab")
     def test_every_design_is_read_whole(self):
         """The rules on them name spells, weapons and tools that are not the hero's, and none of those is taken."""
         self.whole([draw(hero) for _, draw, hero in ALL])
 
     @unittest.skipUnless(shutil.which("pdftocairo"), "pdftocairo is not here")
+    @unittest.skipIf(extras.missing(extras.WRITE_PDF), "needs reportlab")
     def test_printed_to_a_pdf_once_more(self):
         with tempfile.TemporaryDirectory() as tmp:
             def again(pdf):
@@ -99,6 +102,7 @@ class ReadsByPlace(unittest.TestCase):
             [got] = read([taken(again(sheet_pdf(SHEET)))])
             self.assertEqual((got["classes"], got["scores"], got["skills"], got["said"], got["items"]), ([], {}, [], {}, {}))
 
+    @unittest.skipIf(extras.missing(extras.WRITE_PDF), "needs reportlab")
     def test_half_empty_and_nothing_wrong_is_sure(self):
         """Where a value is missing the next one is near, and must not be taken for it."""
         rng = random.Random(7)
@@ -113,6 +117,7 @@ class ReadsByPlace(unittest.TestCase):
                 with self.subTest(design=design, hero=hero["name"], share=share):
                     self.assertEqual(wrong(got, hero), [])
 
+    @unittest.skipIf(extras.missing(extras.WRITE_PDF), "needs reportlab")
     def test_a_number_that_nothing_bears_out_is_a_question(self):
         put = flat.Sheet.value
         with mock.patch.object(flat.Sheet, "value", lambda s, x, y, words, *a, **k: None if words in ("Rogue 9", "9d8") else put(s, x, y, words, *a, **k)):
@@ -157,6 +162,7 @@ class Cells(unittest.TestCase):
         many = [(x * 30.0, y * 3.0, 5.0, 2.0, "x") for x in range(40) for y in range(60)]
         self.assertEqual(len(handin.cells(many)), handin.MOST_CELLS)
 
+    @unittest.skipIf(extras.missing(extras.WRITE_PDF), "needs reportlab")
     def test_the_words_have_their_place_and_a_form_with_boxes_needs_none(self):
         got = taken(flat.grouped(flat.BRAM))
         self.assertEqual(len(got["places"]), got["pages"])
@@ -165,6 +171,7 @@ class Cells(unittest.TestCase):
         self.assertAlmostEqual(ac[1], 792 - 732, delta=1)
         self.assertEqual(taken(sheet_pdf(SHEET))["places"], [])
 
+    @unittest.skipIf(extras.missing(extras.WRITE_PDF), "needs reportlab")
     def test_without_the_better_reader_the_words_still_have_places(self):
         with mock.patch.object(handin, "_marks", side_effect=ImportError):
             self.assertIn("Armor Class", [c[4] for c in taken(flat.ledger(flat.VARDA))["places"][0]])
