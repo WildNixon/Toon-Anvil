@@ -16,6 +16,20 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **Hiding ends by itself on the DM's side too**, when the hidden hero makes an attack roll or casts a spell
+  with a Verbal component. The phone did so already; now the DM reads one line about it, with "Still
+  hidden" to put it back, and it also ends when the phone did not see to it. Nothing else ends it: the
+  app cannot see walls. With Supreme Sneak it asks the DM.
+- **Both phones are told when a hero changes hands.** When the DM gives a hero to another player, a card
+  says so to the one who has it now, with "Show me", and to the one who had it, with who plays it
+  now. Whoever is left with no hero is shown the way to the Lobby. It stays until it is read.
+- **"Your turn!" on every screen of a player.** On Market, Story, Roleplay, Build and Settings, and on a
+  phone also on Hero and Pack, a card says so when the turn comes, with "To the fight". It buzzes and
+  sounds once for each turn, whatever screen is open. Whoever saw the fight in this turn gets no card;
+  the menu has a dot on "Fight" as long as the turn lasts.
+- **A phone that cannot buzz lights up instead.** An iPhone gives a page no way to buzz. Where the
+  phone would, the edge of its screen now lights up once, or twice when the DM asks for something.
+  Whoever asked their device for less motion sees no light; the words stand there for everybody.
 - **What a fight was worth in XP.** When the foes are out, and after the fight, the DM's screen says
   the XP of the foes that were beaten and what that is for each hero. It names a foe with no XP
   written, and says who was not beaten. The DM's Story keeps it. No player is sent it.

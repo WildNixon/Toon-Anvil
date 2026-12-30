@@ -127,8 +127,9 @@ Then **Next turn** as you go. In it, at least once each:
 5. Hiding. If nobody is hidden from step 4, ask for a Stealth check in "A check" and take
    it there. Under "Hidden" your screen says for each foe whether it **would notice** or
    does not notice. Press **Roll Perception** for one of them: only you see what comes. When the hero
-   attacks, press **attacked or cast aloud**, or **is found** when a foe finds them. Invisible
-   goes from the phone. Nothing ends by itself.
+   attacks from the phone, or casts a spell with a Verbal component, it ends by itself and your
+   screen says so. **Still hidden** puts it back. For dice rolled by hand press **attacked or cast
+   aloud**, and **is found** when a foe finds them. Invisible goes from the phone.
 
 End it with **Clear**. Each phone that is in the room says that the fight is over, and
 has a button **Back to** where that player was.
@@ -304,6 +305,7 @@ of the steps to this table, and this table to the code.
 | Roll Perception | `app/modes/dm/hidden.js` | `hiddenPanel` |
 | attacked or cast aloud | `app/modes/dm/hidden.js` | `hiddenPanel` |
 | is found | `app/modes/dm/hidden.js` | `hiddenPanel` |
+| Still hidden | `app/modes/dm/hidden.js` | `endedLines` |
 | Roll it | `app/ui/components/fightside.js` | `askCard` |
 | Send | `app/ui/components/fightside.js` | `askCard` |
 | Reaction! | `app/ui/components/fightside.js` | `reactBar` |

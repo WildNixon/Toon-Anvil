@@ -112,16 +112,16 @@ These come before more rules.
 | PU-33 | E9 | Versatile, two-handed and off-hand; masteries that do something | M | **open** |
 | PU-34 | Limits | Coin gained and Build's limits are held by the server too | M | **open** |
 | PU-35 | C6 | Say which ability score a second class needs | S | **open**, comes with PU-19 |
-| PU-36 | C7 | "Your turn" on Market, Story, Roleplay and Build as well | S | **open** |
-| PU-37 | C8 | Both phones are told when a hero changes hands | S | **open** |
+| PU-36 | C7 | "Your turn" on Market, Story, Roleplay and Build as well | S | **done**, not released. The new phone said it on Now, the fight and Party; a wide screen also on Hero and Pack. Everywhere else a card says it now, and the menu has a dot on the fight (`turn()` in `app/ui/cards-live.js`) |
+| PU-37 | C8 | Both phones are told when a hero changes hands | S | **done**, not released (`hands()` in `app/ui/cards-live.js`) |
 | PU-38 | C10 | Coins are written the same way in the Market and the pack | S | **open** |
 | PU-39 | E3 | An item that counts for nothing says so | S | **open**, after PU-19, which makes most count |
 | PU-40 | E7 | The bar for a turn shows more than 8 spells and 6 attacks, or says what it leaves out | S | **open** |
-| PU-41 | E11 | An iPhone cannot buzz: show it in another way | S | **open** |
+| PU-41 | E11 | An iPhone cannot buzz: show it in another way | S | **done**, not released (`app/ui/buzz.js`: the one place that buzzes). Not tried on a real iPhone |
 | PU-42 | E12 | The XP of a fight is shown | S | **done**, not released |
 | PU-43 | E13 | The DM can give Heroic Inspiration | S | **done**, not released |
 | PU-44 | E14 | A foe's Armor Class is sent to the phones once the fight runs: a switch for it, **off for players** | S | **done**, not released. The DM's own monsters stay in the bestiary everybody may read, unless you keep one back, and their Armor Class is not sent there |
-| PU-45 | Checks | Hiding that ends by itself on the DM's side | S | **open** |
+| PU-45 | Checks | Hiding that ends by itself on the DM's side | S | **done**, not released (`hearHiding()` in `app/modes/dm/hidden.js`). An attack roll and a spell with a Verbal component, nothing else. A spell that a feature makes silent the app cannot tell: "Still hidden" puts it back. A magic item used to attack is not heard: the DM presses that |
 | PU-46 | Checks | Halfling Luck and Indomitable Might counted in the chances. They are only named | S | **open** |
 | PU-47 | Checks | A second try for more than the open hero | S | **open** |
 | PU-48 | Words | The warning on leaving a sandbox names "Keep what I made". The button is called "Save to my library" | S | **done**, not released (`leaveSandbox` in `app/app.js` says what the button says) |
