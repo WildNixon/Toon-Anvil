@@ -14,7 +14,7 @@ import {
 import { classNamed, esc, saveFile, sign } from '../core/store.js';
 
 /** Standard array assigned by the class's usual priority. */
-const PRIORITY = {
+export const PRIORITY = {
   barbarian: ['str', 'con', 'dex', 'wis', 'cha', 'int'],
   bard: ['cha', 'dex', 'con', 'wis', 'int', 'str'],
   cleric: ['wis', 'con', 'str', 'dex', 'cha', 'int'],

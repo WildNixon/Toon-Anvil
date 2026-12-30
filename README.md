@@ -71,7 +71,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.20.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.21.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 3.19 makes a fight quicker to run, sells the last one of a thing once, and counts what your
 table counts. 3.18 takes the DM's screen from the first book to the last session and gives it a
@@ -91,7 +91,7 @@ What is not finished, in one list, with the order and how far each thing is:
 |---|---|
 | **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance (one, or all of a book at once), play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
 | **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour, once you have measured the reference corpus again (see the limits below). |
-| **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. Species, backgrounds, feats and whole classes of your own, and spells you make. |
+| **Build** | One step at a time or all on one page. Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. Species, backgrounds, feats and whole classes of your own, and spells you make. |
 | **The encounter room** | Opens by itself on each phone when the DM rolls initiative, in the place of Now: the turn order, everybody in one scene, your three commands with what each will do, your odds against the foe you aim at as far as the DM shows them, what you can spend, potions, checks and saves, your reaction, and what the DM asks. It says how the fight went and leads back. |
 | **Now and Hero** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. A thing the DM has not said the truth of is only its look. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. A card for the talk that is on. |
 | **Combat** | Encounters, initiative order, adding your character, SRD monsters, or custom combatants. |

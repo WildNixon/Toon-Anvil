@@ -23,6 +23,28 @@ and are left as they are.
   `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
   `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 
+## [3.21.0] - 2026-12-30
+
+### Added
+- **Build, step by step.** A hero with something still to choose is now built one step at a time: class,
+  background, species, scores, skills, what the class lets them choose, spells, gear, and a name. Every
+  step says what is open there, and the row of steps shows what is done and goes to any of them.
+  "All on one page" is the Build you know, and each device keeps the one it likes.
+- **Cards for species and backgrounds**, with what each one gives, and which background suits the class.
+- **What a pick does, at once.** Hit points, Armor Class, how often their best attack hits an ordinary
+  foe of their level, the spell DC and the Speed stand at the foot, with what they were before the pick.
+- **Undo** takes back the last picks one by one. What was put into the pack, paid or rolled stays.
+- **Scores that suit the class**, at one press, to start from.
+- **Look ahead.** What one or more levels of any class would bring, without changing the hero.
+- **Spells to look through.** In the spell step the list stands there by level with how each one begins,
+  for somebody who does not know the names yet.
+- **Several things in one leftover part of a book.** Where a book prints its names like its text, the
+  Workshop now finds them and gives each a row and a button of its own. On 35 invented texts written
+  after the rules for it were fixed, joined in twos and threes, it found 83 to 91 in 100 of the things
+  when a name is followed straight by its text. After a full stop ("Name. Text") it finds about a third,
+  and says of most others that they may hold several things. Of 1,005 whole things of the free rules it
+  cut up 11.
+
 ## [3.20.0] - 2026-12-30
 
 ### Added

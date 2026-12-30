@@ -385,7 +385,8 @@ class Heavy(Shelf):
         self.assertEqual(readers.call_count, 1)
         self.limits(START=60.0)
         serve._no_text.clear()
-        self.assertIn("Road", self.get("/library/inbox/thick.pdf").body["text"])
+        # A hundred pages take about 8 s here, and more beside other work: longer than the usual wait for an answer.
+        self.assertIn("Road", self.get("/library/inbox/thick.pdf", wait=60).body["text"])
 
     def test_a_person_can_stop_it(self):
         (serve.INBOX / "laughs.pdf").write_bytes(pdfs.endless())

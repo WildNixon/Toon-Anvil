@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.20.0';
+const VERSION = 'toon-anvil-v3.21.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -218,6 +218,7 @@ const SHELL = [
   './homebrew/spell-power-numbers.js',
   './homebrew/homebrew.css',
   './modes/build/build.js',
+  './modes/build/steps.js',
   './modes/now/now.js',
   './modes/fight/fight.js',
   './modes/fight/room.js',
