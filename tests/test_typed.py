@@ -52,7 +52,10 @@ class Typed(Screens):
         return self.field(page, "Your note")
 
     def agenda(self, page):
-        page.locator("summary", has_text="Agenda").first.click()
+        fold = page.locator("summary", has_text="Agenda").first
+        fold.wait_for()
+        if not self.field(page, "The Veil agenda").is_visible():     # what was open is open on the way back
+            fold.click()
         return self.field(page, "The Veil agenda")
 
     def away(self, page, mode):

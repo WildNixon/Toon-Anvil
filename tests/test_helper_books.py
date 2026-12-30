@@ -153,6 +153,10 @@ class Books(Rungs):
     def state(self):
         return self.get("/api/lot").body["lot"]
 
+    def thrown(self):
+        """What waits is thrown away, as the DM does it, or no other work may start."""
+        self.assertIsNone(self.lot("close", id=lots._now.id, lose=True)["lot"])
+
     def ended(self):
         end = time.time() + 10
         while time.time() < end:
@@ -228,6 +232,12 @@ class TheSwitch(Books, LiveServer):
             self.switch()
             self.assertEqual((self.will(FILL)["service"], self.will(FILL)["away"]), ("ollama", True))
             self.assertIn("refusal", self.will("social_cue"))
+
+    def test_pictures_drawn_on_another_computer_count_as_leaving(self):
+        for at, away in (("http://127.0.0.1:7860", None), ("http://10.0.0.9:7860", True)):
+            with mock.patch.dict(os.environ, {"SD_URL": at}):
+                deal = self.will("npc_portrait")
+                self.assertEqual((deal["service"], deal["paid"], deal.get("away")), ("sd-local", False, away))
 
     def test_a_model_that_runs_at_the_company_counts_as_leaving(self):
         self.pretend()
@@ -336,6 +346,7 @@ class TheLot(Books, LiveServer):
             b, = self.streamed()
             self.assertEqual(b["response_format"], {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": lots.FORMS["notes"]}})
             self.assertRegex(b["messages"][-1]["content"], r"(?s)^\[s1\].*one$")
+            self.thrown()
 
     def test_on_this_computer(self):
         self.pretend()
@@ -410,6 +421,30 @@ class TheLot(Books, LiveServer):
         self.assertEqual((left["from"], [a["about"] for a in left["answers"]]), (2, [{"n": "three"}]))
         self.assertEqual(self.lot("taken", id="another", n=3)["lot"]["from"], 2)
         self.assertEqual(self.lot("taken", id=lot["id"], n=99)["lot"]["answers"], [])
+
+    def test_answers_that_wait_are_not_replaced_by_another_work(self):
+        lot = self.begin()["lot"]
+        self.ended()
+        self.lot("taken", id=lot["id"], n=1)
+        asked = len(self.streamed())
+        no = self.begin(409, asks=["four"])
+        self.assertIn("What the helper brought for the book is not saved on its pages yet", no["error"])
+        self.assertTrue(no["waits"])
+        self.assertEqual((len(self.streamed()), self.state()["id"], len(self.state()["answers"])), (asked, lot["id"], 2), "nothing sent, nothing lost")
+        # It goes only on the DM's word, and that of the right one.
+        for more in ({}, {"lose": "yes"}, {"lose": True, "id": "another"}):
+            self.assertEqual(self.lot("close", **{"id": lot["id"], **more})["lot"]["id"], lot["id"])
+        self.assertIsNone(self.lot("close", id=lot["id"], lose=True)["lot"])
+        self.assertNotEqual(self.begin(asks=["four"])["lot"]["id"], lot["id"])
+        self.ended()
+        self.lot("taken", id=self.state()["id"], n=1)
+        self.begin()
+        self.assertEqual(len(self.ended()["answers"]), 3, "with all of them taken the next one starts as ever")
+
+    def test_one_at_work_is_not_closed(self):
+        self.box.silent = True
+        lot = self.begin()["lot"]
+        self.assertEqual(self.lot("close", id=lot["id"], lose=True)["lot"]["how"], "works")
 
     def test_what_was_laid_down_is_counted_once_for_all_windows(self):
         lot = self.begin()["lot"]
@@ -486,6 +521,7 @@ class TheLot(Books, LiveServer):
         end = self.ended()
         self.assertEqual((end["how"], end["done"], len(end["answers"]), len(self.streamed())), ("failed", 1, 1, 1))
         self.assertIn("The rest was not sent", end["trouble"])
+        self.thrown()
         self.switch()
         self.box.asked.clear()
         self.box.says = lambda n, _b: self.spent_before(100) or NOTES
@@ -499,6 +535,7 @@ class TheLot(Books, LiveServer):
         end = self.ended()
         self.assertEqual((end["how"], end["done"], len(end["answers"])), ("done", 3, 2), "one is an accident")
         self.assertEqual(end["lost"], 1, "and the DM is told")
+        self.thrown()
         self.box.says = lambda *_: "no"
         self.box.asked.clear()
         self.begin()
@@ -536,6 +573,31 @@ class TheLot(Books, LiveServer):
         self.box.says = lambda *_: '{"notes": []}'
         self.begin()
         self.assertEqual(self.ended()["how"], "done")
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class WhoIsAsked(unittest.TestCase):
+    def test_words_that_leave_are_asked_about_whether_paid_or_free(self):
+        """onTerms() in app/core/providers.js, for all that is written and drawn."""
+        here = {"service": "ollama", "label": "Ollama", "model": "m", "name": "m", "cents": 0, "paid": False}
+        away, paid = {**here, "away": True}, {**here, "service": "openai", "label": "OpenAI", "cents": 2, "paid": True}
+        # who does it now, what stood beside the button, always?, is the DM asked?
+        cases = [(here, None, True, False), (here, here, False, False), (away, None, True, True), (away, None, False, True), (away, away, False, False), (away, away, True, True),
+                 (away, here, False, True), (paid, paid, False, False), (paid, None, False, True), (paid, paid, True, True)]
+        code = ("globalThis.localStorage = { getItem: () => null, setItem() {} }; globalThis.document = { addEventListener() {}, createElement: () => ({}), querySelector: () => null }; globalThis.addEventListener = () => {}; "
+                "globalThis.window = globalThis; globalThis.location = { hash: '', origin: 'http://x' };"
+                f"const p = await import({json.dumps((APP / 'core' / 'providers.js').as_uri())}); const out = [];"
+                f"for (const [deal, shown, always] of {json.dumps(cases)}) {{ let said = null; let sent = 0; globalThis.confirm = (words) => {{ said = words; return false; }};"
+                "globalThis.fetch = async () => ({ ok: true, json: async () => ({ available: true, willDo: { job: deal } }) });"
+                "await p.onTerms('job', async () => { sent += 1; return { ok: true }; }, { shown, always, words: 'The bell rang.' }); out.push([said, sent, p.writerName(deal)]); }"
+                "console.log(JSON.stringify(out));")
+        got = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual(got.returncode, 0, got.stderr[-1500:])
+        for case, (said, sent, who) in zip(cases, json.loads(got.stdout)):
+            self.assertEqual((bool(said), sent), (case[3], int(not case[3])), case)
+            self.assertEqual(who, "the model on this computer" if case[0] is here else "Ollama (m), on another computer" if case[0] is away else "OpenAI (m)")
+            if said:
+                self.assertIn(f"These words go to {who}:\n\nThe bell rang.\n\n{'It is free.' if case[0] is away else 'It costs: about 2 cents.'}", said)
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
@@ -732,6 +794,50 @@ class OnTheDesk(Books, Card):
         down[0] = False
         self.came(lambda: [x["text"] for x in self.disk("pages", "cellar").get("noticed", [])], ["Nobody says who keeps the salt."])
         self.shows(page, "The helper is done with The Salt Bell. 1 note waits for you, in 1 scene.", ".helper")
+
+    def test_what_waits_for_a_campaign_put_away_is_kept_or_thrown_away_knowingly(self):
+        self.box.silent = True
+        self.box.says = lambda *_: NOTES
+        page = self.away(tab="Campaign")
+        self.holes(page)
+        page.wait_for_selector(".helper [data-keep='helper:long:stop']")
+        self.assertEqual(self.post("/api/campaign", {"do": "away", "id": "c"}).status, 200)
+        self.keep("campaigns", {"id": "d", "name": "Ash on the Water", "day": 1, "active": True, "regions": [], "factions": [], "clocks": [], "lore": []})
+        self.box.silent = False
+        self.ended()
+        page.reload()
+        self.shows(page, "The Drowned Bell is put away. What came for it waits until you take it out again.", ".helper")
+        page.click("[data-keep='helper:long:save']")
+        page.click("[data-keep='helper:long:lose']")
+        self.shows(page, "3 answers for The Salt Bell would be gone for good. The work cost", ".helper")
+        page.click("[data-keep='helper:long:hold']")
+        self.shows(page, "is put away. What came for it waits", ".helper")
+        self.assertEqual(len(self.state()["answers"]), 3)
+        page.click("[data-keep='helper:long:lose']")
+        page.click("[data-keep='helper:long:lost']")
+        self.came(self.state, None)
+        self.until(page, "() => !document.querySelector(\"[data-keep='helper:long:lose'], [data-keep='helper:long:lost']\")")
+        self.assertEqual(page.crashed, [])
+
+    def test_what_came_for_a_campaign_that_was_deleted_holds_up_nothing(self):
+        self.box.silent = True
+        self.box.says = lambda *_: NOTES
+        page = self.away(tab="Campaign")
+        self.holes(page)
+        page.wait_for_selector(".helper [data-keep='helper:long:stop']")
+        self.assertEqual(self.post("/api/campaign", {"do": "away", "id": "c"}).status, 200)
+        held = self.get("/api/campaign?id=c").body
+        self.assertEqual(self.post("/api/campaign", {"do": "filed", "id": "c", "mark": held["mark"]}).status, 200)
+        gone = self.post("/api/campaign", {"do": "delete", "id": "c", "name": "The Drowned Bell"})
+        self.assertEqual(gone.status, 200, gone.body)
+        self.assertFalse((self.sandbox.data / "pages" / "cellar.json").exists())
+        self.box.silent = False
+        self.ended()
+        page.reload()
+        self.came(lambda: self.state()["answers"], [])
+        self.assertEqual(page.locator("[data-keep='helper:long:lose']").count(), 0)
+        self.begin()
+        self.assertEqual(page.crashed, [])
 
     def test_what_could_not_be_saved_is_still_told_when_the_work_ends(self):
         go = threading.Event()

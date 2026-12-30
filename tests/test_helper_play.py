@@ -170,7 +170,7 @@ class Desk(Rungs, Bell):
         return dm
 
     def model(self, page, answer, only=None, away=None):
-        """Like local(), with an answer for each job, and `only` the jobs a model here can do. `away`: a paid service."""
+        """Like local(), with an answer for each job, and `only` the jobs a model here can do. `away`: a paid service, or an Ollama elsewhere."""
         self.asked = []
         deal = away or card.HERE
 
@@ -184,7 +184,7 @@ class Desk(Rungs, Bell):
             got["providers"]["ollama"]["configured"] = not away
             for c in got["capabilities"]:
                 if c["kind"] == "llm":
-                    got["willDo"][c["id"]] = deal if (only is None or c["id"] in only) and (not away or c.get("contentClass") == "none") else {}
+                    got["willDo"][c["id"]] = deal if (only is None or c["id"] in only) and (not away or away.get("away") or c.get("contentClass") == "none") else {}
             r.fulfill(json=got)
         page.route("**/api/llm", llm)
         page.route("**/api/providers*", said)
@@ -623,6 +623,21 @@ class After(Desk):
         page.get_by_role("button", name="Do not send").click()
         self.until(page, "() => !document.querySelector('.helper-read')")
         self.assertEqual(self.sent(), [])
+
+    def test_the_record_is_read_before_it_goes_to_another_computer(self):
+        """An Ollama elsewhere is free, and is not here."""
+        page = self.at("Campaign")
+        self.model(page, lambda b: {"changes": []}, away={"service": "ollama", "label": "Ollama", "model": "small:1b", "name": "small:1b", "cents": 0, "paid": False, "away": True})
+        self.tab(page, "Campaign")
+        page.wait_for_selector("[data-offer='changed'] .helper-do:enabled")
+        self.assertIn("Your Ollama on another computer, free", page.inner_text("[data-offer='changed']"))
+        page.click("[data-keep='helper:do:changed']")
+        page.wait_for_selector(".helper-read")
+        self.assertIn("These words go to Ollama (small:1b), on another computer. It is free.", page.inner_text(".helper-read"))
+        self.assertIn("Orla Venn", page.inner_text(".helper-read blockquote"))
+        page.get_by_role("button", name="Do not send").click()
+        self.until(page, "() => !document.querySelector('.helper-read')")
+        self.assertEqual(self.asked, [])
 
 
 if __name__ == "__main__":

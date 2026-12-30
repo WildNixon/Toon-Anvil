@@ -19,7 +19,9 @@ export const BACKUP_FORMAT = 'toon-anvil-backup';
 // are: anything in the drawer makes it 4. 3.11 reads up to 4 and would leave a talk out, and hand
 // its lines to every phone: either makes it 5. 3.12 reads up to 5 and has no rules of a table: it would
 // leave the DM's own out, and hand a phone all that a campaign says of them and every line: that makes it 6.
-export const BACKUP_VERSION = 6;
+// Those before 3.18 read up to 6, and would hand a phone what secret() finds: that makes it 7. Whatever
+// else redact_campaign or redact_encounter (tools/table.py) learns to take out has to go in there too.
+export const BACKUP_VERSION = 7;
 const SANDBOX = 'toon-anvil-sandbox';
 
 /** Seats belong to a table, not to the work: tokens and joins stay behind. */
@@ -255,8 +257,14 @@ const OF_A_RULE = ['rule_changed', 'rule_step', 'rule_roll'];
 const hasRules = (records, events) => Boolean(records['rules-dm']?.length || records['rule-counts']?.length)
   || Boolean(records.campaigns?.some((r) => some(r.tableRules?.set) || some(r.tableRules?.own))) || events.some((e) => OF_A_RULE.includes(e.type));
 
+/** What only the DM may read, in a field that no app before 3.18 takes out for a player: passages of the book, how a
+ * campaign ended, what was filed or came off a map maker's file, whose a region is, and of a fight the odds and the DM's notes. */
+const secret = (records) => Boolean(records.campaigns?.some((c) => ['voice', 'life', 'filed', 'fromWorlds', 'timeBack'].some((k) => some(c[k]))
+    || (Array.isArray(c.regions) && c.regions.some((r) => r?.heldBy)))
+  || records.encounters?.some((f) => Object.keys(f.near || {}).length || Object.keys(f.odds?.rows || {}).length || (Array.isArray(f.combatants) && f.combatants.some((c) => c?.dmNote))));
+
 /** The oldest number that is true of these records and lines. */
-const versionFor = (records, events) => (hasRules(records, events) ? 6 : records.scenes?.length || events.some((e) => OF_A_TALK.includes(e.type)) ? 5
+const versionFor = (records, events) => (secret(records) ? 7 : hasRules(records, events) ? 6 : records.scenes?.length || events.some((e) => OF_A_TALK.includes(e.type)) ? 5
   : records.drawer?.length ? 4 : newer(records) ? 3 : records.pages?.length || records.preps?.length ? 2 : 1);
 
 /** A sandbox as a file. It has no number, so one with something newer in it goes out as a backup, which has. */

@@ -26,9 +26,11 @@
  */
 
 import { BACKUP_FORMAT, goodId, heroProblems, repoint } from './transfer.js';
+import { gapsMoved } from './screen.js';
 import { isObject } from './store.js';
 
 export const CAMPAIGN_FORMAT = 'toon-anvil-campaign';
+// No app before 3.18 reads such a file at all. From then on an older app has to refuse what it would hand to a phone: see BACKUP_VERSION.
 export const CAMPAIGN_VERSION = 1;
 
 /** By the campaign it names, and by its own id: BY_FIELD and BY_ID of tools/ending.py. */
@@ -273,7 +275,9 @@ export async function planOpen(db, file, { copy = false } = {}) {
     if (USED.includes(kind)) return [kind, r];
     // An id that moved in one kind is not touched in another that kept it.
     const id = OWN.id.includes(kind) ? ids.get(cid) || cid : links.get(`${kind}/${r.id}`) || r.id;
-    const out = { ...repoint(r, to), id };
+    let out = { ...repoint(r, to), id };
+    // What is open on a page goes by the page's id, so what was filled, left out or drafted there goes by the new one.
+    if (kind === 'pages' && id !== r.id) out = gapsMoved(r, out);
     // Who was of none belongs here now: every other campaign did well without them.
     if (own.includes(kind) && (out.campaignId || ofNone(kind, out))) out.campaignId = ids.get(cid) || cid;
     // Nobody asked for a talk that was on over there to be on the phones here.

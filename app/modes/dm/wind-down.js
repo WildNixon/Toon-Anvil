@@ -302,9 +302,12 @@ function readBox(S) {
   return box('How it ended', lastWord ? el('p', { class: 'end-word' }, lastWord) : null, fates.length ? el('ul', { class: 'end-read' }, fates.map((f) => el('li', {}, el('strong', {}, `${f.name}. `), f.words))) : null);
 }
 
+/** Back into play, from wherever it is offered. */
+export const takeOutButton = (S, keep) => btn('Take it out again', () => S.act(async () => { await acts.takeOut(S.campaign); life.see(null); }), { kind: 'small', keep });
+
 /** On every tab: why nothing here can be changed. Null for a campaign that is in play. */
 export function awayNotice(S) {
   if (!isAway(S.campaign)) return null;
   return el('div', { class: 'panel rivets away-notice', role: 'status' }, el('p', {}, el('strong', {}, `${S.campaign.name} is put away.`), ' You can read it, and nothing in it can be changed.'),
-    el('div', { class: 'btnrow' }, btn('Take it out again', () => S.act(async () => { await acts.takeOut(S.campaign); life.see(null); }), { kind: 'small', keep: 'away:back' })));
+    el('div', { class: 'btnrow' }, takeOutButton(S, 'away:back')));
 }

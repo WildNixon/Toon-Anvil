@@ -79,6 +79,8 @@ first press.
 - A text you were reading jumped to its top when the page was drawn again.
 - On a very slow computer the app could stay at "This is taking a long time".
 - On the DM's fight page a press was dropped when news drew the page again under the finger.
+- A backup that holds what this version adds for the DM is refused by an older app. That app would
+  have sent it to the players.
 
 ### Not yet
 - No real service and no real book of yours was used to test the helper. Look at the first drafts, and

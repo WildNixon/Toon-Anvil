@@ -8,7 +8,7 @@
  */
 
 import { toast } from '../../core/store.js';
-import { capabilities, capabilitiesOn, dealFor, dealName, generateText, inCents, lettersIn, onTerms } from '../../core/providers.js';
+import { capabilities, capabilitiesOn, dealFor, dealName, generateText, goesOut, inCents, lettersIn, onTerms } from '../../core/providers.js';
 
 export const FILL = 'dm_screen_draft';
 const JOB = FILL;
@@ -36,8 +36,8 @@ export async function stayHere(on) { hereOnly = on; if (on) capsHere = await cap
 export const whoDoes = (job) => dealFor(hereOnly ? capsHere : caps, job);
 /** Could anybody do it, whatever was chosen for now? */
 export const couldDo = (job) => Boolean(dealFor(caps, job));
-/** ", by OpenRouter (Ink), 2 cents" beside a button that costs money. */
-export const priceWords = (job) => { const d = whoDoes(job); return d?.paid ? ` (${dealName(d)}, ${inCents(d.cents)})` : ''; };
+/** " (OpenRouter (Ink), 2 cents)" beside a button that costs money or sends words away. */
+export const priceWords = (job) => { const d = whoDoes(job); return goesOut(d) ? ` (${dealName(d)}, ${inCents(d.cents)})` : ''; };
 export const writingNow = () => at;
 export const lastTrouble = () => trouble;
 /** One question at a time, whoever asks it. Null when another is under way: `free()` when it is done. */

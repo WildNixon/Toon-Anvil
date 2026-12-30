@@ -20,6 +20,8 @@ import { hiddenPanel } from './hidden.js';
 import { readyList } from './reveal.js';
 import { suggestedPanel } from './suggested.js';
 import { deskTools } from './stage.js';
+import { isAway } from '../../core/campaign.js';
+import { takeOutButton } from './wind-down.js';
 import { btn, fine, fold } from './screen-parts.js';
 import { wordsPanel } from '../../ui/words.js';
 import { startSession } from '../lobby/begin.js';
@@ -64,10 +66,11 @@ function waiting(S, tab) {
 /** The evening itself, on Main: it begins and ends here as it does in the Lobby. */
 function tonight(S) {
   if (!S.campaign) return null;
+  const away = isAway(S.campaign);
   const on = session.isOpen() && session.started();
   return el('section', { class: 'desk-tonight', 'aria-label': 'Tonight' }, el('h2', { class: 'desk-side-name' }, 'Tonight'),
-    on ? btn('Close the table', () => S.act(() => askAndClose(S.campaign, 'screen')), { keep: 'scr:close' }) : btn('Start the session', () => S.act(() => startSession('screen')), { keep: 'scr:start' }),
-    fine(on ? 'What was not used goes on the next prep sheet, and you can write the recap.' : session.isOpen() ? 'Everybody leaves the Lobby with you.' : 'It opens the table too. The code for the players is under Get ready.'));
+    away ? takeOutButton(S, 'scr:back') : on ? btn('Close the table', () => S.act(() => askAndClose(S.campaign, 'screen')), { keep: 'scr:close' }) : btn('Start the session', () => S.act(() => startSession('screen')), { keep: 'scr:start' }),
+    fine(away ? 'It is put away. No session starts in it before it is out again.' : on ? 'What was not used goes on the next prep sheet, and you can write the recap.' : session.isOpen() ? 'Everybody leaves the Lobby with you.' : 'It opens the table too. The code for the players is under Get ready.'));
 }
 
 /** The Stage's tools, made once for each drawing: Combat has one of them, the side the rest. */

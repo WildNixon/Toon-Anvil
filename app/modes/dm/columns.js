@@ -52,9 +52,21 @@ function widths() {
   return { read: r, side: side && less(side, 'side'), room };
 }
 
+let head = null;
+/** How tall the head of the page is now, with whatever rows stand in it: the columns stick under it (screen.css). */
+function underHead() {
+  const now = document.querySelector('.chrome');
+  if (!now || now === head) return;
+  head = now;
+  const say = () => document.documentElement.style.setProperty('--bars', `${head.offsetHeight}px`);
+  new ResizeObserver(say).observe(head);
+  say();
+}
+
 /** Put them on the screen, and tell the handles where they stand. */
 export function fit(host = box) {
   box = host;
+  underHead();
   if (!box || !isDesk()) return;
   const now = widths();
   box.style.setProperty('--side-w', `${now.side}px`);

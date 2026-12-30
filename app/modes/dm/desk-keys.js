@@ -83,8 +83,8 @@ function keySheet() {
 }
 
 export const typing = (n) => Boolean(n?.isContentEditable || n?.matches?.('textarea, select, input:not([type=checkbox], [type=radio], [type=button])'));
-/** Something lies over the desk, and has the keys. */
-const covered = (e) => Boolean(e.target.closest?.('.row-menu') || document.querySelector('.sheet-backdrop, dialog[open], [role=dialog]'));
+/** Something lies over the desk, and has the keys: a sheet, a menu, the list of campaigns, the presses of the clock. What is coming due is only read. */
+export const covered = () => Boolean(document.querySelector('.sheet-backdrop, dialog[open], [role=dialog], .row-menu, .life-list, .clock-list:not(.is-due)'));
 /**
  * Ctrl, Alt or Meta is held. AltGr is how some keyboards type [ and ], and is
  * none of them. Nor is Option on a Mac, which types them on a German, a French
@@ -110,7 +110,7 @@ export function listen(box, go) {
       return;
     }
     // R is a reaction here, and another one in a draft that has the hand.
-    if (covered(e) || (draftKey(e.key) && e.target.closest?.('.is-draft'))) return;
+    if (covered() || (draftKey(e.key) && e.target.closest?.('.is-draft'))) return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const it = KEYS.find((k) => k.run && k.keys.includes(key));
     // A key that is held down is one press, but for the arrows.

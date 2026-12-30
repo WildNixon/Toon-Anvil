@@ -293,6 +293,8 @@ function sceneFoes(S) {
   btn('Put them in the fight', () => S.act(() => foesIn(S)), { kind: 'small', keep: 'scr:foes' }));
 }
 
+let adding = false;       // the DM puts this fight together by hand, in Run
+
 const said = (name, list) => (list.length ? el('div', {}, el('h4', { class: 'eyebrow' }, name), list.map((t) => el('p', { class: 'scr-said' }, t))) : null);
 
 export function combatTab(S) {
@@ -310,14 +312,17 @@ export function combatTab(S) {
     // Who joins late is behind a fold: the list has the height there is.
     const builder = runs.at(-1).querySelector(':scope > .builder');
     builder?.remove();
-    const waiting = foesWaiting(S).length > 0;
+    // Before anybody rolls, what the DM came for stands in the work: the foes of the scene, or while there is none, whoever can be added.
+    // Whoever adds one mostly adds another, so what they add with stays there until the fight begins.
+    const wait = foes && foesWaiting(S).length;
+    adding = !fight.started && !wait && (adding || fight.combatants.every((c) => c.side === 'ally'));
+    const first = fight.started ? null : wait ? foes : builder && adding ? box('Add to the fight', builder) : null;
     const kept = linesOf(S.scene || {}).filter((l) => l.tab === 'combat').map((l) => (l.when ? `If ${l.when}` : l.text));
-    return work('combat', { about: S.scene?.id, left: runs, right: isLarge() ? whenItTurns : null, folds: [
+    return work('combat', { about: S.scene?.id, left: [...runs, first], right: isLarge() ? whenItTurns : null, folds: [
       isLarge() ? null : tuck('turns', 'When it turns', saysNothing ? 'Nothing is written down' : listed([...waves, ...ways, ...kept], 2), whenItTurns),
       tuck('goes', 'How the fight goes', goesWords(S), fightLine(S)),
-      // Before anybody rolls they are what the DM came for.
-      foes && tuck('foes', 'Foes of this scene', listed(foesHere(S).map((f) => (f.count > 1 ? `${f.count} ${f.m.name}` : f.m.name))), foes, { open: waiting && !fight.started }),
-      tuck('add', 'Add to the fight', 'A hero, a monster, or somebody who is in no book', builder, { open: !fight.started && !waiting }),
+      foes && foes !== first && tuck('foes', 'Foes of this scene', listed(foesHere(S).map((f) => (f.count > 1 ? `${f.count} ${f.m.name}` : f.m.name))), foes),
+      first?.contains(builder) ? null : tuck('add', 'Add to the fight', 'A hero, a monster, or somebody who is in no book', builder),
       tuck('things', 'Monsters of your own', listed(thingsOf(S.scene || {}, 'foe').map((x) => x.name)), thingsBox(S, 'foe')),
       tuck('board', 'Board', 'Who stands where on the map', board),
       S.prepared && tuck('prepared', 'Prepared fights', 'Fights you built before tonight', S.prepared()),

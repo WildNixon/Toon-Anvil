@@ -18,7 +18,7 @@ import { statTile } from '../../ui/kit.js';
 import { THINGS, ideasOf, thingsOf } from '../../core/scene-things.js';
 import { FILL, canWrite, lastTrouble, priceWords, staysHere, whoDoes, writeAll, writingNow } from './screen-model.js';
 import { lotStrip } from './lots.js';
-import { dealName } from '../../core/providers.js';
+import { dealName, goesOut } from '../../core/providers.js';
 import { inventOne } from './screen-things.js';
 import { along } from './voice.js';
 import { openQuests, stageQuests } from './quests.js';
@@ -160,7 +160,7 @@ function readyBox(S) {
     now ? el('div', { class: 'strip', role: 'status' }, el('span', { class: 'grow' }, `The model writes: ${now.done} of ${now.of}`), btn('Stop', () => { now.stop = true; toast('It stops after this one'); }))
       : canWrite() || S.canFill ? el('div', {}, el('div', { class: 'btnrow' }, btn(`Draft this scene with the model${priceWords(FILL)}`, () => draftWith(S, [S.scene]), { off: !here, keep: 'scr:draft:scene' }), btn('Draft the chapter', () => S.long('chapter', { scenes: chapter.scenes, name: (chapter.top || S.scene).name }), { off: !n.open, keep: 'scr:draft:chapter' }),
         S.scenes.length > 1 && S.scenes.includes(S.scene) ? btn('Read the book for holes', () => S.long('holes'), { keep: 'scr:draft:holes' }) : null),
-        whoDoes(FILL)?.paid ? fine(`The scene goes to ${dealName(whoDoes(FILL))}${along(S.campaign, FILL, { not: wordsOf(S.scene) }).leaves}. The chapter says first what it costs.`) : null,
+        goesOut(whoDoes(FILL)) ? fine(`The scene goes to ${dealName(whoDoes(FILL))}${along(S.campaign, FILL, { not: wordsOf(S.scene) }).leaves}. The chapter says first what it costs.`) : null,
         fold('new-things', 'Something new for this scene', el('div', { class: 'btnrow' }, Object.entries(THINGS).map(([kind, name]) => btn(`Draft a ${name}`, () => inventOne(S, kind), { keep: `scr:new:${kind}` })))),
         ideas.length ? fine(`Waiting for you: ${ideas.map((x) => x.name).join(', ')}. Monsters are on Combat, items and maps on Out of combat${onStage(S)}.`) : null)
         : el('div', {}, staysHere() ? fine('You chose this computer\'s model on the helper\'s card, so nothing here goes to a service.') : null, fine('No model runs on this computer. With one, it can draft what is open. The pages of a book go to no other computer, unless you turn that on in Settings, under Helpers.'),

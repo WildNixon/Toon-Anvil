@@ -46,7 +46,7 @@
   .desk-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
   .is-dragging-column, .is-dragging-column * { cursor: col-resize; user-select: none; }
 
-  .desk-read { display: flex; flex-direction: column; gap: 12px; min-width: 0; position: sticky; top: 102px; max-height: calc(100vh - 110px); overflow-y: auto; overscroll-behavior: contain; }
+  .desk-read { display: flex; flex-direction: column; gap: 12px; min-width: 0; position: sticky; top: calc(var(--bars, 94px) + 8px); max-height: calc(100vh - var(--bars, 94px) - 16px); overflow-y: auto; overscroll-behavior: contain; }
   .desk-read > * { flex: none; margin: 0; }
   .desk-read .scr-text { max-width: 62ch; }
   .desk-words h3 { margin: 0 0 6px; }
@@ -94,6 +94,7 @@
   .is-fit > .desk { flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
   .is-fit .desk-middle { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .is-fit .desk-notices { flex: none; }
+  .is-fit .desk-notices > * { margin-bottom: 8px; }
   .is-fit .scr-body, .is-fit .heights-host { flex: 1 0 0; display: flex; flex-direction: column; min-width: 0; }
   .is-fit .heights-host > * { flex: none; }
   .is-fit .desk-side, .is-fit .desk-read { position: static; max-height: none; min-height: 0; }
@@ -101,7 +102,7 @@
 
   .is-fit .fit { flex: 1 0 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .fit > * { flex: none; margin: 0; }
-  .fit > .fit-work { flex: 1 0 0; min-height: 260px; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .fit > .fit-work { flex: 1 0 0; min-height: 240px; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   /* With a fold open the work keeps most of its height, and the middle is scrolled to read on. */
   .fit:has(> .fit-folds > details[open]) > .fit-work { min-height: 58vh; }
   .fit-work.is-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

@@ -11,7 +11,8 @@
  * A work that was sent to be done overnight, for less, comes back in the same
  * shape (tools/overnight.py), days later perhaps, and is laid down the same way.
  * For a campaign that is put away nothing can be saved: it waits on the server
- * until that is taken out again.
+ * until that is taken out again. No other work of the first sort starts meanwhile,
+ * for the server would forget these answers: the DM may throw them away instead.
  */
 
 import { el, toast } from '../../core/store.js';
@@ -33,7 +34,7 @@ let nights = [];            // and those that are out overnight, or came back
 let timer = null;
 let looking = null;
 // How this page follows one: seen at work here, its end said, the words of that, and why something of it waits to be saved.
-const follow = (id = '', seen = false) => ({ id, seen, told: false, last: '', stuck: '' });
+const follow = (id = '', seen = false) => ({ id, seen, told: false, last: '', stuck: '', losing: false });
 let laid = follow();
 const laidNights = new Map();       // id -> the same for each of those
 const ears = new Set();
@@ -101,7 +102,7 @@ async function readLot(now) {
   const moved = JSON.stringify([was?.id, was?.done, was?.how]) !== JSON.stringify([now?.id, now?.done, now?.how]);
   const mine = laid;                   // another may be started while this one is laid down
   const { stuck } = mine;
-  mine.stuck = more > 0 ? await layDown(now).then(() => '', (err) => err.message || 'not saved') : '';
+  mine.stuck = more > 0 ? await layDown(now).then(() => '', (err) => { mine.away = err.away ? err.message : ''; return err.message || 'not saved'; }) : '';
   // One that ended before this page was opened is no news, unless it brought something.
   if (!mine.stuck && mine === laid && now && now.how !== 'works' && !mine.told && (mine.seen || more)) said(now);
   // It goes on, or ends, also while what it brought cannot be saved.
@@ -118,7 +119,7 @@ async function layDown(now) {
   if (now.job === 'campaign_check') { await layChecked(now); return; }
   const saved = new Set();
   const isHoles = now.job === 'dm_book_holes';
-  if (now.night) await notAway(now);
+  await notAway(now);
   const made = { rung: rungName(now.deal), from: now.title };
   try {
     while (now.answers.length) {
@@ -162,7 +163,7 @@ const campaignOf = async (now) => { const c = now.about?.campaign ? await db.get
 /** The campaign it is for, or null when that is gone. It throws when nothing can be saved in it now. */
 async function notAway(now) {
   const campaign = await campaignOf(now);
-  if (isAway(campaign)) throw new Error(`${campaign.name || 'The campaign'} is put away. What came for it waits until you take it out again.`);
+  if (isAway(campaign)) throw Object.assign(new Error(`${campaign.name || 'The campaign'} is put away. What came for it waits until you take it out again.`), { away: true });
   return campaign;
 }
 /** The passages that went along to show how the book is written. One that is out overnight has them no more, so they are read off the campaign. */
@@ -221,8 +222,20 @@ function said(now) {
   toast(laid.last, now.how === 'done' && !now.lost ? 'ok' : 'warn');
 }
 /** The last words of the last one, until they were closed: { words, bad }. `waits`: something of it is not saved yet. */
-export const lotEnded = () => (lot && lot.how !== 'works' && laid.stuck && lot.answers?.length ? { words: 'What the helper brought cannot be saved just now. The app tries again.', bad: true, waits: true } : lot && lot.how !== 'works' && laid.id === lot.id && laid.last ? { words: laid.last, bad: lot.how === 'failed' } : null);
+export const lotEnded = () => (lotWaits() ? { words: laid.losing ? `${lot.answers.length === 1 ? 'One answer' : `${lot.answers.length} answers`} for ${lot.title} would be gone for good.${lot.cents ? ` The work cost ${inCents(lot.cents)}.` : ''} Throw ${lot.answers.length === 1 ? 'it' : 'them'} away?`
+  : `What the helper brought cannot be saved just now. ${laid.away || 'The app tries again.'}`, bad: true, waits: true, losing: laid.losing } : lot && lot.how !== 'works' && laid.id === lot.id && laid.last ? { words: laid.last, bad: lot.how === 'failed' } : null);
 export const closeLot = () => { laid.last = ''; tell(); };
+const lotWaits = () => Boolean(lot && lot.how !== 'works' && laid.stuck && lot.answers?.length);
+/** Close one whose answers are not saved yet. The first press asks, and says what is lost. The second throws them away. `no`: they stay. */
+export async function loseLot(no = false) {
+  if (!lotWaits()) return;
+  if (no || !laid.losing) { laid.losing = !no; tell(); return; }
+  const got = await askLot({ do: 'close', id: lot.id, lose: true });
+  if (got.ok) { await looking; lot = got.lot; toast('Thrown away', 'ok'); } else { laid.losing = false; toast(got.reason, 'bad'); }
+  tell();
+}
+/** Try at once to save what waits. */
+export const saveLot = () => lookAnew();
 
 /** What it would cost: { ok, service, cents, againCents, questions, parts } or { ok: false, reason }. Nothing of it goes further than the app's own server. */
 export const lotTerms = (work, rung = null) => askLot({ ...work, do: 'terms', rung: rung || undefined });
@@ -232,6 +245,11 @@ export async function startLot(work, rung, deal, night = false) {
   const agreed = { service: deal.service, model: deal.model, cents: night ? deal.overnight.cents : deal.cents, samples: deal.samples === true };
   const send = (more = {}) => askLot({ ...work, do: night ? 'overnight' : 'start', rung: rung || undefined, agreed: { ...agreed, ...more } });
   let got = await send();
+  if (got.waits) {                     // the last one is over, and this page may only have to lay it down
+    await looking;
+    await lookAtLot();
+    if (!lot?.answers?.length) got = await send();
+  }
   if (got.askTwice) {
     if (!window.confirm(`${got.reason}\n\nSend it all the same?`)) return { ok: false, reason: 'Nothing was sent.' };
     got = await send({ twice: { cents: got.cents ?? null } });

@@ -1566,7 +1566,7 @@ def plan(cap_id: str | None, how: str, provider: str | None = None, seconds: flo
             "name": choice.get("name") or name or model, "rung": None if chosen or how != "text" else rung, "cents": None if cents is None else cents * longer,
             "longer": longer, "paid": service in KEYS,
             # Free, and not here all the same: the page must not say that nothing leaves.
-            **({"away": True} if how == "text" and _goes_away(service, model) else {}),
+            **({"away": True} if (how == "text" and _goes_away(service, model)) or (service == "sd-local" and not _at_home(_sd_base())) else {}),
             "automatic": bool(how == "text" and service in KEYS and not chosen and cap_id != "connector_test" and not rung_choice(rung)),
             **_kept_for(price_of(service, model, prices) if how == "text" else None)}
 

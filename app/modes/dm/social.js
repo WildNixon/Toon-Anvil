@@ -25,7 +25,7 @@ import * as session from '../../core/session.js';
 import { castOf, setShown, writePerson } from '../../core/campaign.js';
 import { standingWords } from '../../core/regard.js';
 import { tiesOf } from '../../core/ties.js';
-import { capabilities, dealFor, generateText, onTerms } from '../../core/providers.js';
+import { capabilities, dealFor, generateText, goesOut, onTerms } from '../../core/providers.js';
 import {
   attitudeOf, byHand, catchClaim, cueAsk, cueFor, cueKept, cueTooLong, endOf, hidden, inWords, isOver, openScene, playTurn, preview, rankReplies,
   readShort, standing, tagsOf, takeBack, bandOf,
@@ -147,7 +147,7 @@ async function readOnce() {
   // Not waited for: it asks other programs whether they are there.
   capabilities().then((c) => {
     const deal = dealFor(c, 'social_cue');
-    if (local !== Boolean(deal && !deal.paid)) { local = !local; paintTalks(); }
+    if (local !== Boolean(deal && !goesOut(deal))) { local = !local; paintTalks(); }
   }, () => {});
 }
 

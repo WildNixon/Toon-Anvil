@@ -74,6 +74,9 @@ let container = null;
 let unsubscribe = null;
 let campaign = null;
 let everybody = [];
+// Nothing is saved in a campaign that is put away, so which of its scenes is read is known here alone: { id, screen }.
+let looked = null;
+const standsIn = () => (isAway(campaign) && looked?.id === campaign.id ? looked.screen : screenOf(campaign));
 let campaigns = [];
 const kept = keepPages();
 const turn = inTurn();
@@ -212,6 +215,14 @@ async function act(work, key = null) {
   try { await doing; return true; } catch (err) { toast(err.message || String(err), 'bad'); return false; } finally { if (!left()) draw(); }
 }
 
+/** Which scene, or which adventure, is open. */
+async function openAs(change) {
+  if (!isAway(campaign)) return save((c) => { c.screen = { ...(c.screen || {}), ...change }; });
+  looked = { id: campaign.id, screen: { ...standsIn(), ...change } };
+  draw();
+  return true;
+}
+
 /** Change the campaign as it is saved now. The change may run twice, so it works from what it is given. */
 const save = async (change) => {
   if (!campaign) { toast('There is no campaign yet. One begins on Main, or on Campaign.', 'warn'); return false; }
@@ -223,7 +234,7 @@ const write = async (page, change) => kept.put(await changePage(kept.get(page.id
 function stand(at = null) {
   const ctx = makeCtx({ redraw: draw });
   const pages = campaign ? pagesOf(kept.all(), campaign) : [];
-  const { root: opened, scene: on } = screenOf(campaign);
+  const { root: opened, scene: on } = standsIn();
   const { root, scenes } = scenesIn(pages, opened);
   const chosen = scenes.find((p) => p.id === on) || null;
   const scene = (at && pages.find((p) => p.id === at)) || chosen || scenes[0] || null;
@@ -245,7 +256,7 @@ function stand(at = null) {
     long: openLong, can: (job) => Boolean(whoDoes(job)),
     page: (change) => act(() => write(scene, change), `page:${scene.id}`),
     dayTurned: (struck) => act(() => dayTurned(campaign, struck, adopt)),
-    pickScene, pickRoot: (id) => save((c) => { c.screen = { ...(c.screen || {}), root: id, scene: null }; }) };
+    pickScene, pickRoot: (id) => openAs({ root: id, scene: null }) };
 }
 
 /** Main, at one of its boards. */
@@ -276,11 +287,11 @@ async function pickScene(id) {
   if (!page) return;
   forgetWriting();
   forgetThing();
-  const was = screenOf(campaign).scene;
+  const was = stand().scene?.id;        // the first one, when none was ever chosen
   // A page that is not of the open adventure: the one it is of opens with it, or else it would be no scene at all.
-  const { scenes } = scenesIn(pagesOf(kept.all(), campaign), screenOf(campaign).root);
+  const { scenes } = scenesIn(pagesOf(kept.all(), campaign), standsIn().root);
   const root = scenes.some((p) => p.id === id) ? {} : { root: page.within || 'own' };
-  if (!await save((c) => { c.screen = { ...(c.screen || {}), ...root, scene: id }; })) return;
+  if (!await openAs({ ...root, scene: id })) return;
   // Campaign was at the place of the last one, so it goes along.
   if (mine.tab === 'campaign' && was !== id && getState().deep === heightPath({ h: 'place', id: was })) goHeight('place', id);
   // While it runs, a scene opens on the tab it is played on. A fight that is on stays in sight.

@@ -3434,6 +3434,8 @@ class Handler(SimpleHTTPRequestHandler):
                     out = lots.stop(payload.get("id"))
                 elif does == "taken":
                     out = lots.taken(payload.get("id"), payload.get("n"), payload)
+                elif does == "close":
+                    out = lots.close(payload.get("id"), payload.get("lose"))
                 else:
                     raise lots.Refused("That is not something the helper can be asked. Load the page again.")
             except lots.Refused as no:

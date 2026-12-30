@@ -570,6 +570,53 @@ class InAFile(Two):
         now = self.records()
         self.assertEqual({k: now[k] for k in was}, was)
 
+    def test_a_copy_keeps_what_was_filled_left_out_and_drafted(self):
+        """What is open on a page goes by an id made of the page's, and a copy has pages with other ids."""
+        got = self.node("""
+          const s = await import(given.app + '/core/screen.js');
+          let page = { id: 'a-mill', campaignId: 'c', kind: 'lore', name: 'The Mill', parts: [
+            { id: 'p1', who: 'dm', text: 'A DC 15 Dexterity (Stealth) check gets you past [Orla](people/a-orla). The [sluice](pages/a-page) is locked. A DC 12 Wisdom (Survival) check finds the ford.' },
+            { id: 'p2', who: 'dm', as: 'read', text: 'The wheel turns slowly.' }] };
+          page = s.putNoticed(page, [{ kind: 'hole-who', text: 'Nobody says who [Orla](people/a-orla) works for.' }, { kind: 'hole-door', text: 'The hatch leads nowhere.' }]);
+          page = s.keepNoticed(page, page.noticed[0].id);
+          const [one, two, three, ...rest] = s.openGaps(page);
+          page = s.keepLine(page, { ...one, text: 'It works, and somebody hears it.' });
+          page = s.keepLine(page, { id: 'own-1', tab: 'out', when: 'it rains', text: 'The ford is gone.' });
+          page = s.skipGap(page, two.id);
+          page = s.keepLine(page, { ...rest.at(-1), text: 'She works for the Ropewalk.' });
+          page = s.putDrafts(page, [{ id: three.id, text: 'They come out a day late.' }]);
+          await db.add('pages', page);
+          const made = await open(JSON.stringify(await f.makeCampaignFile(db, 'c', '1')), { copy: true });
+          const copy = (await db.list('pages')).find((p) => p.campaignId === made.id && p.name === 'The Mill');
+          const tell = (p) => { const n = (id) => s.gapsOf(p).findIndex((g) => g.id === id);
+            return { open: s.openGaps(p).map((g) => [g.kind, n(g.id)]), lines: s.linesOf(p).map((l) => [n(l.id), l.text]), skip: p.run.skip.map(n), drafts: s.draftsOf(p).map((d) => [n(d.id), d.text]),
+              // Read for holes again, it finds the same ones and not two more.
+              holes: s.putNoticed(p, p.noticed).noticed.map((x) => Boolean(x.kept)) }; };
+          say({ ids: [page.id, copy.id], was: tell(page), copy: tell(copy), run: Object.keys(copy.run).sort(), none: (await db.list('pages')).filter((p) => p.name !== 'The Mill' && 'run' in p).length });""")
+        self.assertNotEqual(*got["ids"])
+        self.assertEqual(got["copy"], got["was"])
+        self.assertEqual((got["was"]["lines"][1][0], got["was"]["holes"], got["none"]), (-1, [True, False], 0))
+        self.assertNotIn(-1, got["was"]["skip"] + [n for n, _ in got["was"]["drafts"]])
+
+    def test_an_older_app_refuses_a_backup_it_would_hand_to_a_phone(self):
+        """All before 3.18 read up to 6, and send a player each field of a campaign or a fight that they do not know."""
+        camp = {"id": "x", "name": "Salt", "regions": [{"id": "r", "name": "March"}], "voice": None, "life": {}, "filed": [], "time": 700}
+        fight = {"id": "current", "combatants": [{"id": "f1", "name": "Gull"}], "near": {}, "odds": {"rows": {}, "sheets": []}}
+        new = {"voice": {"passages": [{"id": "z", "text": "The bell rang."}]}, "life": {"fates": [{"name": "Orla", "words": "She sold it.", "shown": False}]}, "filed": [{"book": "k", "id": "h", "as": "lore"}],
+               "fromWorlds": {"w": {"name": "Hidden Town"}}, "timeBack": {"id": "x", "clocks": []}, "regions": [{"id": "r", "name": "March", "heldBy": "ropewalk"}]}
+        fights = {"near": {"f1": ["f2"]}, "odds": {"rows": {"f1": 0}, "sheets": [{"hit 5 1 0": {"p": .5}}]}, "combatants": [{"id": "f1", "name": "Gull", "dmNote": "It is a spy."}]}
+        cases = [{"campaigns": [camp], "encounters": [fight]}, *({"campaigns": [{**camp, k: v}]} for k, v in new.items()), *({"encounters": [{**fight, k: v}]} for k, v in fights.items())]
+        got = self.node("""
+          const t = await import(given.app + '/core/transfer.js');
+          say(await Promise.all(given.cases.map(async (records) => { const file = await t.makeBackup({ list: async (kind) => records[kind] || [], queryEvents: async () => [] });
+            return [file.version, t.readFile(JSON.stringify(file)).error ?? null]; })));""", cases=cases)
+        self.assertEqual(got[0], [1, None], "with none of it an older app may have it")
+        self.assertEqual(got[1:], [[7, None]] * (len(new) + len(fights)))
+        # And each of these is really kept from a player here.
+        kim = {"role": "player", "characterIds": ["kim"]}
+        for key in new:
+            self.assertNotIn(json.dumps(new[key])[1:-1], json.dumps(table.redact_campaign({**camp, **new}, kim)))
+
     def test_deleted_and_out_of_its_file_again(self):
         was = self.records()
         self.act("away")
@@ -979,6 +1026,45 @@ class Boards(Bell):
         page.evaluate("async () => { await (await import('/modes/lobby/begin.js')).startSession('screen'); }")
         self.told(page, "is put away. Take it out again, or go to another campaign first.")
         self.assertFalse(self.get("/api/table").body.get("open"))
+
+    def test_one_that_is_put_away_is_read_scene_by_scene(self):
+        self.away()
+        page = self.desk()
+        self.menu(page, NAME)
+        page.wait_for_selector(".board-away")
+        was = self.disk("campaigns", "c")
+        # The side offers what can be done, and not a session that would be refused.
+        self.assertEqual(page.locator("[data-keep='scr:start']").count(), 0)
+        self.assertEqual(page.inner_text(".desk-tonight button"), "Take it out again")
+        at = lambda: page.input_value("[data-keep='scr:scene']")      # noqa: E731
+        first = at()
+        page.click("#modes [data-place='campaign']")
+        page.wait_for_selector(".heights-host:not([aria-busy]) .heights")
+        page.click("[data-keep='height:place']")
+        page.wait_for_selector(".heights-way [aria-current]:text-is('The Bell Tower')")
+        page.select_option("[data-keep='scr:scene']", label="The Salt Cellar")
+        page.wait_for_selector(".heights-way [aria-current]:text-is('The Salt Cellar')")
+        second = at()
+        self.assertNotEqual(first, second)
+        page.click("#modes [data-place='combat']")
+        page.wait_for_selector(".scr-body[aria-label='Combat']")
+        self.assertEqual(at(), second)
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("]")
+        self.until(page, "(was) => document.querySelector(\"[data-keep='scr:scene']\").value !== was", second)
+        page.keyboard.press("[")
+        self.until(page, "(id) => document.querySelector(\"[data-keep='scr:scene']\").value === id", second)
+        # News from elsewhere does not turn the page back.
+        page.evaluate("async () => (await import('/core/live.js')).wake('campaigns')")
+        page.wait_for_timeout(500)
+        self.assertEqual(at(), second)
+        self.assertEqual(self.disk("campaigns", "c"), was, "nothing was saved")
+        self.assertFalse(page.evaluate("() => window.said.some((w) => w.includes('is put away.'))"))
+        page.click("#modes [data-place='main']")
+        page.click("[data-keep='scr:back']")
+        page.wait_for_selector("[data-keep='scr:start']")
+        self.assertNotIn("putAwayAt", self.camp())
+        self.assertEqual(page.crashed, [])
 
     def test_deleted_for_good_after_a_file_and_the_name(self):
         self.away()

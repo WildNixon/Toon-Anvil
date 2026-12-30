@@ -11,9 +11,10 @@ import { newId } from '../../core/pages.js';
 import { oddNumber, wordsOf } from '../../core/screen.js';
 import { THINGS, dropIdea, dropThing, ideasOf, keepThing, layOut, likes, pictureWords, putIdea, putPicture, readThing, recordOf, roomsIn, thingAsk, thingsOf } from '../../core/scene-things.js';
 import { drawFor } from '../../core/portraits.js';
+import { goesOut } from '../../core/providers.js';
 import { showSheet } from '../../ui/kit.js';
 import { dmData, openInWorld, openMonster } from './shared.js';
-import { IDEA, canWrite, isHere, priceWords, whoDoes, writeAll, writingNow } from './screen-model.js';
+import { IDEA, canWrite, priceWords, whoDoes, writeAll, writingNow } from './screen-model.js';
 import { area, box, btn, fine, line, pick } from './screen-parts.js';
 import { asDraft, madeLine } from './draft-keys.js';
 import { along, lookLine } from './voice.js';
@@ -28,7 +29,7 @@ export const forgetThing = () => { form = null; wish = {}; };
 
 /** Can anybody invent one: here, or a service the DM has a key for? */
 export const canInvent = () => canWrite() || Boolean(whoDoes(IDEA));
-const goesOut = () => { const deal = whoDoes(IDEA); return Boolean(deal && !isHere(deal)); };
+const sentAway = () => goesOut(whoDoes(IDEA));
 
 const bookOf = (S, kind) => (kind === 'foe' ? S.ctx.monsters : S.ctx.magicItems) || [];
 const nameOf = (S, x) => bookOf(S, x.kind).find((b) => b.id === x.like)?.name || '';
@@ -59,8 +60,8 @@ export async function layIdea(S, page, kind, book, text, made, { here, old = nul
 export function inventOne(S, kind) {
   const page = S.scene;
   const words = (wish[kind] || '').trim();
-  if (goesOut() && !words) { toast(`Say in a few words what ${THINGS[kind]} you want. The scene itself is not sent.`, 'warn'); return null; }
-  const here = !goesOut() && canWrite();
+  if (sentAway() && !words) { toast(`Say in a few words what ${THINGS[kind]} you want. The scene itself is not sent.`, 'warn'); return null; }
+  const here = !sentAway() && canWrite();
   // The scene is never sent, so no passage out of it is either.
   const goes = manner(S);
   const { system, prompt, book } = ideaAsk(S, kind, { here, typed: words });
@@ -208,7 +209,7 @@ export function thingsBox(S, kind) {
   const a = THINGS[kind];
   return box(BOX[kind], have.filter((x) => form?.id !== x.id).map((x) => kept(S, x)), S.run ? null : [
     ...ideasOf(S.scene, kind).filter((x) => form?.id !== x.id).map((x) => idea(S, x)),
-    canInvent() && form?.kind !== kind ? line(`thing:wish:${kind}`, goesOut() ? `What ${a} do you want? Only these words are sent${manner(S).leaves}` : `What ${a} do you want? You can leave this empty`, wish[kind] || '', (v) => { wish[kind] = v; }, { long: 400 }) : null,
+    canInvent() && form?.kind !== kind ? line(`thing:wish:${kind}`, sentAway() ? `What ${a} do you want? Only these words are sent${manner(S).leaves}` : `What ${a} do you want? You can leave this empty`, wish[kind] || '', (v) => { wish[kind] = v; }, { long: 400 }) : null,
     form?.kind === kind ? editor(S) : el('div', { class: 'btnrow' }, btn(`Make a ${a}`, () => { form = { id: newId('th'), kind, name: '', like: '', text: '' }; S.redraw(); }, { keep: `scr:make:${kind}` }),
-      canInvent() ? btn(`Draft a ${a}${goesOut() ? priceWords(IDEA) : ' with the model'}`, () => inventOne(S, kind), { off: Boolean(writingNow()), keep: `scr:invent:${kind}` }) : null)]);
+      canInvent() ? btn(`Draft a ${a}${sentAway() ? priceWords(IDEA) : ' with the model'}`, () => inventOne(S, kind), { off: Boolean(writingNow()), keep: `scr:invent:${kind}` }) : null)]);
 }

@@ -20,7 +20,7 @@ import { forCampaign, wholeLog } from '../../core/events.js';
 import { allPages, changePart, changePage, keepPages, pagesOf, partsOf, recapsIn } from '../../core/pages.js';
 import { STEPS, addLine, changeLine, linesOf, lookAtHeroes, newLine, putBack, removeLine, sheetsOf } from '../../core/prep.js';
 import { LONGEST, draftNight, keepRecap, nightsFor, opensNow, showRecap, smoothAsk } from '../../core/recap.js';
-import { capabilities, dealFor, dealName, dealNotes, forget, generateText, inCents, lettersIn, onTerms } from '../../core/providers.js';
+import { capabilities, dealFor, costWords, dealName, dealNotes, forget, generateText, goesOut, inCents, lettersIn, onTerms, writerName } from '../../core/providers.js';
 import { heroTag } from '../../ui/classes.js';
 import { grow, linkable } from '../../ui/links.js';
 import { bestBlow, titleOf } from '../chronicle/recap.js';
@@ -385,7 +385,7 @@ function recapPanel() {
       el('p', {}, el('strong', {}, `These words go to ${dealName(ask.deal)}`)),
       el('p', { class: 'recap-words', tabindex: '0', role: 'region', 'aria-label': 'The words that are sent', style: 'max-height:40vh;overflow:auto' }, ask.text),
       ask.too ? el('p', { class: 'muted fine' }, `With them goes ${ask.too.replace(/^, and /, '')}.`) : null,
-      el('p', { class: 'muted fine' }, `It costs: ${inCents(ask.deal.cents)}. ${dealNotes(ask.deal) || 'The company may keep a copy for a while.'}`),
+      el('p', { class: 'muted fine' }, `${costWords(ask.deal)} ${dealNotes(ask.deal) || (ask.deal.paid ? 'The company may keep a copy for a while.' : '')}`.trim()),
       el('div', { class: 'btnrow' },
         el('button', { type: 'button', class: 'act small', 'data-keep': 'recap:send', onClick: () => ask.answer(true) }, 'Send them'),
         el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'recap:hold', onClick: () => ask.answer(false) }, 'Do not send'))));
@@ -405,8 +405,9 @@ function recapPanel() {
 
 /**
  * Only when the DM asks, and only the words in the box. A model on this computer
- * just does it. Before they go to a service, which the DM must have let have
- * recaps in Settings, the DM reads them as they are sent, each time.
+ * just does it. Before they go to a service or to an Ollama on another computer,
+ * which the DM must have let have recaps in Settings, the DM reads them as they
+ * are sent, each time.
  */
 async function smooth(id, text) {
   if (smoothing) return;
@@ -430,7 +431,7 @@ async function smooth(id, text) {
   const copied = got.ok ? goes.wrong(got.text, text) : '';
   if (copied) toast(copied, 'bad');
   else if (got.ok) {
-    const by = got.deal?.paid ? `${dealName(got.deal)}${got.spend ? `, for ${inCents(got.spend.cents)}` : ''}` : 'the model on this computer';
+    const by = `${writerName(got.deal)}${got.deal?.paid && got.spend ? `, for ${inCents(got.spend.cents)}` : ''}`;
     smoother = { id, text: got.text.trim(), by, cut: got.cut === true };
   } else toast(got.reason || 'The model did not answer.', 'bad');
   redraw();

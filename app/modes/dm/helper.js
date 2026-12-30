@@ -20,7 +20,7 @@
 import { el, getState, repaint, selfPainting, toast } from '../../core/store.js';
 import { go as openPlace } from '../../app.js';
 import * as session from '../../core/session.js';
-import { capabilitiesOn, dealName, generateText, inCents, onSpent, onTerms, spendSummary } from '../../core/providers.js';
+import { capabilitiesOn, costWords, dealName, generateText, inCents, onSpent, onTerms, spendSummary } from '../../core/providers.js';
 import { TABS, oddNumber, wordsOf } from '../../core/screen.js';
 import { newId } from '../../core/pages.js';
 import { askSheet } from '../../ui/kit.js';
@@ -127,7 +127,7 @@ const terms = (o, f, deal) => (deal === undefined ? ['Asking what it costs', '']
 /* ------------------------------------------------------------------ */
 
 const costs = (got) => { const c = got.spend?.cents; return c ? ` It cost ${inCents(c)}.` : ''; };
-const readFirst = (words, too) => (deal) => askSheet('Read what is sent', (done) => el('div', { class: 'helper-read' }, el('p', { class: 'fine' }, `These words go to ${dealName(deal)}. It costs ${inCents(deal.cents)}.${deal.keptDays ? ` The company keeps them for up to ${deal.keptDays} days.` : ''}`),
+const readFirst = (words, too) => (deal) => askSheet('Read what is sent', (done) => el('div', { class: 'helper-read' }, el('p', { class: 'fine' }, `These words go to ${dealName(deal)}. ${costWords(deal)}${deal.keptDays ? ` The company keeps them for up to ${deal.keptDays} days.` : ''}`),
   el('blockquote', {}, words), too ? fine(`With them goes ${too.replace(/^, and /, '')}.`) : null, el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(true) }, 'Send them')), 'Do not send');
 
 /**

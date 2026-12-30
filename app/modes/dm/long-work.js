@@ -8,7 +8,7 @@
 
 import { el } from '../../core/store.js';
 import { dealName, inCents } from '../../core/providers.js';
-import { closeLot, lotAtWork, lotEnded, lotStrip, lotTerms, nightStrips, startLot } from './lots.js';
+import { closeLot, loseLot, lotAtWork, lotEnded, lotStrip, lotTerms, nightStrips, saveLot, startLot } from './lots.js';
 import { isHere, rungName } from './screen-model.js';
 import { offerOf } from './helper-offers.js';
 import { btn, fine } from './screen-parts.js';
@@ -68,7 +68,10 @@ export function longPart(S, { paint, noRoom, settings }) {
   const strip = lotStrip('helper:long:stop');
   const ended = lotEnded();
   if (open && open.campaign !== (S.campaign?.id || '')) open = null;
-  const out = [strip, ended && !strip ? el('div', { class: `strip${ended.bad ? ' is-trouble' : ''}`, role: 'status' }, el('span', { class: 'grow' }, ended.words), ended.waits ? null : btn('Close', closeLot, { name: 'Close this message', keep: 'helper:long:close' })) : null, ...nightStrips('helper:night')];
+  // Where Close was, Keep stands next: a double click throws nothing away.
+  const out = [strip, ended && !strip ? el('div', { class: `strip${ended.bad ? ' is-trouble' : ''}`, role: 'status' }, el('span', { class: 'grow' }, ended.words), ...(ended.losing ? [btn('Throw away', () => loseLot(), { keep: 'helper:long:lost' }), btn('Keep', () => loseLot(true), { keep: 'helper:long:hold' })]
+    : ended.waits ? [btn('Save it now', saveLot, { keep: 'helper:long:save' }), btn('Close', () => loseLot(), { name: 'Close, and throw away what is not saved', keep: 'helper:long:lose' })]
+      : [btn('Close', closeLot, { name: 'Close this message', keep: 'helper:long:close' })])) : null, ...nightStrips('helper:night')];
   if (open && !lotAtWork()) {
     const full = open.deal && noRoom(open.deal);
     const night = open.deal?.overnight;

@@ -31,7 +31,7 @@ import { go, runScreen } from '../app.js';
 import { hostTable, startSession } from '../modes/lobby/begin.js';
 import { askAndClose, recapWaits, writeRecap } from '../modes/lobby/close.js';
 import { openAt } from '../modes/dm/shared.js';
-import { typing } from '../modes/dm/desk-keys.js';
+import { covered, typing } from '../modes/dm/desk-keys.js';
 import { onFightMoved, state as fight } from '../modes/dm/runner.js';
 import { lookAtLot, lotWords, onLot } from '../modes/dm/lots.js';
 
@@ -285,23 +285,34 @@ async function act() {
 /* Space, as a button has it: ready when it goes down, done when it comes up. So
    the same press does not also answer the question it brings up. */
 let held = false;
-const ELSEWHERE = 'button, a, summary, input, label, audio, video, [role=button], [role=slider], [role=tab], [tabindex="0"]';
-/** What has the focus and no use for Space: the handle between two columns, and a box that is as long as what is in it. */
-const idle = (n) => n.matches('[role=separator], [data-scroll]') && n.scrollHeight <= n.clientHeight + 1;
-const wantsSpace = (n) => { const it = n.closest?.(ELSEWHERE); return Boolean(it) && !idle(it); };
+/* A mouse leaves the focus on whatever it pressed, and nobody looks there: the
+   same press again would cost a day, hit the ogre twice, or take a tick out
+   again. So a button or a tick has Space only while the DM goes by Tab. The browser's :focus-visible will not do
+   for this: any key at all, H or this Space, and a button that is drawn again
+   and gets its focus back counts as one the keyboard went to. */
+let byTab = false;
+document.addEventListener('pointerdown', () => { byTab = false; }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Tab') byTab = true; }, true);
+const FIELDS = 'input:not([type=checkbox], [type=radio], [type=button]), audio, video, [role=slider]';
+const BUTTONS = 'input, button, a, summary, label, [role=button], [role=tab]';
+/** A box that is longer than what is seen of it. A draft or a handle has no use for Space. */
+const scrolls = (n) => n.matches('[tabindex="0"]') && n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY);
+const wantsSpace = (n) => Boolean(n.closest?.(FIELDS)) || (byTab && Boolean(n.closest?.(BUTTONS) || scrolls(n)));
 document.addEventListener('keydown', (e) => {
   if (e.key !== ' ') { held = false; return; }
   if (e.repeat && held) { e.preventDefault(); return; }
   held = false;
   if (!shown() || host.hasAttribute('data-waits') || e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-  if (typing(e.target) || wantsSpace(e.target) || document.querySelector('.sheet-backdrop, dialog[open], [role=dialog]')) return;
+  if (typing(e.target) || covered() || wantsSpace(e.target)) return;
   held = true;
   e.preventDefault();      // the page stays where it is
 });
 document.addEventListener('keyup', (e) => {
   if (e.key !== ' ' || !held) return;
   held = false;
-  if (shown()) act();
+  e.preventDefault();      // nor is the button that has the focus pressed too
+  // Something may have come up while the key was down.
+  if (shown() && !covered()) act();
 });
 
 /* ------------------------------------------------------------------ */
@@ -366,4 +377,10 @@ async function rename(c) {
 }
 
 document.addEventListener('pointerdown', (e) => { if (parts?.list && !e.target.closest?.('.life-who')) shut(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && parts?.list) shut(true); });
+// On the window, which hears it first: what else Escape closes stays open.
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !parts?.list) return;
+  e.preventDefault();
+  e.stopPropagation();
+  shut(true);
+}, true);

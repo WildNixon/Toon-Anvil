@@ -152,7 +152,7 @@
   .desk .cockpit { grid-template-columns: minmax(0, 1fr); }
   .desk .cockpit-rail { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
   .desk .cockpit-rail > * { margin: 0; min-width: 0; }
-  .desk-side { position: sticky; top: 102px; max-height: calc(100vh - 110px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  .desk-side { position: sticky; top: calc(var(--bars, 94px) + 8px); max-height: calc(100vh - var(--bars, 94px) - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
   /* The helper is first, but for somebody who waits. Then it is short: one offer, and the rest by a press. */
   .desk-side > .helper { order: -1; }
   .desk-side > .desk-waits[data-waits] { order: -2; }

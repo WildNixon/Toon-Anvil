@@ -8,11 +8,13 @@ and sent and fetched by tools/overnight.py.
     state()          how far it is, and the answers that nobody took yet.
     taken(id, n, ..) the page has the first n of them safe, and what that came to.
     stop(id)         no more of it, and the question under way is cut off.
+    close(id, ..)    it is over and done with. Answers that wait go only with `lose`.
 
 There is ONE lot at a time. It runs here and not on the page, so the DM can go
 to another page, or load it again, and finds it still at work. It is kept in
 memory only: when the app is started again it is gone, and so is what nobody
-took. serve.py lets only the DM ask any of this.
+took. Another one does not take its place while answers wait: they were paid for,
+so the DM has them laid down, or throws them away knowingly. serve.py lets only the DM ask any of this.
 
 THE BOOK COMES FIRST in every question, with nothing before it that changes, and
 is marked to be remembered. So the second question about it costs a fraction of
@@ -361,6 +363,15 @@ def stop(lot_id) -> dict:
     return state()
 
 
+def close(lot_id, lose=False) -> dict:
+    """It is over, and no longer spoken of. Answers that nobody took yet are thrown away only with `lose`."""
+    global _now
+    with _lock:
+        if _now and _now.id == lot_id and _now.how != "works" and (lose is True or _now.gone >= len(_now.answers)):
+            _now = None
+    return state()
+
+
 def start(payload: dict) -> dict:
     """Off it goes. Raises Refused, and then nothing was sent."""
     global _now
@@ -372,6 +383,9 @@ def start(payload: dict) -> dict:
     with _lock:
         if _now and _now.how == "works":
             raise Refused("The helper is at work on something long already. Wait for it, or stop it first.", 409)
+        if _now and _now.gone < len(_now.answers):
+            raise Refused(f"What the helper brought for {_now.plan.work.title} is not saved on its pages yet, and another long work would throw it away. "
+                          "Let it be saved first, or throw it away yourself. Nothing was sent.", 409, waits=True)
         if now["paid"]:
             # Room for all of it, so that it does not stop in the middle over money that was known before.
             hold, no = spend.reserve(plan.cents, plan.cents)

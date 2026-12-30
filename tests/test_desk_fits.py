@@ -169,6 +169,74 @@ class Fits(Desk):
                     self.assertTrue(page.evaluate(self.SEEN, sel), f"{tab} at {size}: {sel} is not wholly in sight")
                 self.shot(page, f"{tab}-{size[0]}x{size[1]}")
 
+    CAMP = {**WORLD, "factions": [FOLK, GUILD, WATCH], "screen": {"root": "root", "scene": "full"}, "active": True}
+
+    def at_rest(self, state, scene="full", fight=None, play=True, needs=(), **camp):
+        """Every tab in Run, with no fight that goes on."""
+        page = self.full("combat", fight=False, play=play)
+        if fight is not None:
+            self.keep("encounters", {"id": "current", "fightId": "x1", "name": "The Bell Tower", "started": False, "round": 0, "turn": 0, "edit": 3, "by": "x", "combatants": fight})
+        self.keep("campaigns", {**self.CAMP, **camp})
+        if scene is None:
+            for file in (self.sandbox.data / "pages").glob("*.json"):
+                file.unlink()
+        page.evaluate("(id) => localStorage.setItem('toonanvil.readaway', id)", self.CAMP["id"])
+        page.reload()
+        page.wait_for_selector("main [data-rendered='dm-screen'].is-fit .desk")
+        self.until(page, "(id) => (document.querySelector(\"[data-keep='scr:scene']\")?.value ?? null) === id", scene)
+        for size in (LAPTOP, (1366, 650), (1280, 680), LARGE):
+            page.set_viewport_size({"width": size[0], "height": size[1]})
+            for tab in TABS:
+                self.to(page, tab)
+                self.shot(page, f"{state}-{tab}-{size[0]}x{size[1]}")
+                # At its end Main is the board of the end, a page to read.
+                if tab == "main" and not play:
+                    continue
+                self.fits(page, f"{state}: {tab} at {size}")
+                for sel in needs if tab == "combat" else ():
+                    self.assertTrue(page.evaluate(self.SEEN, sel), f"{state} at {size}: {sel} is not wholly in sight")
+            for h in self.heights(page) if scene else ():
+                self.fits(page, f"{state}: {h} at {size}")
+        self.assertEqual(page.crashed, [])
+
+    def test_every_tab_fits_before_the_foes_are_in(self):
+        self.at_rest("waits", needs=("[data-keep='scr:foes']",))
+
+    def test_every_tab_fits_with_only_the_heroes_in(self):
+        self.at_rest("heroes", fight=fighters([]), needs=("[data-keep='scr:foes']",))
+
+    def test_every_tab_fits_before_anybody_rolled(self):
+        self.at_rest("rolls", fight=fighters(), needs=(".fight-head button",))
+
+    def test_every_tab_fits_in_a_scene_with_no_foes(self):
+        self.keep("pages", book_page("quiet", "The Long Stair", 7, {"text": ALOUD, "as": "read"}, {"text": "Nobody is here."}))
+        self.at_rest("quiet", scene="quiet", screen={"root": "root", "scene": "quiet"})
+
+    def test_what_foes_are_added_with_stays_until_the_fight_begins(self):
+        self.keep("pages", book_page("quiet", "The Long Stair", 7, {"text": ALOUD, "as": "read"}, {"text": "Nobody is here."}))
+        page = self.full("combat", fight=False)
+        page.select_option("[data-keep='scr:scene']", "quiet")
+        self.until(page, "() => document.querySelector(\"[data-keep='scr:scene']\").value === 'quiet' && !document.querySelector(\"[data-fit='combat']\")")
+        self.to(page, "combat")
+        for n, name in enumerate(("Ogre", "Wolf"), 1):
+            page.fill(".fit-work [data-keep='monster-search']", name)
+            page.click(f".fit-work .builder-found button:text-matches('^{name} \\\\(')")
+            self.until(page, "(n) => document.querySelectorAll('.combatant').length === n", n)
+            self.fits(page, f"{n} added by hand")
+        page.get_by_role("button", name="Roll initiative & start").click()
+        self.until(page, "() => !document.querySelector('.fit-work .builder') && document.querySelector('.fit-folds .builder')")
+        self.fits(page, "the fight is on")
+        self.assertEqual(page.crashed, [])
+
+    def test_every_tab_fits_with_no_scene(self):
+        self.at_rest("bare", scene=None)
+
+    def test_every_tab_fits_in_a_campaign_that_is_finished(self):
+        self.at_rest("over", play=False, life={"finishedAt": "2026-01-02T00:00:00Z"})
+
+    def test_every_tab_fits_in_a_campaign_that_is_put_away(self):
+        self.at_rest("away", play=False, active=False, life={"finishedAt": "2026-01-02T00:00:00Z", "putAwayAt": "2026-01-03T00:00:00Z"})
+
     def test_whoever_is_up_is_in_sight_in_a_long_fight(self):
         many = [(f"Goblin Warrior {i}", "goblin-warrior", 10, 10, []) for i in range(1, 12)]
         page = self.full("combat", foes=many)
@@ -326,6 +394,26 @@ class Fits(Desk):
         self.assertEqual(side(), kept)
         handle.dblclick()
         self.assertEqual(side(), usual)
+
+    def test_the_side_stays_under_the_head_whatever_rows_stand_in_it(self):
+        page = self.full("main", run=False)
+        under = "() => { const h = document.querySelector('.chrome').getBoundingClientRect().bottom, s = document.querySelector('.desk-side').getBoundingClientRect(); return scrollY > 300 && s.top >= h && s.top <= h + 24 && s.bottom <= innerHeight; }"
+        title = "() => { const b = document.querySelector('[data-keep=\"helper:fold\"]'), r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }"
+        clock = "(off) => { document.querySelector('.world-clock').hidden = off; }"
+        for size in (LAPTOP, (1366, 650), LARGE):
+            page.set_viewport_size({"width": size[0], "height": size[1]})
+            for tab in TABS:
+                with self.subTest(size=size, tab=tab):
+                    self.to(page, tab)
+                    self.assertTrue(page.is_visible(".world-clock"))
+                    page.evaluate("() => { document.querySelector('.desk').style.minHeight = '2400px'; window.scrollTo(0, 600); }")
+                    self.until(page, under)
+                    self.assertTrue(page.evaluate(title), "its title can be read and pressed")
+                    # A row goes, and comes back.
+                    page.evaluate(clock, True)
+                    self.until(page, under)
+                    page.evaluate(clock, False)
+                    self.until(page, under)
 
     def test_two_windows_do_not_take_each_others_widths(self):
         small = self.full()
