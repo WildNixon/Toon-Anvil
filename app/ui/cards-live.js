@@ -5,18 +5,19 @@
  * bring their own.
  */
 
-import { el, getState, sign, toast, watch } from '../core/store.js';
+import { el, getState, setState, sign, toast, watch } from '../core/store.js';
 import * as sfx from '../core/sfx.js';
 import { itemArt } from './art.js';
-import { go } from '../app.js';
+import { go, selectCharacter } from '../app.js';
 import { listTogether } from '../core/db.js';
+import { turnKeyOf } from '../core/fight.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { forMe, namesOf } from '../core/words.js';
-import { askTurn, drop, dropKind, lookAgain, offer } from './cards.js';
+import { askTurn, drop, dropKind, has, lookAgain, offer } from './cards.js';
 import { knock, onChecks, readChecks, wantsCheck } from './components/checkside.js';
 import * as fightside from './components/fightside.js';
-import { fightNews } from './fight-begins.js';
+import { enter, fightNews } from './fight-begins.js';
 import { write } from './words.js';
 
 let fight = null;
@@ -32,7 +33,7 @@ askTurn(() => {
 // An answer asked for earlier and back later is the older fight.
 let reads = 0;
 async function readFight() {
-  if (!player()) { fight = null; dropKind('save'); fightNews(undefined); return; }
+  if (!player()) { fight = null; dropKind('save'); turn(); fightNews(undefined); return; }
   reads += 1;
   const mine = reads;
   let now;
@@ -40,8 +41,39 @@ async function readFight() {
   if (mine !== reads) return;
   fight = now;
   fightNews(now);
+  turn();
   saves();
 }
+
+/**
+ * "Your turn!" for who is on a screen that does not draw the fight. Whoever saw
+ * the fight in this turn knows it, and may look into the pack without a card on
+ * top of it. The menu has a dot on the fight for as long as the turn lasts.
+ */
+let knownTurn = null;
+let saidOn = null;
+function turn() {
+  const up = fightside.myTurnRow(fight);
+  fightside.turnCame(fight);
+  const id = up && `turn:${turnKeyOf(fight) || `${fight.round}|${up.id}`}`;
+  if (!id || !has(id)) dropKind('turn');
+  const { marks = {} } = getState();
+  if (Boolean(marks.now) !== Boolean(up)) setState({ marks: { ...marks, now: up ? { n: '', words: 'your turn' } : undefined } });
+  // "The fight is on." may still be up: then that card says it, and there is one and not two.
+  if (has('fight')) { offer({ id: 'fight', kind: 'fight', text: up && fightside.turnWords(fight), ...(up && saidOn !== id ? { late: 0 } : {}) }); saidOn = id; return; }
+  if (!up) return;
+  const seen = () => {
+    if (['now', 'fight'].includes(getState().mode) || onScreen('.your-turn') || onScreen('[data-door="fight"]')) knownTurn = id;
+    return knownTurn === id;
+  };
+  offer({ id, kind: 'turn', title: fightside.turnWords(fight), seen,
+    yes: { label: 'To the fight', run: async () => {
+      knownTurn = id;
+      if (getState().characterId !== up.characterId) await selectCharacter(up.characterId);
+      await enter(fight);
+    } } });
+}
+
 function saves() {
   if (!fight || !fightside.isAsked(fight)) { dropKind('save'); lookAgain(); return; }
   offer({ id: 'save', kind: 'save', title: 'The DM asks for a save', sign: fight.call.id, seen: () => onScreen('.save-ask'),
@@ -133,6 +165,7 @@ export function listen() {
   const all = () => { readFight(); readChecks(); levels(); talks(); words(); };
   all();
   watch('characters', levels);
+  watch('mode', turn);
   session.onOwnChange(readFight);
   live.subscribe(['encounters', 'table', 'scenes', 'events', 'pages'], async (news) => {
     const { changes, gap } = news;

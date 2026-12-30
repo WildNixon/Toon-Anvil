@@ -11,8 +11,8 @@
 export const KINDS = {
   save: { now: true },
   check: { now: true },
-  turn: { now: true },
   // Behind a save: the save is in that fight.
+  turn: { now: true, second: true },
   fight: { now: true, second: true },
   trade: {},
   letter: {},

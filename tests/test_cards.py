@@ -276,7 +276,8 @@ class OnThePhone(AtTheTable):
 
     def test_a_trade_waits_until_the_turn_is_over(self):
         self.fight(turn=0)
-        kim = self.open("sheet", token=self.kim)
+        kim = self.open("now", token=self.kim)                   # they saw that it is their turn: elsewhere a card would say so first
+        kim.wait_for_selector("main .your-turn")
         kim.wait_for_selector("#modes [data-place='now']:has-text('Fight')")
         kim.click("#modes [data-place='pack']")
         kim.wait_for_function("async () => Boolean((await import('/ui/cards-live.js')))")

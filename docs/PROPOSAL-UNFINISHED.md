@@ -112,7 +112,7 @@ These come before more rules.
 | PU-33 | E9 | Versatile, two-handed and off-hand; masteries that do something | M | **open** |
 | PU-34 | Limits | Coin gained and Build's limits are held by the server too | M | **open** |
 | PU-35 | C6 | Say which ability score a second class needs | S | **open**, comes with PU-19 |
-| PU-36 | C7 | "Your turn" on Market, Story, Roleplay and Build as well | S | **open** |
+| PU-36 | C7 | "Your turn" on Market, Story, Roleplay and Build as well | S | **done**, not released. The new phone said it on Now, the fight and Party; a wide screen also on Hero and Pack. Everywhere else a card says it now, and the menu has a dot on the fight (`turn()` in `app/ui/cards-live.js`) |
 | PU-37 | C8 | Both phones are told when a hero changes hands | S | **open** |
 | PU-38 | C10 | Coins are written the same way in the Market and the pack | S | **open** |
 | PU-39 | E3 | An item that counts for nothing says so | S | **open**, after PU-19, which makes most count |

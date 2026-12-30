@@ -39,6 +39,42 @@ const myRow = (fight) => {
 const many = (fight) => (fight?.combatants || []).filter(isMine).length > 1;
 
 /* ------------------------------------------------------------------ */
+/* your turn                                                           */
+/* ------------------------------------------------------------------ */
+
+const MARK = '\u25cf ';        // before the name of the page, for a laptop
+let told = { fight: null, at: '', mine: false };
+let titled = '';
+const turnOver = () => { if (titled && document.title.startsWith(MARK)) document.title = titled; titled = ''; };
+
+/**
+ * The buzz, the sound and the title for the moment a turn of this seat begins.
+ * It is asked from every screen that draws the fight and from the card that
+ * says it elsewhere (ui/cards-live.js), each with its own read of the fight.
+ * So the moment is known here, once, and a read older than the last says nothing.
+ */
+export function turnCame(fight) {
+  if (!fight?.started) { turnOver(); return; }
+  const id = fight.fightId || fight.id;
+  const at = String(fight.updatedAt || '');
+  const same = told.fight === id;
+  if (same && at && at < told.at) return;
+  const now = isMine(upNow(fight));
+  const was = same && told.mine;
+  told = { fight: id, at, mine: now };
+  if (!now) { turnOver(); return; }
+  if (was) return;
+  buzz(160);
+  sfx.play('your-turn');
+  titled = document.title;
+  document.title = `${MARK}Your turn \u00b7 Toon Anvil`;
+}
+
+/** The row that is up when it is one of this seat's, or null; and "Your turn!", with the name when they play more than one here. */
+export const myTurnRow = (fight) => (isMine(upNow(fight)) ? upNow(fight) : null);
+export const turnWords = (fight) => (many(fight) ? `${upNow(fight).name}: your turn!` : 'Your turn!');
+
+/* ------------------------------------------------------------------ */
 /* you are next                                                        */
 /* ------------------------------------------------------------------ */
 

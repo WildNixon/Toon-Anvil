@@ -82,5 +82,122 @@ class Buzz(Turn):
         self.assertEqual([p.name for p in sorted((ROOT / "app").rglob("*.js")) if "vibrate" in p.read_text(encoding="utf-8")], ["buzz.js"])
 
 
+class OnEveryScreen(Turn):
+    SCREENS = ("shop", "chronicle", "rp", "pack", "settings")
+
+    def went(self, mode, *scripts, **how):
+        """A phone that has seen the fight, on Bo's turn, and went on to another screen."""
+        page = self.phone("now", *scripts, **how)
+        page.wait_for_selector("#modes [data-place='now']:has-text('Fight')")
+        page.wait_for_selector("main .room-up, main .your-turn, main .turn-list, main .combatant")
+        page.evaluate("(m) => { location.hash = m; }", mode)
+        page.wait_for_selector(f"main [data-rendered='{mode}'] button:visible")
+        return page
+
+    def bos(self, page, yes=True):
+        page.wait_for_selector(TURN) if yes else self.until(page, "() => !document.querySelector(\".card-up[data-kind='turn']\")")
+
+    def test_it_is_said_wherever_they_are_once_for_the_ear(self):
+        self.fight()
+        page = self.went("shop", BUZZES)
+        for turn, mode in enumerate(self.SCREENS):
+            with self.subTest(mode):
+                page.evaluate("(m) => { location.hash = m; window.buzzed.length = 0; }", mode)
+                page.wait_for_selector(f"main [data-rendered='{mode}']")
+                self.fight(turn=0, round=3 + turn)
+                self.shows(page, "Your turn!", TURN)
+                self.until(page, "() => document.title.startsWith('\u25cf')")
+                self.assertEqual(page.evaluate("() => window.buzzed"), [160])
+                # A hit on a foe is no new turn.
+                self.fight(turn=0, round=3 + turn, showMonsterHp=True)
+                self.heard_all(page)
+                self.assertEqual((page.locator(CARD).count(), page.evaluate("() => window.buzzed")), (1, [160]))
+                self.fight(turn=1, round=3 + turn)
+                self.bos(page, False)
+                self.until(page, "() => !document.title.startsWith('\u25cf')")
+        self.assertEqual(page.crashed, [])
+
+    def test_in_build_too_and_what_is_typed_stays(self):
+        self.post("/api/table/forge", {"open": True}, token=self.dm)
+        self.fight()
+        page = self.went("build", size={"width": 1280, "height": 800})
+        page.evaluate("""() => { const n = document.createElement('input'); n.id = 'half'; document.querySelector('main').append(n); n.focus(); }""")
+        page.keyboard.type("Hal")
+        self.fight(turn=0, round=3)
+        self.shows(page, "Your turn!", TURN)
+        page.keyboard.type("f")
+        self.assertEqual(page.input_value("#half"), "Half")
+        self.assertIn("#build", page.url)
+
+    def test_it_leads_to_the_fight_and_is_not_said_twice_there(self):
+        self.fight()
+        page = self.went("shop", BUZZES)
+        page.evaluate("() => { window.buzzed.length = 0; }")
+        self.fight(turn=0, round=3)
+        self.press(page, "To the fight", TURN)
+        page.wait_for_selector("main .your-turn")
+        self.assertIn("#fight", page.url)
+        self.bos(page, False)
+        dot = "#modes [data-place='now'][data-mark]"
+        for mode in ("table", "pack", "shop"):                   # who has seen it is not told again, and the menu keeps a dot
+            page.evaluate("(m) => { location.hash = m; }", mode)
+            page.wait_for_selector(f"main [data-rendered='{mode}'] button:visible")
+            self.fight(turn=0, round=3, showMonsterHp=mode == "pack")
+            self.heard_all(page)
+            page.wait_for_timeout(400)
+            self.assertEqual((page.locator(TURN).count(), page.get_attribute(dot, "aria-label")), (0, "Fight, your turn"), mode)
+        self.fight(turn=1, round=3)
+        self.until(page, "(d) => !document.querySelector(d)", dot)
+        self.assertEqual(page.evaluate("() => window.buzzed"), [160])
+        self.assertEqual(page.crashed, [])
+
+    def test_put_off_it_comes_back_with_the_next_turn(self):
+        self.fight()
+        page = self.went("shop")
+        self.fight(turn=0, round=3)
+        self.press(page, "Later", TURN)
+        self.bos(page, False)
+        self.fight(turn=1, round=3)
+        self.heard_all(page)
+        self.fight(turn=0, round=4)
+        self.bos(page)
+
+    def test_a_fight_that_begins_with_them_is_one_card(self):
+        self.fight(turn=0)
+        page = self.phone("shop")
+        self.shows(page, "The fight is on.", CARD)
+        self.shows(page, "Your turn!", CARD)
+        self.assertNotIn("more", page.inner_text(CARD))
+        self.press(page, "Later", CARD)
+        self.fight(turn=1)
+        self.heard_all(page)
+        self.assertNotIn("Your turn!", page.inner_text("body"))
+        self.fight(turn=0, round=3)
+        self.shows(page, "Your turn!", CARD)
+        page.evaluate("() => { location.hash = 'sheet'; }")      # the first card stays away there; the turn is said all the same
+        self.shows(page, "Your turn!", TURN)
+
+    def test_a_save_comes_before_it(self):
+        self.fight()
+        page = self.went("shop")
+        self.fight(turn=0, round=3)
+        self.bos(page)
+        self.fight(turn=0, round=3, call=cards.CALL)
+        page.wait_for_selector(f"{CARD} .save-ask")
+
+    def test_with_two_heroes_it_says_whose(self):
+        self.post("/api/table/claim", {"characterId": "bo", "profileId": self.get("/api/table", token=self.kim).body["me"]["id"]}, token=self.dm)
+        self.fight()
+        page = self.went("shop")
+        self.bos(page, False)                                    # they have seen that one
+        self.fight(turn=0, round=3)
+        self.shows(page, "Kim Ironhand: your turn!", TURN)
+        self.fight(turn=1, round=3)
+        self.shows(page, "Bo Reed: your turn!", TURN)
+        self.press(page, "To the fight", TURN)
+        page.wait_for_selector("main .your-turn")
+        self.assertEqual(page.evaluate("async () => (await import('/core/store.js')).getState().characterId"), "bo")
+
+
 if __name__ == "__main__":
     unittest.main()

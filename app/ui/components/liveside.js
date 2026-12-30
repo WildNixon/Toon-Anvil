@@ -20,7 +20,6 @@ import { getState, setState, sources, el, sign, toast } from '../../core/store.j
 import { rollHistory, onRoll } from './rollcard.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
-import * as sfx from '../../core/sfx.js';
 import { diceRail } from './dicerail.js';
 import { activeCampaign, currentRegion, listMaps } from '../../core/campaign.js';
 import { calendarOf, dayWords } from '../../core/calendar.js';
@@ -28,7 +27,6 @@ import { weatherFor } from '../../core/weather.js';
 import { hourWords } from '../../core/worldtime.js';
 import { standingTone, standingWords } from '../../core/regard.js';
 import { again, db, dataFile, listTogether } from '../../core/db.js';
-import { buzz } from '../buzz.js';
 import * as fightside from './fightside.js';
 import * as checkside from './checkside.js';
 
@@ -43,7 +41,6 @@ let tableMap = null;
 let mapLost = false;      // it could not be read, so the next news asks again
 let dmTables = null;
 let record = null;        // the redacted encounter, kept for the turn nudge
-let wasMyTurn = false;
 let staleSince = null;    // when the fight stopped being readable, or null
 let asking = null;
 
@@ -238,20 +235,13 @@ export function isMyTurn() {
  * The "your turn" banner, and the buzz that goes with it.
  *
  * The buzz fires on the TRANSITION into your turn, not on every redraw -
- * and `wasMyTurn` lives in this module rather than in each screen, so a
- * player with the sheet's rail open does not get buzzed twice for one turn
- * just because two panels drew it.
+ * and that is known in one place (turnCame in fightside.js) rather than in each
+ * screen, so a player with the sheet's rail open does not get buzzed twice for
+ * one turn just because two panels drew it.
  */
 export function turnBanner() {
   const mine = isMyTurn();
-  if (mine && !wasMyTurn) {
-    buzz(160);
-    // The same edge, for ears and for laptops: a sting where sound is on,
-    // and the tab title carries the cue until the next screen paints it.
-    sfx.play('your-turn');
-    try { document.title = '● Your turn · Toon Anvil'; } catch { /* fine */ }
-  }
-  wasMyTurn = mine;
+  if (record) fightside.turnCame(record);
   if (!mine) return null;
   return el('div', { class: 'your-turn', role: 'status' }, 'Your turn!');
 }
