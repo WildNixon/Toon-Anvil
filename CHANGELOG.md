@@ -23,6 +23,13 @@ and are left as they are.
   `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
   `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 
+## [3.18.1] - 2026-12-30
+
+### Fixed
+- **Two foes of one kind can be told apart on a phone.** In the picture of a fight both "Goblin
+  Warrior 1" and "Goblin Warrior 2" read "Goblin...". The number is always seen now, and the kind
+  is what gets shortened.
+
 ## [3.18.0] - 2026-12-30
 
 The DM's side, from the first book to the last session, a helper that writes like your book, and a

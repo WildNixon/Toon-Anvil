@@ -68,6 +68,12 @@ function compare(list, redraw) {
 
 /* ---------- the scene ---------- */
 
+/** One line under a small picture. What gets cut is the kind, never the number that tells two of a kind apart. */
+function shortName(name) {
+  const [, kind, no] = /^(.*\S)(\s+(?:#?\d{1,3}|[A-Z]))$/.exec(name) || [];
+  return kind ? [el('span', { class: 'room-kind' }, kind), el('span', { class: 'room-no' }, no)] : name;
+}
+
 function figure(c, { up, mine, foe, conds, is, name, open, onClick }) {
   const pop = landed.find((x) => x.id === c.id);
   const bar = is && el('span', { class: `room-bar is-${is.status}`, 'aria-hidden': 'true' }, el('i'));
@@ -75,7 +81,7 @@ function figure(c, { up, mine, foe, conds, is, name, open, onClick }) {
   const said = [name, mine ? 'you' : foe ? 'foe' : c.kind === 'npc' ? 'ally' : '', up ? 'is up now' : '', is?.said || '', is?.word, foe && aim === c.id ? 'aimed at' : '', ...conds].filter(Boolean).join(', ');
   return el('li', {}, el('button', { type: 'button', 'aria-label': said, 'aria-expanded': String(open), 'data-keep': `room:${c.id}`, onClick,
     class: `room-one${up ? ' is-up' : ''}${mine ? ' is-me' : ''}${foe ? ' is-foe' : ''}${is && is.part <= 0 ? ' is-down' : ''}${foe && aim === c.id ? ' is-aim' : ''}${pop?.bad ? ' is-struck' : ''}` },
-  el('span', { class: 'room-face' }, face(c)), el('span', { class: 'room-name' }, mine ? 'You \u203a' : name), bar, is ? el('span', { class: 'room-word' }, is.word) : null,
+  el('span', { class: 'room-face' }, face(c)), el('span', { class: 'room-name' }, mine ? 'You \u203a' : shortName(name)), bar, is ? el('span', { class: 'room-word' }, is.word) : null,
   conds.length ? el('span', { class: 'room-conds' }, conds.slice(0, 3).map((x) => conditionArt(x) || el('span', {}, String(x).charAt(0)))) : null,
   pop ? el('span', { class: `room-pop${pop.bad ? '' : ' is-good'}`, 'aria-hidden': 'true' }, pop.short) : null));
 }
