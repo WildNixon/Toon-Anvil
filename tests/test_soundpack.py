@@ -145,7 +145,9 @@ class Asked(Kept, LiveServer):
         body = {"prompt": "rain", "capability": "table_sfx", "seconds": 30, "influence": 0.4, "loop": True}
         deal = self.get("/api/providers?seconds=30").body["willDo"]["table_sfx"]["make"]
         self.assertAlmostEqual(deal["cents"], self.get("/api/providers").body["willDo"]["table_sfx"]["make"]["cents"] * 7.5)
-        self.assertEqual(self.post("/api/sfx/generate", {**body, "agreed": {k: deal[k] for k in ("service", "model", "cents")}}).status, 200)
+        agreed = {k: deal[k] for k in ("service", "model", "cents")}
+        self.assertTrue(self.post("/api/sfx/generate", {**body, "agreed": agreed}).body["askTwice"], "36 cents is more than one press may cost")
+        self.assertEqual(self.post("/api/sfx/generate", {**body, "agreed": {**agreed, "twice": {"cents": deal["cents"]}}}).status, 200)
         sent = [json.loads(a["body"]) if isinstance(a, dict) and isinstance(a.get("body"), (str, bytes)) else a for a in self.box.asked]
         self.assertIn("prompt_influence", str(sent))
         self.assertIn("'loop': True", str(sent).replace('"loop": true', "'loop': True"))

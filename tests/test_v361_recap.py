@@ -107,7 +107,7 @@ class TheServerHoldsIt(Recaps, LiveServer):
 
     def test_every_other_job_with_your_own_words_stays_whatever_it_says(self):
         self.switch(True)
-        theirs = [c["id"] for c in connectors.catalogue()["capabilities"] if c.get("contentClass") == "user" and c["id"] != "session_recap"]
+        theirs = [c["id"] for c in connectors.catalogue()["capabilities"] if c.get("contentClass") == "user" and c["id"] not in connectors.RECAP_JOBS]
         self.assertLessEqual({"social_cue"}, set(theirs))
         self.assertGreaterEqual(len(theirs), 2)
         real = connectors.catalogue()
@@ -268,6 +268,30 @@ class OnTheScreen(Recaps, words.Screens):
         self.shows(page, "Written by the model on this computer. Read it before you use it. It stopped before the end", ".recap-offer")
         self.assertEqual(page.locator(".recap-ask").count(), 0)
         self.assertEqual(self.sent(), [])
+
+    def test_an_ollama_on_another_computer_is_read_first_and_named(self):
+        """It is free, and the words leave all the same."""
+        def ollama(url, payload, headers, timeout=0):
+            self.box.asked.append(("ollama", "api/generate", "", payload))
+            return {"response": "Smooth.", "prompt_eval_count": 1, "eval_count": 1, "done_reason": "stop"}
+        self.patch(keys.mock.patch.dict("os.environ", {"OLLAMA_URL": "http://192.0.2.7:11434", "OLLAMA_MODEL": "small:1b"}))
+        self.patch(keys.mock.patch.object(connectors, "_reachable_all", lambda urls, **_k: {u: "11434" in u for u in urls}))
+        self.patch(keys.mock.patch.object(connectors, "_ollama_rows", lambda fresh=False: [{"name": "small:1b"}]))
+        self.patch(keys.mock.patch.object(connectors, "_post_json", ollama))
+        self.switch(True)
+        self.choose("session_recap", "ollama", "small:1b")
+        away = lambda: [p for w, _p, _k, p in self.box.asked if w == "ollama"]
+        page = self.prep()
+        ask = self.smooth(page)
+        self.assertIn("SECRETTRAITOR", ask.locator(".recap-words").inner_text())
+        for part in ("These words go to Ollama", "on another computer", "It is free."):
+            self.assertIn(part, ask.inner_text())
+        self.assertNotIn("The company", ask.inner_text())
+        self.assertEqual(away(), [], "nothing before the yes")
+        ask.get_by_role("button", name="Send them").click()
+        self.shows(page, "on another computer. Read it before you use it.", ".recap-offer")
+        self.assertNotIn("model on this computer", page.locator(".recap-offer").inner_text())
+        self.assertEqual(len(away()), 1)
 
 
 if __name__ == "__main__":

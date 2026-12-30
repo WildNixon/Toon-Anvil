@@ -19,7 +19,7 @@ import unittest
 
 import tests.test_words as words
 from tests.test_link import hero
-from tests.test_scene_screens import FALLS, SMALL, WIDE
+from tests.test_scene_screens import FALLS, SMALL, WIDE, speak
 from tests.test_words import Screens
 
 setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
@@ -136,7 +136,7 @@ class Evening(Screens):
         self.desk.wait_for_selector(f"main [data-rendered='{mode}']")
 
     def way(self, page, name):
-        page.click(f".talk-card .talk-ways .talk-pick:has(strong:text-is('{name}'))")
+        speak(page, name)
 
     def test_an_evening(self):
         kim, ren = self.phone("kim"), self.phone("ren")
@@ -213,8 +213,8 @@ class Evening(Screens):
 
         # 3. Kim rolls. It comes up at the DM's by itself, and costs the DM one press.
         kim.evaluate(FALLS, 0.72)
-        kim.fill(".talk-card [data-keep^='talk:say:']", "You know us. Let the grain through.")
         self.way(kim, "Appeal")
+        kim.fill(".talk-card [data-keep^='talk:say:']", "You know us. Let the grain through.")
         self.look(kim, "3-kim-before", ".talk-card")
         self.press(kim, "Roll and send", ".talk-card")
         self.shows(kim, "Sent. The DM has it.", ".talk-card")
@@ -229,9 +229,11 @@ class Evening(Screens):
         self.came(lambda: [t["total"] for t in self.scene()["turns"]], [15])
         self.assertEqual(dm.evaluate("() => window.pressed") - before, 1, "a turn from a phone is one press for the DM")
         self.shows(kim, "The DM used it.", ".talk-card")
-        self.assertEqual(kim.input_value(".talk-card [data-keep^='talk:say:']"), "", "what was said is not said again with the next turn")
-        self.both("3-after")
         self.look(kim, "3-kim-after", ".talk-card")
+        self.way(kim, "Appeal")
+        self.assertEqual(kim.input_value(".talk-card [data-keep^='talk:say:']"), "", "what was said is not said again with the next turn")
+        kim.click("[data-keep='talk:back']")
+        self.both("3-after")
         self.nothing_told(NEXT, THEN)
 
         # 4. Ren plays what the party found: it answers them, with no roll.

@@ -7,8 +7,8 @@
 <meta name="description" content="Build, play and log D&amp;D 2024 characters, with first-class homebrew.">
 <meta name="theme-color" content="#221a11">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" href="./icons/anvil-32.png" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="./icons/anvil-180.png">
+<link rel="icon" href="./icons/forge-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="./icons/forge-180.png">
 <!-- Apply the chosen theme, the seat and the last hero's class before the
      stylesheet paints, or a candlelight user gets one parchment flash on
      every load and a wizard gets the house style. ui/theme.js and
@@ -26,16 +26,20 @@ document.documentElement.dataset.class=c}catch(e){}</script>
      again. A lost script means nothing of the app ran, so the page itself is
      loaded again, once the server answers and three times at most; after that,
      and when Loading goes on too long, there is a button. app.js says when it
-     has started. Plain old script: it has to run where nothing else did. -->
-<script>(function(){var K='toonanvil.loads',n=0,up=false,late;
+     has started. A screen that is still being read stands under that button and
+     not in its place: it had no page to come to, and never came. Plain old
+     script: it has to run where nothing else did. -->
+<script>(function(){var K='toonanvil.loads',n=0,up=false,late,box;
 try{n=Number(sessionStorage.getItem(K))||0}catch(e){n=9}
 function say(words){var v=document.getElementById('view');if(up||!v)return;
-v.innerHTML='<div class="panel accent"><h3>'+words+'</h3><p>Nothing you saved is gone.</p>'
-+'<div class="btnrow"><button class="act" type="button">Try again</button></div></div>';
-v.querySelector('button').onclick=function(){location.reload()}}
+if(!v.querySelector('[data-rendered]'))v.innerHTML='';
+if(box)box.remove();box=document.createElement('div');box.className='panel accent';
+box.innerHTML='<h3>'+words+'</h3><p>Nothing you saved is gone.</p>'
++'<div class="btnrow"><button class="act" type="button">Try again</button></div>';
+box.querySelector('button').onclick=function(){location.reload()};v.prepend(box)}
 function reload(){fetch(location.href,{cache:'no-store'}).then(function(r){if(!r.ok)throw r;
 sessionStorage.setItem(K,n+1);location.reload()}).catch(function(){setTimeout(reload,2000)})}
-window.__toonStarted=function(){up=true;clearTimeout(late);
+window.__toonStarted=function(){up=true;clearTimeout(late);if(box)box.remove();
 try{sessionStorage.removeItem(K)}catch(e){}};
 late=setTimeout(function(){say('This is taking a long time')},20000);
 window.addEventListener('error',function(e){var t=e.target,c;if(!t)return;
@@ -48,24 +52,36 @@ if(t.tagName==='SCRIPT'&&!up){say('Part of the page was lost on the way');if(n<3
      for the DM. -->
 <script>(function(){var dm=document.documentElement.dataset.seat==='dm';
 if(dm&&!/^(#|#dm|#dm-stage)?$/.test(location.hash))return;
-var list=dm?`modes/dm/screen-mode.js core/pages.js core/screen.js modes/dm/runner.js ui/map.js modes/dm/stage.js
-modes/dm/quests.js modes/dm/tonight.js modes/dm/days.js modes/dm/reveal.js modes/dm/social.js
-modes/dm/strikes.js modes/dm/shared.js modes/dm/screen-parts.js modes/dm/screen-main.js
-modes/dm/screen-scene.js modes/dm/screen-campaign.js modes/dm/screen-model.js
-modes/dm/screen-things.js core/scene-things.js modes/dm/side.js modes/dm/desk-keys.js
-modes/dm/row-menu.js modes/dm/suggested.js core/adventure.js core/combatant.js modes/dm/trades.js
-modes/dm/board.js modes/dm/fightdesk.js modes/dm/party.js modes/dm/hidden.js core/providers.js
-modes/dm/soundboard.js modes/dm/look.js core/speak.js core/reveal.js core/quests.js core/prep.js
-modes/dm/callit.js core/timeline.js core/ties.js core/social.js core/scenes.js core/calendar-text.js
-core/strikes.js modes/dm/landing.js ui/beside.js ui/prose.js modes/dm/adventure-pages.js
-core/portraits.js ui/words.js core/suggestions.js modes/dm/book-data.js homebrew/parse-content.js
-core/hand.js modes/dm/adventure.js core/words.js core/giving.js core/shelf.js modes/dm/founding.js
+var list=dm?`modes/dm/screen-mode.js core/pages.js core/heights.js modes/dm/heights.js core/screen.js
+modes/dm/runner.js ui/map.js modes/dm/stage.js modes/dm/quests.js modes/dm/tonight.js
+modes/dm/days.js modes/dm/reveal.js modes/dm/social.js modes/dm/strikes.js modes/dm/shared.js
+modes/dm/screen-parts.js modes/dm/screen-main.js modes/dm/screen-scene.js
+modes/dm/screen-campaign.js modes/dm/screen-model.js modes/dm/helper.js modes/dm/screen-things.js
+core/scene-things.js modes/dm/side.js modes/dm/desk-keys.js modes/dm/row-menu.js modes/dm/columns.js
+modes/dm/desk-fit.js modes/dm/desk-read.js modes/dm/pointing.js modes/dm/suggested.js
+modes/lobby/close.js modes/dm/wind-down.js ui/life-row.js modes/dm/voice.js modes/dm/bring-in.js
+core/ties.js core/adventure.js core/combatant.js modes/dm/trades.js modes/dm/board.js
+modes/dm/fightdesk.js modes/dm/party.js modes/dm/hidden.js core/providers.js modes/dm/soundboard.js
+modes/dm/look.js core/speak.js core/reveal.js core/quests.js core/prep.js modes/dm/callit.js
+core/timeline.js core/social.js core/scenes.js core/calendar-text.js core/strikes.js
+modes/dm/landing.js ui/beside.js modes/dm/draft-keys.js modes/dm/fight-bar.js modes/dm/fighter.js
+modes/dm/get-ready.js core/fit.js ui/prose.js modes/dm/talk-web.js modes/dm/lots.js
+modes/dm/region.js core/play-works.js modes/dm/helper-offers.js modes/dm/long-work.js
+modes/dm/after.js core/portraits.js core/book-voice.js ui/words.js modes/lobby/begin.js
+modes/dm/spoken-note.js modes/dm/picked.js modes/dm/adventure-pages.js core/suggestions.js
+modes/dm/book-data.js core/life.js core/campaign-works.js modes/dm/campaign-acts.js
+modes/dm/whole-check.js core/shelf.js core/books-read.js ui/clock-row.js modes/dm/founding.js
+homebrew/parse-content.js core/hand.js core/nextsession.js modes/lobby/invite.js
+modes/dm/next-form.js ui/web.js core/book-works.js modes/dm/generators.js core/recap.js
+core/words.js core/spoken.js modes/dm/adventure.js core/campaign-file.js version.js core/passing.js
+core/giving.js ui/qr.js modes/dm/bench.js ui/vendor/qrcodegen.js homebrew/adapters.js
 data/compendium/glossary.json data/compendium/magic-items.json data/compendium/monsters.json
 data/dm-tables.json`
-:`modes/now/now.js modes/sheet/sheet.js core/heroacts.js modes/sheet/rollmode.js core/casting.js
-core/spellcast.js modes/sheet/agree.js modes/sheet/heal.js modes/sheet/cast.js modes/sheet/extras.js
-modes/sheet/use.js modes/sheet/craft.js core/materials.js core/sorcery.js core/charges.js
-data/compendium/spells.json`;
+:`modes/now/now.js modes/sheet/sheet.js modes/fight/phone.js modes/sheet/rollmode.js
+modes/sheet/agree.js modes/sheet/heal.js modes/sheet/cast.js modes/sheet/phone.js
+modes/sheet/extras.js modes/sheet/use.js modes/sheet/craft.js ui/checks.js ui/commands.js
+ui/frame.js modes/fight/room.js core/sorcery.js core/commands.js ui/forecast.js core/charges.js
+ui/fight-begins.js data/compendium/spells.json`;
 list.split(/\s+/).forEach(function(f){
 var l=document.createElement('link');l.href='./'+f;
 if(/json$/.test(f)){l.rel='preload';l.as='fetch';l.crossOrigin=''}else l.rel='modulepreload';
@@ -76,6 +92,10 @@ document.head.append(l)})})()</script>
 <link rel="stylesheet" href="./modes/table/shared.css">
 <link rel="stylesheet" href="./modes/sheet/sheet.css">
 <link rel="stylesheet" href="./modes/fight/fight.css">
+<link rel="stylesheet" href="./ui/frame.css">
+<link rel="stylesheet" href="./ui/frame-story.css">
+<link rel="stylesheet" href="./ui/frame-party.css">
+<link rel="stylesheet" href="./ui/frame-pack.css">
 <link rel="stylesheet" href="./modes/build/build.css">
 <link rel="stylesheet" href="./modes/combat/combat.css">
 <link rel="stylesheet" href="./modes/dm/dm.css">
@@ -161,12 +181,21 @@ document.head.append(l)})})()</script>
 <link rel="modulepreload" href="./core/itemkind.js">
 <link rel="modulepreload" href="./core/deeds.js">
 <link rel="modulepreload" href="./ui/deeds-desk.js">
+<link rel="modulepreload" href="./ui/layers.js">
+<link rel="modulepreload" href="./core/heroacts.js">
+<link rel="modulepreload" href="./core/casting.js">
+<link rel="modulepreload" href="./core/spellcast.js">
+<link rel="modulepreload" href="./core/materials.js">
+<link rel="modulepreload" href="./core/forecast.js">
+<link rel="modulepreload" href="./core/foeodds.js">
+<link rel="modulepreload" href="./ui/logo.js">
+<link rel="modulepreload" href="./core/worldtime.js">
 </head>
 <body>
 <div id="app">
   <div id="chrome" class="chrome">
     <header class="topbar">
-      <div class="brand">Toon<em>Anvil</em></div>
+      <div class="brand logo" role="img" aria-label="Toon Anvil"></div>
       <button id="seat" class="seat-plaque" type="button"></button>
       <div id="standing" class="standing" role="group" aria-label="How the DM's screen stands" hidden></div>
       <button id="find" class="find-open" type="button" title="Find anything (Ctrl+K or /)"

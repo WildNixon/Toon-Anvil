@@ -1,13 +1,13 @@
 /**
  * The right side of the DM's desk, the same on every tab: what waits for the
- * DM, what they looked up, the party with what they notice, the dice, and the
+ * DM, the helper, what they looked up, the party with what they notice, the dice, and the
  * tools that are used now and then, folded.
  *
  * Nothing here is a second copy. The fight's own questions are fightdesk.js, a
  * trade is ui/trade.js, the table's levers and the voices are stage.js.
  */
 
-import { el, getState } from '../../core/store.js';
+import { el, getState, keepsPlace } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import { card, shows, trades } from '../../ui/trade.js';
 import { besidePlace } from '../../ui/beside.js';
@@ -20,8 +20,17 @@ import { hiddenPanel } from './hidden.js';
 import { readyList } from './reveal.js';
 import { suggestedPanel } from './suggested.js';
 import { deskTools } from './stage.js';
-import { fold } from './screen-parts.js';
+import { isAway } from '../../core/campaign.js';
+import { takeOutButton } from './wind-down.js';
+import { btn, fine, fold } from './screen-parts.js';
 import { wordsPanel } from '../../ui/words.js';
+import { startSession } from '../lobby/begin.js';
+import { askAndClose } from '../lobby/close.js';
+import { helperCard } from './helper.js';
+import { spokenNote } from './spoken-note.js';
+import { nameOf } from './pointing.js';
+import { sideWaits } from './columns.js';
+import { reads } from './desk-read.js';
 
 /** Everything somebody waits for an answer to. On Combat the fight's own stand with the fight. */
 function waiting(S, tab) {
@@ -46,27 +55,58 @@ function waiting(S, tab) {
     const n = open.length + (tab === 'combat' ? 0 : asked) + (said ? 1 : 0);
     many.textContent = String(n);
     many.hidden = !n;
+    // Whoever waits comes before the helper, and with nobody the helper is first (screen.css).
+    host.toggleAttribute('data-waits', Boolean(n));
     none.hidden = Boolean(n);
+    sideWaits(n);              // folded away, the side still says so
   });
   return host;
+}
+
+/** The evening itself, on Main: it begins and ends here as it does in the Lobby. */
+function tonight(S) {
+  if (!S.campaign) return null;
+  const away = isAway(S.campaign);
+  const on = session.isOpen() && session.started();
+  return el('section', { class: 'desk-tonight', 'aria-label': 'Tonight' }, el('h2', { class: 'desk-side-name' }, 'Tonight'),
+    away ? takeOutButton(S, 'scr:back') : on ? btn('Close the table', () => S.act(() => askAndClose(S.campaign, 'screen')), { keep: 'scr:close' }) : btn('Start the session', () => S.act(() => startSession('screen')), { keep: 'scr:start' }),
+    fine(away ? 'It is put away. No session starts in it before it is out again.' : on ? 'What was not used goes on the next prep sheet, and you can write the recap.' : session.isOpen() ? 'Everybody leaves the Lobby with you.' : 'It opens the table too. The code for the players is under Get ready.'));
 }
 
 /** The Stage's tools, made once for each drawing: Combat has one of them, the side the rest. */
 export const toolsFor = (S, onCampaign) => deskTools({ ctx: S.ctx, campaign: S.campaign, npcs: S.people, redraw: S.redraw, onCampaign });
 
+/** The party, a hero to a line. Their names show their numbers. */
+function party(heroes, S) {
+  const panel = el('div', { class: 'desk-party' }, partyPanel(heroes, S.ctx.sources(), { packs: true, saves: false }));
+  panel.querySelectorAll('.party-who').forEach((cell, i) => {
+    const tag = cell.querySelector('.hero-tag');
+    const name = nameOf('hero', heroes[i].id, [...tag.childNodes], { class: 'hero-tag', keep: `hero:${heroes[i].id}` });
+    if (tag.dataset.class) name.dataset.class = tag.dataset.class;
+    tag.replaceWith(name);
+    cell.removeAttribute('title');       // it is among the numbers
+  });
+  return panel;
+}
+
 export function deskSide(S, tab, tools) {
   const heroes = getState().characters || [];
-  return el('aside', { class: 'desk-side', 'aria-label': 'Beside the work' },
+  return keepsPlace(`desk-side:${tab}`, el('aside', { class: 'desk-side', 'aria-label': 'Beside the work' },
     waiting(S, tab),
-    besidePlace(),
+    helperCard(S, tab),
+    spokenNote(S),
+    tab === 'main' ? tonight(S) : null,
+    // On a large screen it stands with what is read.
+    reads(S) ? null : besidePlace(),
     session.isOpen() && fight.started ? doneStrip(fight.round || 0, fight.fightId) : null,
     // Who hides, and what each foe makes of it.
     hiddenPanel(heroes, { foes: fight.combatants, statOf: (c) => (c.kind === 'pc' ? null : desk.statOf(c, S.ctx.monsters)), laid: lain, redraw: S.redraw }),
-    el('div', { class: 'desk-party' }, partyPanel(heroes, S.ctx.sources(), { packs: true, saves: false })),
+    party(heroes, S),
     session.isOpen() ? fold('dice', 'Dice', diceRail(heroes), true) : null,
     session.isOpen() ? fold('words', 'Words', wordsPanel(), true) : null,
     tools.table,
-    S.campaign ? readyList(S.campaign) : null,
+    // The world has it in the middle.
+    S.campaign && S.height?.h !== 'world' ? readyList(S.campaign) : null,
     fold('ambience', 'Ambience', tools.ambience),
-    fold('voice', 'Voice', tools.voice));
+    fold('voice', 'Voice', tools.voice)));
 }

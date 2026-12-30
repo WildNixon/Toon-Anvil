@@ -25,7 +25,7 @@ import * as session from '../../core/session.js';
 import { castOf, setShown, writePerson } from '../../core/campaign.js';
 import { standingWords } from '../../core/regard.js';
 import { tiesOf } from '../../core/ties.js';
-import { capabilities, dealFor, generateText, onTerms } from '../../core/providers.js';
+import { capabilities, dealFor, generateText, goesOut, onTerms } from '../../core/providers.js';
 import {
   attitudeOf, byHand, catchClaim, cueAsk, cueFor, cueKept, cueTooLong, endOf, hidden, inWords, isOver, openScene, playTurn, preview, rankReplies,
   readShort, standing, tagsOf, takeBack, bandOf,
@@ -35,6 +35,7 @@ import {
 } from '../../core/scenes.js';
 import { oneAtATime, secondTap } from '../../ui/taps.js';
 import { homeOf } from './trades.js';
+import { along, textsOfBook } from './voice.js';
 
 const LONG = 200;
 const TITLE = 120;
@@ -146,11 +147,14 @@ async function readOnce() {
   // Not waited for: it asks other programs whether they are there.
   capabilities().then((c) => {
     const deal = dealFor(c, 'social_cue');
-    if (local !== Boolean(deal && !deal.paid)) { local = !local; paintTalks(); }
+    if (local !== Boolean(deal && !goesOut(deal))) { local = !local; paintTalks(); }
   }, () => {});
 }
 
-const paintTalks = () => repaint('data-talk');
+// The picture over the talk (talk-web.js) has whoever speaks in the middle.
+const paintTalks = () => { repaint('data-talk'); repaint('data-talk-web'); };
+/** Who is on stage: the id of the one who speaks in the talk that is on, or null. */
+export const onStage = () => liveOnes()[0]?.speaker || null;
 
 /** An end changes the people and a faction. This window is not told of what it saved itself. */
 async function lookAgainAtPeople() {
@@ -639,6 +643,42 @@ function head(scene) {
       el('strong', { 'data-talk-patience': patience }, `Patience ${patience} of 5`), ` ${bandOf(patience, rules).name.toLowerCase()}`));
 }
 
+/** What the one who speaks does now: { key, mine, turn }. */
+function cueOf(scene) {
+  const t = lastTurn(scene);
+  const key = `${scene.id}:${t?.n || 0}:${scene.speaker}`;
+  return { key, turn: t, mine: view.said?.key === key ? view.said : t?.replies?.[scene.speaker] || null };
+}
+
+/** For the helper (helper-offers.js): that line, what a model is asked to say it another way, and where the answer goes. Null when there is none. */
+export function cueNow() {
+  const [scene] = liveOnes();
+  if (!scene || !rules || isOver(scene)) return null;
+  const { key, mine } = cueOf(scene);
+  return mine ? { name: nameOf(scene, scene.speaker), ask: cueAsk(scene, scene.speaker, mine.cue, rules), at: { key, move: mine.move } } : null;
+}
+/** Put these words in its place. False when the talk has gone on since. */
+export async function keepCue(at, text) {
+  const [scene] = liveOnes();
+  const cue = cueKept(text);
+  if (!scene || !cue || cueOf(scene).key !== at.key) return false;
+  const { turn } = cueOf(scene);
+  if (turn) { await keepReply(scene, turn.n, scene.speaker, { move: at.move, cue }); return true; }
+  view.said = { key: at.key, move: at.move, cue };
+  paintTalks();
+  return true;
+}
+
+/** The talk that is on with that person now, or null. One of a single roll has no Interest to move. */
+export const talkOn = (id) => liveOnes().find((s) => s.speaker === id && !s.simple && !isOver(s)) || null;
+/** For the helper, after a session: their Interest one step up or down, as the press beside it does. */
+export async function moveInterest(id, by) {
+  const scene = talkOn(id);
+  if (!scene || !rules) throw new Error('That talk is over.');
+  gather(scene.id, { interest: by });
+  if (!await handIn(scene.id)) throw new Error('That was not saved.');
+}
+
 /** The line to play them by, how they feel, and what else they might do. */
 function whatNow(scene) {
   if (isOver(scene)) {
@@ -685,12 +725,14 @@ function anotherWay(scene, t, npc, mine) {
       view.other = { key, busy: true };
       paintTalks();
       const { maxTokens, system, prompt } = cueAsk(scene, npc, mine.cue, rules);
-      const r = await onTerms('social_cue', (agreed) => generateText({ agreed, capability: 'social_cue', maxTokens, system, prompt }))
+      const goes = along(camp, 'social_cue', { person: nameOf(scene, npc), texts: await textsOfBook(camp).catch(() => []) }, false);
+      const r = await onTerms('social_cue', (agreed, deal) => generateText({ agreed, capability: 'social_cue', maxTokens, system: goes.system(system), samples: goes.samples(deal), prompt }))
         .catch(() => ({ ok: false }));
       if (view.other?.key !== key) return;
-      const text = r.ok ? cueKept(r.text) : '';
+      const copied = r.ok ? goes.wrong(r.text, mine.cue) : '';
+      const text = r.ok && !copied ? cueKept(r.text) : '';
       view.other = text ? { key, text, cut: r.cut === true || cueTooLong(r.text) } : null;
-      if (!text) toast(r.reason || 'It wrote nothing. Try again.', 'warn');
+      if (!text) toast(copied || r.reason || 'It wrote nothing. Try again.', 'warn');
       paintTalks();
     }, { off: other?.busy }));
 }

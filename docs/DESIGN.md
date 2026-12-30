@@ -16,6 +16,19 @@ The art is ours. It takes its feeling from tabletop fantasy: heraldry, spellbook
 
 Nothing here changes a rule, a record or a permission. The one new record is the campaign's **chart board**, below.
 
+## The logo
+
+An anvil that is made of a T and an A, with a die over it, and the words Toon Anvil. The small files are in `app/assets/logo`; `design.css` (`.logo`) picks one, and `ui/logo.js` puts it on a page.
+
+- **Two dresses.** Gold and copper for a player, steel with a red die for the DM's desk. The seat decides, never the class: the logo is the same on all twelve bars.
+- **Pale and dark letters.** A bar is dark in both themes and takes the pale ones. On a page they follow the theme: the files that end in `-light` are for a light page. No plate, shadow or glow.
+- **Three shapes.** The words on one line for a bar or the head of a page, stacked for a title page, the mark alone where words do not fit.
+- **Clear space.** A quarter of its height on every side; in a bar, at least 8px.
+- **Smallest size.** With words 28px high, the mark alone 16px. Never stretched, turned or recoloured.
+- **Where.** The bar at the top, for the DM and for a player on a wide screen. On a player's phone that bar is the hero's, and the logo must not push it: there it stands on welcome, the join gate, the Lobby and Settings, and the mark takes the place of the figure while there is no hero. On the DM's phone the mark alone is in the bar.
+- **The name.** It is a picture called "Toon Anvil" for a screen reader, except where the name stands beside it.
+- **Icons.** `tools/make_icons.py` makes every icon and the Windows shortcut's from `docs/logo-mark.png`, on a dark ground, because the face of the anvil is cream.
+
 ## Players: twelve classes
 
 A class is told apart by **six things at once**, so colour is never the only one: palette, crest, page pattern, panel frame, heading face, and one line of voice.
@@ -51,7 +64,7 @@ Pixel art is for pictures: a class emblem, a thing in the pack, the land, a deed
 
 ## The DM: a working desk
 
-Calm, dense and exact. Neutral stone and slate surfaces, one oxblood accent for the main action, steel blue for links and second actions. No parchment texture, no corner ornaments, no swallow-tail labels. The brand wordmark keeps its face; every heading below it is in the sans. A short line of tooled leather along the top bar is the only decoration.
+Calm, dense and exact. Neutral stone and slate surfaces, one oxblood accent for the main action, steel blue for links and second actions. No parchment texture, no corner ornaments, no swallow-tail labels. The logo wears steel here; every heading below it is in the sans. A short line of tooled leather along the top bar is the only decoration.
 
 - Panel headings are plain sentences in 17 to 18 px. Tables use lining figures that line up.
 - What needs the DM now comes first; reference folds away.
@@ -77,7 +90,7 @@ One chart kit, drawn as SVG with the page's own colours. Charts answer a questio
 - No data gives one friendly sentence that says what will fill it. A chart never draws made-up points.
 - The kit's palettes pass the colour-blind check on every surface they are used on.
 
-**What players see** (fun first, readable at a glance on a phone): a health flask, resources as gems that empty as they are spent, the six abilities as one shape with the numbers on it, how their d20s have landed against an even die, damage dealt, taken and healed tonight, coin over the days, and the party side by side.
+**What players see** (fun first, readable at a glance on a phone): a health flask on a wide screen and the bar at the top on a phone, resources as gems that empty as they are spent, the six abilities as one shape with the numbers on it, how their d20s have landed against an even die, damage dealt, taken and healed tonight, coin over the days, and the party side by side.
 
 **What the DM controls.** Where a chart shows a value the DM owns, the DM changes it on the chart: a faction's standing, a clock, a price dial, a hero's or foe's hit points. The drag, the arrow keys and the typed number all go through the same save the old control used, so the Story and every phone follow.
 
@@ -119,4 +132,5 @@ CSS variables every surface defines: the existing tokens, plus `--heading-face`,
 - A test computes every text and control pair for the house style, the desk and all twelve classes, light and dark: 4.5 to 1 for text, 3 to 1 for controls and marks.
 - Touch targets are 44 px on a phone. Focus is always visible. Motion stops under "reduce motion".
 - No screen scrolls sideways at 360 px.
+- A player's phone is one frame (`ui/frame.js`): read at the top, look in the middle, do under the thumb. At 360 by 640 the page itself does not scroll, what is pressed on a turn is 48 px, and letters have six sizes: 13, 15, 18, 22, 27 and 34 px (`tests/test_phone_play.py`). Text boxes are 18 px there.
 - Every existing test still passes. Button words, field order and `data-` hooks that the tests use stay as they are.

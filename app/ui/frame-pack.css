@@ -1,0 +1,101 @@
+/* The rows of a phone (ui/frame.css) for the Pack and the Market. Nothing here is for a wide screen. */
+
+/* ---------- the top: the purse, and a line under it ---------- */
+.p-purse { flex: 0 1 auto; min-width: 48px; margin-left: auto; display: flex; align-items: center; gap: 6px; max-width: 58%; padding: 0 8px; white-space: normal; text-align: left; font-weight: 700; }
+.p-purse > :is(img, svg) { flex: none; }
+.p-purse > span { min-width: 0; overflow-wrap: anywhere; }
+.f-top:has(> .f-back) > .p-purse { flex-shrink: 0; max-width: 118px; font-size: 13px; }
+.f-top:has(> .f-back) > .p-purse > :is(img, svg) { display: none; }
+.frame .p-numbers { display: grid; grid-template-columns: 4fr 3fr 2fr; gap: 8px; align-items: center; min-height: 44px; margin: 0; padding: 2px 10px; border-bottom: 1px solid var(--etch); }
+.p-numbers dt { font: 500 13px/1.25 var(--ui); color: var(--muted); }
+.p-numbers dd { margin: 0; font: 700 15px/1.25 var(--ui); }
+.p-numbers .is-heavy dt { color: var(--accent-text); font-weight: 700; }
+.frame .p-where { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 0; padding: 2px 10px; border-bottom: 1px solid var(--etch); max-width: none; }
+.p-where strong { font: var(--heading-weight) 18px/1.2 var(--heading-face); color: var(--accent-text); overflow-wrap: anywhere; }
+.p-where small { flex: 1 1 0; min-width: 130px; font: 500 13px/1.25 var(--ui); color: var(--muted); }
+
+/* A page of these: the way back keeps its width, and a long name takes two lines. */
+:is(.is-shop, .is-sell, .is-trades) .f-back { flex: none; }
+:is(.is-shop, .is-sell) .f-top > .f-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; line-height: 1.1; }
+/* The quick button floats over the last line: it can be scrolled clear of it. */
+:is(.is-pack, .is-shop, .is-sell, .is-market) > .f-look::after { content: ''; display: block; height: 64px; }
+
+/* ---------- the things ---------- */
+.p-thing, .p-ware { min-height: 60px; }
+.f-row.p-thing > img, .f-row.p-ware > img { width: 32px; height: 32px; }
+.f-row-words > .p-few { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+.p-ware .p-few { -webkit-line-clamp: 2; }
+.p-marks { flex: none; display: grid; gap: 3px; justify-items: end; }
+.p-thing .item-use { display: block; min-height: 0; margin: 0; padding: 0; }
+.p-thing .item-use[hidden] { display: none; }
+.p-thing .item-charges { display: block; font: 500 13px/1.3 var(--ui); color: var(--muted); }
+.p-thing .item-charges small { display: inline; }
+.p-thing .item-charges small::before { content: '. '; }
+.p-none { padding: 16px 10px 4px; text-align: center; font-size: 15px; }
+/* Advantage that is armed stands over the list, and is not scrolled away. */
+.p-mode { padding-top: 8px; border-bottom: 1px solid var(--etch); }
+.p-mode .next-roll { margin: 0; }
+.p-mode button { min-height: 44px; }
+.p-none .art-scene { margin: 0 auto 8px; }
+.is-pack .found { margin: 8px 10px; }
+.is-pack .found > .eyebrow { font: 500 13px/1.3 var(--ui); }
+.is-pack .found input { font-size: 18px; min-height: 48px; }
+.is-pack .found .act { font-size: 15px; min-height: 48px; }
+.is-pack .f-foot { border-top: 1px solid var(--etch); align-items: center; }
+.is-pack .f-foot .f-switch { flex: 0 0 auto; }
+.is-pack .f-foot .f-switch button, .p-give { min-height: 48px; }
+.p-give { padding: 0 6px; font-weight: 700; }
+
+/* A trade that runs has a line of its own, and with none there is no line. */
+.f-say:has(> .trade-waits:empty) { display: none; }
+.f-say:has(> .trade-waits) { padding: 0 10px; background: var(--gold-soft); }
+.trade-waits .f-row { min-height: 48px; }
+.trade-waits .f-row-side { text-decoration: underline; }
+.is-trades .trades { padding: 0 10px 10px; }
+.is-trades .trades .act { min-height: 48px; font-size: 15px; }
+.is-trades .trades > .btnrow > .act { flex: 1 1 0; }
+
+/* ---------- the shops ---------- */
+.p-shops { display: grid; gap: 8px; padding: 8px 10px; }
+.p-shop { width: 100%; min-height: 84px; }
+.p-shop > .art-scene { flex: none; width: 88px; height: 48px; margin: 0; }
+.p-shop > .art-scene > img { width: 100%; height: 100%; object-fit: cover; }
+.p-shop .f-door-words small { -webkit-line-clamp: 1; }
+.p-shop .f-door-words strong { font-size: 18px; }
+.is-market .f-act, .is-shop .f-act { padding-bottom: 8px; border-top: 1px solid var(--etch); }
+.is-shop .f-foot { padding-top: 0; }
+.is-shop .f-foot button { min-height: 48px; font-size: 15px; }
+.frame.is-shop .stall-regard { margin: 8px 10px 0; font-size: 15px; }
+.p-ware s { font-weight: 500; }
+.p-ware :is(.f-row-side small) { max-width: 96px; }
+.p-ware:is(.is-dear, .is-gone) strong { font-weight: 500; }
+.p-ware.is-gone { color: var(--muted); }
+
+/* ---------- the sheets ---------- */
+.p-count { display: flex; align-items: center; justify-content: space-between; }
+.p-count button { width: 56px; height: 48px; border: 2px solid var(--ink); border-radius: 8px; background: var(--panel); color: var(--ink); font: 700 22px/1 var(--ui); cursor: pointer; }
+.p-count button:disabled { border: 2px dashed var(--line); color: var(--muted); cursor: default; }
+.p-count output { font: 700 27px/1 var(--ui); }
+.p-own > *, .p-own p { margin: 0; }
+.p-own p, :is(.is-pack, .is-shop, .is-sell, .is-market, .is-trades) :is(.f-lead, .p-none) { font-family: var(--ui); }
+.p-own .p-says { font: 500 15px/1.35 var(--ui); }
+.p-own .p-more > .act, .p-own .p-away > .act { flex: 1 1 0; min-height: 48px; min-width: 88px; padding: 4px 8px; font-size: 15px; }
+.p-own .p-away { padding-top: 10px; border-top: 1px solid var(--etch); }
+.p-own .purse-held .coins { font-size: 18px; }
+
+@media (max-width: 980px) {
+  :root[data-seat='player'] .action-sheet:has(.p-own, .trade-form, .trade-one) { font-size: 15px; }
+  :root[data-seat='player'] .action-sheet:has(.p-own, .trade-form, .trade-one) :is(p, label, summary, input, select) { font-size: 15px; }
+  :root[data-seat='player'] .action-sheet:has(.p-own, .trade-form, .trade-one) :is(small, .eyebrow) { font-size: 13px; }
+  :root[data-seat='player'] .action-sheet:has(.p-own, .trade-form, .trade-one) .sheet-act { min-height: 48px; font-size: 18px; }
+  :root[data-seat='player'] .action-sheet:has(.p-own, .trade-form, .trade-one) .act:not(.sheet-act) { min-height: 48px; font-size: 15px; }
+  :root[data-seat='player'] .action-sheet:has(.trade-form) :is(input, select, h4) { font-size: 18px; }
+  :root[data-seat='player'] .trade-coins label { font-size: 13px; }
+  :root[data-seat='player'] .trade-thing input[type='checkbox'] { width: 24px; height: 24px; }
+  :root[data-seat='player'] .p-own :is(.item-about, .item-facts, .item-text, .item-note, .haggle, .item-charges, .purse-adjust) { font-size: 15px; }
+  :root[data-seat='player'] .p-own .item-note-edit textarea { width: 100%; font-size: 18px; }
+  :root[data-seat='player'] .p-own .haggle strong { font-size: 18px; }
+  :root[data-seat='player'] .p-own .haggle-ways { flex-direction: column; }
+  :root[data-seat='player'] .p-own .haggle-ways button { width: 100%; }
+  :root[data-seat='player'] .p-own .purse-adjust :is(input, select) { min-height: 48px; font-size: 18px; }
+}

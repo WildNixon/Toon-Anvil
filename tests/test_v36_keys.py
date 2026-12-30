@@ -477,7 +477,7 @@ class WhoDoesWhat(Kept, LiveServer):
                          [("npc_voice", "ink/quill-1", 1.23, False), ("npc_portrait", "paint/brush", 4.56, False)])
         jobs = self.get("/api/providers").body["jobs"]
         self.assertEqual(jobs["npc_portrait"], {"service": "openrouter", "model": "paint/brush", "name": "Paint: Brush", "cents": 4.0})
-        self.assertAlmostEqual(jobs["npc_voice"]["cents"], 0.204)      # 120 in at 2, 180 out at 10 dollars a million
+        self.assertAlmostEqual(jobs["npc_voice"]["cents"], 0.35)       # 850 in at 2, 180 out at 10 dollars a million
 
     def test_automatic_never_buys_a_picture_and_no_request_can(self):
         for s in NAMES:
@@ -565,15 +565,15 @@ class WhoDoesWhat(Kept, LiveServer):
         self.assertEqual([r["id"] for r in ask("npc_voice", "openai")], ["gpt-4o-mini", "gpt-6-luna"])
         self.assertEqual([r["id"] for r in ask("npc_portrait", "openai")], ["gpt-image-2.5-flare"])
         self.assertEqual([r["name"] for r in ask("npc_voice", "anthropic")], ["Claude Haiku 5.5"])
-        self.assertAlmostEqual(ask("npc_voice", "anthropic")[0]["cents"], 0.0102)
+        self.assertAlmostEqual(ask("npc_voice", "anthropic")[0]["cents"], 0.0175)
 
     def test_claude_and_openai_are_asked_as_they_want_it(self):
         self.give("anthropic")
         self.give("openai")
         self.assertTrue(self.voice(maxTokens=220).body["ok"])
         _w, _p, _k, body = self.box.asked[-1]
-        self.assertEqual((body["model"], "temperature" in body, body["output_config"]), ("claude-sonnet-5-6", False, {"effort": "low"}))
-        self.assertAlmostEqual(self.ledger()[-1]["cents"], 0.22)       # 100 in, 200 out
+        self.assertEqual((body["model"], "temperature" in body, body["output_config"]), ("claude-haiku-5-5", False, {"effort": "low"}))
+        self.assertAlmostEqual(self.ledger()[-1]["cents"], 0.011)      # 100 in, 200 out, on the rung Quick
         self.choose("npc_voice", "openai", "gpt-6-luna")
         self.assertTrue(self.voice().body["ok"])
         self.assertNotIn("max_tokens", self.box.asked[-1][3])
@@ -830,7 +830,11 @@ class TheCapHolds(Kept, LiveServer):
         res = self.buy("/api/image", face)
         self.assertEqual((res.status, "gives no price" in res.body["error"], self.box.asked), (402, True, []))
         self.assertEqual(self.keys({"name": connectors.CAP, "remove": True}).status, 200)
-        self.assertEqual(self.buy("/api/image", face).status, 200)
+        # Without a cap it goes, once the DM has said yes a second time: it may cost more than a press is meant to.
+        res = self.buy("/api/image", face)
+        self.assertEqual((res.status, res.body["askTwice"], res.body["cents"], len(self.box.asked)), (409, True, None, 0))
+        agreed = {**self.terms("/api/image", face), "twice": {"cents": None}}
+        self.assertEqual(self.post("/api/image", {**face, "agreed": agreed}).status, 200)
 
     def test_a_call_nobody_answered_is_written_down_as_not_known(self):
         self.choose("npc_portrait", "openrouter", "paint/brush")
@@ -1010,7 +1014,7 @@ class OnTheScreen(Kept, words.Screens):
         self.press(page, "Try it", "[data-card='openrouter']")
         self.shows(page, "$4.20 is left on it.", "[data-card='openrouter']")
         self.pick(page, "npc_voice", "openrouter", "quill", "Ink: Quill One")
-        self.shows(page, "about 0.2 cents a use", "[data-card='job-npc_voice']")
+        self.shows(page, "about 0.3 cents a use", "[data-card='job-npc_voice']")
         self.pick(page, "npc_portrait", "openrouter", "brush", "Paint: Brush")
         self.shows(page, "about 4 cents a picture", "[data-card='job-npc_portrait']")
         self.box.asked.clear()
@@ -1018,7 +1022,7 @@ class OnTheScreen(Kept, words.Screens):
         page.wait_for_selector("main [data-rendered='dm-world'] button:visible")
         page.locator("main button", has_text="Improvise").first.click()
         page.locator("button", has_text="Roll everything").first.click()
-        self.shows(page, "and nothing you wrote")
+        self.shows(page, "and nothing else")
         page.evaluate("() => { const b = [...document.querySelectorAll('button')].find((n) => n.textContent === 'Give them a voice'); b.click(); b.click(); }")
         self.shows(page, "Rain on the quay.")
         page.evaluate("() => { const b = [...document.querySelectorAll('button')].find((n) => n.textContent === 'Draw a portrait (about 4 cents)'); b.click(); b.click(); }")
@@ -1208,7 +1212,8 @@ class Ollama(Kept, LiveServer):
     def jobs(self):
         got = [c["id"] for c in connectors.catalogue()["capabilities"] if "ollama" in (c.get("providers") or [])]
         self.assertGreaterEqual(set(got), {"social_cue", "session_recap", "npc_voice", "connector_test"})
-        return got
+        # Those that read a whole chapter or book go by /api/lot (test_helper_books).
+        return [j for j in got if j not in ("dm_chapter_draft", "dm_book_holes", "campaign_check")]
 
     def test_ollama_with_no_words_is_no_answer(self):
         for said in ({"response": ""}, {"response": " \n "}, {}, {"response": None}, {"response": 7}):

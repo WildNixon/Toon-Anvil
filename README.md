@@ -19,9 +19,10 @@ enforcing who may see and change what.
 It runs entirely on your machine. No account, no upload, no network beyond
 your own wifi. Writing help, portraits and sound are optional connectors,
 priced and explained before you commit a key. What you write leaves the
-machine only when you choose a paid service for a job and say yes: a recap, a
-portrait, or the few words you type for a monster, an item, a map, a picture or a
-sound. Your homebrew and the pages of your books are not sent to a paid service.
+machine only when you choose a paid service for a job and say yes: a portrait,
+or the few words you type for a monster, an item, a map, a picture or a sound. A
+recap and parts of your books can go too, but both are off until you turn them on
+in Settings, and each press names who gets it and for how much.
 
 **On Windows:** [download the ZIP](https://github.com/WildNixon/Toon-Anvil/archive/refs/heads/main.zip),
 extract it, and double-click **1-INSTALL-Toon-Anvil**. On macOS and Linux:
@@ -70,9 +71,10 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.16.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.18.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
-3.13 to 3.15 gave the DM one screen for the whole evening and the players an app
+3.18 takes the DM's screen from the first book to the last session and gives it a
+helper that writes like your book. 3.13 to 3.15 gave the DM one screen for the whole evening and the players an app
 with five places, made the fight open by itself on every phone, and let a table
 call for checks, use its own species and classes, and change some rules. It has
 been tried with simulated game nights. No table of people has played a night with
@@ -89,7 +91,7 @@ What is not finished, in one list, with the order and how far each thing is:
 | **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance (one, or all of a book at once), play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
 | **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour, once you have measured the reference corpus again (see the limits below). |
 | **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. Species, backgrounds, feats and whole classes of your own, and spells you make. |
-| **The encounter room** | Opens by itself on each phone when the DM rolls initiative, in the place of Now: the turn order, your hit points, attacks, spells, what you can spend, potions, checks and saves, your reaction, and what the DM asks. It says how the fight went and leads back. |
+| **The encounter room** | Opens by itself on each phone when the DM rolls initiative, in the place of Now: the turn order, everybody in one scene, your three commands with what each will do, your odds against the foe you aim at as far as the DM shows them, what you can spend, potions, checks and saves, your reaction, and what the DM asks. It says how the fight went and leads back. |
 | **Now and Hero** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. A thing the DM has not said the truth of is only its look. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. A card for the talk that is on. |
 | **Combat** | Encounters, initiative order, adding your character, SRD monsters, or custom combatants. |
 | **Market** | The shops the DM has opened, at SRD prices with per-shop variance. Only the DM makes a shop. Every thing says what it is and does. Goods that were sold come in again as the days pass, more often in a city than in a hamlet, and what the party buys up gets dearer for a while. A hero haggles by Persuasion, Intimidation or Deception, as far as the DM allows. A shop that likes the party charges less and shows what it keeps under the counter, and good custom can raise its regard by one step. |
@@ -163,7 +165,7 @@ bundled as woff2, no CDN. [docs/DESIGN.md](https://github.com/WildNixon/Toon-Anv
 plaque** in the top bar says which at all times. Solo,
 clicking the plaque flips the app; at a table it is a lock, because the
 table decides. The Hero app has five places at the foot of a phone: **Now**, **Hero**,
-**Pack**, **Story** and **Party**. Build stands behind the hero's name when the
+**Pack**, **Story** and **Party**. On a phone each is one screen that does not scroll away, with the rest behind doors, and a command is made ready before it is rolled. Build stands behind the hero's name when the
 forge is open or a level-up waits. While the DM's fight is on, **Now** becomes **Fight**. Alone, **Combat** has the
 place of Party. The **hero ribbon** follows you everywhere: name, HP bar with quick damage/heal, AC,
 conditions, character switcher, its damage the same engine rule as the
@@ -263,8 +265,8 @@ screen, and **See it as a player** shows what one player has on their phone.
 
 | Screen | What it shows |
 |---|---|
-| **Screen** | A whole evening on one screen, for any campaign, in five tabs. **Main** has the numbers: how the party stands, how the fight would go, who hits whom, what a check's chances are, and the rules at a glance. **Combat** has the fight and the foes of the scene. **Out of combat** has the words to read aloud, checks, traps, the road, treasure, a map and a sound. **Talk** has the talk and the people of the scene. **Campaign** has the chapters, clocks, counters and house rules. All of it is read out of the adventure you brought in. **Set up** shows what the book leaves open, with something to fill it, from the app or from a model on your computer. **Run** shows only what you kept. The switch stands beside "Dungeon Master" on every page. |
-| **Deck** | The campaign as a control panel. The in-game **day** and its **weather** (computed from the campaign's seed — deterministic, so every screen derives the same sky and any day is recomputable), **clocks** (pressure that fills a segment at a time — tie one to the calendar and every day advances it; public ones show on the players' strip, secret ones are stripped by the server), the **interactive map** (drop the setting's image; pan, zoom, pin locations, factions, quests and the party; reveal pins one by one), **factions** with standings set on the chart and named from Hostile to Revered, public toggles and SECRET agendas plus a standing-over-days chart; when one moves, the Deck asks whether those tied to it move too, and only the DM is asked, and the **economy**: a price per region, set on its chart, that the players' Market actually charges — change it and their open screens re-price, live. The **chart board** holds the charts of the campaign: the DM chooses what each one asks, and which the players can see. Also ingests a setting document: split by headings, file each section as a region, faction, NPC or lore with one click. |
+| **Screen** | A whole campaign on one screen, in five tabs. The row over them knows the step you are at, from bringing the book in to putting the campaign away, and its button does the next thing. While a session runs, a second row is the clock of the world. **Main** has the numbers: how the party stands, how the fight would go, who hits whom, what a check's chances are, and the rules at a glance. **Combat** has the turn order, the fight and the foes of the scene, with one small menu for each fighter. **Out of combat** has the words to read aloud, checks, traps, the road, treasure, a map and a sound. **Talk** has the talk and the people of the scene. **Campaign** has three heights: the world, a region, a place. All of it is read out of the adventure you brought in. **Set up** shows what the book leaves open, with something to fill it, from the app or from the **helper**, whose card stands on every tab. **Run** shows only what you kept. The switch stands beside "Dungeon Master" on every page. |
+| **Deck** | The campaign as a control panel. It stands on the Screen now, under Campaign, The world. The in-game **day** and its **weather** (computed from the campaign's seed — deterministic, so every screen derives the same sky and any day is recomputable), **clocks** (pressure that fills a segment at a time — tie one to the calendar and every day advances it; public ones show on the players' strip, secret ones are stripped by the server), the **interactive map** (drop the setting's image; pan, zoom, pin locations, factions, quests and the party; reveal pins one by one), **factions** with standings set on the chart and named from Hostile to Revered, public toggles and SECRET agendas plus a standing-over-days chart; when one moves, the Deck asks whether those tied to it move too, and only the DM is asked, and the **economy**: a price per region, set on its chart, that the players' Market actually charges — change it and their open screens re-price, live. The **chart board** holds the charts of the campaign: the DM chooses what each one asks, and which the players can see. Also ingests a setting document: split by headings, file each section as a region, faction, NPC or lore with one click. |
 | **World** | The prep: bestiary, encounter builder, treasure hoards, shops for the party, the **drawer** of things you made, spells, improv generators, rules reference — behind sub-tabs, each with its own search. Nothing here redraws off the live feed, so a half-typed search survives a player's die roll. |
 | **Prep** | The next session: a sheet of eight short steps that opens beside the fight, a recap drafted from what players may know, and the date, with who is coming. |
 | **World book** | Everybody and everything written down: people, factions, places, lore, quests, handouts and events, linked to each other. Each text says who can read it, and **Reveal** shows it to everybody or to chosen heroes. New things start hidden. Also here: who knows whom, and the whole world out as Markdown notes and back in. |
@@ -319,6 +321,13 @@ standard failure modes at once — a key sitting in `localStorage` where any
 injected script can read it, and provider CORS refusing a browser-origin
 request.
 
+**Five sizes of model.** Settings, Helpers, has five rungs: Here, Quick, Steady,
+Deep and Deepest. Each written job names its rung. On Automatic the first service
+on it that has a key does the work: Anthropic first, then OpenAI. The model on
+this computer comes last, and does it when there is no key. You can put another
+model behind a rung, or choose one for a single job. If you want a job to stay
+with Ollama although you have a key, choose Ollama for it there.
+
 The cheapest thing to add is a local model: install Ollama, pull a model, and
 the writing assistant works with no key and no cost.
 
@@ -348,14 +357,17 @@ Three rules the server enforces rather than promises:
   open the machine running the server may spend, so solo play needs nothing.
   Each paid call names the service, the model and the price that was shown, and
   the server refuses it when any of them is no longer the DM's choice.
-- **Writing jobs that carry your own words go to a local model.** Pages of a book,
-  what was said in a talk, homebrew, lore and session recaps are marked
-  `contentClass: 'user'` in the catalogue and are routed to Ollama. With no
-  local model running, those capabilities *refuse with a reason* — they never
-  quietly fall back to a hosted provider. Only the recap has a switch, off at
-  the start, that lets a service you choose do it. One gap is known: "local" is
-  read from the address only, so an Ollama model that itself runs in the cloud, or
-  a system-wide proxy, would still carry the words away.
+- **Your own words stay here until you say otherwise.** Jobs that carry pages of a
+  book, what was said in a talk, homebrew, lore or the record of an evening are
+  marked `contentClass: 'user'` in the catalogue and go to a model on this computer.
+  With none running they *refuse with a reason*, and never quietly go to a service.
+  Settings has two switches, both off at the start: one for your books, one for the
+  recaps and the record of the evenings. An Ollama on another computer counts as a
+  service. One gap is known: an Ollama model on this computer that itself runs in the
+  cloud, or a system-wide proxy, would still carry the words away.
+- **The helper writes like your book.** With each work goes how the book is written, in
+  the app's own words. Three short passages of it go too, but only with the switch for
+  books on. Every offer says so before you press.
 - **Completion length is clamped.** An unclamped integer from a request body
   is how one call becomes a hundred dollars.
 
@@ -369,11 +381,19 @@ recorded. Set a cap in Settings (or `TOON_ANVIL_BUDGET_CENTS`) and the server
 refuses a paid call that may not fit under it, or whose price nobody gives. A
 call that costs more than its price said can still go over.
 
-Nine of these jobs are built: a voice for an NPC, a smoother recap, a reaction
-said another way, a draft for what a scene leaves open, an idea for a monster, an
-item or a map, a portrait, a picture of a monster or an item, a drawn map, and a
-sound. Four are marked as not built yet: deeper tables, lore told back in two
-lines, effects read out of homebrew, and a spell in plain words.
+Two smaller limits are there from the start: one dollar for an evening (the
+last twelve hours, whether or not the table was open), and 25 cents for one press,
+above which the app asks you a second time. Both can be changed in Settings.
+
+These jobs are built: a voice for an NPC, a name, a rumour or a shop sign, what a foe does next,
+three ways on, what changed in a session, a smoother recap, a reaction said
+another way, a draft for what a scene or a whole chapter leaves open, a look
+through the book for holes, a first try at what became of everybody when a campaign
+is over, a check of every evening against the book with a last word, a fight fitted to the party, a rule in plain words, a
+question of your own, an idea for a monster, an item or a map, a portrait, a
+picture of a monster or an item, a drawn map, and a sound. Four are marked as not
+built yet: deeper tables, lore told back in two lines, effects read out of
+homebrew, and a spell in plain words.
 
 ## Playing together on one network
 

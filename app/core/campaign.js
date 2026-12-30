@@ -22,6 +22,22 @@ import { clampRepute } from '../modes/shop/pricing.js';
 /** The Deck's last-viewed campaign on THIS browser (a hint, not authority). */
 export const CAMPAIGN_KEY = 'toonanvil.campaign';
 
+/** Put away: it can be read, and the server saves nothing in it. The word is the DM's: core/life.js. */
+export const isAway = (c) => Boolean(c?.life && typeof c.life === 'object' && c.life.putAwayAt);
+/** The ones somebody can choose to play. The whole list is for what asks whose something is. */
+export const toPlay = (all) => all.filter((c) => !isAway(c));
+
+/* A DM may look at one that is put away. Which one is this browser's own, for nothing about it is saved. */
+const READ_KEY = 'toonanvil.readaway';
+const readingAway = (all) => {
+  if (!session.isDm() || session.isOpen()) return null;
+  try { const id = localStorage.getItem(READ_KEY); return (id && all.find((c) => c.id === id && isAway(c))) || null; } catch { return null; }
+};
+/** Look at a campaign that is put away, or, with nothing, no longer. */
+export function readAway(id = null) {
+  try { if (id) localStorage.setItem(READ_KEY, id); else localStorage.removeItem(READ_KEY); } catch { /* private mode */ }
+}
+
 let lastList = [];
 let listIsNew = false;   // the last read landed
 
@@ -40,7 +56,8 @@ export async function listCampaigns() {
  */
 export async function activeCampaign(list = null) {
   const c = await pickActive(list);
-  setContext({ campaignId: c?.id || null });
+  // What is rolled while the DM reads an old one is no part of it.
+  setContext({ campaignId: isAway(c) ? null : c?.id || null });
   // Nobody waits for them here: a screen that needs them hears of them from the store.
   if (list || listIsNew) placeRules(c).catch(() => {});
   return c;
@@ -106,8 +123,14 @@ export async function placeRules(c) {
 }
 
 /** The same, and nothing else follows from having asked. */
-export async function pickActive(list = null) {
-  const all = list || await listCampaigns();
+export const pickActive = async (list = null) => pickFrom(list || await listCampaigns());
+
+/** Which one of these it is. */
+export function pickFrom(every) {
+  const old = readingAway(every);
+  if (old) return old;
+  // A player hears of one that is over only when there is something of it to keep.
+  const all = toPlay(every).filter((c) => session.isDm() || c.active || !c.life?.over);
   if (!all.length) return null;
   const flagged = all.find((c) => c.active);
   if (flagged) return flagged;
@@ -282,13 +305,15 @@ const claimMaps = (maps, campaign) => Promise.all(maps.filter((m) => !m.campaign
   .map((m) => changeMap(m.id, (now) => ({ ...now, campaignId: campaign.id }))));
 
 /** Save a new map beside `maps`. The first is shown, the rest are not, unless `shown` says. */
-export async function addMap(campaign, maps, { name, image, w, h, shown = !maps.length }) {
+export async function addMap(campaign, maps, { id: given = null, name, image, w, h, shown = !maps.length }) {
   await claimMaps(maps, campaign);
   // Random, and not made out of a name: ids travel in links.
-  const id = `map-${[...crypto.getRandomValues(new Uint8Array(14))].map((b) => (b % 36).toString(36)).join('')}`;
+  const id = given || `map-${[...crypto.getRandomValues(new Uint8Array(14))].map((b) => (b % 36).toString(36)).join('')}`;
   const map = { id, campaignId: campaign.id, name, image, w, h, pins: [],
     shown, order: maps.length ? Math.max(...maps.map((m) => m.order ?? -1)) + 1 : 0,
     createdAt: new Date().toISOString() };
+  // With an id of its own it may be there already, from another window: then it is that one.
+  if (given) return (await db.add('maps', map)).record;
   await db.put('maps', map);
   return map;
 }
@@ -350,6 +375,7 @@ export async function setActive(id) {
       await changeCampaign(c, (now) => { now.active = should; });
     }
   }
+  readAway(null);
   try { localStorage.setItem(CAMPAIGN_KEY, id); } catch { /* fine */ }
   setContext({ campaignId: id });
   const now = all.find((c) => c.id === id);

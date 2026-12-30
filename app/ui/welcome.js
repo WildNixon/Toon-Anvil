@@ -13,6 +13,7 @@
 import { el } from '../core/store.js';
 import * as session from '../core/session.js';
 import { classOf, crest } from './classes.js';
+import { logo } from './logo.js';
 
 let overlay = null;
 
@@ -54,8 +55,7 @@ export function mount({ onChoose }) {
   if (overlay) return;
 
   const card = el('div', { class: 'welcome-card', role: 'document' });
-  // The name of the app is its title, which a screen reader has said already.
-  card.append(el('img', { class: 'pixel-art wordmark', src: './assets/logo/wordmark.png', width: 208, height: 118, alt: '' }), el('h2', {}, 'Well met.'));
+  card.append(logo('stacked'), el('h2', {}, 'Well met.'));
   card.append(el('p', {}, 'Who holds this device at the table?'));
 
   const choices = el('div', { class: 'seat-cards' });

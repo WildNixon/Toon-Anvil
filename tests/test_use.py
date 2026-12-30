@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 
 import tests.test_link as link
+from tests import _phone_pack as pack
 from tests.test_link import Browser, hero
 from tests.test_items import NODE, ask
 
@@ -226,7 +227,7 @@ class Screens(Browser):
     def inventory(self):
         page = self.open()
         page.click("#modes [data-place='pack']")
-        page.wait_for_selector(".item:has-text('Rope')")
+        page.wait_for_selector(".p-thing:has-text('Rope')")
         return page
 
     def row(self, page, row, text):
@@ -262,8 +263,8 @@ class NoCampaign(Screens):
         self.assertEqual(page.crashed, [])
 
 
-WAND_ROW = ".item:has-text('Wand of Magic Missiles')"
-POTION_ROW = ".item:has-text('Potion of Healing')"
+WAND_ROW = ".p-thing:has-text('Wand of Magic Missiles')"
+POTION_ROW = ".p-thing:has-text('Potion of Healing')"
 
 
 class AWand(Screens):
@@ -271,8 +272,8 @@ class AWand(Screens):
         page = self.inventory()
         self.row(page, WAND_ROW, "7 of 7 charges")
         self.row(page, WAND_ROW, "1d6+1 back at dawn")
-        self.assertEqual(page.locator(".item:has-text('Rope') .item-use").count(), 0)
-        page.click("button[aria-label='Use Wand of Magic Missiles']")
+        self.assertEqual(page.locator(".p-thing:has-text('Rope') .item-use").count(), 0)
+        pack.thing(page, "Wand of Magic Missiles", "Use Wand of Magic Missiles")
         # No more than three at once, its text says.
         self.shows(page, "How many charges of Wand of Magic Missiles?", ".action-sheet")
         self.assertEqual(page.locator(".action-sheet button.sheet-act").all_inner_texts(),
@@ -288,6 +289,7 @@ class AWand(Screens):
         self.pack([{**WAND, "charges": {"left": 0, "day": 12}}, ROPE])
         page = self.inventory()
         self.row(page, WAND_ROW, "No charges until dawn")
+        pack.thing(page, "Wand of Magic Missiles")
         self.assertTrue(page.is_disabled("button[aria-label='Use Wand of Magic Missiles']"))
         desk = self.open("dm-deck", role="dm")
         self.press(desk, "Advance the day")
@@ -305,7 +307,7 @@ class AWand(Screens):
         page.click("#modes [data-place='pack']")
         self.row(page, WAND_ROW, f"{back} of 7 charges")
         # A use after the dawn writes what is left, on the new day.
-        page.click("button[aria-label='Use Wand of Magic Missiles']")
+        pack.thing(page, "Wand of Magic Missiles", "Use Wand of Magic Missiles")
         self.press(page, "1 charge", ".action-sheet")
         self.came(lambda: self.carried("wand")["charges"], {"left": back - 1, "day": 13, "campaign": "c"})
         self.assertEqual(page.crashed, [])
@@ -314,14 +316,14 @@ class AWand(Screens):
         self.pack([{**WAND, "charges": {"left": 1, "day": 12}}, ROPE])
         page = self.inventory()
         self.row(page, WAND_ROW, "1 of 7 charges")
-        page.click("button[aria-label='Use Wand of Magic Missiles']")
+        pack.thing(page, "Wand of Magic Missiles", "Use Wand of Magic Missiles")
         self.shows(page, "Spend the last charge of Wand of Magic Missiles?", ".action-sheet")
         self.shows(page, "On a 1, the wand crumbles into ashes and is destroyed.", ".action-sheet")
         self.press(page, "Cancel", ".action-sheet")
         page.wait_for_selector(".action-sheet", state="detached")
         self.assertEqual(self.carried("wand")["charges"], {"left": 1, "day": 12})
         self.assertEqual(self.story(), [])
-        page.click("button[aria-label='Use Wand of Magic Missiles']")
+        pack.thing(page, "Wand of Magic Missiles", "Use Wand of Magic Missiles")
         self.press(page, "Spend the last charge", ".action-sheet")
         self.came(lambda: self.carried("wand")["charges"], {"left": 0, "day": 12, "campaign": "c"})
         self.row(page, WAND_ROW, "No charges until dawn")
@@ -387,7 +389,8 @@ class AWand(Screens):
         self.pack([FIREBALLS, ROPE])
         page = self.inventory()
         use = "button[aria-label='Use Wand of Fireballs']"
-        self.row(page, ".item:has-text('Wand of Fireballs')", "Attune to use it")
+        self.row(page, ".p-thing:has-text('Wand of Fireballs')", "Attune to use it")
+        pack.thing(page, "Wand of Fireballs")
         self.assertTrue(page.is_disabled(use))
         # Ended on another phone between the draw and the press: the save asks again.
         page.eval_on_selector(use, "b => { b.disabled = false; b.click(); }")
@@ -396,7 +399,8 @@ class AWand(Screens):
         self.assertEqual((self.carried("fire").get("charges"), self.story()), (None, []))
         self.pack([{**FIREBALLS, "attuned": True}, ROPE])
         page = self.inventory()
-        self.row(page, ".item:has-text('Wand of Fireballs')", "7 of 7 charges")
+        self.row(page, ".p-thing:has-text('Wand of Fireballs')", "7 of 7 charges")
+        pack.thing(page, "Wand of Fireballs")
         self.assertTrue(page.is_enabled(use))
         self.assertEqual(page.crashed, [])
 
@@ -408,12 +412,12 @@ class AWand(Screens):
         page.goto(f"{self.base}/#pack")
         page.wait_for_selector("main [data-rendered='pack'] button:visible")
         page.click("#modes [data-place='pack']")
-        page.click("button[aria-label='Drink Potion of Healing']")
+        pack.thing(page, "Potion of Healing", "Drink Potion of Healing")
         self.shows(page, "The campaign could not be read")
         self.assertEqual((self.carried("pot")["qty"], self.story()), (2, []))
         self.assertEqual(page.locator(".item-charges:has-text('of 7')").count(), 0)
         lost[0] = False
-        page.click("button[aria-label='Drink Potion of Healing']")
+        pack.thing(page, "Potion of Healing", "Drink Potion of Healing")
         self.came(lambda: self.carried("pot")["qty"], 1)
         self.came(lambda: [p["day"] for p in self.story()], [12])
         self.row(page, WAND_ROW, "2 of 7 charges")
@@ -422,9 +426,9 @@ class AWand(Screens):
 class APotion(Screens):
     def test_it_is_drunk_from_the_stack_and_heals_by_its_dice(self):
         page = self.inventory()
-        self.row(page, POTION_ROW, "x2")
+        self.row(page, POTION_ROW, "\u00d72")
         self.row(page, POTION_ROW, "Heals 2d4+2")
-        page.click("button[aria-label='Drink Potion of Healing']")
+        pack.thing(page, "Potion of Healing", "Drink Potion of Healing")
         self.came(lambda: self.carried("pot")["qty"], 1)
         self.came(lambda: len(self.story()), 1)
         told = self.story()[0]
@@ -437,9 +441,9 @@ class APotion(Screens):
         self.assertEqual(told["healed"], told["roll"]["total"])
         # The chart of the evening and the deeds count the line that says healed.
         self.came(lambda: self.story("healed"), [{"target": "Kim Ironhand", "amount": told["healed"]}])
-        page.locator(POTION_ROW).filter(has_not_text="x2").first.wait_for()
+        page.locator(POTION_ROW).filter(has_not_text="\u00d72").first.wait_for()
         # The last of them: the entry goes, and the rest of the pack stays in its order.
-        page.click("button[aria-label='Drink Potion of Healing']")
+        pack.thing(page, "Potion of Healing", "Drink Potion of Healing")
         self.came(lambda: [i["id"] for i in self.disk("characters", "kim")["inventory"]], ["wand", "rope"])
         page.wait_for_selector(POTION_ROW, state="detached")
         self.came(lambda: len(self.story()), 2)
@@ -449,7 +453,7 @@ class APotion(Screens):
         self.pack([POTION], hp=27)
         page = self.open()
         page.click("#modes [data-place='pack']")
-        page.click("button[aria-label='Drink Potion of Healing']")
+        pack.thing(page, "Potion of Healing", "Drink Potion of Healing")
         self.came(lambda: self.disk("characters", "kim")["hp"]["current"], 28)
         self.came(lambda: [p["healed"] for p in self.story()], [1])
 
@@ -457,7 +461,7 @@ class APotion(Screens):
     def test_a_poison_says_what_it_does_to_who_drank_it(self):
         self.pack([POISON, ROPE])
         page = self.inventory()
-        page.click("button[aria-label='Drink Potion of Poison']")
+        pack.thing(page, "Potion of Poison", "Drink Potion of Poison")
         self.shows(page, "It harms you: you take 4d6 Poison damage and must succeed on a DC 13 Constitution saving throw")
         self.came(lambda: self.carried("poison"), None)
         self.came(self.story, [{"item": "Potion of Poison", "itemKey": "potion-of-poison", "day": 12, "usedUp": True}])
@@ -472,8 +476,10 @@ class WithNoCampaign(Screens):
         page = self.inventory()
         self.row(page, WAND_ROW, "No charges until dawn")
         page.click("#modes [data-place='hero']")
+        page.click("[data-door='rest']")
         self.press(page, "Long rest")
         self.came(lambda: self.disk("characters", "kim").get("restDay"), 1)
+        pack.shut(page)
         page.click("#modes [data-place='pack']")
         self.assertGreaterEqual(self.charges(page), 2)
         self.assertEqual(page.crashed, [])

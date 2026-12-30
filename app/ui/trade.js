@@ -38,6 +38,7 @@ let asked = null;
 let reads = 0;
 let landed = 0;
 const places = new Set();         // { node, fill, at }
+const chests = new Map();         // campaign -> what its chest was said to hold; until something moves
 
 /** Read them again and fill every place that shows them. */
 export async function readAgain() {
@@ -48,6 +49,7 @@ export async function readAgain() {
   if (mine < landed) return known;
   landed = mine;
   known = now;
+  chests.clear();
   // One made this moment is not on the page yet, and must not miss this.
   fillAll();
   return known;
@@ -229,12 +231,13 @@ export function partners(a) {
     ...(a === CHEST ? [] : [[CHEST, 'Party chest']])];
 }
 
-/** One side to choose from: things with how many of them, and coins. */
-function picker(id, bag, name, had, changed) {
+/** One side to choose from: things with how many of them, and coins. What was picked beforehand (`first`) stands first. */
+function picker(id, bag, name, had, changed, first = null) {
   const picked = new Map((had?.items || []).map((i) => [i.id, i.qty]));
   const coins = { ...(had?.coins || {}) };
   const box = el('div', { class: 'trade-pick' });
   const things = (bag.inventory || []).filter((x) => x && x.id);
+  if (first) things.sort((x, y) => Number(y.id === first) - Number(x.id === first));
   if (!things.length) box.append(el('p', { class: 'muted' }, 'No things here.'));
   // What is gone since stands here too, to be taken out.
   const gone = (had?.items || []).filter((i) => !things.some((x) => x.id === i.id));
@@ -278,10 +281,10 @@ function wrong(side, bag) {
 
 /**
  * The sheet where a trade is made (`from`, and `to` if it is known) or changed
- * (`trade`). It stays up, as it was filled in, until the thing was done or it
+ * (`trade`). `thing` is one of the first side's, to begin with. It stays up, as it was filled in, until the thing was done or it
  * is shut. Resolves true when it was done.
  */
-export function builder({ from = null, to = null, trade: t = null }) {
+export function builder({ from = null, to = null, trade: t = null, thing = null }) {
   const at = seat();
   let [a, b] = t ? t.sides.map((s) => s.hero) : [from, to];
   const title = t ? 'Change the trade' : at === 'dm' ? 'Move things' : a === CHEST || b === CHEST ? 'Party chest' : 'Trade or give';
@@ -328,13 +331,14 @@ export function builder({ from = null, to = null, trade: t = null }) {
       if (mine !== turn) return;
       bags = now;
       picks = [a, b].map((id, i) => {
-        const side = t?.sides[i];
+        const given = !t && !i && id === from && (bags[i].inventory || []).find((x) => x?.id === thing);
+        const side = given ? { items: [{ id: thing, qty: 1, name: given.name }] } : t?.sides[i];
         const name = nameOf(id, bags[i]);
         // At a table each player changes their own side and the DM both.
         if (t && at === 'player' && !speaksFor(id) && id !== CHEST) {
           return { fixed: true, box: el('p', {}, sideSays(side)), side: () => ({ ...side, coins: side.coins || {} }) };
         }
-        return picker(id, bags[i], name, side, sum);
+        return picker(id, bags[i], name, side, sum, given ? thing : null);
       });
       cols.replaceChildren(...[a, b].map((id, i) => {
         const name = nameOf(id, bags[i]);
@@ -397,6 +401,36 @@ export function tradesOf(heroId) {
   });
 }
 
+/** The one line of a hero's screen on a phone while a trade runs: whose, and who has to answer. Empty with none. */
+export function tradeLine(heroId, onMany) {
+  const box = el('div', { class: 'trade-waits' });
+  return shows(box, () => {
+    const open = known.filter((t) => running(t) && t.sides.some((s) => s.hero === heroId));
+    const [t] = [...open].sort((a, b) => Number(waitsForMe(b)) - Number(waitsForMe(a)));
+    const other = t?.sides.find((s) => s.hero !== heroId)?.name;
+    box.replaceChildren(...(t ? [el('button', { type: 'button', class: 'f-row', 'data-keep': 'trade:line', onClick: () => (open.length > 1 ? onMany() : openTrade(t.id)) },
+      el('span', { class: 'f-row-words' }, el('strong', {}, open.length > 1 ? `${open.length} trades are open` : `A trade with ${other}`), el('small', {}, stateWords(t))),
+      el('span', { class: 'f-row-side' }, waitsForMe(t) ? 'Answer' : 'Look'))] : []));
+  });
+}
+
+/** What is in the party chest, in a few words that keep themselves up to date. */
+export function chestLine(hero) {
+  const of = hero?.campaignId || null;
+  const box = el('span', {}, chests.get(of) || 'What you all share');
+  return shows(box, async () => {
+    if (chests.has(of)) { box.textContent = chests.get(of); return; }
+    try {
+      const { inventory = [], currency = {} } = await readChest(await campaignFor(hero));
+      const coin = sideWords({ coins: currency });
+      const n = inventory.length;
+      const words = n || coin.length ? [n ? `${n} thing${n === 1 ? '' : 's'}` : '', ...coin].filter(Boolean).join(', ') : 'Empty';
+      chests.set(of, words);
+      box.textContent = words;
+    } catch { /* what it said stands */ }
+  });
+}
+
 /* ---- the word that comes up ---- */
 
 const ours = new Set();           // what this screen did itself, "id/state"
@@ -441,10 +475,11 @@ function hear(first) {
 
 /** Started once, by app.js. */
 export async function listen() {
+  const feed = live.fromHere();
   asked = readAgain();
   await asked;
   hear(true);
-  live.subscribe(['trades', 'chests', 'table', 'pages'], async (news) => {
+  feed.subscribe(['trades', 'chests', 'table', 'pages'], async (news) => {
     // The stream does not know whose phone this is, so it does not say that a
     // trade changed: it says what it says of any hidden page (serve.py).
     if (!news.gap && news.changes.every((c) => c.kind === 'pages' && c.id)) return;

@@ -62,6 +62,7 @@ class OnThePhone(AtTheTable):
     def test_a_word_goes_to_one_phone_and_is_answered(self):
         kim, bo = self.open("pack", token=self.kim), self.open("table", token=self.bo)
         self.press(kim, "Later", CARD) if kim.locator(CARD).count() else None
+        bo.click("[data-door='notes']")
         bo.click("[data-words] button:has-text('Write a word')")
         bo.get_by_label("To", exact=True).select_option(label="Kim Ironhand")
         bo.get_by_label("What you say").fill("Watch the baker")

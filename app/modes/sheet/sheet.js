@@ -46,6 +46,8 @@ import { pointChoices, pointsLack, pointsOf, pointWords } from '../../core/spell
 import { forgetTry } from './agree.js';
 import { handsButton } from './heal.js';
 import { castSpell, fontButton, otherTime, ritualButton } from './cast.js';
+import { isPhone } from '../../ui/layers.js';
+import { heroPhone } from './phone.js';
 import { addedDice, deathAfterAll, extrasBar, hasMind, rollPayload, secondTry, stand, swing } from './extras.js';
 import { useRow } from './use.js';
 import { makeButton, makingPanel } from './craft.js';
@@ -60,6 +62,7 @@ export const title = 'Hero';
 const SCREENS = ['now', 'sheet', 'pack', 'fight'];
 let screen = 'sheet';
 let room = null;            // who lays the parts out, in the encounter room (modes/fight/room.js)
+let small = null;           // and on a phone, for that room and for Now (modes/fight/phone.js)
 
 let container = null;
 let unsubscribe = null;
@@ -116,14 +119,15 @@ function breakdown(parts) {
 let drawn = null;           // the last root render() finished drawing
 let redrawRail = null;      // renews the side panels and leaves the hero alone
 
-export const render = (root) => renderAs(root, 'sheet');
+export const render = (root) => renderAs(root, 'sheet', null, heroPhone);
 
 /** Is one of the three still on the page? */
 const shown = () => SCREENS.includes(container?.dataset.rendered);
 
-export async function renderAs(root, which, own = null) {
+export async function renderAs(root, which, own = null, onPhone = null) {
   screen = which;
   room = own;
+  small = onPhone;
   container = root;
   // The sheet is up already, and the hero in hand may be newer than it. The
   // side panels are read below, and a mark or a wound does not wait for them.
@@ -145,6 +149,9 @@ export async function renderAs(root, which, own = null) {
     }
     if (live.onlyEvents(news)) { refreshFeeds(container); countRests(); return; }
     await refreshLive(news).catch(() => {});
+    // The Hero of a phone has nothing on it of what somebody else's hero is at.
+    if (screen === 'sheet' && small && isPhone() && !news?.gap && news?.changes?.length
+      && news.changes.every((c) => c.kind === 'events' || (c.kind === 'characters' && c.id && c.id !== getState().characterId))) return;
     // Only the side panels: the hero's own numbers move when the hero or the
     // table does, and the shell renders this screen again for both (app.js).
     // A render still on its way will draw this, and put back what was typed.
@@ -206,8 +213,16 @@ function paint() {
   redrawRail = null;
   effectsAt = null;
   // Who only watches has the fight all the same.
+  const parts = { d: character && derived, character, redraw: draw, actBar, spendPanel, hpFlask, deathPanel, focusLine, effectsPanel, keptFailures, conditionsFold, checkParts, inspire, restButtons, houseRulesLine };
+  if (small && isPhone() && (room ? liveRecord()?.started : character && derived)) {
+    // The hero in hand may be somebody else's, for a seat that has none. Nobody plays that one here.
+    if (parts.d && !session.mayEdit(character)) parts.d = null;
+    container.append(small({ ...parts, which: screen, endTurn, grantPanel, powers: spendPanel, due: (c) => savesDue(c).length > 0, does: hands, ...more() }));
+    redrawRail = draw;
+    return;
+  }
   if (room) {
-    container.append(room({ d: character && derived, character, redraw: draw, actBar, spendPanel, hpFlask, deathPanel, focusLine, effectsPanel, keptFailures, conditionsFold, checkParts, inspire, restButtons, houseRulesLine }));
+    container.append(room(parts));
     redrawRail = draw;
     return;
   }
@@ -225,17 +240,7 @@ function paint() {
   cockpit.append(main, rail);
   container.append(cockpit);
 
-  // What this screen does not have of the hero is not counted, and not written down.
-  const gone = notHere(character, listsHere(), getState().homebrew);
-  if (gone.length) {
-    main.append(el('p', { class: 'panel said not-here' },
-      `${notHereLine(gone)} Hit points are left as they were until ${gone.length > 1 ? 'they are' : 'it is'}.`));
-  }
-
-  if (derived.missing) {
-    main.append(el('p', { class: 'panel said not-here' }, `${inWords(derived.missing.map((m) => `${m.from} (${m.word})`))} ${derived.missing.length > 1 ? 'name numbers' : 'names a number'} that the class does not have any more, so what rests on ${
-      derived.missing.length > 1 ? 'them' : 'it'} is not counted. The DM can put it right under Homebrew.`));
-  }
+  main.append(...missingLines(character, derived));
 
   const playing = session.isOpen() && !session.isDm();
   // Beside the sheet there is a column, and out of a fight it is empty.
@@ -280,6 +285,15 @@ function paint() {
     // What you can do on Now changes with the turn, and that stands in the middle.
     if (screen === 'now') draw(); else keeping(rail, fillRail);
   };
+}
+
+/** What this screen does not have of the hero is not counted, and not written down. */
+function missingLines(character, derived) {
+  const gone = notHere(character, listsHere(), getState().homebrew);
+  return [gone.length ? el('p', { class: 'panel said not-here' },
+    `${notHereLine(gone)} Hit points are left as they were until ${gone.length > 1 ? 'they are' : 'it is'}.`) : null,
+  derived.missing ? el('p', { class: 'panel said not-here' }, `${inWords(derived.missing.map((m) => `${m.from} (${m.word})`))} ${derived.missing.length > 1 ? 'name numbers' : 'names a number'} that the class does not have any more, so what rests on ${
+    derived.missing.length > 1 ? 'them' : 'it'} is not counted. The DM can put it right under Homebrew.`) : null].filter(Boolean);
 }
 
 /** A waiting grant is the one word of the DM that a player must not miss. */
@@ -417,6 +431,27 @@ function figure(k, v, sub, { cls = '', onClick = null } = {}) {
   sub ? el('div', { class: 'sub' }, sub) : null);
 }
 
+/** What weighs on them now, a line each. */
+function heroNotes(d) {
+  const bad = (...words) => el('p', { class: 'hero-note is-bad' }, ...words);
+  return [
+    d.exhaustion >= 6 ? bad('Exhaustion 6: dead.')
+      : d.exhaustion > 0 ? bad(`Exhaustion ${d.exhaustion}: ${d.d20Penalty} on every d20 roll, speed ${-5 * d.exhaustion} feet`) : null,
+    ...d.slowed.filter((x) => x.why !== 'exhaustion').map(({ n, why }) => bad(`${why}: speed ${-n} feet`)),
+    d.untrained.length ? bad(`Not trained in ${d.untrained.join(' or ')}: `
+      + [d.hampered.length ? 'disadvantage on Strength and Dexterity rolls, and no spells' : '',
+        d.shieldWorn && d.untrained.some((n) => /shield/i.test(n)) ? 'the shield adds nothing' : '',
+      ].filter(Boolean).join('. ')) : null,
+    ...d.condition.lines.map(({ name, text }) => el('p', { class: 'hero-note is-bad condition-note' }, el('strong', {}, `${name}: `), text)),
+  ].filter(Boolean);
+}
+
+function rollInitiative(d) {
+  const r = rollNow({ mod: d.initiative, advantage: d.initiativeAdvantage, disadvantage: d.initiativeDisadvantage, dice: d.initiativeDice });
+  log('initiative', { total: r.total, nat: r.nat });
+  tellTable('initiative', 'Initiative', r, null, null, tiltWords(d.initiativeTilt), (total) => log('initiative', { total, nat: r.nat }));
+}
+
 /**
  * Who they are and how they are: the crest and the name, the flask with the
  * numbers a table asks for around it, and beside it everything that moves it.
@@ -465,11 +500,7 @@ function heroPanel(d) {
     speed, hp,
     figure('Initiative', sign(d.initiative), settingsOf(getState().tableRules, 'initiative')?.rolls === 'sides' ? 'one roll a side' : tilt ? (tilt > 0 ? 'advantage' : 'disadvantage') : 'tap to roll', {
       cls: 'is-init',
-      onClick: () => {
-        const r = rollNow({ mod: d.initiative, advantage: d.initiativeAdvantage, disadvantage: d.initiativeDisadvantage, dice: d.initiativeDice });
-        log('initiative', { total: r.total, nat: r.nat });
-        tellTable('initiative', 'Initiative', r, null, null, tiltWords(d.initiativeTilt), (total) => log('initiative', { total, nat: r.nat }));
-      },
+      onClick: () => rollInitiative(d),
     }),
     figure('Passive', d.passivePerception, 'perception', { cls: 'is-passive' }),
     figure('Proficiency', sign(d.proficiencyBonus), null, { cls: 'is-prof' }));
@@ -481,24 +512,7 @@ function heroPanel(d) {
 
   if (d.concentration || ch.concentrationLast) hands.append(focusLine(d));
   hands.append(keptFailures(d));
-  if (d.exhaustion >= 6) {
-    hands.append(el('p', { class: 'hero-note is-bad' }, 'Exhaustion 6: dead.'));
-  } else if (d.exhaustion > 0) {
-    hands.append(el('p', { class: 'hero-note is-bad' },
-      `Exhaustion ${d.exhaustion}: ${d.d20Penalty} on every d20 roll, speed ${-5 * d.exhaustion} feet`));
-  }
-  for (const { n, why } of d.slowed.filter((x) => x.why !== 'exhaustion')) {
-    hands.append(el('p', { class: 'hero-note is-bad' }, `${why}: speed ${-n} feet`));
-  }
-  if (d.untrained.length) {
-    hands.append(el('p', { class: 'hero-note is-bad' }, `Not trained in ${d.untrained.join(' or ')}: `
-      + [d.hampered.length ? 'disadvantage on Strength and Dexterity rolls, and no spells' : '',
-        d.shieldWorn && d.untrained.some((n) => /shield/i.test(n)) ? 'the shield adds nothing' : '',
-      ].filter(Boolean).join('. ')));
-  }
-  for (const { name, text } of d.condition.lines) {
-    hands.append(el('p', { class: 'hero-note is-bad condition-note' }, el('strong', {}, `${name}: `), text));
-  }
+  hands.append(...heroNotes(d));
   hands.append(conditionsFold(d), rareFold(d, ch));
   body.append(hands);
   panel.append(body);
@@ -1006,58 +1020,61 @@ async function deathAgain(r, twenty, added, change, { dc, keep }) {
   return counted ? deathAfterAll(res, change) : null;
 }
 
+/**
+ * A plain ability check, with its parts. d20Penalty is folded into saves, skills,
+ * attacks and initiative by derive(), and NOT into `mods` - so a raw ability check
+ * was the one roll exhaustion never touched. Added here rather than in derive
+ * because `mods` is the plain ability modifier that everything else is built from,
+ * and moving the penalty into it would count it twice.
+ */
+const abilityOwn = (d, ab) => ({ ...d.checks[ab], mod: d.mods[ab] + d.checks[ab].bonus + (d.d20Penalty || 0),
+  parts: [{ n: d.mods[ab], what: ab.toUpperCase() }, { n: d.checks[ab].bonus, what: 'bonus' }, { n: d.d20Penalty, what: 'exhausted' }] });
+const saveOwn = (d, ab) => ({ ...d.saves[ab], parts: [{ n: d.mods[ab], what: ab.toUpperCase() },
+  { n: d.saves[ab].proficient ? d.proficiencyBonus : 0, what: 'prof' }, { n: d.saves[ab].bonus, what: d.saves[ab].bonusFrom }, { n: d.d20Penalty, what: 'exhausted' }] });
+/** `dc` is what this player typed: it says how it went on their own card, and goes nowhere. */
+function rollAbility(d, ab, dc = null) {
+  const own = abilityOwn(d, ab);
+  const r = rollNow(own);
+  log('journal', { text: `${ABILITY_NAMES[ab]} check: ${fmt(r)}` });
+  tellTable('check', `${ABILITY_NAMES[ab]} check`, r, null, breakdown(own.parts), tiltWords(own.tilt), undefined, { dc });
+}
+function rollSave(d, ab, dc = null) {
+  const own = saveOwn(d, ab);
+  if (own.fails) {
+    const why = `${ABILITY_NAMES[ab]} save fails: ${d.condition.fails.join(' and ')}`;
+    log('journal', { text: why });
+    toast(why, 'bad');
+    return;
+  }
+  const r = rollNow(own);
+  log('journal', { text: `${ABILITY_NAMES[ab]} save: ${fmt(r)}` });
+  tellTable('save', `${ab.toUpperCase()} save`, r, null, breakdown(own.parts), tiltWords(own.tilt), undefined, { dc });
+}
+const scoreShape = (d) => abilityShape({ id: 'play-abilities', title: '', label: 'Your six ability scores',
+  scores: ABILITIES.map((ab) => ({ label: ab.toUpperCase(), name: ABILITY_NAMES[ab], value: d.abilities[ab], mod: d.mods[ab] })) });
+
 function abilitiesPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Abilities'));
   const side = el('div', { class: 'ability-side' });
-  side.append(abilityShape({ id: 'play-abilities', title: '', label: 'Your six ability scores',
-    scores: ABILITIES.map((ab) => ({ label: ab.toUpperCase(), name: ABILITY_NAMES[ab],
-      value: d.abilities[ab], mod: d.mods[ab] })) }));
+  side.append(scoreShape(d));
 
   // One row to an ability: the check, and beside it the saving throw, which
   // is said at every table more often than any check.
   const rows = el('div', { class: 'ability-rows' });
   for (const ab of ABILITIES) {
     const save = d.saves[ab];
-    const saveWhy = breakdown([
-      { n: d.mods[ab], what: ab.toUpperCase() },
-      { n: save.proficient ? d.proficiencyBonus : 0, what: 'prof' },
-      { n: save.bonus, what: save.bonusFrom },
-      { n: d.d20Penalty, what: 'exhausted' },
-    ]);
-    // d20Penalty is folded into saves, skills, attacks and initiative by
-    // derive(), and NOT into `mods` - so a raw ability check was the one
-    // roll exhaustion never touched. Added here rather than in derive
-    // because `mods` is the plain ability modifier that everything else
-    // is built from, and moving the penalty into it would count it twice.
-    const mod = d.mods[ab] + d.checks[ab].bonus + (d.d20Penalty || 0);
+    const saveWhy = breakdown(saveOwn(d, ab).parts);
+    const { mod } = abilityOwn(d, ab);
     rows.append(el('button', {
-      type: 'button', class: 'stat clickable ability-check', onClick: () => {
-        const r = rollNow({ ...d.checks[ab], mod });
-        log('journal', { text: `${ABILITY_NAMES[ab]} check: ${fmt(r)}` });
-        tellTable('check', `${ABILITY_NAMES[ab]} check`, r, null, breakdown([
-          { n: d.mods[ab], what: ab.toUpperCase() },
-          { n: d.checks[ab].bonus, what: 'bonus' },
-          { n: d.d20Penalty, what: 'exhausted' },
-        ]), tiltWords(d.checks[ab].tilt));
-      },
+      type: 'button', class: 'stat clickable ability-check', onClick: () => rollAbility(d, ab),
     }, el('span', { class: 'k' }, ab.toUpperCase()), el('span', { class: 'sub' }, leaning(d.checks[ab]) || 'check'),
     el('span', { class: 'v' }, sign(mod))),
     el('button', {
       type: 'button', class: `stat clickable ability-save${save.proficient ? ' is-prof' : ''}`,
       'aria-label': `${ABILITY_NAMES[ab]} saving throw, ${sign(save.mod)}${save.proficient ? ', proficient' : ''}${leaning(save) && `, with ${leaning(save)}`}`,
       title: saveWhy || null,
-      onClick: () => {
-        if (save.fails) {
-          const why = `${ABILITY_NAMES[ab]} save fails: ${d.condition.fails.join(' and ')}`;
-          log('journal', { text: why });
-          toast(why, 'bad');
-          return;
-        }
-        const r = rollNow(save);
-        log('journal', { text: `${ABILITY_NAMES[ab]} save: ${fmt(r)}` });
-        tellTable('save', `${ab.toUpperCase()} save`, r, null, saveWhy, tiltWords(save.tilt));
-      },
+      onClick: () => rollSave(d, ab),
     }, el('span', { class: 'sub' }, save.fails ? 'save fails'
       : [save.proficient ? 'save, prof' : 'save', leaning(save)].filter(Boolean).join(', ')),
     el('span', { class: 'v' }, sign(save.mod))));
@@ -1177,14 +1194,14 @@ function skillsPanel(d) {
   }
   panel.append(list);
   panel.append(...toolLines(d));
-  if (getState().characters.length > 1) {
-    panel.append(el('button', { type: 'button', class: 'act ghost help-out', 'data-keep': 'check:help',
-      onClick: () => needEffects().then((m) => m.giveHelp(getState().character, getState().derived, fightNow())).then(draw)
-        .catch((err) => toast(String(err.message || err), 'bad')) }, 'Help another hero'));
-  }
+  panel.append(helpButton() || '');
   showChances();
   return panel;
 }
+
+const helpButton = () => (getState().characters.length < 2 ? null : el('button', { type: 'button', class: 'act ghost help-out', 'data-keep': 'check:help',
+  onClick: () => needEffects().then((m) => m.giveHelp(getState().character, getState().derived, fightNow())).then(draw)
+    .catch((err) => toast(String(err.message || err), 'bad')) }, 'Help another hero'));
 
 function toolLines(d) {
   const open = grouped(d.choices.filter((c) => c.tool && !c.value));
@@ -1383,9 +1400,21 @@ async function useFeatureAction(a) {
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
   });
-  if (!saved) return;
+  if (!saved) return false;
   await tell(res);
   draw();
+  return true;
+}
+
+function attackFacts(d) {
+  const facts = [];
+  if (d.attacksPerAction > 1) facts.push(`${d.attacksPerAction} attacks per action`);
+  for (const a of d.attacks) {
+    if (a.perAction > d.attacksPerAction) facts.push(`${a.perAction} attacks per action with your ${a.name}`);
+  }
+  for (const x of d.saveDcs.filter((s) => !s.spells)) facts.push(`${x.name} save DC ${x.saveDc}`);
+  if (d.critRange < 20) facts.push(`crits on ${d.critRange}-20`);
+  return facts;
 }
 
 function attacksPanel(d) {
@@ -1394,13 +1423,7 @@ function attacksPanel(d) {
 
   // derive() has always worked these out and the sheet has never shown them,
   // so a Champion could not see their own crit range.
-  const facts = [];
-  if (d.attacksPerAction > 1) facts.push(`${d.attacksPerAction} attacks per action`);
-  for (const a of d.attacks) {
-    if (a.perAction > d.attacksPerAction) facts.push(`${a.perAction} attacks per action with your ${a.name}`);
-  }
-  for (const x of d.saveDcs.filter((s) => !s.spells)) facts.push(`${x.name} save DC ${x.saveDc}`);
-  if (d.critRange < 20) facts.push(`crits on ${d.critRange}-20`);
+  const facts = attackFacts(d);
   if (facts.length) {
     panel.append(el('p', { class: 'attack-facts' }, facts.map((f) => el('span', {}, f))));
   }
@@ -1465,7 +1488,7 @@ function wordsUnder(atk, nth, d) {
  * at a real table: they say they are done, and the DM moves the fight on.
  */
 function actBar({ mine = true } = {}) {
-  const { derived: d, character } = getState();
+  const { derived: d } = getState();
   if (!d) return null;
 
   const box = el('div', { class: 'panel accent rivets act-bar' });
@@ -1520,20 +1543,38 @@ function actBar({ mine = true } = {}) {
   }
 
   if (!mine) return box.children.length > 1 ? box : null;
-  box.append(el('button', {
-    class: 'act end-turn',
-    onClick: async () => {
-      const rec = liveRecord();
-      await log('turn_done', {
-        who: character?.name || d.name || 'A player',
-        round: rec?.round || null,
-      });
-      toast('The table has been told', 'ok');
-    },
-  }, 'End turn'));
+  box.append(el('button', { class: 'act end-turn', onClick: endTurn }, 'End turn'));
   box.append(el('p', { class: 'fine' },
     'Tells the DM you are done. They move the fight on.'));
   return box;
+}
+
+/** The spells this hero can cast, whatever is left to cast them with. */
+function castable(d) {
+  const sc = d.spellcasting;
+  if (!sc) return [];
+  const { byId, byName } = spellsOf(d);
+  return [...new Set([...[...sc.known, ...sc.prepared].map((id) => byId.get(id)), ...sc.alwaysPrepared.map((s) => byName.get(s.name))])].filter(Boolean);
+}
+/** The panels that only one screen of a phone has: the Hero (modes/sheet/phone.js) or the Pack (modes/pack/phone.js). */
+const more = () => ({ classLine, attackFacts, slots: (sc) => [slotHead(sc), slotStones(sc, 'phone-slots')], words: wordsUnder, heroNotes, rareFold,
+  kitPanel, readinessPanel, madeChoicesPanel, featuresPanel, defencesPanel, subclassPanels,
+  choices: (character, d) => choicesPanel(d, skillLines(character, d, listsHere().classes)), choicesLeft: (character, d) => grouped((d.choices || []).filter((c) => !c.value)).length + skillLines(character, d, listsHere().classes).length + subclassPanels().length,
+  missing: (character, d) => missingLines(character, d),
+  bag: { attune, drop: dropItem, note: noteItem, find: findRow, sayWhich, books: () => books, readBooks, panel: inventoryPanel } });
+/** This hero's own evening, for the Story of a phone: their blows and their luck. */
+export const myNight = () => { const { character, derived } = getState(); return character && derived ? tonightFold(derived, true) : null; };
+
+/** What a hero does, for the screens of a phone: the same rolls, castings and checks as here. */
+export const hands = { rollAttack, cast: (spell, how) => cast(spell, how), useAction: useFeatureAction, stand,
+  spend: (pool) => (pool.gives ? recover(pool) : pool.die || pool.most > 1 ? spendMany(pool) : spendResource(pool, 1)),
+  // What a spell gives and how long it is held. Lost, the words say a little less.
+  learn: () => needEffects().catch(() => null), alone: (id, level) => Boolean(fx?.lastsAlone(id, level)), spells: castable, lost: (d) => lostLines(spellsOf(d).lost), rollInitiative, rollCheck, abilityOwn, rollAbility, saveOwn, rollSave, toolLines, chart: scoreShape, help: () => helpButton() };
+
+async function endTurn() {
+  const { character, derived } = getState();
+  await log('turn_done', { who: character?.name || derived?.name || 'A player', round: liveRecord()?.round || null });
+  toast('The table has been told', 'ok');
 }
 
 /** For the quick button (ui/quick.js), which stands on every screen of a player: the same buttons as here. */
@@ -1544,7 +1585,7 @@ export const checkParts = () => { const { derived: d } = getState(); return [arm
 /** Solo Combat rolls the same attack: see core/heroacts.js. */
 async function rollAttack(atk, d) {
   const res = await swing(atk, d);
-  if (!res) return;
+  if (!res) return false;
   // The Story before the card, as with every other roll.
   // A line the Story misses must not cost the player the roll they paid for.
   for (const ev of res.events) await logAfter(ev.type, ev.payload);
@@ -1563,6 +1604,7 @@ async function rollAttack(atk, d) {
   await tell({ events: [], told: res.told });
   // The boxes that were used are empty again, and so is the slot.
   if (res.usedUp) draw();
+  return true;
 }
 
 /**
@@ -1664,7 +1706,7 @@ function choicesPanel(d, owed = []) {
   }
   if (groups.length) panel.append(el('p', { class: 'fine' },
     'This is part of who they are. Changing it later is done in Build, '
-    + 'except what a rest can change: that is on the Features tab.'));
+    + `except what a rest can change: that is ${isPhone() ? 'behind Features' : 'on the Features tab'}.`));
   return panel;
 }
 
@@ -1902,6 +1944,18 @@ function spellName(s) {
   return box;
 }
 
+/** What stands in the book and is not found here. */
+function lostLines(lost) {
+  if (!lost.length) return [];
+  if (allSpells?.partial) {
+    return [el('p', { class: 'muted' }, 'Your homebrew spells could not be read just now, so '
+      + `${lost.length === 1 ? 'one is' : `${lost.length} are`} missing from this list. They are still in your book.`),
+    el('button', { class: 'act ghost small', type: 'button', onClick: async () => { await readOwnSpells(); draw(); } }, 'Look again')];
+  }
+  return [el('p', { class: 'muted' }, `Chosen, but not found here: ${lost.join(', ')}. `
+    + 'A homebrew spell that was removed leaves its place in the book. Take it out in Build, under Spellbook.')];
+}
+
 function spellPanel(d) {
   const sc = d.spellcasting;
   const { byId, byName, lost } = spellsOf(d);
@@ -1982,14 +2036,7 @@ function spellPanel(d) {
   // Prepared by a feature rather than picked. Castable like any other: they
   // were a row of names nobody could cast from.
   section(casters.length ? 'Always prepared' : `From ${[...new Set(sc.alwaysPrepared.map((s) => s.from))].join(' and ')}`, [...granted.keys()].map((n) => byName.get(n)).filter(Boolean), granted);
-  if (lost.length && allSpells?.partial) {
-    panel.append(el('p', { class: 'muted' }, 'Your homebrew spells could not be read just now, so '
-      + `${lost.length === 1 ? 'one is' : `${lost.length} are`} missing from this list. They are still in your book.`),
-    el('button', { class: 'act ghost small', type: 'button', onClick: async () => { await readOwnSpells(); draw(); } }, 'Look again'));
-  } else if (lost.length) {
-    panel.append(el('p', { class: 'muted' }, `Chosen, but not found here: ${lost.join(', ')}. `
-      + 'A homebrew spell that was removed leaves its place in the book. Take it out in Build, under Spellbook.'));
-  }
+  panel.append(...lostLines(lost));
   return panel;
 }
 

@@ -209,7 +209,7 @@ export function revealRow(page, item, { campaign, act, redraw, label, ready = ()
   }
   if (!quick && now !== 'party' && item.id !== 'page' && item.id !== 'picture') {
     bar.append(el('button', { type: 'button', class: 'act ghost small', 'aria-pressed': String(item.tonight === true), 'data-keep': keep('pin'),
-      'aria-label': `Ready for tonight: ${label}`, title: 'Puts it on the "Ready to reveal" list on Main and the Deck',
+      'aria-label': `Ready for tonight: ${label}`, title: 'Puts it on the "Ready to reveal" list on Main and Campaign',
       onClick: () => act(() => changePart(page, item.id, { tonight: item.tonight !== true }), `${key}:pin`) }, 'Ready for tonight'));
   }
   if (now.length && !undo && !(item.id === 'page' && !quick)) {

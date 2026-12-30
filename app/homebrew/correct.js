@@ -286,7 +286,8 @@ async function keep(x, { draw, saved }) {
     const got = await db.add(STORES[x.kind], record, { wait: 8000 });
     if (!got.made) {
       if (!window.confirm(`You have "${got.record.name || record.name}" already. Put this one in its place?`)) { x.busy = false; draw(); return; }
-      await db.put(STORES[x.kind], record);
+      // Kept from the players stays so: new words are no word about that.
+      await db.put(STORES[x.kind], got.record.dmOnly ? { ...record, dmOnly: true } : record);
     }
     x.done = true;
     toast(`Saved ${record.name}. ${{ monster: 'You find it in encounters.', 'magic-item': 'You find it among the magic items.', spell: 'You find it among the spells.' }[x.kind]}`, 'ok');

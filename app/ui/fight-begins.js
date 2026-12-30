@@ -94,7 +94,7 @@ export function fightNews(fight) {
   was = id;
   if (!on) { dropKind('fight'); document.querySelector('.moment-fight')?.remove(); return; }
   const mine = ownRows(fight);
-  const card = () => !KNOWS.includes(getState().mode) && offer({ id: 'fight', kind: 'fight', title: mine.length ? 'The fight is on.' : 'The party is in a fight.', seen: () => KNOWS.includes(getState().mode),
+  const card = () => !KNOWS.includes(getState().mode) && offer({ id: 'fight', kind: 'fight', title: mine.length ? 'The fight is on.' : 'The party is in a fight.', seen: () => KNOWS.includes(getState().mode) || !!document.querySelector("main [data-door='fight']"),
     yes: { label: mine.length ? 'To the fight' : 'Watch it', run: () => enter(fight) } });
   // Opened, or joined, while it was on already: no fanfare for round four.
   if (before === undefined) { card(); return; }

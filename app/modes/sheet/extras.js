@@ -34,7 +34,7 @@ function own(d) {
   if (whose !== d.id) { whose = d.id; ticked = new Set(); smiteWith = null; }
 }
 
-const melee = (atk) => atk.melee || atk.kind === 'unarmed';
+export const melee = (atk) => atk.melee || atk.kind === 'unarmed';
 
 /** What goes with this attack as the boxes stand now. */
 function chosen(atk, d) {
@@ -44,6 +44,18 @@ function chosen(atk, d) {
   const smite = ways?.length ? ways.find((w) => w.key === smiteWith) || ways[0] : null;
   return { extras: smite ? [...extras, { ...smite, key: SMITING, name: SMITE.name, type: 'radiant', once: true }]
     : extras, smite };
+}
+
+/**
+ * What rollAttack() is given for this attack as everything stands now: the boxes, the
+ * armed mode, the table's rules. swing() rolls it and a forecast is worked out from it,
+ * so the two start from the same.
+ */
+export function swingTerms(atk, d) {
+  const { extras, smite } = chosen(atk, d);
+  const flank = flanking(atk);
+  return { extras, smite, flank, how: { advantage: armed() === 'adv', disadvantage: armed() === 'dis', flank,
+    crits: settingsOf(getState().tableRules, 'critical-hits')?.damage, extraDamage: acts.asDamage(atk, extras) } };
 }
 
 /** " + 3d6 + 2d8" for beside the weapon's own dice, or nothing. */
@@ -460,14 +472,12 @@ let paidLast = 0;
 let paidFor = null;
 
 async function swingNow(atk, d, what) {
-  const { extras, smite } = chosen(atk, d);
+  const { smite } = chosen(atk, d);
   const spell = smite && smiteSpell();
   const yes = smite && await askFirst(spell, smite.how);
   if (smite && !yes) return null;
-  const flank = flanking(atk);
-  const res = acts.rollAttack(atk, d, { advantage: armed() === 'adv', disadvantage: armed() === 'dis', flank,
-    crits: settingsOf(getState().tableRules, 'critical-hits')?.damage,
-    extraDamage: acts.asDamage(atk, extras) });
+  const { extras, flank, how } = swingTerms(atk, d);
+  const res = acts.rollAttack(atk, d, how);
   if (smite && !res.fumble) {
     const paid = await payCast(spell, smite.how, undefined, yes);
     if (!paid) return null;

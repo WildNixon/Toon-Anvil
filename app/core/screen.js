@@ -9,7 +9,7 @@
  *              out of a page's own words, each time. Nothing of it is saved.
  *   the app    offerFor(gap) has a plain line for each thing the book leaves
  *              open, and forecast(), oddsOf(), duels() work out the numbers.
- *   a model    readDraft() takes what a model on this computer wrote.
+ *   a model    readDraft() takes what a model wrote.
  *
  * What the DM keeps of the last two is on the page, and is the DM's alone:
  *
@@ -18,9 +18,12 @@
  *                  `id` the gap it fills, or random for one of the DM's own
  *     skip:  [gap id]          left out: the DM needs nothing there
  *     opens?                   the tab this scene opens on, when the DM chose
+ *     counts?: { monster id: how many }      where the DM fitted the fight to the party
  *   }
  *   page.drafts = [{ id, text }]    what a model wrote and nobody has kept.
  *                  Never shown while the screen runs.
+ *   page.noticed = [{ id, kind, text, kept? }]    a hole in the story that a model
+ *                  found when it read the book. Kept, it is a gap like the others.
  *
  * and for the whole campaign, on the campaign:
  *
@@ -361,8 +364,20 @@ export function gapsOf(page, scene = sceneOf(page)) {
   // A page of background is no scene, and has nothing to fill.
   if (!scene.ifs.length && !scene.fights.length && (scene.aloud.length || scene.checks.length || scene.traps.length)) gap('out', 'if', 'they do something else', 'The book has only one way through here.');
   if (scene.people.length) gap('talk', 'talk', 'they ask for more than the book has', 'The book does not say what these people would trade for it.');
+  for (const x of noticedOf(page)) if (x.kept) out.push({ id: x.id, tab: HOLES[x.kind].tab, kind: x.kind, when: HOLES[x.kind].when, why: x.text, about: '' });
   return out;
 }
+
+/** What can be missing in the story itself, and the tab where it is felt. */
+export const HOLES = {
+  'hole-who': { tab: 'talk', name: 'Somebody without a name', when: 'they ask who that is' },
+  'hole-door': { tab: 'out', name: 'A way that leads nowhere', when: 'they go that way' },
+  'hole-thread': { tab: 'out', name: 'A thread without an end', when: 'they follow it up' },
+};
+/** What a model found missing here. A damaged one is none. */
+export const noticedOf = (page) => list(page?.noticed).filter((x) => x && typeof x === 'object' && typeof x.id === 'string' && Object.hasOwn(HOLES, x.kind) && str(x.text).trim());
+/** Of a model's word, so it waits until the DM keeps it. */
+export const noticedWaits = (page) => noticedOf(page).filter((x) => !x.kept);
 
 /** What is still open: not filled, and not left out. */
 export function openGaps(page, scene = sceneOf(page)) {
@@ -393,6 +408,12 @@ const OFFERS = {
     'It leads to the same place by another door. They come in where nobody is looking.'],
   talk: ['They would say more for a favour that costs the party a day.', 'They say it to one of the party alone, and ask that nobody else is told.',
     'They do not know, but they know who does, and that person does not like visitors.'],
+  'hole-who': ['They have a plain name, and give it only when they are asked twice. Say the first one that comes to you, and write it down.',
+    'Everybody here calls them by their trade. The real name is worth something to somebody.'],
+  'hole-door': ['It goes ten steps and ends at a fall of rock. Somebody has been digging here, and has stopped.',
+    'It leads back to a place they know, by a way nobody guards.'],
+  'hole-thread': ['It ends with somebody they have met already. That person was hoping nobody would ask.',
+    'It was settled before they came, and badly. One person here still pays for it.'],
   'trap-spot': ['A Wisdom (Perception) check, DC {dc}, or a passive score as high, shows a line too straight to be a crack.'],
   'trap-disarm': ['A Dexterity check with Thieves\' Tools, DC {dc}, makes it safe. Failed by 5 or more: it goes off.', 'Weight on it before anybody steps there sets it off with nobody near.'],
   'trap-trigger': ['It goes off for the first one through who weighs as much as a grown person.'],
@@ -430,36 +451,129 @@ export const dropLine = (page, id) => withRun(page, { lines: without(runOf(page)
 export const skipGap = (page, id) => ({ ...withRun(page, { skip: [...list(runOf(page).skip).filter((x) => x !== id), id] }), drafts: without(page.drafts, id) });
 export const unskipAll = (page) => withRun(page, { skip: [] });
 export const setOpens = (page, tab) => withRun(page, { opens: isTab(tab) ? tab : null });
+/** How many of each foe are in the fight, where the DM fitted it to the party. */
+export const setCounts = (page, counts) => withRun(page, { counts });
+export const withCounts = (page, foes) => {
+  const own = runOf(page).counts;
+  return own && typeof own === 'object' ? foes.map((f) => (Number.isInteger(own[f.id]) && own[f.id] >= 0 && own[f.id] <= 20 ? { id: f.id, count: own[f.id] } : f)) : foes;
+};
+const holeId = (page, kind, text) => `hole-${longHash(`${page.id}\n${kind}\n${cut(text, 300).toLowerCase()}`)}`;
+/** What a model noticed: it waits beside what waits already. Of what waits the oldest goes when there is too much. What the DM kept stays. */
+export const putNoticed = (page, found, made = null) => {
+  const had = noticedOf(page);
+  const mine = found.filter((x) => Object.hasOwn(HOLES, x.kind) && cut(x.text, 300)).map((x) => ({ id: holeId(page, x.kind, x.text), kind: x.kind, text: cut(x.text, 300), ...madeOf(made) }));
+  const all = [...had, ...mine.filter((x, i) => ![...had, ...mine.slice(0, i)].some((h) => h.id === x.id))];
+  const waits = all.filter((x) => !x.kept).slice(-MOST_NOTICED);
+  return { ...page, noticed: all.filter((x) => x.kept || waits.includes(x)) };
+};
+const MOST_NOTICED = 20;
+/**
+ * `page` is `was` under another id: a copy. The ids of what is open are made of the page's, so they are worked
+ * out anew, and what was filled, left out, drafted or noticed there stays so. The links in its words may
+ * have changed with it, so the first gap of the one is the first of the other, and not the one with the same words.
+ */
+export function gapsMoved(was, page) {
+  const to = new Map();
+  const other = (x) => (to.has(x?.id) ? { ...x, id: to.get(x.id) } : x);
+  const now = { ...page };
+  const seen = noticedOf(page);
+  noticedOf(was).forEach((x, i) => { if (x.id === holeId(was, x.kind, x.text)) to.set(x.id, holeId(page, seen[i].kind, seen[i].text)); });
+  if (Array.isArray(page.noticed)) now.noticed = page.noticed.map(other);
+  const mine = gapsOf(now);
+  gapsOf(was).forEach((g, i) => { if (mine[i]?.kind === g.kind) to.set(g.id, mine[i].id); });
+  if (Array.isArray(page.drafts)) now.drafts = page.drafts.map(other);
+  const { lines, skip } = runOf(page);
+  if (Array.isArray(lines) || Array.isArray(skip)) now.run = { ...page.run, ...(Array.isArray(lines) ? { lines: lines.map(other) } : {}), ...(Array.isArray(skip) ? { skip: skip.map((id) => to.get(id) || id) } : {}) };
+  return now;
+}
+export const keepNoticed = (page, id) => ({ ...page, noticed: noticedOf(page).map((x) => (x.id === id ? { ...x, kept: true } : x)) });
+export const dropNoticed = (page, id) => ({ ...page, noticed: without(noticedOf(page), id) });
 export const draftsOf = (page) => list(page?.drafts).filter((d) => d && typeof d === 'object' && typeof d.id === 'string' && str(d.text).trim());
 export const dropDraft = (page, id) => ({ ...page, drafts: without(page.drafts, id) });
 /** What a model wrote, for gaps that are still open now. */
-export const putDrafts = (page, drafts) => {
+/** How a draft was made, to say beside it: which rung, in how long, for how much, and from what. `words` are what the DM typed for it, `on` the terms it was asked on. */
+export const madeOf = (m) => (m && typeof m === 'object' ? { made: { rung: cut(m.rung, 60), from: cut(m.from, 200), ...(Number.isFinite(m.ms) ? { ms: m.ms } : {}),
+  ...(Number.isFinite(m.cents) ? { cents: m.cents } : {}), ...(m.about ? { about: true } : {}), ...(m.words ? { words: cut(m.words, 400) } : {}), ...(m.on?.service ? { on: agreedOf(m.on) } : {}) } } : {});
+const agreedOf = ({ rung, service, model, cents, paid }) => ({ rung: rung ? cut(rung, 20) : null, service: cut(service, 40), ...(model ? { model: cut(model, 200) } : {}), cents: cents ?? null, paid: paid === true });
+export const putDrafts = (page, drafts, made = null) => {
   const open = new Set(openGaps(page).map((g) => g.id));
   const mine = drafts.filter((d) => open.has(d.id));
-  return { ...page, drafts: [...list(page.drafts).filter((x) => !mine.some((d) => d.id === x?.id)), ...mine.map(({ id, text }) => ({ id, text: cut(text, 600) }))] };
+  return { ...page, drafts: [...list(page.drafts).filter((x) => !mine.some((d) => d.id === x?.id)), ...mine.map(({ id, text }) => ({ id, text: cut(text, 600), ...madeOf(made) }))] };
 };
 
 /* ------------------------------------------------------------------ */
-/* a model on this computer                                            */
+/* a model                                                             */
 /* ------------------------------------------------------------------ */
 
 const MOST_TEXT = 9000;
 export const DRAFT_MOST = 6;       // so many gaps in one question
 
-/** The question for one scene: { system, prompt, gaps }. It never leaves this computer (contentClass "user"). */
-export function draftAsk(page, gaps, { level = 1, about = '' } = {}) {
+/** All that stands on a page, for a model. */
+export const wordsOf = (page) => partsOf(page).map((p) => bare(p.text)).join('\n\n').slice(0, MOST_TEXT);
+
+/**
+ * The question for one scene: { system, prompt, gaps }. It holds a page of the book, so it stays on this
+ * computer until the DM lets books out (`book` in the catalogue). `form`: the answer is asked for as a form.
+ */
+export function draftAsk(page, gaps, { level = 1, about = '', form = false } = {}) {
   const mine = gaps.slice(0, DRAFT_MOST);
-  const words = partsOf(page).map((p) => bare(p.text)).join('\n\n').slice(0, MOST_TEXT);
+  const words = wordsOf(page);
   return { gaps: mine,
     system: 'You help a Dungeon Master get one scene of an adventure ready to play. Fill each numbered gap in one or two short sentences, said to the Dungeon Master. '
       + 'Use only people, places and things that are in the scene. Do not contradict it. Do not decide what the players do. '
-      + `If you name a check, use a Difficulty Class near ${usualDc(level)}. `
-      + 'Answer with one line for each gap, starting with its number and a full stop. Then one last line: "OPENS: combat", "OPENS: out" or "OPENS: talk", for what the scene is mostly about.',
+      + `If you name a check, its Difficulty Class is ${usualDc(level)}. Name no hit points and no prices. `
+      + (form ? 'Answer as JSON: {"lines": [{"gap": 1, "text": "..."}], "opens": "combat"}, with one line for each gap by its number. "opens" is "combat", "out" or "talk", for what the scene is mostly about.'
+        : 'Answer with one line for each gap, starting with its number and a full stop. Then one last line: "OPENS: combat", "OPENS: out" or "OPENS: talk", for what the scene is mostly about.'),
     prompt: `${about ? `The adventure: ${cut(about, 300)}\n\n` : ''}THE SCENE: ${cut(page.name, 120)}\n${words}\n\nTHE GAPS\n${mine.map((g, i) => `${i + 1}. If ${g.when}: ${g.why}`).join('\n')}` };
 }
 
+// The numbers that are the app's or the book's to give, as they are written.
+// The number stands right after the name, or after a few words that end in one that gives it:
+// "DC 14", "the DC is 14", "the DC for the climb equals 14", "raise its hit points by 30".
+const GIVES = String.raw`(?:(?:\s+(?!(?:and|or|but|then|if|when|while|who|that)\b)[^\s\d.,;:!?()]+){0,6}?\s+(?:of|to|is|are|was|be|at|by|equals?|becomes?|now|about|around|only))?\s*[:=(]?\s*`;
+const NUMBERS = [['a DC', new RegExp(String.raw`\b(?:DCs?|difficulty class(?:es)?)\b${GIVES}(\d{1,3})\b`, 'gi')],
+  ['hit points', new RegExp(String.raw`\b(\d[\d,]*)\s*(?:(?:more|extra|additional|temporary|fewer)\s+)?(?:hit points?|HP)\b|\b(?:hit points?|HP)\b${GIVES}(\d[\d,]*)`, 'gi')],
+  ['a price', /\b(\d[\d,]*)\s*(?:(?:cp|sp|ep|gp|pp)\b|(?:copper|silver|electrum|gold|platinum)\b)/gi]];
+const numbersIn = (text, how) => [...str(text).matchAll(how)].map((m) => ({ n: Number((m[1] || m[2]).replace(/,/g, '')), words: m[0].trim() }));
+
+/**
+ * The first DC, hit points or price in a draft that does not stand in what the
+ * app or the book says: { kind, words }, or null. A model may word a thing. It
+ * sets none of these. A number written out in letters is not seen.
+ */
+export function oddNumber(draft, known = '') {
+  for (const [kind, how] of NUMBERS) {
+    const have = new Set(numbersIn(known, how).map((x) => x.n));
+    // Nobody's hit points are set by "drops to 0 hit points".
+    const odd = numbersIn(draft, how).find((x) => !have.has(x.n) && !(x.n === 0 && kind === 'hit points'));
+    if (odd) return { kind, words: odd.words };
+  }
+  return null;
+}
+/** Those numbers alone, in few words: ["DC 14", "200 gp"]. */
+export const numbersSaid = (text) => [...new Set(NUMBERS.flatMap(([kind, how]) => numbersIn(text, how).map(({ n }) => (kind === 'a DC' ? `DC ${n}` : kind === 'a price' ? `${n} gp` : `${n} hit points`))))];
+/** What a draft for this scene may say of them: what the page has, what the DM kept, and the usual DC. */
+export const numbersOf = (page, level = 1) => [`DC ${usualDc(level)}`, page ? wordsOf(page) : '', ...linesOf(page).map((l) => l.text)].join('\n');
+
+/** The lines of an answer that came as a form, by the number of their gap: [{ id, text }]. One for each gap, and no gap that was not asked about. */
+export function linesFrom(lines, gaps) {
+  const out = [];
+  for (const l of list(lines)) {
+    const gap = Number.isInteger(l?.gap) ? gaps[l.gap - 1] : null;
+    if (gap && typeof l.text === 'string' && !out.some((d) => d.id === gap.id)) out.push({ id: gap.id, text: l.text });
+  }
+  return tidy(out);
+}
+const tidy = (drafts) => drafts.map((d) => ({ ...d, text: cut(d.text.replace(/\*\*/g, '').replace(/^\s*If [^:]{4,200}:\s*/, ''), 600) })).filter((d) => d.text.length > 7);
+
 /** What came back, by gap: { drafts: [{ id, text }], opens }. What is not in the asked form is left out. */
 export function readDraft(answer, gaps) {
+  if (/^\s*(?:```(?:json)?\s*)?\{/.test(str(answer))) {
+    try {
+      const got = JSON.parse(str(answer).slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1));
+      return { drafts: linesFrom(got.lines, gaps), opens: ['combat', 'out', 'talk'].includes(got.opens) ? got.opens : null };
+    } catch { return { drafts: [], opens: null }; }
+  }
   const drafts = [];
   let opens = null;
   let now = null;
@@ -474,7 +588,7 @@ export function readDraft(answer, gaps) {
       if (now) drafts.push(now);
     } else if (line && now) now.text = `${now.text} ${line}`;
   }
-  return { drafts: drafts.map((d) => ({ ...d, text: cut(d.text.replace(/^If [^:]{4,200}:\s*/, ''), 600) })).filter((d) => d.text.length > 7), opens };
+  return { drafts: tidy(drafts), opens };
 }
 
 /* ------------------------------------------------------------------ */

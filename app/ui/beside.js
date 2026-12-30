@@ -7,17 +7,19 @@
  * so, and whoever asks shows it over the screen as before.
  */
 
-import { el } from '../core/store.js';
+import { el, fromItsTop, keepsPlace } from '../core/store.js';
 
 const WIDE = window.matchMedia('(min-width: 1200px)');
 const hosts = new Set();
-let kept = null;             // { title, node, back, at }
+let kept = null;             // { title, node, back, place }
+let puts = 0;
 
 /** Is there a right side, and is it on this screen? */
 export const isWide = () => WIDE.matches && [...hosts].some((h) => h.isConnected);
 
 function paint(host) {
   host.hidden = !kept;
+  if (kept && host.dataset.scroll !== kept.place) { host.scrollTop = 0; keepsPlace(kept.place, host); }
   host.replaceChildren(...(kept ? [el('div', { class: 'beside-head' }, el('h2', {}, kept.title),
     el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'beside:shut', 'aria-keyshortcuts': 'Escape', onClick: () => shut() }, 'Put away')),
   el('div', { class: 'beside-text', tabindex: '0' }, kept.node)] : []));
@@ -29,13 +31,16 @@ function paintAll() {
 /** Put it beside the work. `node` is moved there, not copied. */
 export function putBeside(title, node) {
   const from = document.activeElement;
-  kept = { title, node, back: from && from !== document.body ? from : kept?.back || null };
+  if (kept) fromItsTop(kept.place);
+  kept = { title, node, back: from && from !== document.body ? from : kept?.back || null, place: `beside:${puts += 1}` };
   paintAll();
+  document.dispatchEvent(new CustomEvent('side-wanted', { detail: 'beside' }));      // the desk may have its side folded (dm/columns.js)
   document.querySelector('.beside-text')?.focus({ preventScroll: true });
 }
 
 export function shut() {
   const back = kept?.back;
+  if (kept) fromItsTop(kept.place);
   kept = null;
   paintAll();
   if (back?.isConnected) back.focus({ preventScroll: true });

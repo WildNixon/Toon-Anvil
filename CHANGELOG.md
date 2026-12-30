@@ -15,6 +15,113 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Planned
+- **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
+  feet underneath, people moved by the attacks they make, and a talk drawn around the one person
+  to win over. One look for the players and one for the DM, the wiring and the flows, and the
+  pictures and sounds the players' screens will want. Nothing of it is built. See
+  `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
+  `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
+
+## [3.18.0] - 2026-12-30
+
+The DM's side, from the first book to the last session, a helper that writes like your book, and a
+new logo. Reload any page that is still open. Make a backup first, as before every update. An older
+campaign keeps everything; its clock begins in the morning, and nothing in it changes before your
+first press.
+
+### Added
+- **A row that knows where you are.** Bring in, Get ready, Play, Wind down, Put away: it stands over
+  the DM's five tabs and names the next thing to do. One button does it, and so does Space.
+- **Bring in and Get ready are boards.** Drop a book anywhere on the Screen and watch it being read.
+  Then every chapter is one bar: from the book, yours, filled by the app, open.
+- **Campaign at three heights.** The world, a region, a place. The world has its regions on your own
+  map, who holds them, wars and pacts. All that the Deck did is in here.
+- **The clock of the world.** While a session runs: ten minutes, an hour, a long rest, a day, and
+  Back. It says what is coming due. Players see words such as "late afternoon".
+- **One small menu for a fighter.** Press a name, or the right button on the row: Harm, Heal,
+  Condition, Reaction, Move, Notes. The turn order runs along the top, and a bar shows what the
+  picked one can do. `?` shows every key.
+- **Who is tied to whom** stands over a talk, with the person on stage in the middle.
+- **Made for a PC.** While a session runs every tab fits a small laptop with no scrolling. A wide
+  screen gets a third column for what you read. Columns can be dragged, and the side folds.
+- **The end of a campaign.** Say what became of each person, write a last word, and choose what the
+  players keep. Save the campaign as one file, put it away, take it out again, or delete it for good.
+  Deleting needs a saved file and the name typed, and says what goes and what stays.
+- **The helper.** One card on every tab with up to three offers that fit the moment. Each says which
+  kind of model does it, about what it costs and what leaves your computer. What comes back is a
+  draft: Keep, Another or Throw away. Five sizes of model, a limit for an evening and one for a press.
+- **It writes like the book your campaign came from.** The app works out how the book is written and
+  tells the model. "Sounds like" on the card shows it, and you can put it right or turn it off.
+- **Parts of your books go to a service only if you say so.** The switch is in Settings and off at the
+  start. With it off, a service gets the manner in the app's own words and no sentence of the book.
+- **Works of the helper:** fill a scene or a chapter, read the book for holes, fit a fight to the
+  party, what a foe does next, names and signs, three ways on, what changed after a session, what
+  became of everyone, and the whole campaign checked. Long works run while you go on, or overnight at
+  half the price.
+- **Free things.** The screen stays awake while a session runs. The campaign's file goes to a folder
+  you pick, each time you close the table. A file of a free fantasy map maker becomes your regions
+  and towns. Hold a button and speak a note, if whisper.cpp runs on your computer.
+- **A new logo.** A T and an A that make an anvil, with a die over it: gold for players, steel for
+  the DM.
+
+### Changed
+- **The Deck is part of Campaign.** Its old address still leads there.
+- With "Automatic", a service you have a key for now comes before a model on this computer.
+- Ollama on another computer counts as leaving this one. It gets no recap before you turn that on.
+- An effect of an hour ends after an hour of the world's clock, and not at midnight.
+- The DM's own note on a fighter is not sent to the players.
+
+### Fixed
+- "Next turn" and "Start the fight" in the row work on the Stage too.
+- A roll made in the second the table was opened was never shown.
+- News that came while a screen was still reading was lost until the next news.
+- A text you were reading jumped to its top when the page was drawn again.
+- On a very slow computer the app could stay at "This is taking a long time".
+- On the DM's fight page a press was dropped when news drew the page again under the finger.
+- A backup that holds what this version adds for the DM is refused by an older app. That app would
+  have sent it to the players.
+
+### Not yet
+- No real service and no real book of yours was used to test the helper. Look at the first drafts, and
+  at "Sounds like", before you lean on them.
+- A second window for the players on a television, and the arena.
+
+## [3.17.0] - 2026-12-29
+
+Reload any page that is still open. Wide screens and the DM's page look as they did, but for the
+new rule about odds and one thing: players are no longer sent the Armor Class of anyone in a fight
+but the heroes, on any screen.
+
+### Added
+- **A new player's phone.** Every player screen is now one frame that does not scroll away: what
+  you read stands at the top, what you look at in the middle, and what you press under the thumb.
+  It fits a small phone of 360 by 640. A fight changes the scene and nothing else moves.
+- **Three commands and More.** What your hero does most stands on Now and in the fight room. Pin
+  your own three under More: a pin keeps its place, also when its slot is spent or the thing is put
+  away, and then says why. An empty place is filled by what your hero is.
+- **Ready, then roll.** The first tap shows what a command will do, and the second one rolls it.
+  You see the number to hit, the least, the most and the usual damage, a critical hit, and for a
+  spell its area, its save and what a higher slot adds. Back spends nothing. What is promised comes
+  from the same sums as the roll.
+- **Your odds against a foe.** Aim at one, and the phone shows the chance and the number you need.
+  The DM decides how much players see under Mechanics, *Odds players see*: numbers, words, or
+  nothing. It starts with numbers.
+- **The Hero in six doors.** Checks, Attacks, Spells, Features, Defences and Rest, each saying what
+  is behind it. A check is made ready the same way, with the DC the DM said.
+- **Story, Party, Pack and Market in the same frame.** Tonight's newest things first with the rest
+  behind a door, a row for each hero, a sheet for each thing you carry, and a way to buy that stops
+  at your purse. A talk has a screen of its own.
+- **Keep a monster from the players.** The stat block of a monster of your own has the button *Keep
+  it from the players*. Until now a player who asked the server for your monsters could read them,
+  whatever the odds were set to. No screen of theirs shows them. Putting new words over a monster
+  leaves it kept back.
+
+### Changed
+- On a phone, what the table wants of you lies on the scene and never on a button, with a count.
+- Back on a phone closes the sheet, the page or the ready command that is on top, one at a time.
+- Hit points stand once on a phone, in the bar at the top. The large flask is for wide screens.
+
 ## [3.16.0] - 2026-12-29
 
 A new measure for "Balance all", with help for friends in it, and nothing of a lined-up foe on

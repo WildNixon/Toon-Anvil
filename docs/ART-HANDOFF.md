@@ -1,6 +1,6 @@
 # Art handoff: Retro Diffusion in the player's screens
 
-> **Status, 27 December 2026: put in.** `app/assets/art` holds the pictures, `app/ui/art.js` draws them, and `docs/art-sources.json` keeps how each was asked for. Species outside the free rules were left out. The app icon is made from `docs/icon-mark.png` by `tools/make_icons.py`.
+> **Status, 27 December 2026: put in.** `app/assets/art` holds the pictures, `app/ui/art.js` draws them, and `docs/art-sources.json` keeps how each was asked for. Species outside the free rules were left out. The pixel logo and icon (C6) have since given way to a drawn one: see "The logo" in `docs/DESIGN.md`.
 
 For whoever makes the art and whoever puts it in. Written against 3.14.0. This was the plan before the art was made.
 
@@ -166,6 +166,55 @@ From their API page and guide, read on 26 December 2026. Prices change, so use t
 - **"Your turn" on Now must still fit one phone screen.** No picture goes above the attack buttons.
 - Update `docs/DESIGN.md`: it describes the drawn crests, frames and patterns, and must say where pixel art begins and ends.
 - New tests: every picture named exists and is in `app/sw.js`; no file is over its size; an unrevealed item shows the plain kind; no sideways scrolling at 360 px.
+
+## 6. The arena and the talk screen
+
+Added 2026-12-29, for `docs/ACTION-PLAN-ARENA.md`. **A list of places. No picture has been made.** The rules in part 1 hold, and so do the settings and prices in part 4, which were read on 26 December and must be checked again before an order. Everything here is for the players' screens: the DM's desk gets no pictures.
+
+The stage works with what the app has: class emblems stand in for the heroes, the ten land strips are the sky, and a foe is a plain drawn shape. So nothing below holds up a build.
+
+### E. Make these first: 35 pictures
+
+| # | Place | New art | Count | Drawn | Shown | Notes |
+|---|---|---|---|---|---|---|
+| E1 | **A hero in the scene** | One standing figure for each class, whole body, facing left, clear background | 12 | 32x32 | 64 | The class's own colours as the palette. The figure is the class, not the person: no face that says who it is |
+| E2 | **A hero who is down** | One marker laid on the ground: a dropped shield and a helmet | 1 | 32x32 | 64 | Turning a figure on its side blurs pixel art, so it is its own picture |
+| E3 | **A foe nobody has shown** | A dark hooded shape in three sizes: small, middling, large | 3 | 32x32 | 64, and 96 for large | In the ink red, with a pale outline. It must say nothing but "a foe, this big" |
+| E4 | **The ground** under each land strip | A band that repeats sideways, one for each of the ten lands | 10 | 64x16 | 128x32, repeated | `tile_x` on. The land strip above it is the one the app has |
+| E5 | **A hall and a door** | Two strips that stand in for the land in those setups | 2 | 176x48 | 352x96 | Stone walls with torches; one doorway seen from inside |
+| E6 | **Marks on the scene** | Aim, close, half cover, falls short, reaction ready, flying, surprised | 7 | 16x16 | 32 | One colour (`rd_fast__1_bit`), used as a mask so each takes the colour of its place. A word stands beside each |
+
+### F. Good next: 42 pictures
+
+| # | Place | New art | Count | Drawn | Shown | Notes |
+|---|---|---|---|---|---|---|
+| F1 | **A foe whose kind is shown** | One dark shape for each of the 14 kinds of creature: aberration, beast, celestial, construct, dragon, elemental, fey, fiend, giant, humanoid, monstrosity, ooze, plant, undead | 14 | 32x32 | 64 or 96 | Only where the DM ticks "players see what kind". A renamed foe, such as "a hooded figure", keeps the plain shape |
+| F2 | **Role badges** | Five for fights (tank, melee, ranged, melee support, ranged support) and five for talks (face, heavy, silver tongue, reader, helper) | 10 | 16x16 | 32 | Players see hero roles only. A foe's role is the DM's |
+| F3 | **Goals** | Beat them, hold out, protect somebody, stop a ritual, one target, get something out | 6 | 32x32 | 64 | Shown with the goal, and only when the DM shows it |
+| F4 | **How a fight begins** | Three scenes for the card "A fight begins!": face to face, an ambush, surrounded | 3 | 112x56 | 224x112 | Chosen by what the players may know at that moment |
+| F5 | **The person in a talk** | Three stances with no face: settled, restless, half out of the door. And one plain shape for "Someone" | 4 | 32x48 | 64x96 | A stock face would say something the DM never said. Where the DM gave a portrait, the portrait is shown and the stance is a frame around it |
+| F6 | **The room of a talk** | A counting house, a gatehouse, a study, a back room | 4 | 176x48 | 352x96 | The shop fronts and the town strip serve until these are made |
+| F7 | **Take them aside** | A drawn curtain across the top | 1 | 176x48 | 352x96 | |
+
+### G. Only after a trial
+
+| # | Place | Why wait |
+|---|---|---|
+| G1 | A burst for each of the 13 kinds of damage, 32x32, over whoever a blast catches | The line in the log must carry the kind of damage first, as for the sounds |
+| G2 | The 12 class figures breathing, two frames (`rd_advanced_animation__subtle_motion`) | Larger files. The stage must work with motion turned off |
+| G3 | Night versions of the ten grounds | Only once the night strips of part 2 exist |
+| G4 | Figures by build as well as class: small, middling, large | 36 pictures in place of 12. Try one class first |
+
+**What it costs**, at the prices in part 4 and four tries a picture: set E about $25, set F about $30. E6 and F2 fit nine to a sheet, as the icons were ordered last time, which roughly halves their share.
+
+**Prompts to start from.**
+
+- E1: "full body fantasy [class] adventurer standing ready, facing left, simple readable silhouette, dark outline, light from the upper left, no text" with `remove_bg`, the class palette, and two kept class emblems as `reference_images`.
+- E3: "hooded dark creature silhouette, no face, no details, pale thin outline, facing right" in three sizes from one seed.
+- E4: "seamless side-view strip of [forest floor: moss, roots and fallen leaves], flat top edge, no objects taller than the strip".
+- F5: "robed figure with no face, seen from the front, [arms folded, weight on both feet / shifting, one hand raised / turned half away toward a door]".
+
+**When putting it in:** the same as part 5. Also: every figure faces the other side, so a foe behind the party is drawn mirrored in CSS; a missing picture leaves the stand-in of today; and no picture of a foe may be chosen from anything the player was not sent.
 
 ## Sources
 

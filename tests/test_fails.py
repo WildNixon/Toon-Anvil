@@ -272,11 +272,16 @@ class TheDesk(Table):
         self.press(dm, "Call for a save")
         self.assertEqual(dm.locator(".call-near [aria-pressed='true']").count(), 0)
         dm.click(".call-form button:text-is('Cancel')")
-        # And back. No phone hears of it, and a captain who cannot act gives nothing.
+        # And back. Another window of the DM's has it from the fight, no phone hears of it,
+        # and a captain who cannot act gives nothing.
+        own = ("near", "edit", "updatedAt")
+        said = lambda fight: {k: v for k, v in fight.items() if k not in own}                 # noqa: E731
         before = self.shared()
         dm.click(NEAR)
-        dm.wait_for_timeout(400)
-        self.assertEqual(self.shared(), before)
+        self.came(lambda: list(self.shared().get("near") or {}), [next(c["id"] for c in before["combatants"] if c["name"] == "Ogre")])
+        after = self.shared()
+        self.assertEqual(said(after), said(before))
+        self.assertNotIn("near", table.redact_encounter(after, KIM))
         dm.evaluate("""async () => { const r = await import('/modes/dm/runner.js');
           const c = r.state.combatants.find((x) => x.name === 'Hobgoblin Captain'); await r.addEffect(c.id, 'Stunned', null); r.publish(); }""")
         self.press(dm, "Next turn")

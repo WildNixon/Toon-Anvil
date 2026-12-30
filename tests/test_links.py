@@ -283,7 +283,7 @@ class Writing(Screens):
         self.assertNotIn("MINEONLY", screen.inner_text("body"))
         self.shot(screen, "written-desk")
         for name, mode, says, where in (("The Weir", "dm-book", "The Weir", ".book-pane h3"), ("We met", "dm-story", "We met Baron Vex", ".feed-row.is-found"),
-                                        ("Vault door", "dm-deck", "Vault door", ".map-editor")):
+                                        ("Vault door", "dm-screen", "Vault door", ".map-editor")):
             self.entry(screen, "Baron Vex")
             screen.locator(".written-row", has_text=name).click()
             self.shows(screen, says, where)
@@ -310,6 +310,7 @@ class Writing(Screens):
         self.keep("pages", page("pg-2", "The Weir", f"By {VEX} for [Old](people/npc-ilse)."))
         self.host()
         phone = self.open("table", token=self.seat("Kim", "kim"))
+        phone.click("[data-door='notes']")
         phone.click(".dm-notes summary")
         self.shows(phone, "By ... for Dockmaster Ilse.", ".dm-notes")
         self.assertEqual(phone.locator(".ref").count(), 0)

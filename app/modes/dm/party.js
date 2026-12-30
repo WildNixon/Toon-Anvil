@@ -290,6 +290,8 @@ async function startWatch() {
   } catch (err) { toast(`Not watching yet. ${err.message}`, 'bad'); }
   asking = false;
   shown?.paint();
+  // One that fell between the last roll that was read and the first that is heard.
+  if (watch) hear();
 }
 
 /** One call to the phones of everybody who tries. The DC goes with it only when it is told. */
@@ -381,6 +383,7 @@ function fillFrom(called) {
 let toBring = false;             // filled as a screen opened, and not shown yet
 /** Open the fold and bring it into view, with whatever folds it away. */
 function bringUp(fold) {
+  document.dispatchEvent(new Event('side-wanted'));        // on the Screen the side may be folded (columns.js)
   for (let at = fold; at; at = at.parentElement?.closest('details')) at.open = true;
   // Under the bar that stays at the top is not in view. A fold taller than the
   // screen is shown from its heading, so the DM reads what was filled in.

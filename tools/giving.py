@@ -77,7 +77,8 @@ def _line(x) -> bool:
 
 _FITS = {
     **dict.fromkeys(("key", "name", "says", "at", "after", "group"), _line),
-    **dict.fromkeys(("level", "amount", "left", "day"), lambda n: _count(n) and n == int(n)),
+    **dict.fromkeys(("level", "amount", "left"), lambda n: _count(n) and n == int(n)),
+    "day": _count,                # with the hour as a part of it: world_day()
     "from": lambda x: isinstance(x, dict) and all(k not in x or _line(x[k]) for k in ("name", "hero", "row")),
     "time": lambda t: isinstance(t, dict) and all(k not in t or _count(t[k]) for k in ("rounds", "minutes", "more"))
     and all(k not in t or _line(t[k]) for k in ("turn", "of", "rest")),
@@ -454,6 +455,21 @@ def _extended(e, heroes) -> dict:
             **({"day": day} if day is not None else {})}
 
 
+MORNING = 480
+
+
+def world_day(campaign):
+    """How far a campaign has come, in days: its day, and the part of one that
+    has gone by since its morning. A campaign that never counted hours stands at
+    morning, so it is the day alone. None when it has no day. The twin of
+    worldDay() in app/core/worldtime.js."""
+    day, minute = _dict(campaign).get("day"), _dict(campaign).get("time")
+    if not isinstance(day, int) or isinstance(day, bool):
+        return None
+    known = isinstance(minute, int) and not isinstance(minute, bool) and 0 <= minute < 1440
+    return day + (minute - MORNING) / 1440 if known and minute != MORNING else day
+
+
 def settle(effects, bearer, fight, heroes, was=None, day=None, timed=True) -> tuple:
     """(effects as they are now, ended, came back). `was` is the fight before
     this change, for what was timed in one that is done. `timed` is False when
@@ -492,8 +508,8 @@ def settle(effects, bearer, fight, heroes, was=None, day=None, timed=True) -> tu
                 continue                       # nobody can take that back now
             if not held:
                 why = why or "concentration"
-        if not why and day is not None and isinstance(e.get("day"), int):
-            gone = (day - e["day"]) * 1440
+        if not why and day is not None and e.get("day") is not None:
+            gone = round((day - e["day"]) * 1440)
             if gone > 0 and gone >= _minutes(e):
                 if had and had.get("why") == "day" and day > had.get("day", day):
                     continue

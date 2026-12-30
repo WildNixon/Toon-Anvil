@@ -570,7 +570,7 @@ class TheLook(unittest.TestCase):
           globalThis.localStorage = globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
           const t = await import(app + 'core/transfer.js');
           const out = [];
-          for (const version of [1, 2, 3, 4, 7]) {
+          for (const version of [1, 2, 3, 4, t.BACKUP_VERSION + 1]) {
             const file = t.readFile(JSON.stringify({ format: 'toon-anvil-backup', version, records: { characters: [{ id: 'ann', name: 'Ann', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, classes: [{ class: 'fighter', level: 1 }], inventory: [{ id: 'r', name: 'Rope' }] }],
               ...(version > 2 ? { chests: [{ id: 'c', inventory: [] }] } : {}) }, events: [] }));
             out.push(file.error ? file.error : Object.entries(file.records).filter(([, r]) => r.length).map(([k, r]) => [k, r.length]));

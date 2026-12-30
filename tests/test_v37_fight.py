@@ -499,7 +499,8 @@ class TheDesk(Table):
         row.locator("button:text-is('Tell')").click()
         dm.fill(".action-sheet input, .action-sheet textarea", "raises its horn")
         self.press(dm, "OK", ".action-sheet")
-        self.shows(ann, "raises its horn", ".fight")
+        ann.click("button:has-text('To the fight')")            # where a phone reads the fight
+        self.shows(ann, "Goblin Warrior: raises its horn", ".room-tell")
         self.more(dm, "Goblin Warrior").locator("button:text-is('Reaction used')").click()
         self.sees(self.line(dm, "Goblin Warrior"), "reaction used")
         self.came(lambda: self.shared()["combatants"][1].get("reacted"), True)
@@ -552,15 +553,17 @@ class ThePhone(Table):
         dm = self.desk()
         self.fight(dm, ("Goblin Warrior", 1))
         kim, ann = self.open("now", token=self.kim), self.open("now", token=self.ann)
-        self.shows(ann, "You are next", ".on-deck")
-        self.assertEqual(kim.locator(".on-deck").count(), 0)
-        self.shows(kim, "Used", ".left-bar")
+        self.shows(ann, "You are next", ".f-top")
+        self.shows(kim, "Your turn!", ".f-top")
+        self.assertNotIn("next", kim.inner_text(".f-top"))
+        self.assertEqual(kim.get_attribute(".left-bar", "aria-label"), "Used this turn")
+        self.assertEqual(kim.locator(".left-bar button:visible").all_inner_texts(), ["Action", "Bonus", "Move", "Reaction"])
         kim.click(".left-bar button:text-is('Action')")
         self.until(kim, "() => document.querySelector('.left-bar button').getAttribute('aria-pressed') === 'true'")
         shoot(kim, "left", ".left-bar")
-        shoot(ann, "on-deck", ".on-deck")
+        shoot(ann, "on-deck", ".f-top")
         self.press(dm, "Next turn")
-        self.until(ann, "() => !document.querySelector('.on-deck') && document.querySelector('.left-bar')")
+        self.until(ann, "() => !document.querySelector('.f-top').innerText.includes('next') && document.querySelector('.left-bar')")
         self.shows(kim, "Reaction!", ".react-bar")
         for _ in range(2):
             self.press(dm, "Next turn")
@@ -596,8 +599,10 @@ class ThePhone(Table):
         dm.click(".call-form button.pick:text-is('Wis')")
         dm.click(".call-picks button:text-is('Everyone')")
         dm.click(".call-form button:text-matches('^Ask ')")
-        for page, parts in ((kim, ".save-ask, .left-bar"), (ann, ".save-ask, .react-bar, .on-deck")):
+        for page, parts in ((kim, ".save-ask, .left-bar, .f-top"), (ann, ".save-ask, .react-bar, .f-top")):
             self.shows(page, "Wisdom save", ".save-ask")
+            for part in parts.split(", "):
+                self.assertGreater(page.locator(part).count(), 0, part)
             bad = page.evaluate("""(parts) => {
               const out = [];
               if (document.documentElement.scrollWidth > innerWidth) out.push('the page scrolls sideways');

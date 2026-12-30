@@ -10,6 +10,7 @@
 
 import { authHeaders, ownComputer, serverBase } from './db.js';
 import { toast } from './store.js';
+import { bookCame, bookSeen, bookSent, booksAway } from './books-read.js';
 
 /**
  * Why a request brought no answer, in words. That the app is not running is
@@ -83,7 +84,7 @@ async function follow(mine, tell, over = null) {
 export async function followBook({ hash = null, id = null }, tell = () => {}) {
   const seen = await follow((r) => (hash ? r.hash === hash : Boolean(id) && r.upload === id), tell) || hash;
   if (!seen) return { status: 0, error: await noAnswer('The PDF was sent, but its answer was lost on the way. Look for it in the library.') };
-  const got = await jfetch(`/api/shelf/book/${encodeURIComponent(seen)}`);
+  const got = await bookNow(seen);
   if (got.status === 404) return { ...got, error: 'Nothing of this book was kept. Perhaps the app was closed before it was filed. Drop it again.' };
   if (got.status !== 200 || got.why !== 'unfinished') return got;
   // The app was closed while it read: it reads it again, and this waits for it.
@@ -170,13 +171,45 @@ export function uploadPdf(file, category = null, tell = null, id = uploadId()) {
   const key = [file.name, file.size, file.lastModified, category].join('\n');
   let run = going.get(key);
   if (!run) {
-    run = { ears: [] };
+    run = { ears: [], id };
     going.set(key, run);
-    run.answer = bringBook(file, category, id, (now) => run.ears.forEach((f) => f(now))).finally(() => going.delete(key));
+    bookSent(id, file.name);
+    run.answer = bringBook(file, category, id, (now) => { if (now.hash) bookSeen(id, now.hash); run.ears.forEach((f) => f(now)); })
+      .then((res) => { bookCame(id, res); return res; }).finally(() => going.delete(key));
   }
   run.ears.push(tell || toaster(file.name));
   return run.answer;
 }
+
+/** The books that were sent before this page was loaded: `reading` is what is read now. One that is done gets its answer. */
+export async function settleBooks(reading) {
+  const here = new Set([...going.values()].map((r) => r.id));
+  for (const row of booksAway().filter((r) => !here.has(r.id))) {
+    const now = reading.find((r) => (row.hash ? r.hash === row.hash : r.upload === row.id));
+    if (now) bookSeen(row.id, now.hash);
+    else if (!row.hash) settled(row, { status: 404, error: 'The page was closed while it was sent, and nothing of it was kept. Drop it again.' });
+    else {
+      // eslint-disable-next-line no-await-in-loop
+      const got = await bookNow(row.hash);
+      if (got.why === 'unfinished') readOn(row); else settled(row, got);
+    }
+  }
+}
+
+/** What came of a book nobody here waits for. Bad news is said, because the book is not waited for any more. */
+function settled(row, res) {
+  bookCame(row.id, res);
+  if (res.status && (res.status !== 200 || res.error)) toast(`${row.name}: ${(res.status === 200 && res.say) || res.error || verdictLine(res)}`, 'bad');
+}
+
+/** The app was closed while it read this one: it reads it again. That takes minutes, so nothing waits for it. */
+function readOn(row) {
+  going.set(row.id, { ears: [], id: row.id });
+  followBook({ hash: row.hash }).then((res) => settled(row, res)).finally(() => going.delete(row.id));
+}
+
+/** What is known of one book: what came of its upload, as it stands now. */
+export const bookNow = (hash) => jfetch(`/api/shelf/book/${encodeURIComponent(hash)}`);
 
 export const listShelf = () => jfetch('/api/shelf');
 

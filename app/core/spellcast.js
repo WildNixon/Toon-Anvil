@@ -171,6 +171,13 @@ export function planWords(p) {
     p.save ? saveWords(p) : '', p.then ? `then ${planWords(p.then)}` : ''].filter(Boolean).join(', ');
 }
 
+/** What one attack roll of a plan is made of, as resolveAttack takes it. The forecast (forecast.js) starts here too. */
+export const spellTerms = (p, d, { advantage = false, disadvantage = false, crits, rng } = {}) => [
+  { name: p.name, attackBonus: p.toHit, damage: p.dice, damageBonus: 0, damageTypes: [p.type || 'chosen'] },
+  { attackerName: d.name, crits, rng, dice: p.dieMore || [], extraDamage: p.also ? [p.also] : [],
+    advantage: Boolean(advantage || p.advantage || d.condition?.attacksUp.length > 0),
+    disadvantage: Boolean(disadvantage || p.disadvantage || d.condition?.attacks.length > 0) }];
+
 /**
  * Roll a plan: what the screen shows and what the Story keeps.
  *
@@ -192,12 +199,8 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, crits
   const hits = [];
 
   if (p.kind === 'attack') {
-    const atk = { name: p.name, attackBonus: p.toHit, damage: p.dice, damageBonus: 0,
-      damageTypes: [p.type || 'chosen'] };
     for (let i = 1; i <= p.times; i += 1) {
-      const res = resolveAttack(atk, { attackerName: d.name, crits, rng, dice: p.dieMore || [], extraDamage: p.also ? [p.also] : [],
-        advantage: advantage || p.advantage || d.condition?.attacksUp.length > 0,
-        disadvantage: disadvantage || p.disadvantage || d.condition?.attacks.length > 0 });
+      const res = resolveAttack(...spellTerms(p, d, { advantage, disadvantage, crits, rng }));
       amounts.push(res.total);
       // Each kind by itself: a foe may resist one of the two.
       if (!res.fumble) hits.push({ total: res.roll.total, nat: res.roll.nat, crit: res.crit,

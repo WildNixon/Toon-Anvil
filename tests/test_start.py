@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests.test_words as words
+from tests.doors import hero_page
 from tests._harness import QuietHandler, serve, hp_box, hurt
 from tests.test_link import APP, Browser, hero
 
@@ -98,7 +99,8 @@ class Asking(words.Screens):
         return page
 
     def test_a_screen_loads_no_rules_it_does_not_show(self):
-        for mode in ("dm-deck", "dm-setup"):
+        # The Deck was among them. It is on the DM's one screen now, which has the fight.
+        for mode in ("dm-setup",):
             with self.subTest(mode):
                 got = " ".join(self.asked(mode).asked)
                 for book in ("monsters", "magic-items", "glossary"):
@@ -161,6 +163,9 @@ class Asking(words.Screens):
                 page.goto(f"{self.base}/#{mode}")
                 page.wait_for_selector(f"main [data-rendered='{mode}'] button:visible")
                 self.assertTrue(seen)
+                if mode == "sheet":            # a seat with no hero has a way to one
+                    self.press(page, "Pick a hero", "main")
+                    page.wait_for_selector("main [data-rendered='lobby'] button:visible")
 
     def test_nothing_is_asked_twice_or_for_nothing_at_the_start(self):
         for role, mode in (("player", "now"), ("dm", "dm-screen")):
@@ -199,7 +204,7 @@ class Late(words.Screens):
             route.fallback()
         page.wait_for_selector("main .act-bar")
         page.click("#modes [data-place='hero']")
-        self.press(page, "Spells", "main")
+        hero_page(page, "spells")
         self.shows(page, "Magic Missile", "main")
 
     def test_the_first_blow_waits_for_the_fight_and_lands(self):

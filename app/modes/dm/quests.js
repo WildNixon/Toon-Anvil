@@ -318,11 +318,12 @@ function offers(campaign, events, open, onCampaign) {
 /* ------------------------------------------------------------------ */
 
 /** Two taps close one: the button here, and how it ended. */
-export function stageQuests(campaign) {
+/** `test` keeps to some of them: those of a region, or of a place. */
+export function stageQuests(campaign, test = () => true) {
   return panel(() => {
-    const open = inOrder(questsOf(campaign).filter((q) => stateOf(q) === 'open'));
+    const open = inOrder(questsOf(campaign).filter((q) => stateOf(q) === 'open' && test(q)));
     const out = [el('span', { class: 'lvl' }, 'Quests')];
-    if (!open.length) out.push(el('p', { class: 'muted fine' }, 'No open quest. They are on the Deck.'));
+    if (!open.length) out.push(el('p', { class: 'muted fine' }, 'No open quest. All of them are on the world, under Quests.'));
     for (const q of open.slice(0, FEW)) {
       const asks = closing === q.id;
       out.push(el('div', { class: 'quest-row', 'data-quest': q.id },
@@ -332,12 +333,12 @@ export function stageQuests(campaign) {
             onClick: () => { closing = asks ? null : q.id; repaintQuests(); },
           }, asks ? 'Not yet' : 'Close it'))), stepList(q)));
     }
-    if (open.length > FEW) out.push(el('p', { class: 'muted fine' }, `And ${open.length - FEW} more on the Deck.`));
+    if (open.length > FEW) out.push(el('p', { class: 'muted fine' }, `And ${open.length - FEW} more. All of them are on the world, under Quests.`));
     return out;
   }, { class: 'panel rivets quest-board' });
 }
 
-export const hasQuests = (campaign) => questsOf(campaign).some((q) => stateOf(q) === 'open');
+export const openQuests = (campaign, test = () => true) => questsOf(campaign).filter((q) => stateOf(q) === 'open' && test(q)).length;
 
 /* ------------------------------------------------------------------ */
 /* the World book                                                      */

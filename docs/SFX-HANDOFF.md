@@ -129,6 +129,45 @@ These match the ten kinds of land in `docs/ART-HANDOFF.md` (mountain uses `wind`
 | Hits by damage: slash, pierce, bludgeon, fire, cold, lightning, thunder, acid and poison, necrotic, radiant, psychic, force | 12 | The line in the log must carry the damage type first |
 | Second and third versions: `dice` x2, `hit` x2, `spell-cast` x1, `coins` x1, `letter` x1 | 7 | Stops the same clip from tiring the ear; the app would pick one at random |
 
+### E. The arena and the talk screen: 25 sounds
+
+Added 2026-12-29, for `docs/ACTION-PLAN-ARENA.md`. **A list of places. No sound has been made, and none is in the app's list yet.** The rules in part 1 and the settings in part 3 hold. About 3.3 minutes of tries, $0.40 at the price in part 3.
+
+**Who hears it** matters more here than anywhere, because a fight moves somebody every turn. "Yours" plays only on the phone of the player whose hero it happens to. "All" plays on every phone. The DM's laptop plays none of them.
+
+| Name | When | Who hears | Length | Words for the prompt |
+|---|---|---|---|---|
+| `step` | Your hero walks up to somebody | Yours | 0.4 s | Two quick boot steps on packed earth, close |
+| `dash` | Your hero Dashes | Yours | 0.6 s | Five fast boot steps on earth, leather creaking, stopping short |
+| `closes-in` | A foe is now on your hero | Yours | 0.6 s | A short blade drawn fast from a leather sheath, very close |
+| `falls-short` | Your attack cannot reach | Yours | 0.3 s | One dull knock of knuckles on a thick wooden table |
+| `shot` | Your hero shoots or throws | Yours | 0.5 s | A bowstring released and an arrow leaving, dry, no impact |
+| `slips-away` | Your hero leaves a foe with no strike | Yours | 0.5 s | Three light quick steps on stone, a cloak snapping once |
+| `blink` | Your hero teleports | Yours | 0.5 s | A soft pop of air and a short glassy shimmer |
+| `friend-inside` | A friend stands in your blast, before the save | Yours | 0.5 s | A small brass hand bell rung twice, quick and urgent |
+| `breaks-through` | A foe runs past the front line | All | 0.8 s | Heavy feet rushing past with a gust of air and a shield scraped aside |
+| `blast` | An area spell goes off | All | 1.0 s | A deep thump of air with a dry crackle on top, short tail |
+| `front-down` | Nobody is left standing in your front | All | 1.0 s | A wooden shield splitting and dropping on stone |
+| `ambush` | A fight begins with the party surprised or surrounded | All | 1.5 s | A hunting horn cut off short, then brush rustling on all sides |
+| `sprung` | A fight begins with the foes surprised | All | 1.2 s | Two fast hits on a small hand drum, then several blades drawn together |
+| `goal-shown` | The DM shows a goal | All | 1.0 s | Parchment unrolled on a table, then a wax seal pressed down |
+| `goal-met` | The DM says the goal is met | All | 1.5 s | Three small bronze bells rising, warm, with a short ring |
+| `objection` | The person says an objection | All | 0.5 s | Two firm knocks of knuckles on an oak table |
+| `objection-answered` | An objection is crossed out | All | 0.7 s | A quill scratching one firm line across parchment, then one soft bell |
+| `interest-up` | Interest rises, **only where the DM shows Interest** | All | 0.4 s | Two small chimes, the second higher |
+| `interest-down` | Interest falls, **only where the DM shows Interest** | All | 0.4 s | Two muffled chimes, the second lower |
+| `patience-thin` | Patience goes from plenty to thin | All | 0.8 s | Fingers drumming on a wooden table, four taps, impatient |
+| `patience-last` | Patience is at its last | All | 0.8 s | A heavy wooden chair pushed back across a stone floor |
+| `aside` | The DM takes them aside | All | 0.8 s | A thick door closing softly, the room going quiet |
+| `talk-won` | The talk ends well | All | 1.5 s | A seal pressed into warm wax, then one warm bronze bell |
+| `talk-lost` | The talk ends badly | All | 1.0 s | A heavy door shut firmly, a bolt sliding |
+| `to-arms` | A talk turns into a fight | All | 1.2 s | A wooden table shoved over, cups falling, blades drawn |
+
+- **A sound may not tell a secret.** The two Interest chimes play only where Interest is shown, and `ambush` plays at "A fight begins!", never while the fight is only lined up.
+- `fight-starts`, `reaction`, `hit`, `foe-falls`, `talk` and the loops of the lands are in the app and are used as they are.
+- Tapping a foe, a hero's place, and every button stay silent, as below.
+- Each name goes into `app/data/sound-prompts.json` in the same work that first plays it, because the app's test asks that every sound it can play has its prompt there.
+
 ### Leave silent
 
 - **Buttons, tabs and menus.** The app makes no click sounds, and a table of six would hear all of them.

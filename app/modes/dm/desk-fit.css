@@ -1,0 +1,212 @@
+/* The DM's Screen made for a PC: its columns, their handles, and the tabs that
+   fit the window (desk-fit.js, columns.js, desk-read.js). The boxes themselves
+   are screen.css. Colours are the tokens of ui/design.css. */
+
+.desk-handle, .scr-side { display: none; }
+
+/* The browser's own small letters are smaller than anything here may be. */
+.desk small { font-size: max(13px, .86em); }
+
+/* ---------- names that show their numbers (pointing.js) ---------- */
+
+.about-name { min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.about-name:not(.book-link):hover { text-decoration: underline; text-underline-offset: 3px; }
+.about-name.book-link { text-decoration: underline; text-underline-offset: 3px; }
+.about-card { display: grid; gap: 6px; }
+.about-card p { margin: 0; }
+
+/* ---------- folds that say what is in them ---------- */
+
+.tuck { min-width: 0; margin: 0; }
+.tuck > summary { display: flex; align-items: baseline; gap: 6px; min-height: 28px; white-space: nowrap; overflow: hidden; }
+.tuck > summary::before { content: '\25B8'; flex: none; color: var(--muted); }
+.tuck[open] > summary::before { content: '\25BE'; }
+.tuck > summary strong { flex: none; color: var(--ink); font-weight: 600; }
+.tuck > summary span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 400; }
+.desk .tuck > .panel, .desk .tuck > .builder { margin: 4px 0 8px; }
+
+/* ---------- the columns ---------- */
+
+@media (min-width: 1200px) {
+  .scr-side { display: inline-flex; margin-left: auto; }
+  .scr-side.is-asked { border-color: var(--accent); color: var(--accent-text); font-weight: 700; }
+  /* The handle stands in the gap, so the gap is none. */
+  .desk { gap: 0; grid-template-columns: minmax(0, 1fr) 16px var(--side-w, 320px); }
+  .desk.has-read { grid-template-columns: minmax(0, 1fr) 16px var(--read-w, 460px) 16px var(--side-w, 340px); }
+  .desk.is-side-shut { grid-template-columns: minmax(0, 1fr); }
+  .desk.has-read.is-side-shut { grid-template-columns: minmax(0, 1fr) 16px var(--read-w, 460px); }
+  .desk.is-side-shut > :is(.desk-side, .desk-handle[data-column='side']) { display: none; }
+  /* Never more than three beside each other. */
+  .desk.has-read .cockpit { grid-template-columns: minmax(0, 1fr); }
+  .desk.has-read .cockpit-rail { display: grid; }
+
+  .desk-handle { display: grid; place-items: center; align-self: stretch; cursor: col-resize; touch-action: none; }
+  .desk-handle::before { content: ''; position: sticky; top: 50vh; width: 4px; height: 44px; border-radius: 2px; background: var(--muted); }
+  .desk-handle:is(:hover, :focus-visible)::before, .is-dragging-column .desk-handle:focus::before { width: 6px; background: var(--accent); }
+  .desk-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+  .is-dragging-column, .is-dragging-column * { cursor: col-resize; user-select: none; }
+
+  .desk-read { display: flex; flex-direction: column; gap: 12px; min-width: 0; position: sticky; top: calc(var(--bars, 94px) + 8px); max-height: calc(100vh - var(--bars, 94px) - 16px); overflow-y: auto; overscroll-behavior: contain; }
+  .desk-read > * { flex: none; margin: 0; }
+  .desk-read .scr-text { max-width: 62ch; }
+  .desk-words h3 { margin: 0 0 6px; }
+  .read-keys { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 3px 10px; margin: 0; font-size: 14px; }
+  .read-keys dd { margin: 0; }
+  .read-keys kbd { padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; font: 600 13px/1.35 var(--ui); }
+
+  /* What waits takes no more room than it needs, for the party is under it. */
+  .desk-side .desk-waits-list > .panel { padding: 10px 12px; }
+  .desk-side .desk-waits-list .act.small { padding-inline: 8px; }
+
+  /* The party in short rows: a hero to a line, and the bar beside the number. */
+  .desk-side .party { padding: 10px 12px; }
+  .desk-side .party-now { width: 100%; table-layout: auto; }
+  :root[data-seat='dm'] .desk-side .party-now :is(th, td) { padding: 2px 5px 2px 0; line-height: 18px; }
+  .desk-side .party-now tr:has(.party-passive) { display: none; }
+  .desk-side .party-who { width: 100%; max-width: 0; }
+  .desk-side .party-who .hero-tag { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .desk-side .party-who .hero-tag { min-height: 24px; line-height: 24px; }
+  .desk-side .party-who .hero-tag svg { vertical-align: -4px; margin-right: 4px; }
+  .desk-side .party-said { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.2; }
+  .desk-side .party-hp { white-space: nowrap; }
+  .desk-side .party-hp .hp-track { height: 5px; margin-top: 0; }
+}
+
+/* The work is made narrow by a wide side: a row of the fight still has all its buttons. */
+@media (min-width: 1200px) {
+  .is-tight .has-bar .order { --cols: 26px 24px minmax(90px, 1fr) minmax(90px, 120px) 46px auto; }
+  .is-tight .has-bar .combatant, .is-tight .has-bar .order-head { gap: 0 6px; padding-inline: 4px; }
+  .is-tight .has-bar .c-act { gap: 4px; }
+  .is-tight .has-bar .c-act input { width: 46px; }
+  .is-tight .has-bar .c-act select { width: 84px; }
+  .is-tight .has-bar .c-act .act { padding-inline: 6px; }
+}
+
+/* ---------- a tab that fits ---------- */
+
+@media (min-width: 1200px) and (min-height: 560px) {
+  /* The window is the page. What is longer than its box scrolls in the box, whatever the letters measure. */
+  #app:has([data-rendered='dm-screen'].is-fit) { height: 100vh; height: 100dvh; min-height: 0; }
+  #app:has([data-rendered='dm-screen'].is-fit) > :not(main) { flex: none; }
+  main:has(> [data-rendered='dm-screen'].is-fit) { flex: 1 1 0; min-height: 0; padding: 8px 16px 10px; overflow: hidden; }
+  [data-rendered='dm-screen'].is-fit { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .is-fit > .scr-bar { flex: none; margin-bottom: 6px; }
+  .is-fit > .desk { flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .is-fit .desk-middle { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .is-fit .desk-notices { flex: none; }
+  .is-fit .desk-notices > * { margin-bottom: 8px; }
+  .is-fit .scr-body, .is-fit .heights-host { flex: 1 0 0; display: flex; flex-direction: column; min-width: 0; }
+  .is-fit .heights-host > * { flex: none; }
+  .is-fit .desk-side, .is-fit .desk-read { position: static; max-height: none; min-height: 0; }
+  .is-fit .desk-handle::before { position: static; }
+
+  .is-fit .fit { flex: 1 0 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .fit > * { flex: none; margin: 0; }
+  .fit > .fit-work { flex: 1 0 0; min-height: 240px; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  /* With a fold open the work keeps most of its height, and the middle is scrolled to read on. */
+  .fit:has(> .fit-folds > details[open]) > .fit-work { min-height: 58vh; }
+  .fit-work.is-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  [data-fit='talk'] > .is-two { grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); }
+  /* As wide as a map of the world is on a laptop. */
+  [data-fit='world'] > .is-two { grid-template-columns: minmax(0, 612px) minmax(0, 1fr); }
+  /* The boxes share the height evenly, and none takes more than it needs. */
+  .fit-col { display: grid; grid-auto-rows: minmax(0, max-content); align-content: start; gap: 10px; min-width: 0; min-height: 0; }
+  .fit .fit-col > * { margin: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .fit .fit-col > .panel { padding: 8px 14px; }
+  .fit-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .fit-pair > .panel { padding: 10px 14px; }
+  .fit-pair > *, .fit-col > :not(.panel) > .panel { margin: 0; }
+  /* What scrolled inside a box scrolls with the box: no scroll within a scroll. */
+  .fit-col .scr-text, .fit-col .talk-web-words { max-height: none; overflow: visible; }
+  .fit-col .scr-text, .fit-col .scr-aloud { max-width: 70ch; }
+  .fit-col .scr-check, .fit-col .scr-if { padding: 6px 0; }
+  .fit-col :is(.scr-check, .scr-if) p { margin: 2px 0; }
+  .fit-col .scr-check-head { gap: 6px; }
+  .fit-col .scr-check-head > strong { flex: 1; }
+  .fit-col .scr-check-head .act { min-height: 28px; padding-block: 2px; }
+  .fit-col .scr-check:not(.is-trap) > .scr-odds { flex-wrap: nowrap; align-items: baseline; }
+  .fit-col .scr-check:not(.is-trap) .scr-chance-bar { width: 60px; }
+  .fit-col .is-short > .fine { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fit-col .is-short { padding: 3px 0; }
+  .fit-col .is-short .scr-check-head > strong { flex: 1 1 auto; }
+  .fit-col .is-short .scr-check-head > .act { flex: none; white-space: nowrap; }
+  /* Where it is narrow the bar gets shorter before the words break. */
+  .fit-col .is-short .scr-check-head > .scr-chance { flex: 0 30 auto; min-width: 0; font-size: 14px; }
+  .fit-col .is-short .scr-chance .num { white-space: nowrap; }
+  .fit-col .is-short .scr-chance-bar { flex: 0 1 60px; min-width: 12px; }
+  .fit-col .is-short.is-trap .scr-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 2px 24px; margin: 0; }
+  .fit-col .is-short.is-trap .scr-pair > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+  .fit-col .is-short.is-trap .scr-chance { margin-left: auto; font-size: 14px; }
+  /* On a large screen the work is one wide column: what happens stands beside the if. */
+  .has-read .fit-col .scr-if { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
+  .fit-col .desk-fold > summary { padding: 2px 0; }
+  /* The day, the sky and the party in one line, with what moves the day beside them. */
+  .fit[data-fit='world'] > .panel.accent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 12px; }
+  .fit[data-fit='world'] > .panel.accent > * { margin: 0; }
+  .fit[data-fit='world'] > .panel.accent > .lvl { display: none; }
+  .fit[data-fit='world'] > .panel.accent > .today { flex: 1 1 480px; gap: 8px; }
+  .fit[data-fit='world'] .today > * { padding: 3px 10px; }
+  .fit[data-fit='world'] .today .v { font-size: 16px; line-height: 1.2; }
+  .is-fit .heights { margin-bottom: 8px; }
+  .fit[data-fit='world'] .heights-head { margin-bottom: 4px; }
+  .fit-folds > .heights-rooms { grid-column: span 2; justify-content: flex-end; margin: 4px 0 0; }
+  .fit-folds > .heights-rooms .act { min-height: 28px; padding-block: 2px; }
+  .fit-folds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 0 18px; border-top: 1px solid var(--etch); padding-top: 2px; }
+  .fit-folds > .tuck > summary { padding: 1px 0; }
+  .fit-folds > details[open], .fit-folds > :not(details, .heights-rooms) { grid-column: 1 / -1; }
+  .fit > .scr-tiles { gap: 8px; }
+
+  /* The fight: the list has the height, and its bar stands under it. */
+  .fit-col > .has-bar { display: flex; flex-direction: column; overflow-y: auto; }
+  .fit-col > .has-bar > * { flex: none; }
+  .fit-col > .has-bar > .order { flex: 0 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; }
+  .fit-col > .has-bar > .turn-order { margin-bottom: 2px; }
+  .fit-col > .has-bar > .order { margin: 2px 0 5px; }
+  .fit-col > .has-bar > .fight-bar { position: static; margin: 0; max-height: 40vh; }
+  .fit-col > .has-bar .fight-head { flex-wrap: nowrap; gap: 8px; align-items: center; }
+  .fit-col > .has-bar .fight-head .btnrow { flex-wrap: nowrap; margin: 0; gap: 6px; }
+  .fit-col > .has-bar .fight-head .act { min-height: 32px; padding: 3px 9px; }
+  .fit-col > .has-bar .fight-now { flex: 1 1 0; }
+  :root[data-seat='dm'] .fit-col > .has-bar .fight-now h3 { font-size: 18px; line-height: 1.15; }
+  .fit-col > .has-bar .fight-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 5px 10px; }
+  .fit-col > .has-bar .fight-bar > :not(.bar-who, .bar-acts) { flex: 1 1 100%; }
+  .fit-col > .has-bar .credit { margin: 0; min-height: 0; gap: 4px; }
+  .fit-col > .has-bar .credit-one { min-height: 28px; padding-block: 0; }
+  .fit-col > .has-bar .combatant, .fit-col > .has-bar .combatant :is(button, input, select, summary) { scroll-margin-bottom: 4px; }
+}
+
+/* The window of a browser on a small laptop: the tabs and the address have taken their share of 768.
+   The bars at the top and the rows stand closer, so that the same things are in sight. */
+@media (min-width: 1200px) and (min-height: 560px) and (max-height: 760px) {
+  #app:has([data-rendered='dm-screen'].is-fit) .topbar { min-height: 40px; padding-block: 2px; }
+  #app:has([data-rendered='dm-screen'].is-fit) .topbar .logo { height: 30px; }
+  #app:has([data-rendered='dm-screen'].is-fit) .life { height: 36px; }
+  #app:has([data-rendered='dm-screen'].is-fit) .life-go { min-height: 28px; padding-block: 2px; }
+  #app:has([data-rendered='dm-screen'].is-fit) .clock-row-line { height: 28px; }
+  main:has(> [data-rendered='dm-screen'].is-fit) { padding-block: 6px; }
+  .is-fit .fit { gap: 6px; }
+  .is-fit .fit-col { gap: 6px; }
+  .fit .fit-col > .panel { padding-block: 5px; }
+  /* The folds stand in one row where they can: a name is cut last. */
+  .fit-folds { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0 10px; padding-top: 0; }
+
+  .fit-col > .has-bar .combatant { padding-block: 0; }
+  .fit-col > .has-bar .c-act :is(input, select, .act) { min-height: 26px; padding-block: 1px; }
+  .fit-col > .has-bar .fight-head .act { min-height: 28px; padding: 2px 8px; }
+  .fit-col > .has-bar .credit { gap: 3px; }
+  .fit-col > .has-bar .credit-one { min-height: 26px; padding-inline: 8px; }
+  .fit-col > .has-bar .fight-bar { gap: 2px 10px; padding: 3px 8px; }
+  .fit-col > .has-bar .bar-acts { gap: 4px; }
+  :root[data-seat='dm'] .fit-col > .has-bar .bar-acts .act.small { padding-inline: 6px; }
+
+  .fit-col .is-short { padding: 1px 0; }
+  .fit-col .is-short .scr-check-head > .act { min-height: 26px; padding-block: 1px; }
+  .fit-col .is-short > .fine { line-height: 1.35; }
+  .fit-col .is-short > .fine .chip { padding-block: 0; }
+  .fit-col .is-short.is-trap .scr-pair { gap: 0; }
+
+  .desk-side { gap: 8px; }
+  .desk-side > .helper { padding-block: 8px; }
+  /* Whoever is hurt is looked for more often than the button that ends the evening. */
+  .desk-side > .desk-party { order: -1; }
+}

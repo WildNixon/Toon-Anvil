@@ -18,10 +18,12 @@ import { carry, findInCatalog, loadCatalog } from '../shop/stock.js';
 import { askMade, smithy } from '../shop/magic.js';
 import * as gen from './generators.js';
 import { trapCalls } from './callit.js';
-import { capabilities, dealFor, dealName, generateText, inCents, onTerms } from '../../core/providers.js';
+import { capabilities, costWords, dealFor, dealName, dealNotes, generateText, goesOut, inCents, onTerms } from '../../core/providers.js';
 import { drawPortrait } from '../../core/portraits.js';
-import { logAfter } from '../../core/events.js';
+import { getContext, logAfter } from '../../core/events.js';
 import { activeCampaign, stampDay, writePerson } from '../../core/campaign.js';
+import { lookWords } from '../../core/book-voice.js';
+import { along, lookLine } from './voice.js';
 import { toCopper } from '../../core/rules2024.js';
 import { CHEST, trade } from '../../core/trade.js';
 import { homeOf } from './trades.js';
@@ -368,10 +370,25 @@ function askWhoDoes(redraw) {
   capabilities().then((c) => { if (c !== caps) { caps = c; redraw(); } });
 }
 
-/** Who would do a job for money, as shown beside its button, or null. */
-function paidFor(job) {
+/* Whose book it sounds like: the campaign that is on. Read again when another one is on, and now and then, for it may be changed elsewhere. */
+let camp = null;
+let campRead = 0;
+let campAsked = null;
+function askCampaign(redraw) {
+  const { campaignId } = getContext();
+  if (campAsked || (Date.now() - campRead < 20000 && (campaignId || null) === (camp?.id || null))) return;
+  campAsked = activeCampaign().then((c) => {
+    campRead = Date.now();
+    const other = JSON.stringify([camp?.id, camp?.voice]) !== JSON.stringify([c?.id, c?.voice]);
+    camp = c;
+    if (other) redraw();
+  }, () => { campRead = Date.now(); }).finally(() => { campAsked = null; });
+}
+
+/** Who would have the words of a job, as shown beside its button, or null when they stay on this computer. */
+function sentTo(job) {
   const deal = dealFor(caps, job);
-  return deal?.paid ? deal : null;
+  return goesOut(deal) ? deal : null;
 }
 
 /**
@@ -391,10 +408,13 @@ function paidFor(job) {
  *   - not a rules answer. Nothing here decides anything - it writes.
  *
  * contentClass is 'none' in the catalogue because the four facts came from
- * local tables, so pressing this sends nothing of yours anywhere.
+ * local tables. With them goes how the campaign's book is written (voice.js),
+ * in words of the app's own, and passages of it only where the DM lets them go.
  */
 function npcVoice(npc, redraw) {
   askWhoDoes(redraw);
+  askCampaign(redraw);
+  const goes = along(camp, 'npc_voice', {}, caps?.booksAway === true);
   const box = el('div', { style: 'margin:2px 0 10px' });
 
   if (npc._voice) {
@@ -414,7 +434,7 @@ function npcVoice(npc, redraw) {
     box.append(draft);
   }
 
-  const who = paidFor('npc_voice');
+  const who = sentTo('npc_voice');
   const row = el('div', { class: 'btnrow' });
   row.append(el('button', {
     class: 'act ghost small',
@@ -428,16 +448,19 @@ function npcVoice(npc, redraw) {
         + 'Write two short lines describing how they look and carry '
         + 'themselves, then one line of dialogue they might open with. '
         + 'Do not mention the secret outright.';
-      const r = await onTerms('npc_voice', (agreed) => generateText({
+      const r = await onTerms('npc_voice', (agreed, deal) => generateText({
         agreed,
         capability: 'npc_voice',
         maxTokens: 220,
-        system: 'You write short, concrete NPC descriptions for a tabletop '
-          + 'game master. No rules, no dice, no stat blocks.',
+        system: goes.system('You write short, concrete NPC descriptions for a tabletop '
+          + 'game master. No rules, no dice, no stat blocks.'),
+        samples: goes.samples(deal),
         prompt,
-      }), { shown: who, words: prompt });
+      }), { shown: who, words: `${prompt}${goes.leaves ? `\n\n(With them goes ${goes.leaves.replace(/^, and /, '')}.)` : ''}` });
+      const copied = r.ok ? goes.wrong(r.text) : '';
       npc._voiceBusy = false;
-      if (r.ok) {
+      if (copied) toast(copied, 'bad');
+      else if (r.ok) {
         npc._voice = r.text;
         // What it actually cost, from the ledger row the server just wrote -
         // measured where the provider reports usage, and labelled when it is
@@ -459,7 +482,7 @@ function npcVoice(npc, redraw) {
   box.append(row);
   if (who) {
     box.append(el('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' },
-      `Sends the rolled name, trait, want and secret above to ${dealName(who)}, and nothing you wrote. It costs: ${inCents(who.cents)}.`));
+      `Sends the rolled name, trait, want and secret above${goes.leaves} to ${dealName(who)}, and nothing else. ${costWords(who)} ${dealNotes(who)}`.trim()));
   }
   return box;
 }
@@ -470,7 +493,8 @@ function npcVoice(npc, redraw) {
  * secret stays here: once shown, every player can read that list.
  */
 function npcFace(npc, redraw) {
-  const paid = paidFor('npc_portrait');
+  const out = sentTo('npc_portrait');
+  const look = lookWords(camp?.voice, 'npc_portrait');
   const box = el('div', { style: 'margin:2px 0 10px' });
   if (npc._face) {
     box.append(el('img', {
@@ -485,13 +509,13 @@ function npcFace(npc, redraw) {
         if (npc._drawing) return;
         npc._drawing = true;
         redraw();
-        const r = await drawPortrait(npc.name, [npc.trait], { rolled: true, shown: paid });
+        const r = await drawPortrait(npc.name, [npc.trait], { rolled: true, shown: out, look });
         npc._drawing = false;
         if (r.ok) npc._face = r.portrait; else toast(r.reason || 'no answer', 'bad');
         redraw();
       },
     }, npc._drawing ? 'Drawing...' : (npc._face ? 'Draw again' : 'Draw a portrait')
-      + (paid ? ` (${inCents(paid.cents)})` : '')),
+      + (out ? ` (${inCents(out.cents)})` : '')),
     el('button', {
       class: 'act ghost small',
       onClick: async () => {
@@ -501,10 +525,11 @@ function npcFace(npc, redraw) {
         toast(`${npc.name} is in People now, hidden from the players and without their secret`, 'ok');
       },
     }, 'Add to People')));
-  if (paid) {
+  if (out) {
     box.append(el('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' },
-      `The portrait is drawn by ${dealName(paid)}, from the rolled name and trait.`));
+      `The portrait is drawn by ${dealName(out)}, from the rolled name and trait.`));
   }
+  if (look) box.append(lookLine(camp, 'npc_portrait'));
   return box;
 }
 

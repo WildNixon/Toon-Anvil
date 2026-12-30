@@ -533,6 +533,8 @@ class TheTrial(LiveServer):
             return self.says(len(self.asked))
         for p in (mock.patch.object(connectors, "_reachable_all", lambda urls, **_k: {u: self.up and "/api/tags" in u for u in urls}),
                   mock.patch.object(connectors, "_post_json", post),
+                  # What stands in a talk goes only to a model that the list names as one of this computer.
+                  mock.patch.object(connectors, "_ollama_rows", lambda fresh=False: [{"name": "small/one:1b"}]),
                   mock.patch.dict(os.environ, {"OLLAMA_URL": "http://127.0.0.1:11434", "OLLAMA_MODEL": "small/one:1b", "ANTHROPIC_API_KEY": "k-paid"})):
             p.start()
             self.addCleanup(p.stop)
@@ -587,10 +589,10 @@ class TheTrial(LiveServer):
         self.assertEqual(self.trial().returncode, 0)
         self.assertRegex(next(self.out.iterdir()).read_text(encoding="utf-8"), r"few enough to name this model in the changelog \(at most 4\), if the words read well too\.")
 
-    def test_another_machine_is_named(self):
+    def test_another_machine_is_not_sent_a_talk(self):
         with mock.patch.dict(os.environ, {"OLLAMA_URL": "http://10.0.0.9:11434"}):
-            self.assertEqual(self.trial().returncode, 0)
-        self.assertIn("Ollama ran on another computer", next(self.out.iterdir()).read_text(encoding="utf-8"))
+            self.nothing_written(self.trial(), "Nothing was written.")
+        self.assertEqual(self.asked, [], "it counts as leaving this computer")
 
     def test_the_trial_is_refused_without_a_local_model(self):
         self.up = False

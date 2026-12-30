@@ -10,6 +10,7 @@ import json
 import unittest
 
 import tests.test_words as words
+from tests.doors import check_page, hero_page, hub
 from tests.test_items import NODE, ask, data
 from tests.test_link import hero
 from tests.test_words import Screens
@@ -225,7 +226,12 @@ class Making(Screens):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "currency": {"gp": 31}, "inventory": [], **who, **more})
         page = self.open("sheet")
         page.set_viewport_size({"width": 390, "height": 844})
+        self.tools(page)
         return page
+
+    def tools(self, page):
+        hero_page(page, "checks")
+        check_page(page, "Tools")
 
     def kim(self):
         return self.disk("characters", "kim")
@@ -308,9 +314,12 @@ class OnTheSheet(Making):
         self.shows(page, "Making 20 Arrows, 0 of 1 day", MAKING)
         self.shows(page, "Every long rest counts as a day of work, until you put it aside.", MAKING)
         self.assertEqual((self.kim()["making"]["campaignId"], self.kim()["making"]["since"]), (None, 0))
-        self.press(page, "Numbers")
-        self.press(page, "Long rest")
+        hub(page)
+        page.click("[data-door='rest']")
+        self.press(page, "Long rest", ".action-sheet")
         self.came(lambda: self.kim().get("restDay"), 1)
+        page.click(".sheet-x")
+        hero_page(page, "checks")
         # Nothing lands by itself: nobody turned a day.
         self.assertEqual(self.kim()["inventory"], [])
         self.shows(page, "Making 20 Arrows, 1 of 1 day", MAKING)
@@ -375,6 +384,7 @@ class WithTheDeck(Making):
         self.host()
         phone = self.open("sheet", token=self.seat("Kim", "kim"))
         desk = self.open("dm-deck", role="dm", token=self.dm)
+        self.tools(phone)
         self.makes(phone, "Smith's Tools").locator("button[aria-label='Make a Sickle']").click()
         self.press(phone, "Pay 5 SP and begin", ".action-sheet")
         self.shows(phone, "Making a Sickle, 0 of 1 day", MAKING)

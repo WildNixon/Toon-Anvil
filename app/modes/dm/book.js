@@ -21,6 +21,8 @@ import {
 } from '../../core/campaign.js';
 import { standingWords } from '../../core/regard.js';
 import { drawPortrait } from '../../core/portraits.js';
+import { lookWords } from '../../core/book-voice.js';
+import { lookLine } from './voice.js';
 import { go } from '../../app.js';
 import { wantedInBook } from './shared.js';
 import { callButtons } from './callit.js';
@@ -81,6 +83,7 @@ const removed = new Set(); // people removed here, for a list asked for before
 
 export async function render(root) {
   container = root;
+  const feed = live.fromHere();
   const want = wantedInBook();
   if (want) {
     view.open = want;
@@ -99,7 +102,7 @@ export async function render(root) {
   if (left()) return;
   moveOld();
   if (unsubscribe) unsubscribe();
-  const stop = live.subscribe(['campaigns', 'npcs', 'pages'], async (news) => {
+  const stop = feed.subscribe(['campaigns', 'npcs', 'pages'], async (news) => {
     if (left()) { stop(); return; }
     await refresh(news);
     if (left()) return;
@@ -284,8 +287,8 @@ function listPanel() {
   panel.append(el('div', { class: 'book-head' }, el('span', { class: 'lvl' }, campaign?.name || 'No campaign yet'),
     all ? el('span', { class: 'chip book-count' }, `Players can see ${visible} of ${all} ${all === 1 ? 'person' : 'people'}`) : null));
   if (!campaign) {
-    panel.append(el('p', { class: 'fine' }, 'Regions, factions and pages belong to a campaign. Begin one on the Deck.'),
-      el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: () => go('dm-deck') }, 'Go to the Deck')));
+    panel.append(el('p', { class: 'fine' }, 'Regions, factions and pages belong to a campaign. Begin one on Campaign.'),
+      el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: () => go('dm-deck') }, 'Go to Campaign')));
   }
   const lore = oldLore();
   if (lore) panel.append(lore);
@@ -995,14 +998,14 @@ function face(p, open) {
           drawing === p.id ? 'Drawing...' : has ? 'Draw again' : 'Draw a portrait'),
         has ? el('button', { class: 'act ghost small', onClick: () => {
           if (window.confirm(`Remove the picture of ${p.name}?`)) press(() => SAVES.people(p.id, { portrait: null }));
-        } }, 'Remove the picture') : null)));
+        } }, 'Remove the picture') : null), lookLine(campaign, 'npc_portrait')));
 }
 
 async function portray(p) {
   if (drawing) return;
   drawing = p.id;
   draw();
-  const r = await drawPortrait(p.name, [p.where && `Seen at ${p.where}`]);
+  const r = await drawPortrait(p.name, [p.where && `Seen at ${p.where}`], { look: lookWords(campaign?.voice, 'npc_portrait') });
   try {
     if (!r.ok) throw new Error(r.reason || 'No picture came back');
     await SAVES.people(p.id, { portrait: r.portrait });

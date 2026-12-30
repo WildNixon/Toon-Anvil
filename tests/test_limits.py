@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import tests.test_screen as screen
 import tests.test_words as words
+from tests import _phone_pack as pack
 from tests.test_link import hero
 from tests.test_words import Screens
 
@@ -155,10 +156,14 @@ class Limits(Screens):
     def test_the_market_sells_nothing_you_cannot_pay(self):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "currency": {"sp": 9}, "inventory": []})
         page = self.open("shop")
-        page.click(".shop-sign button")
+        pack.shop(page)
+        self.shows(page, "short", ".goods-rows .is-dear")
+        pack.ware(page, "Rope")
         page.wait_for_selector("button[aria-label^='Buy Rope']:disabled")
-        self.shows(page, "short", ".goods")
+        self.shows(page, "Out of reach", pack.OWN)
         # And nobody loses more than there is.
+        pack.shut(page)
+        page.click(".p-purse")
         self.press(page, "Lose")
         self.told(page, "You do not have that much")
         self.assertEqual((self.kim()["currency"], self.story("gold_change")), ({"sp": 9}, []))
@@ -166,11 +171,14 @@ class Limits(Screens):
     def test_a_purse_emptied_meanwhile_buys_nothing(self):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "currency": {"gp": 1}, "inventory": []})
         page = self.open("shop")
-        page.click(".shop-sign button")
+        pack.shop(page)
+        pack.ware(page, "Rope")
         buy = page.locator("button[aria-label^='Buy Rope']")
         buy.wait_for()
         # Two presses that both saw the one coin.
         page.evaluate("() => { const b = document.querySelector(\"button[aria-label^='Buy Rope']\"); b.click(); b.click(); }")
+        page.wait_for_selector(".action-sheet", state="detached")
+        pack.ware(page, "Rope")
         page.wait_for_selector("button[aria-label^='Buy Rope']:disabled")
         page.wait_for_timeout(300)
         self.assertEqual((len(self.kim()["inventory"]), len(self.story("purchase"))), (1, 1))
@@ -179,32 +187,36 @@ class Limits(Screens):
     def test_at_a_table_coin_comes_from_the_dm(self):
         token = self.seated()
         page = self.open("shop", token=token)
+        page.click(".p-purse")
         page.wait_for_selector(".purse-adjust")
         self.assertEqual(page.locator(".purse-adjust button").all_text_contents(), ["Lose"])
 
 
 class Flask(Screens):
+    """Hit points are on every screen: a flask on a wide one, the bar at the top on a phone, never both and never none."""
+    def told(self, page):
+        return page.evaluate("() => [document.querySelectorAll('.flask').values().filter((e) => e.offsetParent).toArray().length, document.querySelector('#ribbon .rb-num')?.offsetParent ? 1 : 0]")
+
     def test_it_is_there_on_a_phone(self):
         for mode in ("now", "sheet"):
             page = self.open(mode)
-            for width in (360, 1300):
+            for width, flasks in ((360, 0), (1300, 1), (360, 0)):
                 page.set_viewport_size({"width": width, "height": 800})
-                if width == 360 and mode == "now":
-                    page.wait_for_selector("#quick")
-                self.assertEqual(page.locator(".flask:visible").count(), 1, f"{mode} at {width}")
+                self.until(page, "(n) => [...document.querySelectorAll('.flask')].filter((e) => e.offsetParent).length === n", flasks)
+                self.assertEqual(self.told(page), [flasks, 1], f"{mode} at {width}")
             self.assertEqual(page.crashed, [])
 
     def test_it_follows_the_hit_points_and_comes_back_from_nothing(self):
         page = self.open("now")
         page.set_viewport_size({"width": 390, "height": 844})
-        for amount, press, says in (("500", "Damage", "Down"), ("500", "Heal", "Unhurt")):
+        for amount, press, says, word in (("500", "Damage", "0/28", "You are down."), ("500", "Heal", "28/28", "Tap a command")):
             page.click("#ribbon .rb-hp")
             page.fill("#hp-amount", amount)
             page.click(f"#rb-hp button:text-is('{press}')")
-            self.shows(page, says, ".flask-state")
+            self.shows(page, says, "#ribbon .rb-num")
+            self.shows(page, says, ".scene .is-me")
+            self.shows(page, word, ".f-say")
             page.keyboard.press("Escape")
-        self.assertEqual(page.locator(".flask:visible").count(), 1)
-
 
     def test_it_is_still_there_when_a_sandbox_is_left(self):
         self.keep("characters", hero("ann", "Ann Reed"))
@@ -217,9 +229,12 @@ class Flask(Screens):
           const app = await import('/app.js'); await app.refreshChrome(); await app.selectCharacter(h.id); }""", hero("tmp", "Sandy Sand"))
         page.once("dialog", lambda d: d.accept())
         page.click("text=Leave sandbox")
-        page.wait_for_selector("#quick")
-        self.assertEqual(page.locator(".flask:visible").count(), 1)
-        self.shows(page, "Kim Ironhand", "#ribbon")                       # and the hero who was in hand
+        self.shows(page, "Kim Ironhand", "#ribbon")                       # the hero who was in hand
+        page.wait_for_selector(".hero-vitals")
+        self.assertEqual(self.told(page), [0, 1])
+        page.set_viewport_size({"width": 1300, "height": 800})
+        page.wait_for_selector(".flask")
+        self.assertEqual(self.told(page)[0], 1)
 
 
 class SetUpAndRun(screen.Bell):
@@ -240,6 +255,7 @@ class SetUpAndRun(screen.Bell):
         self.shows(page, "Playing now")
         self.shows(page, screen.READ)
         page.click("[data-keep='scr:setup']")
+        page.click("[data-keep='scr:fold:numbers'] > summary")          # under the board, while it is got ready
         self.shows(page, "Still to do")
         self.assertEqual(page.crashed, [])
 

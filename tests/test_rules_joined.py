@@ -87,7 +87,7 @@ class TheStore(unittest.TestCase):
             campaigns: [{ id: 'camp', name: 'Camp', tableRules: { v: 1, seen: 2, set: { flanking: { on: true } }, own: [] } }], 'rules-dm': [{ id: 'camp', hidden: { set: {}, own: [] } }] };
           const back = t.readFile(JSON.stringify({ format: t.BACKUP_FORMAT, version: 6, records, events: [] }), compendium.classes.map((c) => c.id));
           say([t.BACKUP_VERSION, back.error ?? null, back.warnings ?? null, Object.keys(back.records).sort()]);""", H=AClassThatIsNotHere.HERO, C=record("stoker"))
-        self.assertEqual(got, [6, None, None, ["campaigns", "characters", "custom-spells", "homebrew", "rules-dm"]])
+        self.assertEqual(got, [7, None, None, ["campaigns", "characters", "custom-spells", "homebrew", "rules-dm"]])
 
 
 @unittest.skipUnless(NODE, "node is not installed")
@@ -155,7 +155,8 @@ class OnTheSheet(Origins):
                                 "tableRules": {"v": 1, "seen": 2, "set": {"rests": {"settings": {"hitPoints": "none"}}}, "own": []}})
         page = self.open("sheet")
         self.shows(page, "This hero's class, stoker, is not among the rules here.", ".not-here")
-        page.locator("main button:text-is('Long rest')").first.click()
+        page.click("[data-door='rest']")
+        page.locator(".action-sheet button:text-is('Long rest')").first.click()
         self.shows(page, "A long rest gives no hit points back here.")
         self.assertNotIn("You can spend Hit Dice", page.locator("body").inner_text())
         page.locator(".sheet-act:text-is('Take the rest')").click()

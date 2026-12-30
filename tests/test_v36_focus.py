@@ -11,6 +11,7 @@ import os
 import unittest
 
 import tests.test_words as words
+from tests import doors
 from tests._harness import table, hp_box, hurt
 from tests.test_link import hero
 from tests.test_words import Screens
@@ -58,6 +59,7 @@ class Held:
 
     def hurt(self, page, n):
         hurt(page, n)
+        page.keyboard.press("Escape")           # the box for hit points hangs open over what is asked
 
 
 class AtTheTable(Held, Screens):
@@ -112,6 +114,7 @@ class AtTheTable(Held, Screens):
         self.shows(story, "Lost Concentration on Bless: rolled 6 against DC 10", "main")
         kim.wait_for_timeout(500)
         self.press(kim, "I still have it")
+        doors.hero_page(kim, "defences")
         self.shows(kim, "Concentrating on Bless", NOTE)
         self.came(self.spell, "Bless")
         self.came(lambda: [e["summary"] for e in self.story("concentration_back")], ["Still concentrating on Bless after all"])
@@ -134,7 +137,10 @@ class AtTheTable(Held, Screens):
         self.shows(dm, "DC 10 Constitution save to keep Bless", ".combatant .focus-note")
         self.press(dm, "Kept it", ".combatant")
         self.came(self.owed, [])
-        kim.wait_for_function("(w) => !document.querySelector(w).innerText.includes('save')", arg=NOTE)
+        kim.wait_for_selector(NOTE, state="detached")
+        doors.hero_page(kim, "defences")
+        self.shows(kim, "Concentrating on Bless", NOTE)
+        self.assertNotIn("save", kim.inner_text(NOTE))
         self.assertEqual((self.spell(), self.ended()), ("Bless", []))
 
     def test_the_dm_and_the_player_answer_in_the_same_moment(self):
@@ -173,7 +179,9 @@ class AtTheTable(Held, Screens):
         row.locator("button:text-is('conc')").click()
         dm.fill(".action-sheet input", "Fly")
         self.press(dm, "OK", ".action-sheet")
+        doors.hero_page(kim, "defences")
         self.shows(kim, "Concentrating on Fly", NOTE)
+        doors.hub(kim)
         self.hits(dm, 60)
         self.shows(kim, "Lost Concentration on Fly at 0 hit points", NOTE)
         self.assertEqual(kim.locator(f"{NOTE} button:text-is('I still have it')").count(), 0)
@@ -225,6 +233,7 @@ class OnTheSheet(Held, Screens):
         page.click(f"{NOTE} button:text-is('I kept it')")
         self.told(page, "You keep Bless")
         self.assertEqual((self.spell(), self.owed(), self.ended()), ("Bless", [], []))
+        doors.hero_page(page, "defences")
         page.wait_for_timeout(500)
         # A thumb that bounces lets go, and does not take that back.
         page.evaluate("""async (w) => { const at = (t) => [...document.querySelectorAll(w + ' button')].find((b) => b.textContent === t);
@@ -255,7 +264,7 @@ class OnTheSheet(Held, Screens):
         self.hurt(page, 6)
         self.shows(page, "Roll it", NOTE)
         page.click("#rollmode button:text-is('Advantage')")
-        page.click("main .tabs >> text=Features")
+        doors.hero_page(page, "features")
         self.shows(page, "DC 10 Constitution save", NOTE)
         small = page.evaluate("""(w) => [...document.querySelectorAll(w + ' button')]
           .filter((b) => b.getBoundingClientRect().height < 44).map((b) => b.textContent)""", NOTE)
@@ -271,9 +280,9 @@ class OnTheSheet(Held, Screens):
         self.holds("Bless", classes=[{"class": "wizard", "level": 5}], spells={"known": [], "prepared": ["fly"]},
                    concentrationSaves={"on": "Bless", "due": [{"id": "a", "dc": 12}]})
         page = self.open("sheet")
-        page.click("main .tabs >> text=Spells")
+        doors.hero_page(page, "spells")
         before = self.disk("characters", "kim")
-        page.locator("main button:text-is('Cast'):visible").first.click()
+        doors.cast(page, "Fly")
         yes = page.locator(".action-sheet button:text-is('Cast it, and let Bless go')")
         yes.wait_for()
         self.assertEqual((self.disk("characters", "kim"), self.story()), (before, []), "asked first, and nothing is written")
@@ -313,6 +322,7 @@ class OnTheSheet(Held, Screens):
         page.goto(f"{self.base}/#sheet")
         self.shows(page, "Lost Concentration on Bless", NOTE)
         self.press(page, "I still have it")
+        doors.hero_page(page, "defences")
         self.shows(page, "Concentrating on Bless", NOTE)
 
 
@@ -351,6 +361,9 @@ class Volume(Screens):
         page.evaluate("""() => { window.started = []; const real = AudioBufferSourceNode.prototype.start;
           AudioBufferSourceNode.prototype.start = function (...a) { if (this.buffer.length > 1) window.started.push(this.buffer.length); return real.apply(this, a); }; }""")
         box = page.locator("#volume")
+        # The cards of Settings that ask the server first are drawn when it has answered: not under the drag.
+        page.wait_for_function("""() => { const now = document.querySelector('#volume'); if (window.wasBox !== now) { window.wasBox = now; window.since = performance.now(); }
+          return performance.now() - window.since > 700; }""")
 
         def drag(to):
             box.scroll_into_view_if_needed()

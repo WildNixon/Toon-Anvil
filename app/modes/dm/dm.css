@@ -278,6 +278,8 @@
 :where([data-seat='dm']) .statblock { max-width: 860px; }
 :where([data-seat='dm']) .statblock-name { display: flex; gap: 8px; align-items: baseline; }
 :root[data-seat='dm'] .statblock-name h3 { font-size: 22px; margin: 0; }
+:where([data-seat='dm']) .statblock-kept { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 4px 0 8px; }
+:where([data-seat='dm']) .statblock-kept p { margin: 0; }
 :where([data-seat='dm']) .statblock-line { font-weight: 600; margin-bottom: 12px; }
 :where([data-seat='dm']) .statblock-text { font-size: 15px; margin: 6px 0; max-width: 74ch; }
 :where([data-seat='dm']) .rule-row { border-bottom: 1px solid var(--etch); padding: 7px 0; }
@@ -805,3 +807,99 @@
   .talk-host .talk-tags .act, .talk-clock .act { min-width: 44px; }
   .talk-panel .desk-fold > summary, .talk-panel > summary { min-height: 44px; }
 }
+
+/* ---------- the life of the campaign: one row under the bar (ui/life-row.js) ---------- */
+
+.life {
+  position: relative; display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 18px;
+  background: var(--panel); color: var(--ink); border-bottom: 1px solid var(--line); font-family: var(--ui); font-size: 15px; white-space: nowrap;
+}
+.life[hidden] { display: none; }
+.life[data-waits] > * { visibility: hidden; }
+.life-who { position: relative; flex: 0 1 auto; min-width: 90px; max-width: 240px; }
+.life-camp {
+  display: flex; align-items: center; gap: 7px; max-width: 100%; min-height: 32px; padding: 3px 8px; margin-left: -8px;
+  border: 1px solid transparent; border-radius: var(--btn-radius); background: none; color: inherit; font: 700 16px/1.2 var(--ui); cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.life-camp::after { content: ''; flex: none; border: 5px solid transparent; border-top-color: currentColor; margin-top: 5px; }
+.life-camp:hover, .life-camp[aria-expanded='true'] { background: var(--etch); }
+.life-steps { display: flex; flex: none; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.life-steps li > * { display: block; padding: 4px 9px; border: 0; border-radius: 4px; background: none; color: var(--muted); font: 500 14px/1.3 var(--ui); }
+.life-steps button { min-height: 26px; cursor: pointer; color: var(--ok); }
+.life-steps button:hover { background: var(--etch); }
+.life-steps .is-now > * { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.life-steps li.is-now > button:hover { background: var(--accent); }
+.life-steps .is-seen > * { box-shadow: inset 0 0 0 2px currentColor; }
+.life-next { flex: 1 1 0; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+button.act.life-go { flex: none; min-height: 32px; padding: 4px 12px; margin: 0; }
+.life-go kbd { margin-left: 5px; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; font: 500 13px/1.3 var(--ui); }
+.life-list {
+  position: absolute; z-index: 60; top: calc(100% + 4px); left: -8px; display: grid; gap: 2px; min-width: 240px; max-width: 360px; max-height: 60vh; overflow-y: auto; padding: 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 28px rgba(0, 0, 0, .3);
+}
+.life-list p { margin: 6px 10px 2px; color: var(--muted); font-size: 14px; }
+.life-list button {
+  min-height: 32px; padding: 6px 10px; border: 0; border-radius: 4px; background: none; color: inherit; font: 500 15px/1.3 var(--ui);
+  text-align: left; white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+}
+.life-list button:hover:not(:disabled) { background: var(--etch); }
+.life-list button:disabled { color: var(--muted); cursor: default; }
+.life-away { display: flex; gap: 2px; }
+.life-away button:first-child { flex: 1 1 0; min-width: 0; }
+.life-away button + button { flex: none; font-size: 14px; color: var(--accent-text); }
+.life-steps button.is-ahead { color: var(--muted); }
+
+/* Below a laptop the steps that are still to come go, and those that lead to a board stay. On a phone the button is what counts. */
+@media (max-width: 1180px) { .life-steps li:not(.is-now, .is-done) { display: none; } }
+@media (max-width: 980px) { .life { gap: 8px; padding: 0 10px; } .life-go kbd { display: none; } }
+@media (max-width: 720px) {
+  .life-steps li:not(.is-now) { display: none; }
+  .life { height: 48px; }
+  .life-next { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .life-who { flex: 1 1 0; min-width: 0; }
+  .life-camp, .life-list button { min-height: 44px; }
+}
+@media (hover: none) { .life-go kbd { display: none; } }
+
+/* ---------- the clock of the world: a thin row under it, while a session runs (ui/clock-row.js) ---------- */
+
+.world-clock { background: var(--bg); color: var(--ink); border-bottom: 1px solid var(--line); font: 500 14px/1.3 var(--ui); white-space: nowrap; }
+.world-clock[hidden], .life[hidden] + .world-clock, .clock-presses[hidden], .clock-due[hidden] { display: none; }
+.clock-row-line { position: relative; display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 18px; }
+.clock-at { position: relative; display: flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; }
+.clock-words { overflow: hidden; text-overflow: ellipsis; }
+.clock-now { flex: none; min-height: 26px; padding: 2px 8px; margin-left: -8px; border: 0; border-radius: 4px; background: none; color: inherit; font: 700 15px/1.2 var(--ui); cursor: pointer; }
+.clock-now:disabled { cursor: default; opacity: 1; }
+.clock-now:disabled kbd { display: none; }
+.clock-now kbd { margin-left: 4px; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; font: 500 13px/1.3 var(--ui); }
+.clock-now:hover:not(:disabled), .clock-now[aria-expanded='true'], .clock-due:hover, .clock-due[aria-expanded='true'] { background: var(--etch); }
+.clock-presses { display: flex; flex: none; gap: 6px; }
+.clock-presses .clock-press, .clock-said .clock-press {
+  min-height: 24px; padding: 1px 9px; border: 1px solid var(--line); border-radius: var(--btn-radius); background: var(--panel); color: inherit; font: 500 14px/1.3 var(--ui); cursor: pointer;
+}
+.clock-presses .clock-press:hover:not(:disabled), .clock-said .clock-press:hover { background: var(--etch); }
+.clock-presses .clock-press:disabled { color: var(--muted); cursor: default; opacity: 1; border-style: dashed; }
+.clock-due { flex: 0 1 auto; min-width: 0; min-height: 26px; padding: 2px 8px; margin: 0 -8px 0 auto; border: 0; border-radius: 4px; background: none; color: inherit; font: 500 14px/1.3 var(--ui); overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.clock-list {
+  position: absolute; z-index: 59; top: calc(100% + 4px); left: -8px; display: grid; gap: 2px; min-width: 220px; padding: 6px;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 28px rgba(0, 0, 0, .3);
+}
+.clock-list .clock-press { display: flex; justify-content: space-between; gap: 14px; min-height: 30px; padding: 4px 10px; border: 0; border-radius: 4px; background: none; color: inherit; font: 500 15px/1.3 var(--ui); text-align: left; cursor: pointer; }
+.clock-list .clock-press:hover { background: var(--etch); }
+.clock-list small { color: var(--muted); font-size: 13px; }
+.clock-list.is-due { right: 10px; left: auto; max-width: min(460px, calc(100vw - 20px)); max-height: 60vh; overflow-y: auto; white-space: normal; }
+.clock-list.is-due p { margin: 2px 8px; overflow-wrap: anywhere; }
+.clock-list .clock-list-head { color: var(--muted); }
+.clock-said { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 18px 6px; border-top: 1px solid var(--etch); background: var(--panel); white-space: normal; }
+.clock-said:empty { display: none; }
+.clock-said p { margin: 0; }
+
+@media (max-width: 1180px) { .clock-presses { display: none; } }
+@media (max-width: 980px) { .clock-row-line { gap: 8px; padding: 0 10px; } .clock-said { padding: 4px 10px 6px; } }
+@media (max-width: 720px) {
+  .clock-row-line { height: 44px; }
+  .clock-now, .clock-due, .clock-list .clock-press, .clock-said .clock-press { min-height: 44px; }
+  .clock-words { display: none; }
+}
+@media (hover: none) { .clock-now kbd { display: none; } }

@@ -13,26 +13,34 @@ import {
 } from './engine.js';
 
 /**
- * Roll one attack with everything the sheet knows about it.
+ * What one attack roll is made of: [the attack, how it is rolled], as resolveAttack
+ * takes them. The roll below and the forecast (forecast.js) both start here, so what
+ * is promised before the dice fall and what the dice are asked is one thing.
  *
  * `extraDamage` is [{dice, type, source}]: dice that ride on a hit, and that a
  * critical hit doubles. `target` is {ac, name} when somebody knows it.
  *
  * `crits` is what a critical hit does at this table (roll() in dice.js), and
  * `flank` is what flanking gives this attack (flankGives() in fight.js).
- *
- * Returns resolveAttack's answer and `told`, what homebrew set off.
  */
-export function rollAttack(atk, d, {
+export function attackTerms(atk, d, {
   advantage = false, disadvantage = false, extraDamage = [], target = null, flank = null, crits, rng,
 } = {}) {
-  const res = resolveAttack(flank?.plus ? { ...atk, attackBonus: atk.attackBonus + flank.plus } : atk, {
+  return [flank?.plus ? { ...atk, attackBonus: atk.attackBonus + flank.plus } : atk, {
     attackerName: d.name, critRange: d.critRange || 20,
     advantage: advantage || Boolean(atk.advantage) || Boolean(flank?.advantage), disadvantage: disadvantage || Boolean(atk.disadvantage),
     extraDamage, target, crits, rng, dice: atk.dice || [],
-  });
-  if (flank) res.events[0].payload.flank = flank.words;
-  const set = natTriggers(d, res.roll.nat, rng);
+  }];
+}
+
+/**
+ * Roll one attack with everything the sheet knows about it: `how` is what
+ * attackTerms() takes. Returns resolveAttack's answer and `told`, what homebrew set off.
+ */
+export function rollAttack(atk, d, how = {}) {
+  const res = resolveAttack(...attackTerms(atk, d, how));
+  if (how.flank) res.events[0].payload.flank = how.flank.words;
+  const set = natTriggers(d, res.roll.nat, how.rng);
   return { ...res, told: set.told, events: [...res.events, ...set.events] };
 }
 
@@ -219,8 +227,12 @@ export function castingFor(d, spell) {
 /** How many short rests this hero took since the day turned or they last took a long one, out of a log in its order. */
 export function shortRestsToday(events, heroId, campaignId = null) {
   let n = 0;
+  let before = 0;            // a midnight the DM took back: what was counted until then counts again
   for (const e of events || []) {
-    if (e.type === 'day_advanced' ? !campaignId || !e.campaignId || e.campaignId === campaignId : e.type === 'rest_long' && e.characterId === heroId) n = 0;
+    const day = e.type === 'day_advanced' && (!campaignId || !e.campaignId || e.campaignId === campaignId);
+    if (day && e.payload?.back) [n, before] = [n + before, 0];
+    else if (day) [n, before] = [0, n];
+    else if (e.type === 'rest_long' && e.characterId === heroId) [n, before] = [0, 0];
     else if (e.type === 'rest_short' && e.characterId === heroId) n += 1;
   }
   return n;

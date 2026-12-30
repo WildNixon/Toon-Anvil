@@ -55,9 +55,15 @@ class Evening(_Table):
                 "init": 12, "conditions": ["Prone"]}
         self.keep("encounters", {**FIGHT, "combatants": [hero, {**FOE, "ac": 13}]})
         bo = self.open("table", token=self.bo)
-        bo.wait_for_selector(".order .combatant.is-yours")
         for size in ({"width": 390, "height": 844}, {"width": 1280, "height": 900}):
             bo.set_viewport_size(size)
+            if size["width"] == 390:                       # on a phone they stand in the fight, behind the round
+                bo.click("[data-door='fight']")
+                bo.click(".f-round")
+            else:
+                bo.keyboard.press("Escape")
+                bo.evaluate("() => { location.hash = '#table'; }")
+            bo.wait_for_selector(".order .combatant.is-yours")
             rows = bo.evaluate("""() => [...document.querySelectorAll('.order .combatant')].map((r) => {
                 const at = (q) => { const b = r.querySelector(q).getBoundingClientRect(); return b.top + b.height / 2; };
                 const mid = r.getBoundingClientRect(); const all = ['.c-init', '.c-mark', '.c-who', '.c-hp', '.c-ac'].map(at);
@@ -159,8 +165,8 @@ class Evening(_Table):
         page = self.open("sheet")
         page.set_viewport_size({"width": 1280, "height": 900})
         page.click("#seat")
-        page.wait_for_selector("main .cockpit .cockpit-main")
-        self.assertEqual(page.evaluate("() => document.querySelector('main .cockpit').closest('[data-rendered]:not(main)')?.dataset.rendered"), "dm-screen")
+        page.wait_for_selector("main .desk .board")                   # no session was played: Main is "Get ready"
+        self.assertEqual(page.evaluate("() => document.querySelector('main .desk').closest('[data-rendered]:not(main)')?.dataset.rendered"), "dm-screen")
         page.keyboard.press("Control+k")
         page.fill(".find input", "owlbear")
         page.click(".find-acts button:text-is('Add to the fight')")
@@ -183,7 +189,8 @@ class Evening(_Table):
         desk.wait_for_timeout(800)
         self.assertEqual([a for a in asked if a.startswith("/api/pages")], ["/api/pages"])
         self.assertEqual(sum(a.startswith("/api/maps") for a in asked), 1)
-        self.assertFalse([a for a in asked if a == "/api/npcs"])
+        # The one screen reads its people, on every tab. Campaign asks for them no further time.
+        self.assertLessEqual(asked.count("/api/npcs"), 2, asked)
         self.assertIn("Find the bell", desk.inner_text("main"))
         self.assertIn("The letter", desk.inner_text("[data-ready]"))
         # And what there is to link to is there for whoever comes to a field.

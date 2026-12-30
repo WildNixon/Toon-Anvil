@@ -175,7 +175,7 @@ class Finding(Screens):
                 ("grappled", "dm-world", ".rule-row[open] summary", "Grappled"),
                 ("rolled 30", "dm-story", ".feed-row.is-found", "Rolled 30"),
                 ("ironhand", "dm-screen", "main", "Kim Ironhand"),
-                ("drowned chapel", "dm-deck", "main", "The sky")):
+                ("drowned chapel", "dm-screen", "main", "The sky")):
             with self.subTest(words_):
                 self.find(page, words_)
                 page.keyboard.press("Enter")

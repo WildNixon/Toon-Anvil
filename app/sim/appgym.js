@@ -6250,9 +6250,9 @@ export const SUITES = [
             // carrying your writing AND offered on ElevenLabs, because there
             // is no local voice model. The rule did not bend - the row moved
             // to the not-offered list, where it says why.
-            // The recap alone has a switch, and the server lists nobody else
-            // for it while that is off.
-            if (cap.contentClass === 'user' && !(cap.id === 'session_recap' && caps.recapAway === true)) {
+            // The recap has a switch, which counts for what changed in the evening
+            // too, and the server lists nobody else for them while that is off.
+            if (cap.contentClass === 'user' && !(['session_recap', 'what_changed', 'campaign_fates'].includes(cap.id) && caps.recapAway === true)) {
               c.same(cap.providers, ['ollama'],
                 `${cap.id} carries the user's writing, so it is local-only`);
             }
@@ -6275,7 +6275,7 @@ export const SUITES = [
           const SOURCES = ['/modes/dm/panels.js', '/modes/settings/settings.js',
             '/modes/sheet/sheet.js', '/modes/dm/deck.js',
             '/core/portraits.js', '/core/providers.js', '/modes/dm/soundboard.js', '/modes/dm/prep.js', '/modes/dm/social.js',
-            '/modes/dm/screen-model.js', '/modes/dm/screen-things.js'];
+            '/modes/dm/screen-model.js', '/modes/dm/screen-things.js', '/modes/dm/helper-offers.js'];
           const src = (await Promise.all(SOURCES.map((u) => fetch(u)
             .then((r) => (r.ok ? r.text() : '')).catch(() => '')))).join(' ');
           for (const cap of cat.filter((x) => x.status === 'built')) {

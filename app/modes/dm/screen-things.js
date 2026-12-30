@@ -8,12 +8,17 @@ import { el, toast } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import { addMap, listMaps } from '../../core/campaign.js';
 import { newId } from '../../core/pages.js';
+import { oddNumber, wordsOf } from '../../core/screen.js';
 import { THINGS, dropIdea, dropThing, ideasOf, keepThing, layOut, likes, pictureWords, putIdea, putPicture, readThing, recordOf, roomsIn, thingAsk, thingsOf } from '../../core/scene-things.js';
 import { drawFor } from '../../core/portraits.js';
+import { goesOut } from '../../core/providers.js';
 import { showSheet } from '../../ui/kit.js';
 import { dmData, openInWorld, openMonster } from './shared.js';
 import { IDEA, canWrite, priceWords, whoDoes, writeAll, writingNow } from './screen-model.js';
 import { area, box, btn, fine, line, pick } from './screen-parts.js';
+import { asDraft, madeLine } from './draft-keys.js';
+import { along, lookLine } from './voice.js';
+import { withLook } from '../../core/book-voice.js';
 
 const BOX = { foe: 'Monsters of your own', item: 'Treasure here', map: 'The map' };
 const STORE = { foe: 'custom-monsters', item: 'custom-items' };
@@ -24,10 +29,29 @@ export const forgetThing = () => { form = null; wish = {}; };
 
 /** Can anybody invent one: here, or a service the DM has a key for? */
 export const canInvent = () => canWrite() || Boolean(whoDoes(IDEA));
-const goesOut = () => Boolean(whoDoes(IDEA)?.paid);
+const sentAway = () => goesOut(whoDoes(IDEA));
 
 const bookOf = (S, kind) => (kind === 'foe' ? S.ctx.monsters : S.ctx.magicItems) || [];
 const nameOf = (S, x) => bookOf(S, x.kind).find((b) => b.id === x.like)?.name || '';
+
+/**
+ * What is asked for one of them. `here`: a model on this computer, which reads
+ * the scene. Any other gets the DM's few words, the level, and names out of the rulebook.
+ */
+export function ideaAsk(S, kind, { here, typed = '', seed = newId('sd') }) {
+  const book = kind === 'map' ? [] : likes(kind, bookOf(S, kind), { level: S.level, seed, most: 40 });
+  const ask = thingAsk(S.scene, kind, { level: S.level, about: S.root?.name || S.campaign?.name || '', book, words: here ? null : typed });
+  return { ...ask, prompt: here && typed ? `${ask.prompt}\n\nWhat the Dungeon Master wants: ${typed.slice(0, 400)}` : ask.prompt, book };
+}
+const manner = (S) => along(S.campaign, IDEA, { not: wordsOf(S.scene) });
+/** Put what came back on the page, to wait there. 0 when it cannot be used: it is in no form, or sets a number. */
+export async function layIdea(S, page, kind, book, text, made, { here, old = null }) {
+  const idea = readThing(text, kind, book);
+  if (!idea || oddNumber(idea.text)) return 0;
+  const mine = { ...idea, id: newId('th'), ...(here ? { read: true } : {}) };
+  await S.write(page, (now) => putIdea(old ? dropIdea(now, old) : now, mine, made));
+  return mine.id;
+}
 
 /**
  * Ask for one of them. It waits as an idea until the DM keeps it. A model here
@@ -36,15 +60,14 @@ const nameOf = (S, x) => bookOf(S, x.kind).find((b) => b.id === x.like)?.name ||
 export function inventOne(S, kind) {
   const page = S.scene;
   const words = (wish[kind] || '').trim();
-  if (goesOut() && !words) { toast(`Say in a few words what ${THINGS[kind]} you want. The scene itself is not sent.`, 'warn'); return null; }
-  const away = goesOut() || !canWrite() ? words : null;
-  const book = kind === 'map' ? [] : likes(kind, bookOf(S, kind), { level: S.level, seed: newId('sd'), most: 40 });
-  return writeAll([{ ask: thingAsk(page, kind, { level: S.level, about: S.root?.name || S.campaign?.name || '', book, words: away }),
-    words: away === null ? null : `${away}\n\n(With them go your party's level, how to answer, and ${book.length ? `${book.length} names out of the rulebook` : 'nothing else'}.)`, use: async (text) => {
-    const idea = readThing(text, kind, book);
-    if (!idea) return 0;
-    const mine = { ...idea, id: newId('th'), ...(away === null ? { read: true } : {}) };
-    await S.write(page, (now) => putIdea(now, mine));
+  if (sentAway() && !words) { toast(`Say in a few words what ${THINGS[kind]} you want. The scene itself is not sent.`, 'warn'); return null; }
+  const here = !sentAway() && canWrite();
+  // The scene is never sent, so no passage out of it is either.
+  const goes = manner(S);
+  const { system, prompt, book } = ideaAsk(S, kind, { here, typed: words });
+  return writeAll([{ ask: { system, prompt }, goes, typed: words, from: here ? page.name || 'the scene' : 'your few words',
+    words: here ? null : `${words}\n\n(With them go your party's level, how to answer, and ${book.length ? `${book.length} names out of the rulebook` : goes.leaves ? 'no names' : 'nothing else'}${goes.leaves}.)`, use: async (text, made) => {
+    if (!await layIdea(S, page, kind, book, text, made, { here })) return 0;
     delete wish[kind];
     return 1;
   } }], S.redraw);
@@ -91,14 +114,14 @@ async function drawIt(S, x) {
   const page = S.scene;
   const map = x.kind === 'map';
   try {
-    const r = await drawFor(map ? 'dm_scene_map' : 'dm_scene_picture', pictureWords(x, nameOf(S, x)), { full: map });
+    const r = await drawFor(map ? 'dm_scene_map' : 'dm_scene_picture', withLook(pictureWords(x, nameOf(S, x)), S.campaign?.voice, map ? 'dm_scene_map' : 'dm_scene_picture'), { full: map });
     if (!r.ok) { toast(r.reason || 'No picture came', 'bad'); return; }
     if (map) {
       const img = new Image();
       img.src = r.image;
       await img.decode();
       await addMap(S.campaign, await listMaps(S.campaign), { name: x.name, image: r.image, w: img.naturalWidth, h: img.naturalHeight, shown: false });
-      toast('It is among the maps on the Deck, hidden from players. It is a picture: look whether the rooms are right.', 'ok');
+      toast('It is among the maps on Campaign, hidden from players. It is a picture: look whether the rooms are right.', 'ok');
     } else await S.write(page, (now) => putPicture(now, x.id, r.image));
   } catch (err) { toast(String(err.message || err), 'bad'); } finally { beingDrawn = ''; S.redraw(); }
 }
@@ -142,7 +165,7 @@ const toDeck = (S, x) => S.act(async () => {
   on.fillRect(0, 0, w, h);
   on.drawImage(img, 0, 0, w, h);
   await addMap(S.campaign, await listMaps(S.campaign), { name: x.name, image: canvas.toDataURL('image/png'), w, h, shown: false });
-  toast('It is among the maps on the Deck, hidden from players', 'ok');
+  toast('It is among the maps on Campaign, hidden from players', 'ok');
 }, `map:${x.id}`);
 
 function mapOf(x) {
@@ -163,7 +186,8 @@ function kept(S, x) {
   };
   return el('div', { class: 'scr-if', 'data-thing': x.kind }, el('p', { class: 'scr-when' }, x.name),
     x.picture ? el('img', { class: 'scr-picture', src: x.picture, alt: `Picture of ${x.name}`, width: '128', height: '128' }) : null, what(S, x),
-    !S.run && x.read && whoDoes(x.kind === 'map' ? 'dm_scene_map' : 'dm_scene_picture') ? fine('A model read your book for this, so a picture is asked for without its name and words.') : null, el('div', { class: 'btnrow' },
+    !S.run && x.read && whoDoes(x.kind === 'map' ? 'dm_scene_map' : 'dm_scene_picture') ? fine('A model read your book for this, so a picture is asked for without its name and words.') : null,
+    S.run || !whoDoes(x.kind === 'map' ? 'dm_scene_map' : 'dm_scene_picture') ? null : lookLine(S.campaign, x.kind === 'map' ? 'dm_scene_map' : 'dm_scene_picture'), el('div', { class: 'btnrow' },
     x.kind === 'map' ? btn('Put it among the maps', () => toDeck(S, x), { keep: `scr:map:${x.id}` }) : btn(x.kind === 'foe' ? 'Read the stat block' : 'Read the rules', read, { name: `Read ${x.name}` }),
     x.kind === 'item' ? btn('Hand it out', () => openInWorld('loot', { name: x.name, from: S.scene.name }), { name: `Hand out ${x.name}` }) : null,
     S.run || !BY[x.by] ? null : el('span', { class: 'chip' }, BY[x.by]),
@@ -172,9 +196,10 @@ function kept(S, x) {
     S.run ? null : btn('Take it out', () => S.page((now) => dropThing(now, x.id)), { name: `Take ${x.name} out of the scene` })));
 }
 
-const idea = (S, x) => el('div', { class: 'scr-gap', 'data-idea': x.kind }, el('p', { class: 'scr-when' }, el('span', { class: 'chip warn' }, BY.ai), ' ', x.name), what(S, x),
-  el('div', { class: 'btnrow' }, btn('Keep', () => keep(S, x, 'ai'), { kind: 'small', name: `Keep ${x.name}` }), btn('Change', () => edit(S, x), { name: `Change ${x.name}` }),
-    btn('Throw it away', () => S.page((now) => dropIdea(now, x.id)), { name: `Throw away ${x.name}` })));
+const idea = (S, x) => asDraft(el('div', { class: 'scr-gap', 'data-idea': x.kind }, el('p', { class: 'scr-when' }, el('span', { class: 'chip warn' }, BY.ai), ' ', x.name), what(S, x), madeLine(x.made)), {
+  key: x.id, name: x.name, keep: () => keep(S, x, 'ai'), drop: () => S.page((now) => dropIdea(now, x.id)),
+  another: canInvent() ? () => S.again(`idea-${x.kind}`, { old: x.id, typed: x.made?.words || '', made: x.made }) : null, busy: Boolean(writingNow()),
+  more: [btn('Change', () => edit(S, x), { name: `Change ${x.name}` })] });
 
 /** One kind of them. While the screen runs, only what was kept. */
 export function thingsBox(S, kind) {
@@ -184,7 +209,7 @@ export function thingsBox(S, kind) {
   const a = THINGS[kind];
   return box(BOX[kind], have.filter((x) => form?.id !== x.id).map((x) => kept(S, x)), S.run ? null : [
     ...ideasOf(S.scene, kind).filter((x) => form?.id !== x.id).map((x) => idea(S, x)),
-    canInvent() && form?.kind !== kind ? line(`thing:wish:${kind}`, goesOut() ? `What ${a} do you want? Only these words are sent` : `What ${a} do you want? You can leave this empty`, wish[kind] || '', (v) => { wish[kind] = v; }, { long: 400 }) : null,
+    canInvent() && form?.kind !== kind ? line(`thing:wish:${kind}`, sentAway() ? `What ${a} do you want? Only these words are sent${manner(S).leaves}` : `What ${a} do you want? You can leave this empty`, wish[kind] || '', (v) => { wish[kind] = v; }, { long: 400 }) : null,
     form?.kind === kind ? editor(S) : el('div', { class: 'btnrow' }, btn(`Make a ${a}`, () => { form = { id: newId('th'), kind, name: '', like: '', text: '' }; S.redraw(); }, { keep: `scr:make:${kind}` }),
-      canInvent() ? btn(`Draft a ${a}${goesOut() ? priceWords(IDEA) : ' with the model'}`, () => inventOne(S, kind), { off: Boolean(writingNow()), keep: `scr:invent:${kind}` }) : null)]);
+      canInvent() ? btn(`Draft a ${a}${sentAway() ? priceWords(IDEA) : ' with the model'}`, () => inventOne(S, kind), { off: Boolean(writingNow()), keep: `scr:invent:${kind}` }) : null)]);
 }

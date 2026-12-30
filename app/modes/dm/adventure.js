@@ -8,13 +8,21 @@
  * redraw, news or a save that failed loses nothing of it.
  */
 
-import { el, inWords, toast } from '../../core/store.js';
+import { el, inWords, keepsPlace, toast } from '../../core/store.js';
 import { getAdventure } from '../../core/shelf.js';
 import { bringIn, canStand, heldOf, joined, mapPages, moved, reviewOf, span, takeBack } from '../../core/adventure.js';
 import { sheetPrompt, showSheet } from '../../ui/kit.js';
 import { prose } from '../../ui/prose.js';
 import { cleanTitle, foundCampaign } from './founding.js';
 import { openInBook } from './shared.js';
+import { benchBehind } from './bench.js';
+import { changeCampaign } from '../../core/campaign.js';
+import { allPages } from '../../core/pages.js';
+import { openGaps, scenesIn, screenOf } from '../../core/screen.js';
+import { go as openPlace, runScreen } from '../../app.js';
+import { forgetBook } from '../../core/books-read.js';
+import * as life from '../../ui/life-row.js';
+import { keepVoice } from './voice.js';
 
 let open = null;     // { book, name, review, held, error, into, title, row, busy, done }
 let draws = () => {};
@@ -22,9 +30,13 @@ let draws = () => {};
 export const reviewing = () => open !== null;
 const n = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
+/** The list of a book that is not open, to be counted (bring-in.js). `read` is the answer of getAdventure(). */
+export const countBook = (read, { doc, name }) => reviewOf(read, { book: doc, name: cleanTitle(name || doc) });
+
 /** Open the review of one book. `redraw` paints the Deck. */
 export async function openReview({ book, name, campaign, redraw }) {
   draws = redraw;
+  benchBehind();
   // Come back to while it is being looked over: as it was left.
   if (open?.book === book && !open.error && !open.done) { redraw(); return; }
   const mine = { book, name: cleanTitle(name || book), review: null, into: campaign ? 'here' : 'new', title: '', row: null };
@@ -33,6 +45,7 @@ export async function openReview({ book, name, campaign, redraw }) {
   try {
     const read = await getAdventure(book, mine.name);
     if (read.status !== 200) throw new Error(read.error === 'not found' ? 'That book is not on the shelf any more.' : read.error || 'The book could not be read.');
+    mine.read = read;
     mine.review = await reviewOf(read, { book, name: mine.name });
     mine.title = mine.review.title;
     mine.held = await heldOf(campaign, book);
@@ -79,6 +92,9 @@ function rowOf(row, i, rows) {
   if (!isOpen) return box;
   const act = (words, can, fn) => el('button', { type: 'button', class: 'act ghost small', disabled: !can || open.busy, onClick: fn }, words);
   const stand = (way) => { for (let j = i + span(rows, i) - 1; j >= i; j -= 1) rows[j].depth += way; draws(); };
+  // Main is drawn again with every page of another book that is read: whoever reads here stays at their line.
+  const text = row.blocks.length ? keepsPlace(`adv-read:${open.book}:${row.key}`, el('div', { class: 'adv-read', tabindex: '0', role: 'region', 'aria-label': `The text of ${row.title}`, 'data-keep': `adv-read:${row.key}` }, row.blocks.map(block)))
+    : el('p', { class: 'muted fine' }, 'A title with no text of its own.');
   box.append(el('div', { class: 'adv-more' },
     el('label', { class: 'field', for: `${id}-name` }, 'Name'),
     el('input', { id: `${id}-name`, type: 'text', maxlength: '200', value: row.title, 'data-keep': `adv-name:${row.key}`, disabled: open.busy,
@@ -87,8 +103,7 @@ function rowOf(row, i, rows) {
       act('Move up', moved(rows, i, -1), () => put(moved(rows, i, -1), row.key)), act('Move down', moved(rows, i, 1), () => put(moved(rows, i, 1), row.key)),
       act('Put inside the one above', canStand(rows, i, 1), () => stand(1)), act('Take out one step', canStand(rows, i, -1), () => stand(-1)),
       act('Join with the one above', i > 0, () => put(joined(rows, i), rows[i - 1].key))),
-    row.blocks.length ? el('div', { class: 'adv-read', tabindex: '0', role: 'region', 'aria-label': `The text of ${row.title}` }, row.blocks.map(block))
-      : el('p', { class: 'muted fine' }, 'A title with no text of its own.')));
+    text));
   return box;
 }
 
@@ -145,7 +160,10 @@ async function bring(campaign, after) {
       const line = document.querySelector('.adv-busy');
       if (line) line.textContent = mine.busy;
     });
+    // The first book of a campaign is the one it sounds like. A second one changes nothing.
+    into = await keepVoice(into, { read: mine.read, of: mine.book }) || into;
     mine.done = { ...got, campaign: into };
+    forgetBook(mine.review.book);
     await after(into);
   } catch (err) {
     mine.failed = err.message || String(err);
@@ -169,9 +187,25 @@ async function back(root, campaign) {
 }
 export { back as takeItBack };
 
-/** The whole review, or null when none is open. `after(campaign)` once something was saved. */
-export function reviewPanel({ campaign, after }) {
+/** To the Screen, at the first scene of this adventure that wants something, with what the book leaves open. Set up shows that, and Run does not. */
+async function seeOpen({ root, campaign }, after) {
+  try {
+    const scene = scenesIn(await allPages(), root.id).scenes.find((p) => openGaps(p).length)?.id || null;
+    const at = screenOf(campaign);
+    if (at.root !== root.id || (scene && at.scene !== scene)) await changeCampaign(campaign, (c) => { c.screen = { ...(c.screen || {}), root: root.id, scene }; });
+    await after(campaign);
+  } catch (err) { toast(err.message || String(err), 'bad'); return; }
+  open = null;
+  runScreen(false);
+  life.see('get-ready');
+  openPlace('dm-screen/main');
+}
+
+/** The whole review, or null when none is open. `after(campaign)` once something was saved. `redraw` paints the screen it
+    stands on now, which may be another one than it was opened on, and `home` is what that one is called. */
+export function reviewPanel({ campaign, after, redraw = draws, home = 'Back to the world' }) {
   if (!open) return null;
+  draws = redraw;
   const panel = el('div', { class: 'panel rivets accent adv' }, el('span', { class: 'lvl accent' }, open.review?.places ? 'Places out of a book' : 'An adventure'),
     el('h3', {}, open.review?.title || open.name));
   const leave = (words = 'Leave it') => el('button', { type: 'button', class: 'act ghost', disabled: Boolean(open.busy), onClick: shut }, words);
@@ -188,10 +222,12 @@ export function reviewPanel({ campaign, after }) {
       .filter(([c]) => c).map((x) => n(...x)).join(', ');
     panel.append(el('p', { role: 'status' }, got ? `In ${done.campaign.name} now: ${got}.` : `All of it was in ${done.campaign.name} already.`,
       ' Only you can see any of it until you show it.'),
-    el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act', onClick: () => { open = null; openInBook('pages', done.root.id); } }, 'Open it in the World book'),
+    el('p', {}, 'Next, Main lists what the book leaves open, chapter by chapter, and can fill it for you.'),
+    el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act', 'data-keep': 'adv-open', onClick: () => seeOpen(done, after) }, 'See what is open'),
+      el('button', { type: 'button', class: 'act ghost', onClick: () => { open = null; openInBook('pages', done.root.id); } }, 'Open it in the World book'),
       el('button', { type: 'button', class: 'act ghost', onClick: async () => {
         try { if (await back(done.root, done.campaign) !== null) { open = null; await after(done.campaign); draws(); } } catch (err) { toast(err.message || String(err), 'bad'); }
-      } }, 'Take it all back'), leave('Back to the Deck')));
+      } }, 'Take it all back'), leave(home)));
     return panel;
   }
 
@@ -219,7 +255,7 @@ export function reviewPanel({ campaign, after }) {
 
   if (rows.length) panel.append(el('h4', {}, 'The parts'), ...[frontLine(rows)].filter(Boolean), el('ul', { class: 'adv-rows' }, rows.map(rowOf)));
   if (review.maps.length) {
-    panel.append(el('p', { class: 'fine' }, `Maps are on ${mapPages(review.maps)} of the book. Add them as pictures under "The map" on the Deck.`));
+    panel.append(el('p', { class: 'fine' }, `Maps are on ${mapPages(review.maps)} of the book. Add them as pictures under Maps, on Campaign.`));
   }
   if (review.monsters.length) panel.append(el('h4', {}, 'The monsters'), el('p', { class: 'muted fine' }, 'They go to your bestiary, and players cannot look them up.'), el('ul', { class: 'adv-rows' }, review.monsters.map(foeOf)));
   if (review.items.length) {

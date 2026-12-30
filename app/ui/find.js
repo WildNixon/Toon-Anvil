@@ -420,7 +420,7 @@ function ofDesk(e, record) {
         main: leaveTo((s) => s.openInWorld('spells', { id: record.shadowed || record.id, name: record.name, from: record.custom ? 'change' : 'copy' })) }];
     case 'maps': {
       const kind = LINKS[record.pin?.linkKind];
-      return [{ label: 'Open on the Deck', main: leaveTo((s) => s.openEntry('maps', e.id)) }, kind && record.pin.linkId
+      return [{ label: 'Open it on Campaign', main: leaveTo((s) => s.openEntry('maps', e.id)) }, kind && record.pin.linkId
         ? { label: 'Open what it points to', main: leaveTo((s) => s.openEntry(kind, record.pin.linkId)) } : null].filter(Boolean);
     }
     default: return [];

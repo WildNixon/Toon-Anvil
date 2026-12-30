@@ -91,10 +91,13 @@ const isSeen = { people: (p) => p.shown === undefined || p.shown === true, facti
  * both keys ("people/npc-vex"), says where it is `from`: 'tie', 'text',
  * 'standing' or 'play', and has `own` and `holder` when it can be changed.
  *
+ * `places` are pages that name somebody, [{ id, name, people, rec }]. Whether
+ * they are there is not known, and not said. The DM's picture in a talk has them, and the web of the whole campaign does not.
+ *
  * With `players`, only what players may see. For them the server has decided
  * that already; this is for a device that has none.
  */
-export function readWorld({ campaign, people = [], heroes = [], events = [], players = false }) {
+export function readWorld({ campaign, people = [], heroes = [], events = [], places = [], players = false }) {
   const nodes = new Map();
   const add = (kind, rec, seen) => {
     if (!rec?.id || rec._error || (players && !seen)) return;
@@ -103,6 +106,7 @@ export function readWorld({ campaign, people = [], heroes = [], events = [], pla
   for (const p of castOf(people, campaign)) add('people', p, isSeen.people(p));
   for (const f of campaign?.factions || []) add('factions', f, isSeen.factions(f));
   for (const h of heroes) add('heroes', h, true);
+  if (!players) for (const p of places) add('places', p, p.rec?.shown === true);
   nodes.set(PARTY, { key: PARTY, kind: 'party', id: 'party', name: 'The party', seen: true });
 
   const ties = [];
@@ -132,6 +136,7 @@ export function readWorld({ campaign, people = [], heroes = [], events = [], pla
     }
     for (const b of named) put({ key: `${n.key}:text:${b}`, a: n.key, b, words: 'is written of with', feeling: 0, shown: false, from: 'text' });
   }
+  if (!players) for (const p of places) for (const id of p.people) put({ key: `places/${p.id}:text:${id}`, a: `people/${id}`, b: `places/${p.id}`, words: 'is named on the page', feeling: 0, shown: false, from: 'text' });
   const played = new Map();
   for (const ev of players ? [] : events) {
     const b = byName.get(say(ev.payload?.name).toLowerCase());

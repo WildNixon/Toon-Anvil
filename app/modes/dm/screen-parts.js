@@ -9,8 +9,9 @@
  */
 
 import { el, getState, toast } from '../../core/store.js';
-import { offerFor, keepLine, dropLine, skipGap, dropDraft, linesOf, askWords, oddsOf, oddsWords } from '../../core/screen.js';
+import { HOLES, offerFor, keepLine, dropLine, skipGap, dropDraft, linesOf, askWords, oddsOf, oddsWords, noticedWaits, keepNoticed, dropNoticed } from '../../core/screen.js';
 import { newId } from '../../core/pages.js';
+import { asDraft, madeLine } from './draft-keys.js';
 
 export const btn = (words, onClick, { kind = 'ghost small', name = null, keep = null, off = false, pressed = null } = {}) => el('button', {
   type: 'button', class: `act ${kind}`, 'aria-label': name, 'data-keep': keep, disabled: off || null,
@@ -19,6 +20,11 @@ export const fine = (...words) => el('p', { class: 'muted fine' }, ...words);
 export const box = (name, ...inside) => el('section', { class: 'panel rivets scr-box', 'aria-label': name }, el('span', { class: 'lvl' }, name), ...inside.flat().filter(Boolean));
 export const fold = (key, name, inside, open = false) => el('details', { class: 'desk-fold', 'data-keep': `scr:fold:${key}`, open: open || null, 'data-opened': String(open) },
   el('summary', {}, name), ...[inside].flat().filter(Boolean));
+/** One thing to have ready: done or not, a line about it, what to press. */
+export const checkRow = (done, name, says, ...controls) => el('li', { class: `check-row${done ? ' is-done' : ''}` },
+  el('span', { class: 'check-mark', 'aria-hidden': 'true' }, done ? '✓' : ''),
+  el('div', { class: 'check-words' }, el('strong', {}, name, el('span', { class: 'vh' }, done ? ' (done)' : ' (to do)')), el('p', { class: 'muted fine' }, says)),
+  el('div', { class: 'btnrow' }, ...controls));
 export const area = (key, label, value, on, long = 1200) => el('label', { class: 'scr-line' }, el('span', { class: 'eyebrow' }, label),
   el('textarea', { rows: '3', maxlength: String(long), 'data-keep': `scr:${key}`, onInput: (e) => on(e.target.value) }, value));
 export const line = (key, label, value, on, { type = 'text', long = 200, hint = '' } = {}) => el('label', { class: 'scr-line' }, el('span', { class: 'eyebrow' }, label),
@@ -78,13 +84,31 @@ export function gapList(S, tab, kinds = null) {
     const draft = S.drafts.find((d) => d.id === g.id);
     const n = view.turn.get(g.id) || 0;
     const text = draft?.text || offerFor(g, { level: S.level, n });
-    return el('div', { class: 'scr-gap', 'data-gap': g.kind }, el('p', { class: 'scr-when' }, `If ${g.when}`), fine(g.why),
-      el('p', { class: 'scr-offer' }, el('span', { class: 'chip warn' }, draft ? 'A model wrote this' : 'The app suggests'), ' ', text),
-      el('div', { class: 'btnrow' }, btn('Keep', () => S.page((now) => keepLine(now, { ...g, text, by: draft ? 'ai' : 'app' })), { kind: 'small', name: `Keep: ${text.slice(0, 60)}`, keep: `scr:gap:${g.id}` }),
-        draft ? btn('Throw it away', () => S.page((now) => dropDraft(now, g.id)), { name: `Throw away: ${text.slice(0, 60)}` })
-          : btn('Another', () => { view.turn.set(g.id, n + 1); S.redraw(); }, { name: `Another idea: if ${g.when}`, keep: `scr:another:${g.id}` }),
-        btn('Write my own', () => { Object.assign(view, { edit: g.id, text: draft ? text : '', when: g.when }); S.redraw(); }, { name: `Write my own: if ${g.when}` }),
-        btn('Not needed', () => S.page((now) => skipGap(now, g.id)), { name: `Not needed: if ${g.when}` })));
+    const keep = () => S.page((now) => keepLine(now, { ...g, text, by: draft ? 'ai' : 'app' }));
+    const body = el('div', { class: 'scr-gap', 'data-gap': g.kind }, el('p', { class: 'scr-when' }, `If ${g.when}`), fine(g.why),
+      el('p', { class: 'scr-offer' }, el('span', { class: 'chip warn' }, draft ? 'A model wrote this' : 'The app suggests'), ' ', text));
+    const more = [btn('Write my own', () => { Object.assign(view, { edit: g.id, text: draft ? text : '', when: g.when }); S.redraw(); }, { name: `Write my own: if ${g.when}` }),
+      btn('Not needed', () => S.page((now) => skipGap(now, g.id)), { name: `Not needed: if ${g.when}` })];
+    if (draft) {
+      body.append(...[madeLine(draft.made)].filter(Boolean));
+      return asDraft(body, { key: g.id, name: text.slice(0, 60), keep, drop: () => S.page((now) => dropDraft(now, g.id)), more, busy: S.writing,
+        // The first one stays until another is there.
+        another: S.canFill ? () => S.again('fill', { only: g.id }) : null });
+    }
+    body.append(el('div', { class: 'btnrow' }, btn('Keep', keep, { kind: 'small', name: `Keep: ${text.slice(0, 60)}`, keep: `scr:gap:${g.id}` }),
+      btn('Another', () => { view.turn.set(g.id, n + 1); S.redraw(); }, { name: `Another idea: if ${g.when}`, keep: `scr:another:${g.id}` }), ...more));
+    return body;
+  });
+}
+
+/** What a model found missing when it read the book: a draft like the others. Kept, it is a thing that is open here. */
+export function noticedList(S, tab) {
+  if (S.run || !S.scene) return [];
+  return noticedWaits(S.scene).filter((x) => HOLES[x.kind].tab === tab).map((x) => {
+    const body = el('div', { class: 'scr-gap', 'data-noticed': x.kind }, el('p', { class: 'scr-when' }, HOLES[x.kind].name),
+      el('p', { class: 'scr-offer' }, el('span', { class: 'chip warn' }, 'A model noticed this'), ' ', x.text), ...[madeLine(x.made)].filter(Boolean),
+      fine('Kept, it is one more open thing here, for you or the helper to fill.'));
+    return asDraft(body, { key: x.id, name: x.text.slice(0, 60), keep: () => S.page((now) => keepNoticed(now, x.id)), drop: () => S.page((now) => dropNoticed(now, x.id)) });
   });
 }
 

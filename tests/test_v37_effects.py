@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 
 import tests.test_words as words
+from tests.doors import Doors, check_page, hero_page, hub, roll_check, you
 from tests.test_link import hero
 from tests.test_words import Screens
 
@@ -54,33 +55,23 @@ class Effects(Screens):
     def seen(self, page, who, text):
         page.locator(".combatant, .fighter", has_text=who).filter(has_text=text).first.wait_for()
 
-    def phone(self, who, token=None):
-        page = self.open("sheet", token=token)
-        page.set_viewport_size({"width": 390, "height": 844})
-        if page.evaluate("() => document.querySelector('main h3')?.textContent") != who.title():
-            page.evaluate("(id) => import('/app.js').then((m) => m.selectCharacter(id)).then(() => import('/app.js')).then((m) => m.renderMode?.())", who)
-        self.shows(page, who.title(), "main .hero")
-        return page
-
     def desk(self, mode="dm-stage"):
         dm = self.open(mode, role="dm", token=self.dm)
         dm.set_viewport_size({"width": 1300, "height": 900})
         dm.wait_for_selector(".combatant")
         return dm
 
-    def cast(self, page, spell="Bless"):
-        page.click("#modes [data-place='hero']")
-        page.click("main .tabs button:text-is('Spells')")
-        page.locator("main .spell-row, main li, main .panel div", has_text=spell).locator("button:text-is('Cast')").last.click()
+    # A hero on a phone, a spell from its card, and the page that says what lies on them.
+    phone, cast, overview = Doors.phone, Doors.cast, Doors.overview
 
     def anyway(self, page):
         """Yes to what a cast asks first: the spell they hold, and a second slot in one turn."""
-        page.locator(".action-sheet:has(.cast-asks) button").first.click()
+        page.locator(".action-sheet:has(.cast-asks) button:not(.sheet-x)").first.click()
 
     def pick(self, page, *names):
         for n in names:
             page.click(f".action-sheet .give-one:has-text('{n}')")
-        page.click(".action-sheet button:text-is('Give it')")
+        page.locator(".action-sheet button:text-is('Give it')").last.click()       # the sheet on top
 
     def has(self, who):
         return [e["name"] for e in self.disk("characters", who).get("effects") or [] if not e.get("over")]
@@ -94,8 +85,8 @@ class AtTheTable(Effects):
     def test_bless_to_two_others_to_its_end(self):
         self.table()
         ann, bob, dm = self.phone("ann", self.ann), self.phone("bob", self.bob), self.desk()
-        self.cast(ann)
-        ann.click(".action-sheet button:has-text('Level 1')")
+        self.overview(bob)
+        self.cast(ann, level=1)
         self.shoot(ann, "who-gets-it")
         self.pick(ann, "Bob", "Kim")
         self.told(ann, "Bless given")
@@ -105,18 +96,25 @@ class AtTheTable(Effects):
         for words_ in ("Bless", "from Ann", "10 rounds left", "Add 1d4 to attack rolls and saving throws."):
             self.shows(bob, words_, PANEL)
         self.shoot(bob, "bob-has-it", PANEL)
-        ann.click("#modes [data-place='now']")
+        self.overview(ann)
         self.shows(ann, "Your Bless is on Bob and Kim.", PANEL)
+        # And in the fight itself, behind her own figure.
+        ann.click("#modes [data-place='now']")
+        you(ann)
+        self.shows(ann, "Your Bless is on Bob and Kim.", ".action-sheet .effects")
         self.seen(dm, "Bob", "Bless, 10 rounds left")
         self.shoot(dm, "dm-rows", ".combatant")
         # Bob's save has the die on the card, by its name.
         bob.evaluate(FALLS, 0.5)
-        bob.click("main button[aria-label^='Wisdom saving throw']")
+        hero_page(bob, "checks")
+        check_page(bob, "Saves")
+        roll_check(bob, "save:wis")
         bob.locator("#rollcards .rc-added", has_text="Bless").wait_for()
         total, face, die = bob.evaluate("""() => ['.rc-total', '.rc-faces', '.rc-added .face']
           .map((w) => Number(document.querySelector(`#rollcards ${w}`).textContent))""")
         self.assertIn(die, (1, 2, 3, 4))
         self.assertEqual(total, face + die, "Bob has no Wisdom bonus")
+        self.overview(bob)
         # Five fighters: one round on, and back again.
         self.next(dm, 5)
         self.shows(bob, "9 rounds left", PANEL)
@@ -132,8 +130,7 @@ class AtTheTable(Effects):
     def test_with_the_keyboard_alone(self):
         self.table()
         ann = self.phone("ann", self.ann)
-        self.cast(ann)
-        ann.click(".action-sheet button:has-text('Level 1')")
+        self.cast(ann, level=1)
         ann.wait_for_selector(".action-sheet .give-one input")
         for key in ("Tab", "Space", "Tab", "Tab", "Enter"):     # past Ann, Bob, past Kim, Give it
             ann.keyboard.press(key)
@@ -143,19 +140,24 @@ class AtTheTable(Effects):
     def test_it_ends_with_the_givers_concentration_and_comes_back_with_it(self):
         self.table()
         ann, bob = self.phone("ann", self.ann), self.phone("bob", self.bob)
-        self.cast(ann)
-        ann.click(".action-sheet button:has-text('Level 1')")
+        self.cast(ann, level=1)
         self.pick(ann, "Bob")
+        self.overview(bob)
         self.shows(bob, "Bless", PANEL)
         ann.click("#modes [data-place='now']")
-        self.press(ann, "Let it go")
+        you(ann)
+        self.press(ann, "Let it go", ".action-sheet")
         self.told(bob, "Bless has ended: Ann stopped concentrating")
         self.assertEqual(self.has("bob"), [])
         # Bob may hear it before Ann's own phone is done. Only then is a tap no bounce any more.
         self.came(lambda: len(self.story("concentration_broken")), 1)
+        self.shows(ann, "I still have it", ".action-sheet")
+        ann.keyboard.press("Escape")
+        ann.wait_for_selector(".action-sheet", state="detached")
+        # Shut, it is asked on the scene, where she looks.
         self.shows(ann, "I still have it", "main .focus-note")
         ann.wait_for_timeout(500)
-        self.press(ann, "I still have it")
+        self.press(ann, "I still have it", "main")
         self.told(bob, "Bless is still there")
         self.came(lambda: self.has("bob"), ["Bless"])
 
@@ -173,8 +175,7 @@ class AtTheTable(Effects):
             else:
                 route.fallback()
         ann.route("**/api/give", swallow)
-        self.cast(ann, "Aid")
-        ann.click(".action-sheet button:has-text('Level 2')")
+        self.cast(ann, "Aid", level=2)
         self.pick(ann, "Bob")
         self.shows(ann, "Sent again, it still counts only once", ".action-sheet")
         ann.click(".action-sheet button:text-is('Try again')")
@@ -182,6 +183,7 @@ class AtTheTable(Effects):
         self.assertEqual(len({b for b in lost}), 1, "the same act each time")
         self.came(lambda: self.disk("characters", "bob")["hp"], {"current": 33, "max": 33, "temp": 0})
         self.shows(bob, "33/33", ".rb-num")
+        self.overview(bob)
         self.press(bob, "Take it off", PANEL)
         self.came(lambda: self.disk("characters", "bob")["hp"], {"current": 28, "max": 28, "temp": 0})
         self.came(lambda: len(self.story("effect_gained")), 1)
@@ -189,6 +191,7 @@ class AtTheTable(Effects):
     def test_the_dm_gives_their_own_and_a_bad_one_and_a_player_may_not(self):
         self.table()
         bob, dm = self.phone("bob", self.bob), self.desk()
+        self.overview(bob)
         dm.click("button[data-keep='fight:give']")
         dm.fill(".give-form label:has-text('Name') input", "Blessing of the well")
         dm.fill(".give-form label:has-text('AC') input", "2")
@@ -198,7 +201,7 @@ class AtTheTable(Effects):
         self.told(bob, "Blessing of the well from the DM")
         self.shows(bob, "+2 AC", PANEL)
         self.shows(bob, "3 rounds left", PANEL)
-        self.shows(bob, "13", "main .is-ac")
+        self.shows(bob, "Armor Class 13", "main")
         # From the row of the goblin itself, and only the DM sees what is on it.
         goblin = dm.locator(".combatant", has_text="Goblin 5")
         goblin.locator("button[data-keep='more:c5']").click()
@@ -207,7 +210,9 @@ class AtTheTable(Effects):
         dm.click(".action-sheet button:text-is('Give it')")
         self.seen(dm, "Goblin 5", "Bane, 10 rounds left")
         self.shoot(dm, "dm-foe", ".combatant:has-text('Goblin 5')")
-        self.assertEqual(bob.locator("main button:has-text('Give an effect')").count(), 0)
+        for door in ("defences", "features", "spells", "attacks"):
+            hero_page(bob, door)
+            self.assertEqual(bob.locator("main button:has-text('Give an effect')").count(), 0, door)
 
     def test_a_die_to_spend_is_offered_at_the_roll(self):
         self.table()
@@ -215,14 +220,17 @@ class AtTheTable(Effects):
             "says": "Once.", "from": {"name": "Ann", "hero": "ann"}, "one": True, "time": {"minutes": 60},
             "rules": [{"type": "roll_die", "dice": "1d8", "on": "D20 Tests"}]}]})
         bob = self.phone("bob", self.bob)
+        self.overview(bob)
         self.shows(bob, "1 hour", PANEL)
         bob.evaluate(FALLS, 0.5)
-        bob.click("main .is-init")
+        hub(bob)
+        bob.click("[data-keep='hero:Initiative']")
         self.shows(bob, "Add 1d8: Bardic Inspiration", "#rollcards")
         self.shoot(bob, "offer", "#rollcards")
         bob.click("#rollcards button:has-text('Add 1d8')")
         self.shows(bob, "Initiative, with Bardic Inspiration", "#rollcards")
         self.came(lambda: self.has("bob"), [])
+        self.overview(bob)
         self.until(bob, "(w) => !document.querySelector(w)", PANEL)
 
     def test_a_feature_for_the_others_is_given_from_its_text(self):
@@ -230,14 +238,16 @@ class AtTheTable(Effects):
                                  "abilities": {**hero("ann", "Ann")["abilities"], "cha": 16}, "hp": {"current": 20, "max": 38, "temp": 0}})
         self.table()
         ann, bob = self.phone("ann", self.ann), self.phone("bob", self.bob)
-        ann.click("main .tabs button:text-is('Features')")
+        hero_page(ann, "features")
         ann.locator("main summary", has_text="Aura of Protection").click()
         ann.click("main button:text-is('Give Aura of Protection')")
         self.assertEqual(ann.locator(".action-sheet .give-one", has_text="Ann").count(), 0, "her own is counted already")
         self.assertEqual(ann.locator(".action-sheet .give-field select").count(), 0, "her Charisma says how much")
         self.pick(ann, "Bob")
         self.told(bob, "Aura of Protection from Ann")
-        self.assertRegex(bob.locator("main button[aria-label^='Wisdom saving throw']").inner_text(), r"\+3")
+        hero_page(bob, "checks")
+        check_page(bob, "Saves")
+        self.assertRegex(bob.locator("main [data-keep='save:wis']").inner_text(), r"\+3")
         self.came(lambda: [(e["amount"], e["time"]) for e in self.disk("characters", "bob")["effects"]], [(3, {})])
 
     def test_a_foe_who_is_held_holds_nobody(self):
@@ -259,12 +269,12 @@ class AtTheTable(Effects):
     def test_after_its_minute_there_is_nothing_left_to_give(self):
         self.table()
         ann, dm = self.phone("ann", self.ann), self.desk()
-        self.cast(ann)
-        ann.click(".action-sheet button:has-text('Level 3')")
+        self.cast(ann, level=3)
         ann.wait_for_selector(".action-sheet .give-one")
         ann.click(".action-sheet button:text-is('Cast it for nobody here')")
         ann.click("#modes [data-place='now']")
-        ann.click(f"{PANEL} button:text-is('Give it')")
+        you(ann)
+        ann.click(".action-sheet .effects button:text-is('Give it')")
         self.pick(ann, "Bob")
         self.came(lambda: [(e["name"], e["level"]) for e in self.disk("characters", "bob").get("effects") or []], [("Bless", 3)])
         self.next(dm, 50)
@@ -280,8 +290,7 @@ class AtTheTable(Effects):
         row_ = dm.locator(".desk-row", has_text="Giving effects: on")
         row_.locator("button").click()
         self.shows(dm, "Giving effects: off")
-        self.cast(ann)
-        ann.click(".action-sheet button:has-text('Level 1')")
+        self.cast(ann, level=1)
         self.pick(ann, "Bob")
         self.told(ann, "The DM")
         self.assertEqual(self.has("bob"), [])
@@ -341,9 +350,10 @@ class Alone(Effects):
         self.keep("characters", {**self.disk("characters", "bob"), "effects": [
             on("Hour", minutes=60), on("Eight", minutes=480), on("Day", minutes=1440), on("Aura"), on("Sleepless", rest="long")]})
         page = self.phone("bob")
+        page.click("[data-door='rest']")
         for button, left, over in (("Short rest", ["Eight", "Day", "Aura", "Sleepless"], "Over with it: Hour"),
                                    ("Long rest", ["Day", "Aura"], "Over with it: Eight and Sleepless")):
-            page.click(f"main button:text-is('{button}')")
+            page.click(f".action-sheet button:text-is('{button}')")
             self.came(lambda: self.has("bob"), left)
             self.told(page, over)
             page.wait_for_timeout(500)

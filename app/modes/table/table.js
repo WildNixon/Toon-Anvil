@@ -22,7 +22,7 @@ import { derive } from '../../core/derive.js';
 import { currentRegion } from '../../core/campaign.js';
 import { standingTone, standingWords } from '../../core/regard.js';
 import { nextPanel, readAnswers } from './next.js';
-import { timelinePanel, todayWords } from './timeline.js';
+import { timelinePanel, todayWords, wholeTimeline } from './timeline.js';
 import { weatherFor } from '../../core/weather.js';
 import { dataFile } from '../../core/db.js';
 import { tabs } from '../../ui/kit.js';
@@ -34,7 +34,7 @@ import { boardPanel, claimedIds } from './board.js';
 import { standsOn } from '../dm/runner.js';
 import { knownPanel, readKnown } from './known.js';
 import { wordsPanel } from '../../ui/words.js';
-import { notesPanel, questsPanel, readNotes, shownEvents, wantedOnTable } from './notes.js';
+import { notesPanel, questsPanel, readNotes, shownEvents, wantedOnTable, whereShown } from './notes.js';
 // The fight and the dice live in one place, because the sheet carries them
 // too - see components/liveside.js.
 import {
@@ -42,6 +42,8 @@ import {
   fightPanel, dicePanel, refreshFeeds, fightIsOn, lookAt, liveMaps, tableMapId, fightAsks, talkPanel,
 } from '../../ui/components/liveside.js';
 import { conditionArt, landScene, scene } from '../../ui/art.js';
+import { isPhone, openPage } from '../../ui/frame.js';
+import { partyPhone } from './phone.js';
 
 export const title = 'Table';
 
@@ -99,7 +101,10 @@ export async function render(root) {
     openPin(`table:${want.map}`, want.pin || null);
     tab = 'map';
   }
-  draw();
+  // On a phone it stands behind a door, which is opened first.
+  const behind = want && isPhone() && (want.map ? 'map' : whereShown(want.page));
+  if (behind) openPage('table', behind, draw);
+  else draw();
   drawn = root;
   if (want) showWanted(want);
 }
@@ -139,9 +144,14 @@ function sheet(character) {
 
 function draw() { if (container) keeping(container, paint); }
 
+/** What the phone's layout shows, drawn by the same hands (phone.js). */
+const parts = () => ({ redraw: draw, sheet, lineOf, playerOf, stateOf, whoIsHere, worldPanel, upNow, mapPanel, numbersPanel, nobodyYet, waitingLine,
+  board: () => boardPanel({ campaign: liveCampaign(), events, hpOf: (c) => sheet(c).hp }), days: () => timelinePanel(liveCampaign(), events, draw) });
+
 function paint() {
   sheets = new Map();
   container.innerHTML = '';
+  if (isPhone()) { container.append(partyPhone(parts())); return; }
   const world = worldPanel();
   if (world) container.append(world);
   const next = nextPanel(liveCampaign(), draw);
@@ -238,47 +248,54 @@ function upNow() {
 /* the heroes                                                          */
 /* ------------------------------------------------------------------ */
 
-function heroesPanel() {
+/** Who is at the table or in the fight, your own first, and who is not. Before anybody has picked, everyone on the shelf might come. */
+function whoIsHere() {
   const characters = getState().characters || [];
   const claimed = claimedIds();
-  const fighting = new Set((liveRecord()?.combatants || []).map((c) => c.characterId).filter(Boolean));
-  const mine = session.ownedCharacterIds() || new Set();
-  // Before anybody has picked, everyone on the shelf might come.
-  const here = characters.filter((c) => claimed.has(c.id) || fighting.has(c.id));
-  const party = (here.length ? here : characters)
-    .map((c) => [c, mine.has(c.id)]).sort((a, b) => b[1] - a[1]);
-
-  const box = el('section', { class: 'party-heroes', 'aria-label': 'The party' });
-  if (!party.length) {
-    box.append(el('div', { class: 'panel rivets' }, scene('empty', 'no-party'), el('h3', {}, 'No heroes yet'),
-      el('p', { class: 'muted' }, 'Each one appears here as its player picks it.')));
-    return box;
-  }
   const fight = liveRecord();
-  const up = fight?.started ? fight.combatants?.[fight.turn || 0]?.characterId : null;
-  const grid = el('div', { class: 'hero-grid', 'data-many': party.length > 4 ? '' : null },
-    party.map(([c, own]) => heroCard(c, { own, up: up === c.id })));
-  box.append(grid);
-  const waiting = here.length ? characters.filter((c) => !here.includes(c)) : [];
-  if (waiting.length) {
-    const names = waiting.slice(0, 6).map((c) => c.name || 'Unnamed').join(', ');
-    box.append(el('p', { class: 'party-waiting' }, `Not at the table: ${names}${
-      waiting.length > 6 ? ` and ${waiting.length - 6} more` : ''}.`));
-  }
+  const fighting = new Set((fight?.combatants || []).map((c) => c.characterId).filter(Boolean));
+  const mine = session.ownedCharacterIds() || new Set();
+  const here = characters.filter((c) => claimed.has(c.id) || fighting.has(c.id));
+  return { party: (here.length ? here : characters).map((c) => [c, mine.has(c.id)]).sort((a, b) => b[1] - a[1]),
+    waiting: here.length ? characters.filter((c) => !here.includes(c)) : [],
+    up: fight?.started ? fight.combatants?.[fight.turn || 0]?.characterId : null };
+}
+
+const nobodyYet = () => el('div', { class: 'panel rivets' }, scene('empty', 'no-party'), el('h3', {}, 'No heroes yet'),
+  el('p', { class: 'muted' }, 'Each one appears here as its player picks it.'));
+
+function waitingLine(waiting) {
+  if (!waiting.length) return null;
+  const names = waiting.slice(0, 6).map((c) => c.name || 'Unnamed').join(', ');
+  return el('p', { class: 'party-waiting' }, `Not at the table: ${names}${waiting.length > 6 ? ` and ${waiting.length - 6} more` : ''}.`);
+}
+
+function heroesPanel() {
+  const { party, waiting, up } = whoIsHere();
+  const box = el('section', { class: 'party-heroes', 'aria-label': 'The party' });
+  if (!party.length) { box.append(nobodyYet()); return box; }
+  box.append(el('div', { class: 'hero-grid', 'data-many': party.length > 4 ? '' : null },
+    party.map(([c, own]) => heroCard(c, { own, up: up === c.id }))));
+  const line = waitingLine(waiting);
+  if (line) box.append(line);
   return box;
 }
 
 const lineOf = (c) => (c.classes || []).map((k) => `${classNamed(k.class)} ${k.level}`).join(' / ');
 
+const playerOf = (character) => (session.current()?.profiles || []).find((p) => (p.characterIds || []).includes(character.id));
+/** What is on them now. */
+const stateOf = (character, d) => [
+  ...(d.conditions || []),
+  d.exhaustion ? `Exhaustion ${d.exhaustion}` : null,
+  character.concentration ? `Concentrating${typeof character.concentration === 'string' ? `: ${character.concentration}` : ''}` : null,
+].filter(Boolean);
+
 function heroCard(character, { own, up }) {
   const d = sheet(character);
   const id = classOf(character);
-  const player = (session.current()?.profiles || []).find((p) => (p.characterIds || []).includes(character.id));
-  const state = [
-    ...(d.conditions || []),
-    d.exhaustion ? `Exhaustion ${d.exhaustion}` : null,
-    character.concentration ? `Concentrating${typeof character.concentration === 'string' ? `: ${character.concentration}` : ''}` : null,
-  ].filter(Boolean);
+  const player = playerOf(character);
+  const state = stateOf(character, d);
   const hp = character.classes?.length && d.hp?.max > 0 ? flask({ id: `party:${character.id}`, title: '', value: d.hp.current, max: d.hp.max, temp: d.hp.temp }) : null;
   const card = el('article', {
     class: `class-card hero-card${own ? ' is-mine' : ''}${up ? ' is-up' : ''}`, 'data-class': id,
@@ -300,6 +317,13 @@ function heroCard(character, { own, up }) {
 /* the fight, the map, the numbers                                     */
 /* ------------------------------------------------------------------ */
 
+function numbersPanel() {
+  const claimed = claimedIds();
+  const all = getState().characters || [];
+  const here = all.filter((c) => claimed.has(c.id));
+  return partyPanel(here.length ? here : all, sources());
+}
+
 function sidePanels() {
   const map = liveMap();
   const items = [{ id: 'fight', label: 'The fight' }];
@@ -309,20 +333,18 @@ function sidePanels() {
   const open = items.some((i) => i.id === tab) ? tab : auto;
   const bar = tabs({ items, active: open, onSelect: (id) => { tab = id; draw(); } });
   if (open === 'map') return [bar, mapPanel(map)];
-  if (open === 'numbers') {
-    const claimed = claimedIds();
-    const all = getState().characters || [];
-    const here = all.filter((c) => claimed.has(c.id));
-    return [bar, partyPanel(here.length ? here : all, sources())];
-  }
+  if (open === 'numbers') return [bar, numbersPanel()];
   return [bar, fightPanel(draw), el('div', { class: 'party-dice' }, dicePanel())];
 }
 
 /** Opened from Find for one page, map or pin: that is in sight and has the focus. */
 function showWanted({ page, pin }) {
-  const at = page ? container.querySelector(`[data-keep="${CSS.escape(`note:${page}`)}"]`) : container.querySelector('.map-frame');
+  const event = () => container.querySelector(`[data-event="${CSS.escape(page)}"]`);
+  // A long timeline does not draw all of it.
+  if (page && isPhone() && whereShown(page) === 'world' && !event()) { wholeTimeline(); draw(); }
+  const at = page ? container.querySelector(`[data-keep="${CSS.escape(`note:${page}`)}"]`) || (isPhone() && event()) : container.querySelector('.map-frame');
   if (!at) return;
-  if (page) at.open = true;
+  if (page && at.matches('details')) at.open = true;
   at.scrollIntoView({ block: page ? 'start' : 'center' });
   (page ? at.querySelector('summary') : pin && at.querySelector(`.map-pin[data-id="${CSS.escape(pin)}"]`))?.focus({ preventScroll: true });
 }

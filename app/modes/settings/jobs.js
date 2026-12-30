@@ -14,23 +14,30 @@ const AT_ONCE = 20;
 const LOCAL = ['ollama', 'sd-local'];
 const NO_MODELS = ['sd-local', 'freesound'];
 const AUTOMATIC = {
-  llm: 'Automatic: this computer first, then Anthropic or OpenAI if they have a key',
   image: 'Automatic: only this computer',
   sfx: 'Automatic: find at Freesound, make at ElevenLabs',
 };
 const USE = { llm: 'a use', image: 'a picture', sfx: 'a sound' };
 
 const RECAP = 'session_recap';
+// The same switch: they read the record of the evenings too. What each of them sends:
+const RECORD = { what_changed: 'the record of the evening, and the names of your open clocks, quests and steps', campaign_fates: 'the record of all evenings, and the names, ties and standings of your people and factions' };
+const WHOLE = 'campaign_check';      // reads the book as well: both switches
+/** What such a job says of itself. */
+const recordWords = (what, on) => (on ? `This reads ${what}. You let a service have that, with the switch for recaps.` : `This reads ${what}, so only a model on this computer may do it. The switch for recaps counts for it too.`);
 let picking = null;        // { job, service, rows, error }: a list that is open
 
+const keptLine = (days) => `The company keeps what is sent for up to ${days} days`;
 const per = (cents, kind) => (cents === null || cents === undefined || cents === 0 ? inCents(cents) : `${inCents(cents)} ${USE[kind]}`);
 
-async function openList(job, service, ctx) {
+/** Open the list of a service. `cap` is a job, or a rung of helpers.js with a `list` of its own. */
+export async function openList(cap, service, ctx) {
+  const job = cap.id;
   drop('find-model');
   const mine = { job, service, rows: null, error: '' };
   picking = mine;
   ctx.redraw();
-  const got = await modelsFor(job, service);
+  const got = await (cap.list ? cap.list(service) : modelsFor(job, service));
   if (picking !== mine) return;                 // another was opened meanwhile
   if (got.ok) mine.rows = got.models; else mine.error = got.reason;
   ctx.redraw();
@@ -39,10 +46,12 @@ async function openList(job, service, ctx) {
 function close(ctx) { picking = null; drop('find-model'); ctx.redraw(); }
 /** Settings is opened anew: no list stands open. */
 export function forgetList() { picking = null; }
+/** The list that stands open for this job or rung, or null. */
+export const listFor = (id) => (picking?.job === id ? picking : null);
 
-async function choose(cap, service, model, ctx) {
+export async function choose(cap, service, model, ctx) {
   await once(`job:${cap.id}`, ctx.redraw, async () => {
-    const r = await chooseFor(cap.id, service, model);
+    const r = await (cap.save ? cap.save(service, model) : chooseFor(cap.id, service, model));
     if (r.ok) { picking = null; drop('find-model'); }
     await ctx.recheck();
     toast(r.ok ? `Saved: ${cap.title}` : `Not saved. ${r.reason}`, r.ok ? 'ok' : 'bad');
@@ -55,7 +64,7 @@ export function matching(rows, typed) {
   return rows.filter((m) => { const t = `${m.name} ${m.id}`.toLowerCase(); return words.every((w) => t.includes(w)); });
 }
 
-function modelList(cap, ctx) {
+export function modelList(cap, ctx) {
   const { service, rows, error } = picking;
   const label = ctx.caps.providers[service]?.label || service;
   const box = el('div', { class: 'model-list', style: 'margin-top:8px;padding-left:12px;border-left:3px solid var(--etch)' });
@@ -84,7 +93,8 @@ function modelList(cap, ctx) {
       type: 'button', class: 'act ghost small model-row', 'data-act': `model:${m.id}`, disabled: isBusy(),
       style: 'display:flex;gap:10px;width:100%;text-align:left;justify-content:space-between;align-items:center;margin:0 0 6px;white-space:normal',
       onClick: () => choose(cap, service, m.id, ctx),
-    }, el('span', { style: 'min-width:0;overflow-wrap:anywhere' }, m.name),
+    }, el('span', { style: 'min-width:0;overflow-wrap:anywhere' }, m.name,
+      m.keptDays ? el('span', { class: 'muted', style: 'display:block;font-size:13px' }, keptLine(m.keptDays)) : null),
     service === 'openrouter' && cap.kind === 'image' ? null
       : el('span', { class: 'muted', style: 'flex:0 0 auto;max-width:45%;text-align:right' }, per(m.cents, cap.kind)))));
     count.textContent = !hits.length ? 'No model is called that.'
@@ -107,22 +117,30 @@ function recapSwitch(cap, chosen, ctx) {
     const r = await letRecapsAway(!on);
     if (r.ok) { picking = null; drop('find-model'); }
     await ctx.recheck();
-    toast(!r.ok ? `Not saved. ${r.reason}` : !on ? 'Now choose who smooths recaps. Until then nothing leaves.'
+    toast(!r.ok ? `Not saved. ${r.reason}` : !on ? 'Now choose who smooths recaps, who says what changed, and who tries what became of them. Until then nothing leaves.'
       : `Recaps stay on this computer.${was ? ` ${was} is not used for them any more.` : ''}`, r.ok ? 'ok' : 'bad');
   });
   return [el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(on), 'data-act': 'recap-away',
-    disabled: isBusy(), style: 'display:flex;margin-top:8px;text-align:left', onClick: flip }, 'Let a service outside this computer smooth recaps'),
+    disabled: isBusy(), style: 'display:flex;margin-top:8px;text-align:left', onClick: flip }, 'Let a service outside this computer read recaps and the record of the evenings'),
   el('p', { class: 'muted', style: 'font-size:14px;margin:2px 0 0' },
-    'The words of a recap are yours, and they can hold what the players have not found out. With this on, and a service chosen below, '
+    'The words of a recap are yours, and they can hold what the players have not found out. What changed also sends the names of your open clocks, quests and steps, and what became of them the names and ties of your people. With this on, and a service chosen below, '
     + 'they go to that company each time you say yes, and it may keep a copy for a while. OpenRouter is asked not to use services that '
     + 'train on them. What Anthropic and OpenAI do with them is in their own terms. Turned off, only a model on this computer may do it.')];
+}
+
+/** Who does a job when nobody was chosen for it. */
+function automatic(cap, caps) {
+  if (cap.contentClass === 'user' && !(cap.book && caps.booksAway === true && (cap.id !== WHOLE || caps.recapAway === true))) return 'Automatic: this computer';
+  if (cap.kind !== 'llm') return AUTOMATIC[cap.kind];
+  const rung = caps.rungs?.find((r) => r.id === cap.rung);
+  return `Automatic: ${rung ? `${rung.name}${rung.service ? `, ${rung.modelName}` : ''}` : 'see Helpers above'}`;
 }
 
 /** One job, and who does it. */
 export function jobRow(cap, ctx) {
   const { caps } = ctx;
   const chosen = caps.jobs?.[cap.id] || null;
-  const list = picking?.job === cap.id ? picking : null;
+  const list = listFor(cap.id);
   const now = list?.service || chosen?.service || 'auto';
   const row = el('div', { class: 'job-row', 'data-card': `job-${cap.id}`, tabindex: '-1', style: 'padding:12px 0;border-bottom:1px solid var(--etch)' });
   row.append(el('strong', {}, cap.title));
@@ -137,7 +155,7 @@ export function jobRow(cap, ctx) {
     return row;
   }
   const pick = el('select', { 'data-act': `job:${cap.id}`, 'aria-label': `Done by, for: ${cap.title}`, disabled: isBusy(), style: 'flex:1 1 200px;min-width:0' },
-    el('option', { value: 'auto' }, cap.contentClass === 'user' ? 'Automatic: this computer' : AUTOMATIC[cap.kind]),
+    el('option', { value: 'auto' }, automatic(cap, caps)),
     ...[...new Set([...cap.providers, now])].filter((id) => id !== 'auto').map((id) => {
       // A chosen service whose key is gone stays in the list: it is still the choice.
       const no = !LOCAL.includes(id) && !caps.providers[id]?.configured;
@@ -147,7 +165,7 @@ export function jobRow(cap, ctx) {
   pick.addEventListener('change', () => {
     const id = pick.value;
     if (id === 'auto') { picking = null; choose(cap, null, null, ctx); } else if (NO_MODELS.includes(id)) choose(cap, id, null, ctx);
-    else openList(cap.id, id, ctx);
+    else openList(cap, id, ctx);
   });
   if (cap.id === RECAP) row.append(...recapSwitch(cap, chosen, ctx));
   row.append(el('div', { class: 'btnrow', style: 'margin-top:8px;align-items:center' }, el('span', {}, 'Done by'), pick));
@@ -158,7 +176,11 @@ export function jobRow(cap, ctx) {
   }
   if (cap.contentClass === 'user' && cap.id !== RECAP) {
     row.append(el('p', { class: 'muted', style: 'font-size:14px;margin:6px 0 0' },
-      'This sends your own writing, so only a model on this computer may do it.'));
+      RECORD[cap.id] ? recordWords(RECORD[cap.id], caps.recapAway === true)
+        : cap.id === WHOLE ? `This reads your book and the record of all evenings. ${caps.booksAway === true && caps.recapAway === true ? 'You let a service do that, with both switches.' : 'A service may do it only with both switches on: the one for books, further up under Helpers, and the one for recaps.'}`
+        : !cap.book ? 'This sends your own writing, so only a model on this computer may do it.'
+        : caps.booksAway === true ? 'This reads your book. You let a service do that, further up under Helpers.'
+          : 'This reads your book, so only a model on this computer may do it. The switch for that is further up, under Helpers.'));
   }
   if (list) { row.append(modelList(cap, ctx)); return row; }
   if (chosen) {
@@ -175,8 +197,10 @@ export function jobRow(cap, ctx) {
       row.append(el('div', { class: 'btnrow', style: 'margin-top:8px;align-items:center' },
         el('span', { class: 'job-model', style: 'flex:1 1 180px;min-width:0;overflow-wrap:anywhere;font-size:14px' }, `${chosen.name || chosen.model}, ${per(chosen.cents, cap.kind)}`),
         gone ? null : el('button', { type: 'button', class: 'act ghost small', 'data-act': `list:${cap.id}`, disabled: isBusy(),
-          onClick: () => openList(cap.id, chosen.service, ctx) }, 'Change the model')));
+          onClick: () => openList(cap, chosen.service, ctx) }, 'Change the model')));
     }
   }
+  const days = caps.willDo?.[cap.id]?.keptDays;
+  if (days) row.append(el('p', { style: 'font-size:14px;margin:6px 0 0;color:var(--accent-text)' }, `${keptLine(days)}.`));
   return row;
 }

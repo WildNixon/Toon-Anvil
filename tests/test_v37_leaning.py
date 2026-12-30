@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 
 import tests.test_words as words
+from tests.doors import check_page, hero_page
 from tests.test_link import hero
 from tests.test_words import Screens
 
@@ -19,13 +20,21 @@ class Leaning(Screens):
                                  "classes": [{"class": "barbarian", "level": 3, "subclass": None}]})
         page = self.open("sheet")
         page.set_viewport_size({"width": 390, "height": 844})
-        for button, label, by in (("button.ability-save[aria-label^='Dexterity'][aria-label$='with advantage']", "DEX save", "Danger Sense"),
-                                  ("button.ability-save[aria-label^='Strength']", "STR save", "Rage"),
-                                  ("button.skill:has-text('Athletics')", "Athletics", "Rage")):
+        hero_page(page, "checks")
+        for tab, button, label, by in (("Saves", "button.ability-save[aria-label^='Dexterity'][aria-label$='with advantage']", "DEX save", "Danger Sense"),
+                                       ("Saves", "button.ability-save[aria-label^='Strength'][aria-label$='with advantage']", "STR save", "Rage"),
+                                       ("Skills", "button.skill:has-text('Athletics'):has-text('advantage')", "Athletics", "Rage")):
+            check_page(page, tab)
             page.locator(button).click()
+            # Who gives it is said before the roll too.
+            self.shows(page, f"Advantage: {by}", ".action-sheet .f-cast-words")
+            page.click(".action-sheet .f-main")
             page.locator(f"#rollcards .rollcard:has-text('{label}'):has-text('{by}')").first.wait_for()
             self.came(lambda label=label: self.rolled(label), [(True, 2)])
+        check_page(page, "Saves")
         page.locator("button.ability-save[aria-label^='Wisdom']").click()
+        self.assertNotIn("dvantage", page.inner_text(".action-sheet .f-cast-words"))
+        page.click(".action-sheet .f-main")
         self.came(lambda: self.rolled("WIS save"), [(False, 1)])
         if os.environ.get("LEAN_SHOTS"):
             for w in (390, 1300):
