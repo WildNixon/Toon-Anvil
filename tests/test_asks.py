@@ -547,6 +547,8 @@ class TheDesk(Table):
         self.came(lambda: len(((self.shared().get("call") or {}).get("answers")) or {}), 1)
         was, away = self.shared(), "**/api/encounters/**"
         before = self.disk("characters", "ann")["hp"]["current"]
+        # The chances may go out once more behind the answer. Cut off in the middle of that, the desk rightly applies nothing.
+        self.until(dm, "async () => (await (await import('/modes/dm/runner.js')).publish()).unchanged === true")
         dm.route(away, lambda r: r.fallback() if r.request.method == "GET" else r.abort())
         dm.click(".call-open button:text-matches('^Apply')")
         self.came(lambda: self.disk("characters", "ann")["hp"]["current"] < before, True)
