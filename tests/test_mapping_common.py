@@ -82,6 +82,16 @@ TAKEN = [
     ("You gain expertise in the Stealth skill.", skills(1, only=["stealth"])),
     ("You can add half your proficiency bonus, rounded down, to any ability check you make that doesn't already include your proficiency bonus.", rule("half_proficiency")),
     ("You gain proficiency with smith's tools and land vehicles.", rule("proficiency", kind="tool", values=["Smith's Tools", "Land Vehicles"])),
+    # said another way
+    ("You are immune to poison damage and the poisoned condition.", rule("immunity", types=["poison"]) + rule("condition_immunity", conditions=["Poisoned"])),
+    ("While you aren't wearing armor, your Armor Class equals 10 plus your Dexterity modifier plus your Charisma modifier.",
+     rule("ac_formula", base=10, ability="dex", secondAbility="cha", allowShield=False, requiresNoArmor=True)),
+    ("You have advantage on saving throws against being charmed.", rule("advantage_rule", mode="advantage", on="saving throws", when="(against being charmed)")),
+    ("YOU HAVE RESISTANCE TO COLD DAMAGE!", rule("resistance", types=["cold"])),
+    ("You've got resistance to cold damage\u2026 The dead know you.", rule("resistance", types=["cold"])),
+    ("You have resistance to cold damage \u2014 and you can walk on snow as if it were stone.", rule("resistance", types=["cold"])),
+    ("You have a number of uses equal to 1 + your Charisma modifier. You regain all of them after a long rest.", uses("1 + cha")),
+    ("You have two uses, and you regain all uses on a long rest.", uses("2")),
     ("You gain proficiency with vehicles (land and water).", rule("proficiency", kind="tool", values=["Land Vehicles", "Water Vehicles"])),
 ]
 
@@ -128,8 +138,174 @@ LOOKALIKES = [
     "You can add half your proficiency bonus to any Strength check you make that doesn't already include your proficiency bonus.",
     "Your steed gains proficiency with land vehicles.",
     "You would gain a +2 bonus to Initiative.",
+    "Until the end of your turn, you have advantage on saving throws against poison.",
     "You lose the bell. You have a +2 bonus to Initiative. This bonus ends when you sleep.",
 ]
+
+
+COLD = "You have resistance to cold damage. "
+SWIFT = "Your speed increases by 10 feet. "
+GUARD = "You gain a +1 bonus to AC. "
+FROST = "When you hit a creature with a weapon attack, you deal an extra 1d6 cold damage. "
+cold, swift, guard = rule("resistance", types=["cold"]), rule("speed_bonus", value=10), rule("ac_bonus", value=1, needsArmor=False)
+frost = rule("damage_rider", dice="1d6", damageType="cold", trigger="on_hit")
+
+# A sentence beside the gift that tells a story, tells the uses or is another rule: the gift stays.
+BESIDE = [
+    (COLD + "The frost of the old pass never quite leaves your bones.", cold),
+    (COLD + "Only the oldest shepherds remember why.", cold),
+    (COLD + "They say a smith must burn once to learn this.", cold),
+    (COLD + "When you breathe out, a thin mist hangs in the air.", cold),
+    (COLD + "This gift was handed down by your grandmother.", cold),
+    (COLD + "You don't need to wear warm clothing.", cold),
+    (COLD + "This resistance works even while you are unconscious.", cold),
+    (COLD + "You can hold your breath for up to 1 hour.", cold),
+    (COLD + "A creature that ends its turn next to you feels a chill.", cold),
+    (COLD + "You can end this glow at any time.", cold),
+    (COLD + "At 10th level, you can also breathe frost in a 15-foot cone.", cold),
+    (COLD + "When you are reduced to 0 hit points, each creature within 5 feet of you must make a Dexterity saving throw, or it is prone.", cold),
+    ("Winter took your home when you were young. " + COLD, cold),
+    ("You must have been born in a storm. " + COLD, cold),
+    (SWIFT + "You leave no footprints unless you choose to.", swift),
+    (SWIFT + "Difficult terrain doesn't cost you extra movement.", swift),
+    (GUARD + "Your allies can see the shimmer, but enemies can't.", guard),
+    (GUARD + "If a creature within 5 feet of you misses you, it takes 1d4 cold damage.", guard),
+    (FROST + "The rime leaves no mark on you.", frost),
+    ("You gain proficiency with smith's tools. If you already have it, choose another tool instead.", rule("proficiency", kind="tool", values=["Smith's Tools"])),
+    ("You always have the bless spell prepared. This spell doesn't count against the number of spells you can prepare.", rule("always_prepared_spells", byLevel={"3": ["Bless"]})),
+]
+
+# And one that takes it back at times: offered, with those words as the reason.
+TAKES_BACK = [
+    (COLD, "You can only do so near a glacier."), (COLD, "This benefit is lost for 1 hour after you eat hot food."),
+    (COLD, "While you wear metal armor, this resistance has no effect."), (COLD, "If you are wearing heavy armor, you don't gain this benefit."),
+    (COLD, "The resistance doesn't apply to magical cold."), (COLD, "Your cloak must be on your shoulders."), (COLD, "It works as long as you carry the shard."),
+    (COLD, "Until you atone, a broken oath takes this gift from you."), (COLD, "Boiling water quenches this protection."), (COLD, "The shard dies at dusk."),
+    (COLD, "Fey cold is not reduced by half."), (COLD, "You take double damage from heat."), (COLD + "The shard in your chest shines. ", "You must be able to see the stars."),
+    (COLD + "You can hold your breath for up to 1 hour. ", "You can't use this feature while you are poisoned."), (COLD, "(Only in snow.)"),
+    (SWIFT, "It drops back to normal when you wear armor."), (SWIFT, "You need both hands free."), (SWIFT, "You can't be carrying a shield."), (SWIFT, "Requires bare feet."),
+    (GUARD, "Ranged attacks ignore this bonus."), (GUARD, "You have to hold a lantern."), (GUARD, "You forfeit this bonus while restrained."), (GUARD, "The bonus is halved against giants."),
+    (FROST, "The target must be your size or smaller."), (FROST, "Constructs take no extra damage."), (FROST, "This requires a horn in your other hand."),
+    ("You gain a flying speed of 30 feet. ", "You fall if you end your turn in the air."), ("You gain a flying speed of 30 feet. ", "You can't fly while wearing heavy armor."),
+    ("You gain a flying speed of 30 feet. ", "Your wings can't lift you if you wear heavy armor."),
+    ("You can't be charmed or frightened. ", "Dragons are an exception."),
+    ("You can attack twice, instead of once, whenever you take the Attack action on your turn. ", "The second attack must be made with a dagger."),
+    ("Your weapon attacks score a critical hit on a roll of 19 or 20. ", "You must be unseen."),
+]
+# The same said first.
+BEFORE = ["You must be barefoot.", "To use this feature you must be barefoot.", "This feature works only on holy ground.", "The lantern must be lit.", "Your shard sleeps after sunset."]
+
+
+@unittest.skipUnless(NODE, "needs node")
+class OtherSentences(unittest.TestCase):
+    """A gift is on all day only where the rest of the feature is harmless."""
+
+    def test_a_story_or_another_rule_takes_nothing_away(self):
+        for (text, want), got in zip(BESIDE, read(*[["fighter", 3, t] for t, _ in BESIDE])):
+            with self.subTest(text=text):
+                for one in want:
+                    self.assertIn(one, got["on"])
+
+    def test_a_limit_in_another_sentence_holds_the_gift_back(self):
+        texts = [a + b for a, b in TAKES_BACK] + [f"{b} {gift}" for b in BEFORE for gift in (COLD, SWIFT)]
+        for text, got in zip(texts, read(*[["fighter", 3, t] for t in texts])):
+            with self.subTest(text=text):
+                self.assertEqual([e for e in got["on"] if e["type"] != ACTION], [])
+                self.assertTrue(got["off"], "it is offered, not lost")
+
+    def test_the_reason_is_the_sentence_itself(self):
+        got = ask("""
+const { suggestForFeature } = await import(app + 'homebrew/mapping.js');
+console.log(JSON.stringify(['You need both hands free.', 'This bonus grows by 5 feet at 9th level.'].map((more) => suggestForFeature({ name: 'G', level: 3, text: `Your speed increases by 10 feet. ${more}` }, { class: 'fighter' }).map((s) => [s.held, s.limit, s.confidence]))));""")
+        self.assertEqual(got, [[["You need both hands free.", "limit", 0.5]], [["it grows with the level", "limit", 0.5]]])
+
+    def test_a_die_that_chooses(self):
+        got = read(["fighter", 3, "Roll a d4 at dawn.\n1. You have resistance to cold damage.\n2. Your speed increases by 10 feet."],
+                   ["fighter", 3, "Roll a d6 when you finish a long rest. On a 1-3, you have resistance to cold damage. On a 4-6, you have resistance to fire damage."],
+                   ["fighter", 3, "You can roll a d4 and add it to one check. " + COLD])
+        self.assertEqual([[e["type"] for e in g["on"]] for g in got], [[], [], ["resistance"]])
+
+    def test_words_that_go_on_after_you(self):
+        texts = ["You gain a +2 bonus to initiative rolls you make at sea.", "You gain a +1 bonus to your spell save DC you can use in a storm."]
+        for text, got in zip(texts, read(*[["wizard", 3, t] for t in texts])):
+            with self.subTest(text=text):
+                self.assertEqual(got["on"], [])
+
+    def test_an_aura_that_stops(self):
+        aura = "Allies within 10 feet of you gain a +1 bonus to AC. "
+        got = read(["paladin", 3, aura + "You must be conscious and have your lantern raised."], ["paladin", 3, aura + "The aura is suppressed in daylight."],
+                   ["paladin", 3, aura + "The light is soft."])
+        self.assertEqual([[e["type"] for e in g["on"]] for g in got], [[], [], ["friend_help"]])
+
+
+# How a number grows, and the rules it makes. Level 3 of a fighter.
+STEPS = [
+    (SWIFT + "This bonus increases to 15 feet at 6th level and 20 feet at 10th level.", rule("speed_bonus", value=[[3, 10], [6, 15], [10, 20]])),
+    ("You gain a +1 bonus to all saving throws. At 13th level, this bonus becomes +2.", rule("save_bonus", value=[[3, 1], [13, 2]])),
+    ("You gain a +1 bonus to damage rolls with melee weapons, which increases to +2 when you reach 9th level in this class.", rule("damage_bonus", value=[[3, 1], [9, 2]], weapons="melee")),
+    ("You can use this feature twice. You regain all expended uses when you finish a long rest. At 11th level, you can use it three times.", uses([[3, 2], [11, 3]])),
+    ("As a bonus action, you regain 1d10 hit points. The healing increases to 2d10 at 11th level.", rule("self_help", gives="heal", amount=[[3, "1d10"], [11, "2d10"]], when="bonus")),
+    ("Your unarmed strikes deal 1d6 bludgeoning damage. The die becomes a d8 at 11th level.",
+     rule("unarmed_strike", die="1d6", types=["bludgeoning"], magical=False) + rule("unarmed_strike", die="1d8", types=["bludgeoning"], magical=False, minLevel=11)),
+    ("You can attack twice, instead of once, whenever you take the Attack action on your turn. The number of attacks increases to three when you reach 11th level in this class.",
+     rule("extra_attacks", value=3, minLevel=11) + rule("extra_attacks", value=2)),
+]
+# In words nobody has checked, or in a kind that holds one number: offered.
+GROWS = [
+    FROST + "The extra damage increases to 2d6 when you reach 11th level.", FROST + "The die becomes a d8 at 6th level and a d10 at 14th level.",
+    FROST + "This damage increases by 1d6 at 11th level and again at 17th level.", FROST + "Starting at 14th level, you deal 2d6 instead.",
+    GUARD + "This bonus increases to +2 at 11th level.", SWIFT + "This bonus increases by 5 feet at 6th level.", GUARD + "The bonus becomes higher as you gain levels in this class.",
+]
+
+
+@unittest.skipUnless(NODE, "needs node")
+class Growth(unittest.TestCase):
+    def test_steps_are_read_where_the_kind_holds_them(self):
+        for (text, want), got in zip(STEPS, read(*[["fighter", 3, t] for t, _ in STEPS])):
+            with self.subTest(text=text):
+                self.assertEqual(got["on"], want)
+
+    def test_and_offered_where_it_does_not(self):
+        for text, got in zip(GROWS, read(*[["fighter", 3, t] for t in GROWS])):
+            with self.subTest(text=text):
+                self.assertEqual(got["on"], [])
+                self.assertTrue(got["off"])
+
+    def test_what_grows_beside_it_is_no_growth_of_it(self):
+        got = read(["fighter", 3, COLD + GUARD + "This bonus increases to +2 at 9th level."], ["fighter", 3, GUARD + "The healing of your potions increases at 9th level."],
+                   ["fighter", 3, GUARD + "At 9th level, your speed increases by 10 feet."])
+        self.assertEqual([[e["type"] for e in g["on"]] for g in got], [["resistance"], ["ac_bonus"], ["ac_bonus", "speed_bonus"]])
+
+    def test_the_sheet_goes_by_the_steps(self):
+        from tests.test_open_kinds import SHEET
+        got = ask(SHEET + """
+const { suggestForFeature, isOn } = await import(app + 'homebrew/mapping.js'); const { validateEffect } = await import(app + 'homebrew/effects.js');
+const of = (text) => suggestForFeature({ name: 'Gift', level: 3, text }, { class: 'fighter' }).filter((s) => isOn(s)).map((s) => s.effect);
+const TEXTS = """ + json.dumps([STEPS[0][0], STEPS[5][0], STEPS[6][0], STEPS[3][0]]) + """;
+const see = [(d) => d.speeds.walk, (d) => d.attacks[0].damage, (d) => d.attacksPerAction, (d) => d.resources.find((r) => r.name === 'Gift').max];
+console.log(JSON.stringify(TEXTS.map((t, i) => [...[3, 6, 11].map((level) => see[i](sheet('fighter', level, of(t)))), of(t).flatMap((e) => validateEffect(e))])));""")
+        self.assertEqual(got, [[40, 45, 50, []], ["1d6", "1d6", "1d8", []], [2, 2, 3, []], [2, 2, 3, []]])
+
+
+@unittest.skipUnless(NODE, "needs node")
+class PricedDice(unittest.TestCase):
+    def test_one_use_is_the_price_of_the_dice(self):
+        pool = " You can use this feature three times, and you regain all expended uses when you finish a long rest."
+        hit = "When you hit a creature with a weapon attack, you can "
+        dice = "deal an extra 2d6 fire damage."
+        texts = [hit + way + dice + pool for way in ("expend one use of this feature to ", "expend one use to ", "use this feature to ", "spend a use of Gift of Tests to ", "")]
+        texts.append("You can expend one use of this feature to deal an extra 2d6 fire damage when you hit a creature with a weapon attack." + pool)
+        want = rule("damage_rider", dice="2d6", damageType="fire", trigger="on_hit", cost={"resource": "Gift of Tests", "amount": 1}) + uses("3")
+        for text, got in zip(texts, read(*[["fighter", 3, t] for t in texts])):
+            with self.subTest(text=text):
+                self.assertEqual(got["on"], want)
+
+    def test_no_empty_button_stands_beside_them(self):
+        paid = "you can spend 1 focus point to deal an extra 1d8 necrotic damage."
+        got = read(["monk", 3, "When you hit a creature with an attack roll, " + paid], ["monk", 3, "When you hit a creature with a weapon attack, " + paid + " Giants take 2d8 instead."],
+                   ["monk", 3, "When you hit a creature with a weapon attack, " + paid + " This increases to 2d8 at 11th level."])
+        self.assertEqual([[(e["type"], e["cost"]) for e in g["on"]] for g in got], [[("damage_rider", {"resource": "Focus Points", "amount": 1})], [], []])
+        self.assertEqual([g["off"] for g in got[1:]], [["damage_rider"]] * 2)
 
 
 @unittest.skipUnless(NODE, "needs node")

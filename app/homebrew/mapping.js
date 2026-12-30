@@ -93,7 +93,7 @@ function spellInTable(name, known) {
 
 /** Straight quotes, and nothing but spaces for marks and odd blanks. As long as it was, so a place in it is a place in the text. */
 export const plainly = (text) => String(text ?? '').replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u201c\u201d]/g, '"')
-  .replace(/[\u00a0\u2009\u202f\t*_]/g, ' ').replace(/[\u2013\u2014\u2212]/g, '-');
+  .replace(/[\u00a0\u2009\u202f\t*_]/g, ' ').replace(/[\u2013\u2014\u2212]/g, '-').replace(/\u2026/g, '.');
 
 const ab = (word) => ABIL[String(word || '').toLowerCase()] || null;
 
@@ -216,6 +216,9 @@ const LAYS = `\\b(?:is|are|be|becomes?|falls?|knocked|knock(?:s|ing)? (?:it|them
 const NOT_SO = /\b(?:if|while|until|unless|when(?:ever)?|once|as long as|against|end(?:s|ing)?|immun\w*|remov\w*|cur(?:e|es|ing)|already|would|not|never|cannot|no longer|\w+n't)\b/i;
 const NO_HARM_MEANT = /\b(?:isn't|is not|not) hostile\b|\bnon-?hostile\b/i;
 /** The clause before a place, without the words that tell of a failed save or whose DC it is. */
+/** Do the words before a place tell what a passed save brings? "On a success, it is ..." */
+const PASSED = /\b(?:on a (?:success\w*|passed)(?: sav\w+(?: throw)?)?|if (?:it|they|(?:the|that|a) \w+) (?:succeeds?|saves?|passes)|when (?:it|they) succeeds?)\b(?!.*\bfail)/i;
+const NOT_WHOM = /,? (?:and |but )?not (?:the|a|an|that|your|its) \w+(?=,| (?:is|are|becomes?|falls?)\b)/gi;
 const clauseTo = (t) => t.replace(/\bagainst [^,;]*?\bDC\b/gi, ' ').split(/[,;:(]/).pop().replace(/\b(?:if|when(?:ever)?)\b(?=.*\bfail)/gi, ' ');
 /**
  * What the text lays on a foe or tells one to do: { conditions, saves, at }, with
@@ -239,7 +242,8 @@ function toldOfFoes(text) {
     // What only befalls somebody who is no foe is laid on none.
     if (DELAYED.test(s.text) || NO_HARM_MEANT.test(s.text)) continue;
     for (const m of s.text.matchAll(lays)) {
-      const lead = s.text.slice(0, m.index);
+      const lead = s.text.slice(0, m.index).replace(NOT_WHOM, ' ');
+      if (PASSED.test(lead) || /^ (?:of|by) nothing\b/i.test(s.text.slice(m.index + m[0].length))) continue;
       if (NOT_SO.test(clauseTo(lead)) || /\b(?:that|who|which) *$/i.test(lead) || !isFoe(/^knock\w* (?!prone)\w/i.test(m[0]) ? lead + m[0] : lead, earlier)) continue;
       const names = [...m[1].matchAll(new RegExp(CONDITIONS.join('|'), 'gi'))].map((x) => x[0].toLowerCase());
       // Of "charmed or frightened" one is laid, not both.
@@ -283,7 +287,7 @@ function actionPayload(text, told) {
 }
 
 /** Where a power under a name of its own begins, "**Burn.** ..." or a row of a table. As plainly() keeps the length, the places are those of the text. */
-const headsOf = (raw) => [...String(raw || '').matchAll(/(?:^|\n|[.!?:]\s)\s*(?:[\u2022\u25cf-]\s*)?\*\*[^*\n]{2,60}\*\*|\n\s*\|/g)].map((m) => m.index);
+const headsOf = (raw) => [...String(raw || '').matchAll(/(?:^|\n|[.!?:]\s)[^\S\n]*(?:[\u2022\u25cf-]\s*)?\*\*[^*\n]{2,60}\*\*|\n[^\S\n]*\|/g)].map((m) => m.index);
 /** Do these words hold several powers, so that one button would mix them? `at` are the places of the payload, `action` that of the button. */
 function mixes(raw, at, action, saves) {
   if (new Set(saves).size > 1) return true;
@@ -431,7 +435,7 @@ const GROWS_ON = rx('\\bdamage (?:\\w+ ){0,3}?(?:increases?|becomes?|rises?|grow
 const NO_LIMIT = rx("(?:while|when|if|as long as) you(?:'re| are|'re not| aren't| are not)?"
   + "(?: not)? (?:wearing|wielding)[^,.;]*|when(?:ever)? you (?:reach|gain|choose|select|finish|hit|make|score|adopt|take this|join|become)[^,.;]*"
   + "|if you (?:already|don't already|lack)[^,.;]*|until you (?:finish|complete|take) [^,.;]*", 'gi');
-const SOMETIMES = /\b(?:while|when|whenever|if|during|as long as|unless|once per|once on)\b[^,.;]*/i;
+const SOMETIMES = /\b(?:while|when|whenever|(?<!\bas )if|during|as long as|unless|once per|once on)\b[^,.;]*/i;
 const LASTS = rx('\\b(?:for (?:up to )?(?:the next )?(?:\\d+|one|ten|an?|the next) (?:rounds?|minutes?|hours?|turns?|days?)|for the duration|until (?:the|your|it|you|this|that)\\b[^,.;]*)');
 const FORM = rx('\\b(?:you (?:can )?(?:assume|take on|transform|enter|adopt|become|manifest)\\b[^.]*\\b(?:form|stance|state|shape|aspect)|gain the following (?:benefits|effects))');
 // A list all of which the hero simply has.
@@ -469,6 +473,112 @@ const ON_IT = /\b(?:(?:this|that|these|those|the(?= (?:benefit|speed|resistance|
 const NAMED = { speed_grant: /\b(?:this|that|these|the) (?:\w+ )?(?:speeds?|flight)\b/i, speed_bonus: /\b(?:this|that|these|the) (?:\w+ )?(?:speeds?|increase|bonus)\b/i, resistance: /\bth(?:is|ese) resistances?\b/i, immunity: /\bth(?:is|ese) immunit/i, condition_immunity: /\bth(?:is|ese) immunit/i };
 const TAKES_BACK = /\b(?:only|los(?:e|es|t|ing)|no longer|end|ends|until|unless|except|doesn't(?! need)|don't(?! need)|does not|do not|can't|cannot|must|robs?|suppress\w*|fades?|fails?|stops?|lasts?)\b/i;
 
+/* ---- what another sentence says of a gift ---- */
+// Said of the whole feature, or of the one gift before it.
+const ALL_OF_IT = "(?:features?|benefits|auras?|traits?|abilit(?:y|ies)|powers?|effects?|gifts?)";
+const ONE_OF_IT = `(?:${ALL_OF_IT}|benefit|bonus(?:es)?|increases?|speeds?|flight|resistances?|immunit(?:y|ies)|proficienc(?:y|ies)|advantages?|boons?|protections?|wards?|formula|(?:extra |additional )?(?:attacks?|damage|dice|die))`;
+const pointing = (word) => rx(`\\b(?:this|that|these|those|the|such) (?:[a-z']+ )?${word}\\b`);
+const TO_ALL = pointing(ALL_OF_IT);
+const TO_ONE = pointing(ONE_OF_IT);
+const TO_IT = /\b(?:it|this|them)\b/i;
+// Words that widen a rule or say that nothing is asked: no limit, whatever they hold.
+const WIDENS = rx("\\beven (?:if|when|while|though|as)\\b[^,.;]*|\\bas (?:if|though)\\b[^,.;]*|\\b(?:whether|regardless|no matter)\\b[^,.;]*|\\bnot only\\b|\\bonly (?:makes?|seems?|looks?)\\b|\\b(?:don't|do not|doesn't|does not|no longer|never) (?:need|have to|require)\\b|\\b(?:never|can't|cannot|can not) (?:be )?(?:los(?:e|es|t)|suppressed|dispelled|removed|taken|disarmed|ended|fades?|dies?)\\b|\\bif you already\\b[^,.;]*|\\bunless you (?:choose|want|wish|decide)\\b[^,.;]*|\\bmust have (?:been|[a-z]+ed)\\b", 'gi');
+const TAKEN_BACK = /\b(?:only|takes? (?:this|that|it|the)\b[^.]*\b(?:from you|away)|exceptions?|forfeit\w*|unless|except|los(?:e|es|t|ing)|no longer|negat\w*|suppress\w*|vanish\w*|gone|ceas\w+|ignor\w*|bypass\w*|overcom\w*|quench\w*|cancel\w*|strips?|undo\w*|robs?|breaks?|requires?|must|no (?:effect|benefit)|inactive|disappears?)\b/i;
+const NOT_THEN = /\b(?:not|never|\w+n't|cannot|none|immune|unaffected|instead|costs?|ends?|fades?|fails?|stops?|lasts?|drops?|dies|halved)\b/i;
+const AT_TIMES = /\b(?:if|when|whenever|while|until|after|during|once|as long as|provided|at (?:night|dawn|dusk|day))\b/i;
+const IT_HOLDS = rx("\\b(?:it|this|that|which) (?:only |also |then )?(?:does not |doesn't |won't |will not |no longer |never )?(?:works?|appl(?:y|ies)|functions?|drops?|returns?|holds?|lasts?|ends?|fades?|fails?|stops?|counts?|helps?|protects?|is active)\\b|\\byou (?:only )?(?:can't |cannot |don't |do not )?(?:have|gain|use|add|get|keep|benefit from) (?:it|this|them)\\b");
+const ITS_END = /\b(?:dies?|fades?|ends?|sleeps?|(?:goes|burns|runs) (?:out|cold|dark)|(?:is|are) (?:spent|gone|lost|quenched)|breaks?|vanish(?:es)?|wanes?)\b/i;
+const ITS_HOUR = /\b(?:at|after|until|when|if|by|while|during|once)\b/i;
+const ASKED = rx("\\b(?:must|only|unless|requires?|provided|exceptions?)\\b|^\\W*(?:not |to (?:benefit|gain|use|keep|do)\\b)|^\\W*you(?: also)? (?:need|have to)\\b|\\b(?:you )?(?:can't|cannot|can not) (?:be [a-z]+ing|wear|wield|carry|hold|benefit|fly|climb|swim|burrow)\\b");
+const LEFT_OUT = rx("\\b(?:not|none|never|no|instead|half|double|twice|immune|unaffected|vulnerab\\w+)\\b");
+const OF_NUMBERS = /\d|\b(?:damage|reduced|bonus|attacks?|rolls?|armou?r|weapons?|take none)\b/i;
+/** What people tell of the past and of each other. */
+const HEARSAY = rx('^[ ,(]*(?:they|people|some|many|old [a-z]+|the [a-z]+) (?:say|tell|claim|believe|whisper)s?\\b|^[ ,(]*(?:it is said|legends?|stories)\\b');
+const TALE = /\b(?:they say|it is said|legends?|remember\w*|recall\w*|believ\w*|know[ns]?|taught|was|were|had)\b/i;
+const FIRST_IF = /^[\s,(]*(?:and |but |also,? )?(?:if|when|whenever|while|once|after|each time|as long as|until|during|on|at)\b[^,;]*,\s*/i;
+const RULE_OF_ITS_OWN = rx("^[ ,(]*(?:(?:also|then|additionally|in addition|and|furthermore|moreover),? )?(?:you(?: also| now| always)? (?:can(?!'t)|may|gain|have(?! to\\b)|add|learn|know|regain|roll|deal|make|take|score|choose|use|cast|move|are|become|get|ignore|don't)\\b|you(?:'re|'ve)\\b|your .*\\b(?:increases?|equals?|is|are|deals?|scores?|counts?)\\b|(?:an?|any|each|every|one|the) (?:[a-z]+ ){0,2}(?:creatures?|targets?|enem(?:y|ies)|all(?:y|ies)|foes?|attackers?)\\b)");
+const SAVED_FOR = rx(`\\b(?:must|has to|have to) (?:also |then |immediately )?(?:make|succeed|roll|use|spend|choose|decide|pick|finish|repeat)\\b`);
+const AGAIN = rx("\\bagain (?:until|unless|before)\\b|\\bbefore you can\\b.*\\bagain\\b|\\b(?:regain|recover)\\b.*\\brest\\b");
+/** Is a sentence a rule for something else, so that what follows may be about that? */
+const isOther = (t) => { const main = t.replace(FIRST_IF, ''); return SPOKEN_ACTION.test(t) || SAVED_FOR.test(t) || (RULE_OF_ITS_OWN.test(main) && !/\b(?:must|only|unless)\b/i.test(main)); };
+/**
+ * Does this sentence limit a gift that another sentence gives? `near` is whether it
+ * may speak of that gift by "it" or by "this bonus", `free` whether nothing but the
+ * gift stands before it that a bare "You must ..." could be about. What tells a
+ * story, tells the uses or is a rule of its own limits nothing.
+ */
+function limits(said, { near = true, free = true } = {}) {
+  const t = said.replace(WIDENS, (m) => ' '.repeat(m.length));
+  if (AGAIN.test(t) || rx('^ ?you can (?!only)[^.]*$').test(t) && !TAKEN_BACK.test(t.replace(/\b(?:suppress|cancel|end)\b/i, ' ')) && !AT_TIMES.test(t)) return false;
+  if (HEARSAY.test(t) && !OF_NUMBERS.test(t)) return false;
+  const opens = FIRST_IF.exec(t)?.[0] || '';
+  const main = t.slice(opens.length);
+  const named = (near ? TO_ONE : TO_ALL).exec(main);
+  if (named && (TAKEN_BACK.test(main) || NOT_THEN.test(main) || AT_TIMES.test(main.slice(named.index)))) return true;
+  if (near && TO_IT.test(main) && (TAKEN_BACK.test(main) && !SAVED_FOR.test(main) || (IT_HOLDS.test(main) && (NOT_THEN.test(main) || AT_TIMES.test(main.slice(IT_HOLDS.exec(main).index)))))) return true;
+  if (free && ITS_END.test(main) && ITS_HOUR.test(t) && !/^[\s,(]*you\b/i.test(main) && !isOther(t) && !(TALE.test(t) && !/\byour?\b/i.test(t))) return true;
+  // Wings that hold for a turn are not the speed the sheet would show.
+  if (near && /\byou fall\b(?! (?:asleep|in\b))/i.test(main)) return true;
+  // "When you do, ..." has its own moment, and what is asked then is asked of that.
+  if (!free || opens || SAVED_FOR.test(t)) return false;
+  const tale = TALE.test(t) && !/\byour?\b/i.test(t) && !OF_NUMBERS.test(t);
+  if (tale) return false;
+  if (rx('\\byou(?: also)? (?:take (?:double|twice|extra|more)|have vulnerab\\w+|are vulnerable)\\b').test(t)) return true;
+  if (isOther(t)) return false;
+  return ASKED.test(t) || (near && OF_NUMBERS.test(t) && (LEFT_OUT.test(t) || (NOT_THEN.test(t) && AT_TIMES.test(t))));
+}
+
+// What ends any aura.
+const AWAKE = rx("^ ?you must be conscious(?: (?:to (?:grant|give|gain|use) (?:this|these) \\w+))? ?[.]$|\\b(?:if|when|while) you(?:'re| are)? (?:not )?(?:conscious|incapacitated|unconscious|die|dead)(?: or (?:incapacitated|unconscious|die|dead))?");
+
+/* ---- numbers that grow ---- */
+const GROWN = 'it grows with the level';
+const AT_LVL = '(?:(\\d{1,2})(?:st|nd|rd|th)(?:[ -]level)?|level (\\d{1,2}))(?: in this class)?';
+const COME = '(?:at|from|by|on reaching|upon reaching|(?:when|once|after) you reach|(?:starting|beginning) at)';
+const MUCH = '\\+?(\\d*d\\d+|\\d+|one|two|three|four|five|six|twice)\\b(?: (?:feet|ft\\.?|times|attacks|uses|(?:[a-z]+ )?damage))?';
+const GROW_WORD = '(?:increases?|becomes?|rises?|grows?|improves?|changes?|goes up|turns? into|doubles?)';
+// What grows, by the kind of rule: "the healing increases" is nothing of a speed.
+const WHAT_GROWS = { damage_rider: 'damage|die|dice', unarmed_strike: 'damage|die|dice|strikes?', speed_bonus: 'bonus|increase|speed', extra_attacks: 'attacks?', resource: 'uses?|times',
+  hp_bonus: 'bonus|increase|maximum', self_help: 'amount|healing|hit points?|number|die|dice', save_bonus: 'bonus(?:es)?|increase', initiative_bonus: 'bonus(?:es)?|increase', attack_bonus: 'bonus(?:es)?|increase',
+  damage_bonus: 'bonus(?:es)?|increase|damage', spell_dc: 'bonus(?:es)?|increase|dc', ac_bonus: 'bonus(?:es)?|increase', crit_range: 'range' };
+const GROWTH_TALK = new Set('the this that it these those both bonus bonuses increase increases increased to become becomes rise rises grow grows improve improves change changes turn turns into die dice damage extra additional speed a an and then also your number of attack attacks attack feet is are which for in class when you can make use uses this feature deal instead level unarmed strikes strike amount healing hit points point temporary total maximum dc spell save'.split(' '));
+/** Do these words let a rule of this kind grow with the level? */
+function growsHere(words, kind) {
+  const what = WHAT_GROWS[kind];
+  if (!what || !/\blevels?\b|\d(?:st|nd|rd|th)\b/i.test(words)) return false;
+  return rx(`\\b(?:${what})\\b[^.;]*\\b(?:${GROW_WORD}|is|are)\\b|\\b(?:it|this|that|which|and|these) (?:also |then )?${GROW_WORD}\\b`).test(words)
+    || (kind === 'resource' && rx(`${AT_LVL}[^.;]*\\b(?:use|do) (?:it|this|so)\\b|^[ ,]*(?:and |or )?${MUCH} ${COME} ${AT_LVL}`).test(words))
+    || (kind === 'extra_attacks' && rx(`${AT_LVL}[^.;]*\\battack ${MUCH}`).test(words))
+    || (/\binstead\b/i.test(words) && rx(`\\b${MUCH}`).test(words) && rx(AT_LVL).test(words));
+}
+/** "It becomes 1d8 at 6th level and 1d10 at 14th": [[6, "1d8"], [14, "1d10"]], or null where a word of it is not known. `after` is the level it starts from. */
+function stepsIn(words, after) {
+  let left = words;
+  const out = [];
+  const take = (src, level, much, between) => { left = left.replace(rx(src, 'gi'), (...m) => { out.push([Number(m[level] || m[level + 1]), m[much]]); return ` ${m[between] || ''} `; }); };
+  take(`${MUCH} ${COME} ${AT_LVL}`, 2, 1);
+  if (!out.length) take(`${COME} ${AT_LVL},? ([^.;\\d]*?)${MUCH}`, 1, 4, 3);
+  const rest = left.toLowerCase().replace(rx(`\\b(?:${DMG_RE})\\b`, 'gi'), ' ').split(/[^a-z0-9']+/).filter(Boolean);
+  if (!out.length || !rest.every((w) => GROWTH_TALK.has(w)) || /\bby\b|\bagain\b/i.test(words)) return null;
+  const steps = out.map(([l, n]) => [l, /d/i.test(n) ? n.toLowerCase().replace(/^d/, '1d') : numberOf(n)]).sort((a, b) => a[0] - b[0]);
+  return steps.every(([l], i) => l <= 20 && l > (i ? steps[i - 1][0] : after)) ? steps : null;
+}
+// The most a bonus of each kind may be (effects.js), for those that take steps.
+const STEPPED = { save_bonus: 5, initiative_bonus: 20, attack_bonus: 10, damage_bonus: 20, hp_bonus: 200, spell_dc: 5, speed_bonus: 120 };
+/**
+ * A rule with the steps it grows by, as the rules that say so: one with steps in
+ * it, or a better one from a later level on. Null where the kind can hold none.
+ */
+function grownRules(effect, steps, from) {
+  const rises = (first) => steps.every(([, n], i) => typeof n === 'number' && n > (i ? steps[i - 1][1] : first));
+  if (STEPPED[effect.type]) return typeof effect.value === 'number' && rises(effect.value) && steps.at(-1)[1] <= STEPPED[effect.type] ? [{ ...effect, value: [[from, effect.value], ...steps] }] : null;
+  if (effect.type === 'resource') return /^\d+$/.test(effect.max) && rises(Number(effect.max)) ? [{ ...effect, max: [[from, Number(effect.max)], ...steps] }] : null;
+  // Of two of these the better one counts.
+  if (effect.type === 'extra_attacks') return rises(effect.value) && steps.at(-1)[1] <= 4 ? [effect, ...steps.map(([l, n]) => ({ ...effect, value: n, minLevel: l }))] : null;
+  if (effect.type === 'unarmed_strike') return steps.every(([, n]) => typeof n === 'string') ? [effect, ...steps.map(([l, n]) => ({ ...effect, die: n, minLevel: l }))] : null;
+  return null;
+}
+
 /**
  * Why the words around a rule may make it hold only at times, or null. `lead` and
  * `tail` are the words before and after it in its sentence, with the other gifts
@@ -482,12 +592,13 @@ function around(lead, tail) {
   }
   const t = tail.replace(rx("^ ?,? ?(?:if|unless) you (?:already|(?:don't|do not|lack)(?: already)?) ?(?:have|know|possess)?(?: (?:it|them|that|this)(?: (?:spell|cantrip|proficiency))?)?(?: already)?(?=[ .,;)]|$)"), '');
   if (/\b(?:must|only)\b/i.test(t)) return UNREAD;
-  if (nothingElse(t) || rx("^ ?[,;]? ?and (?:also )?(?:you|your|you're|you've|can|cannot|can't|gain|have|know|learn|are|become|when|whenever)\\b(?! lose\\b)").test(t)
+  if (nothingElse(t) || rx("^ ?[,;-]? ?and (?:also )?(?:you|your|you're|you've|can|cannot|can't|gain|have|know|learn|are|become|when|whenever)\\b(?! lose\\b)").test(t)
     || (rx("^ ?, and (?:the|any|each|every|another|other)\\b").test(t) && !LIMITS.test(t) && !TAKES_BACK.test(t))
     // The rest of a list of trainings, and how a spell is reckoned: rules nobody read, and no limit.
     || rx("^(?: ?,? ?(?:and )?(?:with )?(?:improvised weapons|(?:one|two) (?:other )?(?:[a-z']+ ){0,3}?(?:gaming sets?|musical instruments?|tools?|languages?)(?: of your choice)?))+ ?[.]?$").test(t)
     || rx('^ ?, (?:using [a-z]+ as your spellcasting (?:ability|modifier)|which (?:is|are|count) (?:considered |as )?(?:an? )?[a-z]+ (?:weapons?|spells?|cantrips?)(?: for you)?) ?[.]?$').test(t)
-    || rx('^ ?;? ?(?:you|your)\\b(?! (?:lose|must|need)\\b)').test(t)) return null;
+    // A new sentence whose stop was lost. "Rolls you make at sea" goes on.
+    || rx('^ ?(?:; ?[Yy]|Y)our?\\b(?! (?:lose|must|need)\\b)', '').test(t)) return null;
   return UNREAD;
 }
 
@@ -574,7 +685,7 @@ const STANCED = new Set(['resistance', 'immunity', 'condition_immunity', 'speed_
 /** A reader over one text: each pattern is held to the place it stands at. */
 const at = (text, i, src) => { const re = rx(src, 'iy'); re.lastIndex = i; return re.exec(text); };
 // Where a benefit may stop. Anything else after it is a condition nobody read.
-const STOP = "(?= *(?:[,.;)]|$|\\n|and\\b|(?:if|unless) you (?:don't|do not|already)[^,.;]*(?:[,.;]|$)|\\(if|while (?:you(?:'re| are) )?raging *(?:[.,;]|$)))";
+const STOP = "(?= *(?:[,.;)!?]|- |$|\\n|and\\b|(?:if|unless) you (?:don't|do not|already)[^,.;]*(?:[,.;]|$)|\\(if|while (?:you(?:'re| are) )?raging *(?:[.,;]|$)))";
 // "A creature within 5 feet of you has": that is not the hero.
 const OWNER = "(?<!\\b(?:of|to|from|by|near|with|than|around|behind|against|for|toward|towards|on) )\\b(?:you(?:'re|'ve)?(?: also| now| always| permanently| additionally| each)?|this (?:grants|gives) you|(?:granting|giving) you)";
 
@@ -648,13 +759,19 @@ function gift(text, i, level, known) {
     return { effects: got.effects, end: got.end + (rest ? rest[0].length : 0) };
   }
   const types = (words) => [...words.matchAll(new RegExp(DMG_RE, 'gi'))].map((x) => x[0].toLowerCase());
-  const TYPES = `((?:${DMG_RE})(?:(?:,? and |, | or )(?:${DMG_RE}))*) damage`;
+  const TYPES = `((?:${DMG_RE})(?:(?: damage)?(?:,? and |, | or )(?:${DMG_RE}))*) damage`;
   // "All damage" is every type by its name, less the ones it leaves out.
   if ((m = at(text, i, `(?:resistance|resistant) to all (?:types of )?damage(?: types)?(?:,? (?:except|other than|apart from)(?: for)? ((?:${DMG_RE})(?:(?:,? and |, )(?:${DMG_RE}))*)(?: damage)?)?${STOP}`))) {
     const less = types(m[1] || '');
     return whole(m, [{ type: 'resistance', types: DMG_RE.toLowerCase().split('|').filter((t) => !less.includes(t)) }]);
   }
   if ((m = at(text, i, `(?:resistance|resistant) to(?: both)? ${TYPES}${STOP}`)) && !/\bor\b/i.test(m[0])) return whole(m, [{ type: 'resistance', types: types(m[0]) }]);
+  // "Poison damage and the poisoned condition", either way round.
+  const STATES = `((?:${CONDITION_RE})(?:(?:,? and |, )(?:${CONDITION_RE}))*)`;
+  if ((m = at(text, i, `(?:immunity|immune) to(?: both)? ${TYPES},? and(?: to)? the ${STATES} conditions?${STOP}`) || at(text, i, `(?:immunity|immune) to(?: both)? the ${STATES} conditions?,? and(?: to)? ${TYPES}${STOP}`)) && !/\bor\b/i.test(m[0])) {
+    const [harm, state] = new RegExp(`^(?:${CONDITION_RE})`, 'i').test(m[1]) ? [m[2], m[1]] : [m[1], m[2]];
+    return whole(m, [{ type: 'immunity', types: types(harm) }, { type: 'condition_immunity', conditions: [...state.matchAll(new RegExp(CONDITION_RE, 'gi'))].map((x) => caps(x[0].toLowerCase())) }]);
+  }
   if ((m = at(text, i, `(?:immunity|immune) to(?: both)? ${TYPES}${STOP}`)) && !/\bor\b/i.test(m[0])) return whole(m, [{ type: 'immunity', types: types(m[0]) }]);
   if ((m = at(text, i, `(?:immunity|immune) to(?: being)?(?: both)?(?: the)? ((?:${CONDITION_RE})(?:(?:,? and |, | or )(?:${CONDITION_RE}))*)(?: conditions?)?${STOP}`))) {
     return whole(m, [{ type: 'condition_immunity', conditions: [...m[1].matchAll(new RegExp(CONDITION_RE, 'gi'))].map((x) => caps(x[0].toLowerCase())) }]);
@@ -663,6 +780,9 @@ function gift(text, i, level, known) {
     return whole(m, [m[1], m[2]].filter(Boolean).map((mode) => ({ type: 'speed_grant', mode: mode.toLowerCase(), value: m[3] ? Number(m[3]) : 'equal' })));
   }
   if ((m = at(text, i, '(dis)?advantage on (?:all |any )?'))) {
+    // Saves against one thing: the sheet has no such roll, so it is a reminder that says against what.
+    const foes = at(text, i + m[0].length, `(saving throws?|saves)(?: (?:that )?you make)? (against (?:(?:being |becoming )?(?:${CONDITION_RE})(?:(?:, | or |, or | and )(?:being |becoming )?(?:${CONDITION_RE}))*|(?:the )?(?:${CONDITION_RE}) condition|poisons?|spells?|magic|diseases?|spells and (?:other )?magical effects))${STOP}`);
+    if (foes) return { effects: [{ type: 'advantage_rule', mode: m[1] ? 'disadvantage' : 'advantage', on: 'saving throws', when: `(${foes[2].replace(/\s+/g, ' ')})` }], end: i + m[0].length + foes[0].length };
     // The longest run of words the sheet can roll by. What follows must be the end of it.
     const rest = /^[^.;]*/.exec(text.slice(i + m[0].length))[0];
     const cuts = [rest.length, ...[...rest.matchAll(/,|\band\b/g)].map((x) => x.index)].sort((a, b) => b - a);
@@ -694,7 +814,7 @@ function gift(text, i, level, known) {
 /** Every benefit that stands after "you have", "you gain" or the like, in one sentence. */
 function giftsIn(s, level, known) {
   const out = [];
-  const start = rx(`${OWNER} (?:have|has|gain|get|learn|know|are|become|'re|always have|)(?: also| now)? ?`, 'gi');
+  const start = rx(`${OWNER} (?:have got|have|has|got|gain|get|learn|know|are|become|'re|always have|)(?: also| now)? ?`, 'gi');
   for (const m of s.text.matchAll(start)) {
     let i = m.index + m[0].length;
     const list = [];
@@ -777,7 +897,7 @@ const ADDS = [
   ['your spell save dc (?:also )?(?:increases|is increased) by (\\d+)', (m) => small(m[1], 5) && [{ type: 'spell_dc', value: Number(m[1]) }]],
   [`${MINE} ${HAVE} an? \\+?(\\d+) bonus to your spell save dc`, (m) => small(m[1], 5) && [{ type: 'spell_dc', value: Number(m[1]) }]],
   // proficiency, by half and twice
-  [`${MINE} add half your proficiency bonus,? (?:\\(?rounded down\\)?,? )?to (?:any|all|every|each) ability checks?(?: (?:that )?you make)? (?:that|which) (?:(?:uses?|requires?) a skill proficiency you lack and that )?(?:doesn't|don't|does not|do not) (?:already |otherwise )(?:include|use|add) (?:that bonus|your proficiency bonus)`, () => [{ type: 'half_proficiency' }]],
+  [`${MINE} add half your proficiency bonus,? (?:\\(?rounded down\\)?,? )?to (?:any|all|every|each) ability checks?(?: (?:that )?you make)? (?:that|which) (?:(?:uses?|requires?) a skill proficiency you lack and that )?(?:doesn't|don't|does not|do not) (?:already |otherwise )(?:include|use|add) (?:that bonus|your proficiency bonus|it)`, () => [{ type: 'half_proficiency' }]],
   [`${MINE} ${HAVE} expertise in (one|two|three|four|\\d) (?:more |additional |other )?(?:of your skill proficiencies|(?:of your )?skills?(?: in which you(?:'re| are) proficient| (?:that )?you(?:'re| are) proficient in| you have proficiency (?:in|with)| in which you have proficiency| with which you have proficiency))(?: of your choice)?`, (m, o) => [expertise(o, numberOf(m[1]))]],
   [`${MINE} ${HAVE} expertise in (?:the )?${SKILL_LIST}\\b(?: skills?)?`, (m, o) => [expertise(o, skillsIn(m[1]).length, skillsIn(m[1]))]],
   [`your proficiency bonus is doubled for (?:any|all|every) (?:ability )?checks?(?: (?:that )?you make)? (?:that uses?|using|with|made with) (?:the )?${SKILL_LIST}\\b(?: skills?)?`, (m, o) => [expertise(o, skillsIn(m[1]).length, skillsIn(m[1]))]],
@@ -802,11 +922,23 @@ function addsIn(s, o) {
 
 const REST = '(short or long|long or short|short|long) rest';
 const FORMULA = '(?:half |twice )?your proficiency bonus|(?:\\d+ (?:\\+|plus) )?your (?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) modifier';
-const COUNT = `(?:(once|twice|(?:one|two|three|four|five|\\d+) times?)|a number of times equal to (${FORMULA}))`;
+const COUNT = `(?:(once|twice|(?:one|two|three|four|five|\\d+) (?:times?|uses?))|a number of times equal to (${FORMULA}))`;
 // Where the words about a rest stop. What buys the use back is another rule.
 const ENDS = '(?= *[.,;)]|$| (?:unless|or) (?:you )?(?:can |may )?(?:spend|expend)\\b)';
 const LEAST = '(?:,? ?\\(?(?:a )?(?:minimum|min\\.?)(?: of)? (?:once|one|1)(?: time| use)?\\)?)?';
 const THING = "(?:this|it|this (?:feature|ability|benefit|trait|power|action|bonus action|reaction|option)|these (?:features?|abilities)|the feature)";
+
+/** A text with these stretches blank, as long as it was. */
+function blanked(text, spans) {
+  let out = '';
+  let at = 0;
+  for (const [a, b] of [...spans].sort((x, y) => x[0] - y[0])) {
+    if (b <= at) continue;
+    out += text.slice(at, Math.max(a, at)) + ' '.repeat(b - Math.max(a, at));
+    at = b;
+  }
+  return out + text.slice(at);
+}
 
 /** A formula the sheet can work out, for "your Wisdom modifier" and the like. */
 function formulaOf(words) {
@@ -839,7 +971,7 @@ function usesIn(sentences, name) {
     return m;
   };
   for (const s of sentences) {
-    if (!/\b(?:times?|once|twice|after|again|before|regain|recover)\b/i.test(s.text)) continue;
+    if (!/\b(?:times?|uses|once|twice|after|again|before|regain|recover)\b/i.test(s.text)) continue;
     let m;
     // "Each of them once per long rest" is a pool for each, and one pool is less.
     if (max === null && !/\beach\b[^.;]*\bonce\b(?! you\b)/i.test(s.text)) {
@@ -865,7 +997,7 @@ function usesIn(sentences, name) {
       }
     }
     // Uses, and no Hit Dice: with the rest first the word has to be there.
-    if ((m = rx(`(?:and )?(?:you )?(?:regain|recover)(?:ing)? (?:all|any|your)(?: of)?(?: (?:its|your|the|these))? ?(?:expended|spent)?(?: uses?)?(?: of ${own}| of it)? (?:when(?:ever)?|after|each time) you (?:finish|complete) an? ${REST}(?=[.,;)]|$)`).exec(s.text)
+    if ((m = rx(`(?:and )?(?:you )?(?:regain|recover)(?:ing)? (?:all|any|your)(?: of)?(?: (?:its|your|the|these))? ?(?:expended|spent)?(?: uses?)?(?: of ${own}| of it| of them)? (?:(?:when(?:ever)?|after|each time) you (?:finish|complete)|on|after|at the end of|with) an? ${REST}(?=[.,;)]|$)`).exec(s.text)
       || rx(`(?:when(?:ever)?|after|each time) you (?:finish|complete) an? ${REST},? you (?:regain|recover) (?:all|any)(?: of)?(?: (?:its|your|the|these))? ?(?:expended|spent)? uses?(?: of ${own}| of it)?(?=[.,;)]|$)`).exec(s.text))) {
       if (max !== null) {
         spans.push([s.from + m.index, s.from + m.index + m[0].length]);
@@ -1171,11 +1303,16 @@ function stanceOf(feature, brew, spells, plain) {
 /** Extra dice on any hit with a weapon, said whole and with nothing else about it. */
 const EXTRA = `an (?:extra|additional) (\\d+d\\d+)(?: (${DMG_RE}))? damage(?: to (?:it|the target|the creature|that creature))?(?: (?:in addition to|on top of|beyond) the (?:weapon|attack)'s (?:normal |usual )?damage)?(?: on a hit)?(?= ?[.,;]|$)`;
 const FOE = '(?:a creature|a target|an enemy|a foe)';
-const WEAPON = '(?:weapon attack|attack with a weapon|attack roll using a weapon|attack using a weapon|weapon|attack|melee or ranged weapon attack|(unarmed strike))(?: or (?:an? )?unarmed strike)?';
+const WEAPON = '(?:weapon attack|attack with a weapon|attack roll(?: using a weapon)?|attack using a weapon|weapon|attack|melee or ranged weapon attack|(unarmed strike))(?: or (?:an? )?unarmed strike)?';
 const strictHit = (words) => rx(`(?:(once (?:per turn|on each of your turns|a turn|during each of your turns),? )(?:when|if) |(?:when|whenever) )you hit (?:${FOE}|with) ?(?:with )?an? ${WEAPON},? (?:you (?:can )?(?:deal|cause)|(?:the|that) (?:attack|target|creature) (?:deals|takes)|you can cause the (?:attack|weapon|hit) to (?:deal|do)) (?:it )?${EXTRA}`).exec(words)
     || rx(`(the first time (?:on )?(?:each|every) (?:of your )?turns? )(?:that )?you hit (?:${FOE} )?with an? ${WEAPON},? (?:you (?:can )?deal|(?:the|that) (?:attack|target|creature) (?:deals|takes)) (?:it )?${EXTRA}`).exec(words)
     || rx(`(the first time )you hit ${FOE}(?: with an? ${WEAPON})? (?:on|during) (?:each|every) (?:of your )?turns?,? (?:you (?:can )?deal|(?:the|that) (?:attack|target|creature) (?:deals|takes)) (?:it )?${EXTRA}`).exec(words)
     || rx(`()()your (?:weapon attacks|attacks with weapons|hits with weapons)(?: now| also)? deal ${EXTRA}`).exec(words);
+
+/** "You can expend one use of this feature to": what its own uses are for. */
+const useOf = (name) => rx(`you (?:can|may) (?:(?:expend|spend|use) (?:(?:one|a) (?:expended )?use|one)(?: of (?:${THING}|your uses|${String(name || 'x').replace(/[^\\w' -]/g, '.')}))?|use (?:${THING}|${String(name || 'x').replace(/[^\\w' -]/g, '.')})) to (?:also )?(?:have (?:the|that) (?:attack|hit|weapon) )?(?=deal|cause)`);
+/** "You can deal an extra 1d6 damage when you hit ..." the other way round, as strictHit() reads it. */
+const hitFirst = (t) => t.replace(rx("^(you can deal an? [^.,;]*? damage(?: to (?:it|the target|that creature))?) ((?:when|whenever|once per turn,? when) you hit [^.,;]*)(?=[.]?$)"), (_, deal, hit) => `${hit}, ${deal}`);
 
 const SLOT_PRICE = rx("you (?:can|may) (?:expend|spend|use) (?:one|a|an available) (?:(?:level (\\d)|(\\d)(?:st|nd|rd|th)[- ]level)(?:\\+| or higher)? )?spell slot(?: of (?:level (\\d)|(\\d)(?:st|nd|rd|th)[- ]level|(?:your|any) (level))(?:\\+| or higher)?)?(?= to )");
 /**
@@ -1195,15 +1332,18 @@ function dearHit(text, sentences, { own, uses, prices, marked, there }) {
   }).filter(Boolean);
   if (own) {
     // Its own uses: the dice are what is used, and only where the hero may leave it.
-    const mine = sentences.map((s) => ({ s, cost: { resource: own.name, amount: 1 } })).filter(({ s }) => /\byou can (?:deal|cause)\b/i.test(s.text) && /\b(?:extra|additional)\b/i.test(s.text));
-    return found.length || mine.length !== 1 || PAYS.test(uses.spans.reduce((t, [a, b]) => t.slice(0, a) + ' '.repeat(b - a) + t.slice(b), text)) ? null : { ...mine[0], text: mine[0].s.text, gap: 0 };
+    const oneUse = useOf(own.name);
+    const mine = sentences.map((s) => ({ s, text: s.text.replace(oneUse, 'you can '), cost: { resource: own.name, amount: 1 } }))
+      .filter((m) => /\byou can (?:deal|cause|have the)\b/i.test(m.text) && /\b(?:extra|additional)\b/i.test(m.text));
+    const left = blanked(text, uses.spans).replace(oneUse, ' ');
+    return found.length || mine.length !== 1 || PAYS.test(left) ? null : { ...mine[0], text: hitFirst(mine[0].text) };
   }
   const [one] = found;
   if (found.length !== 1 || PAYS.test(text.slice(0, one.s.from + one.from) + text.slice(one.s.from + one.to))) return null;
   const glue = /^ to (?:also )?(?:have (?:the|that) (?:attack|hit|weapon) )?/i.exec(one.s.text.slice(one.to));
   if (!glue) return null;
   const head = `${one.s.text.slice(0, one.from)}you can `;
-  return { ...one, text: head + one.s.text.slice(one.to + glue[0].length) };
+  return { ...one, text: hitFirst(head + one.s.text.slice(one.to + glue[0].length)) };
 }
 
 /* ---- a save on a hit, and what the hero gives themselves ---- */
@@ -1229,7 +1369,7 @@ const HAS_DC = new Set(CLASS_NAMES.split('|').filter((c) => !/barbarian|fighter|
  * your level", with the price or the uses that go with them: { effect, from, to, spans, doubt } or null. The words are
  * read whole. Where more is said, `doubt` says why it is only offered.
  */
-function ownGift(text, sentences, { own, uses, prices, name, cls, told }) {
+function ownGift(text, sentences, { own, uses, prices, name, cls, told, level }) {
   for (const [i, s] of sentences.entries()) {
     const next = sentences[i + 1];
     let said = withoutOpeners(s.text).replace(/^[\s,]+/, '');
@@ -1281,6 +1421,10 @@ function ownGift(text, sentences, { own, uses, prices, name, cls, told }) {
           ...(whole?.[6] ? { min: 1 } : {}), ...((when === 'hit' || when === 'kill') && /^once\b/i.test(said) ? { once: true } : {}) };
         doubt = !whole || /\bslot\b/.test(amount) ? 'more is said than this rule holds' : /up/i.test(whole[7] || '') ? 'it is rounded up'
           : (when === 'hit' && (lead[2] || lead[3])) || (when === 'kill' && lead[2]) ? 'only with some attacks' : null;
+        // "The healing increases to 2d10 at 11th level."
+        const first = whole && !doubt && /^\d*d?\d+(?= \+|$)/.exec(amount)?.[0];
+        const grows = first && next && growsHere(next.text, 'self_help') ? stepsIn(next.text, level) : null;
+        if (grows?.every(([, n]) => /d/.test(n) === /d/.test(first))) { got.amount = [[level, amount], ...grows.map(([l, n]) => [l, amount.replace(first, n)])]; used = [s, next]; }
         break;
       }
     }
@@ -1319,25 +1463,87 @@ function readFeature(feature, brew, spells) {
   // all day is wrong without saying so. 0.7 is where a suggestion is accepted.
   const add = (effect, confidence, evidence, spans = null, gift = false, doubt = null, hold = why) => {
     const i = spans ? spans[0][0] : text.indexOf(evidence);
-    const held = effect.requiresToggle ? null : ALWAYS_ON.has(effect.type) || (effect.type === 'advantage_rule' && !effect.when) || (effect.type === 'always_prepared_spells' && gift) ? hold[sentenceAt(i)] || doubt : null;
+    const held = effect.requiresToggle ? null : ALWAYS_ON.has(effect.type) || (effect.type === 'advantage_rule' && (gift || !effect.when)) || (effect.type === 'always_prepared_spells' && gift) ? hold[sentenceAt(i)] || doubt : null;
     const said = held && !evidence.includes(held) ? `${evidence} (${held})` : evidence;
     // Ticked by a person it is a reminder: the sheet rolls by an advantage without a limit.
-    out.push({ effect: held && effect.type === 'advantage_rule' ? { ...effect, when: `(${held})` } : effect, confidence: held ? Math.min(confidence, 0.5) : confidence, evidence: said,
-      ...(spans ? { spans } : {}), ...(held ? { held, limit: held === CHOSEN ? 'choice' : held === UNREAD || deeds.includes(held) ? 'limit' : 'time' } : {}) });
+    out.push({ effect: held && effect.type === 'advantage_rule' ? { ...effect, when: `${effect.when ? `${effect.when} ` : ''}(${held})` } : effect, confidence: held ? Math.min(confidence, 0.5) : confidence, evidence: said,
+      ...(spans ? { spans } : {}), ...(held ? { held, limit: held === CHOSEN ? 'choice' : held === UNREAD || held === GROWN || held === doubt || deeds.includes(held) ? 'limit' : 'time' } : {}) });
   };
   /** The words around a stretch of its sentence, and what a later sentence says of it. */
-  const doubtOf = (from, to, others = [], type = null) => {
+  const doubtOf = (from, to, others = [], type = null, bareAlready = null) => {
     const n = sentenceAt(from);
     const s = sentences[n];
     if (!s) return null;
-    const bare = others.reduce((t, [a, b]) => t.slice(0, a) + ' '.repeat(b - a) + t.slice(b), s.text);
-    return around(bare.slice(0, from - s.from), bare.slice(to - s.from))
+    const bare = blanked(bareAlready ?? s.text, others);
+    // How it grows is asked for by itself, below: here it is no limit.
+    const tail = bare.slice(to - s.from);
+    return around(bare.slice(0, from - s.from), growsHere(tail, type) && stepsIn(tail, level) ? '' : tail) || saidOf(n, type) || (grownIn(n, to, type).grows ? GROWN : null)
       || (sentences.slice(n + 1).some((x, i) => !/^if you already\b/i.test(x.text) && ((!i && /\byou can (?:only )?do (?:so|this|that)\b/i.test(x.text)) || (((!i && ON_IT.test(x.text)) || NAMED[type]?.test(x.text)) && TAKES_BACK.test(x.text)))) ? UNREAD : null);
   };
   const has = (type) => out.some((s) => s.effect.type === type);
 
-  /* ---- what the hero has, read whole ------------------------------- */
+  /* ---- what the other sentences say of a gift ----------------------- */
   const about = { level, text, cls: String(brew.class || '').toLowerCase(), id: slug(feature.name), extra: /^((Two|Three) )?Extra Attacks?\b/i.test(feature.name || '') };
+  const allGifts = sentences.map((s) => { const given = giftsIn(s, level, known); return [...given, ...addsIn(s, about).filter((a) => !given.some((g) => a.from < g.to && a.to > g.from))]; });
+  const uses = usesIn(sentences, feature.name);
+  /** What stands in a sentence beside its gifts and what tells how often. */
+  const usesOf = (s) => (uses?.spans || []).filter(([a, b]) => a < s.to && b > s.from).map(([a, b]) => [Math.max(a, s.from) - s.from, Math.min(b, s.to) - s.from]);
+  const others = sentences.map((s, i) => {
+    const count = usesOf(s);
+    const words = count.length ? blanked(s.text, count) : s.text;
+    return { words, gift: allGifts[i].length > 0, told: count.length > 0 && nothingElse(words), rule: isOther(words) && (RULEY.test(words) || rx('\\byou (?:can|may|learn|know|regain)\\b').test(words)), head: HEADING.test(s.text) && !ASKED.test(s.text) };
+  });
+  const early = others.findIndex((o) => o.gift || o.rule);
+  // "Roll a d4 at dawn. 1. ... 2. ...": one of them is what the die says.
+  const rolled = sentences.findIndex((s, i) => rx('(?:^|, |\\byou (?:must |can )?)rolls? (?:a |1)?d\\d+\\b(?! ?(?:and (?:add|subtract)|\\+))').test(s.text) && sentences.slice(i + 1).some((x) => /^(?:\d{1,2}[.):]|on an? \d|\|)/i.test(x.text)));
+  /** The sentence that takes a gift of sentence `n` back at times, cut short, or null. */
+  const saidOf = (n, type, but = null) => {
+    // How a spell counts and is prepared is told of the spell, and what else there is of the whole feature.
+    if (type === 'always_prepared_spells') {
+      const i = others.findIndex((o, k) => k !== n && !o.told && !o.gift && !/\b(?:spells?|cantrips?|count\w*|cast|prepared?)\b/i.test(o.words) && limits(o.words, { near: false, free: false }));
+      return i >= 0 ? sentences[i].text.slice(0, 120) : null;
+    }
+    const short = (s) => (s.text.length > 120 ? `${s.text.slice(0, 117)}...` : s.text);
+    if (rolled >= 0 && rolled < n) return CHOSEN;
+    for (let i = 0; i < n; i += 1) {
+      if (others[i].told || others[i].gift && i !== early) continue;
+      if (limits(others[i].words, { near: false, free: early < 0 || i < early }) || (i === n - 1 && rx('\\b(?:following|next) (?:effects?|benefits?) then\\b').test(others[i].words))) return short(sentences[i]);
+    }
+    let near = true;
+    let free = true;
+    for (let i = n + 1; i < sentences.length; i += 1) {
+      const o = others[i];
+      if (o.told || growsHere(o.words, type)) continue;
+      if (limits(but ? o.words.replace(but, ' ') : o.words, { near, free: free && !o.gift })) return short(sentences[i]);
+      if (o.gift) near = false;
+      if (o.rule || o.head) { near = false; free = false; }
+    }
+    return null;
+  };
+  /** How a gift of sentence `n` that ends at `to` grows: { grows, steps, spans }. `steps` is null where it does in words nobody has checked. */
+  const grownIn = (n, to, type, after = level) => {
+    const got = { grows: false, steps: [], spans: [] };
+    const see = (words, from, end) => {
+      const steps = stepsIn(words, got.steps?.at(-1)?.[0] ?? after);
+      got.grows = true;
+      got.steps = steps && got.steps ? [...got.steps, ...steps] : null;
+      got.spans.push([from, end]);
+    };
+    const s = sentences[n];
+    const tail = s ? s.text.slice(Math.max(0, to - s.from)) : '';
+    if (growsHere(tail, type)) see(tail, to, s.to);
+    let near = true;
+    for (let i = n + 1; i < sentences.length; i += 1) {
+      const o = others[i];
+      const words = o.words;
+      const its = near || rx('\\b(?:both|these)\\b').test(words) || (WHAT_GROWS[type] && rx(`\\b(?:${WHAT_GROWS[type].split('|').filter((w) => !/^(?:bonus|increase|die|dice|it)/.test(w)).join('|') || 'xx'})\\b`).test(words));
+      if (its && growsHere(words, type) && (!o.gift || /\binstead\b/i.test(words))) see(words, sentences[i].from, sentences[i].to);
+      else if (o.gift || o.rule || o.head) near = false;
+    }
+    return got;
+  };
+
+  /* ---- what the hero has, read whole ------------------------------- */
   /** Why the sentences are held, without these stretches: "whenever you take the Attack action" is the rule itself and no limit of it. */
   const holdsBut = (...cuts) => whyIn(sentences.map((x) => cuts.filter((c) => c.s === x).reduce((y, c) => ({ ...y, text: y.text.slice(0, c.from) + ' '.repeat(c.to - c.from) + y.text.slice(c.to) }), x)));
   for (const [i, s] of sentences.entries()) {
@@ -1346,9 +1552,9 @@ function readFeature(feature, brew, spells) {
     if (!many || !n || !DOUBLED.test(n.text)) continue;
     add(expertise(about, numberOf(many)), 0.9, s.text, [[s.from, s.to], [n.from, n.to]], true, doubtOf(n.from, n.to), holdsBut({ s, from: 0, to: s.text.length }, { s: n, from: 0, to: n.text.length }));
   }
-  for (const s of sentences) {
-    const given = giftsIn(s, level, known);
-    const gifts = [...given, ...addsIn(s, about).filter((a) => !given.some((g) => a.from < g.to && a.to > g.from))];
+  for (const [n, s] of sentences.entries()) {
+    const gifts = allGifts[n];
+    const bare = gifts.length ? blanked(s.text, gifts.map((o) => [o.from, o.to])) : s.text;
     for (const g of gifts) {
       const span = [[s.from + g.from, s.from + g.to]];
       // "When you reach 11th level" in a feature of level 3: not on before that.
@@ -1367,7 +1573,20 @@ function readFeature(feature, brew, spells) {
       const spelt = g.effects[0].type === 'always_prepared_spells';
       // What counts how against the spells of the hero is told of the spell, and is no limit.
       const talk = spelt && (span.some(([a]) => a === s.from + g.to) || isSpellTalk(`spell ${s.text.slice(g.to)}`, new Set()));
-      const doubt = g.doubt || doubtOf(s.from + g.from, talk ? s.to : s.from + g.to, [...gifts.map((o) => [o.from, o.to]), ...(rage ? [[rage.index, rage.index + rage[0].length]] : [])], g.effects[0].type);
+      let doubt = g.doubt || doubtOf(s.from + g.from, talk ? s.to : s.from + g.to, rage ? [[rage.index, rage.index + rage[0].length]] : [], g.effects[0].type, bare);
+      // Its steps by level are part of it, where the kind can hold them.
+      if (doubt === GROWN) {
+        const { steps, spans } = grownIn(n, s.from + g.to, g.effects[0].type, later);
+        const grown = steps && g.effects.map((e) => grownRules(e, steps, later));
+        if (grown?.every(Boolean)) {
+          doubt = null;
+          for (const [i, rules] of grown.entries()) {
+            g.effects[i] = rules[0];
+            for (const more of rules.slice(1)) add(more, 0.9, text.slice(...spans[0]), spans, true, null, holdsBut({ s, from: g.from, to: g.to }));
+          }
+          if (g.effects.length === grown.length && grown[0].length === 1) span.push(...spans);
+        }
+      }
       for (const effect of g.effects) {
         if (later > level && effect.type === 'always_prepared_spells') add({ ...effect, byLevel: { [later]: Object.values(effect.byLevel).flat() } }, 0.9, s.text.slice(g.from, g.to), span, true, doubt);
         else if (effect.type === 'choice') add({ ...effect, ...(later > level ? { key: `${effect.key}-${later}` } : {}), count: [[later, effect.count[0][1]]] }, 0.9, s.text.slice(g.from, g.to), span, true, doubt, holdsBut({ s, from: g.from, to: g.to }));
@@ -1385,13 +1604,15 @@ function readFeature(feature, brew, spells) {
 
   /* ---- AC formula ------------------------------------------------ */
   // "your base AC equals 13 + your Dexterity modifier", and "10 + A + B"
-  const acM = rx(`(?:your )?(?:base )?(?:AC|Armou?r Class) (?:equals|is|becomes|equal to|is equal to) (\\d+) ?\\+ ?your (${ABIL_RE}) modifier(?: ?\\+ ?(your (${ABIL_RE}) modifier)?)?`).exec(text);
+  const PLUS = '(?:\\+|\\bplus\\b)';
+  const acM = rx(`(?:your )?(?:base )?(?:AC|Armou?r Class) (?:equals|is|becomes|equal to|is equal to) (\\d+) ?${PLUS} ?your (${ABIL_RE}) modifier(?: ?${PLUS} ?(your (${ABIL_RE}) modifier)?)?`).exec(text)
+    || rx(`(?:your )?(?:base )?(?:AC|Armou?r Class) (?:equals|is|becomes|equal to|is equal to) (\\d+) ?${PLUS} ?your (${ABIL_RE})( and )(${ABIL_RE}) modifiers`).exec(text);
   if (acM) {
     const s = sentences[sentenceAt(acM.index)] || { text, from: 0 };
     const bare = rx("(?:while|when|if) you(?:'re| are|)(?: not|n't| aren't) wearing(?: any)? armou?r(?: or wielding a shield)?,? ?").exec(s.text);
     const shield = rx('you can (?:use|wield) a shield(?: and still (?:gain|have) this benefit)?').exec(text);
     // Something is added that is no ability: not a formula the sheet has.
-    const open = /\+\s*$/.test(acM[0]) || /^\s*\+/.test(text.slice(acM.index + acM[0].length));
+    const open = /(?:\+|\bplus)\s*$/i.test(acM[0]) || /^\s*(?:\+|plus\b)/i.test(text.slice(acM.index + acM[0].length));
     const stretches = [[acM.index - s.from, acM.index - s.from + acM[0].length], ...(bare ? [[bare.index, bare.index + bare[0].length]] : []),
       ...(shield && shield.index >= s.from && shield.index < (s.to ?? 0) ? [[shield.index - s.from, shield.index - s.from + shield[0].length]] : [])];
     add({
@@ -1414,6 +1635,8 @@ function readFeature(feature, brew, spells) {
     const die = fist ? (/^d/.test(fist[1]) ? `1${fist[1]}` : fist[1]) : null;
     // Say only what the text says: with no die named it stays what it was,
     // and with no ability named the hero uses the best they have.
+    const fistGrows = fist && doubtOf(fist.index, fist.index + fist[0].length, [], 'unarmed_strike') === GROWN ? grownIn(sentenceAt(fist.index), fist.index + fist[0].length, 'unarmed_strike') : null;
+    const grownFist = fistGrows?.steps && grownRules({ type: 'unarmed_strike', die, ...(types.length ? { types } : {}), ...(fistFor ? { ability: ab(fistFor[1]) } : {}), magical: /count as magical/i.test(text) }, fistGrows.steps, level);
     add({
       type: 'unarmed_strike',
       die: die || '1',
@@ -1421,7 +1644,8 @@ function readFeature(feature, brew, spells) {
       ...(fistFor ? { ability: ab(fistFor[1]) } : {}),
       magical: /count as magical/i.test(text),
     }, fist ? 0.9 : 0.55, fist?.[0] || 'Unarmed Strikes count as magical',
-    fist && rx('^ ?(?:[.,;]|$)').test(text.slice(fist.index + fist[0].length)) ? [[fist.index, fist.index + fist[0].length]] : null, false, fist && doubtOf(fist.index, fist.index + fist[0].length));
+    fist && rx('^ ?(?:[.,;]|$)').test(text.slice(fist.index + fist[0].length)) ? [[fist.index, fist.index + fist[0].length]] : null, false, fist && (grownFist ? null : doubtOf(fist.index, fist.index + fist[0].length, [], 'unarmed_strike')));
+    for (const more of grownFist?.slice(1) || []) add(more, 0.9, text.slice(...fistGrows.spans[0]), fistGrows.spans, true);
   }
 
   /* ---- ability substitution --------------------------------------- */
@@ -1536,7 +1760,7 @@ function readFeature(feature, brew, spells) {
     // "On a 4 or a 20" is no range: the sheet has no rule for it.
     if (run && (faces.at(-1) === 20 || critM[4]) && faces[0] >= 2 && faces[0] < 20) {
       add({ type: 'crit_range', range: faces[0] }, critM[1] ? 0.9 : 0.5, critM[0], critM[1] ? [[critM.index, critM.index + critM[0].length]] : null, false,
-        critM[1] && doubtOf(critM.index, critM.index + critM[0].length));
+        critM[1] && doubtOf(critM.index, critM.index + critM[0].length, [], 'crit_range'));
     }
   }
 
@@ -1557,8 +1781,14 @@ function readFeature(feature, brew, spells) {
   /* ---- per-rest uses ------------------------------------------------- */
   // "Once you use this feature, you can't use it again until you finish a long
   // rest" is how 2014 declares a 1/rest resource. Without it, a subclass whose
-  // capstone is once-per-rest exposes no resource at all.
-  const uses = usesIn(sentences, feature.name);
+  // capstone is once-per-rest exposes no resource at all. `uses` is read above.
+  // "At 11th level, you can use it three times."
+  if (uses && /^\d+$/.test(uses.max)) {
+    const more = sentences.findIndex((s, i) => s.from >= uses.spans[0][0] - (s.to - s.from) && growsHere(others[i].words, 'resource'));
+    const steps = more >= 0 && stepsIn(others[more].words, level);
+    const grown = steps && grownRules({ type: 'resource', max: uses.max }, steps, level);
+    if (grown) { uses.max = grown[0].max; uses.spans.push([sentences[more].from, sentences[more].to]); }
+  }
   const own = uses && !CLASS_POOLS.some((p) => p.name === feature.name) ? {
     type: 'resource', name: feature.name, max: uses.max, ...(uses.min ? { min: uses.min } : {}),
     recharge: uses.recharge, ...(uses.shortRest ? { shortRest: uses.shortRest } : {}),
@@ -1592,14 +1822,16 @@ function readFeature(feature, brew, spells) {
   const paidHit = dear && strictHit(dear.text);
   const dearRider = paidHit && nothingElse(dear.text.slice(0, paidHit.index)) && /^[ .]*$/.test(dear.text.slice(paidHit.index + paidHit[0].length))
     && !Object.keys(actionPayload(text, told).payload).length && !told.saves.length
-    && !whyIn(sentences.map((s) => (s === dear.s ? { ...s, text: ' '.repeat(s.text.length) } : s)))[sentences.indexOf(dear.s)]
-    && !sentences.some((s) => s !== dear.s && !uses?.spans.some(([a, b]) => a < s.to && b > s.from) && TAKES_BACK.test(s.text)) ? paidHit : null;
+    && !whyIn(sentences.map((s) => (s === dear.s ? { ...s, text: ' '.repeat(s.text.length) } : s)))[sentences.indexOf(dear.s)] ? paidHit : null;
+  // Read whole, and another sentence says more: offered with its price, and still no button beside it.
+  const dearDoubt = dearRider && (saidOf(sentences.indexOf(dear.s), 'damage_rider') || (grownIn(sentences.indexOf(dear.s), dear.s.to, 'damage_rider').grows ? GROWN : null)
+    || (sentences.some((s) => s !== dear.s && !uses?.spans.some(([a, b]) => a < s.to && b > s.from) && TAKES_BACK.test(s.text)) ? 'more is said than this rule holds' : null));
   if (dearRider) {
     const said = dear.s.from + paidHit.index;
     add({ type: 'damage_rider', dice: paidHit[3], ...(paidHit[4] ? { damageType: paidHit[4].toLowerCase() } : {}), trigger: paidHit[2] ? 'unarmed_hit' : 'on_hit',
-      ...(paidHit[1] ? { oncePerTurn: true } : {}), cost: dear.cost }, 0.75, text.slice(said, dear.s.to), [[said, dear.s.to]]);
+      ...(paidHit[1] ? { oncePerTurn: true } : {}), cost: dear.cost }, dearDoubt ? 0.5 : 0.75, `${text.slice(said, dear.s.to)}${dearDoubt ? ` (${dearDoubt})` : ''}`, [[said, dear.s.to]]);
   }
-  const gift = /^reaction$/i.test(actionM?.[1] || '') ? null : ownGift(text, sentences, { own, uses, prices, name: feature.name, cls, told });
+  const gift = /^reaction$/i.test(actionM?.[1] || '') ? null : ownGift(text, sentences, { own, uses, prices, name: feature.name, cls, told, level });
   const giftHeld = gift && (gift.doubt || whyIn(sentences.map((x) => (gift.spans.some(([a]) => a === x.from) ? { ...x, text: ' '.repeat(x.text.length) } : x)))[sentences.indexOf(gift.s)]);
   if (gift) add(gift.effect, giftHeld ? 0.5 : 0.75, `${text.slice(...gift.spans[0])}${giftHeld ? ` (${giftHeld})` : ''}`, gift.spans);
   // It is a button of its own, with the price on it: no empty one stands beside it.
@@ -1659,11 +1891,14 @@ function readFeature(feature, brew, spells) {
   const lent = friendWords(text, { level, limited: Boolean(own || price || marked), several: listed(feature.text) });
   // Not the price of the friend's own Reaction, nor of one of several things.
   const lentCost = lent.helps.length ? (own || price || marked ? priceFor() : lent.uses ? { resource: feature.name, amount: 1 } : lent.price && { ...lent.price, resource: poolNamed(lent.price.resource, brew) }) : null;
-  for (const h of lent.helps) add({ type: 'friend_help', ...h, ...(lentCost ? { cost: lentCost } : {}) }, 0.75, lent.from[0]);
+  // An aura that is there all day. That it needs the hero awake is so of every one.
+  const aura = lent.helps.some((h) => h.when === 'always') ? sentences.findIndex((s) => lent.from.some((x) => plainly(x).includes(s.text))) : -1;
+  const auraDoubt = aura >= 0 ? saidOf(aura, null, AWAKE) : null;
+  for (const h of lent.helps) add({ type: 'friend_help', ...h, ...(lentCost ? { cost: lentCost } : {}) }, auraDoubt && h.when === 'always' ? 0.5 : 0.75, `${lent.from[0]}${auraDoubt && h.when === 'always' ? ` (${auraDoubt})` : ''}`);
   if (lent.helps.length) {
     // "You and your allies": read whole for them, so it holds for the hero as well.
     const mine = lent.helps.find((h) => h.gives === 'sure' && h.self && h.when === 'always') && !lentCost && out.find((s) => s.effect.type === 'advantage_rule' && s.effect.mode === 'advantage' && !s.held && !s.effect.when && rx(`^(?:all |any |your |the )*(?:(?:${ABIL_RE})(?:,? and |,? or |, | ))*(?:saving throws?|saves)$`).test(s.effect.on));
-    if (mine) mine.confidence = 0.75;
+    if (mine && !auraDoubt) mine.confidence = 0.75;
     if (lent.uses) add({ type: 'resource', name: feature.name, max: lent.uses.max, recharge: lent.uses.recharge }, 0.75, lent.from[0]);
     for (const { effect: e } of out) {
       if (e.type === 'action_option' && lent.uses && !e.cost) e.cost = { resource: feature.name, amount: 1 };
@@ -1706,7 +1941,7 @@ function readFeature(feature, brew, spells) {
     const n = sentences.indexOf(ridden);
     const free = hit && whyIn(sentences.map((s, i) => (i === n ? { ...s, text: s.text.replace(hit[0], (m) => ' '.repeat(m.length)) } : s)), all)[n];
     const doubt = own || price || marked || PAYS.test(text) ? 'its words name a price or a number of uses'
-      : !hit ? 'not on every hit, or in words nobody has checked' : free || doubtOf(hit.index, hit.index + hit[0].length);
+      : !hit ? 'not on every hit, or in words nobody has checked' : free || (strike ? null : doubtOf(hit.index, hit.index + hit[0].length, [], 'damage_rider'));
     const span = hit && !doubt ? [[hit.index, hit.index + hit[0].length], ...(strike ? [[text.indexOf(steps[0]), text.indexOf(steps[0]) + steps[0].length]] : [])] : null;
     add({
       type: 'damage_rider',
