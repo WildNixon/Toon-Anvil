@@ -3125,6 +3125,7 @@ ASIDES = (*SUGGESTED, SESSION_ANSWER, SOCIAL_MOVE, *CHECKS)
 OWN_WORDS = HAS_READERS + (
     "npc_met", "npc_relationship", "dialogue_beat", "choice_made", "promise_made", "promise_kept",
     "promise_broken", "quest_step", "quest_complete", "location_visited",
+    "inspiration_gained", "inspiration_spent",
     # That a hero began to make a thing. That it is finished is not here: the DM
     # writes that for a player's hero when the day turns.
     "making_begun")
@@ -3346,6 +3347,9 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             continue
         if ev.get("type") in OWN_WORDS and str(ev.get("characterId")) in others:
             return "that hero has another player, and only they write their lines"
+        if ev.get("type") in ("inspiration_gained", "inspiration_spent") and isinstance(ev.get("payload"), dict) \
+                and ev["payload"].get("by") is not None and profile is not None and profile.get("role") != "dm":
+            return "only the DM says what the DM gave"
         if ev.get("type") == "npc_relationship" and str(ev.get("id")).startswith("scn-") \
                 and profile is not None and profile.get("role") != "dm":
             # The end of a talk writes its lines under ids made of the talk's, and

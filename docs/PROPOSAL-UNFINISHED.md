@@ -107,7 +107,7 @@ These come before more rules.
 | PU-28 | FIGHT-C2 | Heroism gives its temporary hit points each turn | M | **open** |
 | PU-29 | FIGHT-C1 | Magic Weapon on one weapon, not on all | M | **open** |
 | PU-30 | TALK-B | The app's own words for each kind of person stay with the DM. Every phone gets the file today | M | **open** |
-| PU-31 | C9 | Two phones can both buy the last one of a thing | M | **done**, not released (`tools/buying.py`, `/api/buy`). A page still open from an older version buys the old way until it is loaded again |
+| PU-31 | C9 | Two phones can both buy the last one of a thing | M | **done**, not released (`tools/buying.py`, `/api/buy`). A page still open from an older version buys the old way until it is loaded again. What the thing is and does is still the phone's word: a player may write their own pack |
 | PU-32 | E6 | Uses a day and Legendary Resistance are counted; a foe's spells have buttons. Legendary actions are counted already | M | **open** |
 | PU-33 | E9 | Versatile, two-handed and off-hand; masteries that do something | M | **open** |
 | PU-34 | Limits | Coin gained and Build's limits are held by the server too | M | **open** |

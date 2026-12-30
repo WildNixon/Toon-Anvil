@@ -580,6 +580,7 @@ class TheSandbox(Browser):
                 page.evaluate("() => { window.confirm = (m) => { window.asked = m; return false; }; }")
                 self.press(page, "Leave sandbox")
                 self.assertIn(f'Use "{words}" first', page.evaluate("() => window.asked"))
+                self.assertEqual("unsaved item" in page.evaluate("() => window.asked"), words != "Save again", "what is in the library is not lost")
                 page.evaluate("() => { window.confirm = () => true; }")
                 keep.click()
 

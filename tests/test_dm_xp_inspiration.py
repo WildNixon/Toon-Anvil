@@ -70,12 +70,23 @@ class AtTheTable(desk.Table):
                 self.assertNotIn(told, word)
         self.assertEqual((page.crashed, phone.crashed), ([], []))
 
+    def test_a_player_does_not_write_the_dms_line_of_it(self):
+        self.seat("Ada", "ada")
+
+        def say(token, kind, who, **said):
+            return self.post("/api/events", {"type": kind, "characterId": who, "payload": said}, token=token).status
+        for kind in ("inspiration_gained", "inspiration_spent"):
+            with self.subTest(kind):
+                self.assertEqual([say(self.kim, kind, "kim", by="dm"), say(self.kim, kind, "ada", by="dm"), say(self.kim, kind, "ada")], [403] * 3)
+                self.assertEqual([say(self.kim, kind, "kim"), say(self.dm, kind, "ada", by="dm")], [200] * 2)
+        self.assertEqual(len(self.story("inspiration_")), 4)
+
     def test_inspiration_is_given_and_taken_back_and_never_twice(self):
         page, phone = self.opened("dm-stage", self.dm, "dm"), self.opened("sheet", self.kim, "player")
         page.click(f"{FOLD} > summary")
         self.shows(page, "Heroic Inspiration: nobody", FOLD)
         self.press(page, "Give it to Kim Ironhand", FOLD)
-        self.shows(phone, "You have Heroic Inspiration")
+        self.shows(phone, "Kim Ironhand: You have Heroic Inspiration")
         self.shows(phone, "Use it", ".hero-inspired")
         self.shows(page, "Heroic Inspiration: Kim Ironhand", FOLD)
         self.shows(page, "can pass it on", FOLD)

@@ -46,6 +46,13 @@ class TheShelf(unittest.TestCase):
                          [{k: {"every": e, "brings": b, "custom": table.SHOP_MARK[k]} for k, (e, b) in buying.TRADE.items()}, buying.COMES_BACK, buying.HOSTILE])
 
 
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_the_lowest_price_of_the_screens_is_not_refused(self):
+        bases = [*range(3000), *range(3000, 60000, 7), 150000, 1049999, 33333333]
+        lowest = moving.rules(f"say({json.dumps(bases)}.map((n) => p.unitPrice(n, p.HAGGLE_MOST, 0, p.REPUTE_MAX)));")
+        self.assertEqual([(b, n, buying.cheapest(b)) for b, n in zip(bases, lowest) if n < buying.cheapest(b)], [])
+
+
 class AtOnce(LiveServer):
     def setUp(self):
         super().setUp()
@@ -167,6 +174,15 @@ class AtOnce(LiveServer):
         self.assertEqual(self.buy().status, 200)
         self.assertEqual(self.buy("h1").status, 409)
 
+    def test_a_price_no_counter_would_ask_is_refused(self):
+        for key, price in (("k2", 0), ("k2", 1), ("k2", 44999), ("k1", 0), ("k1", 29)):
+            res = self.buy(key=key, priceCp=price)
+            self.assertEqual((res.status, "price" in res.body.get("error", "")), (409, True), (key, price, res.body))
+        self.assertEqual((self.has(), self.sales()), ((200000, []), []))
+        self.assertEqual(self.buy(priceCp=45000).status, 200)
+        self.shop(stock=[{**ROPE, "priceCp": 0}])
+        self.assertEqual([self.buy(key="k1", priceCp=n).status for n in (0, 1)], [409, 200], "nothing goes for less than a copper")
+
     def test_with_no_table_open(self):
         self.assertEqual(self.post("/api/table/close", {}, token=self.dm).status, 200)
         self.assertEqual([self.buy(token="none").status for _ in range(2)], [200, 409])
@@ -238,6 +254,89 @@ class AtTheButton(Screens):
         self.assertEqual((len(asked), len(set(asked))), (5, 1))
         self.assertEqual((self.owns("kim"), len(self.story("purchase"))), ((49, 1), 1))
         self.assertEqual(page.crashed, [])
+
+    def three_and_a_bad_line(self):
+        """Three of each on the shelf. The first purchase arrives, and nobody hears of it until `page.down` is off."""
+        self.keep("shops", {**SHOP, "custom": {"on": False, "from": 0}, "stock": [ROPE, {**ROPE, "key": "k9", "name": "Lamp"}]})
+        page = self.stall()
+        page.down, page.asked = True, []
+
+        def lose(r):
+            page.asked.append(r.request.post_data_json["act"])
+            if len(page.asked) <= 3:
+                r.fetch()
+                r.abort()
+            else:
+                r.continue_()
+        page.route("**/api/buy", lose)
+        for road in ("changes", "characters", "events"):
+            page.route(f"**/api/{road}*", lambda r: r.abort() if page.down else r.continue_())
+        page.click(self.BUY)
+        self.shows(page, "However often you press, it is bought once", "#toast")
+        self.assertEqual((self.owns("kim"), len(page.asked)), ((49, 1), 3), "it had arrived")
+        return page
+
+    def test_lost_and_dearer_by_the_next_press(self):
+        page = self.three_and_a_bad_line()
+        page.down = False
+        dearer = "button[aria-label='Buy Rope for 1 GP, 1 SP']"
+        page.wait_for_selector(dearer, timeout=20000)             # the line is back, and their own purchase made it dearer
+        page.click(dearer)
+        self.shows(page, "Bought Rope for 1 GP. Press Buy again if you want one more", "#toast")
+        self.assertEqual((self.owns("kim"), len(self.story("purchase")), len(set(page.asked))), ((49, 1), 1, 1))
+        page.click(dearer)                                        # and that one is meant
+        self.shows(page, "Bought Rope for 1 GP, 1 SP", "#toast")
+        self.assertEqual((self.owns("kim")[1], len(self.story("purchase"))), (2, 2))
+        self.assertEqual(page.crashed, [])
+
+    def test_it_never_arrived_and_is_dearer_by_the_next_press(self):
+        page = self.stall()
+        page.route("**/api/buy", lambda r: r.abort())
+        page.click(self.BUY)
+        self.shows(page, "However often you press", "#toast")
+        page.unroute("**/api/buy")
+        dearer = {**self.disk("shops", "s1"), "stock": [{**ROPE, "priceCp": 200}, PLATE]}
+        self.assertEqual(self.put("/api/shops/s1", dearer, token=self.dm).status, 200)
+        page.click("button[aria-label='Buy Rope for 2 GP']")
+        self.shows(page, "Bought Rope for 2 GP", "#toast")
+        self.assertNotIn("one more", page.inner_text("#toast"))
+        self.assertEqual((self.owns("kim"), len(self.story("purchase"))), ((48, 1), 1))
+
+    def test_lost_and_another_thing_bought_in_between(self):
+        page = self.three_and_a_bad_line()
+        page.click("button[aria-label^='Buy Lamp']")
+        self.shows(page, "Bought Lamp", "#toast")
+        page.click("button[aria-label^='Buy Rope']")
+        self.shows(page, "Bought Rope for 1 GP", "#toast")
+        self.assertEqual((self.owns("kim")[1], len(self.story("purchase")), len(set(page.asked))), (1, 2, 2))
+        self.assertEqual(page.crashed, [])
+
+    def test_lost_and_the_table_closed_before_the_next_press(self):
+        page = self.three_and_a_bad_line()
+        self.assertEqual(self.post("/api/table/close", {}, token=self.dm).status, 200)
+        page.click(self.BUY)                                      # the server knows nobody by that seat now
+        self.shows(page, "already asked", "#toast")
+        page.down = False
+        page.wait_for_selector("button[aria-label='Buy Rope for 1 GP, 1 SP']", timeout=20000)
+        page.click("button[aria-label^='Buy Rope']")
+        self.shows(page, "Bought Rope for 1 GP. Press Buy again", "#toast")
+        self.assertEqual((self.owns("kim"), len(self.story("purchase"))), ((49, 1), 1))
+        self.assertEqual(page.crashed, [])
+
+    def test_what_you_bought_yourself_is_no_news(self):
+        page = self.stall()
+        # The news of it overtakes the answer.
+        page.evaluate("""() => { const real = window.fetch; window.fetch = async (...a) => { const r = await real(...a);
+            if (String(a[0]).includes('/api/buy')) await new Promise((done) => setTimeout(done, 1500)); return r; }; }""")
+        page.click(self.BUY)
+        self.shows(page, "Bought Rope for 1 GP", "#toast")
+        page.wait_for_timeout(500)
+        self.assertEqual(page.locator(".card-up").all_inner_texts(), [])
+        # What somebody else puts there is.
+        kim = self.disk("characters", "kim")
+        kim["inventory"].append({"id": "it-lamp", "name": "Old Lamp", "qty": 1})
+        self.assertEqual(self.put("/api/characters/kim", kim, token=self.dm).status, 200)
+        self.shows(page, "New in your pack: Old Lamp", ".card-up")
 
     def test_the_answer_is_lost_and_the_pack_has_it(self):
         page = self.stall()

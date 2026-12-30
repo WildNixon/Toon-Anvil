@@ -29,7 +29,11 @@ export const askTurn = (fn) => { myTurn = fn; };
 // What a card sounds like, where the DM has a sound of their own for it. A save
 // and a check have been asked for aloud by then.
 const STING = { letter: 'letter', note: 'letter', word: 'letter', item: 'item', trade: 'offer', talk: 'talk' };
+const unsaid = new Set();
+/** No card of this id is ever put up: whoever sits here did it themselves. */
+export const never = (id) => { unsaid.add(id); };
 export function offer(card) {
+  if (unsaid.has(card.id)) return;
   const fresh = !has(card.id) && !card.seen?.();
   cards = put(cards, card);
   if (fresh && STING[card.kind]) sfx.play(STING[card.kind]);

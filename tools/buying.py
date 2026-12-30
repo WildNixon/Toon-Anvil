@@ -8,7 +8,9 @@ moment, and together.py writes the hero and the line, both or neither.
 What is left of a thing is worked out as leftNow() in app/modes/shop/market.js
 does, which every screen draws its shelf from. tests/test_last_one.py holds the
 two together. The price is the one on the label that was pressed, held only to
-what a counter could ask (_refuse_purchase in table.py): pricing.js works it out.
+what a counter could ask, from cheapest() here to _refuse_purchase() in
+table.py: pricing.js works it out. What the thing is and does is the phone's
+word too. A player may write anything into their own hero's pack anyway.
 """
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ from together import Refused
 TRADE = {"hamlet": (10, 1), "village": (7, 1), "town": (4, 2), "city": (2, 3)}
 COMES_BACK = {"common": 1, "uncommon": 0.5, "rare": 0.15, "very rare": 0.05}
 HOSTILE = -6                      # from here down nothing is sold: REPUTE in pricing.js
+LOWEST = 0.3                      # of the price on the shelf: region 0.5, regard 0.9, 30% haggled off, and the rounding
 THING_MOST = 100_000              # letters of one thing in a pack
 SAID = ("good", "regionId", "price")          # what the phone may say of a sale beside its price
 _WORD = 0xFFFFFFFF
@@ -44,6 +47,11 @@ def chance(words: str) -> float:
     t = (a ^ a >> 15) * (a | 1) & _WORD
     t ^= t + (t ^ t >> 7) * (t | 61) & _WORD
     return ((t ^ t >> 14) & _WORD) / 2 ** 32
+
+
+def cheapest(price) -> int:
+    """The least copper a counter could ask for what stands on the shelf at this."""
+    return max(1, math.floor(LOWEST * table._copper(price)))
 
 
 def left_of(shop: dict, row: dict, days: list, today) -> float:
@@ -100,6 +108,8 @@ def buy(ask: dict, hero: dict, shop, sold: dict, day, ident: str) -> tuple:
     if row is None:
         raise Refused(f"{thing['name']} can no longer be bought")
     why = table._refuse_purchase(said, shelf)
+    if not why and said["priceCp"] < cheapest(row.get("priceCp")):
+        why = "that is not a price this shop could ask"
     if why:
         raise Refused(why[0].upper() + why[1:])
     today = _whole(day)

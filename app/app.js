@@ -1219,7 +1219,8 @@ export function startSandbox() {
 function leaveSandbox(count, keep) {
   if (count > 0) {
     const ok = window.confirm(
-      `Leaving the sandbox discards ${count} unsaved item${count === 1 ? '' : 's'}.\n\n`
+      (sandboxKept ? 'What you made or changed here since you last saved is lost when you leave.\n\n'
+        : `Leaving the sandbox discards ${count} unsaved item${count === 1 ? '' : 's'}.\n\n`)
       + `Use "${keep}" first if you want to bring any of it with you.\n\n`
       + 'Leave anyway?',
     );

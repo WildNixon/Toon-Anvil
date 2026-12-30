@@ -19,6 +19,7 @@ import { COIN_CP, fromCopper, subtractCoins, toCopper } from '../../core/rules20
 import { readHeroes } from '../../core/hand.js';
 import { saveCharacter, go } from '../../app.js';
 import { isVeiled, UNSAID } from '../../core/veil.js';
+import { never } from '../../ui/cards.js';
 import { askSheet } from '../../ui/kit.js';
 import { asPrice, haggleRules, offerFor, repute } from './pricing.js';
 import {
@@ -397,30 +398,36 @@ async function notForSale(at, item, priceCp) {
   return getState().derived.copper < priceCp ? 'Not enough coin' : null;
 }
 
-/** A purchase that was asked and never answered. The same press asks it again under the same name. */
-let unsure = null;
+/**
+ * What was asked and never answered, by hero, shop and thing. The next press
+ * of it asks again under the same name, whatever the label says by then: their
+ * own purchase makes a thing dearer.
+ */
+const unsure = new Map();
 
 /**
  * The server does it: coin, thing and the shop's line in one go, or none of
  * it. So two who press at the same moment do not both have the last one.
+ * `before`: this was asked already, and nobody knows whether it arrived.
  */
-async function askShop({ ask, ev }) {
-  let why = null;
-  try {
-    await db.buy(ask);
-    unsure = null;
-  } catch (err) {
-    if (err.status && err.status < 500) unsure = null;
-    why = `${err.message || err}${unsure ? ' However often you press, it is bought once.' : ''}`;
-  }
-  await readHeroes().catch(() => {});
-  // The answer was lost, and the pack has it.
-  if (unsure && getState().characters?.some((c) => c.inventory?.some((i) => i.id === ask.act))) { unsure = null; why = null; }
-  if (why) toast(why, 'bad');
-  else {
-    toast(`Bought ${ask.thing.name} for ${asPrice(ask.priceCp)}`, 'ok');
+async function askShop(key, before, ask, ev) {
+  unsure.set(key, ask);
+  never(`item:${ask.act}`);       // what they buy themselves is no news to them
+  let said = null;
+  let err = null;
+  try { said = await db.buy(ask); } catch (e) { err = e; }
+  const read = await readHeroes().then(() => true, () => false);
+  const heroes = getState().characters || [];
+  // The answer was lost, or the table closed since, and the pack has it.
+  const got = heroes.flatMap((c) => c.inventory || []).find((i) => i.id === ask.act);
+  const no = err?.status && err.status < 500;
+  // "No" is the end of it only where the pack was really looked into.
+  if (said || got || (no && read && heroes.find((c) => c.id === ask.hero)?.inventory)) unsure.delete(key);
+  if (said || got) {
+    const old = before && (said ? said.again : true);
+    toast(`Bought ${(said || got).name} for ${asPrice(said ? said.priceCp : got.costCp)}${old ? '. Press Buy again if you want one more' : ''}`, 'ok');
     heard(ev.type, ev.payload, { characterId: ev.characterId, campaignId: campaign?.id });
-  }
+  } else toast(`${err.message || err}${no ? '' : ' However often you press, it is bought once.'}`, 'bad');
   await readShops();
   draw();
   return null;
@@ -430,18 +437,18 @@ async function pay(item, priceCp) {
   const { derived, characterId } = getState();
   if (!derived) return toast('Select a character first', 'bad');
   const at = shop.id;
-  const press = JSON.stringify([characterId, at, item.key, priceCp]);
-  if (unsure?.press === press) return askShop(unsure);
+  const key = JSON.stringify([characterId, at, item.key]);
+  const before = unsure.get(key);
   const refused = async () => {
     const why = await notForSale(at, item, priceCp);
     if (why) { draw(); toast(why, 'bad'); }
     return why;
   };
-  if (await refused()) return null;
+  if (!before && await refused()) return null;
 
   // "Weapon, +1" is a longsword or a bow: said before the coin goes.
-  let bought = carry(item, priceCp);
-  if (item.kind === 'magic') {
+  let bought = before?.thing || carry(item, priceCp);
+  if (!before && item.kind === 'magic') {
     const books = await smithy().catch(() => null);
     if (books) bought = await askMade(bought, books);
     if (!bought) return null;
@@ -455,8 +462,7 @@ async function pay(item, priceCp) {
   const ev = purchaseEvent({ shop: from, row: item, name: bought.name, priceCp, characterId }, campaign);
   if (db.mode === 'server') {
     const { good, regionId, price } = ev.payload;
-    unsure = { press, ev, ask: { act: bought.id, hero: characterId, shop: at, key: item.key, priceCp, thing: bought, said: { good, regionId, price } } };
-    return askShop(unsure);
+    return askShop(key, before, { act: bought.id, hero: characterId, shop: at, key: item.key, priceCp, thing: bought, said: { good, regionId, price } }, ev);
   }
   let short = false;
   await saveCharacter((c) => {

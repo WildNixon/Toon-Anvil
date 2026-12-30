@@ -20,8 +20,8 @@ and are left as they are.
   the XP of the foes that were beaten and what that is for each hero. It names a foe with no XP
   written, and says who was not beaten. The DM's Story keeps it. No player is sent it.
 - **The DM can give Heroic Inspiration** and take it back, under "Heroic Inspiration" in the party's
-  table. The hero's phone shows it at once, and it is in the Story. A hero who has it is not given a
-  second.
+  table. The phone says so at once when that hero is open on it, and it is in the Story. A hero who
+  has it is not given a second.
 - **The Armor Class of a foe is yours to tell.** Players no longer get it: the fight on their phones
   says "AC ?", and that the DM says if it hits. "Enemy AC: hidden", beside "Enemy HP: hidden",
   turns it on and off, also while the fight runs. A hero's own is there as before.
@@ -72,7 +72,9 @@ and are left as they are.
 ### Fixed
 - **The last one of a thing is sold once.** Two phones could both buy it. Now the coin goes, the
   thing comes and the shop writes it down in one go, or none of it happens: who is too late keeps
-  the coin and reads that it is sold. When the answer is lost, press again: it is bought once.
+  the coin and reads that it is sold. When the answer is lost, press again: it is bought once, also
+  when the price has moved or you bought something else in between. No price below what a shop could
+  ask is taken.
 - **A stranger behind a tunnel or a proxy is no longer taken for the DM.** A tunnel on your computer
   looked like you, so whoever had its address could open a table or read everything. What comes
   through one is now refused, with one sentence that says why. Your own wifi and this computer go on
@@ -104,7 +106,7 @@ and are left as they are.
   did what it said.
 - **A player cannot send a line of 20 MB to the Story.** One MB at a time is the most.
 - **The warning on leaving a sandbox names the button that is there:** "Save to my library", or
-  "Save again". It named one that does not exist.
+  "Save again". It named one that does not exist. And what you have saved is no longer called lost.
 - **The start of the app offers the example subclass** while your inbox is empty, and says where to
   press. It looked for the wrong kind of file and never said a word of it.
 - **The script for an evening at the table** (`docs/PLAYTEST.md`) has the fight room that opens by itself,
