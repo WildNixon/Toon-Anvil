@@ -1072,7 +1072,8 @@ export function keepDmsFiles(seat) {
   const read = () => DMS_FILES.forEach((name) => readJson(dataUrl(name), name, authHeaders()).catch(() => {}));
   const worker = navigator.serviceWorker;      // none on a phone at a plain address
   if (worker) worker.oncontrollerchange = seat === 'dm' ? read : null;
-  if (seat === 'dm') read();
+  // Kept, so that the page that shows them asks no second time.
+  if (seat === 'dm') DMS_FILES.forEach((name) => dataFile(name).catch(() => {}));
   if (seat !== 'player') return;
   DMS_FILES.forEach((name) => cache.delete(name));
   globalThis.caches?.keys().then((keys) => keys.forEach(async (key) => {

@@ -1368,6 +1368,7 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
   body:has(.card-up) #quick { bottom: calc(24px + var(--foot) + var(--notice, 0px)); }
   body:has(#quick) .end-turn { width: calc(100% - 44px); }     /* the button does not cover it */
   body:has(#quick) #view { padding-bottom: 76px; }
+  body:has(#quick):has(.card-up:not(.is-number)):not(:has(.frame)) #view { padding-bottom: calc(76px + var(--notice, 0px)); }
 }
 .quick-ways .act { flex: 1 1 30%; min-height: 48px; }
 .quick-parts .panel { margin: 10px 0 0; }

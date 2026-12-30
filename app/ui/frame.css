@@ -97,6 +97,8 @@ button.f-row { cursor: pointer; }
   }
   /* With no scene there are rows to press: it lies over the last ones, and over no button under them. */
   body:has(.frame):not(:has(.frame .scene)) .card-up { top: auto; bottom: calc(var(--look-bottom) + 6px); }
+  /* And what it lies over can be scrolled out from under it. */
+  body:has(.frame):not(:has(.frame .scene)):has(.card-up:not(.is-number)) .f-look.f-scroll { padding-bottom: calc(var(--notice, 0px) + 12px); scroll-padding-bottom: calc(var(--notice, 0px) + 12px); }
   body:has(.frame) #toast { top: calc(var(--look-top) - 42px); bottom: auto; }
   body:has(.frame) #rollcards { bottom: calc(var(--look-bottom) + 6px); }
   body:has(.frame):not(:has(.frame .scene)):has(.card-up) #rollcards { bottom: calc(var(--look-bottom) + var(--notice, 0px) + 12px); }
