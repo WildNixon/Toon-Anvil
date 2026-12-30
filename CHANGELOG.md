@@ -56,12 +56,37 @@ and are left as they are.
   words it comes from: "Your pages say: ...". The DM sees those words too. The story stays with the hero, on the
   sheet and in the approved PDF, and the other players do not get it. Printed sheets are read best with
   `pdfplumber` on the DM's computer.
+- **Homebrew rules the test fights can play.** The app reads many more plain rules out of a homebrew text:
+  bonuses to Initiative, attacks, damage, Hit Points, saves, the spell DC and speed, more attacks, Expertise,
+  extra damage with a price, a save on a hit, healing for the hero, and a power that lasts a minute as a switch.
+  Each can also be written by hand. The box beside an attack shows the price and what is left, and a natural 1
+  costs nothing. Of the powers in our own test files most still stay as words, or count on the sheet only.
+- **What holds only at times is not switched on.** A limit, a moment, a number of uses or an end that another
+  sentence tells is heard, and the rule is offered with that sentence as the reason. A bonus that grows with the
+  level is read with its steps. A limit told only by its sense can still slip through, so read what is taken.
+- **Test heroes use homebrew well.** Several rules that share one pool or could follow one hit no longer drag a
+  subclass down: the best one is used. What a fight cannot weigh is named as not weighed.
+- **A whole class out of a book** comes in with its features, skills, feat levels and lists of options. What was
+  guessed is marked, what was left out is listed, and what a hero only may choose counts for nobody until it is chosen.
+- **Balance all names the classes the app does not have.** It opens the class if the book has it, or lets you make
+  it, and offers to balance its subclasses once it is saved, also when you gave the class another name.
 - **Several things in one leftover part of a book.** Where a book prints its names like its text, the
   Workshop now finds them and gives each a row and a button of its own. On 35 invented texts written
   after the rules for it were fixed, joined in twos and threes, it found 83 to 91 in 100 of the things
   when a name is followed straight by its text. After a full stop ("Name. Text") it finds about a third,
   and says of most others that they may hold several things. Of 1,005 whole things of the free rules it
   cut up 11.
+
+### Changed
+- Attacking with another ability is a choice: the sheet uses it only when it is better.
+- The printed sheet says what extra damage and switches cost, and when a power after a hit applies.
+- A homebrew rule with a broken price, minimum or distance is refused and named.
+
+### Fixed
+- A species out of a book keeps its traits when each title stands on its own line.
+- A reaction no longer takes the save or the damage of another power, and a friend's spell no longer counts as
+  one cast at you.
+- A Markdown file with a class and its subclasses brings all of them.
 
 ## [3.20.0] - 2026-12-30
 
