@@ -22,6 +22,7 @@ import { openGaps, scenesIn, screenOf } from '../../core/screen.js';
 import { go as openPlace, runScreen } from '../../app.js';
 import { forgetBook } from '../../core/books-read.js';
 import * as life from '../../ui/life-row.js';
+import { keepVoice } from './voice.js';
 
 let open = null;     // { book, name, review, held, error, into, title, row, busy, done }
 let draws = () => {};
@@ -44,6 +45,7 @@ export async function openReview({ book, name, campaign, redraw }) {
   try {
     const read = await getAdventure(book, mine.name);
     if (read.status !== 200) throw new Error(read.error === 'not found' ? 'That book is not on the shelf any more.' : read.error || 'The book could not be read.');
+    mine.read = read;
     mine.review = await reviewOf(read, { book, name: mine.name });
     mine.title = mine.review.title;
     mine.held = await heldOf(campaign, book);
@@ -158,6 +160,8 @@ async function bring(campaign, after) {
       const line = document.querySelector('.adv-busy');
       if (line) line.textContent = mine.busy;
     });
+    // The first book of a campaign is the one it sounds like. A second one changes nothing.
+    into = await keepVoice(into, { read: mine.read, of: mine.book }) || into;
     mine.done = { ...got, campaign: into };
     forgetBook(mine.review.book);
     await after(into);

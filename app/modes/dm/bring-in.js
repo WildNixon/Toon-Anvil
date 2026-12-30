@@ -105,7 +105,7 @@ function shelf(S) {
 
 export async function dropBooks(S, files) {
   const books = files.filter((f) => /\.pdf$/i.test(f.name));
-  if (!books.length) { toast('Only a PDF can be dropped here. The Workshop takes other files.', 'warn'); return; }
+  if (!books.length) { toast('Only a PDF or a map maker\'s file can be dropped here. The Workshop takes other files.', 'warn'); return; }
   answer = null;
   // The evening goes on. The book waits on Main until somebody looks.
   if (session.isOpen() && session.started()) toast(`${books[0].name} is being read while you play. It waits under Bring in.`, 'ok');
@@ -161,7 +161,7 @@ export function listenForBooks(S) {
   document.addEventListener('dragover', (e) => {
     if (!ours(e)) { hide(); return; }
     e.preventDefault();
-    if (!over) { over = el('div', { class: 'book-over', 'aria-hidden': 'true' }, el('p', {}, 'Let go, and the book is read')); document.body.append(over); }
+    if (!over) { over = el('div', { class: 'book-over', 'aria-hidden': 'true' }, el('p', {}, 'Let go, and the app looks at it')); document.body.append(over); }
   });
   document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) hide(); });
   document.addEventListener('dragend', hide);
@@ -169,7 +169,11 @@ export function listenForBooks(S) {
     hide();
     if (!ours(e) || e.defaultPrevented) return;
     e.preventDefault();
-    dropBooks(S(), [...e.dataTransfer.files]);
+    const files = [...e.dataTransfer.files];
+    // A map maker's file or a picture. A book is read with the code that is here already.
+    if (files.some((f) => !/\.pdf$/i.test(f.name))) {
+      import('./world-bring.js').then((m) => (m.oursAmong(files) ? m.takeFiles(S(), files, dropBooks) : dropBooks(S(), files)), () => dropBooks(S(), files));
+    } else dropBooks(S(), files);
   });
 }
 

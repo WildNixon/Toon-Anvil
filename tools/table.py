@@ -297,6 +297,15 @@ def close_table() -> dict:
     return {"ok": True, "closed": True}
 
 
+def forget_evening(campaign_id: str) -> None:
+    """That campaign was deleted: the next table does not go on with its session."""
+    with _lock:
+        data = read()
+        was = data.get("evening")
+        if not data.get("open") and isinstance(was, dict) and was.get("campaignId") == campaign_id:
+            _replace_table({k: v for k, v in data.items() if k != "evening"})
+
+
 def dms_name(name) -> bool:
     """Does this name say "the DM"? In the Story and the trade log, and on the
     other phones, those words are the DM, so no player goes by them."""
@@ -1861,6 +1870,18 @@ def redact_rule_counts(record: dict, profile: dict | None) -> dict | None:
     return {"id": record["id"], "counts": counts} if counts else None
 
 
+def player_life(life) -> dict | None:
+    """What players keep of a campaign that is over: the last word, and what became
+    of those the DM ticked. Nothing before it is finished and the DM turned it on.
+    When it ended, what was saved, and that anybody else was written about, stay the DM's."""
+    if not isinstance(life, dict) or not isinstance(life.get("finishedAt"), str) or not life["finishedAt"] or life.get("kept") is not True:
+        return None
+    fates = [{"name": f["name"], "words": f["words"]} for f in _dicts(life.get("fates"))
+             if f.get("shown") is True and isinstance(f.get("name"), str) and isinstance(f.get("words"), str) and f["words"].strip()]
+    word = life.get("lastWord")
+    return {"over": True, "lastWord": word if isinstance(word, str) else "", "fates": fates}
+
+
 @reads_links
 def redact_campaign(record: dict, profile: dict | None) -> dict:
     """Strip the campaign's secrets for players.
@@ -1892,6 +1913,9 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     # campaign record precisely BECAUSE kinds are read-open to seated
     # players - a new "templates" kind would have leaked by default.
     out.pop("encounterTemplates", None)
+    # What a map maker's file was made into (app/core/world-file.js): every town
+    # and faction of it, with those that nobody has heard of.
+    out.pop("fromWorlds", None)
     # Clocks: the players see the pressure the DM has chosen to show them.
     # A secret clock is ABSENT, not merely undrawn - its label alone
     # ("the ritual completes") is the spoiler.
@@ -1918,9 +1942,13 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     # The DM's one screen: which scene is on, the road ahead, the house rules
     # as they are being tried. app/core/screen.js says what is in it.
     out.pop("screen", None)
+    # How the campaign's book is written, with its name and passages out of it: app/core/book-voice.js.
+    out.pop("voice", None)
     # Where the campaign stands on the DM's word, and which sections of a book
-    # were filed as what: app/core/life.js says what is in them.
-    out.pop("life", None)
+    # were filed as what: app/core/life.js says what is in them. Of the end of
+    # a campaign players have what the DM gave them to keep.
+    if (kept := player_life(out.pop("life", None))):
+        out["life"] = kept
     out.pop("filed", None)
     # Threads the DM will not make quests of. A thread's key is its words.
     out.pop("questsLeft", None)

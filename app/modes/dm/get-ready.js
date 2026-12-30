@@ -16,6 +16,7 @@ import { inviteParts } from '../lobby/invite.js';
 import { nextForm, NEXT_SAID } from './next-form.js';
 import { fillWith, houseOf } from './screen-campaign.js';
 import { box, btn, checkRow, fine, fold, pick } from './screen-parts.js';
+import { checkBox } from './whole-check.js';
 
 const things = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
@@ -143,4 +144,5 @@ function tableBox(S) {
     open ? el('div', { class: 'ready-door', role: 'group', 'aria-label': 'Ask the players in' }, inviteParts(status)) : null));
 }
 
-export const getReadyBoard = (S) => el('div', { class: 'board board-ready' }, chaptersBox(S), tableBox(S));
+// What is open in the whole campaign is something to look at once an evening of it was played.
+export const getReadyBoard = (S) => el('div', { class: 'board board-ready' }, chaptersBox(S), tableBox(S), checkBox(S, { early: true }));

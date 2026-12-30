@@ -25,6 +25,10 @@ import { wordsPanel } from '../../ui/words.js';
 import { startSession } from '../lobby/begin.js';
 import { askAndClose } from '../lobby/close.js';
 import { helperCard } from './helper.js';
+import { spokenNote } from './spoken-note.js';
+import { nameOf } from './pointing.js';
+import { sideWaits } from './columns.js';
+import { reads } from './desk-read.js';
 
 /** Everything somebody waits for an answer to. On Combat the fight's own stand with the fight. */
 function waiting(S, tab) {
@@ -52,6 +56,7 @@ function waiting(S, tab) {
     // Whoever waits comes before the helper, and with nobody the helper is first (screen.css).
     host.toggleAttribute('data-waits', Boolean(n));
     none.hidden = Boolean(n);
+    sideWaits(n);              // folded away, the side still says so
   });
   return host;
 }
@@ -68,17 +73,32 @@ function tonight(S) {
 /** The Stage's tools, made once for each drawing: Combat has one of them, the side the rest. */
 export const toolsFor = (S, onCampaign) => deskTools({ ctx: S.ctx, campaign: S.campaign, npcs: S.people, redraw: S.redraw, onCampaign });
 
+/** The party, a hero to a line. Their names show their numbers. */
+function party(heroes, S) {
+  const panel = el('div', { class: 'desk-party' }, partyPanel(heroes, S.ctx.sources(), { packs: true, saves: false }));
+  panel.querySelectorAll('.party-who').forEach((cell, i) => {
+    const tag = cell.querySelector('.hero-tag');
+    const name = nameOf('hero', heroes[i].id, [...tag.childNodes], { class: 'hero-tag', keep: `hero:${heroes[i].id}` });
+    if (tag.dataset.class) name.dataset.class = tag.dataset.class;
+    tag.replaceWith(name);
+    cell.removeAttribute('title');       // it is among the numbers
+  });
+  return panel;
+}
+
 export function deskSide(S, tab, tools) {
   const heroes = getState().characters || [];
   return keepsPlace(`desk-side:${tab}`, el('aside', { class: 'desk-side', 'aria-label': 'Beside the work' },
     waiting(S, tab),
     helperCard(S, tab),
+    spokenNote(S),
     tab === 'main' ? tonight(S) : null,
-    besidePlace(),
+    // On a large screen it stands with what is read.
+    reads(S) ? null : besidePlace(),
     session.isOpen() && fight.started ? doneStrip(fight.round || 0, fight.fightId) : null,
     // Who hides, and what each foe makes of it.
     hiddenPanel(heroes, { foes: fight.combatants, statOf: (c) => (c.kind === 'pc' ? null : desk.statOf(c, S.ctx.monsters)), laid: lain, redraw: S.redraw }),
-    el('div', { class: 'desk-party' }, partyPanel(heroes, S.ctx.sources(), { packs: true, saves: false })),
+    party(heroes, S),
     session.isOpen() ? fold('dice', 'Dice', diceRail(heroes), true) : null,
     session.isOpen() ? fold('words', 'Words', wordsPanel(), true) : null,
     tools.table,

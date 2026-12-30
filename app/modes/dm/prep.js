@@ -29,6 +29,7 @@ import { nextForm, NEXT_SAID } from './next-form.js';
 import { dmThreads, readQuests } from './quests.js';
 import { allSheets, clueRow, endPrep, fightOf, onSheet, readPrep, sheetNow, tickButton } from './tonight.js';
 import { keepUndo } from './reveal.js';
+import { along } from './voice.js';
 import { named, takeWanted } from './shared.js';
 
 export const title = 'Prep';
@@ -383,6 +384,7 @@ function recapPanel() {
     panel.append(el('div', { class: 'recap-offer recap-ask', role: 'group', tabindex: '-1', 'aria-label': 'Send these words?' },
       el('p', {}, el('strong', {}, `These words go to ${dealName(ask.deal)}`)),
       el('p', { class: 'recap-words', tabindex: '0', role: 'region', 'aria-label': 'The words that are sent', style: 'max-height:40vh;overflow:auto' }, ask.text),
+      ask.too ? el('p', { class: 'muted fine' }, `With them goes ${ask.too.replace(/^, and /, '')}.`) : null,
       el('p', { class: 'muted fine' }, `It costs: ${inCents(ask.deal.cents)}. ${dealNotes(ask.deal) || 'The company may keep a copy for a while.'}`),
       el('div', { class: 'btnrow' },
         el('button', { type: 'button', class: 'act small', 'data-keep': 'recap:send', onClick: () => ask.answer(true) }, 'Send them'),
@@ -414,16 +416,20 @@ async function smooth(id, text) {
   smoothing = mine;
   redraw();
   const words = smoothAsk(text);
-  const got = await onTerms('session_recap', (agreed) => generateText({ capability: 'session_recap', agreed, ...words }), {
-    always: true, letters: lettersIn(words.system + text),
+  // How the campaign's book is written. The switch for recaps lets none of its passages out: that is the one for books.
+  const goes = along(campaign, 'session_recap', {}, (await capabilities()).booksAway === true);
+  const got = await onTerms('session_recap', (agreed, deal) => generateText({ capability: 'session_recap', agreed, ...words, system: goes.system(words.system), samples: goes.samples(deal) }), {
+    always: true, letters: goes.letters(words.system, words.prompt),
     ask: (deal) => (left() ? false : new Promise((done) => {
-      mine.ask = { deal, text, answer: (yes) => { mine.ask = null; redraw(); done(yes); } };
+      mine.ask = { deal, text, too: goes.leaves, answer: (yes) => { mine.ask = null; redraw(); done(yes); } };
       redraw();
       container.querySelector('.recap-ask')?.focus();
     })),
   });
   smoothing = null;
-  if (got.ok) {
+  const copied = got.ok ? goes.wrong(got.text, text) : '';
+  if (copied) toast(copied, 'bad');
+  else if (got.ok) {
     const by = got.deal?.paid ? `${dealName(got.deal)}${got.spend ? `, for ${inCents(got.spend.cents)}` : ''}` : 'the model on this computer';
     smoother = { id, text: got.text.trim(), by, cut: got.cut === true };
   } else toast(got.reason || 'The model did not answer.', 'bad');

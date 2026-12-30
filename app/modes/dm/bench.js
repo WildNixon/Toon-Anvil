@@ -18,6 +18,7 @@ import { filedOf, keepFiled, sectionId } from '../../core/life.js';
 import { MOST_KEPT, keepText } from './book-data.js';
 import { forgetBook } from '../../core/books-read.js';
 import { bookLink } from './shared.js';
+import { keepVoice } from './voice.js';
 
 // Sections awaiting the DM's filing.
 let ingest = null;   // { of, source, doc?, sections: [{ title, body, filedAs, ref }] }, `of` the campaign it is filed into
@@ -96,7 +97,7 @@ export async function ingestFromShelf(slug, name) {
     toast('No prose sections came out of that book', 'warn');
     return;
   }
-  ingest = { of: desk.campaign()?.id, source: name, doc: slug, sections: rows };
+  ingest = { of: desk.campaign()?.id, source: name, doc: slug, sections: rows, read: got };
   first = true;
   desk.draw();
 }
@@ -126,7 +127,7 @@ export function splitText(text, filename) {
 async function fileIt(s, kind, act) {
   if (s.filing) return;
   s.filing = true;
-  const { of, source, doc } = ingest;
+  const { of, source, doc, read } = ingest;
   try {
     const kept = keepText(s.body);
     s.ref = await act(s, kept.text);
@@ -138,6 +139,7 @@ async function fileIt(s, kind, act) {
     // The DM may have gone to another campaign meanwhile, and that one has nothing of it.
     if (desk.campaign()?.id === of) await desk.amend((c) => keepFiled(c, { book: source, id: sectionId(s), as: kind, ref: s.ref }))
       .catch(() => toast(`${s.title} is filed, but this list will not show that the next time`, 'warn'));
+    if (desk.campaign()?.id === of) await keepVoice(desk.campaign(), { read: read || { sections: ingest?.sections || [] }, of: source, save: async (change) => { await desk.amend(change); return desk.campaign(); } });
   } catch (err) { toast(err.message || String(err), 'bad'); }
   s.filing = false;
   desk.draw();

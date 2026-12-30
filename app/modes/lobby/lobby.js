@@ -26,7 +26,7 @@ import { classNamed, getState, el, keeping, toast } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { actionSheet } from '../../ui/kit.js';
-import { listCampaigns, activeCampaign, setActive } from '../../core/campaign.js';
+import { listCampaigns, activeCampaign, isAway, setActive, toPlay } from '../../core/campaign.js';
 import { listShelf, uploadPdf, verdictLine } from '../../core/shelf.js';
 import { campaignStartBlock, deckBooks } from '../dm/founding.js';
 import * as sfx from '../../core/sfx.js';
@@ -58,6 +58,8 @@ let filing = null;
 async function refreshCampaigns() {
   campaigns = await listCampaigns().catch(() => []);
   activeCamp = await activeCampaign(campaigns).catch(() => null);
+  campaigns = toPlay(campaigns);
+  if (isAway(activeCamp)) activeCamp = null;       // it is only read
   await readAnswers(activeCamp);
 }
 

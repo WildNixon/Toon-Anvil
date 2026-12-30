@@ -42,6 +42,7 @@ import {
 import { isPhone } from '../../ui/layers.js';
 import { pageOf } from '../../ui/frame.js';
 import { journalDraft, storyPhone } from './phone.js';
+import { keptOf, keptPage, readKept } from './kept.js';
 
 export const title = 'Chronicle';
 
@@ -79,11 +80,13 @@ export async function render(root) {
   // Dice and blows wait: the story stands still while somebody reads it.
   // On a phone the first page is the newest four things, and those do not wait.
   if (unsubscribe) unsubscribe();
-  const stop = feed.subscribe(['pages', 'events'], async (news) => {
+  const stop = feed.subscribe(['pages', 'events', 'campaigns'], async (news) => {
     const left = () => root !== container || root.dataset.rendered !== 'chronicle';
     if (left()) { stop(); return; }
     // A gap does not say what was missed, so the lines are read again too.
     if (news.gap || news.changes.some((c) => c.kind === 'events')) { stale = true; catchUp(500); }
+    // The DM gave them something to keep, or took it back.
+    if ((news.gap || news.changes.some((c) => c.kind === 'campaigns')) && await readKept() && !left()) draw();
     if (!news.gap && !news.changes.some((c) => c.kind === 'pages')) return;
     if (!await readNotes() || left()) return;
     draw();
@@ -128,7 +131,7 @@ async function reload() {
   stale = false;                 // from here on: what comes while this reads is news again
   try {
     [whole, campaign] = await Promise.all([
-      wholeLog({ own: session.isDm() ? null : characterId }), activeCampaign().catch(() => null), readNotes({ first: true })]);
+      wholeLog({ own: session.isDm() ? null : characterId }), activeCampaign().catch(() => null), readNotes({ first: true }), readKept()]);
   } catch (err) { stale = true; throw err; }
   whole = whole.filter((e) => !isAside(e));
   quests = await shownQuests(campaign).catch(() => quests);
@@ -159,7 +162,7 @@ function paint() {
   if (isPhone()) { container.replaceChildren(storyPhone(phoneParts())); catchUp(0); return; }
   const view = viewNow();
   container.innerHTML = '';
-  container.append(recapPanel(view));
+  container.append(...[keptPage(whole)].filter(Boolean), recapPanel(view));
   container.append(el('div', { class: 'chron-cols' },
     el('div', { class: 'chron-side' }, journalPanel(), lastTimePanel(), handoutsPanel(), threadsPanel(), deedsPanel()),
     timelinePanel(view)));
@@ -188,7 +191,7 @@ function phoneParts() {
     filter, filterBy: (what) => { Object.assign(filter, what); page = PAGE; draw(); },
     who: { on: hero || EVERYONE, everyone: EVERYONE, heroes: chartHeroes(getState().characters || [], story, hero ? [hero] : []),
       pick: (id) => { who = id === characterId ? null : id; page = PAGE; draw(); } },
-    deedsPanel, lastTimePanel, handoutsPanel,
+    deedsPanel, lastTimePanel, handoutsPanel, kept: keptOf(), keptPage: () => keptPage(whole),
     recapPanel: () => { const view = viewNow(); return { tonight: view.range === 'tonight' && view.hero === characterId, panel: (drawn) => recapPanel(view, drawn) }; },
     again: () => reload().catch(() => draw()),
   };

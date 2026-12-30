@@ -6252,7 +6252,7 @@ export const SUITES = [
             // to the not-offered list, where it says why.
             // The recap has a switch, which counts for what changed in the evening
             // too, and the server lists nobody else for them while that is off.
-            if (cap.contentClass === 'user' && !(['session_recap', 'what_changed'].includes(cap.id) && caps.recapAway === true)) {
+            if (cap.contentClass === 'user' && !(['session_recap', 'what_changed', 'campaign_fates'].includes(cap.id) && caps.recapAway === true)) {
               c.same(cap.providers, ['ollama'],
                 `${cap.id} carries the user's writing, so it is local-only`);
             }

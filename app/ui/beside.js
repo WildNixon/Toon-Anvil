@@ -34,6 +34,7 @@ export function putBeside(title, node) {
   if (kept) fromItsTop(kept.place);
   kept = { title, node, back: from && from !== document.body ? from : kept?.back || null, place: `beside:${puts += 1}` };
   paintAll();
+  document.dispatchEvent(new CustomEvent('side-wanted', { detail: 'beside' }));      // the desk may have its side folded (dm/columns.js)
   document.querySelector('.beside-text')?.focus({ preventScroll: true });
 }
 

@@ -102,6 +102,7 @@
       "note": "Pictures are asked for square, at the lowest quality: they are kept small."
     },
     "anthropic": {
+      "overnight": 0.5,
       "room": 800000,
       "inPerMTok": 200,
       "outPerMTok": 1000,
@@ -391,10 +392,10 @@
         "openrouter"
       ],
       "est": {
-        "inTokens": 120,
+        "inTokens": 850,
         "outTokens": 180
       },
-      "what": "Turns the name, trait, want and secret you rolled into two lines of description and one line to say aloud. It is a draft you can change.",
+      "what": "Turns the name, trait, want and secret you rolled into two lines of description and one line to say aloud. With them goes how the campaign's book is written, in a few words. Short passages of the book go along only if you let a service read your books. It is a draft you can change.",
       "insteadOf": "You get the four facts, and you find the voice yourself."
     },
     {
@@ -437,7 +438,7 @@
         "inTokens": 500,
         "outTokens": 500
       },
-      "what": "Rewrites the recap on Prep so that it reads aloud well. You ask for it, you see it first, and it only sends the words in the box.",
+      "what": "Rewrites the recap on Prep so that it reads aloud well. You ask for it, you see it first, and it only sends the words in the box and how the campaign's book is written, in a few words. Short passages of the book go along only if you let a service read your books.",
       "insteadOf": "Prep drafts the recap out of the Story by plain rules, and you edit it yourself."
     },
     {
@@ -567,10 +568,10 @@
         "openrouter"
       ],
       "est": {
-        "inTokens": 500,
+        "inTokens": 1250,
         "outTokens": 350
       },
-      "what": "On the DM's Screen, invents a monster, a magic item or the rooms of a map. A paid service gets the few words you type for it, which you see first, and never a page of your book.",
+      "what": "On the DM's Screen, invents a monster, a magic item or the rooms of a map. A paid service gets the few words you type for it, which you see first, and how the campaign's book is written, in a few words, and never a page of your book. Short passages of the book go along only if you let a service read your books.",
       "insteadOf": "A model on this computer does it too, and may read the whole scene. You can also write each one by hand."
     },
     {
@@ -589,10 +590,10 @@
         "openrouter"
       ],
       "est": {
-        "inTokens": 150,
+        "inTokens": 900,
         "outTokens": 250
       },
-      "what": "In the helper on the DM's Screen, answers a question in a few sentences. A paid service gets the words you type and nothing else. A model on this computer reads the scene that is open as well.",
+      "what": "In the helper on the DM's Screen, answers a question in a few sentences. A paid service gets the words you type and how the campaign's book is written, in a few words, and nothing else. Short passages of the book go along only if you let a service read your books. A model on this computer reads the scene that is open as well.",
       "insteadOf": "The app has a line of its own for what a scene leaves open, and rolls people, rumours and traps."
     },
     {
@@ -633,10 +634,10 @@
         "openrouter"
       ],
       "est": {
-        "inTokens": 150,
+        "inTokens": 850,
         "outTokens": 60
       },
-      "what": "Writes one small thing to say at the table: a name, an inn, a rumour, a shop sign, or a cry in a fight. It gets the kind and the few words you give it. Nothing of your campaign is sent.",
+      "what": "Writes one small thing to say at the table: a name, an inn, a rumour, a shop sign, or a cry in a fight. It gets the kind and the few words you give it. With them goes how the campaign's book is written, in a few words. Short passages of the book go along only if you let a service read your books.",
       "insteadOf": "The app has lists of its own for every kind, and rolls one with a press."
     },
     {
@@ -700,10 +701,10 @@
         "openrouter"
       ],
       "est": {
-        "inTokens": 350,
+        "inTokens": 1100,
         "outTokens": 300
       },
-      "what": "When the party does what nobody planned: three short ways it can go on. A paid service gets what you type and nothing else. A model on this computer reads the scene that is open as well.",
+      "what": "When the party does what nobody planned: three short ways it can go on. A paid service gets what you type and how the campaign's book is written, in a few words, and nothing else. Short passages of the book go along only if you let a service read your books. A model on this computer reads the scene that is open as well.",
       "insteadOf": "You write what happens next as a line of your own on the scene."
     },
     {
@@ -750,6 +751,52 @@
       },
       "what": "After a session, reads the record of the evening, with the names of your open clocks, quests and steps, and lists what changed: who knows what now, which clock moved, who changed their mind, which quest moved. Nothing is changed until you keep a line. The switch for recaps counts for it too.",
       "insteadOf": "You tick the clocks, the quests and the people yourself, on Campaign."
+    },
+    {
+      "id": "campaign_fates",
+      "title": "What became of them, a first try",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "rung": "steady",
+      "effort": "medium",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 6000,
+        "outTokens": 1200
+      },
+      "what": "At the end of a campaign, reads the record of all its evenings and writes a line on what became of each person and faction that mattered. Each line waits beside its field until you keep it, and it never touches one you wrote. The switch for recaps counts for it too.",
+      "insteadOf": "You write a line for each of them yourself, on the board Wind down."
+    },
+    {
+      "id": "campaign_check",
+      "title": "Check the whole campaign",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "evenings": true,
+      "rung": "deepest",
+      "effort": "high",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 130000,
+        "outTokens": 4000
+      },
+      "what": "Reads the whole book beside the record of every evening, and lists what does not fit: loose threads, promises nobody kept, somebody who was in one place and then in another. Each line says where it stands. When the campaign is over it also writes a first try of the last word. It reads your book and your evenings, so it stays on this computer until both switches are on: the one for books and the one for recaps.",
+      "insteadOf": "The app lists by itself what is open: quests, clocks, people met once, and what is ready to reveal and was not told."
     },
     {
       "id": "lore_readback",
@@ -826,7 +873,7 @@
       "est": {
         "images": 1
       },
-      "what": "Draws a portrait from a person's name and a few words, on your own computer or at a service you choose for it.",
+      "what": "Draws a portrait from a person's name and a few words, with the mood of the campaign's book in the app's own words, on your own computer or at a service you choose for it.",
       "insteadOf": "Without a choice from you, only your own computer draws, so no picture is ever bought by accident."
     },
     {
@@ -845,7 +892,7 @@
       "est": {
         "images": 1
       },
-      "what": "Draws a monster or a magic item that you added to a scene, from its name and look. You see the words before they go.",
+      "what": "Draws a monster or a magic item that you added to a scene, from its name and look and the mood of the campaign's book, in the app's own words. You see the words before they go.",
       "insteadOf": "Without a choice from you, only your own computer draws, so no picture is ever bought by accident."
     },
     {
@@ -864,7 +911,7 @@
       "est": {
         "images": 1
       },
-      "what": "Draws a map from the names of its rooms and puts it among the campaign's maps, hidden from the players. You see the words before they go.",
+      "what": "Draws a map from the names of its rooms and the look of the campaign's book, in the app's own words, and puts it among the campaign's maps, hidden from the players. You see the words before they go.",
       "insteadOf": "The app draws a plain map out of the list of rooms by itself, for nothing."
     },
     {

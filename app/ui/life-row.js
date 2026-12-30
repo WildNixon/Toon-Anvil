@@ -10,7 +10,7 @@
  * It asks for two things itself: how many sessions there were, and before the
  * first one, or with a book that was sent from here, whether one is being read.
  *
- * Main is a board while a campaign is brought in or got ready. Which one that is
+ * Main is a board while a campaign is brought in or got ready, and at its end. Which one that is
  * is known here too, because pressing a step of the row opens it.
  */
 
@@ -19,7 +19,7 @@ import { db } from '../core/db.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { logOf, subscribe as onEvent } from '../core/events.js';
-import { changeCampaign, listCampaigns, setActive } from '../core/campaign.js';
+import { changeCampaign, isAway, listCampaigns, setActive, toPlay } from '../core/campaign.js';
 import { pagesOf } from '../core/pages.js';
 import { nowReading, settleBooks } from '../core/shelf.js';
 import { booksAway, booksRead, onBooks } from '../core/books-read.js';
@@ -163,8 +163,7 @@ function doneScene(scene) {
 /* ------------------------------------------------------------------ */
 
 // A step that is done can be looked at again. Nothing is locked behind a later one.
-const PLACE = { 'wind-down': 'dm-screen/campaign', 'put-away': 'dm-screen/campaign' };
-const lookAt = (id) => { see(id); go(PLACE[id] || 'dm-screen/main'); };
+const lookAt = (id) => { see(id); go('dm-screen/main'); };
 
 function build() {
   const name = el('button', { type: 'button', class: 'life-camp', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'data-keep': 'life:campaign', onClick: () => menu() });
@@ -187,7 +186,7 @@ function draw() {
   host?.toggleAttribute('data-waits', waits);
   if (waits) return;
   work();
-  if (host && parts) { drawRow(); clock.draw(host, told.campaign || null); }
+  if (host && parts) { drawRow(); clock.draw(host, isAway(told.campaign) ? null : told.campaign || null); }
   const says = JSON.stringify([now.step, seen, reading && [reading.hash, reading.page, reading.job], booksRead().map((b) => b.doc)]);
   if (says === heard) return;
   heard = says;
@@ -217,13 +216,15 @@ function drawRow() {
   put(parts.words, now.next.words);
   parts.words.parentNode.title = now.next.words;
   const at = STEPS.findIndex(([id]) => id === now.step);
-  const key = JSON.stringify([at, now.night, seen]);
+  const key = JSON.stringify([at, now.night, seen, session.started()]);
   if (parts.steps.dataset.shows !== key) {
     parts.steps.dataset.shows = key;
     parts.steps.replaceChildren(...STEPS.map(([id, label], i) => el('li', { class: [i < at ? 'is-done' : i === at ? 'is-now' : '', id === seen && i !== at ? 'is-seen' : ''].join(' ').trim() || null, 'aria-current': i === at ? 'step' : null },
       i < at ? el('button', { type: 'button', title: `Look at it again: ${label}`, 'aria-pressed': String(id === seen), onClick: () => lookAt(id) }, el('span', { 'aria-hidden': 'true' }, '\u2713 '), label, el('span', { class: 'vh' }, ' (done)'))
         : i === at ? el('button', { type: 'button', title: 'Where it stands', onClick: () => lookAt(id) }, `${label}${now.night ? `, session ${now.night}` : ''}`)
-          : el('span', {}, label))));
+          // The end is the DM's word, so there it can be said. Nobody is sent on to it.
+          : id === 'wind-down' && now.step === 'play' && !session.started() ? el('button', { type: 'button', class: 'is-ahead', title: 'Is it finished?', 'aria-pressed': String(id === seen), onClick: () => lookAt(id) }, label)
+            : el('span', {}, label))));
   }
   if (parts.press.dataset.says !== now.next.button) {
     parts.press.dataset.says = now.next.button;
@@ -253,12 +254,19 @@ const DOES = {
   start: async () => { if (await startSession('screen')) go('dm-screen/main'); },
   close: async (_, c) => { if (await askAndClose(c, 'screen')) go('dm-screen/main'); },
   recap: () => writeRecap(),
+  // The end of it: modes/dm/wind-down.js.
+  wind: async (next) => { lookAt('wind-down'); const { openPart } = await import('../modes/dm/wind-down.js'); requestAnimationFrame(() => openPart(next.part)); },
+  file: async (_, c) => (await acts()).saveToFile(c),
+  away: async (_, c) => { if (await (await acts()).putAway(c)) go('dm-screen/main'); },
   tab: (next) => go(`dm-screen/${next.tab}`),
   scene: (next) => (hands() ? hands().scene(next.scene) : go('dm-screen/main')),
   foes: () => (hands() ? hands().foes() : go('dm-screen/combat')),
   fight: () => (fightHere() ? fightHere().fight() : go('dm-screen/combat')),
   turn: () => (fightHere() ? fightHere().turn() : go('dm-screen/combat')),
 };
+
+/** What is done with a campaign as a whole is seldom done, and is fetched then. */
+const acts = () => import('../modes/dm/campaign-acts.js');
 
 function showCode() {
   lookAt('get-ready');
@@ -278,12 +286,15 @@ async function act() {
    the same press does not also answer the question it brings up. */
 let held = false;
 const ELSEWHERE = 'button, a, summary, input, label, audio, video, [role=button], [role=slider], [role=tab], [tabindex="0"]';
+/** What has the focus and no use for Space: the handle between two columns, and a box that is as long as what is in it. */
+const idle = (n) => n.matches('[role=separator], [data-scroll]') && n.scrollHeight <= n.clientHeight + 1;
+const wantsSpace = (n) => { const it = n.closest?.(ELSEWHERE); return Boolean(it) && !idle(it); };
 document.addEventListener('keydown', (e) => {
   if (e.key !== ' ') { held = false; return; }
   if (e.repeat && held) { e.preventDefault(); return; }
   held = false;
   if (!shown() || host.hasAttribute('data-waits') || e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-  if (typing(e.target) || e.target.closest?.(ELSEWHERE) || document.querySelector('.sheet-backdrop, dialog[open], [role=dialog]')) return;
+  if (typing(e.target) || wantsSpace(e.target) || document.querySelector('.sheet-backdrop, dialog[open], [role=dialog]')) return;
   held = true;
   e.preventDefault();      // the page stays where it is
 });
@@ -314,13 +325,25 @@ async function menu() {
   const all = (await listCampaigns()).filter((c) => !c._error);
   if (parts.list !== list) return;
   const mine = all.find((c) => c.id === idNow());
-  const others = all.filter((c) => c !== mine);
+  const others = toPlay(all).filter((c) => c !== mine);
+  const shelf = all.filter((c) => isAway(c) && c !== mine);
   const open = session.isOpen();
+  const away = isAway(mine);
+  const press = (words, on, keep = null) => el('button', { type: 'button', 'data-keep': keep, onClick: () => { shut(true); on(); } }, words);
+  const does = (what, c) => async () => { try { await (await acts())[what](c); } catch (err) { toast(err.message || String(err), 'bad'); } };
   list.append(...[
-    mine ? el('button', { type: 'button', 'data-keep': 'life:rename', onClick: () => rename(mine) }, 'Rename') : el('button', { type: 'button', onClick: () => { shut(); DOES.begin(null, null); } }, 'Begin a campaign'),
+    away ? press('Take it out again', does('takeOut', mine), 'life:back') : null,
+    mine && !away ? el('button', { type: 'button', 'data-keep': 'life:rename', onClick: () => rename(mine) }, 'Rename') : null,
+    mine && !away ? press(now?.step === 'wind-down' ? 'Look at its end' : 'Wind it down', () => lookAt('wind-down'), 'life:wind') : null,
+    mine ? press('Save a file of it', does('saveToFile', mine), 'life:file') : el('button', { type: 'button', onClick: () => { shut(); DOES.begin(null, null); } }, 'Begin a campaign'),
     others.length ? el('p', {}, open ? 'Close the table to go to another:' : 'Go to another:') : null,
     // The players at the table are in this one.
     ...others.map((c) => el('button', { type: 'button', disabled: open || null, onClick: () => change(c) }, c.name || 'No name')),
+    shelf.length ? el('p', {}, 'Put away. You can read them:') : null,
+    ...shelf.map((c) => el('div', { class: 'life-away' }, el('button', { type: 'button', disabled: open || null, onClick: () => { shut(true); see(null); does('lookAt', c)(); } }, c.name || 'No name'),
+      el('button', { type: 'button', disabled: open || null, 'aria-label': `Take ${c.name || 'it'} out again`, onClick: () => { shut(true); see(null); does('takeOut', c)(); } }, 'Take it out again'))),
+    el('p', {}, open ? 'Close the table to open a file:' : 'From another computer, or from your shelf:'),
+    el('button', { type: 'button', disabled: open || null, 'data-keep': 'life:open-file', onClick: () => { shut(true); does('openFile')(); } }, 'Open a campaign file'),
   ].filter(Boolean));
   list.querySelector('button').focus();
 }

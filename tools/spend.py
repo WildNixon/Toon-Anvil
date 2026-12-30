@@ -125,12 +125,14 @@ def _cost_cents(kind: str, usage: dict, price: dict) -> float | None:
 
 
 def record(*, cap_id, provider, model, kind, usage, prices, est_cents=None,
-           cost_cents=None, seat="dm", not_known=False) -> dict:
+           cost_cents=None, seat="dm", not_known=False, sent=None, order=None) -> dict:
     """Append one row. Returns it, so a caller can show the cost it just paid.
 
     `cost_cents` is what the service itself says it took: it beats any table.
     `not_known`: the call went out and no answer came. The service may bill it,
     so it counts at its estimate, and the row says that nobody knows.
+    `sent`: when it went out, for a work that came back hours later: it belongs
+    to that evening. `order` is the name of that work, so it is written down once.
 
     Never raises: a ledger that can take the app down is worse than one with a
     gap in it, and the thing it is recording already happened.
@@ -142,7 +144,7 @@ def record(*, cap_id, provider, model, kind, usage, prices, est_cents=None,
     if cost_cents is not None:
         cents, measured, price = cost_cents, True, {}
     row = {
-        "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(sent)),
         "capability": cap_id,
         "provider": provider,
         "model": model,
@@ -162,6 +164,8 @@ def record(*, cap_id, provider, model, kind, usage, prices, est_cents=None,
             row[name] = usage[name]
     if not_known:
         row["notKnown"] = True
+    if order:
+        row["order"] = order
     with _lock:
         _owed.append((LEDGER, row))
         if not _write_owed():
@@ -175,6 +179,39 @@ def record(*, cap_id, provider, model, kind, usage, prices, est_cents=None,
 _lock = threading.RLock()
 _held: dict = {}
 _owed: list = []                     # rows the disk did not take yet: (ledger, row)
+# What was sent to be done overnight (tools/overnight.py, which keeps it on disk too):
+# (ledger, its name) -> (cents, when it was sent). It counts as spent until it is back. A
+# hold it is not: whoever waits for a hold to end would wait until morning.
+_aside: dict = {}
+
+
+def put_aside(name: str, cents: float, sent: float, hold=None) -> None:
+    """Count this as spent, in the place of a hold if there was one."""
+    with _lock:
+        _aside[(LEDGER, name)] = (cents, sent)
+        _held.pop(hold, None)
+
+
+def take_back(name: str, **row) -> dict | None:
+    """It is back, or nothing came of it. With a row, that is written down in the same step, and only once."""
+    with _lock:
+        try:
+            if not row or any(r.get("order") == name for r in [*rows(), *(r for _path, r in _owed)]):
+                return None
+            return record(**row, order=name)
+        finally:
+            _aside.pop((LEDGER, name), None)
+
+
+def aside(this_evening: bool = False) -> float:
+    start = time.time() - EVENING_HOURS * 3600
+    with _lock:
+        return sum(cents for (path, _name), (cents, sent) in _aside.items() if path == LEDGER and (sent >= start or not this_evening))
+
+
+def _out_now() -> str:
+    out = aside()
+    return f" {_dollars(out)} of it is for work that is out overnight." if out else ""
 
 
 def _write_owed() -> bool:
@@ -220,7 +257,7 @@ def reserve(est: float | None, most: float | None):
                 LEDGER.parent.mkdir(parents=True, exist_ok=True)
                 with LEDGER.open("ab"):          # may it be written, before the money goes
                     pass
-                spent = sum(_cents(r) for r in _read())
+                spent = sum(_cents(r) for r in _read()) + aside()
             except OSError:
                 return no("The list of what was spent cannot be written or read, so your spending cap "
                           "cannot be kept. Nothing was sent. Look at the file data/spend.jsonl.")
@@ -236,7 +273,7 @@ def reserve(est: float | None, most: float | None):
                                  "for both. Try again when it is done.")[1]
                     return None, {**refusal, "busy": True}
                 if spent + est > cap:
-                    return no("This would go over your spending cap. Raise it in Settings to carry on.")
+                    return no(f"This would go over your spending cap.{_out_now()} Raise it in Settings to carry on.")
         refusal = _evening_refusal(est, most)
         if refusal:
             return None, refusal
@@ -258,7 +295,7 @@ def _evening_refusal(est: float | None, most: float | None) -> dict | None:
     """
     limit = evening_cents()
     # What the disk did not take is not forgotten.
-    spent = _this_evening([*rows(), *(row for _path, row in _owed)])
+    spent = _this_evening([*rows(), *(row for _path, row in _owed)]) + aside(this_evening=True)
     since = f"in the last {EVENING_HOURS} hours"
     no = lambda why: {"ok": False, "overEvening": True, "eveningCents": limit, "spentCents": round(spent, 4),
                       "error": f"{why} Nothing was sent. You can raise the limit in Settings, under Helpers."}
@@ -337,7 +374,8 @@ def summary() -> dict:
     with a lot of shrugging in it.
     """
     all_rows = rows()
-    total = sum(_cents(r) for r in all_rows)
+    known, out = sum(_cents(r) for r in all_rows), aside()
+    total = known + out                  # as the cap counts it
     guessed = sum(_cents(r) for r in all_rows if r.get("centsAreEstimate"))
     by_cap: dict[str, dict] = {}
     for r in all_rows:
@@ -352,14 +390,18 @@ def summary() -> dict:
         "notKnown": sum(bool(r.get("notKnown")) for r in all_rows),
         "cents": round(total, 4),
         "estimatedCents": round(guessed, 4),
-        "estimatedShare": round(guessed / total, 3) if total else 0,
+        "estimatedShare": round(guessed / known, 3) if known else 0,
+        # Part of `cents`: what is out to be done overnight, whenever it was sent.
+        "overnight": round(out, 4),
         "byCapability": by_cap,
         "budgetCents": cap,
         # Set outside the app: Settings cannot change that one.
         "budgetOutside": outside(BUDGET_ENV),
         # serve.py keeps this from the players.
         "limits": {
-            "eveningCents": evening_cents(), "eveningSpent": round(_this_evening(all_rows), 4),
+            "eveningCents": evening_cents(), "eveningSpent": round(_this_evening(all_rows) + aside(this_evening=True), 4),
+            # Part of it: what went out to be done overnight and is not back.
+            "overnight": round(aside(this_evening=True), 4),
             "eveningOwn": _amount(EVENING_ENV) is not None, "eveningOutside": outside(EVENING_ENV),
             "pressCents": press_cents(), "pressOwn": _amount(PRESS_ENV) is not None, "pressOutside": outside(PRESS_ENV),
         },
@@ -376,7 +418,7 @@ def check_budget() -> dict | None:
     cap = budget_cents()
     if cap is None:
         return None
-    spent = sum(_cents(r) for r in rows())
+    spent = sum(_cents(r) for r in rows()) + aside()
     if spent < cap:
         return None
     # Formatted to the value rather than to a fixed width: a 0.5c cap printed
@@ -385,7 +427,7 @@ def check_budget() -> dict | None:
     return {"ok": False, "overBudget": True,
             "budgetCents": cap, "spentCents": round(spent, 4),
             "error": f"your spending cap of {fmt(cap)} is used up ({fmt(spent)} "
-                     f"spent). Raise it in Settings to carry on."}
+                     f"spent).{_out_now()} Raise it in Settings to carry on."}
 
 
 def selftest() -> int:

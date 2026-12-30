@@ -9,7 +9,7 @@
  */
 
 import { getState, sign, toast } from '../../core/store.js';
-import { changeRecord } from '../../core/db.js';
+import { changeRecord, db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { changeCampaign } from '../../core/campaign.js';
@@ -20,7 +20,8 @@ import { draftNight, nightsFor } from '../../core/recap.js';
 import { fillClock, isFull } from '../../core/strikes.js';
 import { changeSheet, linesOf, newLine } from '../../core/prep.js';
 import { noteOnce } from './book-data.js';
-import { dmThreads } from './quests.js';
+import { openThings } from '../../core/campaign-works.js';
+import { dmThreads, questsOf } from './quests.js';
 import { moveInterest, talkOn } from './social.js';
 import { clockSet } from './strikes.js';
 import { onSheet } from './tonight.js';
@@ -78,16 +79,38 @@ export function askedAbout(campaign, work, n) {
 
 const heroNames = () => new Map((getState().characters || []).map((c) => [c.id, c.name || 'A hero']));
 
-/**
- * The record of that evening, in words: the recap of it, if the DM wrote one, and all that the Story has. '' for none.
- * Of one that is too long the start is left out, and it says so.
- */
-export async function recordOf(S, night) {
-  const recap = recapsIn(S.pages).find((p) => p.night === night.n || (night.sessionId && p.sessionId === night.sessionId));
+const recapOf = (S, night) => recapsIn(S.pages).find((p) => p.night === night.n || (night.sessionId && p.sessionId === night.sessionId));
+/** The recap of an evening, if the DM wrote one, and all that the Story has. '' for none. `log`: see draftNight(). */
+async function wholeRecord(S, night, log = null) {
+  const recap = recapOf(S, night);
   const written = recap ? partsOf(recap).map((p) => p.text).join('\n\n').trim() : '';
-  const drawn = (await draftNight(night, S.campaign, heroNames(), Infinity).catch(() => null))?.text.trim() || '';
-  const all = [...new Set([written, drawn])].filter(Boolean).join('\n\n');
+  const drawn = (await draftNight(night, S.campaign, heroNames(), Infinity, log).catch(() => null))?.text.trim() || '';
+  return [...new Set([written, drawn])].filter(Boolean).join('\n\n');
+}
+/** The record of that evening, in words. Of one that is too long the start is left out, and it says so. */
+export async function recordOf(S, night) {
+  const all = await wholeRecord(S, night);
   return all.length <= MOST_RECORD ? all : `${CUT_RECORD}\n${all.slice(-MOST_RECORD).replace(/^\S*\s+/, '')}`;
+}
+
+/** Where such an evening can be looked up: its recap, else the first line of it in the Story. */
+function placeOf(S, night) {
+  const page = recapOf(S, night)?.id;
+  const { id, ts, characterId } = night.events[0] || {};
+  return page ? { page } : { id, ts, characterId };
+}
+/** All evenings that were played and have a record: [{ n, text, at }], the first one first. */
+export async function eveningsOf(S) {
+  const nights = nightsFor(await wholeLog(), S.campaign);
+  const log = await db.partyLog?.(S.campaign.id).catch(() => null);
+  const all = await Promise.all(nights.map(async (night) => ({ n: night.n, text: await wholeRecord(S, night, log || []), at: placeOf(S, night) })));
+  return all.filter((e) => e.text);
+}
+/** What the app itself has as open in the whole campaign: openThings() in core/campaign-works.js. No model is asked. */
+export async function openNow(S) {
+  const nights = nightsFor(await wholeLog(), S.campaign);
+  const whenWas = (ts) => { const night = nights.findLast((x) => String(x.events[0]?.ts || '') <= String(ts || '')); return ts && night ? { n: night.n, ...placeOf(S, night) } : null; };
+  return { nights: nights.length, items: openThings({ campaign: S.campaign, quests: questsOf(S.campaign), threads: dmThreads(nights.flatMap((x) => x.events), S.campaign), pages: S.pages, whenWas }) };
 }
 
 /** What the heroes left open that evening, and whom of the people they met. */

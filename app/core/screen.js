@@ -530,6 +530,8 @@ export function oddNumber(draft, known = '') {
   }
   return null;
 }
+/** Those numbers alone, in few words: ["DC 14", "200 gp"]. */
+export const numbersSaid = (text) => [...new Set(NUMBERS.flatMap(([kind, how]) => numbersIn(text, how).map(({ n }) => (kind === 'a DC' ? `DC ${n}` : kind === 'a price' ? `${n} gp` : `${n} hit points`))))];
 /** What a draft for this scene may say of them: what the page has, what the DM kept, and the usual DC. */
 export const numbersOf = (page, level = 1) => [`DC ${usualDc(level)}`, page ? wordsOf(page) : '', ...linesOf(page).map((l) => l.text)].join('\n');
 

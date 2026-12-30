@@ -1766,6 +1766,16 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
 .deed-stones .is-set { background: #fff; }
 
 /* The DM's word on them, at the foot of any of the DM's pages. */
+/* What a player keeps of a campaign that is over (modes/chronicle/kept.js). */
+.kept-all { display: grid; gap: 14px; margin-bottom: 14px; }
+.kept { margin: 0; }
+.kept-part { margin-top: 14px; }
+.kept-part h4 { margin: 0 0 4px; }
+.kept-word { padding-left: 14px; border-left: 4px solid var(--accent); font-size: 17px; }
+.kept-word p:last-child { margin-bottom: 0; }
+.kept-fates { list-style: none; margin: 0; padding: 0; }
+.kept-fates li { padding: 6px 0; border-top: 1px solid var(--etch); overflow-wrap: anywhere; }
+.kept-fates li:first-child { border-top: 0; }
 .deeds-desk { position: fixed; z-index: 180; left: calc(var(--side) + 14px); bottom: calc(var(--foot) + 14px); width: min(400px, calc(100vw - var(--side) - 28px));
   max-height: 60vh; overflow-y: auto; box-sizing: border-box; padding: 12px 14px; background: var(--panel); color: var(--ink);
   border: 1px solid var(--line); border-left: 5px solid var(--gold); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, .3); font-family: var(--ui); }

@@ -1,0 +1,101 @@
+# Of the Vesperine Court
+
+> Beyond the ninth terrace, where the cypresses inclined their melancholy heads above the ornamental canal, there rose the palace of the Vesperine princes, whose innumerable windows had once received the splendour of every sunset and whose galleries, though long abandoned by laughter, still preserved upon their gilded cornices the faded magnificence of a more ceremonious century. The great doors stood open, as they had stood upon every evening since the last coronation, and from within there came the fragrance of extinguished candles.
+
+It was the custom of that household, observed with unwavering solemnity through seven generations, that no traveller who arrived between the lighting of the lamps and the ringing of the vesper bell should be refused either supper or audience, and it is by virtue of this courtesy that the characters are admitted, however improbable their attire. The seneschal, an elderly gentleman of exquisite deportment named Aurelio Vantescue, conducts them through the antechamber and enquires, with infinite delicacy, whether they have been expected.
+
+The prince whom he serves has not been seen beyond his private apartments for eleven years, and the magnificence of the establishment is sustained entirely by habit, by borrowed silver, and by the affection of those servants who have not yet consented to depart. A character who examines the plate may perceive, with a successful DC 14 Intelligence (Investigation) check, that every second spoon bears the crest of a different and considerably more prosperous family.
+
+"His Serene Highness receives nobody this evening, and yet it would grieve him immeasurably to learn that you had gone away without refreshment." says Aurelio Vantescue.
+
+# The Gallery of Ancestors
+
+> Along the western gallery there hung the portraits of the departed sovereigns, each enclosed within a frame of tarnished laurel, and it seemed to those who walked beneath them that the painted countenances regarded the living not with severity but with a species of courteous disappointment. At the farthest extremity, veiled beneath a mourning cloth of violet silk, one canvas remained unfinished, and the brushes of the painter lay beside it as though he had been summoned away in the midst of a stroke.
+
+The unfinished portrait represents Isaura, the younger sister of the reigning prince, who renounced her inheritance upon the eve of her betrothal and withdrew to the ruined observatory above the gardens, from which she hath never since descended. The painter, a sentimental young man of considerable talent, was dismissed upon the following morning, and he has haunted the taverns of the lower town ever since in the expectation of being recalled.
+
+Should the characters remove the violet cloth, they discover that the face has been completed after all, by another and less accomplished hand, and that the unknown artist has given to the princess an expression of profound and unmistakable relief. The seneschal, if he is shown this circumstance, becomes silent for a considerable interval, and thereafter begs that the cloth be replaced before the prince is troubled by any rumour of it.
+
+"I have dusted that frame upon every morning of eleven years, and never until this hour did I permit myself to wonder who had been painting." says Aurelio Vantescue.
+
+# The Supper of Empty Chairs
+
+> Supper was served in the long hall beneath a ceiling whereon the constellations had been depicted in silver leaf, and although forty places had been laid with scrupulous exactitude, the guests discovered themselves to be the only company. Behind each vacant chair there waited an attendant in faded livery, who poured the wine, withdrew the untouched glass, and poured again, so that the whole assembly possessed the gravity of some forgotten sacrament.
+
+The attendants have been instructed to behave as though the hall were filled with ambassadors, and they maintain this pretence with such conscientious devotion that several among them have begun to believe it. A character who addresses one of the empty chairs with appropriate ceremony earns the immediate and lasting regard of the entire household, and the servants will afterwards contrive, by a hundred unobtrusive kindnesses, to assist that character in whatsoever enterprise is undertaken within the palace.
+
+Towards the conclusion of the meal the housekeeper, Dorotea Malvasier, whose memory encompasses three reigns, relates the history of the quarrel between the prince and his sister, although she relates it entirely as an anecdote concerning two swans. The attentive listener will understand that the brother had pledged the revenues of the southern province in order to purchase the betrothal, and that the sister, having discovered the arrangement, preferred solitude to so expensive a happiness.
+
+"The one swan, being proud, sailed to the farther shore, and the other, being prouder, pretended that the lake had always been empty." says Dorotea Malvasier.
+
+# The Private Apartments
+
+> The chamber of the prince lay beyond three successive doors, each more richly carved than the last, and when the innermost had been unfastened there was revealed an apartment of extraordinary disorder, wherein maps, unanswered petitions and the withered garlands of old festivals had accumulated about a solitary writing table. Beside the shuttered window sat Prince Leontyn, attired for a ceremony that had been postponed eleven years before.
+
+Leontyn is neither mad nor, in any ordinary understanding of the word, unhappy; he is merely incapable of commencing any undertaking until his sister has forgiven him, and he hath composed in the intervening years some four thousand letters of apology, none of which he has considered sufficiently eloquent to be delivered. He receives the characters with an abstracted benevolence, enquires after the condition of the roads, and endeavours to discover, without the indignity of asking, whether there is still a lamp in the observatory.
+
+If the characters offer to carry a letter, he is overwhelmed by gratitude and thereupon by indecision, for he cannot determine which among the four thousand ought to be chosen. A successful DC 15 Charisma (Persuasion) check, or the simple expedient of selecting one while he is speaking, resolves the difficulty. Every letter contains the same confession, and the earliest, which is also the briefest, is by far the best.
+
+"I should have written sooner, had I not been so entirely occupied in writing." says Prince Leontyn.
+
+# The Declining Gardens
+
+> The gardens descended from the terrace in a succession of neglected harmonies, where roses of forgotten cultivation had overwhelmed the balustrades, and marble divinities, dishonoured by moss, contemplated their own reflections in basins that no fountain had disturbed for a decade. The evening was exceedingly quiet, and the perfume of the overblown flowers hung upon the air with the heaviness of an unanswered question.
+
+The path unto the observatory winds for half a mile between hedges that were formerly a labyrinth, and which, having been neglected by the gardeners, have rearranged themselves according to preferences of their own. A character who walks without any particular destination arrives almost immediately, whereas one who consults a compass may wander until morning, for the labyrinth was designed by a philosopher who disapproved of haste.
+
+In the innermost court there resides a peacock of venerable age and imperious temperament, the last survivor of the royal menagerie, which will permit nobody to pass until it has been complimented. The compliment must be sincere, and it must not concern the feathers, for upon that subject the creature has already heard everything that can be said.
+
+At the foot of the observatory stair the characters encounter Benedek, the dismissed painter, who has at length discovered sufficient courage to approach the tower and insufficient courage to ascend it. He will confide, if treated with gentleness, that he did not finish the portrait, and that the thought of whoever did has tormented him more grievously than the dismissal.
+
+"Consider my position, I beseech you, for I have been supplanted by an amateur, and the amateur was right about the mouth." says Benedek.
+
+# The Observatory
+
+> The dome of the observatory had partially collapsed in some unrecorded tempest, and through the magnificent ruin of its vaulting the stars themselves appeared to have descended among the broken instruments, glimmering upon brass meridians and shattered lenses. At the centre of that desolation, wrapped in a gardener's cloak and occupied with the calculation of an eclipse, there sat a woman whose serenity rendered the surrounding devastation almost decorous.
+
+Isaura has not been imprisoned, enchanted or abandoned; she has been happy, which is an explanation that never occurred to anybody at the palace. In the solitude of eleven years she has compiled a catalogue of nine hundred stars, corrected the calendar, and painted, by moonlight and with borrowed colours, the completion of her own portrait, because the melancholy expression that Benedek had given her was a misrepresentation which she could not in conscience permit to endure.
+
+She receives the letter of her brother with composure, reads it twice, and remarks that he hath always been a better writer when he was in a hurry. She is willing to forgive him, and indeed forgave him within the first fortnight, but it had been her intention that he should ask; and having waited for so long a period, she is reluctant to deprive him of the accomplishment by descending first.
+
+The difficulty, therefore, is one of ceremony rather than of sentiment, and the characters must devise some arrangement whereby neither the brother nor the sister shall be seen to yield. The seneschal, the housekeeper, the painter and even the peacock may be enlisted, and the more elaborate the contrivance, the more agreeably it will be received by all parties.
+
+"You may inform my brother that I am at home, and that I have been at home for eleven years, and that the stair is not so very steep." says Isaura.
+
+# The Eclipse
+
+> Upon the appointed evening the entire household assembled on the uppermost terrace, bearing lanterns of coloured glass, and as the shadow advanced with majestic deliberation across the countenance of the moon, there fell upon the company a silence so profound that the distant murmur of the canal was audible to every ear. And in that borrowed darkness, when no face could be distinguished from another, two figures were observed to approach the balustrade from opposite directions.
+
+An eclipse is the only occasion, according to the ancient etiquette of the Vesperine Court, upon which precedence is suspended, since rank cannot be observed where nothing can be seen. Isaura has calculated the hour with impeccable precision, and if the characters have persuaded the prince to emerge from his apartments before the shadow is complete, the reconciliation accomplishes itself without a single word that either party might afterwards regret.
+
+Should some calamity prevent the meeting, whether the intemperance of the painter, the jealousy of the peacock or the arrival of the creditors from the southern province, then the household must await another eclipse, which by the calculation of the princess will not occur for nineteen years. The servants receive this intelligence with perfect equanimity, and begin at once to polish the lanterns.
+
+Among the creditors is one Madame Ottoline Sarabarde, a financier of formidable intelligence and unexpected tenderness, who holds the obligations of the entire province and who desires nothing so ardently as an invitation to dine. She has never in her life been received at a palace. If she is seated in one of the forty chairs and addressed as an ambassador, she will extend the loan until the end of the century.
+
+"I have purchased eleven castles, sir, and in not one of them has anybody ever offered me a chair as though it had been waiting." says Madame Ottoline Sarabarde.
+
+# The Lower Town
+
+> Beneath the hill of the palace, and separated from it by a bridge of nineteen arches, the lower town had preserved in its narrow streets the reputation of a grandeur which it could no longer afford, so that the baker displayed upon his shutter the arms of three extinguished duchies, and the very lamplighter performed his office with the deliberation of a chamberlain. Upon the evening of the characters' arrival the bells of the seven chapels were ringing, not in unison, but in a courteous and interminable succession.
+
+The inhabitants maintain toward the palace an attitude of affectionate reproach, for there is scarcely a household among them which has not at some period furnished a footman, a laundress or a trumpeter, and scarcely one which has been paid. They will speak of the prince with indulgence and of his sister with bewilderment, and they are unanimously persuaded that the entire misfortune might have been averted by a competent musician.
+
+At the inn of the Golden Pelican, whose proprietor has an unreasonable admiration for poetry, the characters may purchase tolerable wine and intolerable verses, and may there encounter the notary Casimir Oberlind, who hath in his possession the original contract of betrothal. The document contains a provision, overlooked by every party concerned, whereby the revenues of the southern province revert unto the princess herself if the marriage be not solemnised within twelve years, and eleven of these have already elapsed.
+
+"The law, my dear friends, is the only literature in which patience is invariably rewarded." says Casimir Oberlind.
+
+# The Library of Unread Volumes
+
+> The library occupied the whole of the northern pavilion, and its shelves ascended through three galleries unto a painted heaven, where cherubim of indifferent execution supported a scroll upon which the name of the founder had been obliterated by damp. Every volume had been bound in the same pale leather, and of all that immeasurable multitude, as the librarian confessed with evident embarrassment, not one had ever been opened.
+
+The founder of the collection believed that a book, like a reputation, is injured by excessive handling, and he consequently forbade that any should be read before the library was complete. It has never been complete. The librarian, Sister Philomene Averoux, has spent thirty years in the presence of the greatest assemblage of knowledge in the principality, and she possesses in consequence an extraordinary understanding of bindings.
+
+If the characters persuade her to violate the prohibition, she selects with trembling hands the smallest volume in the lowest gallery, which proves to be a treatise on the cultivation of melons, and she weeps over it with a happiness that astonishes even herself. Thereafter she can refuse them nothing, and she will conduct them to the sealed cabinet wherein the astronomical tables of the philosopher who designed the labyrinth have been preserved. With these the hour of the eclipse may be verified, and the calculation of Isaura is discovered to be more exact than that of the master by eleven seconds.
+
+"I had always imagined that they would be about something more dangerous, and yet I find that I should not exchange one melon for all the dragons in the catalogue." says Sister Philomene Averoux.
+
+# Concerning the Conclusion
+
+The adventure is concluded when the violet cloth is taken down, whether by the prince, by the painter or by some impatient character, and the portrait is acknowledged in the presence of the household. Thereupon the seneschal announces supper, precisely as he has announced it upon every other evening, and for the first time within the recollection of the younger servants there are insufficient chairs.
+
+Of treasure in the vulgar sense the palace has very little, and most of that belongs unto other families; nevertheless, the gratitude of the Vesperine Court is a possession of considerable utility, for its courtesies are remembered in distant capitals where its debts have been forgotten. The characters may thereafter present themselves at any noble household within a hundred miles and be received, if not with enthusiasm, then assuredly with ceremony.

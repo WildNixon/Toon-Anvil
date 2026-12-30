@@ -800,6 +800,8 @@ function navButton(address, label, { pic = null, cls = '' } = {}) {
   return b;
 }
 
+let awake = null;          // core/awake.js, once a DM has a table open here
+
 /**
  * The menu: five places, always in sight. At the foot of a phone, in the bar
  * at the top on a wide screen, and down the left side of the DM's desk, with
@@ -809,6 +811,8 @@ function navButton(address, label, { pic = null, cls = '' } = {}) {
  * a finger or the keyboard stays on the button it is on.
  */
 function renderNav() {
+  if (session.isDm() && session.isOpen()) awake ||= import('./core/awake.js').catch(() => null);
+  awake?.then((m) => m?.keepAwake());
   renderSeatPlaque();
   renderStanding();
   const nav = $('#modes');

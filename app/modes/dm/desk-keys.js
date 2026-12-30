@@ -16,6 +16,8 @@ import { TABS } from '../../core/screen.js';
 import { showSheet } from '../../ui/kit.js';
 import { DRAFT_KEYS, draftKey } from './draft-keys.js';
 import { ACTS, act } from './row-menu.js';
+import * as columns from './columns.js';
+import { holdKey } from './spoken-note.js';
 import { at, healsNow, inSight, leftField, mark, pick, pickedIn, rowsOf } from './picked.js';
 
 export { mark };
@@ -26,6 +28,7 @@ const click = (n) => { if (!n || n.disabled) return false; n.click(); return tru
 const button = (sel) => ({ here }) => click(here.querySelector(sel));
 
 function helper({ here }) {
+  columns.shut(false);          // it stands in the side column
   const fold = here.querySelector('[data-keep="helper:fold"]');
   if (fold?.getAttribute('aria-expanded') === 'false') fold.click();
   const to = here.querySelector('[data-keep="helper:ask"]') || fold;
@@ -56,6 +59,8 @@ export const KEYS = [
   { group: 'On every tab', keys: ['t'], says: 'Move the clock, out of a fight', by: 'ui/clock-row.js' },
   { group: 'On every tab', keys: ['/'], says: 'Find anything', run: () => click(document.querySelector('#find')) },
   { group: 'On every tab', keys: ['a'], says: 'Ask the helper', run: helper },
+  { group: 'On every tab', keys: ['b'], says: 'Fold the side column, or bring it back', run: () => columns.toggle() },
+  { group: 'On every tab', keys: ['v'], says: 'Hold it and speak a note, where whisper.cpp runs on this computer', run: ({ key }) => holdKey(key) },
   { group: 'On every tab', keys: ['?'], says: 'All the keys', run: () => { keySheet(); return true; } },
   { group: 'On every tab', keys: ['Escape'], shows: 'Esc', says: 'Close what is open', by: 'whatever is open' },
   { group: 'In a fight', keys: ['n'], says: 'Next turn', run: button('[data-keep="fight:next"]') },

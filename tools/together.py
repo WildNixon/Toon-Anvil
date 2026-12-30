@@ -15,13 +15,22 @@ whatever is left to do for one, putting back what was half written or only
 saying that it is done, is in _left, and mend() does it before anybody writes
 any record: every route that writes one calls it first.
 
+Taking a whole campaign away is the other way round (sweep). Nothing can be put
+back that is gone, so it is never taken back: all that will stand there instead
+is written first, in a folder of its own, and the last thing written there is
+the word to go on. Before that word nothing else was touched and the folder is
+thrown away. After it the rest is only done, however often it takes.
+
 The caller holds the write lock throughout, from reading the records to the
 end of run(). Nothing here knows what an effect or a trade is.
 """
 from __future__ import annotations
 
+import errno
 import json
+import os
 import re
+import shutil
 import time
 from pathlib import Path
 
@@ -92,6 +101,59 @@ def run(data: Path, ident: str, who: str, files: dict, lines: list, answer: dict
     return texts
 
 
+SWEEP, GO = "sweep-", "go.json"
+
+
+def sweep(data: Path, ident: str, new: dict, gone: list, answer=None) -> None:
+    """Put every file of `new` {"events.jsonl": write(path)} in its place and
+    remove the files of `gone`, all of it or nothing. Names are under `data`.
+
+    Raises OSError when it did not happen. Once it is decided this returns, and
+    what the disk does not let happen now is done by mend() before the next save.
+    """
+    place = folder(data) / f"{SWEEP}{ident}"
+    place.mkdir()
+    try:
+        names = {}
+        for i, (name, write) in enumerate(new.items()):
+            part = place / f"{i}.new"
+            write(part)
+            _flush(part)
+            names[f"{i}.new"] = name
+        write_whole(place / GO, json.dumps({"new": names, "gone": list(gone), "answer": answer}, ensure_ascii=False))
+    except OSError:
+        shutil.rmtree(place, ignore_errors=True)
+        raise
+    _end(place, lambda: _go_on(data, place))
+
+
+def _flush(path: Path) -> None:
+    with path.open("rb+") as fh:
+        try:
+            os.fsync(fh.fileno())
+        except OSError as err:
+            if err.errno not in (errno.EINVAL, errno.ENOTSUP):
+                raise
+
+
+def _go_on(data: Path, place: Path) -> None:
+    """Do what is left of a sweep. Done twice it is the same: what was put in its place is not in the folder any more."""
+    try:
+        plan = read_record(place / GO)
+    except (FileNotFoundError, Damaged):
+        shutil.rmtree(place, ignore_errors=True)      # it was never decided
+        return
+    for part, name in plan["new"].items():
+        try:
+            patiently((place / part).replace, data / name)
+        except FileNotFoundError:
+            pass
+    for name in plan["gone"]:
+        _remove(data / name)
+    _remove(place / GO)
+    shutil.rmtree(place, ignore_errors=True)
+
+
 def _text(path: Path) -> str | None:
     try:
         return patiently(path.read_text, "utf-8")
@@ -158,6 +220,8 @@ def finish_all(data: Path, append, there) -> int:
     """
     for path in sorted(folder(data).glob("*.json")):
         _end(path, lambda path=path: _finish(data, path, append, there))
+    for place in sorted(folder(data).glob(f"{SWEEP}*")):
+        _end(place, lambda place=place: _go_on(data, place))
     return sum(path.parent == data / "acts" for path in _left)
 
 

@@ -12,7 +12,7 @@ import { el, getState, giveBack, keepsPlace, toast } from '../../core/store.js';
 import { isFull, strikesOf } from '../../core/strikes.js';
 import { newId, partsOf } from '../../core/pages.js';
 import { peopleOf, regionOf, regionsOf } from '../../core/heights.js';
-import { DRAFT_MOST, adventuresIn, chapterOf, draftAsk, keepLine, noticedWaits, numbersOf, oddNumber, offerFor, openGaps, putDrafts, readDraft, readiness, sceneOf, screenOf, setOpens, TABS, isTab, unskipAll } from '../../core/screen.js';
+import { DRAFT_MOST, adventuresIn, chapterOf, draftAsk, keepLine, noticedWaits, numbersOf, oddNumber, offerFor, openGaps, putDrafts, wordsOf, readDraft, readiness, sceneOf, screenOf, setOpens, TABS, isTab, unskipAll } from '../../core/screen.js';
 import { prose } from '../../ui/prose.js';
 import { statTile } from '../../ui/kit.js';
 import { THINGS, ideasOf, thingsOf } from '../../core/scene-things.js';
@@ -20,12 +20,15 @@ import { FILL, canWrite, lastTrouble, priceWords, staysHere, whoDoes, writeAll, 
 import { lotStrip } from './lots.js';
 import { dealName } from '../../core/providers.js';
 import { inventOne } from './screen-things.js';
+import { along } from './voice.js';
 import { openQuests, stageQuests } from './quests.js';
 import { eventsOf } from './days.js';
 import { lineOf } from '../../core/timeline.js';
 import { goTo, bookLink, named, openOnDeck } from './shared.js';
 import { goHeight } from './heights.js';
 import { personRow } from './region.js';
+import { fits, listed, tuck, work } from './desk-fit.js';
+import { isRead } from './desk-read.js';
 import { noScene } from './screen-scene.js';
 import { go } from '../../app.js';
 import { box, btn, fine, fold, line, pick } from './screen-parts.js';
@@ -133,7 +136,7 @@ function draftWith(S, scenes) {
     .flatMap((x) => Array.from({ length: Math.ceil(x.gaps.length / DRAFT_MOST) }, (_, i) => ({ page: x.page, gaps: x.gaps.slice(i * DRAFT_MOST, (i + 1) * DRAFT_MOST) })))
     .map(({ page, gaps }) => {
       const ask = draftAsk(page, gaps, { level: S.level, about: S.root?.name || S.campaign?.name || '', form: true });
-      return { ask: { system: ask.system, prompt: ask.prompt, form: 'scene' }, from: named(page.name || 'the scene'), use: (text, made) => layDrafts(S, page, ask.gaps, text, made) };
+      return { ask: { system: ask.system, prompt: ask.prompt, form: 'scene' }, goes: along(S.campaign, FILL, { not: wordsOf(page) }), sends: `All that stands in ${page.name || 'the scene'}, and what is open in it`, from: named(page.name || 'the scene'), use: (text, made) => layDrafts(S, page, ask.gaps, text, made) };
     });
   if (!jobs.length) { toast('Nothing is open that has no draft', 'info'); return; }
   writeAll(jobs, S.redraw, 1000);
@@ -157,7 +160,7 @@ function readyBox(S) {
     now ? el('div', { class: 'strip', role: 'status' }, el('span', { class: 'grow' }, `The model writes: ${now.done} of ${now.of}`), btn('Stop', () => { now.stop = true; toast('It stops after this one'); }))
       : canWrite() || S.canFill ? el('div', {}, el('div', { class: 'btnrow' }, btn(`Draft this scene with the model${priceWords(FILL)}`, () => draftWith(S, [S.scene]), { off: !here, keep: 'scr:draft:scene' }), btn('Draft the chapter', () => S.long('chapter', { scenes: chapter.scenes, name: (chapter.top || S.scene).name }), { off: !n.open, keep: 'scr:draft:chapter' }),
         S.scenes.length > 1 && S.scenes.includes(S.scene) ? btn('Read the book for holes', () => S.long('holes'), { keep: 'scr:draft:holes' }) : null),
-        whoDoes(FILL)?.paid ? fine(`The scene goes to ${dealName(whoDoes(FILL))}. The chapter says first what it costs.`) : null,
+        whoDoes(FILL)?.paid ? fine(`The scene goes to ${dealName(whoDoes(FILL))}${along(S.campaign, FILL, { not: wordsOf(S.scene) }).leaves}. The chapter says first what it costs.`) : null,
         fold('new-things', 'Something new for this scene', el('div', { class: 'btnrow' }, Object.entries(THINGS).map(([kind, name]) => btn(`Draft a ${name}`, () => inventOne(S, kind), { keep: `scr:new:${kind}` })))),
         ideas.length ? fine(`Waiting for you: ${ideas.map((x) => x.name).join(', ')}. Monsters are on Combat, items and maps on Out of combat${onStage(S)}.`) : null)
         : el('div', {}, staysHere() ? fine('You chose this computer\'s model on the helper\'s card, so nothing here goes to a service.') : null, fine('No model runs on this computer. With one, it can draft what is open. The pages of a book go to no other computer, unless you turn that on in Settings, under Helpers.'),
@@ -229,8 +232,9 @@ function placeHead(S, desk) {
 function mapsBox(S, desk) {
   const into = desk.pinsTo(S.scene.id);
   const made = ideasOf(S.scene).some((x) => x.kind === 'map') || thingsOf(S.scene, 'map').length;
-  if (!into.length && !made) return null;
-  return box('Its map', into.slice(0, 5).map(({ map, pin }) => el('div', { class: 'desk-row' }, el('span', { class: 'grow' }, `${pin.label || 'A pin'} on ${map.name || 'the map'}`), btn('Show it on the map', () => openOnDeck(map.id, pin.id), { name: `Show ${pin.label || 'the pin'} on ${map.name || 'the map'}` }))),
+  const own = desk.mapOf?.(S.scene.mapId);
+  if (!into.length && !made && !own) return null;
+  return box('Its map', own ? el('div', { class: 'desk-row', 'data-own-map': own.id }, el('span', { class: 'grow' }, own.name || 'A map'), btn('Open the map', () => openOnDeck(own.id), { keep: 'place:map', name: `Open the map of ${S.scene.name || 'this place'}` })) : null, into.slice(0, 5).map(({ map, pin }) => el('div', { class: 'desk-row' }, el('span', { class: 'grow' }, `${pin.label || 'A pin'} on ${map.name || 'the map'}`), btn('Show it on the map', () => openOnDeck(map.id, pin.id), { name: `Show ${pin.label || 'the pin'} on ${map.name || 'the map'}` }))),
     made ? el('p', { class: 'fine' }, `The map of the scene is on Out of combat${onStage(S)}.`) : null);
 }
 
@@ -243,11 +247,18 @@ export function placeTab(S, desk) {
   const others = S.people.filter((p) => !people.includes(p));
   const of = (q) => q.placeId === S.scene.id;
   const parts = partsOf(S.scene);
-  return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, placeHead(S, desk), S.run ? null : readyBox(S),
-    box('What the book says', parts.length ? keepsPlace(`says:${S.scene.id}`, el('div', { class: 'scr-text' }, parts.flatMap((p) => (p.as === 'read' ? [el('div', { class: 'scr-aloud' }, ...prose(p.text))] : prose(p.text))))) : fine('No text on this page.'),
-      S.scene.bookPage ? fine(`Page ${S.scene.bookPage} of the book`) : null)),
-  el('div', { class: 'cockpit-rail' }, box('Its people', people.length ? people.slice(0, 8).map(personRow) : fine('Nobody is named here.'),
-    others.length ? fold('place-others', `Everybody else (${others.length})`, [...others.slice(0, MANY).map(personRow), others.length > MANY ? fine(`And ${others.length - MANY} more in the World book.`) : null]) : null),
-  mapsBox(S, desk), openQuests(S.campaign, of) ? stageQuests(S.campaign, of) : null, chaptersBox(S),
-  secrets.length ? box('What only you know', secrets.slice(0, MANY).map((p) => el('p', { class: 'scr-said' }, bookLink('pages', p.id, p.name || 'No name')))) : null));
+  // On a large screen the words of the scene stand in the column of what is read.
+  const book = isRead(S.scene.id) ? null : box('What the book says', parts.length ? keepsPlace(`says:${S.scene.id}`, el('div', { class: 'scr-text' }, parts.flatMap((p) => (p.as === 'read' ? [el('div', { class: 'scr-aloud' }, ...prose(p.text))] : prose(p.text))))) : fine('No text on this page.'),
+    S.scene.bookPage ? fine(`Page ${S.scene.bookPage} of the book`) : null);
+  const its = box('Its people', people.length ? people.slice(0, 8).map((p) => personRow(S, p)) : fine('Nobody is named here.'),
+    others.length ? fold('place-others', `Everybody else (${others.length})`, [...others.slice(0, MANY).map((p) => personRow(S, p)), others.length > MANY ? fine(`And ${others.length - MANY} more in the World book.`) : null]) : null);
+  const quests = openQuests(S.campaign, of) ? stageQuests(S.campaign, of) : null;
+  const only = secrets.length ? box('What only you know', secrets.slice(0, MANY).map((p) => el('p', { class: 'scr-said' }, bookLink('pages', p.id, p.name || 'No name')))) : null;
+  if (fits(S)) {
+    return work('place', { about: S.scene?.id, left: [placeHead(S, desk), book], right: [its, quests, mapsBox(S, desk)], folds: [
+      tuck('chapters', 'Chapters', S.chapter.top ? `${S.chapter.top.name || 'No name'}, and every other scene` : 'Every scene of the adventure', chaptersBox(S)),
+      only && tuck('secrets', 'What only you know', listed(secrets.map((p) => p.name || 'No name'), 2), only)] });
+  }
+  return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, placeHead(S, desk), S.run ? null : readyBox(S), book),
+    el('div', { class: 'cockpit-rail' }, its, mapsBox(S, desk), quests, chaptersBox(S), only));
 }

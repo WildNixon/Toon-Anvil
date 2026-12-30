@@ -25,6 +25,8 @@
   .frame .s-thing { align-items: flex-start; padding: 7px 0; min-height: 52px; }
   button.s-thing::after { content: '\203a'; align-self: center; flex: none; color: var(--muted); font: 700 18px/1 var(--ui); }
   .s-said { display: block; }
+  .frame .s-kept { gap: 12px; min-height: 52px; width: calc(100% - 20px); padding: 6px 12px; margin: 8px 10px; border: 2px solid var(--accent); border-radius: 6px; background: var(--panel); }
+  .frame .s-kept::after { content: '\203a'; align-self: center; flex: none; color: var(--muted); font: 700 18px/1 var(--ui); }
   .s-said.is-brief { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .is-notable .s-said { font-weight: 700; }
   .s-deed { display: inline-block; margin: 2px 6px 2px 0; padding: 1px 8px; border: 1px solid var(--gold); border-radius: 4px; background: var(--gold-soft); color: var(--ink); font: 700 13px/1.35 var(--ui); }

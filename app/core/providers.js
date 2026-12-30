@@ -193,13 +193,16 @@ export const letRecapsAway = (on) => change({ recapAway: on });
 /** May a service outside this computer read parts of the DM's books? Off until the DM says so. */
 export const letBooksAway = (on) => change({ booksAway: on });
 
-/** Several questions about one book, asked one after the other by the server (tools/lots.py). `body.do` is terms, start, stop or taken. */
+/**
+ * Several questions about one book, asked one after the other by the server (tools/lots.py), or sent to be done overnight
+ * (tools/overnight.py). `body.do` is terms, start, overnight, stop, taken or close.
+ */
 export const askLot = (body) => call('/api/lot', body);
-/** How far that is: the lot, null for none, or undefined when nobody said. */
-export async function lotNow() {
+/** How far they are: { lot, nights }, `lot` null for none, or undefined when nobody said. */
+export async function lotsNow() {
   try {
     const res = await fetch(`${serverBase()}/api/lot`, { headers: authHeaders() });
-    return res.ok ? (await res.json()).lot : undefined;
+    return res.ok ? await res.json() : undefined;
   } catch { return undefined; }
 }
 export const spentNow = () => tellSpent();
@@ -249,7 +252,9 @@ const same = (a, b) => JSON.stringify(terms(a) || null) === JSON.stringify(terms
  * server (and after them all that is known of who does it), which refuses when they are not the ones of that moment. The DM is
  * asked when `always`, or when the terms are not those `shown` beside the button.
  *
- * `letters` is how long the words are, for a job whose price goes by that, and
+ * `words` are what the DM reads that goes, and `too` what goes along with them: the `leaves` of along() in voice.js.
+ * `letters` is how long the words are, for a job whose price goes by that: a number, or a
+ * function of what the server says now, where it goes by a switch what is sent. And
  * `seconds` how long a sound is to be. `ask`
  * is another way to ask than the browser's own box, which cuts long words short.
  *
@@ -257,7 +262,7 @@ const same = (a, b) => JSON.stringify(terms(a) || null) === JSON.stringify(terms
  * generateText. A press dearer than the DM's limit for one is asked about a
  * second time, when the server says so.
  */
-export async function onTerms(job, send, { how = null, shown = null, words = '', always = false, letters = 0, seconds = 0, rung = null, ask: asking = null } = {}) {
+export async function onTerms(job, send, { how = null, shown = null, words = '', too = '', always = false, letters = 0, seconds = 0, rung = null, ask: asking = null } = {}) {
   let ask = always;
   for (let i = 0; i < 4; i += 1) {
     const before = cached;
@@ -267,9 +272,10 @@ export async function onTerms(job, send, { how = null, shown = null, words = '',
     // The same answer again is the same object, so that no screen is drawn for nothing.
     if (JSON.stringify(before) === JSON.stringify(caps)) cached = before;
     let deal = dealFor(caps, job, how);
-    if (rung || (deal?.paid && (letters || seconds))) {
+    const long = typeof letters === 'function' ? letters(caps) : letters;
+    if (rung || (deal?.paid && (long || seconds))) {
       try {
-        const query = new URLSearchParams({ ...(letters ? { letters } : {}), ...(seconds ? { seconds } : {}), ...(rung ? { rung } : {}) });
+        const query = new URLSearchParams({ ...(long ? { letters: long } : {}), ...(seconds ? { seconds } : {}), ...(rung ? { rung } : {}) });
         const res = await fetch(`${serverBase()}/api/providers?${query}`, { headers: authHeaders() });
         const said = await res.json();
         deal = dealFor(said, job, how);
@@ -279,7 +285,7 @@ export async function onTerms(job, send, { how = null, shown = null, words = '',
     }
     if (deal?.paid && (ask || !same(deal, shown))) {
       const yes = asking ? await asking(deal)
-        : window.confirm(`These words go to ${dealName(deal)}:\n\n${words}\n\nIt costs: ${inCents(deal.cents)}.${dealNotes(deal) ? `\n\n${dealNotes(deal)}\n\n` : ' '}Send them?`);
+        : window.confirm(`These words go to ${dealName(deal)}:\n\n${words}\n\n${too ? `With them goes ${too.replace(/^, and /, '')}.\n\n` : ''}It costs: ${inCents(deal.cents)}.${dealNotes(deal) ? `\n\n${dealNotes(deal)}\n\n` : ' '}Send them?`);
       if (!yes) {
         return { ok: false, reason: 'Nothing was sent.' };
       }
@@ -323,7 +329,7 @@ export async function tryKey(service) {
  */
 export async function generateText({
   prompt, system = null, provider = null, maxTokens = 400, temperature = 0.9,
-  capability = null, agreed = undefined, rung = undefined, form = undefined,
+  capability = null, agreed = undefined, rung = undefined, form = undefined, samples = undefined,
 } = {}) {
   if (!prompt || !String(prompt).trim()) {
     return { ok: false, reason: 'nothing to write about' };
@@ -336,6 +342,8 @@ export async function generateText({
   // by the server, because otherwise a typo would pick the privacy policy.
   return call('/api/llm', {
     prompt, system, provider, maxTokens, temperature, capability, agreed, rung, form,
+    // Passages of the DM's book, in a field of their own: the server says whether they go.
+    samples,
   }, { timeout: 130000 });     // longer than the server waits: an answer is paid for
 }
 

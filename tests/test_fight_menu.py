@@ -493,6 +493,8 @@ class TheTalk(Fight):
         self.assertIn("Nobody is on stage", page.inner_text("[data-talk-web]"))
         self.keep("scenes", talk(cast=["marl", "orla"], speaker="marl"))
         page.reload()
+        # While somebody talks the talk has the room, and the picture is behind its fold.
+        page.click("[data-keep='scr:fold:talkweb'] > summary")
         self.middle(page, "Old Marl")
         self.assertIn("On stage now", page.inner_text("[data-talk-web]"))
         page.locator("[data-talk] .talk-who button").last.click()

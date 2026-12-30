@@ -159,6 +159,9 @@ export function readFile(text, classIds = null) {
     }
     return { error: 'That file is damaged, or it is not a Toon Anvil file.' };
   }
+  if (data?.format === 'toon-anvil-campaign') {
+    return { error: 'That is a file of one campaign. Open it on the DM\'s screen: press the name of the campaign at the top, then "Open a campaign file".' };
+  }
   const backup = data?.format === BACKUP_FORMAT;
   if (!backup && data?.kind !== SANDBOX) {
     const wrong = heroProblems(data, classIds);
@@ -330,7 +333,7 @@ const INSIDE = /\]\((people|heroes|pages|maps)\/([^()[\] \n]+)\)/g;
  * it went. `ids` is old id -> new, `links` 'kind/old id' -> new. An id stands
  * alone, behind a prefix ("npc:npc-vex", also as a key) or in a link in a text.
  */
-function repoint(value, { ids, links }) {
+export function repoint(value, { ids, links }) {
   const swap = (s) => {
     const [, before, id] = /^([a-z]+[:/])?([^:/\s]+)$/.exec(s) || [];
     return ids.has(id) ? (before || '') + ids.get(id) : s;

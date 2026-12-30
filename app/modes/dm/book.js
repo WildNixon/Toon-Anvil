@@ -21,6 +21,8 @@ import {
 } from '../../core/campaign.js';
 import { standingWords } from '../../core/regard.js';
 import { drawPortrait } from '../../core/portraits.js';
+import { lookWords } from '../../core/book-voice.js';
+import { lookLine } from './voice.js';
 import { go } from '../../app.js';
 import { wantedInBook } from './shared.js';
 import { callButtons } from './callit.js';
@@ -996,14 +998,14 @@ function face(p, open) {
           drawing === p.id ? 'Drawing...' : has ? 'Draw again' : 'Draw a portrait'),
         has ? el('button', { class: 'act ghost small', onClick: () => {
           if (window.confirm(`Remove the picture of ${p.name}?`)) press(() => SAVES.people(p.id, { portrait: null }));
-        } }, 'Remove the picture') : null)));
+        } }, 'Remove the picture') : null), lookLine(campaign, 'npc_portrait')));
 }
 
 async function portray(p) {
   if (drawing) return;
   drawing = p.id;
   draw();
-  const r = await drawPortrait(p.name, [p.where && `Seen at ${p.where}`]);
+  const r = await drawPortrait(p.name, [p.where && `Seen at ${p.where}`], { look: lookWords(campaign?.voice, 'npc_portrait') });
   try {
     if (!r.ok) throw new Error(r.reason || 'No picture came back');
     await SAVES.people(p.id, { portrait: r.portrait });

@@ -383,7 +383,8 @@ above which the app asks you a second time. Both can be changed in Settings.
 
 These jobs are built: a voice for an NPC, a smoother recap, a reaction said
 another way, a draft for what a scene or a whole chapter leaves open, a look
-through the book for holes, a fight fitted to the party, a rule in plain words, a
+through the book for holes, a first try at what became of everybody when a campaign
+is over, a check of every evening against the book with a last word, a fight fitted to the party, a rule in plain words, a
 question of your own, an idea for a monster, an item or a map, a portrait, a
 picture of a monster or an item, a drawn map, and a sound. Four are marked as not
 built yet: deeper tables, lore told back in two lines, effects read out of

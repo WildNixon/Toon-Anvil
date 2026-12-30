@@ -31,11 +31,18 @@ export async function closeForTonight(campaign, via) {
     ending = await import('../dm/tonight.js')
       .then((m) => m.endPrep(campaign, { since: session.current()?.createdAt })).then((left) => ({ left }), () => null);
   }
+  // Its file into the DM's folder, if they picked one. Before the table closes too, and whatever comes of it, the table closes.
+  // Each time: at a table that would not close they may have played on.
+  let file = null;                       // what became of it, or null: no folder was picked
+  if (started && campaign) {
+    file = await import('../dm/campaign-acts.js').then((m) => m.saveInFolder(campaign))
+      .catch(() => ({ ok: false, again: true, words: "The campaign's file was not saved in your folder." }));
+  }
   const out = await session.closeTable();
   if (!out.ok) { toast(out.error || 'The table is still open. Try again.', 'bad'); return false; }
   const left = started && campaign ? ending?.left ?? false : null;
   // A table closed without a session says nothing of the one before it.
-  if (started) ended = campaign ? { campaign: campaign.id, left } : null;
+  if (started) ended = campaign ? { campaign: campaign.id, left, file } : null;
   ending = null;
   endSaid = false;
   // Nothing is played any more, so the DM's screen shows again what is open to fill.
@@ -66,6 +73,20 @@ export async function writeRecap() {
   openRecap();
 }
 
+/** The campaign's file: that it is in the folder, or why it is not. With no folder it is one press, and lies with the downloads. */
+function fileLine(campaign, redraw) {
+  const mine = ended;
+  const { file } = mine;
+  const acts = () => import('../dm/campaign-acts.js');
+  const press = async (work) => { try { await work(await acts()); } catch (err) { toast(err.message || String(err), 'bad'); } redraw(); };
+  if (!file) {
+    return el('div', { class: 'btnrow', 'data-file-line': '' }, el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'ended:file', onClick: () => press((m) => m.saveToFile(campaign)) }, "Save the campaign's file"));
+  }
+  return el('div', { 'data-file-line': '' }, el('p', {}, file.words), file.ok || !file.again ? null : el('div', { class: 'btnrow' },
+    el('button', { type: 'button', class: 'act small', 'data-keep': 'ended:folder', onClick: () => press(async (m) => { mine.file = await m.saveInFolder(campaign, { asked: true }); }) }, file.leave ? 'Allow it and save' : 'Try again'),
+    el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'ended:file', onClick: () => press(async (m) => { if (await m.saveToFile(campaign)) mine.file = null; }) }, 'Save it with the downloads')));
+}
+
 /** After a session: what is on the next sheet already, and the recap. Null when none of this campaign was closed. */
 export function endedPanel(campaign, redraw) {
   if (!recapWaits(campaign)) return null;
@@ -73,6 +94,7 @@ export function endedPanel(campaign, redraw) {
   return el('div', { class: 'panel rivets', role: 'status' }, el('h3', {}, 'That was tonight'),
     left ? el('p', {}, `${left} carried over to the next prep sheet.`) : null,
     left === false ? el('p', {}, 'Your prep sheet was not ended, so nothing is carried over yet. Press "That session is over" on Prep.') : null,
+    fileLine(campaign, redraw),
     el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: writeRecap }, 'Write the recap'),
     el('button', { class: 'act ghost', onClick: () => { ended = null; redraw(); } }, 'Not now')));
 }

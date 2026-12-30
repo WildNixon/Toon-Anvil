@@ -11,13 +11,20 @@
  * nowhere, so they cannot fall out of step with it. The last two are the DM's
  * word, on the campaign:
  *
- *   campaign.life  = { finishedAt?, putAwayAt? }
+ *   campaign.life  = { finishedAt?, putAwayAt?,
+ *                      fates?: [{ to: { kind, id }, name, words, shown }],
+ *                      lastWord?, kept?, skip?: [the steps of ENDING left out],
+ *                      fileAt?, fileMark? }
  *
- * and beside it is which sections of a book the DM filed, and as what:
+ * `putAwayAt`, `fileAt` and `fileMark` are written by the server alone
+ * (tools/ending.py). Which of the five things of the end are done is worked out
+ * in winding() below. Beside it on the campaign is which sections of a book the DM filed, and as what:
  *
  *   campaign.filed = [{ book, id, as, ref }]     `id` is sectionId() below
  *
- * A PLAYER IS SENT NEITHER: redact_campaign in tools/table.py takes both out.
+ * A PLAYER IS SENT NEITHER, but for this: of a campaign that is finished, once
+ * `kept` is on, the last word and the fates that are `shown`. player_life() in
+ * tools/table.py puts that together, and it says { over, lastWord, fates }.
  *
  * Pure: ui/life-row.js draws what lifeOf() says, and does what it names.
  */
@@ -29,6 +36,53 @@ import { longHash } from './pages.js';
 export const STEPS = [['bring-in', 'Bring in'], ['get-ready', 'Get ready'], ['play', 'Play'], ['wind-down', 'Wind down'], ['put-away', 'Put away']];
 
 const list = (x) => (Array.isArray(x) ? x : []);
+
+/* ---- the end of it ---- */
+
+/** The five things of "Wind down", in order. Each can be left out. */
+export const ENDING = ['closed', 'fates', 'word', 'kept', 'file'];
+export const FATE_LONG = 600;
+export const WORD_LONG = 8000;
+const said = (x) => typeof x === 'string' && x.trim() !== '';
+export const endOf = (campaign) => (isObject(campaign?.life) ? campaign.life : {});
+/** What the DM wrote about somebody: { to, name, words, shown }. A damaged one is none. */
+export const fatesOf = (campaign) => list(endOf(campaign).fates).filter((f) => isObject(f) && isObject(f.to) && said(f.to.id) && said(f.words));
+const sameEnd = (a, b) => a?.kind === b.kind && a?.id === b.id;
+export const fateFor = (campaign, to) => fatesOf(campaign).find((f) => sameEnd(f.to, to)) || null;
+
+/** Write down what became of one of them, on the campaign as it is saved now. Without words there is none. It may run twice. */
+export function setFate(campaign, { to, name, words, shown }) {
+  const life = endOf(campaign);
+  const one = { to: { kind: to.kind, id: to.id }, name: String(name || '').slice(0, 120), words: String(words || '').trim().slice(0, FATE_LONG), shown: shown === true };
+  const at = list(life.fates).findIndex((f) => sameEnd(f?.to, to));
+  const fates = [...list(life.fates)];
+  if (at < 0) fates.push(one); else fates[at] = one;
+  campaign.life = { ...life, fates: fates.filter((f) => said(f?.words)) };
+}
+
+/** The five, each { id, done, left }. `left`: the DM went on without it. `ended`: the last evening's recap waits. */
+export function winding(campaign, { open = false, ended = false } = {}) {
+  const life = endOf(campaign);
+  const done = { closed: !open && !ended, fates: fatesOf(campaign).length > 0, word: said(life.lastWord), kept: life.kept === true, file: said(life.fileAt) };
+  return ENDING.map((id) => ({ id, done: done[id], left: !done[id] && list(life.skip).includes(id) }));
+}
+
+/**
+ * Whose end matters: [{ to, name, kind, known, matters, had }], by how much the campaign has of them. Who has a
+ * line already (`had`) stays where they are: a list that is sorted anew while somebody writes in it moves under
+ * their hands. `people` are the campaign's. `known`: the players know there is such a one.
+ */
+export function whoMattered(campaign, people) {
+  const ends = new Map();
+  const tie = (kind, id) => ends.set(`${kind}/${id}`, (ends.get(`${kind}/${id}`) || 0) + 1);
+  const all = [...people.filter((p) => p?.id && !p._error).map((r) => ({ kind: 'people', r })), ...list(campaign?.factions).filter((f) => isObject(f) && f.id).map((r) => ({ kind: 'factions', r }))];
+  for (const { kind, r } of all) for (const t of list(r.ties)) if (isObject(t?.to)) { tie(kind, r.id); tie(t.to.kind, t.to.id); }
+  const weight = ({ kind, r }) => (ends.get(`${kind}/${r.id}`) || 0) + (kind === 'people'
+    ? (r.firstMet || r.met ? 3 : 0) + Math.min(3, Math.abs(Number(r.disposition) || 0)) : (r.public ? 3 : 0) + Math.min(3, Math.abs(Number(r.standing) || 0)));
+  return all.map((x, i) => ({ to: { kind: x.kind, id: x.r.id }, name: x.r.name || 'No name', kind: x.kind, known: x.kind === 'people' ? x.r.shown !== false : x.r.public === true, matters: weight(x), i }))
+    .map((x) => ({ ...x, had: Boolean(fateFor(campaign, x.to)) }))
+    .sort((a, b) => b.matters - a.matters || a.i - b.i).map(({ i, ...x }) => x);
+}
 
 /* ---- what came in out of a book ---- */
 
@@ -155,10 +209,16 @@ export function lifeOf({ campaign = null, pages = [], reading = null, found = nu
   // An open table with players at it comes before any other end.
   const shut = table.started ? next('the table is still open', 'Close the table', 'close') : null;
   if (life.putAwayAt) return say('put-away', shut || next('begin another campaign', 'Begin', 'begin'));
-  if (life.finishedAt) return say('wind-down', shut || next('write how it ended', 'Write it', 'recap'));
+  if (life.finishedAt) {
+    const due = winding(campaign, { open: table.open, ended }).find((x) => !x.done && !x.left)?.id;
+    if (helper && !shut) return say('wind-down', next(helper, 'See how far', 'helper'));
+    return say('wind-down', shut || { closed: ended ? next('write down how it went', 'Write the recap', 'recap') : next('the table is still open', 'Close the table', 'close'),
+      fates: next('write what became of them', 'Write it', 'wind', { part: 'fates' }), word: next('write the last word, or skip it', 'Write it', 'wind', { part: 'word' }),
+      kept: next('give the players what they keep', 'Look at it', 'wind', { part: 'kept' }), file: next('save a file of this campaign', 'Save the file', 'file') }[due] || next('all of it is done. Put the campaign away', 'Put it away', 'away'));
+  }
   const where = whereAt(campaign, pages);
   if (table.started) return say('play', playing(at, where), Math.max(1, nights));
-  if (nights) return say('play', ended ? next('write down how it went', 'Write the recap', 'recap') : next(goesOn ? `go on with session ${nights}` : `begin session ${nights + 1}`, 'Start the session', 'start'));
+  if (nights) return say('play', ended ? next('write down how it went', 'Write the recap', 'recap') : next(`${goesOn ? `go on with session ${nights}` : `begin session ${nights + 1}`}${helper ? `. Meanwhile ${helper}` : ''}`, 'Start the session', 'start'));
   // With pages to play, another book is not what comes next.
   const another = Boolean(reading || found) && !where.scenes.length;
   if (another || bookNext(campaign, pages)) return say('bring-in', bringing(at));

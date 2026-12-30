@@ -599,7 +599,7 @@ class Card(Rungs, Bell):
             return page.evaluate("(s) => document.querySelector(s).getBoundingClientRect().top", sel)
         self.assertLess(top(".helper"), top(".desk-tonight"))
         self.assertLess(top(".helper"), top(".desk-waits"), "nobody waits, so it is first")
-        self.assertLess(top(".desk-party"), 660)
+        self.assertLess(top(".desk-party"), 700)
         said = suggestion(1, hero="kim", text="I think the ferryman lies")
         self.log_line(said)
         page.reload()

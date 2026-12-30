@@ -86,10 +86,10 @@ export function draftOf({ party, before = party, names = new Map(), most = MOST 
 export const nightsFor = (log, campaign) => nightsOf(forCampaign(log, campaign.id).events)
   .map((night) => ({ ...night, sessionId: night.events.find((e) => e.sessionId)?.sessionId || null }));
 
-/** The draft of one of those nights, or null where no server says what players read. */
-export async function draftNight(night, campaign, names, most = MOST) {
+/** The draft of one of those nights, or null where no server says what players read. `log` is what db.partyLog() gave, for whoever wants many. */
+export async function draftNight(night, campaign, names, most = MOST, log = null) {
   if (!db.partyLog) return null;
-  const all = (await db.partyLog(campaign.id)).map(plain);
+  const all = (log || await db.partyLog(campaign.id)).map(plain);
   const mine = new Set(night.events.map(keyOf));
   const party = all.filter((e) => mine.has(keyOf(e)));
   const last = party.at(-1)?.ts || '';

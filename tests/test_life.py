@@ -81,8 +81,8 @@ class Worked(unittest.TestCase):
 
     def test_only_the_dm_ends_it(self):
         got = self.js("""const over = { ...c, life: { finishedAt: 'x' } }, away = { ...c, life: { finishedAt: 'x', putAwayAt: 'y' } };
-          return [at({ campaign: over, nights: 3 }), at({ campaign: over, table: { open: true, started: true } }), at({ campaign: away }), at({ campaign: { ...c, life: 'broken' }, nights: 3 })];""")
-        self.assertEqual([x[:2] for x in got], [["wind-down", "recap"], ["wind-down", "close"], ["put-away", "begin"], ["play", "start"]])
+          return [at({ campaign: over, nights: 3, ended: true }), at({ campaign: over, nights: 3 }), at({ campaign: over, table: { open: true, started: true } }), at({ campaign: away }), at({ campaign: { ...c, life: 'broken' }, nights: 3 })];""")
+        self.assertEqual([x[:2] for x in got], [["wind-down", "recap"], ["wind-down", "wind"], ["wind-down", "close"], ["put-away", "begin"], ["play", "start"]])
 
     def test_what_was_filed_is_kept_once(self):
         got = self.js("""const x = {}, a = { title: 'The March', body: 'Salt.' }; for (const as of ['lore', 'region']) l.keepFiled(x, { book: 'B', id: l.sectionId(a), as, ref: ['places', 'r'] });
