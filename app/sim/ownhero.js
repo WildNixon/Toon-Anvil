@@ -133,6 +133,7 @@ export function inFight(e, spent, book, campaign = null) {
   if (e.type === 'resource') return spent.has(String(e.name).toLowerCase());
   if (e.type === 'reaction_option' || e.type === 'action_option') return inert(e, null, campaign) !== 'all';
   if (isWritten(campaign)) {
+    if (e.requiresToggle && inert(e, null, campaign) === 'all') return false;
     if (e.type === 'advantage_rule') return leansInWritten(e);
     if (e.type === 'condition_immunity') return stopsState(e);
     if (e.type === 'friend_help' || e.type === 'hit_effect' || e.type === 'self_help') return inert(e, null, campaign) !== 'all';

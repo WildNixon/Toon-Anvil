@@ -109,7 +109,8 @@ export const INVARIANTS = [
     check: (s) => {
       const ac = s.derived.ac;
       if (!Number.isFinite(ac)) return `AC is ${ac}`;
-      if (ac < 5 || ac > 30) return `AC ${ac} outside 5-30`;
+      // Homebrew may add a good deal to the best armour of level 20: a Monk came to 31 with rules that are allowed.
+      if (ac < 5 || ac > 45) return `AC ${ac} outside 5-45`;
       return null;
     },
   },

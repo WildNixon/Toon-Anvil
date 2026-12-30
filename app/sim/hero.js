@@ -79,7 +79,10 @@ export function heroOf({ classId, subclassId, sources: rules, campaign, spells, 
 
   let kept = new Map();
   let level = 1;
-  const hero = { character, classDef, sources, own: null, mageArmor: false };
+  // The pools that a rule of homebrew pays from. What only the class pays from is spent as it was measured.
+  const theirs = own ? null : (sources.homebrew || []).find((h) => h.id === subclassId);
+  const pays = new Set((theirs?.features || []).flatMap((f) => f.effects || []).map((e) => String(e.cost?.resource || '').toLowerCase()).filter(Boolean));
+  const hero = { character, classDef, sources, own: null, mageArmor: false, brewed: (pool) => Boolean(own) || pays.has(String(pool).toLowerCase()) };
 
   const make = () => {
     const sheet = fit(derive(character, sources));

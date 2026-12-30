@@ -122,6 +122,8 @@ export function derive(character, sources = {}) {
   const subs = {};
   for (const e of byType('ability_substitution')) {
     for (const scope of e.scope || ['all']) {
+      // To attack with another ability is allowed and not demanded, so whoever is better without it goes on as before. A rule of the table is no choice.
+      if (scope === 'attack' && e._from?.origin !== 'Table rule' && (mods[e.with] ?? 0) < (mods[subs.attack?.replace === e.replace ? subs.attack.with : e.replace] ?? 0)) continue;
       subs[scope] = { replace: e.replace, with: e.with };
     }
   }

@@ -72,6 +72,10 @@ class Told(str):
     """Markup of our own, with the sheet's words in it told()."""
 
 
+# When extra dice count.
+HITS = {"on_hit": "a hit", "unarmed_hit": "an unarmed hit"}
+
+
 def told(value) -> str:
     """Words out of a hero, as words. Paragraph reads its text as markup, and
     a hero called <img src="..."> put that picture off this computer in a
@@ -226,7 +230,8 @@ def build(sheet: dict, out_path: Path) -> Path:
     if riders:
         flow.append(Paragraph(
             "Riders: " + " · ".join(
-                f"+{told(r['dice'])} {told(r.get('type'))} on {told(r.get('trigger'))}"
+                f"+{told(r['dice'])} {told(r.get('type'))} on {told(HITS.get(r.get('trigger'), r.get('trigger')))}"
+                f"{' for ' + told(r['cost']) if r.get('cost') else ''}"
                 for r in riders), st["note"]))
 
     skills = [k for k in sheet.get("skills") or [] if isinstance(k, dict)]
@@ -280,15 +285,17 @@ def build(sheet: dict, out_path: Path) -> Path:
         flow.append(Paragraph("Actions", st["h2"]))
         rows = [["Name", "Action", "Cost"]]
         for a in actions:
-            rows.append([a.get("name", ""), a.get("action", ""), a.get("cost") or "—"])
-        flow.append(grid(rows, [86 * mm, 44 * mm, 46 * mm], st,
+            # What comes after a blow takes no part of a turn, and says when it comes in a sentence.
+            does = Paragraph(told(a["does"]), st["note"]) if a.get("does") else a.get("action", "")
+            rows.append([a.get("name", ""), does, a.get("cost") or "—"])
+        flow.append(grid(rows, [56 * mm, 80 * mm, 40 * mm], st,
                          header=True, align_mono=(1, 2)))
 
     toggles = sheet.get("toggles") or []
     for t in toggles:
         flow.append(Paragraph(
             f"<b>{told(t.get('name'))}:</b> {told(' / '.join(str(o) for o in t.get('options') or []))} "
-            f"<font size=7 color='#3a4247'>(switchable)</font>", st["body"]))
+            f"<font size=7 color='#3a4247'>(switchable{', for ' + told(t['cost']) if t.get('cost') else ''})</font>", st["body"]))
 
     # --- features
     feats = [f for f in (sheet.get("features") or [])

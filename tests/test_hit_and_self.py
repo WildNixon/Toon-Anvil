@@ -7,12 +7,15 @@ is offered with its reason. Every sentence here is our own.
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from tests.test_items import NODE, ask
 from tests.test_mapping_words import READ
 from tests.test_priced_rules import PLAY, SHEET
 from tests.test_written_campaign import rules
+import extras
 
 MORE = """
 const hit = (more = {}) => ({ type: 'hit_effect', name: 'P', save: { ability: 'wis', dc: 20 }, conditions: ['frightened'], once: true, ...more });
@@ -84,6 +87,70 @@ for (const [k, e] of Object.entries({ hit: hit(), self: self({ when: 'bonus' }) 
 out.odd = [inert(hit({ conditions: ['deafened'] }), null, 'written-1'), inert(hit({ conditions: ['frightened', 'deafened'] }), null, 'written-1')];
 """)
         self.assertEqual(got, {"hit": [True, "all", None], "self": [True, "all", None], "odd": ["all", "more"]})
+
+    def test_a_weak_use_leaves_the_pool_to_a_strong_one(self):
+        """Every weak rule beside a strong one that the same pool pays for made the hero worse: nobody has to use it, and here everybody did."""
+        got = fights("""
+const cost = EMBER, o = { seeds: 8, maxLevel: 20 }; const strong = rider({ dice: '4d8', cost }), few = pool('2');
+const points = (l) => 100 * scoreWritten(play('fighter', l, o), base).composite;
+const none = play('fighter', NONE, o), base = play('fighter', [strong, few], o);
+out.strong = 100 * scoreWritten(base, none).composite > 5;
+for (const [k, l] of Object.entries({ stance: [stance({ cost: { resource: 'Embers', amount: 2 } }), { type: 'ac_bonus', value: 1, needsArmor: false, ...IN }], start: [self({ amount: '1', when: 'initiative', cost })],
+  save: [hit({ save: { ability: 'wis', dc: 5 }, conditions: ['prone'], cost })], dice: [rider({ dice: '1d4', cost })], press: [self({ amount: '1d4', when: 'bonus', cost })],
+  friend: [{ type: 'friend_help', name: 'P', gives: 'temp', amount: '1d4', to: 1, when: 'hit', cost }], blow: [{ type: 'action_option', name: 'P', action: 'bonus', expectedDamage: 2, cost }] })) {
+  const [first, last] = [points([...l, strong, few]), points([strong, ...l, few])];
+  out[k] = first > -1.5 && last > -1.5 || [first, last];
+}
+// What the pool has beyond the strong one is there for the weak one.
+const much = play('fighter', [strong, pool('20', 'long')], o), both = play('fighter', [strong, rider({ dice: '1d4', cost }), pool('20', 'long')], o);
+out.rest = both.hits > much.hits && both.spent('Embers') > much.spent('Embers');
+""")
+        self.assertEqual({k: v for k, v in got.items() if v is not True}, {})
+
+    def test_of_what_could_follow_a_hit_the_best_goes(self):
+        """The first in the list went, so a weak rule before a strong one took its place."""
+        got = fights("""
+const o = { seeds: 8, maxLevel: 20 }; const stun = (more) => hit({ save: { ability: 'wis', dc: 16 }, conditions: ['stunned'], ...more }), weak = (dc = 16) => hit({ save: { ability: 'wis', dc }, conditions: ['poisoned'] });
+const of = (l, c = 'fighter') => play(c, l, o); const better = (a, b) => scoreWritten(a, b).composite > 0;
+const alone = of([stun()]), first = of([weak(), stun()]);
+out.either = same(first, of([stun(), weak()])); out.more = better(first, alone); out.likely = better(of([weak(20), stun()]), alone);
+out.often = better(of([weak(), stun({ once: false })]), of([stun({ once: false })]));
+const slot = (dice) => rider({ dice, cost: { slot: 1 } });
+const [big, one, two] = [[slot('6d8')], [slot('6d8'), slot('1d4')], [slot('1d4'), slot('6d8')]].map((l) => of(l, 'paladin'));
+out.slot = same(one, two) && one.hits > big.hits * 0.99;
+const less = (dice) => ({ type: 'reaction_option', name: 'P', trigger: 'hit_by_attack', response: { kind: 'reduce_damage', dice } });
+out.answer = of([less('1d4'), less('4d12')]).hurt <= of([less('4d12')]).hurt * 1.01;
+""")
+        self.assertEqual({k: v for k, v in got.items() if v is not True}, {})
+
+    def test_a_stance_is_weighed_by_what_hangs_on_it(self):
+        """Who said what it takes was never entered for these, and nobody said so."""
+        got = fights("""
+const { inert, notWeighed } = await import(app + 'sim/executable.js'); const { inFight } = await import(app + 'sim/ownhero.js');
+const o = { seeds: 6 }; const none = play('fighter', NONE, o);
+const roll = (on) => ({ type: 'advantage_rule', mode: 'advantage', on });
+const less = { type: 'reaction_option', name: 'P', trigger: 'hit_by_attack', response: { kind: 'reduce_damage', dice: '4d12' } };
+for (const [k, e] of Object.entries({ temp: self({ amount: '4d12' }), heal: self({ gives: 'heal', amount: '4d12' }), attacks: roll('attack rolls'), less })) {
+  const p = play('fighter', [stance(), { ...e, ...IN }], o); out[k] = scoreWritten(p, none).composite > 0.02 && !p.broken;
+}
+const late = { hp: { type: 'hp_bonus', value: 200 }, first: { type: 'initiative_bonus', value: 5 }, start: self({ when: 'initiative' }), calm: { type: 'condition_immunity', conditions: ['Poisoned'] }, quick: roll('Initiative rolls') };
+for (const [k, e] of Object.entries(late)) {
+  const held = { ...e, ...IN };
+  const said = (at) => notWeighed({ features: [{ name: 'Ember Cloak', effects: [stance({ default: at }), held] }] }, null, null, campaign).map((x) => x.name).join();
+  out[k] = same(none, play('fighter', [stance(), held], o)) && inert(held, null, campaign) === 'all' && !inFight(held, new Set(), null, campaign) && inFight(e, new Set(), null, campaign)
+    && inert(held) === inert(e) && said('off') === 'Ember Cloak' && said('on') === '';
+}
+""")
+        self.assertEqual({k: v for k, v in got.items() if v is not True}, {})
+
+    def test_another_ability_to_attack_with_is_no_duty(self):
+        got = fights("""
+const swap = (replace, by) => ({ type: 'ability_substitution', replace, with: by, scope: ['attack'] });
+out.worse = same(play('fighter', NONE), play('fighter', [swap('str', 'int')])); out.better = play('wizard', [swap('str', 'int'), swap('dex', 'int')]).hits > 0;
+const back = (dice) => ({ type: 'reaction_option', name: 'P', trigger: 'hit_by_attack', response: { kind: 'counterattack', ...(dice ? { dice } : {}) } });
+out.dice = play('fighter', [back('9d12')]).hits > play('fighter', [back('1d4')]).hits && play('fighter', [back('1d4')]).hits > play('fighter', [back()]).hits;
+""")
+        self.assertEqual(got, {"worse": True, "better": True, "dice": True})
 
     def test_an_aura_of_advantage_on_one_kind_of_save(self):
         """Help with Dexterity saves alone is worth something, and less than help with all of them."""
@@ -290,6 +357,49 @@ console.log(JSON.stringify([
         for said in (*got[0], *got[2]):
             self.assertRegex(said, r"^Dice can only be added|is the most$")
         self.assertEqual(set(got[1] + got[3]), {""})
+
+
+    def test_a_price_a_least_and_feet_are_checked_for_every_kind(self):
+        got = ask("""
+const { effectProblems } = await import(app + 'homebrew/effects.js');
+const bad = (e) => effectProblems(e).map((p) => p.field).join();
+const help = { type: 'friend_help', gives: 'ac', amount: '1', to: 'all', when: 'always' }, act = { type: 'action_option', name: 'Cinder', action: 'bonus' }, blow = { type: 'damage_rider', trigger: 'on_hit', dice: '1d6' };
+const pool = { type: 'resource', name: 'Embers', max: 'cha' };
+console.log(JSON.stringify([
+  [[1], [null], [{}], [], [[1, 'x']], [[5, 10], [1, 30]], 0].map((feet) => bad({ ...help, feet })), ['10', 30, [[1, 10], [18, 30]]].map((feet) => bad({ ...help, feet })),
+  [{ amount: 5 }, { resource: {}, amount: 2 }, { resource: ' ', amount: 1 }, { resource: 'Embers', amount: 1.5 }, { resource: 'Embers' }].flatMap((cost) => [help, act, blow, { type: 'reaction_option', name: 'R' }].map((e) => bad({ ...e, cost }))),
+  [help, act, blow].map((e) => bad({ ...e, cost: { resource: 'Embers', amount: 2 } })), [bad({ ...blow, cost: { slot: 1 } }), bad({ ...blow, cost: { slot: 0 } }), bad({ ...act, cost: { slot: 1 } })],
+  [bad({ type: 'ac_bonus', value: 1, min: 'x' }), bad({ ...pool, min: 'x' }), bad({ ...help, min: 1.5 }), bad({ ...pool, min: 1 })]]));""")
+        self.assertEqual(set(got[0]), {"feet"})
+        self.assertEqual(set(got[1] + got[3]), {""})
+        self.assertEqual(set(got[2]), {"cost"})
+        self.assertEqual(got[4:], [["", "cost", "cost"], ["value", "max", "amount", ""]])
+
+
+@unittest.skipUnless(NODE, "needs node")
+@unittest.skipIf(extras.missing(extras.WRITE_PDF), "reportlab is not installed")
+class OnPaper(unittest.TestCase):
+    def test_the_pdf_says_the_price_and_when(self):
+        import make_pdf                                          # noqa: PLC0415
+        sheet = ask(SHEET + """
+const { sheetJson } = await import(app + 'homebrew/sheet.js');
+const cost = { resource: 'Embers', amount: 2 };
+const effects = [pool, { type: 'damage_rider', trigger: 'on_hit', dice: '1d6', damageType: 'fire', cost }, { type: 'hit_effect', save: { ability: 'wis', dc: 14 }, conditions: ['prone'], once: true, cost },
+  { type: 'toggle', key: 'ash', name: 'Ash Cloak', options: [{ key: 'off', label: 'Off' }, { key: 'on', label: 'On' }], default: 'off', endsOnRest: true, action: 'bonus', cost }];
+const brew = { id: 'b', name: 'Cinder Path', kind: 'subclass', class: 'fighter', features: [{ id: 'f', name: 'Cinder Lash', level: 3, text: 'x', effects }] };
+console.log(JSON.stringify(sheetJson(brew, 5, { classes, equipment, srdEffects, homebrew: [brew], species: [], backgrounds: [], feats: [] })));""")
+        said = []
+        real = make_pdf.Paragraph
+        make_pdf.Paragraph = lambda text, *more: said.append(text) or real(text, *more)
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                make_pdf.build(sheet, Path(d) / "a.pdf")
+        finally:
+            make_pdf.Paragraph = real
+        page = "\n".join(said)
+        self.assertIn("+1d6 fire on a hit for 2 Embers", page)
+        self.assertIn("After a hit, once a turn: WIS save, DC 14, or prone", page)
+        self.assertRegex(page, r"Ash Cloak:.*for 2 Embers")
 
 
 if __name__ == "__main__":
