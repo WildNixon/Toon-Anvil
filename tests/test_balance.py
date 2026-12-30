@@ -793,7 +793,7 @@ class OnTheScreen(Bench):
           return { by: [analysis.by, analysis.band, mine.by, mine.band], a: [analysis.composite, analysis.sibling.name, (tuned?.applied || []).map((x) => [x.from, x.to, x.at, x.compositeAfter])], again: analysis.again, check: mine.check,
             b: [mine.before, mine.against, mine.applied.map((x) => [x.from, x.to, x.at]), mine.after] }; }""", one)
         a, b = got["a"], got["b"]
-        self.assertEqual(got["by"], [{"campaign": "written-1", "measure": 2}, 0.05] * 2)
+        self.assertEqual(got["by"], [{"campaign": "written-1", "measure": 3}, 0.05] * 2)
         self.assertEqual((a[0], a[1], [x[:3] for x in a[2]]), (b[0], b[1], b[2]))
         self.assertEqual(a[2][-1][3] if a[2] else a[0], b[3])
         off = lambda n: f"{abs(n) * 100:.0f}% {'over' if n > 0 else 'under'}" if round(abs(n) * 100) else "level"  # noqa: E731

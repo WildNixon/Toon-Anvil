@@ -15,8 +15,8 @@
  * concession of the whole ingest design.
  */
 
-import { FORMULA_WORDS, oddWord } from '../core/formula.js';
-import { classFormula } from '../core/rules2024.js';
+import { FORMULA_WORDS, oddWord, resolveFormula } from '../core/formula.js';
+import { classFormula, CONDITIONS } from '../core/rules2024.js';
 import { helpPlays } from '../sim/executable.js';
 
 export { isActive, resolveFormula } from '../core/formula.js';
@@ -341,7 +341,7 @@ const DC_WORDS = (dc) => (typeof dc === 'number' ? ` DC ${dc}` : ABILITY.test(dc
 
 /** A one-line human description of an effect, for the mapping editor. */
 export function describeEffect(effect) {
-  const t = EFFECT_TYPES[effect.type];
+  const t = Object.hasOwn(EFFECT_TYPES, effect.type) ? EFFECT_TYPES[effect.type] : null;
   if (!t) return effect.type;
   switch (effect.type) {
     case 'ac_formula':
@@ -416,17 +416,42 @@ export function describeEffect(effect) {
   }
 }
 
+/** The most a sum comes to: at the first level and the last, with the lowest abilities and the highest. */
+const sumMost = (sum, columns) => Math.max(...[1, 20].flatMap((level) => [8, 20].map((score) => Math.abs(resolveFormula(sum, {
+  level, proficiencyBonus: level === 1 ? 2 : 6, columns: columns || [], abilities: Object.fromEntries(['str', 'dex', 'con', 'int', 'wis', 'cha'].map((a) => [a, score])) })))));
+const DICE = /\b\d{0,2}d(?:4|6|8|10|12|20)\b/g;
+const MOST_AT_ONCE = 500;
+/** Are the dice of a sum added, each by itself? `sum` has # for each of them. The sheet and the fights throw them and add the rest. */
+function diceAdded(sum) {
+  let [depth, sign, term] = [0, '+', ''];
+  const right = () => !term.includes('#') || (term.trim() === '#' && sign === '+');
+  for (const c of sum) {
+    if (depth === 0 && (c === '+' || c === '-')) { if (!right()) return false; [sign, term] = [c, '']; continue; }
+    depth += c === '(' ? 1 : c === ')' ? -1 : 0;
+    term += c;
+  }
+  return right();
+}
+
 /** What is wrong with "1d6 + cha", or with a number that grows by the level, or null. */
 function amountProblem(said, columns, slot) {
   if (Array.isArray(said)) {
     if (!said.length || !said.every((s, i) => Array.isArray(s) && isWhole(s[0], 1, 20) && (!i || s[0] > said[i - 1][0]))) return 'Levels from 1 to 20, the lowest first, such as "1d8, 10: 1d10"';
     return said.map(([, v]) => amountProblem(String(v), columns, slot)).find(Boolean) || null;
   }
-  const bare = String(said).replace(/\b\d{0,2}d(?:4|6|8|10|12|20)\b/g, '3').replace(/[a-z_]+/gi, (w) => (isDieColumn(w, columns) || (slot && w === 'slot') ? '3' : w));
-  return formulaProblem(bare, columns) && (/\d*d\d/.test(bare) ? 'Dice such as 1d6, 2d8 or 1d8 + cha' : formulaProblem(bare, columns));
+  if (typeof said !== 'string' && typeof said !== 'number') return 'A number, or a sum such as 1d8 + cha';
+  // `die` is what stands for dice.
+  const as = (die) => String(said).replace(DICE, die).replace(/[a-z_]+/gi, (w) => (isDieColumn(w, columns) ? die(w) : slot && w === 'slot' ? '9' : w));
+  const bare = as(() => '3');
+  const wrong = formulaProblem(bare, columns);
+  if (wrong) return /\d*d\d/.test(bare) ? 'Dice such as 1d6, 2d8 or 1d8 + cha' : wrong;
+  if (!diceAdded(as(() => '#'))) return 'Dice can only be added, such as 2d6 + 3. For twice 1d6 write 2d6';
+  const most = sumMost(as((d) => { const [n, sides] = /^\d*d\d+$/.test(d) ? d.split('d') : [1, 12]; return String((Number(n) || 1) * sides); }), columns);
+  return most > MOST_AT_ONCE ? `That can come to ${most}, and ${MOST_AT_ONCE} is the most` : null;
 }
 
-const ABILITY = /^(str|dex|con|int|wis|cha)$/;
+/** A list or a number is no word, though a pattern takes ["wis"] for "wis". */
+const ABILITY = { test: (x) => typeof x === 'string' && /^(str|dex|con|int|wis|cha)$/.test(x) };
 const DIE = /^[1-9]\d?d[1-9]\d{0,2}$/;
 /** "spark_die", or "2 spark_die". */
 const isDieColumn = (said, columns) => (columns || []).some((c) => c.kind === 'die' && c.key === /^(?:[1-9]\d? )?([a-z_]+)$/.exec(said)?.[1]);
@@ -437,10 +462,39 @@ function bonusProblem(said, most, columns) {
     return said.map(([, v]) => bonusProblem(v, most, columns)).find(Boolean) || null;
   }
   if (/^[+-]?[\d.]+$/.test(String(said).trim())) return isWhole(Number(said), 1, most) ? null : `A whole number from 1 to ${most}`;
-  return typeof said === 'string' ? formulaProblem(said, columns) : 'A number, or a sum such as pb';
+  if (typeof said !== 'string') return 'A number, or a sum such as pb';
+  const wrong = formulaProblem(said, columns);
+  const [top, ceiling] = [wrong ? 0 : sumMost(said, columns), Math.max(20, most)];
+  return wrong || (top > ceiling ? `That can come to ${top}, and ${ceiling} is the most` : null);
 }
 const MOST = { save_bonus: 5, initiative_bonus: 20, attack_bonus: 10, damage_bonus: 20, hp_bonus: 200, spell_dc: 5, speed_bonus: 120 };
 const isWhole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+
+const isWord = (x) => typeof x === 'string' && x.trim() !== '';
+const isThing = (x) => typeof x === 'object' && x !== null && !Array.isArray(x);
+const listOf = (is) => (x) => Array.isArray(x) && x.every(is);
+const isText = (x) => typeof x === 'string';
+const isSteps = listOf((s) => Array.isArray(s) && s.length === 2);
+const KNOWN_CONDITIONS = new Set(CONDITIONS.map((c) => c.toLowerCase()));
+/** How a field has to be written, by its kind in EFFECT_TYPES. A file that somebody pastes can hold anything, and the sheet reads it as it stands. */
+const SHAPES = {
+  ...Object.fromEntries(['string', 'text', 'ability', 'ability?', 'die', 'dice', 'damageType', 'damageType?', 'weaponsFor', 'unlessWorn', 'recharge', 'actionType', 'speedMode', 'profKind',
+    'rollMode', 'trigger', 'rollTable', 'reactionTrigger', 'selfGives', 'selfWhen', 'helpGives', 'helpWhen', 'helpLasts', 'stanceAction'].map((kind) => [kind, isText])),
+  ...Object.fromEntries(['abilities', 'damageTypes', 'conditions', 'conditionsLower', 'scopeList', 'profValues'].map((kind) => [kind, listOf(isWord)])),
+  save: (x) => isThing(x) && [x.ability, x.dc].every((v) => v === undefined || v === null || isText(v) || typeof v === 'number') && typeof x.ability !== 'number',
+  cost: isThing, costOrSlot: isThing,
+  response: (x) => isThing(x) && (x.dice === undefined || x.dice === null || isText(x.dice)),
+  formula: (x) => isText(x) || typeof x === 'number' || isSteps(x),
+  toggleOptions: listOf((o) => isThing(o) && isWord(o.key) && (o.label === undefined || isText(o.label))),
+  tableEntries: listOf(isThing), natNumbers: Array.isArray,
+  spellTable: (x) => isThing(x) && Object.values(x).every(listOf(isText)),
+};
+/** The fields that are there and are no such thing. */
+function misshapen(e) {
+  const { fields = {}, measured = {} } = Object.hasOwn(EFFECT_TYPES, e.type) ? EFFECT_TYPES[e.type] : {};
+  return Object.entries({ name: 'string', text: 'text', key: 'string', requiresToggle: 'string', ...fields, ...measured })
+    .filter(([field, kind]) => e[field] !== undefined && e[field] !== null && Object.hasOwn(SHAPES, kind) && !SHAPES[kind](e[field])).map(([field]) => field);
+}
 
 /**
  * What an effect lacks or has wrong: [{ field, say }], with `say` for a person.
@@ -457,8 +511,12 @@ export function effectProblems(effect, columns = []) {
     return false;
   };
   const some = (field, say) => { if (!(e[field] || []).length) bad(field, say); };
-  // A pool by its name, and a whole number of it.
-  const priced = () => { if (e.cost && !(e.cost.resource && typeof e.cost.resource === 'string' && isWhole(e.cost.amount, 1, 20))) bad('cost', 'Say what it costs and how many, 1 or more'); };
+  for (const field of misshapen(e)) bad(field, 'This is not written in a way the sheet can read');
+  if (out.length) return out;
+  // What any kind of rule may carry is checked here, once for all of them. A price is a pool by its name and a whole number of it, or a slot for a blow.
+  if (e.cost && !(e.type === 'damage_rider' && e.cost.slot !== undefined) && !(isWord(e.cost.resource) && isWhole(e.cost.amount, 1, 20))) bad('cost', 'Say what it costs and how many, a whole number from 1');
+  if (e.min !== undefined && !isWhole(e.min, 0, 20)) bad(['amount', 'max'].find((field) => e[field] !== undefined) || 'value', 'The least it gives is a whole number');
+  if (e.feet !== undefined && e.feet !== null && !(Array.isArray(e.feet) ? e.feet.length && e.feet.every((s, i) => Array.isArray(s) && isWhole(s[0], 1, 20) && Number(s[1]) > 0 && (!i || s[0] > e.feet[i - 1][0])) : Number(e.feet) > 0)) bad('feet', 'A number of feet, such as 30');
   switch (e.type) {
     case 'ac_formula':
       if (need('base', 'Say the number it starts from') && !isWhole(e.base, 1, 30)) bad('base', 'A whole number from 1 to 30');
@@ -467,7 +525,6 @@ export function effectProblems(effect, columns = []) {
     case 'save_bonus': case 'initiative_bonus': case 'attack_bonus': case 'damage_bonus': case 'hp_bonus': case 'spell_dc': case 'speed_bonus': {
       const wrong = need('value', 'Say how much') && bonusProblem(e.value, MOST[e.type], columns);
       if (wrong) bad('value', wrong);
-      if (e.min !== undefined && !isWhole(e.min, 0, 20)) bad('value', 'The least it gives is a whole number');
       if (e.abilities !== undefined && !(Array.isArray(e.abilities) && e.abilities.length && e.abilities.every((a) => ABILITY.test(a)))) bad('abilities', 'Choose at least one ability');
       if (e.weapons !== undefined && !(e.weapons && Object.hasOwn(WEAPONS_FOR, e.weapons))) bad('weapons', 'Choose which attacks');
       if (e.unless !== undefined && !Object.hasOwn(UNLESS_WORN, e.unless)) bad('unless', 'Choose what must not be worn');
@@ -509,29 +566,24 @@ export function effectProblems(effect, columns = []) {
     case 'action_option':
       need('name', 'Give it a name');
       need('action', 'Choose what it takes');
-      if (e.cost && !(e.cost.amount >= 1)) bad('cost', 'Say how many it costs, 1 or more');
       break;
     case 'damage_rider':
       if (need('dice', 'Say the dice, such as 1d6') && !/^[1-9]\d?d[1-9]\d{0,2}(\s*[+-]\s*(\d+|[1-9]\d?d[1-9]\d{0,2}))*$/i.test(e.dice)
         && classFormula(e.dice) === null && !isDieColumn(e.dice, columns)) bad('dice', 'Dice such as 1d6, 2d8 or 1d8+2');
       need('trigger', 'Choose when it counts');
-      if (e.cost?.slot === undefined) priced();
-      else if (e.cost.resource || !isWhole(e.cost.slot, 1, 9)) bad('cost', 'Say the level of the slot, from 1 to 9');
+      if (e.cost?.slot !== undefined && (e.cost.resource || !isWhole(e.cost.slot, 1, 9))) bad('cost', 'Say the level of the slot, from 1 to 9');
       break;
     case 'hit_effect':
       if (!ABILITY.test(e.save?.ability || '')) bad('save', 'Choose what the foe saves with');
       else if (e.save.dc !== undefined && e.save.dc !== 'spell' && !ABILITY.test(e.save.dc) && !isWhole(e.save.dc, 1, 30)) bad('save', 'The DC is that of the spells, an ability or a number');
-      some('conditions', 'Choose at least one condition');
+      if (!(e.conditions || []).length || !e.conditions.every((c) => KNOWN_CONDITIONS.has(c.toLowerCase()))) bad('conditions', 'Choose at least one condition');
       if (e.once !== undefined && typeof e.once !== 'boolean') bad('once', 'Yes or no');
-      priced();
       break;
     case 'self_help':
       if (need('gives', 'Choose what it gives') && !Object.hasOwn(SELF_GIVES, e.gives)) bad('gives', 'Choose what it gives');
       if (need('when', 'Choose when it happens') && !Object.hasOwn(SELF_WHEN, e.when)) bad('when', 'Choose when it happens');
       if (need('amount', 'Say how much, such as 1d6 or pb') && amountProblem(e.amount, columns)) bad('amount', amountProblem(e.amount, columns));
-      if (e.min !== undefined && !isWhole(e.min, 0, 20)) bad('amount', 'The least it gives is a whole number');
       if (e.once !== undefined && typeof e.once !== 'boolean') bad('once', 'Yes or no');
-      priced();
       break;
     case 'crit_range':
       if (need('range', 'Say the lowest roll that is critical') && !isWhole(Number(e.range), 2, 19)) bad('range', 'A whole number from 2 to 19');
@@ -562,7 +614,6 @@ export function effectProblems(effect, columns = []) {
     case 'toggle':
       need('key', 'Give it a name');
       if (!(e.options || []).length) bad('options', 'Write at least two ways it can stand', 'toggle: needs options');
-      priced();
       if (e.action !== undefined && !/^(?:bonus|action|magic|free)$/.test(e.action)) bad('action', 'Choose what it takes: a Bonus Action, an action or nothing');
       if (e.endsOnRest !== undefined && typeof e.endsOnRest !== 'boolean') bad('endsOnRest', 'Yes or no');
       break;
@@ -570,7 +621,10 @@ export function effectProblems(effect, columns = []) {
       need('on', 'Say when it happens');
       if (e.natRange && !(e.natRange.length && e.natRange.every((n) => isWhole(n, 1, 20)))) bad('natRange', 'Numbers from 1 to 20, such as 1, 2');
       break;
-    case 'reaction_option': need('name', 'Give it a name'); break;
+    case 'reaction_option':
+      need('name', 'Give it a name');
+      if (isWord(e.response?.dice) && amountProblem(e.response.dice, columns)) bad('response', amountProblem(e.response.dice, columns));
+      break;
     case 'friend_help': {
       if (need('gives', 'Choose what they get') && !Object.hasOwn(HELP_GIVES, e.gives)) bad('gives', 'Choose what they get');
       if (need('when', 'Choose when it happens') && !Object.hasOwn(HELP_WHEN, e.when)) bad('when', 'Choose when it happens');
@@ -580,10 +634,8 @@ export function effectProblems(effect, columns = []) {
       if (HELP_NEEDS.has(e.gives) && !much) bad('amount', 'Say how much, such as 1d6 or pb');
       else if (much && amountProblem(e.amount, columns, e.when === 'slot')) bad('amount', amountProblem(e.amount, columns, e.when === 'slot'));
       if (e.to !== undefined && e.to !== 'all' && (Array.isArray(e.to) || String(e.to).trim() === '' || formulaProblem(e.to, columns))) bad('to', 'A number, "all", or a sum such as pb');
-      if (e.feet !== undefined && !(Number(e.feet) > 0) && !Array.isArray(e.feet)) bad('feet', 'A number of feet, such as 30');
       if (e.abilities !== undefined && !(Array.isArray(e.abilities) && e.abilities.every((a) => ABILITY.test(a)))) bad('abilities', 'Choose at least one ability');
       if (e.lasts && !Object.hasOwn(HELP_LASTS, e.lasts)) bad('lasts', 'Choose how long it lasts');
-      if (e.cost && !(e.cost.amount >= 1 && e.cost.resource)) bad('cost', 'Say how many it costs, 1 or more');
       break;
     }
     default: break;
@@ -593,6 +645,6 @@ export function effectProblems(effect, columns = []) {
 
 /** Structural validation. Returns [] when the effect is well-formed. */
 export function validateEffect(effect, columns = []) {
-  if (!EFFECT_TYPES[effect?.type] || (effect.type === 'choice' && effect.from !== 'expertise')) return [`unknown effect type "${effect?.type}"`];
+  if (!Object.hasOwn(EFFECT_TYPES, effect?.type ?? '') || (effect.type === 'choice' && effect.from !== 'expertise')) return [`unknown effect type "${effect?.type}"`];
   return effectProblems(effect, columns).map((p) => p.code);
 }

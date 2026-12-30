@@ -66,9 +66,9 @@ export const addedDice = (atk, d) => chosen(atk, d).extras.map((x) => ` + ${x.di
 const flanking = (atk) => (ticked.has(FLANK) && melee(atk) ? flankGives(getState().tableRules) : null);
 
 /** One box. `hint` says what it needs. */
-function box({ name, dice, hint, on, off = false, more = null, onTick }) {
+function box({ name, says = name, dice, hint, on, off = false, more = null, onTick }) {
   return el('div', { class: `extra${on ? ' is-on' : ''}` },
-    el('label', {}, el('input', { type: 'checkbox', checked: on, disabled: off, 'aria-label': name,
+    el('label', {}, el('input', { type: 'checkbox', checked: on, disabled: off, 'aria-label': says,
       onChange: (e) => onTick(e.target.checked) }),
     el('span', {}, el('strong', {}, name), dice ? ` ${dice}` : '', el('small', {}, hint))), more);
 }
@@ -78,10 +78,13 @@ export function extrasBar(d, redraw) {
   own(d);
   const flip = (key) => (on) => { if (on) ticked.add(key); else ticked.delete(key); redraw(); };
   const smiting = ticked.has(SMITING) && smites(d)?.length > 0;
-  const boxes = acts.extrasFor(d).map((x) => {
+  const all = acts.extrasFor(d);
+  const boxes = all.map((x) => {
     if (x.always) return el('p', { class: 'fine' }, `${x.name} ${x.dice}: added for you ${x.when}`);
     const off = Boolean(x.off || (x.cost?.slot && smiting));
-    return box({ name: x.name, dice: x.dice, hint: off && !x.off ? 'not in the same hit as a smite: that takes a slot already' : x.when, on: ticked.has(x.key) && !off, off, onTick: flip(x.key) });
+    // Two of one feature have the same name, and their dice tell them apart.
+    const says = all.some((y) => y !== x && y.name === x.name) ? `${x.name}, ${x.dice}${x.cost ? ', with a price' : ''}` : x.name;
+    return box({ name: x.name, says, dice: x.dice, hint: off && !x.off ? 'not in the same hit as a smite: that takes a slot already' : x.when, on: ticked.has(x.key) && !off, off, onTick: flip(x.key) });
   });
 
   const flank = d.attacks.some(melee) && flankGives(getState().tableRules);
@@ -490,7 +493,8 @@ async function swingNow(atk, d, what) {
     const line = castEvent(paid.hero, spell, paid, { res: null, ask: null });
     await logAfter(line.type, line.payload, { characterId: line.characterId });
   }
-  // The rest of what was ticked and has a price: paid with the hit, as a smite is.
+  // The rest of what was ticked and has a price: paid with the roll, as a smite is. The app does not know the foe's
+  // Armor Class here, so only a natural 1 is a miss it can be sure of, and the box says so.
   const dear = res.fumble ? [] : extras.filter((x) => x.cost);
   if (dear.length) {
     let paid;
@@ -510,6 +514,6 @@ async function swingNow(atk, d, what) {
   const used = res.fumble ? [] : extras.filter((x) => x.once);
   for (const x of used) ticked.delete(x.key);
   if (res.fumble && smite) toast('A miss, so no slot was spent on the smite', 'info');
-  else if (res.fumble && extras.some((x) => x.cost)) toast('A miss, so nothing was spent on the extra dice', 'info');
+  else if (res.fumble && extras.some((x) => x.cost)) toast('A natural 1 misses, so nothing was spent on the extra dice', 'info');
   return { ...res, flank, usedUp: used.length > 0 };
 }

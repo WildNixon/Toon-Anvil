@@ -314,6 +314,7 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
 :where([data-seat='player']) .stance h4 { display: inline; }
 :where([data-seat='player']) .stance small { margin-left: 8px; font-size: 13px; color: var(--muted); }
 :where([data-seat='player']) .stance .joined { display: flex; margin-top: 6px; }
+:where([data-seat='player']) .stance .joined + small { display: block; margin: 4px 0 0; }
 
 /* ---------- abilities, skills ---------- */
 
