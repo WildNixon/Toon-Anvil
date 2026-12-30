@@ -1,62 +1,70 @@
 /**
- * Play mode - the live character sheet.
+ * The hero, on three screens: Now, Hero and Pack. They share one module since
+ * they share every roll, and only one of them is on the page at a time.
  *
  * Everything clickable rolls, and every roll logs. That is the point: the
  * Chronicle is only rich because the sheet is honest about what happened.
  */
 
-import { cap, getState, el, inWords, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
+import { cap, getState, el, inWords, listsHere, NEW_KINDS, notHere, notHereLine, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
 import { log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { askMade, byName, entriesNamed, smithy, unmade } from '../shop/magic.js';
 import { aboutItem } from '../shop/describe.js';
-import { fmt, rollOwn } from '../../core/dice.js';
+import { fmt, makesIt, roll, rollOwn } from '../../core/dice.js';
 import {
-  shortRest as engineShortRest, longRest as engineLongRest, OUTLASTS_A_NIGHT,
+  shortRest as engineShortRest, longRest as engineLongRest, nightDice, OUTLASTS_A_NIGHT,
   useSlot as engineUseSlot, slotForSpell, pickSlot, pactLeft, useRecovery,
-  suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue,
+  keeps, suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue,
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
 import { readRolls, tiltWords } from '../../core/tilts.js';
 import { bringing } from '../../core/given.js';
 import {
-  ABILITIES, ABILITY_NAMES, fromCopper, CONDITIONS, isExhaustion,
+  ABILITIES, ABILITY_NAMES, columnsOf, fromCopper, CONDITIONS, isExhaustion, subclassAt,
 } from '../../core/rules2024.js';
 import { compendiumWithCustom, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { otherSpeeds, setChoice } from '../../core/derive.js';
+import { chanceWords, checkChance } from '../../core/fight.js';
 import { canAttune, countedWords, needsAttunement } from '../../core/items.js';
 import { isVeiled, UNSAID } from '../../core/veil.js';
-import { skillLines } from '../../core/feats.js';
-import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
+import { byFace, settingsOf, shownRules } from '../../core/tablerules.js';
+import { craftsOf, skillLines, title as titled, toolFacts } from '../../core/feats.js';
+import { saveCharacter, saveWorked, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { tradesOf } from '../../ui/trade.js';
-import { tabs, askSheet } from '../../ui/kit.js';
+import { actionSheet, tabs, askSheet } from '../../ui/kit.js';
 import { abilityShape, bars, draw as chart, flask, gems } from '../../ui/charts/index.js';
 import { classOf, crest, otherClasses } from '../../ui/classes.js';
+import { art, conditionArt, itemArt, scene } from '../../ui/art.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
-import { damageKind } from '../../ui/ribbon.js';
 import { newTap, oneAtATime, secondTap } from '../../ui/taps.js';
-import { armed, rollModeBar, takeRollMode } from './rollmode.js';
+import { armed, onArmed, rollModeBar, takeRollMode } from './rollmode.js';
 import { giveSlotBack } from '../../core/casting.js';
+import { pointChoices, pointsLack, pointsOf, pointWords } from '../../core/spellcast.js';
 import { forgetTry } from './agree.js';
 import { handsButton } from './heal.js';
 import { castSpell, fontButton, otherTime, ritualButton } from './cast.js';
-import { addedDice, deathAfterAll, extrasBar, offerDice, stand, swing } from './extras.js';
+import { addedDice, deathAfterAll, extrasBar, hasMind, rollPayload, secondTry, stand, swing } from './extras.js';
 import { useRow } from './use.js';
+import { makeButton, makingPanel } from './craft.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
 import {
   LIVE_KINDS, refreshLive, refreshFeeds, railPanels, isMyTurn, liveRecord, fightWantsYou,
 } from '../../ui/components/liveside.js';
 
-export const title = 'Play';
+export const title = 'Hero';
+
+const SCREENS = ['now', 'sheet', 'pack', 'fight'];
+let screen = 'sheet';
+let room = null;            // who lays the parts out, in the encounter room (modes/fight/room.js)
 
 let container = null;
 let unsubscribe = null;
-// Which tab is open. Module-level so switching to Combat and back does not
-// lose your place; a reload starts at Overview, which is also what the UI
-// tests rely on (every frozen string lives there).
+// Which part of the Hero is open: Numbers (overview), Spells or Features. A trip to
+// another screen does not lose the place, and a reload starts at Numbers.
 let tab = 'overview';
 
 /** Roll what the hero's own numbers say, with the armed mode. */
@@ -67,26 +75,24 @@ const rollNow = (own) => rollOwn(own, takeRollMode());
  * the Chronicle, and a `roll` event for the shared dice rail - allow-listed,
  * because the event stream reaches every seat at the table. `settle` puts
  * right what hung on the total when a die is added to it, see offerDice().
+ *
+ * `more` is for this screen alone, and for secondTry(): the `dc` this player
+ * knows, whose `floor` lifted the die, and what a death save does by itself
+ * (`death`). None of it goes into an event. `hero` made the roll: another may
+ * have been picked up since.
  */
-function tellTable(kind, label, r, extra = null, why = null, because = [], settle = undefined) {
-  const card = showCard(cardModel({ label, roll: r, extra, why: [why, because.join(', ')].filter(Boolean).join(' · ') || null }));
-  offerDice(card, { kind, label, total: r.total, settle }, draw);
-  log('roll', safeRollPayload({
-    kind,
-    label,
-    faces: r.faces,
-    nat: r.nat,
-    total: r.total,
-    advantage: r.advantage,
-    disadvantage: r.disadvantage,
-    crit: r.isCrit,
-    fumble: r.isFumble,
-  }));
+function tellTable(kind, label, r, extra = null, why = null, because = [], settle = undefined, { dc = null, floor = null, death = null, hero = getState().characterId } = {}) {
+  const as = death ? 'death' : kind;
+  const said = { label, extra, why: [why, because.join(', ')].filter(Boolean).join(' · ') || null, kind: as, dc: death ? null : dc, floor,
+    byFace: byFace(getState().tableRules, as) };
+  const card = showCard(cardModel({ ...said, roll: r }), hero);
+  secondTry({ card, hero, kind, label, roll: r, settle, dc, floor, said, ...death }, draw);
+  log('roll', rollPayload(kind, label, r, as), { characterId: hero });
 }
 
-function showCard(model) {
+function showCard(model, hero = getState().characterId) {
   const card = pushRollCard(model);
-  const seat = session.colourOf(getState().characterId);
+  const seat = session.colourOf(hero);
   if (!seat) return card;
   card.dataset.colour = seat;
   // A crit's gold border outranks identity - the moment beats the seat.
@@ -110,11 +116,20 @@ function breakdown(parts) {
 let drawn = null;           // the last root render() finished drawing
 let redrawRail = null;      // renews the side panels and leaves the hero alone
 
-export async function render(root) {
+export const render = (root) => renderAs(root, 'sheet');
+
+/** Is one of the three still on the page? */
+const shown = () => SCREENS.includes(container?.dataset.rendered);
+
+export async function renderAs(root, which, own = null) {
+  screen = which;
+  room = own;
   container = root;
   // The sheet is up already, and the hero in hand may be newer than it. The
   // side panels are read below, and a mark or a wound does not wait for them.
   if (drawn?.isConnected) { draw(); drawn = root; }
+  // They come from another screen. An ability allowed for one check was for that moment.
+  else instead = '';
 
   // Redraw when the DM moves the fight on. Drop the previous listener
   // first: this mode is re-rendered on every mode switch, and stacking
@@ -125,10 +140,10 @@ export async function render(root) {
   // nobody: a save that was asked never came, and one that was settled stayed.
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe(LIVE_KINDS, async (news) => {
-    if (container?.dataset.rendered !== 'sheet') {
+    if (!shown()) {
       unsubscribe?.(); unsubscribe = null; return;
     }
-    if (live.onlyEvents(news)) { refreshFeeds(container); return; }
+    if (live.onlyEvents(news)) { refreshFeeds(container); countRests(); return; }
     await refreshLive(news).catch(() => {});
     // Only the side panels: the hero's own numbers move when the hero or the
     // table does, and the shell renders this screen again for both (app.js).
@@ -177,121 +192,72 @@ async function readOwnSpells() {
 }
 
 /**
- * The sheet, and beside it the table it is being played at.
+ * The hero, and beside them the table they are played at.
  *
- * The character and the fight used to be two screens, so the cause of a
- * thing and its effect were never visible together - you rolled here and
- * walked to Party to find out what it did. The rail fixes that by carrying
- * the live table alongside, the same shape the DM's Stage already uses.
- *
- * The rail is appended AFTER the character, always. The gym reads the first
- * `main input[type=number]` as the damage field and uses "Adjust HP" to
- * know this screen is loaded; putting anything with a number input above
- * the vitals breaks four flows at once. On a phone the fight belongs on top
- * when it is your turn - that is done with CSS `order`, never by moving it
- * up the document.
+ * On a wide screen the live table stands beside all three. On a phone only Now
+ * has it, above the rest, and the other two are the hero alone (.hero-only in
+ * design.css): the mark in the menu says when Now is wanted.
  */
-function draw() { keeping(container, paint); }
+function draw() { if (shown()) keeping(container, paint); }
 
 function paint() {
   const { character, derived } = getState();
   container.innerHTML = '';
   redrawRail = null;
   effectsAt = null;
+  // Who only watches has the fight all the same.
+  if (room) {
+    container.append(room({ d: character && derived, character, redraw: draw, actBar, spendPanel, hpFlask, deathPanel, focusLine, effectsPanel, keptFailures, conditionsFold, checkParts, inspire, restButtons, houseRulesLine }));
+    redrawRail = draw;
+    return;
+  }
   if (!character || !derived) {
-    container.append(el('div', { class: 'empty' },
+    container.append(el('div', { class: 'empty' }, scene('empty', 'no-hero'),
       'No character selected. Build one first.'));
     container.append(el('div', { class: 'btnrow' },
       el('button', { class: 'act', onClick: () => go('build') }, 'Go to Build')));
     return;
   }
 
-  // The cockpit: the character in the middle, the table beside it. At 980px
-  // and below the grid collapses to one column and the rail falls under the
-  // sheet, which is the phone case and the common one.
-  const cockpit = el('div', { class: 'cockpit' });
+  const cockpit = el('div', { class: screen === 'now' ? 'cockpit is-now' : 'cockpit hero-only' });
   const main = el('div', { class: 'cockpit-main' });
   const rail = el('div', { class: 'cockpit-rail' });
   cockpit.append(main, rail);
   container.append(cockpit);
 
-  // Overview keeps everything a turn needs - vitals, attacks, what can be
-  // spent, abilities, skills - so mid-fight play never crosses a tab.
-  main.append(tabs({
-    items: [
-      { id: 'overview', label: 'Overview' },
-      { id: 'spells', label: 'Spells' },
-      { id: 'features', label: 'Features' },
-      { id: 'inventory', label: 'Inventory' },
-    ],
-    active: tab,
-    onSelect: (id) => { tab = id; draw(); },
-  }));
+  // What this screen does not have of the hero is not counted, and not written down.
+  const gone = notHere(character, listsHere(), getState().homebrew);
+  if (gone.length) {
+    main.append(el('p', { class: 'panel said not-here' },
+      `${notHereLine(gone)} Hit points are left as they were until ${gone.length > 1 ? 'they are' : 'it is'}.`));
+  }
 
-  // Armed is armed wherever you are: the act bar and the spells roll from
-  // other tabs, and advantage nobody can see is a wrong roll.
-  if (tab !== 'overview' && armed()) main.append(rollModeBar());
-  // So is a save that is due.
-  if (tab !== 'overview' && savesDue(character).length) main.append(focusLine(derived));
+  if (derived.missing) {
+    main.append(el('p', { class: 'panel said not-here' }, `${inWords(derived.missing.map((m) => `${m.from} (${m.word})`))} ${derived.missing.length > 1 ? 'name numbers' : 'names a number'} that the class does not have any more, so what rests on ${
+      derived.missing.length > 1 ? 'them' : 'it'} is not counted. The DM can put it right under Homebrew.`));
+  }
 
+  const playing = session.isOpen() && !session.isDm();
   // Beside the sheet there is a column, and out of a fight it is empty.
-  const roomy = tab === 'overview' && window.matchMedia('(min-width: 981px)').matches
-    && !(session.isOpen() && !session.isDm());
+  const roomy = !playing && window.matchMedia('(min-width: 981px)').matches;
+  // Armed is armed wherever you are: advantage nobody can see is a wrong roll.
+  // So is a save that is due.
+  const due = () => (savesDue(character).length ? focusLine(derived) : '');
 
-  if (tab === 'overview') {
-    // A waiting grant is the one piece of DM state a player must not miss.
-    const cap = session.isOpen() && !session.isDm()
-      ? session.myGrant(character.id) : null;
-    if (cap !== null) {
-      main.append(el('div', { class: 'panel accent rivets' },
-        el('span', { class: 'lvl accent' }, 'Level up'),
-        el('p', { class: 'said' },
-          `The DM has granted a level-up - you can reach level ${cap}.`),
-        el('button', { class: 'act', onClick: () => go('build') }, 'To the forge')));
-    }
-    // Nothing with a number input may come before the damage field, which is
-    // on the hero's own panel: the first one on this screen is the damage.
-    // What is on them comes first. What they hold for others can wait below.
-    const laid = effectsPanel();
-    const first = character.effects?.some((e) => !e.over);
-    main.append(...(first ? [laid, heroPanel(derived)] : [heroPanel(derived), laid]));
-    // What is still to be chosen can wait for a quiet moment, and an attack
-    // cannot, so it stands below the attacks with a way down to it.
-    const undecided = choicesPanel(derived, skillLines(character, derived, getState().compendium?.classes));
-    if (undecided) {
-      undecided.id = 'still-to-choose';
-      main.append(el('button', { class: 'act ghost small to-choose', type: 'button',
-        onClick: () => undecided.scrollIntoView({ block: 'start' }) }, 'You have choices still to make'));
-    }
-    main.append(rollModeBar());
-    main.append(el('div', { class: 'play-columns' },
-      el('div', {}, attacksPanel(derived), spendPanel(derived), defencesPanel(derived)),
-      el('div', {}, abilitiesPanel(derived), skillsPanel(derived))));
-    main.append(...subclassPanels());
-    if (undecided) main.append(undecided);
-    if (!roomy) main.append(tonightFold(derived));
-  } else if (tab === 'spells') {
-    // A feat that brings spells brings none until they are picked.
-    const asked = choicesPanel({ choices: derived.choices.filter((c) => SPELL_PICK.test(c.key)) });
-    if (asked) main.append(asked);
-    if (derived.spellcasting) main.append(spellPanel(derived));
-    else if (!asked) {
-      main.append(el('div', { class: 'empty' },
-        'No spells here: this hero gets by without them.'));
-    }
-  } else if (tab === 'features') {
-    // What you can DO goes above what you can read. Features was the
-    // thinnest tab in the app - prose and nothing else - while the things
-    // that prose describes were derived and never rendered.
-    const kit = kitPanel(derived);
-    if (kit) main.append(kit);
-    const ready = readinessPanel(derived);
-    if (ready) main.append(ready);
-    const made = madeChoicesPanel(derived);
-    if (made) main.append(made);
-    main.append(featuresPanel(derived));
+  if (screen === 'now') paintNow(main, character, derived);
+  else if (screen === 'pack') {
+    if (armed()) main.append(rollModeBar());
+    main.append(due(), inventoryPanel(derived));
   } else {
-    main.append(inventoryPanel(derived));
+    main.append(tabs({
+      items: [{ id: 'overview', label: 'Numbers' }, { id: 'spells', label: 'Spells' }, { id: 'features', label: 'Features' }],
+      active: tab,
+      onSelect: (id) => { tab = id; draw(); },
+    }));
+    if (tab !== 'overview') main.append(armed() ? rollModeBar() : '', due());
+    if (tab === 'overview') paintNumbers(main, character, derived);
+    else if (tab === 'spells') paintSpells(main, derived);
+    else main.append(...[kitPanel(derived), readinessPanel(derived), madeChoicesPanel(derived), featuresPanel(derived)].filter(Boolean));
   }
 
   // The rail. Which panels exist is railPanels' business - it omits the
@@ -304,24 +270,108 @@ function paint() {
   // imported BY it, and a cycle between them is how a rail ends up rendering
   // a half-initialised sheet.
   const fillRail = () => {
-    rail.replaceChildren(...railPanels(draw, { act: actBar }));
-    if (roomy) rail.append(tonightFold(getState().derived, true));
-    // On a narrow screen the rail paints above the character while the turn
-    // is yours - see .cockpit.turn-first. Still after it in the document.
-    // So does a save the DM asks for: the whole table is waiting on that too.
+    rail.replaceChildren(...railPanels(draw, { act: actBar, now: screen === 'now' }));
+    if (roomy && screen !== 'pack') rail.append(tonightFold(getState().derived, true));
+    // While the turn is yours, or the DM waits for your save.
     cockpit.classList.toggle('turn-first', session.isOpen() && !session.isDm() && fightWantsYou());
   };
   fillRail();
-  redrawRail = () => keeping(rail, fillRail);
+  redrawRail = () => {
+    // What you can do on Now changes with the turn, and that stands in the middle.
+    if (screen === 'now') draw(); else keeping(rail, fillRail);
+  };
+}
+
+/** A waiting grant is the one word of the DM that a player must not miss. */
+function grantPanel(character) {
+  const upTo = session.isOpen() && !session.isDm() ? session.myGrant(character.id) : null;
+  return upTo === null ? '' : el('div', { class: 'panel accent rivets' }, el('span', { class: 'lvl accent' }, 'Level up'),
+    el('p', { class: 'said' }, `The DM has granted a level-up - you can reach level ${upTo}.`),
+    el('button', { class: 'act', onClick: () => go('build') }, 'To the forge'));
+}
+
+/** Failures the table keeps on a hero who is up again. Nothing where it does not, or while there are none. */
+function keptFailures(d) {
+  const kept = d.hp.current > 0 && d.deathSaves?.keep && keeps(settingsOf(getState().tableRules, 'dying')) ? d.deathSaves.failures : 0;
+  return kept ? el('p', { class: 'hero-note is-bad' },
+    `${kept} failed death save${kept === 1 ? '' : 's'} still count${kept === 1 ? 's' : ''}, until a ${d.deathSaves.keep} rest.`) : '';
+}
+
+/** The two rests, as many of the short one as the table allows, and what is left of them. */
+function restButtons(heroId, look = 'act ghost') {
+  const short = el('button', { type: 'button', class: look, onClick: () => rest('short') }, 'Short rest');
+  const most = restRule()?.shortRests || 0;
+  countRests = () => {};
+  return [short, el('button', { type: 'button', class: look, onClick: () => rest('long') }, 'Long rest'), most ? restsLeft(heroId, most, short) : null];
+}
+
+/** Your turn and the fight are in the rail. This is the rest: what a hero can do now, and what is on them. */
+function paintNow(main, character, d) {
+  const fighting = session.isOpen() && !session.isDm() && Boolean(liveRecord()?.combatants?.length);
+  if (fighting && liveRecord().started) main.append(el('button', { type: 'button', class: 'act to-room', onClick: () => go('fight') }, 'To the encounter room'));
+  main.append(grantPanel(character));
+  if (d.hp.max > 0) main.append(el('div', { class: 'panel rivets hero-hp is-now' }, hpFlask(d)));
+  if (d.hp.current === 0 && d.hp.max > 0) main.append(el('div', { class: 'panel rivets' }, deathPanel(d)));
+  main.append(effectsPanel(), keptFailures(d));
+  if (d.concentration || character.concentrationLast) main.append(focusLine(d));
+  for (const { name, text } of d.condition.lines) main.append(el('p', { class: 'hero-note is-bad condition-note' }, el('strong', {}, `${name}: `), text));
+  main.append(rollModeBar());
+  if (!(fighting && isMyTurn())) main.append(actBar({ mine: false }) || '');
+  main.append(spendPanel(d));
+  const quiet = el('div', { class: 'panel rivets quiet' }, conditionsFold(d));
+  if (!fighting) {
+    const [short, long, left] = restButtons(character.id);
+    quiet.append(el('div', { class: 'eyebrow' }, 'A quiet moment'), el('div', { class: 'btnrow' }, short, long,
+      el('button', { type: 'button', class: 'act ghost', 'data-keep': 'inspire', onClick: () => inspire(!character.inspiration) },
+        character.inspiration ? 'Use your Inspiration' : 'Gain Inspiration')), left || '');
+  }
+  main.append(quiet);
+}
+
+function paintNumbers(main, character, d) {
+  main.append(grantPanel(character));
+  // What is on them comes first. What they hold for others can wait below.
+  const laid = effectsPanel();
+  const first = character.effects?.some((e) => !e.over);
+  main.append(...(first ? [laid, heroPanel(d)] : [heroPanel(d), laid]));
+  // What is still to be chosen can wait for a quiet moment, and an attack
+  // cannot, so it stands below the attacks with a way down to it.
+  const undecided = choicesPanel(d, skillLines(character, d, listsHere().classes));
+  if (undecided) {
+    undecided.id = 'still-to-choose';
+    main.append(el('button', { class: 'act ghost small to-choose', type: 'button',
+      onClick: () => undecided.scrollIntoView({ block: 'start' }) }, 'You have choices still to make'));
+  }
+  main.append(rollModeBar(), el('div', { class: 'play-columns' },
+    el('div', {}, abilitiesPanel(d), attacksPanel(d), spendPanel(d)),
+    el('div', {}, skillsPanel(d), defencesPanel(d))), ...subclassPanels());
+  if (undecided) main.append(undecided);
+  main.append(...houseRulesLine());
+  if ((session.isOpen() && !session.isDm()) || !window.matchMedia('(min-width: 981px)').matches) main.append(tonightFold(d));
+}
+
+function paintSpells(main, d) {
+  // A feat that brings spells brings none until they are picked.
+  const asked = choicesPanel({ choices: d.choices.filter((c) => SPELL_PICK.test(c.key)) });
+  if (asked) main.append(asked);
+  if (d.spellcasting) main.append(spellPanel(d));
+  else if (!asked) main.append(el('div', { class: 'empty' }, scene('empty', 'no-spells'), 'No spells here: this hero gets by without them.'));
 }
 
 /* ------------------------------------------------------------------ */
 
+/** The way to what the DM plays in another way than the book. Nothing while there is none. */
+function houseRulesLine() {
+  const n = shownRules(getState().tableRules).length;
+  return n ? [el('button', { class: 'act ghost small house-rules', type: 'button',
+    onClick: async () => (await import('./houserules.js')).openHouseRules() }, `House rules at this table (${n})`)] : [];
+}
+
 /** "Level 5 Fighter, Champion", or every class with its own level. */
 function classLine(d) {
-  const { compendium } = getState();
+  const { classes } = listsHere();
   const list = (d.classes || []).map((entry) => {
-    const cls = (compendium?.classes || []).find(
+    const cls = classes.find(
       (x) => x.id === String(entry.class).toLowerCase());
     const sub = entry.subclass
       ? (cls?.subclasses || []).find((s) => s.id === entry.subclass)?.name
@@ -371,6 +421,7 @@ function figure(k, v, sub, { cls = '', onClick = null } = {}) {
  * Who they are and how they are: the crest and the name, the flask with the
  * numbers a table asks for around it, and beside it everything that moves it.
  */
+const hpFlask = (d) => flask({ id: `play-hp:${getState().characterId}`, title: '', value: d.hp.current, max: d.hp.max, temp: d.hp.temp });
 function heroPanel(d) {
   const ch = getState().character || {};
   const mine = classOf(ch);
@@ -378,12 +429,12 @@ function heroPanel(d) {
 
   const inspired = Boolean(ch.inspiration);
   panel.append(el('div', { class: 'hero-head' },
-    el('div', { class: 'hero-crest' }, mine ? crest(mine, { size: 78 })
+    el('div', { class: 'hero-crest' }, mine ? art('class', mine, 64) || crest(mine, { size: 78 })
       : el('span', { class: 'hero-initial', 'aria-hidden': 'true' }, (d.name || '?').trim().charAt(0))),
     el('div', { class: 'hero-who' },
       // A long word is set smaller before it is broken.
       el('h3', { class: /\S{13}/.test(d.name || '') ? 'long-name' : null }, d.name || 'Unnamed'),
-      el('p', { class: 'hero-line' }, [classLine(d), ch.pronouns].filter(Boolean).join(' · '),
+      el('p', { class: 'hero-line' }, [classLine(d), ...columnsOf(d).map((c) => `${c.name} ${c.value}`), ch.pronouns].filter(Boolean).join(' · '),
         ...otherClasses(ch).map((id) => crest(id, { size: 20 }))),
       ch.blurb ? el('p', { class: 'hero-blurb' }, ch.blurb) : null),
     // You have it or you do not: there is never a second one waiting.
@@ -392,7 +443,7 @@ function heroPanel(d) {
       el('button', {
         type: 'button', title: 'Heroic Inspiration', 'data-keep': 'inspire',
         onClick: () => inspire(!inspired),
-      }, spark(), el('span', {}, inspired ? 'Use it' : 'Gain it')),
+      }, art('rolls', 'inspiration', 32) || spark(), el('span', {}, inspired ? 'Use it' : 'Gain it')),
       el('small', { 'aria-hidden': 'true' }, 'Inspiration'))));
 
   // At 0 HP the sheet's job changes: the death-save pips ARE the moment.
@@ -403,7 +454,7 @@ function heroPanel(d) {
   const ac = figure('AC', d.ac, d.acSource, { cls: 'is-ac' });
   ac.prepend(shield());
   const hp = el('div', { class: 'stat hero-hp' }, el('div', { class: 'k' }, 'HP'),
-    flask({ id: `play-hp:${ch.id}`, title: '', value: d.hp.current, max: d.hp.max, temp: d.hp.temp }));
+    hpFlask(d));
   // The maximum in force is a table's rolled number, not the rules' - said
   // out loud, since every other figure on this screen is derived.
   if (!d.hp.derived) hp.append(el('span', { class: 'chip accent' }, 'rolled'));
@@ -412,7 +463,7 @@ function heroPanel(d) {
   const tilt = Number(d.initiativeAdvantage) - Number(d.initiativeDisadvantage);
   vitals.append(ac,
     speed, hp,
-    figure('Initiative', sign(d.initiative), tilt ? (tilt > 0 ? 'advantage' : 'disadvantage') : 'tap to roll', {
+    figure('Initiative', sign(d.initiative), settingsOf(getState().tableRules, 'initiative')?.rolls === 'sides' ? 'one roll a side' : tilt ? (tilt > 0 ? 'advantage' : 'disadvantage') : 'tap to roll', {
       cls: 'is-init',
       onClick: () => {
         const r = rollNow({ mod: d.initiative, advantage: d.initiativeAdvantage, disadvantage: d.initiativeDisadvantage, dice: d.initiativeDice });
@@ -425,45 +476,11 @@ function heroPanel(d) {
   body.append(vitals);
 
   const hands = el('div', { class: 'hero-hands' });
-  const amount = el('input', {
-    type: 'number', value: '5', id: 'hp-amount', inputmode: 'numeric', 'aria-label': 'Hit points to take or give',
-    'data-keep': `${getState().characterId}:amount`,
-  });
-  // Used is used: the next hit is typed fresh, not repeated by accident.
-  // The box goes back to 5 at once, so a second tap of a thumb that bounced would
-  // be 5 more. Null is for such a tap; one with a number of its own is meant.
-  amount.addEventListener('input', () => ['damage', 'heal', 'temp'].forEach((what) => newTap(`hp:${ch.id}:${what}`)));
-  const take = (what) => {
-    if (secondTap(`hp:${ch.id}:${what}`) && amount.value === '5') return null;
-    const n = Math.abs(+amount.value || 0);
-    amount.value = '5';
-    return n;
-  };
-  const kind = damageKind(d, `${getState().characterId}:kind`);
-  // There is room here for what the ribbon has to leave out.
-  if (kind) kind.options[0].textContent = 'Damage of any other type';
-  hands.append(el('div', { class: 'eyebrow' }, 'Adjust HP'),
-    el('div', { class: `hero-adjust${kind ? ' has-kind' : ''}` }, amount, kind,
-      el('button', {
-        class: 'act', onClick: () => {
-          const type = kind?.value || null;
-          const n = take('damage');
-          if (n === null) return;
-          if (kind) kind.value = '';
-          adjustHp(-n, type);
-        },
-      }, 'Damage'),
-      el('button', { class: 'act ghost', onClick: () => adjustHp(take('heal')) }, 'Heal'),
-      el('button', { class: 'act ghost', title: 'Temporary hit points', onClick: () => giveTemp(take('temp')) }, 'Temp')),
-    el('div', { class: 'hero-rests' },
-      el('button', { class: 'act ghost', onClick: () => rest('short') }, 'Short rest'),
-      el('button', { class: 'act ghost', onClick: () => rest('long') }, 'Long rest')));
+  const [short, long, left] = restButtons(ch.id);
+  hands.append(el('div', { class: 'hero-rests' }, short, long), left || '');
 
   if (d.concentration || ch.concentrationLast) hands.append(focusLine(d));
-  if (d.hp.temp > 0) {
-    hands.append(el('p', { class: 'hero-note' }, `${d.hp.temp} temporary, lost first. `,
-      el('button', { type: 'button', class: 'act ghost small', onClick: dropTemp }, 'Clear')));
-  }
+  hands.append(keptFailures(d));
   if (d.exhaustion >= 6) {
     hands.append(el('p', { class: 'hero-note is-bad' }, 'Exhaustion 6: dead.'));
   } else if (d.exhaustion > 0) {
@@ -496,7 +513,7 @@ let fx = null;              // ui/components/effects.js, with the first effect
 function needEffects() {
   return import('../../ui/components/effects.js').then(async (m) => {
     await m.ready();
-    if (!fx) { fx = m; if (container?.dataset.rendered === 'sheet') draw(); }
+    if (!fx) { fx = m; if (shown()) draw(); }
     return m;
   });
 }
@@ -554,7 +571,7 @@ async function useFeature(feature, cost) {
 function focusLine(d) {
   const ch = getState().character;
   if (!focus) {
-    import('../combat/focus.js').then((m) => { focus = m; if (container?.dataset.rendered === 'sheet') draw(); }, () => {});
+    import('../combat/focus.js').then((m) => { focus = m; if (shown()) draw(); }, () => {});
     return d.concentration ? el('p', { class: 'hero-note' }, 'Concentrating on ', el('strong', {}, d.concentration)) : '';
   }
   return focus.focusNote({ key: ch.id, name: d.name, held: ch, save: focus.saveOf(d), up: d.hp.current > 0,
@@ -574,8 +591,8 @@ async function answerFocus(kind, id, roll) {
     change: focusChange });
   if (out?.rolled && out.counted) {
     takeRollMode();
-    tellTable('save', `Save to keep ${out.spell}`, out.rolled, `DC ${out.dc}`, null, [],
-      out.kept ? null : focus.saveAfterAll(out, focusChange));
+    tellTable('save', `Save to keep ${out.spell}`, out.rolled, null, null, [],
+      out.kept ? null : focus.saveAfterAll(out, focusChange), { dc: out.dc });
   }
   draw();
 }
@@ -587,13 +604,13 @@ function conditionsFold(d) {
   const fold = el('details', { class: 'fold', 'data-keep': 'fold:conditions', 'data-opened': 'false' });
   fold.append(el('summary', {}, 'Conditions',
     el('span', { class: 'fold-said' }, on.length
-      ? on.map((c) => el('span', { class: 'chip bad' }, from(c).length ? `${c}, from ${inWords(from(c))}` : c)) : 'none')));
+      ? on.map((c) => el('span', { class: 'chip bad' }, conditionArt(c), from(c).length ? `${c}, from ${inWords(from(c))}` : c)) : 'none')));
   fold.append(el('div', { class: 'tired' }, el('span', {}, 'Exhaustion'),
     stepper(d.exhaustion, 6, 'exhaustion', (step) => tire(step))));
   fold.append(el('div', { class: 'btnrow' }, CONDITIONS.filter((c) => !isExhaustion(c)).map((c) => el('button', {
     type: 'button', class: `chip${on.includes(c) ? ' bad' : ''}`,
     'aria-pressed': String(on.includes(c)), onClick: () => toggleCondition(c),
-  }, from(c).length ? `${c}, from ${inWords(from(c))}` : c))));
+  }, conditionArt(c), from(c).length ? `${c}, from ${inWords(from(c))}` : c))));
   return fold;
 }
 
@@ -661,13 +678,6 @@ function rareFold(d, ch) {
   return fold;
 }
 
-// One HP rule for the whole app: the sheet and the hero ribbon call the
-// same shell function, so they cannot disagree about what 7 damage does.
-async function adjustHp(delta, type = null) {
-  await shellAdjustHp(delta, type);
-  draw();
-}
-
 /** Minus, the number, plus. `onStep(-1 | 1)` does the changing. */
 function stepper(value, max, what, onStep) {
   const button = (step, sign, word) => el('button', {
@@ -695,13 +705,13 @@ async function tire(step) {
   draw();
 }
 
-async function giveTemp(n) {
+export async function giveTemp(n) {
   if (!n) return;
   let had = 0;
   const saved = await saveWorked((c) => {
     had = c.hp?.temp || 0;
     Object.assign(c, gainTemp(c, n));
-  });
+  }, { sure: ['hp'] });
   if (saved) {
     toast(had >= n ? `You keep the ${had} you have: temporary hit points do not add up`
       : `${n} temporary hit points`, 'ok');
@@ -709,32 +719,70 @@ async function giveTemp(n) {
   draw();
 }
 
-async function dropTemp() {
+export async function dropTemp() {
   await saveWorked((c) => { c.hp = { ...c.hp, temp: 0 }; });
   draw();
+}
+
+/** The rests as this table has them. */
+const restRule = () => settingsOf(getState().tableRules, 'rests');
+
+/** The short rests this hero took today, by the Story. Null when it cannot be read. */
+async function restsToday(heroId) {
+  const campaign = getContext().campaignId || null;
+  const events = await db.queryEvents({ type: ['rest_short', 'rest_long', 'day_advanced'] }).catch(() => null);
+  return events && acts.shortRestsToday(events, heroId, campaign);
+}
+
+/** What the table allows, and what is left of it. Counted anew when the sheet is drawn and when the Story has news. */
+let restsRead = { id: null, n: 0 };
+let countRests = () => {};      // the day may have turned: the line is written anew where it stands
+function restsLeft(heroId, most, button) {
+  const line = el('p', { class: 'hero-note hero-rests-said' });
+  const paint = () => {
+    const n = restsRead.id === heroId ? restsRead.n : 0;
+    line.textContent = `The table allows ${most} short rest${most === 1 ? '' : 's'} a day.${
+      !n ? '' : n >= most ? ` You have taken ${most === 1 ? 'it' : 'them'}.` : ` You have taken ${n}.`}`;
+    button.disabled = n >= most;
+  };
+  paint();
+  countRests = () => {
+    restsToday(heroId).then((n) => { if (n !== null) { restsRead = { id: heroId, n }; paint(); } });
+  };
+  countRests();
+  return line;
 }
 
 /**
  * "How many dice?", each class with its own. Resolves {fighter: 2}, or null
  * when the rest is called off. Not asked when there is nothing to gain by it.
  */
+const EASES = ['Exhaustion does not ease.', 'Exhaustion eases by one level.', 'Exhaustion eases by two levels.'];
+const LONGER = { slow: 'Is one of these over after a night?', quick: 'Is one of these over after 10 minutes?' };
+
 /**
  * What a rest cannot know by itself: how many Hit Dice, and which conditions are
  * over. Asked only when there is something to ask. Null is "not now".
  */
 function askRest(kind, d) {
   const long = kind === 'long';
-  const pools = long || d.hp.current >= d.hp.max ? [] : d.hitDice.pools.filter((p) => p.left > 0);
+  const rule = restRule();
+  const dry = long && rule?.hitPoints === 'none';          // a night that heals nothing by itself
+  const pools = (long && !dry) || d.hp.current >= d.hp.max ? [] : (long ? nightDice(d, rule) : d.hitDice.pools).filter((p) => p.die && p.left > 0);
+  const eased = rule?.exhaustion ?? 1;
+  const words = acts.restWords(rule, kind);
+  if (dry) words.push(`A long rest gives no hit points back here.${pools.length ? ' You can spend Hit Dice at it.' : ''}`);
   // Those an effect brings end with it, and not by a tick here.
   const own = getState().character.conditions || [];
   const over = new Set(long ? own.filter((c) => !OUTLASTS_A_NIGHT.includes(c)) : []);
-  if (!pools.length && !own.length) return Promise.resolve({ dice: {}, over: [] });
-  const pick = pools.length ? suggestHitDice(d) : {};
+  if (!pools.length && !own.length && !words.length) return Promise.resolve({ dice: {}, over: [] });
+  const pick = pools.length ? suggestHitDice({ ...d, hitDice: { pools } }) : {};
   const fades = () => (own.length ? el('fieldset', { class: 'rest-over' },
-    el('legend', {}, long ? 'These are over by morning' : 'Is one of these over after an hour?'),
+    el('legend', {}, long ? (rule?.length === 'slow' ? 'These are over when the week is' : rule?.length === 'quick' ? 'These are over after the rest' : 'These are over by morning')
+      : LONGER[rule?.length] || 'Is one of these over after an hour?'),
     own.map((c) => el('label', {}, el('input', { type: 'checkbox', checked: over.has(c),
       onChange: (ev) => { if (ev.target.checked) over.add(c); else over.delete(c); } }), ` ${c}`)),
-    el('p', { class: 'fine' }, long ? 'Untick what lasts longer, such as a curse. Exhaustion eases by one level.'
+    el('p', { class: 'fine' }, long ? `Untick what lasts longer, such as a curse. ${EASES[eased] || EASES[1]}`
       : 'A short rest ends no condition by itself. Tick what has run out.')) : null);
   return askSheet(long ? 'Long rest' : 'Short rest', (done) => {
     const rows = el('div', { class: 'rest-dice' });
@@ -758,7 +806,7 @@ function askRest(kind, d) {
       }
     };
     if (pools.length) paint();
-    return [...(pools.length
+    return [scene('moments', long ? 'long-rest' : 'short-rest'), ...words.map((w) => el('p', {}, w)), ...(pools.length
       ? [el('p', {}, `Hit dice: how many do you spend? You are ${d.hp.max - d.hp.current} hit points down.`), rows, said] : []),
       fades(),
       el('button', { type: 'button', class: 'act sheet-act', onClick: () => done({ dice: pick, over: [...over] }) },
@@ -773,8 +821,17 @@ function goneInAnHour(d) {
   return /\b(rounds?|minutes?|1 hour)\b/i.test(lasts || '');
 }
 
+/** What a rest gives back. A phone that is behind shows some of it as there already, so the server is asked about each. */
+const RESTED = ['hp', 'hitDice', 'slotState', 'madeSlots', 'pactUsed', 'resourceState', 'exhaustion', 'conditions', 'deathSaves',
+  'concentration', 'toggles', 'inspiration'];
+
 async function rest(kind) {
   const { derived } = getState();
+  const most = kind === 'short' ? restRule()?.shortRests || 0 : 0;
+  if (most) {
+    const n = await restsToday(derived.id);
+    if (n >= most) { restsRead = { id: derived.id, n }; toast(`The table allows ${most} short rest${most === 1 ? '' : 's'} a day`, 'warn'); draw(); return; }
+  }
   // Said before anybody counts dice. The save below looks again.
   const said = derived.hp.current > 0 ? await askRest(kind, derived) : { dice: {}, over: [] };
   if (!said) return;
@@ -783,7 +840,7 @@ async function rest(kind) {
   const { effects, toGive, concentrationClock } = getState().character;
   const over = effects?.length || toGive?.length || concentrationClock ? (await needEffects()).restOver(kind) : null;
   const saved = await saveWorked((c, d) => {
-    const how = { ...said, spellOver: over?.spell(c) ?? (kind === 'long' || goneInAnHour(d)) };
+    const how = { ...said, spellOver: over?.spell(c) ?? (kind === 'long' || goneInAnHour(d)), rest: restRule() };
     res = kind === 'long' ? engineLongRest(c, d, how) : engineShortRest(c, d, how);
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
@@ -801,10 +858,10 @@ async function rest(kind) {
       c.inspiration = true;
       res.events.push({ type: 'inspiration_gained', payload: {} });
     }
-  });
+  }, { sure: RESTED });
   if (!saved) return;
   for (const ev of res.events) await log(ev.type, ev.payload);
-  toast((res.rolled?.length ? `Short rest taken: ${res.rolled.map((x) => x.face).join(' + ')} on the dice, ${res.healed} hit points back`
+  toast((res.rolled?.length ? `${kind === 'long' ? 'Long' : 'Short'} rest taken: ${res.rolled.map((x) => x.face).join(' + ')} on the dice, ${res.healed} hit points back`
     : `${kind === 'long' ? 'Long' : 'Short'} rest taken`) + (await over?.tell() || ''), 'ok');
   // Arcane Recovery and its kind belong to the end of a short rest.
   const ready = kind === 'short' ? getState().derived.resources.filter((r) => r.gives && r.current > 0
@@ -897,6 +954,8 @@ function deathPanel(d) {
       'Stable - unconscious, but the dice are done with you.'));
   } else {
     const edge = acts.deathEdge(d);
+    const { dc = 10 } = settingsOf(getState().tableRules, 'dying') || {};
+    if (dc !== 10) wrap.append(el('p', { class: 'death-word' }, `At this table a death save needs ${dc}.`));
     wrap.append(el('button', {
       class: 'act', onClick: () => { if (!secondTap('death')) oneAtATime('death', rollDeathSave); },
     }, `Death save${edge.advantage === edge.disadvantage ? '' : edge.advantage ? ', with advantage' : ', with disadvantage'}`));
@@ -905,18 +964,46 @@ function deathPanel(d) {
 }
 
 async function rollDeathSave() {
-  const res = acts.rollDeathSave(getState().derived, undefined, takeRollMode());
-  const settle = deathAfterAll(res, (edit) => saveWorked((c) => Object.assign(c, edit(c))));
-  tellTable('save', 'Death save', res.roll, null, null, tiltWords(acts.deathTilt(getState().derived)), settle);
+  const res = acts.rollDeathSave(getState().derived, undefined, takeRollMode(), settingsOf(getState().tableRules, 'dying'));
+  const change = (edit) => saveWorked((c) => Object.assign(c, edit(c)), { sure: ['hp'] });
+  const { twenty } = acts.deathEdge(getState().derived);
+  let added = 0;           // the circles that this save filled in, which may be fewer than it says
+  tellTable('save', 'Death save', res.roll, null, null, tiltWords(acts.deathTilt(getState().derived)), deathAfterAll(res, change), { dc: res.dc,
+    death: { passes: (r) => r.nat !== 1 && (r.nat >= twenty || r.total >= res.dc),
+      again: res.failures ? (r) => deathAgain(r, twenty, added, change, res) : null } });
   let counted = false;
   await saveCharacter((c) => {
     const out = acts.takeDeathSave(c, res);
     counted = out.counted;
+    added = counted ? (out.hero.deathSaves.failures || 0) - (c.deathSaves?.failures || 0) : 0;
     return out.hero;
-  });
+  }, { sure: ['hp'] });
   if (counted) for (const ev of res.events) await log(ev.type, ev.payload);
   else toast('Already back up: that death save does not count', 'ok');
   draw();
+}
+
+/**
+ * A failed death save that was rolled again: the circles it `added` are taken
+ * back, and no other, for a blow may have added one since. The new one counts
+ * in its place. Gives what a die added now would do, as deathAfterAll() does,
+ * or false when it was not saved.
+ */
+async function deathAgain(r, twenty, added, change, { dc, keep }) {
+  const [outcome, successes, failures] = r.nat >= twenty ? ['revive', 0, 0] : r.nat === 1 ? ['critical failure', 0, 2]
+    : r.total >= dc ? ['success', 1, 0] : ['failure', 0, 1];
+  const res = { outcome, successes, failures, roll: r, dc, keep };
+  let counted = false;
+  if (!await change((hero) => {
+    // Healed in the meantime, there is nothing to save from any more.
+    if (!added || !(hero.deathSaves?.failures > 0)) return hero;
+    const out = acts.takeDeathSave({ ...hero, deathSaves: { ...hero.deathSaves, failures: Math.max(0, hero.deathSaves.failures - added) } }, res);
+    counted = out.counted;
+    return out.hero;
+  })) return false;
+  if (counted) await logAfter('death_save', { roll: r.nat, result: outcome });
+  else toast('There is nothing to save from any more', 'ok');
+  return counted ? deathAfterAll(res, change) : null;
 }
 
 function abilitiesPanel(d) {
@@ -990,50 +1077,188 @@ function abilitiesPanel(d) {
 /** Which way a roll leans by the hero's own rules, or ''. */
 const leaning = (x) => (x.advantage === x.disadvantage ? '' : x.advantage ? 'advantage' : 'disadvantage');
 
+/* A check, weighed. What is chosen here is for this page: nothing is saved, and no DC is sent. */
+let against = '';           // the DC typed over the skills
+let instead = '';           // another ability, for the next check only
+const beside = new Map();   // tool -> the skill used with it
+let weighed = null;         // the hero these three were chosen for
+let notCounted = null;      // the line under them that names what no chance has in it
+let spots = [];             // where a chance is shown: { at, own, dc, inHand }
+
+const dcNow = () => (/^[1-9]\d?$/.test(against.trim()) ? Number(against) : null);
+
+/** The place for a chance: against `dc`, or else against the one that is typed. */
+function chance(own, dc = null, more = {}) {
+  const at = el('span', { class: 'chance' });
+  spots.push({ at, own, dc, ...more });
+  return at;
+}
+
+/** Fill them in place: the DC is being typed, and a redraw would be in the way. */
+function showChances() {
+  const mode = { advantage: armed() === 'adv', disadvantage: armed() === 'dis' };
+  const typed = dcNow();
+  const naturals = byFace(getState().tableRules, 'check');
+  const unsaid = [...new Set(spots.flatMap((x) => x.own.unsaid || []))];
+  if (notCounted) {
+    notCounted.hidden = typed === null || !unsaid.length;
+    notCounted.textContent = `Not counted in the chances: ${inWords(unsaid)}.`;
+  }
+  for (const { at, own, dc: fixed, inHand } of spots) {
+    const dc = fixed ?? typed;
+    const of = (dice = []) => {
+      const { figure, words } = chanceWords(checkChance({ ...own, naturals, dice: [...own.dice, ...dice] }, dc, mode));
+      return [figure, el('span', { class: 'vh' }, `, ${words}`)];
+    };
+    at.hidden = dc === null;
+    at.replaceChildren(...(dc === null ? [] : inHand
+      ? inHand.flatMap((x) => [el('span', {}, `With ${x.from} `, ...of([x])), ' ']) : of()));
+  }
+}
+onArmed(showChances);
+
+/** Roll what checkFor() gave. The Story and the table hear of the total, and never of the DC. */
+async function rollCheck(own, dc = dcNow()) {
+  const hero = getState().characterId;
+  if (own.next) {
+    // Somebody helps with this one. It is used up before the dice fall.
+    try { own = await (await needEffects()).withHelp(hero, own); } catch (err) { toast(String(err.message || err), 'bad'); return; }
+    if (!own) return;
+  }
+  const r = rollNow(own);
+  const missed = dc !== null && !makesIt(r, dc, byFace(getState().tableRules, 'check')) && own.unsaid;
+  // Another hero may have been picked up while the Help was used up. The roll is still the first one's.
+  log('journal', { text: `${own.label}: ${fmt(r)}` }, { characterId: hero });
+  tellTable(own.tool ? 'tool' : 'skill', own.label, r, missed ? `Not counted: ${inWords(own.unsaid)}` : null,
+    breakdown(own.parts), tiltWords(own.tilt), undefined, { dc, floor: own.floor, hero });
+  // The DM allowed it for this one.
+  if (instead && getState().characterId === hero) { instead = ''; draw(); }
+}
+
+/** "What are my chances", and an ability other than the usual one. */
+function checkLine() {
+  return el('div', { class: 'check-line' },
+    el('label', {}, 'Against DC', el('input', { type: 'text', inputmode: 'numeric', maxlength: '2', autocomplete: 'off', value: against,
+      'data-keep': 'check:dc',
+      // Kept in `against` alone, so that no redraw brings it back for another hero.
+      onInput: (e) => { against = e.target.value; e.target.defaultValue = against; showChances(); } })),
+    el('label', {}, 'With', el('select', { 'aria-label': 'With another ability', 'data-keep': 'check:ability',
+      onChange: (e) => { instead = e.target.value; draw(); } },
+    el('option', { value: '', selected: !instead }, 'usual ability'),
+    ABILITIES.map((ab) => el('option', { value: ab, selected: instead === ab }, ABILITY_NAMES[ab])))));
+}
+
 function skillsPanel(d) {
+  spots = [];
+  if (weighed !== d.id) { weighed = d.id; against = ''; instead = ''; beside.clear(); }
+  notCounted = el('p', { class: 'fine', hidden: true });
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('h3', {}, 'Skills'));
+  panel.append(el('h3', {}, 'Skills'), checkLine(), notCounted);
   const list = el('div', { class: 'skills' });
   for (const [skill, info] of Object.entries(d.skills)) {
+    const own = d.checkFor({ skill, ability: instead });
     // The sum, spelled out. An opaque +9 becomes something a player can
-    // check against the DM's number without asking anyone. Computed before
-    // the row because the roll card wants the same sentence the row shows -
-    // one source, so the card can never disagree with the sheet.
-    const why = breakdown([
-      { n: d.mods[info.ability], what: (info.ability || '').toUpperCase() },
-      { n: info.expertise ? d.proficiencyBonus * 2
-        : info.proficient ? d.proficiencyBonus : 0,
-      what: info.expertise ? 'expertise' : 'prof' },
-      { n: info.half, what: 'half prof' },
-      { n: info.bonus, what: info.bonusFrom },
-      { n: d.d20Penalty, what: 'exhausted' },
-    ]);
-    list.append(el('button', {
+    // check against the DM's number without asking anyone. The roll card says
+    // the same sentence, so the card can never disagree with the sheet.
+    const why = breakdown(own.parts);
+    const row = el('button', {
       type: 'button',
       class: `skill${info.expertise ? ' is-expert' : info.proficient ? ' is-prof' : ''}`,
-      onClick: () => {
-        const r = rollNow(info);
-        log('journal', { text: `${cap(skill)}: ${fmt(r)}` });
-        tellTable('skill', cap(skill), r, null, why, tiltWords(info.tilt));
-      },
-    }, el('span', { class: 'skill-name' }, cap(skill), why || info.from || leaning(info)
-      ? el('small', {}, [why, info.from && `from ${info.from}`, leaning(info)].filter(Boolean).join(' · ')) : null),
-    el('span', { class: 'skill-mod' }, sign(info.mod))));
+      'data-keep': `skill:${skill}`,
+      onClick: () => rollCheck(own),
+    }, el('span', { class: 'skill-name' }, cap(skill), why || info.from || leaning(own)
+      ? el('small', {}, [why, info.from && `from ${info.from}`, leaning(own)].filter(Boolean).join(' · ')) : null),
+    el('span', { class: 'skill-mod' }, sign(own.mod), chance(own)));
+    // "You can make it as a Strength check": theirs to choose at every roll.
+    const other = !instead && info.other && d.checkFor({ skill, ability: info.other.ability });
+    list.append(other ? el('div', { class: 'skill-two' }, row, el('button', { type: 'button', class: 'skill-other', 'data-keep': `skill-other:${skill}`,
+      title: info.other.from, 'aria-label': `${other.label}, ${sign(other.mod)}${leaning(other) && ` with ${leaning(other)}`}, from ${info.other.from}`, onClick: () => rollCheck(other) },
+    `as ${ABILITY_NAMES[info.other.ability]} `, el('strong', {}, sign(other.mod)), leaning(other) && ` ${leaning(other)} `, ' ', chance(other))) : row);
   }
   panel.append(list);
   panel.append(...toolLines(d));
+  if (getState().characters.length > 1) {
+    panel.append(el('button', { type: 'button', class: 'act ghost help-out', 'data-keep': 'check:help',
+      onClick: () => needEffects().then((m) => m.giveHelp(getState().character, getState().derived, fightNow())).then(draw)
+        .catch((err) => toast(String(err.message || err), 'bad')) }, 'Help another hero'));
+  }
+  showChances();
   return panel;
 }
 
 function toolLines(d) {
   const open = grouped(d.choices.filter((c) => c.tool && !c.value));
-  if (!d.tools.length && !open.length) return [];
-  return [el('h4', { class: 'sub-head' }, 'Tools'),
-    d.tools.length ? el('ul', { class: 'tools' }, d.tools.map((t) => el('li', {}, t.name,
-      el('small', {}, t.from.join(', '))))) : null,
+  // What is being made stands first, also when the tool it was begun with is no longer theirs.
+  const making = makingPanel(draw);
+  if (!d.tools.length && !open.length && !making) return [];
+  return [el('h4', { class: 'sub-head' }, 'Tools'), making,
+    d.tools.length ? el('ul', { class: 'tools' }, d.tools.map((t) => el('li', {}, toolFold(d, t)))) : null,
     ...open.map((g) => el('p', { class: 'fine' },
       `Still to choose: ${g[0].groupName.toLowerCase()}${g.length > 1 ? ` (${g.length} more)` : ''}, from ${g[0].from}.`)),
   ].filter(Boolean);
+}
+
+/** One tool: what it rolls, what the book does with it, and what it makes. */
+function toolFold(d, t) {
+  const { equipment } = getState().compendium || {};
+  const facts = toolFacts(t.name, equipment);
+  const skill = beside.get(t.name) || '';
+  const own = d.checkFor({ tool: t.name, skill, ability: instead });
+  const known = skill && (d.skills[skill].proficient || d.skills[skill].expertise);
+  const fold = el('details', { class: 'fold tool', 'data-keep': `tool:${t.name}`, 'data-opened': 'false' },
+    el('summary', {}, el('span', { class: 'tool-name' }, t.name, el('small', {}, t.from.join(', '))), own ? chance(own) : null));
+
+  const pick = el('label', { class: 'tool-skill' }, 'With a skill', el('select', { 'data-keep': `tool:${t.name}:skill`,
+    onChange: (e) => { beside.set(t.name, e.target.value); draw(); } },
+  el('option', { value: '', selected: !skill }, 'none'),
+  Object.entries(d.skills).map(([s, x]) => el('option', { value: s, selected: s === skill },
+    `${titled(s)}${x.proficient || x.expertise ? ', gives advantage' : ''}`))));
+  const says = skill ? el('p', { class: 'fine' }, known
+    ? `Advantage, because you are proficient in ${titled(skill)} too. The DM says if the skill fits.`
+    : `No advantage: you are not proficient in ${titled(skill)}.`) : null;
+
+  if (!own) {
+    fold.append(el('p', { class: 'fine' }, 'The book has no such tool, so it does not say which ability it takes. Choose an ability above the skills, or a skill here.'), pick);
+    return fold;
+  }
+  const sum = breakdown(own.parts);
+  const hand = [...d.offers.filter((o) => !o.less && o.keys.some((k) => k.split(':')[0] === 'check')),
+    ...(hasMind(d) ? [{ from: 'Tactical Mind', dice: '1d10' }] : [])];
+  fold.append(el('div', { class: 'tool-roll' },
+    el('div', {}, el('strong', {}, ABILITY_NAMES[own.ability]), el('small', {}, [sum, leaning(own)].filter(Boolean).join(' · '))),
+    el('button', { type: 'button', class: 'act', 'data-keep': `tool:${t.name}:roll`, 'aria-label': `Roll ${own.label}`, onClick: () => rollCheck(own) }, `Roll ${sign(own.mod)}`)));
+  if (hand.length) {
+    const more = chance(own, null, { inHand: hand });
+    more.classList.add('in-hand');
+    fold.append(more);
+  }
+  fold.append(pick, says || '');
+  if (facts?.tasks.length) {
+    fold.append(el('div', { class: 'tool-tasks', role: 'group', 'aria-label': `What the book does with ${t.name}` }, facts.tasks.map((x, i) => el('button',
+      { type: 'button', class: 'tool-task', 'data-keep': `tool:${t.name}:task:${i}`, onClick: () => rollCheck(own, x.dc) },
+      el('span', {}, x.what), el('span', { class: 'tool-dc' }, `DC ${x.dc} `, chance(own, x.dc))))));
+  }
+  const made = makes(t.name, equipment);
+  const busy = Boolean(getState().character?.making);
+  if (made.length) {
+    fold.append(el('details', { class: 'fold tool-makes', 'data-keep': `tool:${t.name}:makes`, 'data-opened': 'false' },
+      el('summary', {}, `What it can make (${made.length})`),
+      el('p', { class: 'fine' }, 'Materials cost half the price. A day is 8 hours of work. One helper who is proficient with it too halves the time.'),
+      // One thing at a time: the days of two would be counted twice.
+      busy ? el('p', { class: 'fine' }, 'Finish what you are making first.') : null,
+      el('dl', { class: 'makes' }, made.flatMap((x) => [el('dt', {}, x.name), el('dd', {}, [x.days
+        ? `${fromCopper(x.materialsCp)} of materials, ${x.days} ${x.days === 1 ? 'day' : 'days'}` : null, x.note].filter(Boolean).join('. '),
+      busy ? null : makeButton(x, t.name, draw))]))));
+  }
+  return fold;
+}
+
+/** craftsOf() goes through the whole price list, and this screen is drawn at every tap. */
+let made = { from: null, by: new Map() };
+function makes(name, equipment) {
+  if (made.from !== equipment) made = { from: equipment, by: new Map() };
+  if (!made.by.has(name)) made.by.set(name, craftsOf(name, equipment));
+  return made.by.get(name);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1070,7 +1295,7 @@ function defencesPanel(d) {
   line('Cannot be', cimm, 'warn');
   if (dice.length) {
     list.append(el('dt', {}, 'Hit dice'),
-      el('dd', {}, dice.map((p) => `${p.left} of ${p.max} left, d${p.die}`).join(' and ')));
+      el('dd', {}, dice.map((p) => `${p.left} of ${p.max} left${p.die ? `, d${p.die}` : ''}`).join(' and ')));
   }
   panel.append(list);
   return panel;
@@ -1239,12 +1464,12 @@ function wordsUnder(atk, nth, d) {
  * it logs an event instead, which is the honest shape of what a player does
  * at a real table: they say they are done, and the DM moves the fight on.
  */
-function actBar() {
+function actBar({ mine = true } = {}) {
   const { derived: d, character } = getState();
   if (!d) return null;
 
   const box = el('div', { class: 'panel accent rivets act-bar' });
-  box.append(el('span', { class: 'lvl accent' }, 'Your turn'));
+  box.append(el('span', { class: 'lvl accent' }, mine ? 'Your turn' : 'What you can do'));
 
   const row = (label) => {
     const wrap = el('div', { class: 'btnrow' });
@@ -1279,7 +1504,7 @@ function actBar() {
     const always = new Set(sc.alwaysPrepared.map((s) => s.name));
     const castable = [...new Set([...[...sc.known, ...sc.prepared].map((id) => byId.get(id)),
       ...[...byName.values()].reverse().filter((s) => always.has(s.name))])].filter(Boolean)
-      .filter((s) => s.level === 0 || freeCast(d, s.name) || slotForSpell(sc, s.level) !== null)
+      .filter((s) => s.level === 0 || freeCast(d, s.name) || (pointsOf(d, s) ? pointChoices(d, s).length : slotForSpell(sc, s.level) !== null))
       .slice(0, 8);
     if (castable.length) {
       const wrap = row('Spells');
@@ -1288,12 +1513,13 @@ function actBar() {
           class: 'act ghost small',
           title: s.concentration ? 'Concentration' : null,
           // The free casting first: it is there to save a slot.
-          onClick: () => cast(s, (s.level && freeCast(d, s.name)) || {}),
+          onClick: () => cast(s, (s.level && (freeCast(d, s.name) || (pointsOf(d, s) && { points: true }))) || {}),
         }, s.level === 0 ? s.name : `${s.name} L${s.level}`));
       }
     }
   }
 
+  if (!mine) return box.children.length > 1 ? box : null;
   box.append(el('button', {
     class: 'act end-turn',
     onClick: async () => {
@@ -1310,6 +1536,11 @@ function actBar() {
   return box;
 }
 
+/** For the quick button (ui/quick.js), which stands on every screen of a player: the same buttons as here. */
+export const readyToRoll = readOwnSpells;
+export const actParts = () => actBar({ mine: false });
+export const checkParts = () => { const { derived: d } = getState(); return [armed() ? rollModeBar() : null, skillsPanel(d), abilitiesPanel(d)]; };
+
 /** Solo Combat rolls the same attack: see core/heroacts.js. */
 async function rollAttack(atk, d) {
   const res = await swing(atk, d);
@@ -1323,6 +1554,7 @@ async function rollAttack(atk, d) {
   const parts = res.damageParts || [];
   const why = [
     attackWhy(atk, d),
+    res.flank ? `Flanking: ${res.flank.words}` : '',
     parts.length > 1
       ? parts.map((p) => `${p.amount} ${p.type} (${p.source})`).join(' + ')
       : '',
@@ -1442,12 +1674,18 @@ function choicesPanel(d, owed = []) {
  * second, so it waits for the button, and a slip of the thumb picks nothing.
  */
 function subclassPanels() {
-  const { character, compendium, homebrew } = getState();
+  const { character, homebrew } = getState();
+  const { classes } = listsHere();
   return (character.classes || []).flatMap((entry, i) => {
     const id = String(entry.class).toLowerCase();
-    const def = (compendium?.classes || []).find((x) => x.id === id);
-    const all = [...(def?.subclasses || []), ...(homebrew || []).filter((h) => h.class === id)];
-    if (entry.subclass || entry.level < 3 || !all.length) return [];
+    const def = classes.find((x) => x.id === id);
+    const all = [...(def?.subclasses || []), ...(homebrew || []).filter((h) => h.class === id && !NEW_KINDS.includes(h.kind))];
+    if (entry.subclass || entry.level < (def?.custom ? subclassAt(def) : 3) || !all.length) return [];
+    // At the table the first answer is taken from level 3 on, and before that at the forge only.
+    if (entry.level < 3 && session.isOpen() && !session.isDm() && !session.forgeOpen()) {
+      return [el('div', { class: 'panel rivets accent' }, el('span', { class: 'lvl accent' }, `${def.name} subclass`),
+        el('p', {}, 'It is chosen at this level. Your DM opens the forge for this, and then it is chosen in Build.'))];
+    }
     const pick = el('select', { 'aria-label': `${def?.name || id} subclass` },
       el('option', { value: '' }, 'Not chosen yet'),
       ...all.map((s) => el('option', { value: s.id }, s.name)));
@@ -1567,10 +1805,10 @@ function spendPanel(d) {
   if (d.resources.length) {
     panel.append(stones('play-spend', d.resources.map((r) => ({
       id: r.name, label: r.name, left: r.current, max: r.max,
-      note: r.shortRest ? `${r.shortRest} back on a short rest`
-        : r.recharge === 'short' ? 'Back on a short rest' : 'Back on a long rest',
+      note: [r.most > 1 && r.most < r.max ? `${r.most} at once` : null, r.die ? `each a ${r.die.replace(/^1(?=d)/, '')}` : null, r.shortRest ? `${r.shortRest} back on a short rest`
+        : r.recharge === 'short' ? 'Back on a short rest' : 'Back on a long rest'].filter(Boolean).join(' · '),
       cut: cutOf(r.name), colour: '--accent-text',
-      spend: () => (r.gives ? recover(r) : spendResource(r, 1)),
+      spend: () => (r.gives ? recover(r) : r.die || r.most > 1 ? spendMany(r) : spendResource(r, 1)),
       back: () => spendResource(r, -1),
     }))));
     panel.append(fontButton(d, draw) || '', handsButton(d, draw) || '');
@@ -1593,6 +1831,20 @@ function spendPanel(d) {
       'Nothing to count yet. The first powers that run out arrive with the next levels.'));
   }
   return panel;
+}
+
+/** How many of a pool that is spent by the handful, and the dice when it is a pool of dice. */
+async function spendMany(r) {
+  const most = Math.min(r.current, r.most || r.current, 10);
+  const pick = most < 2 ? most && '1' : await actionSheet({ title: `Spend ${r.name}: how many?`,
+    actions: Array.from({ length: most }, (_, i) => ({ id: String(i + 1), label: r.die ? `${i + 1} (${r.die.replace(/^1(?=d)/, i + 1)})` : String(i + 1) })) });
+  const n = Number(pick);
+  if (!n || !await spendResource(r, n)) return false;
+  if (r.die) {
+    const got = roll(r.die.replace(/^1(?=d)/, n));
+    tellSpell({ label: r.name, total: got.total, faces: got.rolls.flatMap((g) => g.values), extra: `on ${got.expr}`, why: null });
+  }
+  return true;
 }
 
 async function spendResource(r, amount) {
@@ -1635,7 +1887,7 @@ async function setToggle(key, value) {
 /** What a spell does, written in only when somebody opens it. */
 function spellName(s) {
   const box = el('details', { class: 'spell-name', 'data-keep': `spell:${s.id}`, 'data-opened': 'false' });
-  box.append(el('summary', {}, el('strong', {}, s.name),
+  box.append(el('summary', {}, art('schools', String(s.school || '').toLowerCase()), el('strong', {}, s.name),
     el('small', {}, [s.level === 0 ? 'Cantrip' : `Level ${s.level}`, s.school?.toLowerCase(),
       s.concentration ? 'concentration' : '', s.ritual ? 'ritual' : ''].filter(Boolean).join(', '))));
   box.addEventListener('toggle', () => {
@@ -1688,6 +1940,17 @@ function spellPanel(d) {
       disabled: label === 'Cast' && s.level > 0 && !pickSlot(sc, s.level),
     }, label);
     if (granted?.atWill && s.level) return [add('Cast free', { free: true })];
+    // A class that pays with points. The slots of another class pay for what is in that one's book.
+    const by = pointsOf(d, s);
+    const cost = by?.cost(s.level);
+    if (by) {
+      const lack = pointsLack(d, s);
+      const paid = [el('button', { class: 'act small', 'data-keep': `cast:${s.id}:points`, disabled: Boolean(lack), title: lack,
+        onClick: () => cast(s, { points: true }) }, cost ? `Cast (${pointWords(by, cost)})` : 'Cast'),
+      lack ? el('small', { class: 'fine' }, lack) : null].filter(Boolean);
+      if (!sc.prepared.includes(s.id) || !pickSlot(sc, s.level)) return paid;
+      return [...paid, add('Cast', {}, true)];
+    }
     const pool = granted?.pool && d.resources.find((r) => r.name === granted.pool);
     const out = [];
     if (pool && pool.current > 0) out.push(add('Cast free', { pool: pool.name }));
@@ -1711,7 +1974,7 @@ function spellPanel(d) {
   const granted = new Map(sc.alwaysPrepared.map((s) => [s.name, s]));
   section('Cantrips', named(sc.known), granted);
   section('Prepared', named(sc.prepared), granted);
-  if (casters.length && !sc.known.length && !sc.prepared.length) {
+  if (sc.budget && !sc.known.length && !sc.prepared.length) {
     panel.append(el('p', { class: 'muted' },
       'No spells chosen yet - pick them in Build, under Spellbook.'));
   }
@@ -1842,7 +2105,7 @@ function inventoryPanel(d) {
     el('div', {}, el('small', {}, 'Attuned'), el('strong', {}, `${d.attuned} of ${d.attunementLimit}`))));
 
   if (getState().characterId) panel.append(tradesOf(getState().characterId));
-  if (!d.inventory.length) panel.append(el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.'));
+  if (!d.inventory.length) panel.append(el('div', { class: 'art-none' }, scene('empty', 'empty-pack'), el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.')));
   // The books say what each thing is, and what a magic one is made on.
   if (!books && d.inventory.length) {
     readBooks().then((b) => { if (b && panel.isConnected) draw(); });
@@ -1850,7 +2113,7 @@ function inventoryPanel(d) {
   for (const it of d.inventory) {
     const n = it.qty || 1;
     const could = books && unmade(it, books);
-    panel.append(el('div', { class: `item${it.equipped ? ' is-on' : ''}` },
+    panel.append(el('div', { class: `item${it.equipped ? ' is-on' : ''}` }, itemArt(it),
       el('div', { class: 'item-name' }, el('strong', {}, it.name), n > 1 ? ` x${n}` : '',
         it.weight ? el('small', {}, String(it.weight).replace(/^([\d./ ]+)$/, '$1 lb')) : null,
         it.bonus && it.attunement && !it.attuned ? el('small', {}, `+${it.bonus} once attuned`) : null,

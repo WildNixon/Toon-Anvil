@@ -15,7 +15,7 @@
 import { el, toast, getState, setState } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import * as session from '../../core/session.js';
-import { activeCampaign } from '../../core/campaign.js';
+import { activeCampaign, changeCampaign } from '../../core/campaign.js';
 import { go, refreshChrome } from '../../app.js';
 import { closeForTonight, endedPanel } from '../lobby/close.js';
 import { forgeParty, RECIPES } from '../../core/pregen.js';
@@ -68,10 +68,22 @@ function checklist() {
     c === undefined ? 'Looking...' : c ? `${c.name}, day ${c.day}.` : 'The world the evening happens in. Start one on the Deck.',
     el('button', { class: 'act ghost small', onClick: () => ctx.goToLens('deck') }, c ? 'Open the Deck' : 'Start one')));
   paint(undefined);
-  activeCampaign().then((c) => { if (world.isConnected) paint(c || null); }, () => {});
+  activeCampaign().then((c) => { if (!world.isConnected) return; paint(c || null); paintLimits(c || null); }, () => {});
+
+  // In Build a player picks what the rules give and no more. A house rule is the DM's word.
+  const limits = el('div', { class: 'check-slot' });
+  const paintLimits = (c) => {
+    const off = Boolean(c?.looseBuild);
+    limits.replaceChildren(item(!off, off ? 'Building has no limits' : 'Building keeps to the rules', !c ? 'Picks lock when the rules\' number is reached. With a campaign you can lift that.'
+      : off ? 'Players may pick more skills, spells and scores than the rules give.' : 'When every pick is used, the rest is locked. Lift it for a house rule or a gift.',
+    !c ? null : el('button', { class: 'act ghost small', 'data-keep': 'loose-build', onClick: async () => {
+      try { paintLimits(await changeCampaign(c, (now) => { now.looseBuild = !off; })); } catch (err) { toast(err.message || String(err), 'bad'); }
+    } }, off ? 'Keep to the rules' : 'Lift the limits')));
+  };
+  paintLimits(null);
 
   const ready = (getState().characters || []).length;
-  list.append(world);
+  list.append(world, limits);
   if (!isOpen) {
     list.append(item(ready > 0, 'Heroes', ready ? `${ready} on the shelf.`
       : 'Once the table is open you can forge a ready party here, or let the players build.'),
@@ -90,7 +102,7 @@ function checklist() {
       + 'that scanned the code picks one and plays.', ...quickParty()),
     item(!forge, forge ? 'The forge is open' : 'The forge is closed', forge
       ? 'Players create and rebuild characters freely. Close it when the campaign starts: sheets seal, and levels come from you.'
-      : 'Sheets are sealed. Grant levels from the Stage, or open it again for a rebuild.', forgeButton(forge)),
+      : 'Sheets are sealed. Grant levels from Combat, or open it again for a rebuild.', forgeButton(forge)),
   );
   panel.append(el('div', { class: 'btnrow' }, el('button', {
     class: 'act ghost small',

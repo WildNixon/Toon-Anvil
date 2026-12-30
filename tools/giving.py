@@ -13,7 +13,12 @@ app/data/effects.json. A page sends a name out of that list, never a rule.
     over     {why, ...}: it does not count now, and may come back
     said     the DM chose its time
     longer   the time that had run out when its caster said it was extended
+    unmet    a foe laid it before the DM rolled initiative: no player is told who
     calmed   {stance: how it stood}: what the turn of nothing after it ended
+
+A rule with `next` counts for one roll: the page uses the effect up before the
+dice fall. `wait` in a time is the minutes it has where no turn ends it, and
+the bearer's page takes it off then (Help).
 
 A hero who concentrates on a spell of the list has a `concentrationClock`
 {id, name, key, level, time, ends, ...}: when that casting is over, for
@@ -37,10 +42,12 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
+import table
 from together import Refused
 
 MOST = 60                       # on one creature: more is a mistake or a prank
@@ -172,6 +179,61 @@ def giver_of(effect) -> str | None:
 
 
 # --------------------------------------------------------------------------
+# who laid it, before the players know them
+# --------------------------------------------------------------------------
+
+NOBODY = {"name": "the DM", "dm": True}
+
+
+def row_name(c) -> str:
+    return str(c.get("name") or "somebody")[:60]
+
+
+def _early(e) -> bool:
+    return isinstance(e, dict) and bool(e.get("unmet"))
+
+
+def _veil(e) -> dict:
+    return {**{k: v for k, v in e.items() if k not in ("unmet", "hold")}, "from": NOBODY} if _early(e) else e
+
+
+def veiled(hero):
+    """A hero as a player is sent them. What a foe laid before the DM rolled
+    initiative carries `unmet`: it is from the DM, until meet() takes the mark off.
+    The record keeps who it was, for the clock and for the DM."""
+    effects = hero.get("effects") if isinstance(hero, dict) else None
+    if not isinstance(effects, list) or not any(map(_early, effects)):
+        return hero
+    return {**hero, "effects": [_veil(e) for e in effects]}
+
+
+def unveiled(hero, stored) -> dict:
+    """The hero a player saves, who was sent veiled(stored), with what is stored."""
+    kept = [e for e in _effects_of(stored) if _early(e)]
+    if not kept or not isinstance(hero.get("effects"), list):
+        return hero
+    return {**hero, "effects": [next((k for k in kept if _veil(k) == e), e) for e in hero["effects"]]}
+
+
+def _effects_of(hero) -> list:
+    effects = None if hero is UNREAD else _dict(hero).get("effects")
+    return effects if isinstance(effects, list) else []
+
+
+def meet(heroes, fight) -> dict:
+    """{id: hero} of those on whom a giver is known now: the fight runs, and they
+    are in it. By the name too, for the number of a row that was taken out is
+    given again. Whoever is not in it was never met, and stays unnamed."""
+    here = {c["id"]: row_name(c) for c in _rows(fight) if _line(c.get("id"))} if running(fight) else {}
+
+    def met(e):
+        by = _dict(e.get("from")) if _early(e) else {}
+        return _line(by.get("row")) and by["row"] in here and here[by["row"]] == by.get("name")
+    return {hid: {**hero, "effects": [{k: v for k, v in e.items() if k != "unmet"} if met(e) else e for e in _effects_of(hero)]}
+            for hid, hero in heroes.items() if here and any(map(met, _effects_of(hero)))}
+
+
+# --------------------------------------------------------------------------
 # what counts
 # --------------------------------------------------------------------------
 
@@ -222,6 +284,15 @@ def hp_given(effects) -> int:
                if r.get("type") == "hp_max")
 
 
+def up_again(saves) -> dict:
+    """The death saves of who has hit points again: upAgain() in app/core/engine.js.
+    A table can keep the failures until a rest, and then `keep` stands beside them."""
+    saves = _dict(saves)
+    if saves.get("keep") in ("short", "long") and 0 < _whole(saves.get("failures")) < 3:
+        return {"successes": 0, "failures": _whole(saves["failures"]), "keep": saves["keep"]}
+    return {"successes": 0, "failures": 0}
+
+
 def keep_hp(hero, before, ended, back) -> None:
     """The maximum moved with the effects, and hit points with it. Nobody is
     healed by one that ends and comes back, and nobody dies of it."""
@@ -235,7 +306,7 @@ def keep_hp(hero, before, ended, back) -> None:
     if more > 0:
         hp["current"] = now + (sum(_whole(_dict(e.get("over")).get("lost")) for e in back) if back else more)
         if now <= 0 < hp["current"]:
-            hero["deathSaves"] = {"successes": 0, "failures": 0}
+            hero["deathSaves"] = up_again(hero.get("deathSaves"))
     else:
         top = hp["max"] if _count(hp.get("max")) else now
         hp["current"] = min(now, top)
@@ -568,7 +639,7 @@ def _spell_time(hero, fight, was, day, timed, heroes) -> tuple:
     if _line(spell) and _line(ident) and spell and ident and not (
             clock.get("id") == ident and clock.get("name") == spell and "time" in clock):
         same = clock if (clock.get("id"), clock.get("name")) == (ident, spell) else {}
-        clock = new_clock(hero, same.get("level"))
+        clock = new_clock(hero, same.get("level"), same.get("key"))
         if "time" in clock and "longer" in same:
             # Its time once more, also when that was the DM's.
             clock.update(time=dict(_dict(same["longer"].get("time")) or clock["time"]), longer=same["longer"])
@@ -591,11 +662,17 @@ def _spell_time(hero, fight, was, day, timed, heroes) -> tuple:
     return hero, []
 
 
-def new_clock(hero, level=None) -> dict:
+def new_clock(hero, level=None, kept=True) -> dict:
     """The time of the spell they concentrate on, from now. Empty when the list does not say it,
-    and only its level when it needs no concentration from that slot on."""
+    and only its level when it needs no concentration from that slot on.
+
+    A player writes the name they concentrate on, so a name is not proof of
+    anything: a spell the DM keeps back is passed over, or its key and its time
+    would answer whoever guessed it. `kept` is True where the gift was allowed
+    already (build()), else the key of the clock the server wrote before."""
     spell = hero["concentration"]
-    key, spec = next(((k, s) for k, s in catalogue().items() if s["name"] == spell and s.get("concentration")), (None, None))
+    key, spec = next(((k, s) for k, s in catalogue().items() if s["name"] == spell and s.get("concentration")
+                      and (kept is True or k == kept or not (s.get("dmOnly") or s.get("hidden")))), (None, None))
     if not spec:
         return {}
     if not is_held(spec, level):
@@ -753,7 +830,7 @@ def _aftermath(effects, ended, back, fight, bearer) -> list:
         spec = catalogue().get(e.get("after") or "")
         if spec and here and not any(x.get("id") == f"{e['id']}-after" for x in out):
             new = {**_from_spec(e["after"], spec, {}), "id": f"{e['id']}-after",
-                   "from": e.get("from") or {}, "at": e.get("at")}
+                   "from": e.get("from") or {}, "at": e.get("at"), **({"unmet": True} if e.get("unmet") else {})}
             new["ends"] = anchor(new, fight, bearer)
             out.append(new)
     return out
@@ -761,7 +838,8 @@ def _aftermath(effects, ended, back, fight, bearer) -> list:
 
 def line(kind, hero, e, **more) -> dict:
     return {"type": kind, "characterId": hero.get("id"),
-            "payload": {"name": e.get("name"), "from": _dict(e.get("from")).get("name"), **more}}
+            "payload": {"name": e.get("name"), "from": _dict(e.get("from")).get("name"), **more},
+            **({"unmet": [table.GIVER]} if e.get("unmet") else {})}
 
 
 # --------------------------------------------------------------------------
@@ -773,9 +851,58 @@ _list: dict = {}
 
 
 def catalogue() -> dict:
+    """The book's effects, and those of the spells the DM made."""
     if not _list:
         _list.update(json.loads(LIST.read_text(encoding="utf-8"))["effects"])
-    return _list
+    made = made_effects()
+    return {**_list, **made} if made else _list
+
+
+_made: dict = {"seen": None, "effects": {}}
+
+
+def made_effects() -> dict:
+    """What the spells in data/custom-spells lay on somebody, by "spell:" and
+    their id. Only the DM can write those records. Read again when one of the
+    files is another than it was."""
+    try:
+        with os.scandir(table.TABLE.with_name("custom-spells")) as there:
+            files = sorted((e.path, (s := e.stat()).st_mtime_ns, s.st_size, s.st_ino) for e in there if e.name.endswith(".json"))
+    except OSError:
+        return {}
+    if files != _made["seen"]:
+        out = {}
+        for path, *_ in files:
+            try:
+                spec = spell_effect(table.read_record(Path(path)))
+            except (OSError, table.Damaged):
+                continue
+            if spec:
+                out[f"spell:{Path(path).stem}"] = spec
+        _made.update(seen=files, effects=out)
+    return _made["effects"]
+
+
+def spell_effect(record) -> dict | None:
+    """The effect of a made spell as an entry of the list, or None: it lays none,
+    or one out of bounds. effectOf() in app/core/spellwork.js is the same, and
+    tests/test_spell_craft.py gives both the same cases."""
+    how = _dict(record.get("how"))
+    lays = how.get("lays")
+    if how.get("words") or not isinstance(lays, dict) or lays.get("who") not in ("self", "friend", "foe"):
+        return None
+    level, name = record.get("level"), re.sub(r"\s+", " ", record["name"]).strip() if _line(record.get("name")) else ""
+    more, says = _dict(how.get("up")).get("targets", 0), lays.get("says") or ""
+    if not lays.get("rules") or not _number(0, 9)(level) or not _number(1, 60)(how.get("targets", 1)) or not _number(0, 10)(more):
+        return None
+    try:
+        made, time = own_effect({"name": name, "says": says, "rules": lays["rules"]}), plain_time(lays.get("time"))
+    except Refused:
+        return None
+    return {"name": name, "spell": record.get("id"), **({"level": level} if level else {}), "targets": how.get("targets", 1),
+            **({"perSlot": more} if more else {}), **({"concentration": True} if record.get("concentration") is True else {}), "time": time,
+            **({"harm": True} if lays["who"] == "foe" else {"self": True} if lays["who"] == "self" else {}),
+            "says": says, "rules": made["rules"], **({"dmOnly": True} if record.get("dmOnly") else {})}
 
 
 def _value(v, level, amount):
@@ -808,8 +935,7 @@ def _from_spec(key, spec, ask) -> dict:
             raise Refused(f"Say which for {name}.", 400)
         rules += pick.get("rules") or []
         name, says = f"{name}: {pick['label']}", pick.get("says") or says
-        if "time" in pick:
-            spec = {**spec, "time": pick["time"]}
+        spec = {**spec, **{k: pick[k] for k in ("time", "group") if k in pick}}
     out = {"key": key, "name": name, "time": dict(spec.get("time") or {}),
            "rules": [{k: _value(v, level, amount) if k in ("value", "base") else
                       str(v).replace("amount", str(amount)) if k == "dice" else v
@@ -890,6 +1016,11 @@ def own_effect(ask) -> dict:
             raise Refused("One of its numbers cannot be that.", 400)
         kept.append({"type": r["type"], **{k: r[k] for k in shape if k in r}})
     out = {"key": f"own:{name.strip().lower()}", "name": name.strip(), "says": says.strip(), "rules": kept}
+    if ask.get("amount") is not None:
+        # One number of its own: the total a hidden hero is found against.
+        if not _number(1, 99)(ask["amount"]):
+            raise Refused("One of its numbers cannot be that.", 400)
+        out["amount"] = ask["amount"]
     if ask.get("harm") is True:
         out["harm"] = True
     if ask.get("one") is True:
@@ -984,7 +1115,62 @@ def worn_rules(hero) -> list:
     return [r for r in out if isinstance(r, dict)]
 
 
-def ability_mod(giver, ability) -> int:
+def _records_of(giver, brew, only=None) -> list:
+    """The homebrew records behind this hero: species, background, subclasses,
+    and the feats, also one taken in a slot, which is kept among the choices as
+    `feat:fighter:4`. `only` is the kinds that are asked for. A feat counts once
+    however often it is named, unless it says it repeats."""
+    if not brew:
+        return []
+    feats = giver.get("feats") if isinstance(giver.get("feats"), list) else []
+    named = [giver.get("background"), giver.get("species"), *feats, *(c.get("subclass") for c in _classes(giver))]
+    out, seen = [], set()
+    for i, picked in [(x, False) for x in named] + [(x, True) for x in _dict(giver.get("choices")).values()]:
+        if not _line(i) or not i:
+            continue
+        rec = _dict(brew(i))
+        kind = rec.get("kind")
+        if not rec or (picked and kind != "feat") or (only and kind not in only) or (i in seen and rec.get("repeatable") is not True):
+            continue
+        seen.add(i)
+        out.append(rec)
+    return out
+
+
+def _own_classes(giver, brew) -> list:
+    """Each class of the table's own that this hero has: (record, rules, first).
+    The rules are those of its features up to the hero's level in it, and of
+    what was picked from its lists. The record's other words are not read as
+    given: it also names the skills that it only offers."""
+    out = []
+    picked = {str(v) for k, v in _dict(giver.get("choices")).items() if str(k).startswith("own:")}
+    for i, c in enumerate(_classes(giver)):
+        rec = _dict(brew(str(c["class"]).lower())) if brew and _line(c.get("class")) and c["class"] else {}
+        if rec.get("kind") != "class":
+            continue
+        have = [f for f in (rec.get("features") if isinstance(rec.get("features"), list) else []) if (_whole(_dict(f).get("level")) or 1) <= _whole(c.get("level"))]
+        have += [o for some in _dict(rec.get("options")).values() if isinstance(some, list) for o in some if str(_dict(o).get("id")) in picked]
+        rules = [r for f in have for r in (_dict(f).get("effects") if isinstance(_dict(f).get("effects"), list) else []) if isinstance(r, dict)]
+        out.append((rec, rules, i == 0))
+    return out
+
+
+def _own_class_gives(giver, brew, kind) -> list:
+    """The names of the skills or tools the rules of their own class make them proficient with."""
+    return [v for _, rules, _ in _own_classes(giver, brew) for r in rules if r.get("type") == "proficiency" and r.get("kind") == kind
+            for v in (r.get("values") if isinstance(r.get("values"), list) else [])]
+
+
+def _own_increases(giver, brew) -> list:
+    """The rules that raise a score on the traits of their own species, on their own feats and in their own class."""
+    rules = [r for _, some, _ in _own_classes(giver, brew) for r in some]
+    for rec in _records_of(giver, brew, ("species", "feat")):
+        for part in [rec.get("rule"), *(rec.get("traits") if isinstance(rec.get("traits"), list) else [])]:
+            rules += _dict(part).get("effects") if isinstance(_dict(part).get("effects"), list) else []
+    return [r for r in rules if _dict(r).get("type") == "ability_increase"]
+
+
+def ability_mod(giver, ability, brew=None) -> int:
     """The most their sheet can make of it: the scores, what was chosen or
     written by hand on top, and what they wear. The page counts it exactly;
     this is the bound."""
@@ -1000,7 +1186,8 @@ def ability_mod(giver, ability) -> int:
     # "Up to a maximum of 20", and only a boon of level 19 goes on to 30.
     most = 30 if sum(_whole(c.get("level")) for c in _classes(giver)) >= 19 else 20
     worn = worn_rules(giver)
-    more = [(_whole(r.get("max")) or 20, add(r.get("add"))) for r in worn if r.get("type") == "ability_increase"]
+    more = [(_whole(r.get("max")) or 20, add(r.get("add")))
+            for r in [*worn, *_own_increases(giver, brew)] if r.get("type") == "ability_increase"]
     score = max(was, min(most, score + sum(n for top, n in more if top <= 20)))
     for top, n in more:
         score = max(score, min(top, 30, score + n)) if top > 20 else score
@@ -1023,11 +1210,216 @@ def has_feature(giver, spec, brew=None) -> bool:
         for c in _classes(giver))
 
 
+_backgrounds: list = []
+
+
+def may_know(giver, skill, brew=None) -> bool:
+    """Is that skill on their sheet? Ticked, picked, worn, or from the background.
+    The page counts it exactly; this is the bound, and homebrew is believed
+    when it names the skill."""
+    if not _backgrounds:
+        _backgrounds.extend(json.loads((LIST.parent / "compendium" / "backgrounds.json").read_text(encoding="utf-8")))
+    def said(x):
+        return x.lower().replace("-", " ").strip() if _line(x) else ""
+    picks = [x for k in ("choices", "toggles") for x in _dict(giver.get(k)).values()]
+    ticks = [x for k in ("skills", "expertise") if isinstance(giver.get(k), list) for x in giver[k]]
+    if said(skill) in map(said, [*ticks, *picks]):
+        return True
+    told = [b.get("skillProficiencies") for b in _backgrounds if b.get("id") == giver.get("background")] \
+        + [r.get("values") for r in worn_rules(giver) if r.get("type") == "proficiency" and r.get("kind") == "skill"] \
+        + [giver.get("customFeatures")] + _records_of(giver, brew) + _own_class_gives(giver, brew, "skill")
+    return said(skill) in said(json.dumps(told))
+
+
+def _slug(name) -> str:
+    """slug() in app/core/rules2024.js: "Thieves' Tools" is thieves-tools."""
+    return re.sub(r"[^a-z0-9]+", "-", str(name or "").lower()).strip("-")
+
+
+_classes_book: list = []
+_books: dict = {}
+# TOOL_KINDS in app/core/feats.js: what a book lets a hero choose a tool among.
+_TOOL_KINDS = ("artisan's tools", "musical instrument", "gaming set")
+_OR_TOOL = re.compile(r"\bskills? or (?:one )?tools?\b", re.I)
+
+
+def _book(name: str):
+    """A list of the compendium, or the rules of the feats, read once."""
+    if name not in _books:
+        path = LIST.parent / ("feat-effects.json" if name == "feat-effects" else f"compendium/{name}.json")
+        _books[name] = json.loads(path.read_text(encoding="utf-8"))
+    return _books[name]
+
+
+def _tools_of(kind: str) -> set:
+    """The tools of one kind, as slugs: toolNames(equipment, [kind]) in feats.js."""
+    gear = [g for g in _book("equipment").get("gear") or [] if g.get("category") == "Tools" and _line(g.get("name"))]
+    if kind == _TOOL_KINDS[0]:
+        return {_slug(g["name"]) for g in gear if re.search(r"(supplies|tools|utensils)$", g["name"], re.I)
+                and not re.match(r"(navigator|thieves)", g["name"], re.I)}
+    entry = next((g for g in gear if kind in g["name"].lower()), None)
+    said = re.search(r"\*\*Variants:\*\*(.+)", str((entry or {}).get("text") or ""))
+    return {_slug(x) for x in re.sub(r"\s*\([^)]*\)", "", said.group(1) if said else "").split(",")} - {""}
+
+
+def _tools_said(text, want: str, key: str, picked) -> bool:
+    """A book's line of tools: toolEffect() in feats.js. "Thieves' Tools" names
+    it. "Choose 3 Musical Instruments" names none: there the tool is one that
+    was picked under `key`, in one of that many places, and of that kind."""
+    if not _line(text):
+        return False
+    said = re.sub(r"_|\s*\([^)]*\)", "", text).strip()
+    kinds = [k for k in _TOOL_KINDS if k in said.lower()]
+    if not re.search(r"\bchoose\b", said, re.I) or not kinds:
+        return want in [_slug(x) for x in re.split(r",\s*(?:and\s+)?|\s+and\s+", said)]
+    n = int(m.group()) if (m := re.search(r"\d", said)) else 1
+    return any(want in _tools_of(k) for k in kinds) and any(
+        _slug(picked(k)) == want for k in ([key] if n == 1 else [f"{key}-{i}" for i in range(1, n + 1)]))
+
+
+def _feat_levels(cls: dict) -> list:
+    """The levels at which a class gives a feat: featLevels() in feats.js."""
+    head, *rows = cls.get("progression") or [[]]
+    col = head.index("Class Features") if "Class Features" in head else None
+    return [int(r[0]) for r in rows if col is not None and col < len(r) and str(r[0]).isdigit()
+            and re.search(r"Ability Score Improvement|Epic Boon", str(r[col] or ""))]
+
+
+def _picked_with_a_feat(giver, want: str, picked, told: list) -> bool:
+    """Skilled: "three skills or tools". Each is a pick of a feat that asks for
+    them (`picks` in feat-effects.json), in a place this hero really has one:
+    takeFeat() and featSlots() in feats.js."""
+    rules = _dict(_book("feat-effects").get("feats"))
+    picks = {fid: min(_whole(r["picks"]), 18) for fid, r in rules.items() if isinstance(r, dict) and _count(r.get("picks"))}
+    if want not in [_slug(t) for t in _book("feat-effects").get("tools") or []]:
+        return False
+    slots: dict = {}                                    # the key of a place for a feat -> the feat in it
+    listed = [f for f in (giver.get("feats") if isinstance(giver.get("feats"), list) else []) if _line(f)]
+    for i, fid in enumerate([f for f in listed if any(x.get("id") == f for x in _book("feats"))], 1):
+        slots[f"feat:listed-{i}"] = fid
+    for bg in [b for b in _book("backgrounds") if b.get("id") == giver.get("background")]:
+        slots["feat:background"] = _slug(re.sub(r"\([^)]*\)", "", str(bg.get("feat") or "")))
+    for sp in [x for x in _book("species") if x.get("id") == giver.get("species")]:
+        if any("Origin feat of your choice" in str(_dict(t).get("text") or "") for t in sp.get("traits") or []):
+            slots["feat:species"] = picked("feat:species")
+    for c in _classes(giver):
+        cid = str(c.get("class")).lower()
+        for cls in [x for x in _classes_book if x.get("id") == cid]:
+            for level in [n for n in _feat_levels(cls) if n <= _whole(c.get("level"))]:
+                slots.setdefault(f"feat:{cid}:{level}", picked(f"feat:{cid}:{level}"))
+    # One that a feature of their homebrew hands them: the feature is named feat:<id>.
+    for fid in picks:
+        if f'"feat:{fid}"' in json.dumps(told):
+            slots[f"feat:held:{fid}"] = fid
+    return any(_slug(picked(f"{slot}:pick-{i}")) == want
+               for slot, fid in slots.items() if _line(fid) and fid in picks for i in range(1, picks[fid] + 1))
+
+
+def _rules_in(x, name=""):
+    """Every rule in a feature written by hand or in a homebrew record, with the
+    name of the feature it stands in."""
+    if isinstance(x, list):
+        for y in x:
+            yield from _rules_in(y, name)
+    elif isinstance(x, dict):
+        name = x["name"] if _line(x.get("name")) and "type" not in x else name
+        if _line(x.get("type")):
+            yield name, x
+        for y in x.values():
+            yield from _rules_in(y, name)
+
+
+def may_use(giver, tool, brew=None) -> bool:
+    """Is this hero proficient with that tool? `tool` is its name as slug() makes it.
+
+    What the sheet counts, and no more (derive() in app/core/derive.js, by
+    toolGrants() and toolsHeld() in feats.js): the tool of the background, and
+    of the class the hero began in ("you gain ... the tool proficiencies" of
+    the first class only); one picked where such a book says "choose", in the
+    places it gives and of the kind it names; a pick of a feat that asks for
+    skills or tools; what a thing they wear gives; and a RULE of a feature
+    written by hand or of their homebrew. A player may write `choices`,
+    `toggles` and `customFeatures` on their own hero at the table: a value under
+    a key that no feature asks for, and a tool that is only named in words,
+    count for nothing here because they count for nothing on the sheet.
+    tests/test_v37_given.py holds this to derive() hero by hero."""
+    if not _backgrounds:
+        _backgrounds.extend(json.loads((LIST.parent / "compendium" / "backgrounds.json").read_text(encoding="utf-8")))
+    if not _classes_book:
+        _classes_book.extend(json.loads((LIST.parent / "compendium" / "classes.json").read_text(encoding="utf-8")))
+    want = _slug(tool)
+    if not want:
+        return False
+
+    def picked(key):
+        """What stands under this key: a toggle of that name before the choice, as resolveChoices() reads it."""
+        for field in ("toggles", "choices"):
+            value = _dict(giver.get(field)).get(key)
+            if value is not None:
+                return value if _line(value) else ""
+        return ""
+
+    first = str(next((c.get("class") for c in _classes(giver)), "")).lower()
+    feats = giver.get("feats") if isinstance(giver.get("feats"), list) else []
+    own = [giver.get("background"), giver.get("species"), *feats, *(c.get("subclass") for c in _classes(giver))]
+    brewed = [b for b in (brew(i) for i in own if brew and _line(i) and i) if isinstance(b, dict)]
+    lines = [(f"tool-background-{b.get('id')}", b.get("toolProficiency")) for b in _backgrounds if b.get("id") == giver.get("background")] \
+        + [(f"tool-{first}", c.get("toolProficiencies")) for c in _classes_book if c.get("id") == first] \
+        + [(f"tool-background-{b.get('id')}", b.get("toolProficiency")) for b in brewed if b.get("id") == giver.get("background")]
+    if any(_tools_said(text, want, key, picked) for key, text in lines):
+        return True
+    worn = [v for r in worn_rules(giver) if r.get("type") == "proficiency" and r.get("kind") == "tool"
+            for v in (r.get("values") if isinstance(r.get("values"), list) else [])]
+    if want in [_slug(v) for v in worn if _line(v)]:
+        return True
+    # A class of their own: the tools its rules give, and the line of tools of the first class, read as
+    # the sheet reads it (tests/test_own_class_holds.py holds the line to derive()).
+    apostrophe = chr(0x2019)
+    if want in [_slug(v.replace(apostrophe, chr(39))) for v in _own_class_gives(giver, brew, "tool") if _line(v)]:
+        return True
+    for rec, _, first_class in _own_classes(giver, brew):
+        line = rec.get("toolProficiencies")
+        if first_class and _line(line) and _tools_said(line.replace(apostrophe, chr(39)), want, f"tool-{first}", picked):
+            return True
+    # Their own species, background, subclasses and feats, also a feat taken in a slot.
+    told = [giver.get("customFeatures"), *_records_of(giver, brew)]
+    if _picked_with_a_feat(giver, want, picked, told):
+        return True
+    for name, rule in _rules_in(told):
+        if rule.get("type") != "proficiency":
+            continue
+        values = [v for v in (rule.get("values") if isinstance(rule.get("values"), list) else []) if _line(v)]
+        if rule.get("kind") == "tool" and want in [_slug(v.replace(chr(0x2019), chr(39))) for v in values]:
+            return True
+        # "Two tools", and not which: asked under the feature's name (toolGrants).
+        if rule.get("kind") == "tool" and _count(rule.get("choose")) and not values and name:
+            n = min(_whole(rule["choose"]), 18)
+            key = f"tool-{_slug(name)}"
+            if any(_slug(picked(k)) == want for k in ([key] if n == 1 else [f"{key}-{i}" for i in range(1, n + 1)])):
+                return True
+    # "One skill or tool of your choice", in the words of a feature of their own or of their species.
+    words = json.dumps([told, [s for s in _book("species") if s.get("id") == giver.get("species")]], ensure_ascii=False)
+    if _OR_TOOL.search(words):
+        for field in ("toggles", "choices"):
+            for key, value in _dict(giver.get(field)).items():
+                if _line(key) and re.match(r"(brew|species):", key) and _line(value) and _slug(value) == want:
+                    return True
+    return False
+
+
 def within(ask, spec, giver, brew=None) -> dict:
     """What a player asked for, no stronger than the giver's sheet allows."""
     name = str(giver.get("name") or "Your hero")[:60]
     if spec.get("feature") and not has_feature(giver, spec, brew):
         raise Refused(f"{name} does not have {spec['feature']}.", 400)
+    if spec.get("bySkill") and _line(ask.get("choice")):
+        # Help: "Choose one of your skill or tool proficiencies." A choice with a tool is asked as one.
+        pick = next((c for c in spec.get("choices") or [] if c.get("key") == ask["choice"]), None)
+        if pick and pick.get("tool"):
+            if not may_use(giver, pick["tool"], brew):
+                raise Refused(f"{name} is not proficient with that tool.", 400)
+        elif not may_know(giver, ask["choice"], brew):
+            raise Refused(f"{name} is not proficient in that skill.", 400)
     level = ask.get("level", spec.get("level") or 0)
     if spec.get("level") and _count(level):
         slot, most = cast_as_high_as(giver)
@@ -1036,7 +1428,7 @@ def within(ask, spec, giver, brew=None) -> dict:
         if level > max(slot, spec["level"]):
             raise Refused(f"{name} has no slot of level {level}.", 400)
     if spec.get("byAbility"):
-        most = max(1, ability_mod(giver, spec["byAbility"]))
+        most = max(1, ability_mod(giver, spec["byAbility"], brew))
         amount = ask.get("amount", most)
         if _count(amount) and amount > most:
             raise Refused(f"{name} gives {most} at most.", 400)
@@ -1061,7 +1453,8 @@ def build(ask, dm, giver=None, brew=None) -> tuple:
     else:
         key = ask.get("key")
         spec = catalogue().get(key) if isinstance(key, str) else None
-        if not spec or spec.get("hidden"):
+        # One the DM keeps back is not there, for a player who tries its name.
+        if not spec or spec.get("hidden") or (spec.get("dmOnly") and not dm):
             raise Refused("No effect has that name.", 404)
         if not dm and giver:
             ask = within(ask, spec, giver, brew)
@@ -1092,7 +1485,7 @@ def healed(hero, amount, top=None) -> tuple:
         now = max(was, min(now, _whole(top)))
     out = {**hero, "hp": {**hp, "current": now}}
     if now > 0 and hero.get("deathSaves"):
-        out["deathSaves"] = {"successes": 0, "failures": 0}
+        out["deathSaves"] = up_again(hero["deathSaves"])
     return out, now - was
 
 
@@ -1113,7 +1506,7 @@ def lay(effects, entry) -> list:
     return [*out, entry]
 
 
-_STRENGTH = ("name", "says", "rules", "level", "amount", "from")
+_STRENGTH = ("name", "says", "rules", "level", "amount", "from", "unmet")
 _LENGTH = ("time", "ends", "left", "day")
 
 

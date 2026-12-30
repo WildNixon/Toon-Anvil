@@ -38,6 +38,7 @@ inbox/*
 # clone has no "plays most like" at all.
 library/corpus/
 library/_manifest*.json
+library/_manifest.lock
 library/damaged/
 # The server's safety copy of the previous vectors artifact - measurement
 # data like _vectors.json, but a backup is not for the repo.
@@ -87,3 +88,5 @@ night/
 /.claude/worktrees/
 /out/sweeps/
 /out/gym/
+# What tools/cue_trial.mjs writes: a trial of a model on your own computer
+/out/cue-trial/

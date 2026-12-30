@@ -19,7 +19,8 @@ export function tabRound(e, box, stops = 'button, input') {
 }
 
 const nameOf = (n) => n.getAttribute('aria-label') || (n.tagName === 'SELECT' ? '' : n.textContent.trim());
-const canTake = (n) => n.isConnected && !n.disabled && n.offsetParent;
+// Not offsetParent: what is fixed to the screen has none.
+const canTake = (n) => n.isConnected && !n.disabled && n.getClientRects().length > 0;
 const lost = () => (document.activeElement || document.body) === document.body;
 
 const CONTROLS = 'button, input, select, textarea, summary, a[href]';

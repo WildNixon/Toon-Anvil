@@ -16,6 +16,7 @@
 import { el, getState, inWords, sign, sources, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
 import { rollOwn } from '../../core/dice.js';
+import { byFace } from '../../core/tablerules.js';
 import { log } from '../../core/events.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
@@ -68,7 +69,8 @@ export function onDeck(fight) {
 // What this phone has sent and the DM's screen has not shown back yet.
 const sent = new Map();
 let wasAsked = false;
-const sentKey = (call, c) => `${call.id}|${c.id}`;
+// By the hero and not by the row: before the start a row has another id here than after it.
+const sentKey = (call, c) => `${call.id}|${c.characterId}`;
 
 // The app's roll for a save, from the moment it falls until it is sent. It is
 // their roll: when it cannot be sent it is sent again, and not rolled again,
@@ -150,10 +152,10 @@ function askCard(fight, c, redraw) {
       onClick: once(async () => {
         const r = rollOwn(save);
         const label = `${ability} save`;
-        pushRollCard(cardModel({ label, roll: r, why: tiltWords(save.tilt).join(', ') || null }));
+        pushRollCard(cardModel({ label, roll: r, kind: 'save', byFace: byFace(getState().tableRules, 'save'), why: tiltWords(save.tilt).join(', ') || null }));
         // The table's dice show it like any other roll of theirs.
         log('roll', safeRollPayload({ kind: 'save', label, faces: r.faces, nat: r.nat, total: r.total,
-          advantage: r.advantage, disadvantage: r.disadvantage, crit: r.isCrit, fumble: r.isFumble }),
+          advantage: r.advantage, disadvantage: r.disadvantage, crit: false, fumble: false }),
         { characterId: c.characterId }).catch(() => {});
         keepRoll(key, { total: r.total, nat: r.nat, by: 'player' });
         redraw();
@@ -201,7 +203,7 @@ export function savePanels(fight, redraw) {
   const owed = owing(fight);
   if (owed.length && !wasAsked) {
     buzz([90, 60, 90]);
-    sfx.play('dice');
+    sfx.play('dm-asks');
   }
   wasAsked = owed.length > 0;
   const rows = (fight.combatants || []).filter(isMine).filter((c) => call.targets.includes(c.id));
@@ -226,7 +228,7 @@ const begun = (fight, c) => fight.round - ((fight.combatants || []).indexOf(c) >
 function leftFor(fight, c) {
   const turns = begun(fight, c);
   const its = left[c.id];
-  const now = its?.fight === fight.fightId && its.turns >= turns ? its : { fight: fight.fightId, turns, used: [] };
+  const now = its && its.fight === fight.fightId && its.turns >= turns ? its : { fight: fight.fightId, turns, used: [] };
   return { used: new Set(now.used), flip(id) {
     const used = now.used.includes(id) ? now.used.filter((x) => x !== id) : [...now.used, id];
     // Of this fight only: what was used in the last one is nobody's question.

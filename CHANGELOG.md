@@ -15,6 +15,783 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.16.0] - 2026-12-29
+
+A new measure for "Balance all", with help for friends in it, and nothing of a lined-up foe on
+the players' phones. Reload any page that is still open. What you measured before is kept, apart
+and marked as old. Make a backup first, as before every update.
+
+### Changed
+- **What was measured stays when the app gets a new version.** Until now every answer was
+  thrown away then, and measured anew. An answer goes only when the measure it came from
+  is not used any more.
+- **Balance is measured in a written test campaign.** Every subclass now plays the same
+  adventures from level 1 to 20, and three things count: the damage it does, the harm the
+  hero takes, and the harm it keeps off its friends. A difference counts when it is more
+  than 5 points, where it was 10. "Balance all", the bench, the printed page and the play
+  guide all go by it and say so. One notice in the Workshop tells it once.
+- **Old answers are kept, and kept apart.** What was measured before stands folded at the
+  end of the list, marked with its test campaign. It is never part of "Keep all", and it is
+  measured again only when you press the button beside it. The same will hold when the standard
+  measure itself changes one day: its older answers stay, folded by themselves, with the
+  number of their measure and what counted as level then. When there is no more room for
+  answers on a device, the oldest of these go first.
+- **The app says how good its measure is.** A fold beside the numbers says what was found
+  when faults were planted on purpose: 71.5% of the biggest ones, where the target was 80%,
+  so the target was missed. Of large gifts to the hero's friends it finds 90.2% and of small
+  ones 59.8%, all but a bonus to saves, which it never finds. Those gifts were given to it as
+  rules: how well the app reads them out of a page is another matter. The fold also lists what
+  no fight shows, such as a push, or moving a friend.
+- **A weapon gift on a spellcaster is not called balanced.** A spellcaster casts spells in
+  these fights, so extra weapon damage is hardly seen. The list, the bench, the printed page
+  and the play guide say so, and when that is most of a subclass it stands under "Too little
+  was measured to say". A Monk, Rogue or Wizard that comes out level also
+  hears that it stood beside a hero with no subclass.
+- **"Not judged" says why,** in the list, on the bench and on the printed page, and that it
+  does not mean weak.
+- **"How long it takes"** goes by what this device took the last time.
+- **Help for friends is played in the test campaign.** Bardic Inspiration, Cutting Words, a
+  Paladin's aura, the healing of the Life Domain, Bless and Heroism are used in the fights.
+  Only what came of it is counted: damage that would not have been done, and harm that would
+  have landed. The Bard comes out about 16 points stronger for it and the Cleric about 5, so
+  subclasses of those two are set beside a stronger one.
+- **Your own subclass can help its friends too.** There is a new kind of rule, "Help for
+  friends": an attack at once, a bonus, Advantage, temporary Hit Points, healing, less damage,
+  and when it happens and what it costs. The app reads it out of the words where they say who
+  gets what, how much and when, and you can write it by hand or change it. Export and import
+  keep it. The sheet does nothing with it: it counts in "Measure balance" and "Balance all"
+  only. The reader misses wordings, and it makes no rule of a sentence it does not understand to
+  the last word: a limit such as "against Undead" or "in a tavern" was dropped before, and the
+  rule was wrong. On 20 new sentences, written by whoever mended it and tried once, it read 8 of
+  the 10 plain ones. Of the 10 with a limit or a trap it read one with its limit and left nine
+  alone. None came out wrong. "Balance all" counts the help but cannot change its numbers yet.
+- **Help for friends keeps to its limits.** A price is asked for every gift, also for one that
+  comes with a spell slot or with healing, or is always there. "Once a turn", the kind of
+  damage and "at least 1" are kept. Resistance is given once and not twice. The form offers only
+  the moments that a fight plays, and an older rule with another one is named as not weighed; one
+  of them stopped the whole measurement.
+- **What changed nothing is not called level.** An armour class of 5 for a Fighter in plate
+  came out "5% under" and "No large difference seen". Each feature that left no trace is taken
+  out and the same fights are played again. When nothing changes it is not counted, and with
+  too little left it says "Too little was measured to say".
+- **A subclass saved before this** says "A new rule was found. Open it and tick it." where its
+  words help a friend, and no longer that no fight shows it. Near the line a number has a decimal
+  ("5.2% over"), and help for friends is not called "live", for the sheet does nothing with it.
+- **"Keep all" leaves a strong Monk, Rogue or Wizard alone.** No fight shows what the standard
+  subclass of those three gives, so yours stood beside a hero with no subclass and looks
+  strong for that. The row says so, and you can still take the change by itself.
+- **What is guessed in that.** The three friends are all alike. A friend gives up nothing for a
+  Reaction spent on the hero's word. How many friends an area reaches is a rule of thumb. Foes
+  strike at a hero who heals as at one who helps in another way: by that the Druid stands 0.2
+  points lower and the Ranger 0.6. That the Bard gains so much is
+  accepted. The fold "How good this measure is" says so too.
+- **Foes do more of what their page says.** Their Bonus Actions that ask for a save are played,
+  and so are gazes and spells that do no harm but take a turn. A hero is asked for about twice
+  as many saves. Walls, curses and what comes only to somebody who is held are still left out.
+- **A hero carries what the subclass trains them with,** at each level where it is better than
+  what they had. Training with medium armour was worth nothing to a Wizard, a Druid, a Bard or
+  a Warlock. Now it is worth 4 to 7 points. Left as it is: better weapons are carried from level 1,
+  also when the training comes at level 3, and shields and single weapons give nothing more.
+- **A class of your own beside a standard one.** Where one standard class is clearly the
+  closest, more than 11% is a word about the class. Elsewhere it is 18%.
+- For whoever reads the numbers: the standard test campaign is now measure 2. No version that
+  went out had measure 1. The whole proof was played again for this, and `tools/scales.mjs`
+  has a row for gifts to friends, with its bar written down before the row was played. It no
+  longer ends with "Every bar is met" when that holds only with weapon gifts on spellcasters
+  counted apart (87.2%): it says that the bar is missed.
+- **The documents say what is there.** The README, the roadmap and every plan were
+  read against the code of 3.15.0. What was out of date is put right, and each plan says
+  at its top how much of it is built. All that is unfinished stands in one list,
+  `docs/PROPOSAL-UNFINISHED.md`: each row has a number and says whether it is done, being
+  built, open, or waits for you.
+
+### Fixed
+- **A press on the DM's fight page is no longer lost.** When a hero's hit points changed at
+  the very moment you pressed Apply, Next turn, Hit, Heal or a player's hit, nothing happened
+  and nobody was told. The press counts now, once, as long as the button is still under your
+  finger and still means the same thing.
+- **Two quick presses about who is hidden both count.** Hide a hero and at once hide another,
+  or say that one is found: the second press was dropped without a word while the first was
+  still being saved. Now it waits for its turn.
+- **Foes stay hidden in the corners too.** Until you roll initiative no player reads who a
+  lined-up foe is in a hero's sheet or in the Story, also when you lined up, gave effects or
+  ended them before you opened the table. What a foe laid on a hero says "the DM" to the
+  players, and the foe's name to you. With the roll the players read the name too. A foe you
+  take out before that is never named to them.
+- **What a foe lays on a hero before the start ends as it should:** by that foe's own turn once
+  the fight runs, and at once when the foe stops concentrating, is taken out, or the fight is
+  cleared or the table closed.
+- An effect a foe laid **before this update** can still name that foe. Take it off first.
+- A hero lined up on the foes' side hears what was done to them, and what heroes gave each
+  other before you opened the table is in the players' Story.
+- **A save the DM asks for stands on a phone once.** A phone that was slow to open the fight room
+  showed it there and on the card at the foot of the screen as well.
+- **A press counts when the screen is drawn again under the finger.** News from the table in the
+  very moment of a press could lose it: a save was then not sent, and nobody was told. The
+  press now goes to the new button, if it is surely the same one.
+- **Who joins and presses a screen at once stays there.** A moment later the app took them back to
+  Now, and the press was lost.
+- **On Python 3.9, a wait that took too long is called by its name.** When the wifi drops while a
+  book is sent, the app says that only a part arrived, and when a paid service stays silent it says
+  that it did not answer in time. Both had other words before, on that Python only.
+
+## [3.15.2] - 2026-12-27
+
+Reload any page that is still open.
+
+### Changed
+- **Players do not see the foes until you roll initiative.** While a fight is only lined up, a
+  phone gets the heroes who are in it and nobody else: no foe, no helper, no number, no name, no
+  place on the map, and no sign that something was added. What you do to a foe before the start
+  stays out of the players' Story, and an effect a foe lays on a hero before the start says it is
+  from the DM. With the roll everybody arrives on every phone at once, with "A fight begins!".
+  The next fight is hidden again. Your own screens show all of it, and say so beside the line-up.
+  Rolling your own initiative before the start works as before, and so does a save you ask for.
+  A helper shows from the start of the fight: before it, nothing says for certain that one is on
+  the heroes' side.
+
+### Not yet
+- What you do to a lined-up foe **before you open the table** can still be read in the players'
+  Story. Open the table first, then line up.
+- An effect a foe lays on a hero before the start does not end by that foe's turn or
+  concentration. End it by hand.
+- What you do before the start to a hero who is lined up on the foes' side is not told in that
+  player's Story.
+
+## [3.15.1] - 2026-12-27
+
+What an outside look at 3.15.0 found. Reload any page that is still open.
+
+### Fixed
+- **Nothing is lost on a phone that has not heard of the hit.** A healing potion, a long or a
+  short rest, new temporary hit points, a death save, and Heal, Death save and Clear conditions
+  in Combat are worked out on the hero as they are now, also where the screen still shows them
+  at full. A potion used to be gone and to heal nothing.
+- **The library goes on working in another folder.** After the installer brought the books of an
+  older copy along, or after the folder of the app was moved, the list of books still named the
+  old place: books were read again there, filing one failed, and once the old folder was deleted
+  each book was called gone. A library that is in that state mends itself.
+- **Your own sounds work in the copy that is downloaded.** A file they need was missing from the
+  ZIP, and each page that opened wrote a fault in the app's window.
+- **The turn order of a fight shows the heroes as they are.** On the players' screens it kept the
+  hit points and conditions of the last turn: somebody who was down stood there at full.
+- **No deed is earned after the DM has left.** A DM's page that closes while the game runs now ends
+  the running, and one that opens in Set up does so too. A second screen of the DM's keeps the
+  game going.
+- **The encounter room and the Hero page say the same.** After the fight the room's short rest is shut
+  when the table's limit is used up, and says so. The house rules are in the room too. Who has no
+  hero of their own is no longer offered another player's attacks.
+- **Small ones.** "Analyse" beside a book's subclass is no longer cut off on a phone. The World book
+  without a campaign no longer says "null", and the DM's Story has no empty panel then. The switch
+  for recaps in Settings stands under its heading. A human hero from before 3.12 is asked which of
+  the class skills is the Human one, and is not told to take one back.
+
+## [3.15.0] - 2026-12-27
+
+Checks: a skill, a tool or a saving throw outside a fight, from "what are my
+chances" to the DM asking every phone at once. The 2024 rules. Spells the DM
+makes, a species, a background, a feat and a whole class of your own in Build,
+more of a PDF read, and the rules a table plays by, on a page of their own. Reload
+any page that is still open.
+
+### Added
+- **The encounter room.** When the DM rolls initiative, "A fight begins!" fills each
+  phone in the fight, names both sides, says when you go, and opens one room with
+  everything in it: the turn order with whoever is up first, your hit points, what you
+  have used this turn, attacks and spells, what you can spend, potions and wands, checks
+  and saves, a reaction, and the save the DM asks for. On a laptop it stands side by side.
+- **The room comes and goes with the fight.** "Now" in the menu is "Fight" while it lasts.
+  At the end it says how it went and leads back to where you were. Who is writing, building
+  a hero or trying things in a sandbox stays there and gets a button. Who joins later gets
+  a card, and who is not in the fight may watch.
+- **Deeds are given by the DM.** While the DM runs the game, the app notices when a hero
+  earns one and tells the DM, on whatever page they are. Send gives it, "Not this one"
+  turns it down, and until then the player hears nothing. What happens in Set up, or with
+  no DM, earns none.
+- **A deed is announced in full**: the room goes dark, light turns behind the medal, and
+  the name stands in large letters. It says it once, never blocks a tap, and has its own
+  place for a sound.
+- **Five difficulties for deeds**: Easy, Fair, Hard, Heroic and Legendary, each with its
+  own badge of set stones. Eleven new deeds, nine of them on the upper steps, from Slayer to Living legend.
+- **Build and the Market stop at the limit.** At the number of class skills, Expertise,
+  cantrips or prepared spells the rest is locked until one is taken back. A spell above
+  the hero's slots, a subclass before its level, a level past 20 or past the DM's grant,
+  and a class twice are locked too. Scores are rolled once and
+  the six then change places as you like, and the starting package is
+  taken once.
+- **"Lift the limits"** in the DM's Setup opens Build again for a house rule.
+- **The hit point flask is on Now** as well as on the Hero's Numbers.
+- **A new app icon**: the anvil and the glowing die. iPhones get an icon of their own size.
+- **Pictures on the player's screens.** Pixel art made for this app: a class emblem, a
+  picture for each kind of thing in the pack and at the Market, conditions, spell
+  schools, medals for deeds, the land the party is in, the four shops, the coins, the
+  cards, the moments, and a scene where a page is still empty. They work offline and
+  need no key. A thing nobody has named is drawn by the name the player reads. The DM's
+  desk stays plain.
+- **Two faces for each species** in Build, side by side, and a token for the background.
+- **Your own sounds.** In Settings, under Ambience, the DM can hear each sound the app
+  plays, have a new one made with an ElevenLabs key, keep it, or go back to the free
+  one. The price stands on the button. Files put in `data/sounds` by hand count too.
+  Every phone at the table plays them, and the free one plays where one is missing or
+  broken. They are never part of this repository.
+- **24 new places for a sound**, most of them silent until the DM has one: a letter, coins, a
+  trade offered, a condition, a fight won and more. Only the device it is about plays it,
+  and none says how a check went.
+- **Ten more beds for the Ambience**, such as a forest, a town and a battle, when the DM
+  has a recording. Ambience offers the one that fits today's land.
+- **A check reaches a player on any screen.** Reading the pack or the Story, a phone
+  says "The DM asks for a check" at the foot, and one press goes to it.
+- **"Call it" beside every check of a scene** on the DM's Screen. It fills "A check" at
+  the side and asks nobody by itself. Who hides stands there too, on every tab.
+- **A craft is finished by the day that turns**, on the Screen as on the Deck.
+- **Make a spell.** World has a tab "Spells", and the search offers it when it finds
+  nothing. The DM fills in a form, starts from a spell that is there, or pastes the
+  words and looks over what the app read. The card says in plain sentences what a
+  casting will do. A made spell is cast like one of the book: slot, attack, save,
+  damage, Concentration, higher slots, what it leaves on somebody, the simulator.
+  It can be kept from the players until it is shown to them. A class or a feature of
+  yours that names it is sent to them without that name, and the class's review says so.
+  Give it a new name and the old one stays a secret; before you remove it, you are told
+  where the players could then read its name.
+- **How strong a made spell is.** Under the maker's card: which level the spell
+  plays like beside the spells of the rules, what that is made of, what could not
+  be measured, and what would bring it to its own level. A note says when to look
+  yourself first, and a fold says how good the measure is. The form asks "Does the
+  damage come again on later turns?", and reads it from the words when you do not say.
+- **A book's spells into the maker.** Each spell a PDF gave has "Open in the spell
+  maker", which fills the form from what was read and marks what to look at. "Keep
+  all … spells" above the list keeps every one that is sound, writes over nothing,
+  and names those that are here already and those it refused, with the reason.
+- **Missing spells.** The same tab lists every spell the DM's homebrew names and no
+  book here has. One press makes it, or says which spell is meant by the name.
+- **A pack of spells.** All of the DM's spells in one file and back again, with a look
+  at each before it is kept. Nothing is written over unasked.
+- **The rules of a table, underneath.** Every rule a table can bend or add is written
+  down in twelve families, each with how far the app carries it. Most say "Not built
+  yet". The campaign keeps what a table plays by, every phone has it before its first
+  sheet, and a change can be seen before it is made, wait for a fight to end, and be
+  taken back.
+- **Mechanics, a page of its own for the DM.** Every rule stands in its family, with
+  how many are on and how many you changed. Search looks through all of them. Open a
+  rule and it says what a change would do to each hero before you press, what the book
+  says, who it touches, who knows, and what was changed when, with Undo. Sets change a
+  whole table at once. Rules go out to a file and come in from one, and nothing is
+  switched until you have seen what it would do. Nine rules can be changed today, the
+  ones below. Of the 215 listed, 180 say "Not built yet"; the rest say where their
+  switch is, or that they have none.
+- **The server's guard for the rules of a table.** Players are sent the rules you show them, field by field, and never the
+  setting that is yours, your book's file name, or a step nobody has reached. Rules
+  you keep secret, with their counts and their lines in the Story, reach no phone,
+  and nothing says that one was saved. A rule you hide later takes its old lines
+  with it. No rule of a table can change an ability score, a spell save DC or the
+  most hit points. A backup that holds such rules is refused by 3.14.0 and older.
+- **House rules at this table.** Players read the rules you changed, in the same
+  families, from the sheet and from Settings: what the book says, and after it only
+  what is different at this table. A secret one is never named there.
+- **System shock can be kept to yourself**, and it still works on your screen. The save
+  you ask for names no rule. Instant death cannot be secret: the players' own Damage
+  button plays it.
+- **What a sandbox takes along.** Kept in your library, its rules go with its campaign
+  and never onto another one. Where that campaign has other rules already, the
+  sandbox's goes in beside it as a copy.
+- **The first four rules a table can bend, in the fight.** Flanking: a tick beside a
+  hero's extra dice, and on the line of a foe, gives Advantage, +2 or +1 in melee, and
+  the DM reads it on the hit. Each side can roll initiative once, a plain d20, and
+  whoever walks in later takes their side's number. A tie goes to the better modifier,
+  the heroes or the foes. Opportunity attacks can be off.
+- **Rests as the table has them.** A long rest can give no hit points back, and then
+  Hit Dice can be spent at it. It can give back all Hit Dice, half or none, and ease
+  0, 1 or 2 levels of exhaustion. A day can hold a number of short rests, which the
+  sheet counts and then offers no more. How long a rest is and "a safe place" are
+  words the player reads before they rest.
+- **Critical hits as the table has them.** The dice rolled twice as in the book, or at
+  their most with a roll on top, or the dice and the number both doubled: for a hero's
+  attacks, for spells that roll to hit and for foes. A foe's critical hit can be a
+  plain one against heroes below a level, and the DM's line says so.
+- **Dying as the table has it.** The number a death save needs, from 5 to 15. Failures
+  can stay until a short or a long rest, whoever heals the hero. Dropping to 0 can
+  cost a level of exhaustion or two, and the sixth kills. When the table goes back to
+  the book, failures kept from before are forgotten the next time that hero drops.
+- **Instant death.** A hero struck to 0 dies at once when what is left over is as much
+  as their most hit points, as the rulebook has it. A new campaign has it. One from
+  before plays on without it, and the DM is offered it once.
+- **System shock.** After one blow of half a hero's hit points the fight offers the DM
+  a Constitution save. What a failure does is the DM's to say.
+- **Natural 20 and 1 outside attacks.** On checks, on saving throws or on both, a 20 on
+  the die always makes it and a 1 never does. The chances, the roll's card, the DM's
+  list and the save for a concentration count it the same.
+- **A change that waits for the end of a fight** is made when the DM clears the fight,
+  and before the next initiative is rolled. Several changes of one rule wait together,
+  and taking a set drops what waits and says so first.
+- **Whose phone is behind.** When a player's last roll was by the rules as they were,
+  a line above the DM's order says whose, and to load the app again there. Also at a
+  table that was opened without a campaign, or where another one was made active since.
+- **The chance of a check.** A skill or a tool on the sheet says its chance against
+  a DC in words and as a figure, with what lies on the hero counted in. What it
+  cannot count it names beside the number.
+- **A tool opens.** Its ability, what the book does with it and at which DC, and a
+  roll that adds the proficiency bonus. "With a skill" gives advantage when the
+  hero is proficient in that skill.
+- **Floors and second tries.** Reliable Talent lifts a low die to 10. Tactical Mind,
+  Heroic Inspiration and a lent die are offered on the roll's own card.
+- **A skill with another ability**, when the DM says so. Primal Knowledge offers
+  Strength by itself while raging.
+- **Passive scores for every skill**, with advantage as 5 more and disadvantage as
+  5 less.
+- **The party's chances.** Beside every tab of the desk, under "A check": every hero's chance at the
+  DC you chose, the book's ladder from 5 to 30, and a chart with one line a hero.
+- **Ask their phones.** Pick a skill, a tool or a saving throw and who tries, and
+  press it. Each player is asked on their own phone, rolls there or types the
+  total of real dice, and your list fills in. A roll in the app shows on the
+  table's dice; a typed total goes to you alone.
+- **A DC you keep.** Leave "Tell them the DC" off and the number stays on your
+  screen. The phones are sent no DC and no word of who passed. You may change it
+  while the check is out.
+- **As a group.** One call to the party passes when at least half pass, and your
+  screen says where it stands as the totals come in.
+- **A second try corrects the total you have**, and the row says what stood before
+  and what was used.
+- **Call it.** Under an item's words, a rule, an entry of a stat block, a generated
+  trap, a part of a page, a prepared line, and in Find: a button that fills the
+  check with what the text asks for. It asks nobody until you press.
+- **Hiding.** A Stealth total of 15 or more can be kept as the DC to find that
+  hero. Their sheet shows Invisible and the number. A panel on the desk sets each
+  foe's passive Perception beside it and rolls a foe's search, which only you see.
+  You end it with a button; an attack or a spell with words ends it on the phone.
+- **Help**, from one hero to another's next check, with a skill or a tool the
+  helper is proficient in.
+- **Making a thing with a tool.** "Make it" under what a tool can make says the
+  materials and the days, for one, two or three at work. The materials are paid
+  at once. Each day you turn counts, and the finished thing lands in
+  the pack. With no campaign, long rests count. It can be put aside, gone on with
+  or given up; the materials are then lost. The Story tells you when one is begun
+  and when it is done.
+- **A big PDF comes in.** Up to 1 GB, sent in pieces, with how far it is: the percent,
+  then the page. You can stop it, leave the page, or load it anew. When it cannot be
+  taken the page says why, and nothing of the book is lost when the app is closed
+  while it reads: it is read again at the next visit.
+- **A book of whole classes** is read chapter by chapter, with each subclass under
+  its class. Lists, tables, side boxes and companions are kept as such. A book of
+  pictures of paper is no longer called scanned. `python tools/split_pdf.py --compare
+  book.pdf` sets a book's own contents against what was found.
+- **Balance all.** On each book in "From your PDFs", on "Your homebrew" and on
+  several pages that were imported together. Every subclass is measured against one
+  from the rules, and a list shows where no large difference was seen, which would change
+  and from what number to what, and which cannot be measured and why. Nothing is changed
+  until you press Keep, on a row or for all. Left out of Keep all, with the reason on
+  the row: a number you set or a text you put right by hand, one you went back from, a
+  subclass of which less than half was measured, a change that goes the wrong way, and
+  one after which it is still not level. It runs beside the page, can be stopped and
+  gone on with, and measures nothing twice.
+- **A change is played again** with twelve campaigns of other dice before it is
+  offered, in the list and beside "Measure + auto-balance". When it did no good there,
+  the list says so and offers nothing.
+- **A card after an import** says what was found and asks whether to balance it, until
+  you answer. A book sent from the Deck or the Lobby has its card the next time you
+  are in the workshop. "Always do this after an import" starts the measuring by
+  itself, and never the keeping.
+- **A species, a background and a feat of your own.** Dropped as a page or a file,
+  or written by hand, looked over in a review and saved. Build then has them, marked
+  "(homebrew)", with their rules on the sheet.
+- **A whole class of your own.** With numbers of its own by level, points or dice to
+  spend, a list to choose from, and magic paid with points or with the slots of a
+  class of the rules. It is picked in Build with its subclasses, levels up, rests and
+  casts on the sheet. A hero whose class is not here keeps the hit points that were
+  saved, and a backup brings both back.
+- **A species, a background, a feat and a whole class that a PDF book lists** have
+  "Open the review" beside "Read" in the library.
+- **A subclass of a class of your own** is measured by the other subclasses of that
+  class, beside the standard class most like it, with the reasons for that choice.
+  What a simulated fight cannot play as itself is "not judged", and one subclass
+  alone has nothing to be balanced against. No number is changed for either. A
+  class that casts with the slots of a class of the rules casts in the measure too.
+- **More of a PDF is found.** Feats, species and backgrounds of both editions, a
+  class alone in its PDF, things that grow by level or by state as one thing with
+  its steps, lists of goods with their prices, creatures in a tight table, and the
+  book's own rules, which are listed and never switched on. What the page did not
+  give is named. Goods, rules and class options of a PDF are read in the library:
+  Build cannot use them yet.
+- **The places of any PDF book.** A book is seldom one thing. Feats at the end of an
+  adventure are found, and so is the chapter of lairs in a book of rules. Such chapters
+  of places are a list of their own: the shelf in the Deck says "Open its places", you
+  look them over there before they come into the campaign, and only the creatures and
+  things that stand in them come along.
+  A book of cities, of shops or of places with a number each is read as places too.
+- **What a class lets you choose is an entry of its own** in a PDF, with its list, its
+  class and its subclass. Feats, species, items, creatures and goods are found in more
+  ways of setting a page than before.
+- **The answer to a PDF says more of what is missing**: titles that are only drawings,
+  lists of spells it left out, columns off the paper, names a scan seems to misread,
+  very long entries, and how much of the book is in no entry. A thing whose name cannot
+  be read is called after its page, "Spell on page 12 (name not readable)".
+- **A book of an older reader says so.** The reader is a new one, so **every book read
+  before must be read again**. The library in the workshop names each such book "read by
+  an older reader", and in the opened book stands "Read by an older reader. Read it
+  again." with a button. A book of up to 12 pages is read again by itself when the
+  library is opened, and a longer one when something of it is opened; that takes as long
+  as the first time. It needs the PDF: where that is gone, the library says so and the
+  book keeps what it had. What you saved out of a book stays as it is.
+- **No word of a PDF is lost in silence.** What no list has stands under "other
+  parts", and the answer names the pages that could not be read, a scan with a web
+  site's line on every page among them.
+- **A book for another game is said to be one**, and nothing of it is filed. "Read it
+  as fifth edition" files it after all. The same book under a second name is not
+  filed twice, unless you press "File it all the same".
+- **A thing nobody has named can be sold for what it looks to be.** The Market says
+  so on its row, names the price and asks once before it goes. When you give a
+  thing veiled you may say what it looks to be worth; left empty, it is the price of
+  the plain thing it is made on. One that looks worth nothing has no button. The
+  drawer then says where it was sold, on which day and for how much, and you can
+  take it back into the drawer.
+- **Small heaps of one material count together.** Diamond dust worth 30 GP and more
+  of it worth 80 GP pay for Stoneskin. The question names each heap that goes and
+  how much of it, the cheapest first. Four ivory strips may lie in two entries.
+  If the pack changes before your yes, so that other amounts would go, it asks
+  again. A casting taken back gives every heap back, in an old pack too.
+  Where a spell asks for one diamond, two small ones are still not one.
+- **A cast made just before the fight waits in it.** A spell that asks for a save,
+  cast in the ten minutes before you press Start, stands on your screen when the
+  fight begins: "Mira cast Hold Person before the fight". Nothing to ask puts it
+  away. One cast a moment before Start, that your page hears only after it, waits too.
+- **Who stands near a Hobgoblin Captain is said once.** It holds for the rest of the
+  fight, for every save and now for every attack too. A button beside the attack
+  changes it when somebody moves. With two captains, say it again when one of them
+  falls. No phone hears of it.
+- **Who cannot have the condition is said on the save**, before anybody rolls, and an
+  immunity that a spell laid on a foe counts.
+- **What became of a spell whose save is over** is named on your screen while the
+  caster's phone still asks who has it: the save put its condition on the Ogre,
+  nobody failed, or somebody failed and has nothing yet. You can put the line away.
+- **A script for the first evening at a table**, `docs/PLAYTEST.md`: seven steps with
+  the button to press at each, a note sheet and three questions for the players.
+  Afterwards `tools/tried.py` (on Windows `docs\playtest\WHAT-WAS-TRIED.bat`)
+  counts from what the app wrote how much of it was tried: talks, checks, saves,
+  hits, healing and things named. Its page holds numbers and times and no name,
+  and nothing leaves the computer. For a clone; the ZIP has none of it.
+- **A trial for "Say it another way"**, `node tools/cue_trial.mjs`: with the app and
+  Ollama running it asks your model for 48 lines, says which look faulty, and
+  writes them side by side for you to read. It tells a model that sent nothing
+  from one that used up its room by thinking.
+
+### Changed
+- **The rules of the table reach the new screens.** Mechanics stands in the Workshop.
+  Find knows the rules of the table: the DM finds every one, a player those they were
+  shown. Now has the rests the table allows and the death saves it keeps. On the DM's
+  Screen the chances and "How the fight goes" count a natural 20 or 1 and a critical
+  hit as this table plays them, "Rules at a glance" lists what differs from the book,
+  and a save for a great blow waits beside every tab.
+- **Set up and Run are one switch beside "Dungeon Master"**, on every page. On Main, Set
+  up shows what is still open and Run shows the scene being played.
+- **Deeds mean what they say.** A critical on a 19 is no natural twenty, a hero made at
+  level five is not Seasoned, the app's own lines do not count as journal entries, and an
+  evening is a day of play. "Called it" is gone.
+- **At a table, coin comes from the DM.** A player can still write down coin that was lost.
+- An empty answer from Ollama is said in words, "The model sent no words back", for
+  every job a model on your computer does. It was taken for an answer before. A
+  model that used up its room before it wrote a word is said to have done that.
+- "Say it another way" puts up no empty box, and says when a line stopped in the
+  middle or is too long to keep whole.
+- Heavy armour's disadvantage on Stealth is counted in a check, which it was not.
+- In a talk, Reliable Talent counts. A Help for the next check is not used up by a
+  talk, which has its own.
+- A check card is drawn at a table with or without a fight.
+- The measure is about three times as quick.
+- **The balance number is the average of two things**: the damage a hero does, and how
+  often the hero goes down in a fight. Why it changed stands under Fixed. Inside the
+  10% it now says "No large difference seen" and no longer "Balanced".
+- **Beside a standard class** a class of your own has one band, 45%. Four in five pairs
+  of the twelve standard classes lie within that by the new number, and those that are
+  alike lie no nearer to each other than others. It was 40%, or 135% for some.
+- **The words of a homebrew feature are read more strictly.** A rule is taken only
+  where the words give it whole, in the wording of 2014 and of 2024. Something that
+  lasts for a time, is one of several, or has a limit the app does not know is left for
+  you. New: lists of proficiencies, flying and swimming, conditions that cannot touch
+  the hero, spells by name, uses and what brings them back. Rules you saved stay.
+
+### Fixed
+- **The balance of a subclass was wrong in two ways**, in "Balance all", in "Measure +
+  auto-balance" and in the play guide.
+  - *Toughness counted the wrong way round.* It was how often the whole party fell. But
+    a simulated fight ends when the hero falls, so a hero who fell early saved the
+    party, and one who takes half damage from weapons came out weaker than one who does
+    not. It now counts how often the hero goes down.
+  - *Any button counted as strength.* A bonus action that does nothing at all made a
+    standard subclass "121% over", and changes to its dice were offered for that. No
+    simulated fight plays what a condition, a push or a help does. Neither side is
+    played with such actions any more, so that they are worth nothing whatever they
+    cost: paid from a pool that a short rest fills, one still sent the whole party to
+    rest and counted for that, and so did a pool that holds nothing, such as one of a
+    Charisma modifier of 0. They are named beside the number, as "Not weighed". So
+    are damage to an area, for the number has only damage to one foe, healing
+    spells, which heal nobody in these fights, a feature that is only in words, and
+    advantage or temporary hit points of a feature, which no fight uses. While there is one
+    that its neighbour has not, a subclass is called "at least level" and never under, and no number is
+    made stronger to make up for it.
+  - *An action was used in place of better attacks*, and one behind an idle one was never
+    used, nor was a Magic action. The hero now uses the best there is, and none that does
+    less than the own attacks.
+  - *A reaction with a limit counted as if it had none.* One that can be used once a day
+    was as strong as the same one every round. It now pays with its uses.
+  - *Dice that hurt no foe counted as damage*: those a hero takes, those an ally is
+    spared, and those that heal.
+  - *The search raised a price until nobody could pay it.* It changes no number of
+    something no fight weighs, and no price goes above what the pool holds.
+  - Many verdicts change. By a count made from stored runs before this was built, 75 of
+    120 homebrew subclasses get another. That count was not made again in the app.
+    What was measured before is not used any more and is measured anew.
+  - **Subclasses that were balanced by the old number keep their numbers.** The library
+    names them until each is measured again or you leave them as they are. They are
+    measured from your own number, and when that is level the row says so, with "Go back
+    to your own numbers" beside it. In the library they say "Changed by an older
+    measure", and others "Numbers changed" and no longer "Balanced".
+  - The bench, the page you download and "Balance all" say the same when nothing or too
+    little of a subclass is measured. What most of a difference comes from says which
+    way: the hero goes down less often, or more often.
+- **"Heal" and "Temp" can be read** on the hero's bar. They stood in dark letters on the
+  dark bar and looked switched off.
+- **"At this table" on the DM's Main tab** marks a secret rule "Secret", and says what a
+  rule the book has not does at its usual setting, such as flanking at +2.
+- **A rule hidden while Find is open** takes its old lines out of the search at once, on
+  the owner's own computer too.
+- **The hit point flask was hidden on phones** whenever the quick button was there, which
+  is always but in a sandbox. So it seemed to vanish when a sandbox was left.
+- **Leaving a sandbox** brings back the hero who was in hand before.
+- **Two quick presses** can no longer buy with the same coin, take two starting packages,
+  or pick one skill too many.
+- **A heal is not lost on a phone that is behind.** It had not heard of the DM's hit yet
+  and showed the hero at full, so it saved nothing while the Story told of the heal.
+- **A tap on the hero's bar is not lost** when a hit from the DM draws the bar again
+  under the finger.
+- **A total typed for a save is not wiped** when another player answers first. The
+  card at the foot of the screen emptied the box, and "Send" then did nothing.
+- **A private word stays with the two people it was between.** Whoever took over a hero
+  could read the words that hero had got before. Now only the two who were there read
+  them, and no player after the table closes, a word from the DM to everybody included.
+  The sheet says that the text stays in the log file on the DM's computer. Words from before this change are closed.
+- **"Hand the DM your story" leaves out words between players**, and says how many lines
+  it left out. No hero can have the id "party", which made a word to them public.
+- **A damaged page of a PDF is named.** One broken link could cost a whole page
+  without a word. It costs nothing now, and a page that cannot be read, or only in
+  part, is said by its number. Letters far too small to see, or printed as in a
+  mirror, are counted and said.
+- **More scans are known as scans**: with a margin, cropped, one picture for each
+  line, or with a different stamp on each page.
+- **Four and five columns, small cards, and titles such as "Room 1" to "Room 8"**
+  keep their order and their place. The end of a word on a last line is kept.
+- **Fewer things are taken for others.** Doors and ships are no creatures, people of
+  a story are no backgrounds or species, a found treasure is no shop list, and the
+  levels of a companion are no subclass.
+- **An old list opens no wrong entry.** A book that was read again while its list still
+  stood on the page could open, or save, the entry that had moved to that place. The page
+  now says that the list is new, also under "Open in the spell maker". Ticks for
+  "Combine" stay on the subclasses that were ticked, and an open review never stands in
+  for another entry.
+- **"Parse" writes nothing over unasked.** A monster, an item or a spell of a book that
+  is kept already is only replaced after a question, and its rules stay.
+- **A book that fails when it is read again** says why in plain words. What it gave stays.
+- **A line on who holds the rights takes no room away.** A map credit, a notice on the
+  first page or a thief's "trademark" cost a book its rooms. A key to a map with a short
+  line to each room is cut into its places, and a list of steps is not.
+- **A book of rules is no adventure** for having parts and a page of hooks, and loses
+  nothing over it. Features by level that belong to something else are no subclass; the
+  answer says how many there are and where. What is printed twice is filed once.
+- **More is found in a PDF.** Feats after the last background, "Talents", armour in
+  groups, trade goods and services, "Mask, rare", speeds in metres, spells counted
+  in rings, and creatures with their challenge beside the name.
+- **What you keep from a PDF is what was read.** A spell keeps its classes and
+  material, a creature its traits and experience. A creature without ability scores
+  can be kept, and what is missing is named.
+- Eleven spells of the rules (Charm Monster, Clone, Dancing Lights, Demiplane, Heat
+  Metal, Knock, Message, Moonbeam, Planar Binding, Resurrection, Simulacrum) carried
+  the first paragraph of their text in the duration too. The table of Reincarnate
+  counts from 1 to 10.
+- Two subclasses of one name in a book are told apart, and so are two books of one name.
+- Moving a book to another part of the shelf no longer overwrites another book of its
+  name there. It gets a "(2)".
+- A table opened while a book is still arriving: whoever sends it is asked for their
+  leave again, before it is filed and before the answer.
+- A book that could not be read, or was removed, is no longer said to be split. Each of
+  the DM's screens hears of a new book, and not only the first to ask.
+- Two servers over one folder no longer lose each other's books from the list.
+- The balance counts a spell only when a simulated fight can play it. With no class
+  chosen, the button says to choose one. A subclass whose numbers are left alone on
+  purpose has its own part of the list, and the button compares one of your own class
+  with the others of its book and of the bench.
+- Nobody rolls for another player's hero: the server refuses such a roll. Once the
+  phones were asked, the desk takes a roll of the log only for a hero somebody
+  plays, and says "rolled on their sheet" beside it. A hero nobody plays is typed in.
+- A line whose type only looks like a check's ("Check_Answered") is refused.
+- Help with a tool asks what the sheet counts: the tool of the class or the
+  background, one picked where the book says to choose, a pick of Skilled, a
+  thing worn, a rule of a feature. A key no feature asks for, and a tool named
+  only in words, count for nothing.
+- Help with a tool gives its advantage to an ally who is not proficient with
+  that tool, and is used up by that check. Only the helper needs the proficiency.
+- The Deck lands by itself only a job the book has: this tool makes it, the hero
+  is proficient with it, the materials were paid and the days are the book's.
+  Another is named beside the day with why, and you put it in their pack or drop
+  it. What lands is the thing of the price list, not what the job carried.
+- A foe that is Unconscious is said to notice nothing, and is given no roll.
+- On the desk: a total with no DC reads "13, was 7, with Tactical Mind"; the two
+  ticks stand on one line; "Call it" on a narrow screen shows the fold's heading.
+- "Hidden, as the DM says" where it read "Hidden from the DM". Two heroes on one
+  seat read "Ada Reed, Thieves' Tools: 12, failed."
+- The focus stays with the keyboard when a hero hides or is found, when the dice
+  of a check are rolled, and when a job is put aside.
+- A thing made for no materials names no price in the Story.
+- **The text of a PDF keeps its order.** Columns are no longer mixed, words broken
+  at a line's end are whole, and titles, turned pages and the words typed into a
+  form are kept. A book that writes a hyphen as several signs, as the open 2014
+  rules do, gives all its spells. Which books are read again is said above.
+- **What the DM named or priced anew while the player's Market stood open is not
+  sold at the old price.** The Market says "It is not as it was. Look again."
+
+### Not yet
+- Of the 215 rules on the page Mechanics, 180 are not built, and six more work and
+  have no switch.
+- Goods, book rules and class options out of a PDF can be read and not used.
+- **"Something for everybody" sounds only on the DM's computer** when a fight is won or a
+  quest is finished. Phones hear the start of a fight, not its end.
+- How much of a homebrew subclass the app carries out, rule by rule, is worked out
+  and tested, and no screen shows it yet.
+- The balance hardly sees one point of armour class, and of holding foes, healing and
+  help for others it sees nothing. The simulated days and fights are the same as before,
+  with one hero and three plain allies; healing spells heal nobody there. The damage of
+  an action is counted, but not taken off the foe, so one that takes the whole turn can
+  come out 20 points or more too low, and even below the subclass without it. It is
+  named, and never called under for that.
+- "Plays most like" in the play guide is silent until the reference library is measured
+  again on the simulator page. The numbers that came with the app are of an older
+  measure, and are no longer laid beside new ones.
+- Balance all and "Measure" count the spells of the rules only. A spell you made
+  is cast in the simulator's own runs, and is not in those two measures.
+- How strong a made spell is, is said for damage and healing. A spell that does
+  neither is not judged.
+- **How much of a PDF is found differs from book to book.** On 18 books that nobody who
+  wrote its rules had seen, the reader found 713 of 1786 entries at the first try, and
+  gave 617 that were in no list of theirs. Some causes are mended since. Look a book over
+  before you count on it: what was not found stands under "other parts".
+- Advice on how to lead a game can still pass for a chapter of places, and a name that
+  is drawn and not written cannot be read.
+- "Keep all … spells" and "Open in the spell maker" are tried with books made for
+  the tests, and with no book of a publisher.
+- A background and a whole class out of a PDF book open in the review, and have not
+  been tried there. A species and a feat have.
+- A class of your own has no slot table of its own and no Pact Magic, and a
+  subclass page chosen with the forge closed is taken from level 3 on.
+- No table of people has played a night with any of this, nor a talk of 3.12. The
+  script for that evening is ready; whether it fits in one, only the first shows.
+- "Say it another way" has still not been tried with a real model. The trial is
+  ready and needs somebody with Ollama. No model is recommended until then.
+- `WHAT-WAS-TRIED.bat` has not been started on Windows.
+- The play-test page cannot tell a move you put aside from one its player sent
+  anew, nor see a total you changed. It says so.
+- A phone hears a call through the notice every phone is sent for a page it may
+  not read, so each phone reads the log once more whenever the DM saves a hidden
+  page. Nothing is shown by it.
+- Nothing ends hiding by itself on the DM's side: a foe that would notice is
+  named, and you press.
+- A second try on a check card is offered only for the hero the phone has open.
+- A day the DM turns back takes the day's work with it, down to what was put
+  aside. A thing begun in one campaign and gone on with in another keeps only
+  what was put aside.
+- A thing that is done is put in the pack when the DM turns the day, or by the
+  button on the sheet. Opening the Deck does not do it.
+- Whether a helper may help, and whether those who work on a thing may, is yours
+  to say. The app does not check it.
+- A Spell Scroll, and anything the book gives no price, cannot be made.
+- When a player's own spell asks for the save, as Hold Person does, whoever fails
+  does not have it by themselves: the caster still says on their phone who does.
+- An attack with a save inside it, such as a Ghoul's claw, asks for no save. You
+  call for it.
+- The save that somebody repeats at the end of their turns is yours to call.
+- A cast is kept for the fight only while your page has been open since the Stage
+  was first shown. A reload just before Start forgets it.
+- The app does not measure 10 feet, and a reload forgets who stands near the captain.
+  With two captains it does not know which of them somebody stands near.
+- When a spell's save is over, the caster still closes the spell on their phone. The
+  save does not do it for them.
+- Halfling Luck and Indomitable Might are named beside a chance and not counted
+  in it.
+- What a veiled thing looks to be worth is said when you give it. To change it,
+  take the thing back and give it again. A thing sold does not appear on that
+  shop's shelf by itself.
+- Which heaps of a material go is not the player's to choose. A heap nobody knows
+  the worth of is not added to others, nor is one in another pack or the party
+  chest.
+
+## [3.14.0] - 2026-12-26
+
+A phone for the player and a desk for the DM.
+
+### Added
+- **Five places on the phone**, always in sight at the foot: Now, Hero, Pack, Story and
+  Party. **Now** changes by itself: your turn, the fight, a talk, or a quiet moment.
+- **Cards.** What the DM or another player wants of you comes as one card, on whatever
+  screen you are: a save, a trade, a letter, a note, a level, a talk that opens, a word,
+  a new thing in your pack. A save comes up at once. The rest waits until your turn is
+  over, and a number says how many wait. **Later** puts a card at the back.
+- **A word to one person.** Players write to each other or to the DM, and the DM to one
+  or to all. Nobody else at the table is told. The DM sees that one player wrote to
+  another, and not what, and can turn that off under **At the table**, on the desk. The words are kept in the log
+  file on the DM's computer, like everything that is said.
+- **The quick button** of a phone: attack, cast, check, save, hit points and a word, from
+  any screen.
+- **The desk.** The DM has a rail with five places and a Workshop for what is done between
+  sessions. On the right of every tab stand what waits for you, the party, the dice and
+  the words. A monster or a rule you look up opens there, beside the fight.
+- **Keys at the desk:** 1 to 5 for the places, N next turn, D damage, H heal, C conditions,
+  E give an effect, S call for a save, and the arrows to choose a fighter. Each stands on
+  its button, and none works while you type.
+- **A right click on a fighter** has damage, conditions, the stat block and a word to
+  their player.
+
+### Changed
+- **Only the DM has things made.** A player's Market shows the shops the DM has opened
+  and makes none of its own. One who plays alone gets a button to the DM's desk. The
+  portrait button left Roleplay, and no screen outside the DM's seat can ask for words,
+  pictures or sounds. The server refused players at a table already.
+- Play is Now and Hero. The Market is in Pack, Roleplay in Story. Old links still open.
+- The Stage has no button any more. Its fight is on Combat, and the Deck is in Campaign.
+- Hit points are changed at the top of the phone, and stand there only.
+
+### Fixed
+- Play no longer stops when a fight was saved without a number of its own.
+- Settings names the Screen among the DM's screens.
+- After a sheet that a button fixed to the screen had opened, the keyboard goes back to it.
+
+## [3.13.0] - 2026-12-26
+
+The DM's whole evening on one screen.
+
+### Added
+- **Screen**, a new screen for the DM with five tabs: Main, Combat, Out of combat,
+  Talk and Campaign. It reads the adventure you brought in, whatever campaign it is:
+  the words to read aloud, checks with the party's chances, traps, foes, people, what
+  happens if they do this or that, and how far the road is.
+- **Set up and Run.** Set up shows what the book leaves open: what failing costs, how
+  a trap is made safe, what happens if the party loses. The app offers a line for each,
+  or a model on your computer writes one. You keep it, change it or leave it out. Run
+  shows only what you kept, and a scene opens on the tab it is played on.
+- **How the fight would go**, as a chart, with who hits whom and how often.
+- **Monsters, magic items and maps for a scene**, by hand or drafted. No model makes a
+  number: each has the numbers and rules of one in the rulebook. A map is a list of
+  rooms, and the app draws it.
+- **What a key adds.** Anthropic, OpenAI or OpenRouter writes one of those from the few
+  words you type. OpenRouter, OpenAI or Retro Diffusion draws it. ElevenLabs makes a
+  sound. You see the words and the price first, and the pages of your book are never sent.
+- **Retro Diffusion** has a place for its key in Settings, for pixel art.
+- **A journey** with miles, pace, water and food. A day on the road is one press.
+- **A map of the wiring**, docs/WIRING.html, from each screen to the server and the file
+  it is kept in. A test keeps it true.
+
+### Fixed
+- Monsters out of older books had no attacks in the fight. Theirs are written in plain
+  words, and are read now.
+- A monster that a page only speaks of is no longer put in the fight.
+
+### Also since 3.12.0
+
 What a player does reaches the fight. Reload any page that is still open.
 
 ### Added

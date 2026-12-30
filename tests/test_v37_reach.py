@@ -21,7 +21,7 @@ Fight, LOW, APPLY = crew.Fight, crew.LOW, crew.APPLY
 
 
 def node(script):
-    out = subprocess.run([NODE, "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    out = subprocess.run([NODE, "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
@@ -146,7 +146,7 @@ class TheDoor(given.Table):
             self.assertEqual(status == 200, want == 200, who)
 
     def test_what_the_dm_has_seen_to_is_not_sent(self):
-        out = table.redact_encounter({"id": "current", "combatants": [], "struck": ["e-1"]}, {"id": "p", "role": "player", "characterIds": []})
+        out = table.redact_encounter({"id": "current", "started": True, "combatants": [], "struck": ["e-1"]}, {"id": "p", "role": "player", "characterIds": []})
         self.assertNotIn("struck", out)
 
 
@@ -325,7 +325,7 @@ class Healing(Fight):
         self.came(lambda: self.hp("kim"), 4)
         self.came(lambda: self.disk("characters", "ann")["resourceState"], {"Lay On Hands": 11})
         self.assertEqual(self.disk("characters", "kim")["deathSaves"], {"successes": 0, "failures": 0})
-        ann.click("main .tabs button:text-matches('^(Pack|Gear|Inventory)')")
+        ann.click("#modes [data-place='pack']")
         ann.click("button[aria-label='Give Potion of Healing to somebody to drink']")
         self.pick(ann, "Kim Ironhand")
         self.came(lambda: self.hp("kim") >= 8, True)

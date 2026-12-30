@@ -9,7 +9,7 @@
 
 import { namesFor, readRolls } from './tilts.js';
 import {
-  resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave,
+  resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave, keeps, upAgain,
 } from './engine.js';
 
 /**
@@ -18,16 +18,20 @@ import {
  * `extraDamage` is [{dice, type, source}]: dice that ride on a hit, and that a
  * critical hit doubles. `target` is {ac, name} when somebody knows it.
  *
+ * `crits` is what a critical hit does at this table (roll() in dice.js), and
+ * `flank` is what flanking gives this attack (flankGives() in fight.js).
+ *
  * Returns resolveAttack's answer and `told`, what homebrew set off.
  */
 export function rollAttack(atk, d, {
-  advantage = false, disadvantage = false, extraDamage = [], target = null, rng,
+  advantage = false, disadvantage = false, extraDamage = [], target = null, flank = null, crits, rng,
 } = {}) {
-  const res = resolveAttack(atk, {
+  const res = resolveAttack(flank?.plus ? { ...atk, attackBonus: atk.attackBonus + flank.plus } : atk, {
     attackerName: d.name, critRange: d.critRange || 20,
-    advantage: advantage || Boolean(atk.advantage), disadvantage: disadvantage || Boolean(atk.disadvantage),
-    extraDamage, target, rng, dice: atk.dice || [],
+    advantage: advantage || Boolean(atk.advantage) || Boolean(flank?.advantage), disadvantage: disadvantage || Boolean(atk.disadvantage),
+    extraDamage, target, crits, rng, dice: atk.dice || [],
   });
+  if (flank) res.events[0].payload.flank = flank.words;
   const set = natTriggers(d, res.roll.nat, rng);
   return { ...res, told: set.told, events: [...res.events, ...set.events] };
 }
@@ -147,12 +151,13 @@ export function deathEdge(d) {
  * Roll a death save. Exhaustion counts against it like any d20 test, and what
  * is added to every save is added. `mode` is what somebody chose for this roll,
  * on top of the hero's own rules.
+ * `rule` is the rule of the table, settingsOf(rules, 'dying'), or nothing for the book.
  */
-export function rollDeathSave(d, rng, mode = {}) {
+export function rollDeathSave(d, rng, mode = {}, rule = undefined) {
   const edge = deathEdge(d);
-  return deathSave(rng, { mod: (d.d20Penalty || 0) + (d.saves?.con?.bonus || 0), twenty: edge.twenty, dice: d.deathDice || [],
+  return { ...(keeps(rule) ? { keep: rule.keep } : {}), ...deathSave(rng, { dc: rule?.dc ?? 10, mod: (d.d20Penalty || 0) + (d.saves?.con?.bonus || 0), twenty: edge.twenty, dice: d.deathDice || [],
     advantage: Boolean(mode.advantage) || edge.advantage,
-    disadvantage: Boolean(mode.disadvantage) || edge.disadvantage });
+    disadvantage: Boolean(mode.disadvantage) || edge.disadvantage }) };
 }
 
 /**
@@ -162,12 +167,13 @@ export function rollDeathSave(d, rng, mode = {}) {
  */
 export function takeDeathSave(hero, res) {
   if (Number(hero.hp?.current ?? 1) > 0) return { hero, counted: false };
+  const ds = hero.deathSaves || {};
+  const keep = res.keep ? { keep: res.keep } : {};
   if (res.outcome === 'revive') {
     return { counted: true, hero: { ...hero, hp: { ...hero.hp, current: 1 },
-      deathSaves: { successes: 0, failures: 0 } } };
+      deathSaves: upAgain({ failures: ds.failures, ...keep }) } };
   }
-  const ds = hero.deathSaves || {};
-  return { counted: true, hero: { ...hero, deathSaves: {
+  return { counted: true, hero: { ...hero, deathSaves: { ...keep,
     successes: Math.min(3, (ds.successes || 0) + res.successes),
     failures: Math.min(3, (ds.failures || 0) + res.failures) } } };
 }
@@ -202,6 +208,29 @@ export function castingFor(d, spell) {
     if (gift) return gift;
   }
   const mine = casters.filter((x) => x.name === from);
-  const listed = mine.length ? mine : casters.filter((x) => (spell.classes || []).includes(x.name));
+  const listed = mine.length ? mine : casters.filter((x) => (spell.classes || []).includes(x.name) || x.on?.includes(spell.name));
   return listed.sort((a, b) => b.saveDc - a.saveDc)[0] || d.spellcasting;
+}
+
+/* ------------------------------------------------------------------ */
+/* rests by the rules of the table                                     */
+/* ------------------------------------------------------------------ */
+
+/** How many short rests this hero took since the day turned or they last took a long one, out of a log in its order. */
+export function shortRestsToday(events, heroId, campaignId = null) {
+  let n = 0;
+  for (const e of events || []) {
+    if (e.type === 'day_advanced' ? !campaignId || !e.campaignId || e.campaignId === campaignId : e.type === 'rest_long' && e.characterId === heroId) n = 0;
+    else if (e.type === 'rest_short' && e.characterId === heroId) n += 1;
+  }
+  return n;
+}
+
+const LASTS = { slow: { short: 'a night', long: 'a week' }, quick: { short: '10 minutes', long: '1 hour' } };
+
+/** What a player is told before such a rest, where the table differs from the book: a list of sentences. */
+export function restWords(rest, kind) {
+  const lasts = LASTS[rest?.length]?.[kind];
+  return [...(lasts ? [`A ${kind} rest takes ${lasts} at this table.`] : []),
+    ...(kind === 'long' && rest?.safe ? ['A long rest needs a safe place here. Ask the DM if this is one.'] : [])];
 }

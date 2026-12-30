@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import tests.test_link as link
 import tests.test_v37_fight as fight
 import tests.test_words as words
 from tests._harness import LiveServer
@@ -155,6 +156,97 @@ class OnePressOneBlow(Fight):
         self.assertEqual(self.hp("kim"), 28 - blows[0])
 
 
+class NewsUnderTheFinger(Fight):
+    """Down on the button, news from the table that draws the fight again, and up."""
+
+    def under(self, button, news):
+        dm = self.dm_page
+        dm.locator(button).scroll_into_view_if_needed()
+        dm.wait_for_timeout(700)                      # what draws by itself is over
+        at = link.place(dm, button)
+        dm.mouse.move(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2)
+        dm.locator(button).evaluate("(n) => { window.old = n; }")
+        dm.mouse.down()
+        news()
+        self.until(dm, "() => !window.old.isConnected")
+        dm.mouse.up()
+
+    def hurt(self, who, by=1):
+        """As a phone does it: one field of the sheet."""
+        kept = self.disk("characters", who)
+        left = {**kept, "hp": {**kept["hp"], "current": kept["hp"]["current"] - by}}
+        self.assertEqual(self.put(f"/api/characters/{who}?changed=hp", left, token=self.dm).status, 200)
+
+    def test_apply_counts_once_when_a_hero_is_hurt_meanwhile(self):
+        dm = self.dm_page
+        dm.evaluate(LOW)
+        self.fight(dm, ("Ogre", 1))
+        self.ask()
+        self.under(APPLY, lambda: self.hurt("ann"))
+        self.came(lambda: (self.hp("kim"), self.hp("ann")), (18, 17))
+        dm.wait_for_timeout(600)
+        self.assertEqual((self.hp("kim"), self.hp("ann")), (18, 17), "once")
+        self.assertEqual(dm.crashed, [])
+
+    def test_the_turn_and_a_blow_count_too(self):
+        dm = self.dm_page
+        self.fight(dm, ("Ogre", 1))
+        up = lambda: self.shared()["turn"]
+        was = up()
+        self.under(".fight-head button:text-is('Next turn')", lambda: self.hurt("ann"))
+        self.came(up, was + 1)
+        dm.fill("[aria-label='Amount for Ogre']", "7")
+        dm.select_option("[aria-label='Damage type for Ogre']", "fire")
+        ogre = lambda: self.shared()["combatants"][2]["hp"]
+        full = ogre()
+        self.under("[data-keep^='hit:']:near([aria-label='Amount for Ogre'], 200) >> nth=0", lambda: self.hurt("ann"))
+        self.came(ogre, full - 7)
+        dm.wait_for_timeout(600)
+        self.assertEqual((up(), ogre()), (was + 1, full - 7), "once")
+        self.assertEqual(dm.crashed, [])
+
+    def test_what_became_another_thing_is_not_pressed(self):
+        """The turn moved on, or another answer came: the press was not about that."""
+        dm = self.dm_page
+        dm.evaluate(LOW)
+        self.fight(dm, ("Ogre", 1))
+        redraw = "() => document.querySelector(%r).click()"
+        was = self.shared()["turn"]
+        self.under(".fight-head button:text-is('Next turn')", lambda: dm.evaluate(redraw % "[data-keep='fight:next']"))
+        self.came(lambda: self.shared()["turn"], was + 1)
+        dm.wait_for_timeout(600)
+        self.assertEqual(self.shared()["turn"], was + 1, "the one step, and not two")
+        self.ask()
+        self.under(APPLY, lambda: dm.evaluate(redraw % "[aria-label='Turn it over for Kim Ironhand']"))
+        dm.wait_for_timeout(600)
+        self.assertEqual((self.hp("kim"), self.hp("ann")), (28, 28))
+        dm.click(APPLY)
+        self.came(lambda: (self.hp("kim"), self.hp("ann")), (23, 18))
+
+    def test_a_hit_for_one_of_two_of_the_same_name_is_not_given_to_the_other(self):
+        dm = self.dm_page
+        for _ in range(2):
+            for what, value in (("name", "Bandit"), ("ac", "5"), ("hp", "15")):
+                dm.fill(f"[data-keep='custom-{what}']", value)
+            dm.click(".builder-line.is-custom button")
+        for _ in range(2):
+            dm.locator(".combatant:has-text('Bandit') button.chip:text-is('ally')").first.click()
+        self.fight(dm)
+        bandits = lambda: [c for c in self.shared()["combatants"] if c["name"] == "Bandit"]
+        self.came(lambda: [c.get("side") for c in bandits()], ["enemy"] * 2)
+        hit = {"weapon": "Longsword", "total": 15, "hit": True, "parts": [{"amount": 5, "type": "slashing"}]}
+        self.post("/api/events", [{"id": "ev-hit1", "type": "attack", "characterId": "ann", "fightId": self.shared()["fightId"], "payload": hit}], token=self.dm)
+        self.shows(dm, "Longsword", ".hit-call")
+        # The second falls while the finger is on it, and the first is all that stands there now.
+        second = bandits()[1]["id"]
+        dm.fill(f"[data-keep='amount:{second}']", "15")
+        self.under(".hit-call button >> nth=1", lambda: dm.evaluate("(id) => document.querySelector(`[data-keep='hit:${id}']`).click()", second))
+        self.came(lambda: [c["hp"] for c in bandits()], [15, 0])
+        dm.wait_for_timeout(600)
+        self.assertEqual([c["hp"] for c in bandits()], [15, 0])
+        self.shows(dm, "Longsword", ".hit-call")
+
+
 class TheTurn(Fight):
     def test_back_takes_the_step_back_and_nothing_else(self):
         dm = self.dm_page
@@ -246,18 +338,32 @@ class TheRollIsKept(Fight):
                 return route.abort()
             return route.fallback()
         kim.route("**/api/events*", door)
-        kim.click(".save-ask button:text-matches('^Roll it')")
-        self.shows(kim, "It has not reached the DM yet", ".save-ask")
-        total = kim.inner_text(".save-ask p strong")
-        self.assertEqual(kim.locator(".save-ask button:text-matches('^Roll it')").count(), 0)
+        kim.click(".save-ask button:text-matches('^Roll it'):visible")
+        self.shows(kim, "It has not reached the DM yet", ".card-up .save-ask")
+        total = kim.inner_text(".card-up .save-ask p strong")
+        self.assertEqual(kim.locator(".save-ask button:text-matches('^Roll it'):visible").count(), 0)
         kim.reload()                                                 # what a player tries first
-        self.shows(kim, "It has not reached the DM yet", ".save-ask")
-        self.assertEqual(kim.inner_text(".save-ask p strong"), total)
+        self.shows(kim, "It has not reached the DM yet", ".card-up .save-ask")
+        self.assertEqual(kim.inner_text(".card-up .save-ask p strong"), total)
         lost["on"] = False
-        self.press(kim, "Send it again", ".save-ask")
+        self.press(kim, "Send it again", ".card-up .save-ask")
+        kim.wait_for_selector(".card-up .save-ask", state="detached")
+        kim.click("#modes [data-place='now']")
         self.shows(kim, f"save: {total}", ".save-said")
         self.came(lambda: [str(e["payload"]["total"]) for e in self.story("save_rolled")], [total])
         self.assertEqual(len([e for e in self.story("roll") if e.get("characterId") == "kim"]), 1)
+
+
+    def test_a_twenty_on_a_save_is_no_critical(self):
+        self.fight(self.dm_page, ("Ogre", 1))
+        kim = self.open("now", token=self.kim)
+        self.ask(failed=())
+        kim.wait_for_selector(".save-ask button:text-matches('^Roll it')")
+        kim.evaluate("async () => { (await import('/core/rng.js')).defaultRng.die = () => 20; }")
+        kim.click(".save-ask button:text-matches('^Roll it')")
+        self.shows(kim, "Natural 20", "#rollcards")
+        self.assertNotIn("Critical", kim.inner_text("#rollcards"))
+        self.came(lambda: [(e["payload"]["nat"], e["payload"]["crit"]) for e in self.story("roll") if e.get("characterId") == "kim"], [(20, False)])
 
 
 ODD = [1, -1, "x", True, [], {}, [1], [None], [[]], ["x"], {"a": 1}, {"a": [1]}, [{}], [{"id": 1, "name": {}}], 1e300,
@@ -265,7 +371,7 @@ ODD = [1, -1, "x", True, [], {}, [1], [None], [[]], ["x"], {"a": 1}, {"a": [1]},
 # The same for one rule of a thing or a feature, which has tables too.
 ODD_RULE = [*ODD, [[1, 2]], [[1, [None]]], [[None, 1]], {"1": [None]}, {"1": "x"}, {"1": 5}, None]
 RULES = {"save_bonus": "value", "initiative_bonus": "value", "ac_floor": "value min", "speed_grant": "value mode", "resource": "max name gives",
-         "skill_bonus": "skills value", "proficiency": "values kind", "ability_substitution": "scope with",
+         "skill_bonus": "skills value ability", "chance_aside": "ability", "proficiency": "values kind", "ability_substitution": "scope with",
          "always_prepared_spells": "byLevel", "choice": "count options from", "toggle": "options key", "resistance": "types",
          "condition_immunity": "conditions", "roll_die": "one on dice", "advantage_rule": "on when", "ac_formula": "base",
          "roll_table": "entries", "action_option": "cost", "damage_rider": "dice", "unarmed_strike": "die types"}

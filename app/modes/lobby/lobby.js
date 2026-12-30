@@ -22,7 +22,7 @@
  * server already gates on a DM token.
  */
 
-import { getState, el, keeping, toast } from '../../core/store.js';
+import { classNamed, getState, el, keeping, toast } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { actionSheet } from '../../ui/kit.js';
@@ -110,7 +110,7 @@ export async function render(root) {
     // behaving like a bug.
     if (!wasStarted && session.started()) {
       toast('The session has started', 'ok');
-      return go(session.isDm() ? 'dm-stage' : 'sheet');
+      return go(session.isDm() ? 'dm-screen/main' : 'now');
     }
     draw();
   });
@@ -236,9 +236,9 @@ function drawHost() {
   solo.append(el('div', { class: 'seat-cards' },
     seatCard('player', { label: 'Play on my own', hero: character,
       line: character ? `Open ${character.name || 'your hero'}'s book` : 'Your hero\'s own book',
-      onClick: async () => { await session.setLocalRole('player'); go('sheet'); } }),
+      onClick: async () => { await session.setLocalRole('player'); go('now'); } }),
     seatCard('dm', { label: 'Prep as the DM', line: 'The desk: fights, places, the story so far',
-      onClick: async () => { await session.setLocalRole('dm'); go('dm-stage'); } })));
+      onClick: async () => { await session.setLocalRole('dm'); go('dm-screen/main'); } })));
   container.append(solo);
 }
 
@@ -372,8 +372,8 @@ function startedBanner(isDm) {
   box.append(el('h3', {}, 'The session has started'));
   box.append(el('div', { class: 'btnrow' }, el('button', {
     class: 'act',
-    onClick: () => go(isDm ? 'dm-stage' : 'sheet'),
-  }, isDm ? 'Go to the Stage' : 'Go to my character')));
+    onClick: () => go(isDm ? 'dm-screen/main' : 'now'),
+  }, isDm ? 'Go to the desk' : 'Go to my character')));
   return box;
 }
 
@@ -406,13 +406,17 @@ function hostCard(status) {
   return panel;
 }
 
-const lineOf = (c) => (c?.classes || []).map((k) => `${String(k.class || '').replace(/^./, (x) => x.toUpperCase())} ${k.level}`).join(' / ');
+const lineOf = (c) => (c?.classes || []).map((k) => `${classNamed(k.class)} ${k.level}`).join(' / ');
+
+let seated = null;          // how many players there were at the last look
 
 /** Who is here, what they have picked, and who is still deciding. */
 function rosterCard(status, isDm) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'In the lobby'));
   const players = (status.profiles || []).filter((p) => p.role === 'player');
+  if (isDm && seated !== null && players.length > seated) sfx.play('joined');
+  seated = players.length;
   const chars = getState().characters || [];
 
   if (!players.length) {
@@ -479,7 +483,7 @@ function pickCard(status) {
       'You are ready. The DM starts when the room is.'));
     panel.append(el('div', { class: 'btnrow' }, el('button', {
       class: 'act ghost',
-      onClick: async () => { await selectCharacter(mine[0]); go('sheet'); },
+      onClick: async () => { await selectCharacter(mine[0]); go('now'); },
     }, 'Look at my sheet'), leaveButton()));
     return panel;
   }
@@ -554,7 +558,7 @@ function dmControls(status, started) {
           { characterId: null, ...(campaignId ? { campaignId } : {}) }).catch(() => {});
       }
       draw();
-      if (!started) go('dm-stage');
+      if (!started) go('dm-screen/main');
     },
   }, started ? 'Back to the lobby' : 'Start the session'));
 

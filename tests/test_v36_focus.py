@@ -11,7 +11,7 @@ import os
 import unittest
 
 import tests.test_words as words
-from tests._harness import table
+from tests._harness import table, hp_box, hurt
 from tests.test_link import hero
 from tests.test_words import Screens
 
@@ -57,8 +57,7 @@ class Held:
         return self.disk("characters", "kim").get("concentration")
 
     def hurt(self, page, n):
-        page.fill("#hp-amount", str(n))
-        self.press(page, "Damage")
+        hurt(page, n)
 
 
 class AtTheTable(Held, Screens):
@@ -375,7 +374,7 @@ class Volume(Screens):
         self.until(page, "() => window.started.length === 2")
 
     def test_the_soundboard_follows_too(self):
-        page = self.open("settings")
+        page = self.open("settings", role="dm")
         got = page.evaluate("""async () => {
           window.Audio = class extends EventTarget { constructor() { super(); window.beside = this; }
             play() { return Promise.resolve(); } pause() {} };
@@ -412,7 +411,7 @@ class WhatAPlayerIsSent(unittest.TestCase):
         due = {"conSave": 3, "concentrationSaves": {"on": "Bless", "due": [{"id": "a", "dc": 17}]},
                "concentrationLast": {"id": "b", "on": "Fly", "why": "save", "dc": 17}}
         for show in (False, True):
-            fight = {"showMonsterHp": show, "combatants": [
+            fight = {"started": True, "showMonsterHp": show, "combatants": [
                 {"kind": "pc", "name": "Kim", "hp": 9, "hpMax": 9, **due}, {"kind": "monster", "name": "Ogre", "hp": 9, "hpMax": 9, **due}]}
             kim, ogre = table.redact_encounter(fight, {"id": "p", "role": "player"})["combatants"]
             self.assertEqual([k for k in due if k in ogre], [])

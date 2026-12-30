@@ -54,7 +54,7 @@ CALL = """async ([method, path, body, token]) => (await fetch(path, {method,
   body: JSON.stringify(body)})).json()"""
 # Waits for the button, because a screen can be mid-redraw when a finger lands.
 TAP = """async (label) => { for (let i = 0; i < 80; i += 1) {
-  const b = [...document.querySelectorAll('main button')].find((x) => x.textContent === label);
+  const b = [...document.querySelectorAll('main button, #rb-hp button')].find((x) => x.textContent === label);
   if (b) { b.click(); return; } await new Promise((r) => setTimeout(r, 20)); }
   throw new Error('no button: ' + label); }"""
 # How many gifts the DM's screen has said are done, counted from the first call.
@@ -128,7 +128,7 @@ class Night:
 
     def sit_down(self):
         host = self.browser.new_page()
-        host.goto(self.base + "/icons/icon.svg")
+        host.goto(self.base + "/icons/anvil-32.png")
 
         def call(*args):
             return host.evaluate(CALL, [*args, None][:4])
@@ -144,7 +144,7 @@ class Night:
             call("PUT", f"/api/characters/{hid}", hero(hid), dm)
             call("POST", "/api/table/claim", {"characterId": hid}, token)
             page = self.open(token, "sheet", **self.phone)
-            page.wait_for_selector("#hp-amount")
+            page.wait_for_selector(".hero-vitals")
             page.route(re.compile("/api/characters") if self.scene == "reads"
                        else "**/api/characters/*", self.wifi)
             self.phones[hid] = page
@@ -174,7 +174,7 @@ class Night:
     def open(self, token, mode, **context):
         page = self.browser.new_context(**context).new_page()
         page.on("pageerror", lambda e: self.errors.append(str(e)))
-        page.goto(self.base + "/icons/icon.svg")
+        page.goto(self.base + "/icons/anvil-32.png")
         page.evaluate("(t) => localStorage.setItem('toonanvil.token', t)", token)
         page.goto(f"{self.base}/#{mode}")
         page.wait_for_selector("main button")
@@ -189,7 +189,10 @@ class Night:
             return route.continue_()
         roll = self.rng.random() if self.lossy and route.request.method == "PUT" else 1
         if roll < .12:
-            self.faults["request lost"] += 1
+            # A heal at full asks and changes nothing: with it nothing is lost.
+            sent = route.request.post_data_json or {}
+            same = "hp" in sent and (sent.get("_was") or {}).get("hp") == sent["hp"]
+            self.faults["question lost" if same else "request lost"] += 1
             route.abort()
         elif roll < .24:
             self.faults["reply lost"] += 1
@@ -214,10 +217,14 @@ class Night:
         text = log.read_text(encoding="utf-8") if log.exists() else ""
         return text.count('"damage_taken"') + text.count('"healed"')
 
-    def settle(self, page, hid, want, seconds=2.0) -> int:
-        """Wait for the answer rather than for the clock."""
+    def settle(self, page, hid, want, lost, seconds=10.0) -> int:
+        """Wait for the answer rather than for the clock: late is not wrong, and eight
+        nights at once on a small machine are late. A request that was lost brings
+        nothing, so a second after it was, there is no more to wait for."""
         end = time.time() + seconds
-        while (got := self.hp(hid)) not in want and time.time() < end:
+        while (got := self.hp(hid)) != want and time.time() < end:
+            if lost():
+                end = min(end, time.time() + 1)
             page.wait_for_timeout(40)
         return got
 
@@ -241,9 +248,9 @@ class Night:
             page.reload()
             self.back(page, hid)
         landed = max(0, min(HP_MAX, now + sign * n))
-        got = self.settle(page, hid, {landed}, 1.0 if self.lossy else 2.0)
-        lost = self.faults["request lost"] > before["request lost"]
-        want = now if lost else landed
+        lost = lambda: self.faults["request lost"] > before["request lost"]  # noqa: E731
+        got = self.settle(page, hid, landed, lost)
+        want = now if lost() else landed
         if got != want:
             self.wrong.append(f"{hid}: {now} {sign * n:+d} should be {want}, is {got}")
 
@@ -251,7 +258,7 @@ class Night:
         """The sheet after a reload. When every try of the first read is lost,
         the app says that it could not start, and a person presses the button."""
         end = time.time() + seconds
-        while not page.locator("#hp-amount").is_visible():
+        while not page.locator(".hero-vitals").is_visible():
             if time.time() > end:
                 raise AssertionError(f"{hid}'s sheet never came back. The phone shows: "
                                      f"{page.evaluate('document.body.innerText')[:300]!r}")
@@ -269,14 +276,21 @@ class Night:
         redraws between them leaves the number nowhere.
         """
         for _ in range(10):
-            page.fill("#hp-amount", n)
-            if page.input_value("#hp-amount") == n:
-                return
+            try:
+                if not page.locator("#hp-amount").is_visible():
+                    page.click(".rb-hp", timeout=2000)
+                page.fill("#hp-amount", n, timeout=2000)
+                if page.input_value("#hp-amount", timeout=2000) == n:
+                    return
+            except Exception as err:                # noqa: BLE001 - Playwright's own, and it is not imported here
+                if type(err).__name__ != "TimeoutError":
+                    raise                           # each try met a redraw: a person types it again
             self.faults["typed again"] += 1
+        raise AssertionError(f"the box for hit points never took {n}")
 
     def shown(self, hid) -> list[str]:
-        return (self.phones[hid].evaluate("[...document.querySelectorAll('main .stat')]"
-                                          ".map((s) => s.innerText).find((t) => /^HP/i.test(t))") or "").split()
+        """The hit points at the top of the phone, where a player reads them."""
+        return (self.phones[hid].evaluate("document.querySelector('.rb-num')?.innerText") or "").replace("/", " ").split()
 
     def hits_from_afar(self, hid):
         """The DM's hit is news a phone has to go and read. Its own is not."""
@@ -431,27 +445,33 @@ class Night:
         self.save("custom-monsters", {"id": "gym-beast", "name": "Gym Beast", "cr": 1, "crText": "1",
                                       "ac": 12, "hp": 20, "size": "Large", "type": "Beast"})
         shows("4 a custom monster", dm, text % "Gym Beast", look, "gym bea")
-        # 5. An item on the counter. A shop stocks a random part of what there
-        # is, so many shops are opened: 60 without it is one chance in millions.
+        # 5. An item on the counter. The DM stocks the shop, a random part of
+        # what there is: 60 shops without it is one chance in millions.
         ash.evaluate("location.hash = '#shop'")
-        ash.wait_for_selector("main button:text-is('Generate stock')")
+        ash.wait_for_selector("main .purse-bar")
         ash.fill("main input[type=number]", "7")
         self.save("custom-items", {"id": "gym-lamp", "name": "Gym Lamp", "kind": "Wondrous Item",
                                    "rarity": "Rare", "attunement": False, "text": "It glows."})
         ash.wait_for_timeout(900)
         if ash.input_value("main input[type=number]") != "7":
             self.wrong.append("5 a custom item wiped what was being typed")
-        found = ash.evaluate("""async () => {
+        opened = dm.evaluate("""async () => {
+          const [{ db }, { loadCatalog, makeShop }] = await Promise.all([
+            import('/core/db.js'), import('/modes/shop/stock.js')]);
+          const catalog = await loadCatalog();
           for (let i = 0; i < 60; i += 1) {
-            const [type, size] = [...document.querySelectorAll('main select')];
-            type.value = 'arcane'; size.value = 'city';
-            [...document.querySelectorAll('main button')].find((b) => b.textContent === 'Generate stock').click();
-            const row = [...document.querySelectorAll('main tr')].find((r) => r.textContent.includes('Gym Lamp'));
-            if (row) return row.children[2].textContent; }
-          return null; }""")
-        self.taps += 1
-        if not found:
+            const shop = { ...makeShop(catalog, 'arcane', 'city'), name: 'The Gym Counter', campaignId: 'c', holdBack: false };
+            if (!shop.stock.some((r) => r.name === 'Gym Lamp')) continue;
+            await db.put('shops', { ...shop, stock: shop.stock.map((r) => ({ ...r, reserve: false })) });
+            return true; }
+          return false; }""")
+        if not opened:
             self.wrong.append("5 a custom item was in none of 60 shops")
+        shows("5 the DM's shop", ash, text % "The Gym Counter", "main input[type=number]", "7")
+        if ash.locator("main button:text-is('Generate stock')").count():
+            self.wrong.append("5 a player can make a shop")
+        ash.evaluate(TAP, "The Gym Counter")
+        shows("5 a custom item on the counter", ash, text % "Gym Lamp")
         # Six edits to one hero with no waiting, and the levels are refused:
         # only the DM gives those once the forge is shut.
         self.taps += 1
@@ -681,7 +701,7 @@ class Night:
         def fall(hp):
             self.save("characters", {**hero("ren"), "hp": {"max": HP_MAX, "current": hp}})
             ren.wait_for_selector("main button:text-is('Death save')" if not hp
-                                  else "main button:text-is('Damage')")
+                                  else ".hero-rests")
             wait(400)
 
         for heal in (20, 0):

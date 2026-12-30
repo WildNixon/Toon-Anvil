@@ -6,6 +6,7 @@ machines of the checks, never on a developer's.
 """
 from __future__ import annotations
 
+import json
 import io
 import os
 import re
@@ -54,10 +55,13 @@ class Download(unittest.TestCase):
     def test_no_module_is_left_out(self):
         for folder in ("app", "tools"):
             ours = {p.stem for p in (ROOT / folder).rglob("*.py")}
-            for path in (self.dir / folder).rglob("*.py"):
+            # The two in the root take theirs from tools/.
+            for path in [*(self.dir / folder).rglob("*.py"), *(self.dir.glob("*.py") if folder == "tools" else ())]:
                 text = path.read_text(encoding="utf-8")
                 for name in re.findall(r"^\s*(?:from|import) (\w+)", text, re.M):
-                    if name in ours:
+                    if name in ours and path.parent == self.dir:
+                        self.assertTrue((self.dir / folder / f"{name}.py").exists(), f"{path.name} needs {name}.py")
+                    elif name in ours:
                         self.assertTrue((path.parent / f"{name}.py").exists(), f"{path.name} needs {name}.py")
         for path in (self.dir / "app").rglob("*.js"):
             for name in re.findall(r"""(?:from|import)\s*\(?\s*'(\.[^']+\.js)'""", path.read_text(encoding="utf-8")):
@@ -69,6 +73,14 @@ class Download(unittest.TestCase):
         named = [n for n in re.findall(r"'\.?/([\w./-]+\.\w+)'", worker) if (ROOT / "app" / n).exists()]
         self.assertGreater(len(named), 50)
         self.assertEqual([n for n in named if not (self.dir / "app" / n).exists()], [])
+
+    def test_the_sounds_are_answered(self):
+        """Asked for on every page. The module is looked for only then, so the app starts without it."""
+        code = ("import json, sys, threading, urllib.request; sys.path.insert(0, 'tools'); import serve; "
+                "srv = serve.Server(('127.0.0.1', 0), serve.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start(); "
+                "print(urllib.request.urlopen(f'http://127.0.0.1:{srv.server_address[1]}/api/sounds', timeout=20).status)")
+        done = subprocess.run([sys.executable, "-c", code], cwd=self.dir, capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stdout.split()[-1:]), (0, ["200"]), done.stderr[-800:])
 
     def test_it_starts(self):
         check = subprocess.run([sys.executable, "run.py", "--check"], cwd=self.dir, capture_output=True, text=True)
@@ -89,6 +101,17 @@ class Batches(unittest.TestCase):
             text = raw.decode("ascii").lower()
             labels = set(re.findall(r"^:(\w+)", text, re.M))
             self.assertEqual(set(re.findall(r"(?:goto |call :)(\w+)", text)) - labels, set(), name)
+
+    def test_every_icon_named_is_there_and_as_large_as_it_says(self):
+        app = ROOT / "app"
+        said = [(i["src"], i["sizes"]) for i in json.loads((app / "manifest.webmanifest").read_text(encoding="utf-8"))["icons"]]
+        page = (app / "index.html").read_text(encoding="utf-8")
+        said += [(src, src.split("-")[1].split(".")[0] + "x" + src.split("-")[1].split(".")[0])
+                 for src in re.findall(r'rel="(?:apple-touch-)?icon" href="([^"]+)"', page)]
+        self.assertEqual(len(said), 5)
+        for src, size in said:
+            body = (app / src).read_bytes()
+            self.assertEqual("%dx%d" % (int.from_bytes(body[16:20], "big"), int.from_bytes(body[20:24], "big")), size, src)
 
     def test_the_shortcuts_start_files_that_are_there(self):
         for _, target, _ in setup_app.SHORTCUTS:

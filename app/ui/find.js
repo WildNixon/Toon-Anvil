@@ -17,9 +17,12 @@ import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { hasPicture, isShownPage } from '../core/pages.js';
 import { go, goTo, selectCharacter } from '../app.js';
+import { valueSays } from '../core/tablerules.js';
+import { ruleSays } from '../modes/sheet/houserules.js';
 import { wantOnTable } from '../modes/table/notes.js';
 import { fold, around } from './find-index.js';
 import { GROUPS, openFinds } from './find-data.js';
+import { isWide, putBeside } from './beside.js';
 import { loadSheet, tabRound } from './kit.js';
 
 const narrow = window.matchMedia('(max-width: 720px)');
@@ -32,8 +35,9 @@ let desk = null;
 let deskAsked = null;
 function getDesk() {
   deskAsked ??= Promise.all([import('../modes/dm/shared.js'), import('../modes/dm/world.js'), import('../modes/dm/runner.js'),
+    import('../modes/dm/callit.js'),      // a check in a text, to put into the Stage's fold
     import('./links.js')])       // which opens a name that is pressed
-    .then(([shared, world, runner]) => { desk = { shared, world, runner }; return desk; });
+    .then(([shared, world, runner, callit]) => { desk = { shared, world, runner, callit }; return desk; });
   deskAsked.catch(() => { deskAsked = null; });
   return deskAsked;
 }
@@ -248,13 +252,17 @@ const dayOf = (ts) => {
 const sum = (label, value) => (value || value === 0 ? el('p', { class: 'find-fact' }, el('strong', {}, `${label}: `), linked(value)) : null);
 const prose = (text) => (text && String(text).trim() ? el('div', { class: 'find-text', html: md(text) }) : null);
 const plain = (text) => (text && String(text).trim() ? el('p', { class: 'find-text is-plain' }, linked(text)) : null);
+/** "Call it" for the checks of a text. The DM's alone: a player's box never has the module that draws them. */
+const calls = (text) => (session.isDm() && desk?.callit ? desk.callit.callButtons(text, { then: () => close(false) }) : null);
 const chip = (words) => el('span', { class: 'chip' }, words);
 
 function show(e) {
   const mine = box;
   const typed = mine.input.value.trim();
   const record = e && mine.finds.record(e.group, e.id);
-  const now = [e && keyOf(e), record, typed, desk];
+  // A spell nobody has written down yet is made from here (World, Spells).
+  const none = Boolean(typed && session.isDm() && !mine.rows.length && !mine.finds.state().reading.length);
+  const now = [e && keyOf(e), record, typed, desk, none];
   if (mine.shown && now.every((x, i) => x === mine.shown[i])) return;
   const same = mine.shown?.[0] === now[0] && mine.shown?.[2] === typed;
   const at = mine.preview.scrollTop;
@@ -262,9 +270,11 @@ function show(e) {
   mine.sheet.classList.toggle('is-help', !e || !record);
   if (!e || !record) {
     mine.preview.replaceChildren(el('p', { class: 'find-help' }, typed ? 'Nothing to read here.'
-      : session.isDm() ? 'Type a name, or a word from a text. People, pages, regions, factions, maps, prepared fights, heroes, monsters, spells, magic items, rules, and everything that happened.'
-        : 'Type a name, or a word from a text. People you have met, what the DM has shown you, your own spells and items, the rules, and what happened.'));
-    mine.acts.replaceChildren();
+      : session.isDm() ? 'Type a name, or a word from a text. People, pages, regions, factions, maps, prepared fights, heroes, monsters, spells, magic items, rules, the rules of this table, and everything that happened.'
+        : 'Type a name, or a word from a text. People you have met, what the DM has shown you, your own spells and items, the rules, the house rules, and what happened.'));
+    mine.acts.classList.toggle('is-none', !none);
+    mine.acts.replaceChildren(...(none ? [el('button', { type: 'button', class: 'act', onClick: leaveTo((s) => s.openInWorld('spells', { name: typed, from: 'new' })) },
+      `Make a spell called "${typed.slice(0, 60)}"`)] : []));
     return;
   }
   mine.preview.replaceChildren(...(PREVIEW[e.group](record, e) || []).flat(Infinity).filter(Boolean));
@@ -335,7 +345,7 @@ const PREVIEW = {
     return [title(p.name, e.about, e.hidden && 'Hidden from players', e.some && 'For some heroes only'),
       hasPicture(p) ? pictureHere(p) : null,
       p.reading ? el('p', { class: 'muted' }, 'Reading it...') : null,
-      p.parts.map((x) => [session.isDm() && isShownPage(p) ? el('p', { class: 'find-who' }, who(x.who)) : null, prose(x.text)]),
+      p.parts.map((x) => [session.isDm() && isShownPage(p) ? el('p', { class: 'find-who' }, who(x.who)) : null, prose(x.text), calls(x.text)]),
       p.kind === 'quest' ? [stepsOf(p).map((s) => el('p', { class: 'find-fact' }, `${s.done === true ? 'Done: ' : 'To do: '}${plainLinks(s.text)}`)), sum('Reward', p.reward && plainLinks(p.reward))] : null,
       !p.reading && !p.parts.some((x) => x.text.trim()) && !(p.kind === 'quest' && (p.reward || stepsOf(p).length)) ? el('p', { class: 'muted' }, 'No text yet.') : null];
   },
@@ -349,9 +359,12 @@ const PREVIEW = {
   monsters: (m) => [desk ? desk.world.statBlock(m) : title(m.name)],
   spells: (s) => [title(s.name, s.level ? `Level ${s.level}` : 'Cantrip', s.school, s.concentration && 'Concentration', s.ritual && 'Ritual'),
     sum('Casting time', s.castingTime), sum('Range', s.range), sum('Components', [s.components, s.material].filter(Boolean).join('. ')),
-    sum('Duration', s.duration), prose(s.text), prose(s.higherLevels)],
-  items: (i) => [title(i.name, i.rarity, i.kind && i.kind !== 'magic' && String(i.kind).replace(/^./, (c) => c.toUpperCase()), i.attunement && 'Needs attunement'), sum('Carried', i.qty > 1 ? i.qty : ''), prose(i.text)],
-  rules: (g) => [title(g.name, g.tag), prose(g.text)],
+    sum('Duration', s.duration), prose(s.text), calls(s.text), prose(s.higherLevels)],
+  items: (i) => [title(i.name, i.rarity, i.kind && i.kind !== 'magic' && String(i.kind).replace(/^./, (c) => c.toUpperCase()), i.attunement && 'Needs attunement'), sum('Carried', i.qty > 1 ? i.qty : ''), prose(i.text), calls(i.text)],
+  house: (r, e) => (r.page ? [title(e.name), plain(`${r.page}.`)] : session.isDm()
+    ? [title(r.name, e.about, r.secret && 'Hidden from players'), prose(r.says), r.settings.map((s) => el('p', { class: 'find-fact' }, `${s.says}: ${valueSays(s, s.now)}`))]
+    : [title(e.name, e.about), plain(ruleSays(r, box.finds.names().heroes).says)]),
+  rules: (g) => [title(g.name, g.tag), prose(g.text), calls(g.text)],
   events: ({ ev, hero, line, cat }) => [title(line, cat), sum('Who', hero), sum('When', `${dayOf(ev.ts)}${ev.payload?.day ? `, day ${ev.payload.day}` : ''}`),
     ev.payload?.text && ev.payload.text !== line ? plain(ev.payload.text) : null,
     session.isDm() && ev.for === 'dm' ? el('p', { class: 'muted' }, 'Only they and you can read this.') : null],
@@ -379,18 +392,32 @@ function actionsFor(e) {
   const record = box.finds.record(e.group, e.id);
   if (!record) return [];
   if (!session.isDm()) return forPlayer(e, record);
+  // At the desk what is looked up can stay in sight, and the fight with it.
+  const beside = isWide() ? [{ label: 'Keep it beside', main: () => {
+    const text = el('div', { class: 'find-read' }, (PREVIEW[e.group](record, e) || []).flat(Infinity).filter(Boolean));
+    close();
+    putBeside(e.name || record.name || GROUPS[e.group], text);
+  } }] : [];
+  return [...ofDesk(e, record), ...beside];
+}
+
+function ofDesk(e, record) {
   switch (e.group) {
     case 'people': case 'pages': case 'places': case 'factions':
       return [{ label: 'Open in the World book', main: leaveTo((s) => s.openInBook(e.group, e.id)) }];
     case 'monsters':
       return [{ label: 'Open in the bestiary', main: leaveTo((s) => s.openInWorld('bestiary', record)) },
         { label: 'Add to the fight', main: () => toFight([{ monster: record, count: 1 }], record.name) }];
+    case 'house': return [{ label: 'Open Mechanics', main: leaveTo((s) => (record.page ? s.goTo('dm-mechanics') : s.openAt('dm-mechanics', record.id))) }];
     case 'rules': return [{ label: 'Open in the rules', main: leaveTo((s) => s.openInWorld('reference', record)) }];
     case 'events': return [{ label: 'Open in the Story', main: leaveTo((s) => s.openInStory(record.ev)) }];
     case 'fights':
-      return [walk('Go to the Stage', 'dm-stage'), { label: 'Add to the fight', main: () => toFight((record.monsters || [])
+      return [walk('Go to Combat', 'dm-screen/combat'), { label: 'Add to the fight', main: () => toFight((record.monsters || [])
         .map((m) => ({ monster: box.finds.record('monsters', m.monsterId) || QUICK_FOES.find((q) => q.id === m.monsterId), count: m.count })), record.name) }];
-    case 'heroes': return [walk('Go to the Stage', 'dm-stage')];
+    case 'heroes': return [walk('Go to Combat', 'dm-screen/combat')];
+    case 'spells':
+      return [{ label: record.custom ? 'Change it' : 'Make one like it',
+        main: leaveTo((s) => s.openInWorld('spells', { id: record.shadowed || record.id, name: record.name, from: record.custom ? 'change' : 'copy' })) }];
     case 'maps': {
       const kind = LINKS[record.pin?.linkKind];
       return [{ label: 'Open on the Deck', main: leaveTo((s) => s.openEntry('maps', e.id)) }, kind && record.pin.linkId
@@ -403,12 +430,13 @@ function actionsFor(e) {
 function forPlayer(e, record) {
   switch (e.group) {
     case 'people': return [walk('Go to Roleplay', 'rp')];
-    case 'spells': case 'items': return [walk('Go to Play', 'sheet')];
+    case 'spells': return [walk('Go to Hero', 'sheet')];
+    case 'items': return [walk('Go to Pack', 'pack')];
     case 'events': return [walk('Go to the Chronicle', 'chronicle')];
     case 'pages': if (record.kind === 'recap') return [walk('Read it in the Chronicle', 'chronicle')]; break;
     case 'heroes':
       if (record.own) {
-        return [{ label: 'Open on Play', main: async () => {
+        return [{ label: 'Open this hero', main: async () => {
           close(false);
           if (getState().characterId !== e.id) await selectCharacter(e.id);
           goTo('sheet');           // Play may be open already, with the other hero on it
@@ -416,6 +444,7 @@ function forPlayer(e, record) {
       }
       break;
     case 'rules': return [];
+    case 'house': return [{ label: 'Read the house rules', main: async () => { close(false); (await import('../modes/sheet/houserules.js')).openHouseRules(); } }];
     default:
   }
   if (!session.isOpen()) return [];
@@ -437,7 +466,7 @@ async function toFight(list, name) {
     if (!there.length) { toast('None of those monsters are in the bestiary any more', 'warn'); return; }
     // Also over the Stage: that it is the screen does not say it has read the fight yet.
     if (!await runner.bringToFight(add)) return;
-    if (getState().mode === 'dm-stage') live.wake('encounters');
+    if (['dm-stage', 'dm-screen'].includes(getState().mode)) live.wake('encounters');
     toast(`${name} added to the fight`, 'ok');
   } catch (err) {
     toast(String(err.message || err), 'bad');

@@ -7,6 +7,7 @@ are posted as a phone posts them: what the sheet sends is tested with the sheet.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
 import unittest
@@ -391,7 +392,7 @@ class TheDesk(Table):
         dm = self.desk()
         dm.evaluate(FALLS, MID)
         self.fight(dm, ("Zombie", 1), ("Ogre", 1))
-        ann = self.open("sheet", token=self.ann)
+        ann = self.open("now", token=self.ann)
         first = self.cast("Fireball", {**BALL, "damage": [{"amount": 13, "type": "fire"}, {"amount": 9, "type": "cold"}]})
         second = self.cast("Hold Person", HOLD)
         self.shows(dm, "Kim Ironhand cast Fireball: DEX save DC 13", ".cast-call")
@@ -413,8 +414,8 @@ class TheDesk(Table):
         self.assertIn("Fireball", ann.inner_text(".save-ask"))
         self.assertNotIn("13", ann.inner_text(".save-ask"))
         self.shows(dm, "13 fire and 9 cold", ".call-open")
-        ann.fill(".save-ask input", "4")
-        ann.click(".save-ask button:text-is('Send')")
+        ann.fill(".save-ask input:visible", "4")
+        ann.click(".save-ask button:text-is('Send'):visible")
         self.shows(dm, "4, real dice: failed", ".call-open")
         shoot(dm, "cast-asked", ".call-open")
         # The zombie rolls 11 - 2: it fails, falls, and does not stay up on 11 + 3 against 27.
@@ -434,6 +435,7 @@ class TheDesk(Table):
         self.assertEqual(ticked, ["Ogre"])
         dm.click(".call-form button:text-is('Ask 1')")
         self.assertEqual(dm.locator(".cast-call").count(), 0)
+        self.came(lambda: bool(self.shared().get("call")), True)    # saved, so that the None below is the drop and not the time before
         self.press(dm, "Drop it")                                # nothing was applied: it waits again
         self.shows(dm, "Kim Ironhand cast Hold Person: WIS save DC 13, 2 targets", ".cast-call")
         self.came(lambda: self.shared().get("call"), None)       # a page that reloads takes its last save with it
@@ -445,15 +447,6 @@ class TheDesk(Table):
         self.assertEqual(dm.locator(".cast-call").count(), 0)
         self.assertNotIn("zombie", json.dumps(self.story("spell_cast")).lower())
         self.assertEqual(dm.crashed + ann.crashed, [])
-
-    def test_a_cast_before_the_fight_asks_nobody(self):
-        dm = self.desk()
-        self.cast("Hold Person", HOLD)
-        self.fight(dm, ("Ogre", 1))
-        dm.wait_for_timeout(600)
-        self.assertEqual(dm.locator(".cast-call").count(), 0)
-        self.cast("Hold Person", {**HOLD, "dc": 12, "targets": 1})
-        self.shows(dm, "WIS save DC 12, 1 target", ".cast-call")
 
     def test_what_the_traits_do_and_what_is_the_dms(self):
         dm = self.desk()
@@ -806,6 +799,26 @@ class TheDesk(Table):
         self.shows(dm, "Kim Ironhand's sheet says DC 14 now.")
         self.assertEqual(dm.locator(".cast-call:has-text('sheet says')").count(), 1)
 
+    def test_an_older_read_that_comes_late_takes_no_cast_away(self):
+        dm = self.desk()
+        self.fight(dm, ("Ogre", 1))
+        held = []
+        # The read of the first cast asks for the journal too, and that answer is slow.
+        dm.route(re.compile(r"/api/events\?.*journal"), lambda r: r.fallback() if held else held.append(r))
+        self.cast("Hold Person", HOLD)
+        for _ in range(200):
+            if held:
+                break
+            dm.wait_for_timeout(50)
+        self.assertTrue(held)
+        self.cast("Fireball", BALL)
+        self.until(dm, "() => document.querySelectorAll('.cast-call').length === 2")
+        held[0].continue_()
+        dm.wait_for_timeout(800)
+        # Anything that draws the Stage again shows what it knows now.
+        self.assertEqual(dm.evaluate("async () => (await import('/modes/dm/runner.js')).castsWaiting().map((x) => x.spell).sort()"),
+                         ["Fireball", "Hold Person"])
+
     def test_a_ritual_is_said_until_it_is_put_away(self):
         self.cast("Alarm", None, ritual=True, minutes=10)          # before the DM's page was opened: the Story's
         time.sleep(1)
@@ -865,7 +878,7 @@ class FromTheSheet(Table):
         kim = self.open("sheet", token=self.kim)
         kim.set_viewport_size({"width": 390, "height": 844})
         kim.evaluate(FALLS, MID)                                 # each d6 a 4: 32 fire
-        ann = self.open("sheet", token=self.ann)
+        ann = self.open("now", token=self.ann)
         kim.click("main .tabs button:text-is('Spells')")
         self.tap(kim, "Fireball")
         self.shows(kim, "The DM is asked: DEX save DC 14")

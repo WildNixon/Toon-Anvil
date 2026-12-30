@@ -24,7 +24,7 @@ any part of it. What a provider answers is told in our own words (`_why`), and
 PROVIDERS
 ---------
     llm     ollama (local, no key) | anthropic | openai | openrouter
-    image   local Stable Diffusion (Automatic1111) | openrouter | openai
+    image   local Stable Diffusion (Automatic1111) | openrouter | openai | retrodiffusion
     sfx     elevenlabs (generate) | freesound (search, CC-licensed)
 
 Which of them does a job is the DM's to choose, job by job (`save_job`). With
@@ -43,6 +43,7 @@ import json
 import math
 import os
 import re
+import secrets
 import socket
 import ssl
 import threading
@@ -75,16 +76,18 @@ ELEVENLABS_URL = "https://api.elevenlabs.io/v1"
 FREESOUND_URL = "https://freesound.org/apiv2"
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 OPENAI_URL = "https://api.openai.com/v1"
+RETRO_URL = "https://api.retrodiffusion.ai/v2"
 
 # provider id -> the name its key goes by. With the cap, all that Settings may
 # write into secrets.json.
 KEYS = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY",
         "openrouter": "OPENROUTER_API_KEY",
-        "elevenlabs": "ELEVENLABS_API_KEY", "freesound": "FREESOUND_API_KEY"}
+        "elevenlabs": "ELEVENLABS_API_KEY", "freesound": "FREESOUND_API_KEY",
+        "retrodiffusion": "RETRODIFFUSION_API_KEY"}
 CAP = "TOON_ANVIL_BUDGET_CENTS"
 JOBS = "TOON_ANVIL_JOBS"            # capability id -> who does it, in secrets.json
 SERVICE = {"anthropic": "Anthropic", "openai": "OpenAI", "openrouter": "OpenRouter",
-           "elevenlabs": "ElevenLabs",
+           "elevenlabs": "ElevenLabs", "retrodiffusion": "Retro Diffusion",
            "freesound": "Freesound", "ollama": "Ollama", "sd-local": "Stable Diffusion"}
 
 
@@ -307,6 +310,8 @@ def without_keys(out):
 class ServiceSaid(Exception):
     """An error a service put inside an answer that calls itself fine."""
 
+    status = None                            # of a task, where the answer had one
+
     def __init__(self, code, words=""):
         super().__init__()
         self.code, self.words = code if isinstance(code, int) else 0, str(words or "")
@@ -350,7 +355,8 @@ def _why(provider: str, exc: Exception, model: str | None = None) -> str:
         if code >= 500:
             return f"{who} has a problem of its own ({code}). Try again later."
         return f"{who} refused the request ({code}). The account there may have no credit."
-    if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+    late = (TimeoutError, socket.timeout)                    # two names up to Python 3.9
+    if isinstance(exc, late) or isinstance(getattr(exc, "reason", None), late):
         return f"{who} did not answer in time."
     if isinstance(exc, OSError):
         return f"{who} could not be reached. Is this computer online?" if provider in KEYS \
@@ -454,6 +460,14 @@ def setting(name: str, default: str | None = None) -> str | None:
 
 def _ollama_base() -> str:
     return setting("OLLAMA_URL", "http://127.0.0.1:11434")
+
+
+def _ollama_here() -> bool:
+    """Is that Ollama on this computer? The address is the DM's own to set."""
+    try:
+        return urlsplit(_ollama_base()).hostname in ("127.0.0.1", "localhost", "::1")
+    except ValueError:
+        return False
 
 
 def _sd_base() -> str:
@@ -572,6 +586,13 @@ def _providers(fresh: bool = False) -> dict:
             "note": "One key for many companies' models, for Writing and for "
                     "Pictures. You choose a model for each job.",
         },
+        "retrodiffusion": {
+            "label": "Retro Diffusion (pixel art)",
+            "kind": "image",
+            "configured": bool(key_for("RETRODIFFUSION_API_KEY")),
+            "note": "Draws pixel art: people, monsters, items and dungeon maps. "
+                    "You choose a style for each job.",
+        },
         "elevenlabs": {
             "label": "ElevenLabs (sound effects)",
             "kind": "sfx",
@@ -594,7 +615,7 @@ def _providers(fresh: bool = False) -> dict:
     return providers
 
 
-def describe(*, fresh: bool = False, letters: int = 0) -> dict:
+def describe(*, fresh: bool = False, letters: int = 0, seconds: float = 4.0) -> dict:
     """What is configured. Reports presence only - never a key's value.
 
     `fresh` forces the two local probes to actually run instead of reading a
@@ -603,7 +624,7 @@ def describe(*, fresh: bool = False, letters: int = 0) -> dict:
     whether Ollama is running is a better trade than a stall.
 
     `letters` is how long the DM's own words are that are to be sent (in UTF-8),
-    so that `willDo` can give the price of those.
+    so that `willDo` can give the price of those; `seconds` is how long a sound is.
     """
     providers = _providers(fresh)
     # The catalogue rides along, with every cost worked out per provider, so
@@ -648,11 +669,11 @@ def describe(*, fresh: bool = False, letters: int = 0) -> dict:
                  if c.get("status") == "built" and not c.get("internal")},
         # Who would do each job this moment, Automatic worked out, and at what
         # price. A page shows this, and hands it back as what was agreed to.
-        "willDo": {c["id"]: {how: plan(c["id"], how) for how in ("find", "make")} if c.get("kind") == "sfx"
+        "willDo": {c["id"]: {how: plan(c["id"], how, seconds=seconds) for how in ("find", "make")} if c.get("kind") == "sfx"
                    else plan(c["id"], "image" if c.get("kind") == "image" else "text", letters=letters)
                    for c in caps if c.get("status") == "built" and not c.get("internal")},
         "recapAway": recap_away(),
-        "tries": {**{p: plan("connector_test", "text", p) for p in ("anthropic", "openai", "openrouter")},
+        "tries": {**{p: plan("connector_test", "text", p) for p in ("anthropic", "openai", *FREE_TRY)},
                   "freesound": plan("sound_test", "find"), "elevenlabs": plan("sound_test", "make", seconds=0.5)},
         "providers": providers,
         "anyConfigured": any(p["configured"] for p in providers.values()),
@@ -664,6 +685,8 @@ def describe(*, fresh: bool = False, letters: int = 0) -> dict:
     }
 
 
+# Their key is tried by asking about the key itself, which costs nothing.
+FREE_TRY = ("openrouter", "retrodiffusion")
 LOCAL_LLM = ("ollama",)
 LOCAL = ("ollama", "sd-local")
 
@@ -774,8 +797,9 @@ def _json(req, timeout: int) -> dict:
         raise Unusable("not an object")
     err = data.get("error")
     if err:                                  # OpenRouter does this with a 200
-        raise ServiceSaid(err.get("code"), err.get("message")) if isinstance(err, dict) \
-            else ServiceSaid(0)
+        said = ServiceSaid(err.get("code"), err.get("message")) if isinstance(err, dict) else ServiceSaid(0)
+        said.status = data.get("status")
+        raise said
     return data
 
 
@@ -812,7 +836,7 @@ _lists: dict = {}                    # (service, kind) -> (when, rows)
 def _number(raw) -> float | None:
     try:
         n = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return n if 0 <= n < 1e6 else None       # OpenRouter writes -1 for "it depends"
 
@@ -822,6 +846,9 @@ def _ask_models(service: str, kind: str) -> list[dict]:
     if service == "elevenlabs":
         return [{"id": "eleven_text_to_sound_v2", "name": "Sound effects v2", "price": None},
                 {"id": "eleven_text_to_sound_v3", "name": "Sound effects v3", "price": None}]
+    if service == "retrodiffusion":          # a style is the model, at a flat price
+        return [{"id": mid, "name": m.get("name") or mid, "price": m}
+                for mid, m in (((catalogue().get("prices") or {}).get(service) or {}).get("models") or {}).items()]
     if service == "ollama":
         got = _get_json(f"{_ollama_base()}/api/tags", timeout=5).get("models") or []
         return [{"id": m["name"], "name": m["name"], "price": {"inPerMTok": 0, "outPerMTok": 0}}
@@ -1017,7 +1044,7 @@ def plan(cap_id: str | None, how: str, provider: str | None = None, seconds: flo
 
     prices = catalogue().get("prices", {})
     choice = (job_choice(cap_id) or {}) if chosen else {}
-    if service in LOCAL or service == "freesound" or (cap_id == "connector_test" and service == "openrouter"):
+    if service in LOCAL or service == "freesound" or (cap_id == "connector_test" and how == "text" and service in FREE_TRY):
         cents = 0
     elif how == "make":
         per = _number((prices.get("elevenlabs") or {}).get("perSecond"))
@@ -1092,9 +1119,11 @@ def _told(out: dict, text, refused=False, cut=False) -> dict:
     if text and not refused:
         return {"ok": True, **out, "text": text, **({"cut": True} if cut else {})}
     who = SERVICE.get(out["provider"], out["provider"])
-    return {"ok": False, **out, "error":
-            f"The model at {who} did not want to write this. Try again, or choose another in Settings."
-            if refused else "The model sent no words back. Try again, or choose another in Settings."}
+    return {"ok": False, **out, **({"cut": True} if cut else {}), "error":
+            f"The model at {who} did not want to write this. Try again, or choose another in Settings." if refused
+            # It thought its room away. The same room would do the same again.
+            else "The model used up its room before it wrote a word. Choose another in Settings." if cut
+            else "The model sent no words back. Try again, or choose another in Settings."}
 
 
 def _try_openrouter() -> dict:
@@ -1110,6 +1139,21 @@ def _try_openrouter() -> dict:
             "leftCents": None if left is None else left * 100}
 
 
+def _retro_headers() -> dict:
+    return {"X-RD-Token": key_for("RETRODIFFUSION_API_KEY") or ""}
+
+
+def _try_retro() -> dict:
+    """Is the key good? Asking what is left on the account draws nothing."""
+    try:
+        data = _get_json(f"{RETRO_URL}/inferences/credits", _retro_headers())
+    except Exception as exc:                               # noqa: BLE001
+        return {"ok": False, "provider": "retrodiffusion", "error": _why("retrodiffusion", exc)}
+    left = _number(data.get("balance"))
+    return {"ok": True, "provider": "retrodiffusion", "text": "", "free": True,
+            "leftCents": None if left is None else left * 100}
+
+
 def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens: int = 400,
                   temperature: float = 0.9, cap_id: str | None = None) -> dict:
     """Ask a model for prose. Returns {ok, text, usage} or {ok: False, error}.
@@ -1120,6 +1164,8 @@ def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens:
     chosen, model = now["service"], now["model"]
     if chosen == "openrouter" and cap_id == "connector_test":
         return _try_openrouter()
+    if chosen == "retrodiffusion":
+        return _try_retro()
     try:
         if chosen == "ollama":
             room = len(f"{system or ''}{prompt}".encode("utf-8", "replace")) // LETTERS + max_tokens + 200
@@ -1131,15 +1177,13 @@ def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens:
                             # Past its window Ollama drops the beginning without a word.
                             **({"num_ctx": room} if room > 4000 else {})},
             }, {})
-            return {"ok": True, "provider": chosen, "model": model,
-                    "capability": cap_id,
-                    "text": (data.get("response") or "").strip(),
-                    **({"cut": True} if data.get("done_reason") == "length" else {}),
-                    # Ollama counts too, and it costs nothing - recording it
-                    # keeps the ledger's arithmetic honest across providers
-                    # instead of only where money changed hands.
-                    "usage": _usage(data.get("prompt_eval_count"),
-                                    data.get("eval_count"))}
+            return _told({"provider": chosen, "model": model, "capability": cap_id, "here": _ollama_here(),
+                          # Ollama counts too, and it costs nothing - recording it
+                          # keeps the ledger's arithmetic honest across providers
+                          # instead of only where money changed hands.
+                          "usage": _usage(data.get("prompt_eval_count"),
+                                          data.get("eval_count"))},
+                         data.get("response"), cut=data.get("done_reason") == "length")
 
         if chosen == "anthropic":
             # No temperature: this version of the API refuses one.
@@ -1223,9 +1267,63 @@ def generate_image(prompt: str, now: dict, size: str = "512x512") -> dict:
         return {"ok": False, "error": _why("sd-local", exc)}
 
 
+RETRO_WAIT = 140                            # seconds, shorter than the page waits
+RETRO_PAUSE = 2.0                           # between two looks, as they ask
+RETRO_SIDE = 256                            # a size every style here can draw
+
+
+def _retro_image(model: str | None, prompt: str) -> dict:
+    """Pixel art. The order is taken first, and the picture fetched when done.
+
+    From the moment the order is taken it may be paid for, so whatever goes
+    wrong after that says so. Only their own "failed" is given back by them.
+    """
+    out = {"provider": "retrodiffusion", "model": model}
+    until = time.monotonic() + RETRO_WAIT
+    try:
+        task = _post_json(f"{RETRO_URL}/inferences", {
+            "prompt": prompt, "prompt_style": model, "width": RETRO_SIDE, "height": RETRO_SIDE, "num_images": 1},
+            {**_retro_headers(), "Idempotency-Key": secrets.token_hex(16)}, 60).get("task_id")
+    except Exception as exc:                               # noqa: BLE001
+        return {**_failed("retrodiffusion", exc, model), **out}
+    lost = {"ok": False, **out, "notKnown": True}
+    if not isinstance(task, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", task):
+        return {**lost, "error": "Retro Diffusion gave an answer the app cannot use."}
+    why = "Retro Diffusion did not answer in time."
+    while time.monotonic() < until:
+        time.sleep(RETRO_PAUSE)
+        try:
+            got = _get_json(f"{RETRO_URL}/inferences/tasks/{task}", _retro_headers())
+        except ServiceSaid as said:                        # a failed task has its error beside it
+            got = {"status": said.status}
+        except Exception as exc:                           # noqa: BLE001
+            why = _why("retrodiffusion", exc)              # one lost look is not a lost picture
+            if isinstance(exc, urllib.error.HTTPError) and exc.code in (401, 403, 404):
+                break
+            continue
+        if got.get("status") == "failed":
+            return {"ok": False, **out, "error": "Retro Diffusion could not draw this, and gives the money back. "
+                                                 "Try again, or choose another style in Settings."}
+        inside = got.get("result") if isinstance(got.get("result"), dict) else got
+        pictures = inside.get("base64_images")
+        if not pictures and got.get("status") != "succeeded":
+            continue
+        cost = _number(inside.get("balance_cost"))
+        if cost is not None:
+            out["costCents"] = cost * 100                  # they count in dollars
+        raw = pictures[0] if isinstance(pictures, list) and pictures else None
+        # What a PNG starts with, as base64 writes it.
+        if not isinstance(raw, str) or not raw.startswith("iVBORw0KGgo") or not re.fullmatch(r"[A-Za-z0-9+/\s]+={0,2}\s*", raw):
+            return {**lost, **out, "error": "Retro Diffusion sent no picture back. Try again, or choose another style in Settings."}
+        return {"ok": True, **out, "image": f"data:image/png;base64,{raw}"}
+    return {**lost, "error": why}
+
+
 def _paid_image(service: str, model: str | None, prompt: str) -> dict:
     # Shorter than the page waits, so that it hears how this ended.
     wait = 170
+    if service == "retrodiffusion":
+        return _retro_image(model, prompt)
     out = {"provider": service, "model": model}
     try:
         if service == "openrouter":
@@ -1287,12 +1385,15 @@ def search_sounds(query: str, limit: int = 8) -> dict:
         return {"ok": False, "error": _why("freesound", exc)}
 
 
-def generate_sound(prompt: str, now: dict, seconds: float = 4.0) -> dict:
+def generate_sound(prompt: str, now: dict, seconds: float = 4.0, influence: float | None = None,
+                   loop: bool = False) -> dict:
     """ElevenLabs sound-effect generation, behind the user's own key."""
     key, model = key_for("ELEVENLABS_API_KEY") or "", now["model"]
     try:
         body = json.dumps({"text": prompt,
-                           "duration_seconds": max(0.5, min(22.0, float(seconds))),
+                           "duration_seconds": max(0.5, min(30.0, float(seconds))),
+                           **({"prompt_influence": max(0.0, min(1.0, influence))} if influence is not None else {}),
+                           **({"loop": True} if loop else {}),
                            **({"model_id": model} if model else {})}
                           ).encode("utf-8")
         req = urllib.request.Request(

@@ -10,7 +10,7 @@
  * from the campaign's seed.
  */
 
-import { setState, plainLinks, el, toast, keeping, whenTyped, giveBack, bothWordings, savedField } from '../../core/store.js';
+import { getState, setState, plainLinks, el, toast, keeping, whenTyped, giveBack, bothWordings, savedField, sources } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { forCampaign, logAfter, wholeLog } from '../../core/events.js';
@@ -47,16 +47,16 @@ import { dmSay } from './timeline.js';
 import { readSuggested, suggestedPanel } from './suggested.js';
 import { state as fight, pull, tokensStayOn } from './runner.js';
 import { fillClock, turnDay as passDay } from '../../core/strikes.js';
+import { aThing, daysOf, isAside, isDone } from '../../core/crafting.js';
 import { tiesOf } from '../../core/ties.js';
 import { calendarPanel } from './calendar.js';
 import { deckDay, dueStrip, once, readEvents, repaintDays } from './days.js';
-import { finishThem, strikePart, strikesSaved } from './strikes.js';
+import { dayNow, heldTo, landMade, makers } from './landing.js';
+import { clockSet, dayTurned, finishThem, strikePart } from './strikes.js';
 import { lookAtReady, readyList } from './reveal.js';
 import { lookButton } from './look.js';
 import { answering, ripplesOf } from '../../core/ripples.js';
 import { standingStep, standingWords } from '../../core/regard.js';
-import * as sfx from '../../core/sfx.js';
-import { show as showMoment, strikeMoment } from '../../ui/moments.js';
 
 export const title = 'Deck';
 
@@ -297,18 +297,7 @@ async function setClock(id, filled) {
   let did = null;
   await amend((now) => { did = fillClock(now, id, filled); });
   if (!did) return false;
-  const { clock: c, struck: strikes } = did;
-  sfx.play('clock-tick');
-  if (strikes) {
-    // The id, not the label. The event log is read by every seat, and "the
-    // ritual completes" is the whole spoiler. The MOMENT names the clock,
-    // because it is drawn on this screen and nowhere else.
-    showMoment(strikeMoment(c.label));
-    sfx.play('clock-strike');
-    await logAfter('clock_advanced', { clockId: c.id, public: !!c.public, filled, size: c.size, struck: true },
-      { campaignId: campaign.id });
-    await strikesSaved(campaign, [did], adopt);
-  }
+  await clockSet(campaign, did, adopt);
   return moved();
 }
 
@@ -322,30 +311,53 @@ async function moved() {
 /** One day on, or straight to a day. False when it was not saved. */
 async function turnDay(field = null, to = null) {
   let struck = [];
-  let day = 0;
   if (!await amendAndDraw((c) => {
     // The day carries the clocks with it: pressure that only moves when
     // somebody remembers is not pressure.
     struck = passDay(c, to);
-    day = c.day;
   }, field)) return;
   const drawn = campaign;
-  const here = { campaignId: campaign.id };
-  // One moment per clock that struck: advanceDayClocks hands back only the
-  // ones that came to full on THIS tick.
-  for (const s of struck) showMoment(strikeMoment(s.clock.label));
-  if (struck.length) sfx.play('clock-strike');
-  toast(struck.length ? `${deckDay(campaign, day)}: ${struck.map((s) => s.clock.label).join(', ')}` : `${deckDay(campaign, day)} dawns`,
-    struck.length ? 'warn' : 'ok');
-  await logAfter('day_advanced', to === null ? { day } : { day, jumped: true }, here);
-  for (const { clock: s } of struck) {
-    // eslint-disable-next-line no-await-in-loop
-    await logAfter('clock_advanced', { clockId: s.id, public: !!s.public,
-      filled: s.filled, size: s.size, struck: true, day }, here);
-  }
-  await strikesSaved(campaign, struck, adopt);
+  const landed = await dayTurned(campaign, struck, adopt, { jumped: to !== null });
   // The day is on the screen already. A strike changes the campaign once more.
-  if (campaign === drawn) await hearLog(); else await moved();
+  if (campaign === drawn && !landed) await hearLog(); else await moved();
+}
+
+/** The DM lets a job stand that the book does not have, or drops it. */
+async function settleJob(hero, job, allow) {
+  if (allow) {
+    if (await landMade(campaign, { hero: hero.id, job: job.id })) await moved();
+    return;
+  }
+  try {
+    await changeRecord('characters', hero, (c) => (c.making?.id === job.id ? { ...c, making: null } : c));
+  } catch (err) {
+    toast(`${hero.name || 'Unnamed'}'s ${job.name} is still there. ${err.message}`, 'warn');
+    return;
+  }
+  setState({ characters: await db.list('characters').catch(() => getState().characters) });
+  toast(`${hero.name || 'Unnamed'}'s ${job.name} is dropped`, 'ok');
+  await moved();
+}
+
+/** "Being made: Kim, a Longsword, 1 of 2 days", or null: nobody makes anything here. */
+function beingMade() {
+  const now = dayNow(campaign);
+  const jobs = makers(getState().characters, campaign);
+  if (!jobs.length) return null;
+  const line = el('p', { class: 'fine being-made' }, `Being made: ${jobs.map(({ name, making: job }) => `${name || 'Unnamed'}, ${
+    aThing(job.name, job.item?.qty || 1)}, ${!isDone(job, now) && isAside(job, now) ? 'put aside at ' : ''}${daysOf(job, now)}`).join('; ')}`);
+  // A job the book does not have is never landed by itself: the DM is told why, and says what becomes of it.
+  const odd = jobs.map((hero) => ({ hero, job: hero.making, why: heldTo(hero).why })).filter((x) => x.why);
+  if (!odd.length) return line;
+  return el('div', {}, line, odd.map(({ hero, job, why }) => {
+    const done = isDone(job, now);
+    const press = (words, allow) => el('button', { class: 'act ghost small', type: 'button', 'data-keep': `unbooked:${hero.id}:${words}`,
+      'aria-label': `${words}: ${hero.name || 'Unnamed'}'s ${job.name}`, onClick: () => once(`unbooked:${hero.id}:${words}`, () => settleJob(hero, job, allow)) }, words);
+    return el('div', { class: 'desk-row', 'data-unbooked': hero.id },
+      el('p', { class: 'fine grow' }, `${hero.name || 'Unnamed'}'s ${job.name} was not begun on the sheet as the book has it: ${why}. `,
+        'It is not put in their pack by itself.'),
+      el('span', { class: 'btnrow' }, done ? press('Put it in their pack', true) : null, press('Drop it', false)));
+  }));
 }
 
 /** The party goes to a region: from its row, or from the flag on the map. */
@@ -554,6 +566,9 @@ function dialsPanel() {
     });
     panel.append(week);
   }
+
+  const made = beingMade();
+  if (made) panel.append(made);
 
   const row = el('div', { class: 'btnrow today-do' });
   row.append(el('button', {
@@ -1254,7 +1269,7 @@ function shelfBlock() {
   if (shelfListing.status !== 200 || !books.length) {
     box.append(el('p', { class: 'muted fine' },
       shelfListing.status !== 200
-        ? 'The shelf needs serve.py running.'
+        ? shelfListing.error || 'The shelf could not be read.'
         : 'Empty. Drop a .pdf book above and it files itself.'));
     return box;
   }
@@ -1289,6 +1304,7 @@ function shelfBlock() {
     const open = (words, adventure) => el('button', {
       class: 'act ghost small', onClick: () => openBook(b.document || b.slug, b.name, adventure) }, words);
     if (holdsAdventure(b)) row.append(open('Open this adventure', true));
+    else if (b.places) row.append(open('Open its places', true));
     if (b.category === 'settings') row.append(open('Ingest', false));
     else if (!holdsAdventure(b)) {
       row.append(el('span', { class: 'muted fine' },

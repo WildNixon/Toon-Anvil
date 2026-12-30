@@ -36,10 +36,24 @@ export function rulesHere() {
   if (!RULES.feats) throw new Error('The rules of the feats did not arrive (feat-effects.json).');
 }
 
+/** What a kind of feat always needs. The DM may add to it for one of their own, and not take from it. */
+export const KIND_NEEDS = { Origin: {}, General: { level: 4 }, 'Fighting Style': { feature: 'Fighting Style' }, 'Epic Boon': { level: 19 } };
+
+/** The rule of a feat: the book's by its id, and for one of the table's own the one in its record. */
+export function ruleOf(feat) {
+  if (!feat) return {};
+  if (RULES.feats?.[feat.id]) return RULES.feats[feat.id];
+  const { feature, level = 0 } = KIND_NEEDS[feat.category] || KIND_NEEDS.General;
+  const more = feat.rule?.needs || {};
+  const at = Math.max(level, Number(more.level) || 0);
+  return { ...feat.rule, needs: { ...more, ...(at ? { level: at } : {}), ...(feature ? { feature } : {}) } };
+}
+
 /** "It is in the numbers I typed": for heroes older than these choices. */
 export const IN_SCORES = 'in-scores';
 
-const title = (s) => s.replace(/\b[a-z]/g, (m) => m.toUpperCase()).replace(' Of ', ' of ');
+/** "sleight of hand" as the book writes it: Sleight of Hand. */
+export const title = (s) => s.replace(/\b[a-z]/g, (m) => m.toUpperCase()).replace(' Of ', ' of ');
 const names = (list) => list.map((a) => ABILITY_NAMES[a]).join(' or ');
 
 /** 'str+2,con+1' -> { str: 2, con: 1 } */
@@ -117,7 +131,7 @@ function typedIn(ch) {
 /** What a background says about feats and abilities, read from its text. */
 export function backgroundGifts(bg) {
   const m = /^(.+?)(?:\s*\((Cleric|Druid|Wizard)\))?\s*(?:\(see|$)/.exec(bg?.feat || '');
-  const feat = m ? m[1].toLowerCase().replace(/\W+/g, '-') : null;
+  const feat = m ? bg.featId || slug(m[1]) : null;
   const three = ABILITIES.filter((a) => String(bg?.abilityScores || '').includes(ABILITY_NAMES[a]));
   const spreads = three.flatMap((a) => three.filter((b) => b !== a).map((b) => `${a}+2,${b}+1`));
   if (three.length === 3) spreads.push(three.map((a) => `${a}+1`).join(','));
@@ -161,21 +175,33 @@ export function skillsDue(ch, classes) {
  * question by itself.
  */
 export function skillLines(ch, derived, classes) {
+  const { n, held, over } = skillRoom(ch, derived, classes);
+  const off = held < n ? n - held : over;
+  const word = off === 1 ? 'skill' : 'skills';
+  return [
+    ...(derived?.choices || []).filter((c) => c.twice).map((c) => ({ key: c.key, text: `${c.twice} is taken twice (${c.name})` })),
+    ...(n && off ? [{ key: 'skills', text: held < n ? `${off} more ${word}` : `${off} class ${word} too many` }] : []),
+  ];
+}
+
+/**
+ * How many class skills there may be and are: { n, held, over, room, from }.
+ * `room` is how many more may be ticked, and Infinity when nobody can count it.
+ * `from` names those to pick from, and is empty when any will do.
+ */
+export function skillRoom(ch, derived, classes) {
   const given = new Set([
     ...(derived?.choices || []).filter((c) => c.ticks).map((c) => c.value),
     ...(derived?.features || []).flatMap((f) => (f.effects || []).filter((e) => e.type === 'proficiency' && e.kind === 'skill'))
       .flatMap((e) => (e.values || []).map((s) => s.toLowerCase()))]);
   const own = new Set((ch.skills || []).map((s) => s.toLowerCase()).filter((s) => s in SKILLS && !given.has(s)));
-  const { n } = skillsDue(ch, classes);
+  const { n, from } = skillsDue(ch, classes);
   // A tick may be the answer that homebrew still waits for, and nobody can
   // count what it says in words only.
   const open = (derived?.choices || []).filter((c) => c.ticks && !c.value && /^brew:/.test(c.key)).length;
-  const off = own.size < n ? n - own.size : (derived?.features || []).some(saysMore) ? 0 : Math.max(0, own.size - n - open);
-  const word = off === 1 ? 'skill' : 'skills';
-  return [
-    ...(derived?.choices || []).filter((c) => c.twice).map((c) => ({ key: c.key, text: `${c.twice} is taken twice (${c.name})` })),
-    ...(n && off ? [{ key: 'skills', text: own.size < n ? `${off} more ${word}` : `${off} class ${word} too many` }] : []),
-  ];
+  const vague = !n || (derived?.features || []).some(saysMore);
+  return { n, held: own.size, over: vague ? 0 : Math.max(0, own.size - n - open),
+    room: vague ? Infinity : Math.max(0, n + open - own.size), from: vague || open ? [] : from };
 }
 
 const isSkill = (e) => (e.type === 'proficiency' && e.kind === 'skill') || (e.type === 'choice' && e.from === 'skills');
@@ -274,14 +300,82 @@ const TOOL_KINDS = ["Artisan's tools", 'Musical instrument', 'Gaming set'];
 /** The names to pick from. A lute is only a word in the entry "Musical Instrument". */
 export function toolNames(equipment, kinds = []) {
   const gear = (equipment?.gear || []).filter((g) => g.category === 'Tools');
-  const inside = (kind) => (/Variants:\*\*(.+)/.exec(gear.find((g) => isKind(g.name, kind))?.text)?.[1] || '')
-    .replace(/\s*\([^)]*\)/g, '').split(',').map((s) => s.trim().replace(/^./, (m) => m.toUpperCase())).filter(Boolean);
+  const inside = (kind) => variantsOf(gear.find((g) => isKind(g.name, kind)));
   const own = gear.map((g) => g.name).filter((n) => !TOOL_KINDS.some((k) => isKind(n, k)));
   const craft = own.filter((n) => /(supplies|tools|utensils)$/i.test(n) && !/^(navigator|thieves)/i.test(n));
   return kinds.length ? kinds.flatMap((k) => (k === TOOL_KINDS[0] ? craft : inside(k)))
     : [...own, ...TOOL_KINDS.flatMap(inside)];
 }
 const isKind = (said, kind) => said.toLowerCase().includes(kind.toLowerCase());
+/** A line of a tool's entry, by its name: "**Craft:** Jug, Lamp". */
+const entryLine = (entry, name) => (new RegExp(`\\*\\*${name}:\\*\\*(.+)`).exec(entry?.text)?.[1] || '').trim();
+const variantsOf = (entry) => entryLine(entry, 'Variants').replace(/\s*\([^)]*\)/g, '').split(',')
+  .map((s) => s.trim().replace(/^./, (m) => m.toUpperCase())).filter(Boolean);
+
+/**
+ * What the book says of a tool: { name, ability, tasks: [{ what, dc }], crafts:
+ * [name] }, or null when it has no such tool. A lute has the facts of the
+ * entry "Musical Instrument", under its own name.
+ */
+export function toolFacts(name, equipment) {
+  const key = slug(name);
+  let own = null;
+  const entry = (equipment?.gear || []).find((g) => {
+    if (g.category !== 'Tools') return false;
+    own = [g.name, ...variantsOf(g)].find((n) => slug(n) === key);
+    return Boolean(own);
+  });
+  if (!entry) return null;
+  const long = /^\w+/.exec(entryLine(entry, 'Ability'))?.[0];
+  return { name: own,
+    ability: ABILITIES.find((a) => ABILITY_NAMES[a] === long) || null,
+    // "Detect poisoned drink (DC 15), or identify alcohol (DC 10)"
+    tasks: [...entryLine(entry, 'Utilize').matchAll(/(.+?)\s*\(DC (\d+)\)(?:,\s*)?(?:or\s+)?/g)]
+      .map(([, what, dc]) => ({ what: what.replace(/^./, (m) => m.toUpperCase()), dc: Number(dc) })),
+    // A comma inside brackets belongs to the name: "(except Pistol, Musket, and Sling)".
+    crafts: entryLine(entry, 'Craft').replace(/_/g, '').split(/,\s*(?![^(]*\))/).filter(Boolean) };
+}
+
+/** The purchase cost of one entry, or of the bundle that it is sold in: twenty arrows, not one. */
+function asMade(name, thing) {
+  const costCp = thing?.bundle?.costCp ?? thing?.costCp;
+  if (!(costCp > 0)) return { name, note: 'The book gives no price for it' };
+  const many = /\((\d+)\)$/.exec(thing.bundle?.name || '')?.[1];
+  // Half the price in materials, rounded down, and a day for each 10 GP or part of it.
+  return { name, id: thing.id, costCp, materialsCp: Math.floor(costCp / 2), days: Math.ceil(costCp / 1000),
+    ...(many ? { note: `Makes ${many}` } : {}) };
+}
+
+/** "Lantern, Hooded" and "Hooded Lantern", "Arrow" and "Arrows", are one thing. */
+const plainName = (s) => slug(s.replace(/^([^,(]+), ([^,(]+)$/, '$2 $1')).replace(/s$/, '');
+
+/**
+ * What can be made with a tool, by the rules for crafting: [{ name, id, costCp,
+ * materialsCp, days, note }]. The days are one person's; two halve them. What
+ * has no price of its own has a note and no numbers.
+ */
+export function craftsOf(name, equipment) {
+  const { weapons = [], armor = [], gear = [] } = equipment || {};
+  const all = [...weapons, ...armor, ...gear];
+  return (toolFacts(name, equipment)?.crafts || []).flatMap((said) => {
+    // Named by its class: "Medium armor (except Hide)".
+    const kind = /^(?:Any )?(Melee|Ranged|Light|Medium|Heavy) (weapon|armor)s?(?: \(except (.+)\))?$/.exec(said);
+    if (kind) {
+      const not = (kind[3] || '').split(/,\s*(?:and\s+)?|\s+and\s+/);
+      return (kind[2] === 'weapon' ? weapons : armor)
+        .filter((x) => x.category?.includes(`${kind[1]} ${kind[2] === 'weapon' ? 'W' : 'A'}`)
+          && !not.includes(x.name.replace(/ Armor$/, '')))
+        .map((x) => asMade(x.name, x));
+    }
+    // This one has its own rule, and it is quicker than its price says.
+    if (said === 'Potion of Healing') return [{ ...asMade(said, all.find((x) => x.name === said)), days: 1 }];
+    if (said === 'Spell Scroll') return [{ name: said, note: 'Its cost and its days go by the level of the spell' }];
+    const thing = all.find((x) => plainName(x.name) === plainName(said));
+    // An Arcane Focus "varies": it is a crystal, an orb, a rod, each with its price.
+    const forms = thing?.costCp ? [] : all.filter((x) => x.name.startsWith(`${said} (`));
+    return forms.length ? forms.map((x) => asMade(x.name, x)) : [asMade(said, thing)];
+  });
+}
 
 /** "Thieves' Tools" or "Choose 3 Musical Instruments", as an effect. */
 function toolEffect(key, text) {
@@ -314,9 +408,18 @@ export function toolGrants(ch, sources, features) {
     .filter(([, e]) => e).map(([origin, e]) => ({ id: `tools:${origin}`, name: origin, origin, level: 1, effects: [e] }));
 }
 
+/** The tools of the book by their key. The book is read once and never changes, and every sheet asks. */
+const toolsOfBook = new WeakMap();
+function toolsKnown(equipment) {
+  const read = () => new Map([...toolNames(equipment), ...(RULES.tools || [])].map((n) => [slug(n), n]));
+  if (!equipment) return read();
+  if (!toolsOfBook.has(equipment)) toolsOfBook.set(equipment, read());
+  return toolsOfBook.get(equipment);
+}
+
 /** Every tool in these effects, once, with its sources. Homebrew files some under skills. */
 export function toolsHeld(effects, equipment) {
-  const known = new Map([...toolNames(equipment), ...(RULES.tools || [])].map((n) => [slug(n), n]));
+  const known = toolsKnown(equipment);
   const out = new Map();
   for (const e of effects) {
     if (e.type !== 'proficiency' || !/^(tool|skill)$/.test(e.kind)) continue;
@@ -381,7 +484,7 @@ function featSlots(ch, sources, totalLevel) {
 
 /** Why this hero may not take this feat here, or null. */
 function barred(feat, slot, scores, taken) {
-  const needs = RULES.feats?.[feat.id]?.needs || {};
+  const needs = ruleOf(feat).needs || {};
   if (needs.level > slot.reach) return `needs level ${needs.level}`;
   if (needs.feature && !slot.has.includes(needs.feature)) return `needs the ${needs.feature} feature`;
   const any = Object.entries(needs.anyScore || {});
@@ -428,7 +531,7 @@ function takeFeat(ch, slot, feat, scores, state) {
   // Once however many roads led to it, unless the feat says it repeats.
   if (!feat.repeatable && state.applied.has(feat.id)) return { effects: [], picked: [] };
   state.applied.add(feat.id);
-  const rule = RULES.feats?.[feat.id] || {};
+  const rule = ruleOf(feat);
   // A fighting style's rule lives with the class that teaches it.
   const style = state.styles[feat.id] || [];
   const effects = [...(rule.effects || []), ...style];
@@ -529,9 +632,10 @@ export function heroFeats(ch, sources, totalLevel, held = [], skills = [], fixed
   const holds = new Set(chosen.filter((id) => !byId(id).repeatable));
   // A fighting style counts from the class. An origin feat counts from its
   // slot, and an invocation that brings it again is the one that is spare.
-  const isStyle = (id) => byId(id)?.category === 'Fighting Style';
+  // One of the table's own has its rule in its record, and is counted like any feat.
+  const isStyle = (id) => byId(id)?.category === 'Fighting Style' && Boolean(RULES.feats?.[id]);
   const have = held.map((f) => f.id.slice(5)).filter((id) => isStyle(id) || !holds.has(id));
-  const casts = (id) => Boolean(RULES.feats?.[id]?.spells);
+  const casts = (id) => Boolean(ruleOf(byId(id)).spells);
   const allLists = Object.keys(RULES.spellLists || {}).length;
   for (const id of chosen) if (casts(id) && chosen.filter((x) => x === id).length >= allLists) holds.add(id);
   const state = { choices: [], skills: new Set([...skills, ...fixed]), fixed: new Set(fixed), given: new Set(), lists: [],

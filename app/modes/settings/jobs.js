@@ -111,7 +111,7 @@ function recapSwitch(cap, chosen, ctx) {
       : `Recaps stay on this computer.${was ? ` ${was} is not used for them any more.` : ''}`, r.ok ? 'ok' : 'bad');
   });
   return [el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(on), 'data-act': 'recap-away',
-    disabled: isBusy(), style: 'margin-top:8px;text-align:left', onClick: flip }, 'Let a service outside this computer smooth recaps'),
+    disabled: isBusy(), style: 'display:flex;margin-top:8px;text-align:left', onClick: flip }, 'Let a service outside this computer smooth recaps'),
   el('p', { class: 'muted', style: 'font-size:14px;margin:2px 0 0' },
     'The words of a recap are yours, and they can hold what the players have not found out. With this on, and a service chosen below, '
     + 'they go to that company each time you say yes, and it may keep a copy for a while. OpenRouter is asked not to use services that '

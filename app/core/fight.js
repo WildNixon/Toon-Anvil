@@ -13,11 +13,13 @@
  */
 
 import { conditionRules } from './conditions.js';
-import { addedWords, parse, rollOwn } from './dice.js';
+import { addedWords, makesIt, parse, rollOwn } from './dice.js';
 import { CONDITIONS } from './rules2024.js';
 import { DAMAGE_TYPES, concentrationDc, endConcentration, mitigate, oweSave } from './engine.js';
 import { bends, counted } from './laid.js';
 import { defaultRng } from './rng.js';
+import { SKILLS } from './rules2024.js';
+import { settingsOf } from './tablerules.js';
 import { readRolls } from './tilts.js';
 
 /* ------------------------------------------------------------------ */
@@ -49,6 +51,73 @@ export function saveChance(mod, dc, mode = {}) {
 }
 
 /**
+ * The chance that a check meets a DC. `own` is what rollOwn() rolls, so the
+ * chance shown and the dice thrown read one description, and `mode` is what was
+ * armed by hand. As with a save, no face decides by itself.
+ *
+ * Counted, not tried out. The added dice are laid over each other, and for each
+ * total they can make the d20 needs so much and no more. Below the floor every
+ * face counts as the floor, so all twenty reach what it reaches.
+ */
+export function checkChance(own, dc, mode = {}) {
+  const lean = { advantage: Boolean(own.advantage || mode.advantage), disadvantage: Boolean(own.disadvantage || mode.disadvantage) };
+  let extra = new Map([[0, 1]]);
+  for (const x of own.dice || []) {
+    const next = new Map();
+    for (const [sum, p] of extra) {
+      for (const [n, q] of spread(x.dice).chances) {
+        const t = sum + (x.less ? -n : n);
+        next.set(t, (next.get(t) || 0) + p * q);
+      }
+    }
+    extra = next;
+  }
+  let [chance, all, none] = [0, true, true];
+  for (const [t, p] of extra) {
+    const need = dc - (own.mod || 0) - t;
+    const low = own.floor?.at || 1;
+    let faces = need <= low ? 20 : Math.max(0, 21 - need);
+    // Where the die decides: a 20 always makes it, and a 1 that nothing lifts never does.
+    if (own.naturals) faces = Math.max(1, low > 1 ? faces : Math.min(19, faces));
+    chance += p * both(faces / 20, lean);
+    if (faces < 20) all = false;
+    if (faces > 0) none = false;
+  }
+  // Sure is exactly 1: a sum of fractions may stop a hair short of it.
+  return all ? 1 : none ? 0 : chance;
+}
+
+/**
+ * The chance that at least `need` of these come up, each by itself. Half or
+ * more is how a table usually judges a group; the SRD has no rule for it.
+ */
+export function groupChance(ps, need = Math.ceil(ps.length / 2)) {
+  if (ps.filter((p) => p >= 1).length >= need) return 1;
+  if (ps.filter((p) => p > 0).length < need) return 0;
+  let made = [1];       // made[k]: the chance that exactly k have come up so far
+  for (const p of ps) {
+    made = [...made, 0].map((q, k) => q * (1 - p) + (k ? made[k - 1] * p : 0));
+  }
+  return made.slice(need).reduce((n, q) => n + q, 0);
+}
+
+const CHANCE_WORDS = [[5, 'almost never'], [20, 'very unlikely'], [40, 'unlikely'], [60, 'about even'],
+  [80, 'likely'], [94.9, 'very likely'], [100, 'almost certain']];
+
+/** A chance for a person: { figure: '55%', words: 'about even' }. Only what is sure reads as sure. */
+export function chanceWords(p) {
+  if (p <= 0) return { figure: '0%', words: 'cannot' };
+  if (p >= 1) return { figure: '100%', words: 'certain' };
+  const n = Math.round(p * 100);
+  return { figure: n < 1 ? 'under 1%' : n > 99 ? 'over 99%' : `${n}%`,
+    words: CHANCE_WORDS.find(([to]) => Math.round(p * 1000) / 10 <= to)[1] };
+}
+
+/** The book's typical DCs for a check. */
+export const DC_LADDER = [{ dc: 5, words: 'Very easy' }, { dc: 10, words: 'Easy' }, { dc: 15, words: 'Medium' },
+  { dc: 20, words: 'Hard' }, { dc: 25, words: 'Very hard' }, { dc: 30, words: 'Nearly impossible' }];
+
+/**
  * Every total a damage roll can come to, with its chance: { min, max, mean,
  * chances: Map(total -> p) }.
  *
@@ -56,11 +125,13 @@ export function saveChance(mod, dc, mode = {}) {
  * could already make, so 17d6 is seventeen small sums and the answer is
  * exact. `crit` doubles the dice and never the flat bonus, as roll() does.
  */
-export function spread(expr, { crit = false } = {}) {
+export function spread(expr, { crit = false, crits = 'double' } = {}) {
   const spec = parse(expr);
-  let chances = new Map([[spec.flat, 1]]);
+  const way = crit ? crits || 'double' : 'none';
+  const most = way === 'most' ? spec.dice.reduce((n, g) => n + g.sign * g.n * g.sides, 0) : 0;
+  let chances = new Map([[spec.flat * (way === 'all' ? 2 : 1) + most, 1]]);
   for (const g of spec.dice) {
-    for (let i = 0; i < (crit ? g.n * 2 : g.n); i += 1) {
+    for (let i = 0; i < (['double', 'all'].includes(way) ? g.n * 2 : g.n); i += 1) {
       const next = new Map();
       for (const [total, p] of chances) {
         for (let face = 1; face <= g.sides; face += 1) {
@@ -77,6 +148,16 @@ export function spread(expr, { crit = false } = {}) {
   return { min: Math.max(0, Math.min(...totals)), max: Math.max(0, ...totals), mean, chances };
 }
 
+/**
+ * What a critical hit of `by` on `target` does at this table (`crits` of roll()
+ * in dice.js). `rule` is settingsOf(rules, 'critical-hits'). A foe's may be a
+ * plain hit against a hero of a low level.
+ */
+export function critsOn(rule, by, target) {
+  if (!rule) return 'double';
+  return by.side === 'enemy' && target?.kind === 'pc' && target.level < rule.plainBelow ? 'none' : rule.damage;
+}
+
 /** What one swing does on the whole: misses count as nothing, crits as more. */
 export function usualDamage(act, ac, mode = {}) {
   const { hit, crit } = hitChance(act.bonus, ac, mode);
@@ -84,7 +165,7 @@ export function usualDamage(act, ac, mode = {}) {
   let doubled = 0;
   for (const part of act.parts || []) {
     plain += spread(part.dice).mean;
-    doubled += spread(part.dice, { crit: true }).mean;
+    doubled += spread(part.dice, { crit: true, crits: mode.crits }).mean;
   }
   return (hit - crit) * plain + crit * doubled;
 }
@@ -131,6 +212,26 @@ function nameAndUse(raw) {
   return { name: m[1], recharge: r ? { min: Number(r[1]) } : null, note: r ? null : m[2] };
 }
 
+// A stat block out of an older book, or typed in by hand, has the same in
+// plain words: "Melee Weapon Attack: +4 to hit, ... Hit: 5 (1d6 + 2) piercing
+// damage", and "a DC 13 Dexterity saving throw, taking 10 (3d6) fire damage on
+// a failed save, or half as much".
+const PLAIN_ATTACK = /\b(?:Melee or Ranged|Melee|Ranged)\s+(?:Weapon\s+|Spell\s+)?Attack(?:\s+Roll)?:\s*([+-]\s*\d+)/i;
+const PLAIN_SAVE = /\bDC\s*(\d+)\s+(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)\s+(?:saving throw|save)\b/i;
+const FIRST_HARM = new RegExp(`\\b\\d+\\s*\\([^)]*\\d+d\\d+[^)]*\\)\\s*[A-Za-z]+\\s+damage`, 'i');
+
+function readPlain(act) {
+  const atk = PLAIN_ATTACK.exec(act.text);
+  const save = PLAIN_SAVE.exec(act.text);
+  if (atk) {
+    Object.assign(act, { kind: 'attack', bonus: Number(atk[1].replace(/\s+/g, '')), parts: damageParts(after(act.text, /\bHit:/i)) });
+  } else if (save) {
+    const at = act.text.search(FIRST_HARM);
+    Object.assign(act, { kind: 'save', ability: ABILITY[save[2].toLowerCase()], dc: Number(save[1]),
+      parts: at < 0 ? [] : damageParts(act.text.slice(at)), half: /\bhalf (?:as much|the|that|damage)\b/i.test(act.text), puts: null });
+  }
+}
+
 /**
  * Everything a monster can do, as far as its prose can be read:
  *   { key, name, from, kind, text, recharge, note, ... }
@@ -161,7 +262,7 @@ export function readActions(monster) {
         act.parts = damageParts(after(text, /_(?:First )?Failure:_/i));
         act.half = /_Success:_\s*Half damage/i.test(text);
         act.puts = failureDoes(text);
-      }
+      } else readPlain(act);
       out.push(act);
     }
   }
@@ -209,7 +310,15 @@ export function multiattack(monster, acts = readActions(monster)) {
     if (hit) named.push({ name: hit.name, n: COUNT[m[1].toLowerCase()] });
   }
   if (named.length) return [named];
-  const any = /\bmakes\s+(one|two|three|four|five|six)\s+attacks?\b/i.exec(multi.text);
+  // "two claw attacks", "one with its bite and two with its claws".
+  const same = (a, b) => { const [x, y] = [a, b].map((w) => w.trim().toLowerCase().replace(/s$/, '')); return x === y; };
+  for (const m of multi.text.matchAll(/\b(one|two|three|four|five|six)\s+(?:([\w' -]{3,24}?)\s+attacks?\b|with\s+(?:its|his|her|their)\s+([\w'-]+(?: [\w'-]+)?))/gi)) {
+    const words = m[2] || m[3];
+    const hit = attacks.find((a) => same(a.name, words) || same(a.name, words.split(' ')[0]));
+    if (hit && !named.some((x) => x.name === hit.name)) named.push({ name: hit.name, n: COUNT[m[1].toLowerCase()] });
+  }
+  if (named.length) return [named];
+  const any = /\bmakes\s+(one|two|three|four|five|six)\s+(?:melee\s+|ranged\s+|weapon\s+)*attacks?\b/i.exec(multi.text);
   if (!any) return [];
   const n = COUNT[any[1].toLowerCase()];
   const said = attacks.filter((a) => multi.text.includes(a.name));
@@ -232,6 +341,26 @@ export function saveMod(monster, ability) {
   const a = monster?.abilities?.[ability];
   const n = a?.save ?? a?.mod;
   return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Its bonus to a skill: the one written down ("Perception +9, Stealth +5"),
+ * else the plain ability modifier. Null when it has neither.
+ */
+export function skillMod(monster, skill) {
+  const name = String(skill || '').toLowerCase();
+  const said = new RegExp(`(?:^|[,;])\\s*${name}\\s*([+-]+)\\s*(\\d+)`, 'i').exec(name in SKILLS ? monster?.skills || '' : '');
+  if (said) return Number(said[2]) * (said[1].includes('-') ? -1 : 1);
+  const n = monster?.abilities?.[SKILLS[name]]?.mod;
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Its passive score: for Perception the block's own number, else 10 and the bonus. */
+export function passiveOf(monster, skill) {
+  const own = String(skill).toLowerCase() === 'perception' && /Passive Perception\s+(\d+)/i.exec(monster?.senses || '');
+  if (own) return Number(own[1]);
+  const mod = skillMod(monster, skill);
+  return mod === null ? null : 10 + mod;
 }
 
 /**
@@ -271,14 +400,42 @@ export const QUICK_FOES = [
 /* ------------------------------------------------------------------ */
 
 /**
- * Initiative, highest first. Then a place the DM gave by hand, then the
- * better modifier, then the name: the same order however often it is sorted.
+ * Initiative, highest first. Then a place the DM gave by hand, then the side
+ * that wins a tie at this table (`ties`: 'heroes', 'foes', or 'better' for
+ * neither), then the better modifier, then the name: the same order however
+ * often it is sorted.
  */
-export function sortOrder(list) {
+export function sortOrder(list, ties = 'better') {
+  const first = ties === 'heroes' ? 'ally' : ties === 'foes' ? 'enemy' : null;
   return list.sort((a, b) => (b.init ?? -99) - (a.init ?? -99)
     || (a.ord || 0) - (b.ord || 0)
+    || (first && (sideHere(b) === first) - (sideHere(a) === first))
     || ((b.initMod || 0) - (a.initMod || 0))
     || String(a.name).localeCompare(String(b.name)));
+}
+
+const sideHere = (c) => (c.side === 'enemy' ? 'enemy' : 'ally');
+
+/**
+ * Each side rolls once: a plain d20 for the heroes and theirs, one for the
+ * foes, and nothing is added. A number the DM typed stays. When both fall the
+ * same and no side wins a tie, they fall again, or the sides would mix.
+ */
+export function rollSides(list, ties, rng) {
+  const n = {};
+  do { n.ally = rng.die(20); n.enemy = rng.die(20); } while (n.ally === n.enemy && !['heroes', 'foes'].includes(ties));
+  for (const c of list) if (c.initBy !== 'dm') c.init = n[sideHere(c)];
+}
+
+/** What the side of somebody who walks in later rolled, or null when nobody of it is there. */
+export const sideNumber = (list, c) => list.find((x) => x !== c && x.initBy !== 'dm' && x.init != null && sideHere(x) === sideHere(c))?.init ?? null;
+
+/** What a tick on Flanking does to a melee attack at this table: { advantage, plus, words }, or null where it is not played. */
+export function flankGives(rules) {
+  const rule = settingsOf(rules, 'flanking');
+  if (!rule?.on) return null;
+  const plus = { plus2: 2, plus1: 1 }[rule.gives] || 0;
+  return { advantage: !plus, plus, words: plus ? `+${plus}` : 'Advantage' };
 }
 
 /**
@@ -711,21 +868,86 @@ function takenBack(events) {
   return (ev) => Boolean(ev.payload?.act) && back.has(`${ev.characterId} ${ev.payload.act}`);
 }
 
+/** A cast made at most this long before the fight waits in it. */
+export const EARLY_MS = 10 * 60 * 1000;
+const EARLY_MOST = 20;
+
 /**
- * The casts of this fight that ask for a save and that the DM has not seen
- * to: [{ id, characterId, spell, ask }], oldest first. One that is being asked
- * now is not among them, nor one whose caster took it back since: nobody got
- * that spell, and it cost nothing.
+ * The ids of the casts a fight that begins `now` takes with it. `heardAt` says
+ * when the DM's own page heard each, by its own clock: a phone's may be wrong.
  */
-export function openAsks(events, fight) {
+export const earlyOf = (heardAt, now) => [...heardAt].filter(([, at]) => at >= now - EARLY_MS && at <= now)
+  .map(([id]) => id).slice(-EARLY_MOST);
+
+/**
+ * One that is heard for the first time after Start still waits in the fight, when
+ * the server had it before: it gave that one no fight, and it gives every later
+ * one this. `saved` is when the table had the fight, or 0 while it does not.
+ * A minute after that it is old news: the page had slept, or lost its connection.
+ */
+const LATE_MS = 60 * 1000;
+export const hearsLate = (saved, now) => !saved || now - saved <= LATE_MS;
+/** The ids a running fight has from before it, with those. */
+export const withLate = (early, late) => [...new Set([...early, ...late])].slice(-EARLY_MOST);
+
+/** The casts of this fight that ask for a save and are not being asked now. `early` in it has the ids of those from just before. */
+function castsOf(events, fight) {
   if (!fight?.started || !fight.fightId) return [];
-  const done = new Set(fight.asked || []);
+  const early = new Set(Array.isArray(fight.early) ? fight.early : []);
   const now = fight.call?.from?.event;
   const back = takenBack(events);
-  return (events || []).filter((ev) => ev?.type === 'spell_cast' && !back(ev) && ev.fightId === fight.fightId
-    && typeof ev.id === 'string' && ev.id && !done.has(ev.id) && ev.id !== now && isSound(ev.payload?.ask))
-    .map((ev) => ({ id: ev.id, characterId: ev.characterId || null,
-      spell: String(ev.payload.spell || 'a spell').slice(0, 60), ask: ev.payload.ask }));
+  return (events || []).filter((ev) => ev?.type === 'spell_cast' && !back(ev)
+    && (ev.fightId ? ev.fightId === fight.fightId : early.has(ev.id))
+    && typeof ev.id === 'string' && ev.id && ev.id !== now && isSound(ev.payload?.ask));
+}
+const spellOf = (ev) => ({ id: ev.id, characterId: ev.characterId || null, spell: String(ev.payload.spell || 'a spell').slice(0, 60) });
+
+/**
+ * The casts of this fight that ask for a save and that the DM has not seen
+ * to: [{ id, characterId, spell, ask }], oldest first, with `early` on one made
+ * just before it. One that is being asked now is not among them, nor one whose
+ * caster took it back since: nobody got that spell, and it cost nothing.
+ */
+export function openAsks(events, fight) {
+  const done = new Set(fight?.asked || []);
+  return castsOf(events, fight).filter((ev) => !done.has(ev.id))
+    .map((ev) => ({ ...spellOf(ev), ask: ev.payload.ask, ...(ev.fightId ? {} : { early: true }) }));
+}
+
+/**
+ * How the saves of those the DM has seen to ended: { [id]: { failed: [name],
+ * names: [condition], has: [name], never: [name], away } }. `has` got the
+ * conditions by the save, `never` cannot have them, and with `away` the DM
+ * wants to read no more of it. Only of those in `asked`: it does not grow on.
+ */
+function endedNow(fight, event, done, asked) {
+  const was = fight.casts?.[event];
+  const names = new Set(was?.failed || []);
+  // A hero who came back into the save may have been turned over since.
+  for (const d of done) if (d.pass) names.delete(d.name); else names.add(d.name);
+  return Object.fromEntries(Object.entries({ ...fight.casts, [event]: { ...was, failed: [...names] } }).filter(([id]) => asked.includes(id)));
+}
+
+/** The same once the conditions `names` of that save were put on: `done` is what putting them on said of each. */
+export function putBy(casts, event, names, done) {
+  const was = casts?.[event];
+  if (!was) return casts;
+  const add = (key, what) => [...new Set([...(was[key] || []), ...done.filter((d) => d.puts?.[what].length).map((d) => d.name)])];
+  return { ...casts, [event]: { ...was, names, has: add('has', 'got'), never: add('never', 'never') } };
+}
+
+/**
+ * Those the DM has seen to and that stand open on the caster's sheet, in
+ * `toGive`: [{ id, characterId, spell, ended }]. `ended` is how their save did,
+ * and is not there when none was asked. Not one the DM put away.
+ */
+export function owedCasts(events, fight, heroes) {
+  const done = new Set(fight?.asked || []);
+  const owes = (ev) => (heroes || []).find((h) => h.id === ev.characterId)?.toGive;
+  const how = fight?.casts || {};
+  return castsOf(events, fight).filter((ev) => done.has(ev.id) && ev.payload.act && !how[ev.id]?.away
+    && [owes(ev) || []].flat().some((x) => x?.act === ev.payload.act))
+    .map((ev) => ({ ...spellOf(ev), ...(how[ev.id] ? { ended: how[ev.id] } : {}) }));
 }
 
 /** One of those as what newCall() is asked with. */
@@ -756,6 +978,7 @@ function byKind(parts) {
  * oldest first. `total` is null for one that never misses. A natural 1 is not
  * among them: it missed whoever it was for.
  */
+const FLANKS = ['Advantage', '+2', '+1'];
 export function openHits(events, fight, now = Date.now()) {
   if (!fight?.started || !fight.fightId) return [];
   const done = new Set(fight.struck || []);
@@ -770,7 +993,8 @@ export function openHits(events, fight, now = Date.now()) {
       const id = swing ? ev.id : `${ev.id}:${i}`;
       if (done.has(id) || !soundParts(h?.parts) || (h.total !== null && !isWhole(h.total, -20, 99))) return;
       out.push({ id, at: ev.ts, characterId: ev.characterId || null, what: String((swing ? p.weapon : p.spell) || 'An attack').slice(0, 60),
-        total: h.total, crit: h.crit === true, parts: byKind(h.parts) });
+        total: h.total, crit: h.crit === true, parts: byKind(h.parts),
+        ...(FLANKS.includes(p.flank) ? { flank: p.flank } : {}) });
     });
   }
   return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
@@ -790,7 +1014,7 @@ export function openHits(events, fight, now = Date.now()) {
  * None of the four is ever sent to a player.
  */
 export function newCall({ ability, dc, targets, label = '', showDc = false, damage = null, type = null, half = true,
-  parts = null, inAura = null, from = null, puts = null }) {
+  parts = null, inAura = null, from = null, puts = null, naturals = false }) {
   const kinds = parts && parts.map((p) => ({ amount: Math.floor(Number(p?.amount)) || 0, type: p?.type || null }))
     .filter((p) => p.amount > 0);
   const n = kinds ? kinds.reduce((sum, p) => sum + p.amount, 0) : Math.floor(Number(damage));
@@ -798,7 +1022,7 @@ export function newCall({ ability, dc, targets, label = '', showDc = false, dama
     label: String(label || '').trim().slice(0, 60), showDc: Boolean(showDc),
     damage: Number.isFinite(n) && n > 0 ? n : null,
     type: (kinds ? kinds.length === 1 && kinds[0].type : type) || null, half: Boolean(half),
-    targets: [...new Set(targets)], answers: {},
+    targets: [...new Set(targets)], answers: {}, ...(naturals ? { naturals: true } : {}),
     ...(kinds ? { parts: kinds } : {}), ...(inAura ? { inAura: [...new Set(inAura)] } : {}), ...(from ? { from: { ...from } } : {}),
     ...(puts?.names?.length ? { puts: { names: [...new Set(puts.names)], ends: puts.ends || null } } : {}) };
 }
@@ -806,7 +1030,7 @@ export function newCall({ ability, dc, targets, label = '', showDc = false, dama
 /** A total came in. The first one stands: a second is not a second try. */
 export function answerCall(call, id, { total, nat = null, by = 'app', faces = null, why = null }) {
   if (!call.targets.includes(id) || call.answers[id] || !Number.isFinite(total)) return false;
-  call.answers[id] = { total, nat, by, pass: total >= call.dc, ...(faces ? { faces } : {}), ...(why ? { why } : {}) };
+  call.answers[id] = { total, nat, by, pass: makesIt({ total, nat }, call.dc, call.naturals), ...(faces ? { faces } : {}), ...(why ? { why } : {}) };
   return true;
 }
 
@@ -922,7 +1146,7 @@ export function settleCall(call, rows, { statOf = itsOwn, rng = defaultRng, lain
     if (before > 0 && hp === 0 && !radiant && has(stat, 'Undead Fortitude')) {
       const dc = 5 + amount;
       const r = rollEdge(foeEdge(c, { ability: 'con', inAura: call.inAura }, { rows, statOf, lain }), saveMod(stat, 'con') ?? 0, rng);
-      stays = { dc, face: r.nat, total: r.total, saved: r.total >= dc };
+      stays = { dc, face: r.nat, total: r.total, saved: makesIt(r, dc, call.naturals) };
       if (stays.saved) hp = 1;
     }
     return { id: c.id, name: c.name, pass: call.answers[c.id].pass, amount, healed, stays, hp, temp: had - spared,
@@ -970,8 +1194,9 @@ export function landCall(fight, done, { linked = () => false, by = null } = {}) 
   if (!call || !took.size) return { fight: { ...fight, combatants }, events };
   const targets = call.targets.filter((id) => !took.has(id));
   const event = call.from?.event;
+  const asked = event && [...(fight.asked || []).filter((id) => id !== event), event].slice(-ASKED_KEPT);
   return { events, fight: { ...fight, combatants, call: targets.length ? { ...call, targets } : null,
-    ...(event ? { asked: [...(fight.asked || []).filter((id) => id !== event), event].slice(-ASKED_KEPT) } : {}) } };
+    ...(event ? { asked, casts: endedNow(fight, event, done, asked) } : {}) } };
 }
 
 /**

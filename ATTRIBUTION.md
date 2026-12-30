@@ -11,6 +11,7 @@ the authoritative statement of what is covered by what:
 | Typefaces | `app/data/fonts/` | SIL Open Font License 1.1 |
 | QR encoder | `app/ui/vendor/qrcodegen.js` | MIT (Project Nayuki) |
 | Sound effects | `app/assets/sfx/` | CC0-1.0 (Kenney.nl) - see "Sound effects" |
+| Pictures and icons | `app/assets/art/`, `app/assets/logo/`, `app/icons/`, `docs/icon-mark.png` | not Apache-2.0 - see "Pixel art" |
 | Comparison index | `library/_vectors.json` | measurements only — see below |
 
 Homebrew you create or import remains yours. Toon Anvil stores it locally and
@@ -29,7 +30,8 @@ Toon Anvil bundles rules content from the **System Reference Document 5.2.1**.
 > International License, available at
 > <https://creativecommons.org/licenses/by/4.0/legalcode>.
 
-This notice is required by CC-BY-4.0 and is also shown in-app under **Credits**.
+This notice is required by CC-BY-4.0. It ships with the app in this file; a page for
+it inside the app is not built yet.
 
 The markdown corpus was retrieved from
 <https://github.com/downfallx/dnd-5e-srd-markdown> (a verbatim CC-BY
@@ -81,7 +83,7 @@ flagged with `"abilitiesPatched": true` in `monsters.json` and listed in
 ## The comparison index (`library/_vectors.json`)
 
 "Plays most like" positions your subclass against 94 measured open-licensed
-subclasses. The file that ships with this repo holds, for each one: its name,
+subclasses, out of 107 read. The file that ships with this repo holds, for each one: its name,
 its class, the document it came from, and four numbers this tool measured by
 simulating it. **It contains no rules text, no descriptions and no mechanics** —
 it is an index of measurements, not a copy of the works measured.
@@ -177,3 +179,13 @@ and the gym refuses a sting whose file is not in it. 17 files,
 | `clock-strike.mp3` | impact-sounds / `impactBell_heavy_002.ogg` | 0.70s | 6,103 B |
 | `spell-cast.mp3` | interface-sounds / `glass_004.ogg` | 0.69s | 6,103 B |
 | `rest-long.mp3` | rpg-audio / `doorClose_1.ogg` | 0.67s | 5,894 B |
+
+## Pixel art (`app/assets/art`, `app/assets/logo`, `app/icons`)
+
+Made for this project with [Retro Diffusion](https://retrodiffusion.ai/) by its
+owner, then cut and cleaned. Under the
+[terms of 22 December 2026](https://retrodiffusion.ai/terms), read on 27 December
+2026, whoever makes a picture owns it, and no credit is asked. The terms do not
+allow these pictures to be used to train an AI model, and that goes for a copy
+of this repository too. `docs/art-sources.json` keeps the style, the seed and
+the words of each.

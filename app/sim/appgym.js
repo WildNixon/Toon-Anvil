@@ -2668,6 +2668,22 @@ export const SUITES = [
        + 'to agree with the engine or the page it produces is decoration.',
     scenarios: [
       {
+        id: 'the_sweep_takes_subclasses_only',
+        title: 'Only a subclass of your own is swept as one',
+        why: 'A feat, a species or a whole class lies in the same store. Swept '
+           + 'as a subclass it would be a fighter with nothing in it.',
+        async run(c, { sources }) {
+          c.feature('homebrew', 'sweep');
+          const { buildMatrix } = await import('./runner.js');
+          const own = [{ id: 'gym-feat', kind: 'feat', name: 'Gym Feat' }, { id: 'gym-folk', kind: 'species', name: 'Gymfolk' },
+            { id: 'gym-guard', name: 'Gym Guard', class: 'fighter', features: [] }, { id: 'gym-class', kind: 'class', name: 'Gym Class', class: 'fighter' }];
+          const swept = (homebrew) => buildMatrix({ ...sources, homebrew });
+          c.eq(swept(own).filter((x) => x.kind === 'homebrew').map((x) => x.name), ['Gym Guard'],
+            'the one with no kind is the subclass, and the only one');
+          for (const h of own.filter((x) => x.kind)) c.eq(swept([h]).length, swept([]).length, `${h.name} adds nothing to the sweep`);
+        },
+      },
+      {
         id: 'formats',
         title: 'Every declared input format ingests',
         async run(c, { hb }) {
@@ -2860,8 +2876,14 @@ export const SUITES = [
             proficiency: (d) => d.skills.acrobatics.mod, advantage_rule: (d) => d.advantages,
             always_prepared_spells: (d) => d.grantedSpells, roll_table: (d) => d.rollTables, toggle: (d) => d.toggles,
             trigger: (d) => d.triggers, reaction_option: (d) => d.reactions };
-          const kinds = Object.keys(effects.EFFECT_TYPES).filter((t) => t !== 'narrative_only');
-          c.eq(kinds.filter((t) => !reads[t]), [], 'each kind has a place on the sheet to look at');
+          // Help for friends has no place on the hero's own sheet. It is played in the test fights, and it says so before and after it is picked.
+          const { inert } = await import('./executable.js');
+          const help = begin('friend_help', feature, whatItHas(brew(), sources)).effect;
+          c.eq(effects.effectProblems(help), [], 'friend_help begins as a finished rule');
+          c.eq([inert(help, null, 'written-1'), JSON.stringify(sheet({}, help).actions) === JSON.stringify(plain.actions)], [null, true], 'it is played in the fights, and changes no sheet');
+          c.ok(/^The sheet does nothing with it/.test(idleWords(help, whatItHas(brew(), sources))) && /The sheet shows the words/.test(effects.EFFECT_TYPES.friend_help.hint), 'and the form and the list both say so');
+          const kinds = Object.keys(effects.EFFECT_TYPES).filter((t) => t !== 'narrative_only' && t !== 'friend_help');
+          c.eq(kinds.filter((t) => !reads[t]), [], 'each other kind has a place on the sheet to look at');
           for (const type of kinds) {
             const have = whatItHas(brew({ type: 'roll_table', name: 'T', die: 'd1', entries: [{ n: 1, text: 'x' }] }), sources);
             const { effect } = begin(type, feature, have);
@@ -6252,7 +6274,8 @@ export const SUITES = [
           // module actually asks for it by name.
           const SOURCES = ['/modes/dm/panels.js', '/modes/settings/settings.js',
             '/modes/sheet/sheet.js', '/modes/dm/deck.js',
-            '/core/portraits.js', '/core/providers.js', '/modes/dm/soundboard.js', '/modes/dm/prep.js', '/modes/dm/social.js'];
+            '/core/portraits.js', '/core/providers.js', '/modes/dm/soundboard.js', '/modes/dm/prep.js', '/modes/dm/social.js',
+            '/modes/dm/screen-model.js', '/modes/dm/screen-things.js'];
           const src = (await Promise.all(SOURCES.map((u) => fetch(u)
             .then((r) => (r.ok ? r.text() : '')).catch(() => '')))).join(' ');
           for (const cap of cat.filter((x) => x.status === 'built')) {
@@ -6281,8 +6304,11 @@ export const SUITES = [
           const real = window.fetch;
           const was = localStorage.getItem('toonanvil.token');
           const keys = [];
+          const { refs } = await import('/core/store.js');
+          const seated = refs.seat;
           try {
             localStorage.setItem('toonanvil.token', 'gym-seat');
+            refs.seat = () => 'dm';
             window.fetch = async (url, o) => {
               keys.push(o?.headers?.['X-Toon-Token']);
               return new Response('{}', { status: 200 });
@@ -6291,8 +6317,14 @@ export const SUITES = [
             await providers.generateImage({ prompt: 'a door' });
             await providers.searchSounds({ query: 'rain' });
             await providers.generateSound({ prompt: 'a bell' });
+            for (const seat of ['player', 'alone']) {
+              refs.seat = () => seat;
+              const made = await providers.generateText({ prompt: 'hello' });
+              c.eq([made.ok, keys.length], [false, 4], `and from the seat "${seat}" nothing is asked for`);
+            }
           } finally {
             window.fetch = real;
+            refs.seat = seated;
             if (was) localStorage.setItem('toonanvil.token', was); else localStorage.removeItem('toonanvil.token');
           }
           c.eq(keys, Array(4).fill('gym-seat'), 'every call says which seat it comes from');
@@ -6909,12 +6941,23 @@ export const SUITES = [
           const slinger = deeds.earnedDeeds(casts(25)).find((d) => d.id === 'spellslinger');
           c.ok(!!slinger, 'twenty-five is');
           c.eq(slinger?.earnedAt, at(24), 'stamped at the twenty-fifth cast');
-          // Sessions come from the seat-wide list, not the character's.
-          const five = Array.from({ length: 5 }, (_, i) => ev('session_start', {}, i));
-          c.ok(deeds.earnedDeeds([], { sessions: five }).some((d) => d.id === 'regular'),
-            'five session starts make a regular');
-          c.ok(!deeds.earnedDeeds(five).some((d) => d.id === 'regular'),
-            'but only through the seat-wide list the caller passes');
+          // An evening is a day something happened to this hero.
+          const nights = (days) => Array.from({ length: 5 }, (_, i) => ({ ...ev('roll', { nat: 9 }, i), ts: `2026-08-${days ? 10 + i : 10}T19:0${i}:00.000Z` }));
+          c.ok(!deeds.earnedDeeds(nights(false)).length, 'five rolls in one evening are one evening');
+          c.ok(deeds.earnedDeeds(nights(true)).some((d) => d.id === 'regular'), 'on five days they make a regular');
+          // Only what happens while the DM runs the game, and only on the DM's word.
+          const mark = (on) => ev('play_marked', { on });
+          const mine = (e) => ({ ...e, characterId: 'k' });
+          const rest = mine(ev('rest_long'));
+          c.eq(deeds.owedDeeds([rest], ['k']).length, 0, 'a rest before the game runs earns nothing');
+          c.eq(deeds.owedDeeds([mark(true), mark(false), rest], ['k']).length, 0, 'nor one after it stands');
+          const run = [mark(true), rest];
+          c.eq(deeds.owedDeeds(run, ['k'])[0]?.deed.id, 'well_rested', 'one while it runs waits for the DM');
+          c.eq(deeds.awardedDeeds(run, 'k').length, 0, 'and the player has nothing yet');
+          const sent = [...run, mine(ev('deed_awarded', { deed: 'well_rested' }))];
+          c.eq(deeds.awardedDeeds([...sent, sent.at(-1)], 'k').length, 1, 'sent twice it is one deed');
+          c.eq(deeds.owedDeeds(sent, ['k']).length, 0, 'and it waits no longer');
+          c.eq(deeds.owedDeeds([...run, mine(ev('deed_passed', { deed: 'well_rested' }))], ['k']).length, 0, 'one turned down is not asked again');
           // Every deed in the table has a title, a line and an earn function.
           for (const d of deeds.DEEDS) {
             c.ok(typeof d.title === 'string' && typeof d.line === 'string'
@@ -9261,11 +9304,12 @@ export const SUITES = [
           c.feature('seat', 'nav', 'shell', 'grants', 'lobby');
           // A miniature MODES table carrying every flag the rule reads.
           const MODES = [
-            { id: 'sheet', shell: 'player' }, { id: 'build', shell: 'player' },
+            { id: 'now', shell: 'player' }, { id: 'sheet', shell: 'player' },
+            { id: 'pack', shell: 'player' }, { id: 'build', shell: 'player' },
             { id: 'combat', shell: 'player', soloOnly: true },
             { id: 'shop', shell: 'player' },
             { id: 'table', shell: 'player', tableOnly: true },
-            { id: 'dm-stage', shell: 'dm' }, { id: 'dm-deck', shell: 'dm' },
+            { id: 'dm-screen', shell: 'dm' }, { id: 'dm-stage', shell: 'dm' }, { id: 'dm-deck', shell: 'dm' },
             { id: 'dm-prep', shell: 'dm' }, { id: 'dm-world', shell: 'dm' }, { id: 'dm-book', shell: 'dm' },
             { id: 'dm-story', shell: 'dm' },
             { id: 'dm-setup', shell: 'dm' },
@@ -9279,7 +9323,7 @@ export const SUITES = [
           // which is deliberate: the boot mode falls back to the FIRST
           // visible mode, and a lobby earlier in the list would silently
           // move the DM's home screen.
-          const DM_SHELL = 'dm-stage,dm-deck,dm-prep,dm-world,dm-book,dm-story,dm-setup,'
+          const DM_SHELL = 'dm-screen,dm-stage,dm-deck,dm-prep,dm-world,dm-book,dm-story,dm-setup,'
             + 'settings,lobby';
 
           // The claim worth pinning: the DM's app is the SAME app solo and
@@ -9311,7 +9355,7 @@ export const SUITES = [
 
           c.eq(ids({ tableOpen: false, seat: 'player',
             forgeOpen: false, hasGrant: false }).join(','),
-          'sheet,build,combat,shop,settings,lobby',
+          'now,sheet,pack,build,combat,shop,settings,lobby',
           'solo player seat keeps Build and Combat - no DM to gate them');
 
           // The lobby is in BOTH shells and survives every gate, because
@@ -9327,6 +9371,34 @@ export const SUITES = [
             c.ok(ids(args).includes('lobby'),
               `the lobby survives ${JSON.stringify(args)}`);
           }
+        },
+      },
+      {
+        id: 'five_places',
+        title: 'Five places for each seat, and every old address still in one of them',
+        async run(c) {
+          c.feature('nav', 'shell');
+          const { menuOf, placeOf } = await import('../core/places.js');
+          const names = (menu) => menu.places.map((p) => p.label).join(',');
+          const dmIds = ['dm-screen', 'dm-stage', 'dm-deck', 'dm-prep', 'dm-world', 'dm-book', 'dm-story', 'dm-setup', 'settings', 'lobby'];
+          const dm = menuOf('dm', dmIds);
+          c.eq(names(dm), 'Main,Combat,Out of combat,Talk,Campaign', 'the DM has five');
+          const atTable = menuOf('player', ['now', 'sheet', 'pack', 'shop', 'table', 'chronicle', 'rp', 'settings', 'lobby']);
+          c.eq(names(atTable), 'Now,Hero,Pack,Story,Party', 'a player at a table has five');
+          const inFight = menuOf('player', ['now', 'fight', 'sheet', 'pack', 'shop', 'table', 'chronicle', 'rp', 'settings', 'lobby']);
+          c.eq(names(inFight), 'Fight,Hero,Pack,Story,Party', 'in a fight the first of them is the encounter room');
+          c.eq(inFight.places[0].parts[0].address, 'fight', 'and it goes there');
+          for (const id of ['now', 'fight']) for (const m of [atTable, inFight]) c.eq(placeOf(m.places, id)?.id, 'now', `${id} is in the first place, fight or none`);
+          c.ok(!atTable.more.includes('build'), 'Build stays hidden while the forge is closed');
+          const alone = menuOf('player', ['now', 'sheet', 'pack', 'build', 'combat', 'shop', 'chronicle', 'rp', 'settings', 'lobby']);
+          c.eq(names(alone), 'Now,Hero,Pack,Story,Combat', 'and one who plays alone has five');
+          c.ok(alone.more.includes('build'), 'with Build behind the name');
+          for (const id of dmIds.filter((x) => x !== 'settings')) c.ok(placeOf(dm.places, id, 'main') || dm.more.includes(id), `${id} can be reached`);
+          c.eq(placeOf(dm.places, 'dm-stage')?.id, 'combat', 'the old Stage counts as Combat');
+          c.eq(placeOf(dm.places, 'dm-screen', 'talk')?.id, 'talk', 'a part of a screen has its own place');
+          c.eq(placeOf(atTable.places, 'shop')?.id, 'pack', 'the Market is in Pack');
+          c.eq(placeOf(atTable.places, 'rp')?.id, 'story', 'Roleplay is in Story');
+          c.eq(placeOf(atTable.places, 'settings'), null, 'and Settings is in none');
         },
       },
             {
@@ -10171,7 +10243,7 @@ export const SUITES = [
           const kim = await table.join(dm.code, 'Kim');
           if (!kim.ok) { c.ok(false, 'the player joined'); return; }
 
-          const body = (show) => ({ id: 'current', showMonsterHp: show,
+          const body = (show) => ({ id: 'current', started: true, showMonsterHp: show,
             combatants: [{ id: 'c1', kind: 'monster', name: 'Ogre',
               ac: 11, hp: 13, hpMax: 59 }] });
 
@@ -10324,6 +10396,7 @@ export const SUITES = [
           ];
           await table.put('encounters', 'current', {
             id: 'current',
+            started: true,
             showMonsterHp: false,
             combatants: cases.map((x, i) => ({
               id: `c${i}`, kind: 'monster', name: `M${i}`, ac: 10, ...x })),
@@ -10774,7 +10847,7 @@ export const SUITES = [
         async run(c, { events, sources }) {
           c.feature('dm', 'runner');
           const runner = await import('../modes/dm/runner.js');
-          const start = () => {
+          const start = async () => {
             runner.reset();
             runner.addCharacter(makeChar({ id: 'hero' }), sources);
             runner.addMonsters({ id: 'o', name: 'Ogre', cr: 2, xp: 450, ac: 11, hp: 59 }, 2);
@@ -10783,13 +10856,15 @@ export const SUITES = [
             const press = (label, n = 0) => [...panel().querySelectorAll('button')]
               .filter((b) => b.textContent === label)[n].click();
             press('Roll initiative & start');
+            // Rules that waited for the last fight are looked for first.
+            for (let n = 0; n < 250 && !runner.state.started; n += 1) await new Promise((ok) => { setTimeout(ok, 20); });
             return press;
           };
           const newest = async (type) => (await events.query({ type })).at(-1);
           const ask = window.confirm;
           window.confirm = () => true;
           try {
-            let press = start();
+            let press = await start();
             const first = runner.state.fightId;
             const began = await newest('encounter_start');
             c.eq([began.payload.xp, began.payload.difficulty], [900, 'high'],
@@ -10807,7 +10882,7 @@ export const SUITES = [
             c.eq(won.summary, 'Encounter won after 1 round', 'in words');
             c.eq([won.fightId, runner.state.fightId], [first, null], 'then it is over');
 
-            press = start();
+            press = await start();
             c.ok(runner.state.fightId && runner.state.fightId !== first,
               'the next fight is another one');
             const hero = runner.state.combatants.findIndex((x) => x.kind === 'pc');
@@ -10845,6 +10920,8 @@ export const SUITES = [
             const press = (label) => [...panel().querySelectorAll('button')]
               .find((b) => b.textContent.trim() === label).click();
             press('Roll initiative & start');
+            // Rules that waited for the last fight are looked for first.
+            for (let n = 0; n < 250 && !runner.state.started; n += 1) await new Promise((ok) => { setTimeout(ok, 20); });
             const foe = runner.state.combatants.find((x) => x.kind === 'monster');
             const hit = (who, n) => {
               const at = panel().querySelectorAll('input[type=number]')[runner.state.combatants.indexOf(who)];

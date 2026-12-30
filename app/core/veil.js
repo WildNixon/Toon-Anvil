@@ -35,10 +35,18 @@ export const canVeil = (thing) => Boolean(thing) && (thing.kind === 'magic' || t
 
 const trimmed = (v) => (typeof v === 'string' ? v.trim() : '');
 
-/** What the players are told, as it is kept. */
+/** The most a look can be worth, in copper: a million gold pieces. */
+const WORTH_MOST = 100000000;
+const isWorth = (cp) => Number.isInteger(cp) && cp >= 0 && cp <= WORTH_MOST;
+
+/**
+ * What the players are told, as it is kept. `worthCp` is what it looks to be
+ * worth, when the DM said so: a shop pays half of it, as of anything.
+ */
 export const tidyCover = (cover) => ({
   name: trimmed(cover?.name).replace(/\s+/g, ' '),
   text: trimmed(cover?.text),
+  ...(isWorth(cover?.worthCp) ? { worthCp: cover.worthCp } : {}),
 });
 
 const NAME_LONG = 80;
@@ -50,6 +58,7 @@ export const COVER_WORDS = {
   name: `Give it a name of 1 to ${NAME_LONG} letters, one with a letter from A to Z or a number in it.`,
   text: `The words can be ${TEXT_LONG} letters long at most.`,
   tells: 'This tells what it is: its true name stands in it.',
+  worth: 'What it looks to be worth is 0 to 1,000,000 GP, with nothing smaller than a copper piece.',
 };
 
 /** Every code that holds for this cover over this thing, in the order of COVER_WORDS. */
@@ -62,6 +71,7 @@ export function coverProblems(thing, cover) {
   const said = [name, text].map((v) => `-${slug(v)}-`);
   const true_ = [thing?.name, thing?.magic].filter((v) => typeof v === 'string').map(slug).filter(Boolean);
   if (true_.some((s) => said.some((v) => v.includes(`-${s}-`)))) out.push('tells');
+  if (!isWorth(cover?.worthCp ?? 0)) out.push('worth');
   return out;
 }
 
@@ -70,20 +80,21 @@ const OF_BASE = ['kind', 'category', 'weight', 'damage', 'properties', 'mastery'
 /** The book writes "--" in these where the armour asks nothing. */
 const ASKS = ['strength', 'stealth'];
 
-const newId = () => `it-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+/** An id for an entry of a pack. */
+export const newId = () => `it-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 
 /** The entry that goes into a pack in the thing's place. `equipment` is the book of plain things. */
 export function veiledEntry(thing, cover, equipment, token) {
-  const { name, text } = tidyCover(cover);
+  const { name, text, worthCp } = tidyCover(cover);
   const named = (list) => (isText(thing?.base) ? (list || []).find((b) => b.name === thing.base) : null);
   const weapon = named(equipment?.weapons);
   const plain = weapon || named(equipment?.armor);
-  const out = { id: newId(), name, kind: 'gear', qty: 1, equipped: false, costCp: 0, veil: token };
+  const out = { id: newId(), name, kind: 'gear', qty: 1, equipped: false, costCp: worthCp ?? 0, veil: token };
   if (text) out.text = text;
   if (!plain) return out;
   for (const k of OF_BASE) if (plain[k] !== undefined && plain[k] !== null) out[k] = plain[k];
   if (!weapon) for (const k of ASKS) if (isText(plain[k]) && !/^-+$/.test(plain[k].trim())) out[k] = plain[k];
-  return { ...out, base: plain.name, costCp: plain.costCp || 0 };
+  return { ...out, base: plain.name, costCp: worthCp ?? (plain.costCp || 0) };
 }
 
 /** What stays of the look once it is told, and what a drawer's thing never has. */

@@ -39,7 +39,7 @@ class FeatSpells(Screens):
         page.wait_for_selector(".spell:has-text('Magic Missile') button:text-is('Cast'):disabled")
         page.locator(".spell", has_text="Fire Bolt").locator("button:text-is('Cast')").click()
         self.came(lambda: [e["payload"]["spell"] for e in self.story("spell_cast")], ["Magic Missile", "Fire Bolt"])
-        page.click("nav button:text-is('Build')")
+        page.evaluate("location.hash = '#build'")
         page.wait_for_selector("[data-choice=spells]:has-text('Fire Bolt, Light, Magic Missile')")
 
     def test_the_skills_of_a_background(self):

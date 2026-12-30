@@ -378,7 +378,6 @@ class AtATable(screens.Table):
                                                    "to": [{"hero": "bob"}], "time": time_}, token=self.dm)
                 self.assertEqual(self.has("bob"), ["Bless"])
                 ann = self.phone("ann", self.ann)
-                self.overview(ann)
                 ann.click(f"main button:text-is('{kind} rest')")
                 if kind == "Short":
                     ann.click(".action-sheet button:text-is('Take the rest')")

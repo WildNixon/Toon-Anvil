@@ -430,8 +430,9 @@ class OnThePhone(screens.Table):
         row = next(c["id"] for c in fight["combatants"] if c.get("characterId") == "bob")
         self.keep("encounters", {**fight, "call": {**call, "targets": [row]}})
         bob = self.phone("bob", self.bob)
+        bob.evaluate("location.hash = '#now'")
         self.falls(bob, 0.52)
-        bob.click(".save-ask button:has-text('Roll it')")
+        bob.click(".save-ask button:has-text('Roll it'):visible")
         self.shows(bob, "Bane", "#rollcards")
         self.came(lambda: [e["payload"]["total"] for e in self.story("save_rolled")], [11 + 1 - 3])
 
@@ -502,13 +503,14 @@ class OnThePhone(screens.Table):
         self.picture(bob, "2-bob-is-asked")
         self.fits(bob)
         self.falls(bob, 0.52)                                   # an 11, and a 3 of Bless
-        bob.click(".save-ask button:has-text('Roll it')")
+        bob.click(".save-ask button:has-text('Roll it'):visible")
         self.shows(bob, "Bless", "#rollcards")
         self.picture(bob, "3-bob-rolled")
         self.came(lambda: [e["payload"]["total"] for e in self.story("save_rolled")], [11 + 1 + 3])
-        ann.fill(".save-ask input", "4")
-        ann.click(".save-ask button:text-is('Send')")
+        ann.fill(".save-ask input:visible", "4")
+        ann.click(".save-ask button:text-is('Send'):visible")
         dm.wait_for_function("() => /passed|saved|made/i.test(document.querySelector('.call-open')?.innerText || '')")
+        self.shows(dm, "Apply to 2", ".call-open")             # both answers are here, not Bob's alone
         self.picture(dm, "4-desk-has-the-answers")
         dm.click(".call-open button:text-matches('^Apply to ')")
         self.came(lambda: [self.disk("characters", w)["hp"]["current"] for w in ("ann", "bob")], [20 - 12, 28 - 6])
@@ -522,13 +524,17 @@ class OnThePhone(screens.Table):
         self.came(lambda: len(self.story("concentration_broken")), 1)
         self.came(lambda: len(self.story("effect_ended")), 1)
         # Bob's wand goes to Ann.
-        bob.click("main .tabs button:text-is('Inventory')")
+        bob.click("#modes [data-place='pack']")
         self.press(bob, "Trade or give")
         bob.select_option(".trade-whos select", "ann")
         bob.click(".trade-thing label:has-text('Wand of Fireballs')")
         self.picture(bob, "6-bob-offers")
         self.fits(bob)
         self.press(bob, "Offer this gift")
+        # Her turn is on: a trade waits, and the number brings it up.
+        ann.wait_for_selector(".card-up")
+        if not ann.locator(".trade-word").count():
+            ann.click(".card-more")
         self.press(ann, "Look")
         self.picture(ann, "7-ann-is-asked")
         self.fits(ann)
@@ -538,7 +544,7 @@ class OnThePhone(screens.Table):
         self.came(lambda: [i["name"] for i in self.disk("characters", "ann").get("inventory") or []], [WAND["name"]])
         its = self.disk("characters", "ann")["inventory"][0]
         self.assertEqual((its["charges"], its["attuned"], its["listCp"]), (WAND["charges"], False, WAND["listCp"]))
-        ann.click("main .tabs button:text-is('Inventory')")
+        ann.click("#modes [data-place='pack']")
         self.until(ann, "() => [...document.querySelectorAll('.item-name')].some((n) => n.innerText.includes('Wand of Fireballs'))")
         ann.evaluate("() => document.querySelector('.item-name').scrollIntoView({ block: 'center' })")
         self.picture(ann, "8-ann-has-the-wand")

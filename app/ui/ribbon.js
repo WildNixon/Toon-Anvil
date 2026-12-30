@@ -1,31 +1,24 @@
 /**
- * The hero ribbon - your character, on every screen that is about them.
+ * The hero's bar: who you are and how you are, in one row, on every screen.
  *
- * A sticky strip under the top bar: name, class, an HP bar with quick
- * damage/heal, AC, conditions, and a switcher so changing characters stops
- * being a trip to Build. It replaces the old text-only corner readout.
+ * Three things on it open: the name (another hero, Build, the Lobby, Find,
+ * Settings), the hit points, and the cards. Hit points are changed here and
+ * nowhere else, so there is one place to look for it, from every screen.
  *
- * Two deliberate quiet rules:
- *
- *   - The adjust buttons are "−" and "+" with aria-labels, NEVER the words
- *     Damage/Heal. The UI tests find buttons by their visible text and the
- *     ribbon sits before <main> in the document; a ribbon button named
- *     "Damage" would be found first and the tests would drive the wrong one.
- *     Condition chips are spans for the same reason.
- *
- *   - Damage here goes through the SAME shell adjustHp as the sheet's Damage
- *     button, so the two can never disagree about what 7 damage does.
+ * The change goes through the shell's adjustHp, which runs the DM's own fight.
+ * Conditions are spans and never buttons: they say, and do nothing.
  */
 
 import { getState, watch, el, keeping } from '../core/store.js';
+import { icon } from './icons.js';
 import { soundButton } from './soundtoggle.js';
 import { classOf, crest, otherClasses } from './classes.js';
 
 let host = null;
 let deps = null;
 
-/** Which modes show the ribbon - passed in from the shell's MODES table. */
-let ribbonModes = new Set();
+/** Which fold stands open: 'menu', 'hp' or none. */
+let open = null;
 
 // What the bar showed last time, so THIS render can tell a hit from a heal
 // from a redraw. Module-level because the ribbon renders twice per adjust
@@ -56,56 +49,79 @@ let used = null;     // the last typed number that was used up: { mult, at }
 export function mount(hostEl, dependencies) {
   host = hostEl;
   deps = dependencies;
-  ribbonModes = new Set(dependencies.ribbonModes || []);
   for (const key of ['character', 'derived', 'characters', 'mode', 'dataSource']) {
     watch(key, render);
   }
+  watch('mode', () => { open = null; });
+  host.addEventListener('pointerdown', () => { clearTimeout(finger); finger = setTimeout(lifted, 700); });
+  // After the click, which comes right behind the finger.
+  for (const up of ['pointerup', 'pointercancel']) document.addEventListener(up, () => { if (finger) { clearTimeout(finger); finger = setTimeout(lifted, 0); } });
+  document.addEventListener('pointerdown', (e) => {
+    if (open && !host.contains(e.target)) { open = null; render(); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !open) return;
+    const was = open;
+    open = null;
+    render();
+    host.querySelector(`[aria-controls="rb-${was}"]`)?.focus();
+  });
   render();
 }
 
+/** Open the hit points from somewhere else: the quick button. */
+export function openHp() {
+  open = 'hp';
+  render();
+  const box = host.querySelector('#rb-hp input');
+  box?.focus();
+  box?.select();
+}
+
+/** A button that opens a fold under the bar. */
+const opens = (what, attrs, ...inside) => el('button', { type: 'button', 'aria-expanded': String(open === what), 'aria-controls': `rb-${what}`,
+  'data-keep': `rb:${what}`, onClick: () => { open = open === what ? null : what; render(); }, ...attrs }, ...inside);
+const fold = (what, label, ...inside) => el('div', { id: `rb-${what}`, class: 'rb-fold', role: 'group', 'aria-label': label, hidden: open !== what }, ...inside);
+
 export function refresh() { render(); }
 
-function render() { if (host) keeping(host, paint); }
+// A tap is down and up on the same button. Drawn again in between, by a hit the
+// DM gives, the browser drops the tap: so that waits for the finger, a moment.
+let finger = 0;
+let owed = false;
+function lifted() {
+  clearTimeout(finger);
+  finger = 0;
+  if (owed) render();
+}
+function render() {
+  if (!host) return;
+  owed = Boolean(finger);
+  if (!owed) keeping(host, paint);
+}
 
 function paint() {
-  const { character, derived, characters, mode, dataSource, ephemeral } = getState();
-
-  if (!ribbonModes.has(mode)) {
-    host.hidden = true;
-    return;
-  }
-  host.hidden = false;
+  const { character, derived, characters, dataSource, ephemeral } = getState();
+  host.hidden = !deps.shown();
   host.innerHTML = '';
+  if (host.hidden) return;
 
   const src = ephemeral ? 'sandbox'
     : dataSource === 'server' ? 'shared' : 'this device';
 
   /* -------- identity (keeps the #who id: tests and tools read it) ---- */
-  const who = el('div', { class: 'rb-who', id: 'who' });
-  const hero = el('div', { class: 'rb-hero' });
-  if (character) {
-    const mine = classOf(character);
-    if (mine) hero.append(crest(mine, { size: 32 }));
-    // Pictures only: the line under the name already says every class.
-    who.append(el('strong', {}, character.name || 'Unnamed',
-      ...otherClasses(character).map((id) => crest(id, { size: 18 }))));
-    who.append(el('span', { class: 'rb-line' },
-      `${deps.describeClasses(character)} · ${src}`));
-  } else {
-    who.append(el('strong', {}, 'No character'));
-    who.append(el('span', { class: 'rb-line' }, `Storage: ${src}`));
-  }
-  hero.append(who);
-  if (character && (characters || []).length > 1) hero.append(switcher(characters, character));
-  host.append(hero);
+  const mine = character && classOf(character);
+  // Pictures only: the line under the name already says every class.
+  host.append(opens('menu', { class: 'rb-who', id: 'who', title: 'Your heroes, and the rest of the app' },
+    mine ? crest(mine, { size: 32 }) : icon('hero', 28),
+    el('span', { class: 'rb-name' }, el('strong', {}, character ? character.name || 'Unnamed' : 'No character',
+      ...(character ? otherClasses(character).map((id) => crest(id, { size: 18 })) : [])),
+    el('span', { class: 'rb-line' }, character ? `${deps.describeClasses(character)} · ${src}` : `Storage: ${src}`)),
+    el('span', { class: 'rb-caret', 'aria-hidden': 'true' })),
+  menu(characters || [], character, ephemeral));
 
   if (!character || !derived) {
-    host.append(el('button', {
-      class: 'rb-ac', style: 'cursor:pointer',
-      onClick: () => deps.go('build'),
-    }, 'Create a character'));
-    host.append(el('span', { class: 'rb-spacer' }));
-    appendTry(ephemeral);
+    host.append(el('button', { class: 'rb-ac', onClick: () => deps.go('build') }, 'Create a character'), el('span', { class: 'rb-spacer' }));
     return;
   }
 
@@ -153,16 +169,12 @@ function paint() {
       style: `left:${(frac * 100).toFixed(1)}%;width:${(tempFrac * 100).toFixed(1)}%`,
     }));
   }
-  const hpWrap = el('div', { class: 'rb-hp' });
-  hpWrap.append(bar);
-  hpWrap.append(el('span', { class: 'rb-num' },
-    `${hp.current}/${hp.max}${hp.temp ? ` +${hp.temp}` : ''}`));
-  hpWrap.append(el('span', { class: 'rb-ac' }, `AC ${derived.ac}`));
-  host.append(hpWrap);
+  host.append(opens('hp', { class: 'rb-hp', title: 'Hit points: tap to change them' },
+    el('span', { class: 'rb-num' }, `${hp.current}/${hp.max}${hp.temp ? ` +${hp.temp}` : ''}`), bar));
 
   /* -------- quick adjust ------------------------------------------- */
   const amount = el('input', {
-    type: 'number', value: '1', min: '1', 'aria-label': 'Amount',
+    type: 'number', value: '1', min: '1', id: 'hp-amount', inputmode: 'numeric', 'aria-label': 'Hit points to take or give',
     'data-keep': `ribbon:${character.id}`,
   });
   const kind = damageKind(derived, `ribbon-kind:${character.id}`);
@@ -183,16 +195,17 @@ function paint() {
     // never wipes a half-typed form in the Market or Roleplay.
     deps.rerenderVitals();
   };
-  const row = el('div', { class: 'rb-adjust' });
-  row.append(amount);
-  if (kind) row.append(kind);
-  row.append(el('button', {
-    'aria-label': 'Damage', title: 'Damage', onClick: () => adjust(-1),
-  }, '−'));
-  row.append(el('button', {
-    'aria-label': 'Heal', title: 'Heal', onClick: () => adjust(+1),
-  }, '+'));
-  host.append(row);
+  const temp = async () => {
+    const n = Math.abs(Number(amount.value) || 0);
+    amount.value = '1';
+    (await import('../modes/sheet/sheet.js')).giveTemp(n);
+  };
+  const press = (label, cls, onClick) => el('button', { type: 'button', class: `act${cls}`, onClick }, label);
+  host.append(fold('hp', 'Change hit points',
+    el('div', { class: 'rb-adjust' }, amount, kind,
+      press('Damage', '', () => adjust(-1)), press('Heal', ' ghost', () => adjust(+1)), press('Temp', ' ghost', temp)),
+    hp.temp ? el('p', { class: 'rb-said' }, `${hp.temp} temporary, lost first. `, press('Clear', ' ghost small', async () => (await import('../modes/sheet/sheet.js')).dropTemp())) : null),
+  el('span', { class: 'rb-ac' }, `AC ${derived.ac}`));
 
   /* -------- conditions (spans, never buttons) ----------------------- */
   const conditions = [...(derived.conditions || []),
@@ -214,21 +227,25 @@ function paint() {
 
   host.append(el('span', { class: 'rb-spacer' }));
 
-  // The speaker, on every screen a player plays on. Outside <main>, so the
-  // gym's text probes and number counts never see it; textless, so no label
-  // lookup ever picks it up; 44px on a phone like the adjust buttons.
+  // The speaker. Textless, so no label lookup ever picks it up.
   const sound = soundButton({ compact: true });
   sound.classList.add('rb-sound');
   host.append(sound);
-
-  appendTry(ephemeral);
 }
 
-/**
- * The name is the switcher: a clear select lies over it, so a tap on the hero
- * opens the phone's own list of heroes, and no name is squeezed into a menu
- * beside itself. The caret after the name says there is somewhere to go.
- */
+/** What stands behind the hero's name: the other heroes, and the screens a game seldom needs. */
+function menu(characters, character, ephemeral) {
+  const line = (label, onClick, more = {}) => el('button', { type: 'button', onClick: () => { open = null; render(); onClick(); }, ...more }, label);
+  const seat = deps.seat();
+  return fold('menu', 'Your heroes, and the rest of the app',
+    character && characters.length > 1 ? switcher(characters, character) : null,
+    ...deps.behind().map(({ id, label }) => line(label, () => deps.go(id), { 'data-mode': id })),
+    line('Find', deps.find),
+    seat ? line("Go to the DM's desk", seat) : null,
+    ephemeral ? null : line('Try a sandbox', deps.startSandbox, { class: 'try', title: 'Open a throwaway session. Nothing you do in it is saved, and your real characters are untouched.' }));
+}
+
+/** The heroes of this seat, in the phone's own list. */
 function switcher(characters, character) {
   const sel = el('select', { 'aria-label': 'Active character', title: 'Change hero' });
   for (const c of characters) {
@@ -237,22 +254,12 @@ function switcher(characters, character) {
     }, c.name || 'Unnamed'));
   }
   sel.addEventListener('change', async () => {
+    open = null;
     await deps.selectCharacter(sel.value);
     // Switching who you are re-renders the whole screen: every mode that
     // shows the ribbon shows character content, and keeping another
     // character's numbers on screen would be worse than losing a draft.
     deps.rerenderMode();
   });
-  return el('div', { class: 'rb-switch' }, sel);
-}
-
-function appendTry(ephemeral) {
-  if (ephemeral) return;
-  const btn = el('button', {
-    class: 'try',
-    title: 'Open a throwaway session. Nothing you do in it is saved, and '
-      + 'your real characters are untouched.',
-    onClick: () => deps.startSandbox(),
-  }, 'Try a sandbox');
-  host.append(btn);
+  return el('label', { class: 'rb-switch' }, 'Play as', sel);
 }

@@ -208,7 +208,7 @@ class Rules(Screens):
     """app/core/fight.js, asked in the browser that runs it."""
 
     def test_the_odds_the_loop_and_the_call(self):
-        page = self.open("sheet")
+        page = self.open("now")
         got = page.evaluate(RULES)
         self.assertEqual(got["hit"], [0.55, 0.7975, 0.3025, 0.05, 0.95, 0.05])
         self.assertEqual(got["save"], [0.4, 0, 1])
@@ -250,7 +250,7 @@ class TheSave(Table):
         dm = self.desk()
         dm.evaluate(FALLS, MID)                                  # every foe rolls an 11
         self.fight(dm, ("Goblin Warrior", 2))
-        kim, ann = self.open("sheet", token=self.kim), self.open("table", token=self.ann)
+        kim, ann = self.open("now", token=self.kim), self.open("table", token=self.ann)
         kim.evaluate(FALLS, LOW)                                 # Kim's own dice: a 2
         self.ask(dm)
         self.shows(kim, "Dexterity save", ".save-ask")
@@ -264,9 +264,9 @@ class TheSave(Table):
         for secret in ('"dc"', '"damage"', '"pass"', '"legendary"'):
             self.assertNotIn(secret, sent)
         self.assertIn('"call"', sent)
-        kim.click(".save-ask button:text-matches('^Roll it')")
-        ann.fill(".save-ask input", "17")
-        ann.click(".save-ask button:text-is('Send')")
+        kim.click(".save-ask button:text-matches('^Roll it'):visible")
+        ann.fill(".save-ask input:visible", "17")
+        ann.click(".save-ask button:text-is('Send'):visible")
         self.shows(dm, "3, their phone: failed", ".call-open")
         self.shows(dm, "17, real dice: made it", ".call-open")
         self.shows(kim, "Dexterity save: 3", ".save-said")
@@ -291,7 +291,7 @@ class TheSave(Table):
         dm = self.desk()
         dm.evaluate(FALLS, MID)
         self.fight(dm, ("Goblin Warrior", 1))
-        kim = self.open("sheet", token=self.kim)
+        kim = self.open("now", token=self.kim)
         self.ask(dm, ability="Con", dc="12", damage="", who="Every hero and ally", say=True)
         self.shows(kim, "Constitution save, DC 12", ".save-ask")
         # Nobody's phone answers: the DM says how it went, or rolls for them.
@@ -310,13 +310,13 @@ class TheSave(Table):
         self.keep("characters", {**hero("ann", "Ann Ashdown"), "conditions": ["Paralyzed"]})
         dm = self.desk()
         self.fight(dm, ("Goblin Warrior", 1))
-        kim, ann = self.open("sheet", token=self.kim), self.open("table", token=self.ann)
+        kim, ann = self.open("now", token=self.kim), self.open("table", token=self.ann)
         self.ask(dm, ability="Str", dc="12", damage="", who="Every hero and ally")
         self.shows(kim, "with advantage", ".save-ask")
         self.shows(ann, "By the rules this one fails: Paralyzed", ".save-ask")
         self.assertEqual(ann.locator(".save-ask button:text-matches('^Roll')").count(), 0)
         self.sees(dm.locator(".call-open li:has-text('Ann Ashdown')"), "cannot make this save")
-        kim.click(".save-ask button:text-matches('^Roll it')")
+        kim.click(".save-ask button:text-matches('^Roll it'):visible")
         self.came(lambda: [(e["payload"]["advantage"], len(e["payload"]["faces"])) for e in self.story("roll")], [(True, 2)])
         self.came(lambda: len(self.story("save_rolled")), 1)     # or it falls into the next test
         self.assertEqual(dm.crashed + kim.crashed + ann.crashed, [])
@@ -334,11 +334,11 @@ class TheSave(Table):
                                           "own": {"name": name, "rules": rules}, "time": {"rounds": 10}}, token=self.dm)
             self.assertEqual(got.status, 200, got)
         self.sees(self.line(dm, "Goblin Warrior"), f"AC {goblin['ac'] + 5}")
-        kim = self.open("sheet", token=self.kim)
+        kim = self.open("now", token=self.kim)
         kim.evaluate(FALLS, MID)
         self.ask(dm, damage="", who="Everyone")
         self.came(lambda: ((self.shared().get("call") or {}).get("answers") or {}).get(goblin["id"], {}).get("total"), 11 + 2 - 3)
-        kim.click(".save-ask button:text-matches('^Roll it')")
+        kim.click(".save-ask button:text-matches('^Roll it'):visible")
         self.came(lambda: [e["payload"]["total"] - e["payload"]["nat"] for e in self.story("save_rolled")], [self.dex() + 3])
         self.press(dm, "Drop it")
         for _ in range(2):
@@ -361,7 +361,7 @@ class TheSave(Table):
         was told to nobody, and a settled save stayed on the screen."""
         dm = self.desk()
         self.fight(dm, ("Goblin Warrior", 1))
-        for mode, who, token in (("sheet", "kim", self.kim), ("table", "ann", self.ann)):
+        for mode, who, token in (("now", "kim", self.kim), ("table", "ann", self.ann)):
             with self.subTest(mode):
                 page = self.open(mode, token=token)
                 self.ask(dm, damage="", who="Every hero and ally")
@@ -392,7 +392,8 @@ class TheSave(Table):
                 self.press(dm, "Drop it")
                 self.came(lambda: self.shared().get("call"), None)
                 page.wait_for_timeout(500)
-                held[0][0].fulfill(response=held[0][1])          # the fight as it was
+                for route, was in held:          # two can ask at once: every one is answered
+                    route.fulfill(response=was)                  # the fight as it was
                 self.until(page, "() => !document.querySelector('.save-ask')", timeout=5)
                 self.assertEqual(page.crashed, [])
 
@@ -438,7 +439,7 @@ class TheDesk(Table):
     def test_an_effect_ends_on_its_turn_and_back_puts_it_on_again(self):
         dm = self.desk()
         self.fight(dm, ("Goblin Warrior", 1))
-        kim = self.open("sheet", token=self.kim)
+        kim = self.open("now", token=self.kim)
         row = self.more(dm, "Goblin Warrior")
         row.locator("[data-keep^='effect-name']").fill("Hunter's Mark")
         row.locator("[data-keep^='effect-ends']").select_option(label="end of their next turn")
@@ -464,7 +465,7 @@ class TheDesk(Table):
         dm = self.desk()
         dm.evaluate(FALLS, HIGH)                                 # a 6 on the recharge
         self.fight(dm, ("Adult Red Dragon", 1))
-        kim = self.open("sheet", token=self.kim)
+        kim = self.open("now", token=self.kim)
         row = self.line(dm, "Adult Red Dragon")
         self.shows(dm, "Legendary actions", ".uses")
         row.locator(".uses button:text-is('Use one')").click()
@@ -550,7 +551,7 @@ class ThePhone(Table):
     def test_told_a_turn_early_and_what_is_left(self):
         dm = self.desk()
         self.fight(dm, ("Goblin Warrior", 1))
-        kim, ann = self.open("sheet", token=self.kim), self.open("sheet", token=self.ann)
+        kim, ann = self.open("now", token=self.kim), self.open("now", token=self.ann)
         self.shows(ann, "You are next", ".on-deck")
         self.assertEqual(kim.locator(".on-deck").count(), 0)
         self.shows(kim, "Used", ".left-bar")
@@ -570,7 +571,7 @@ class ThePhone(Table):
     def test_i_react_reaches_the_dm(self):
         dm = self.desk()
         self.fight(dm, ("Goblin Warrior", 1))
-        ann = self.open("sheet", token=self.ann)
+        ann = self.open("now", token=self.ann)
         ann.click(".react-bar button:text-is('Reaction!')")
         self.told(ann, "The DM has been told")
         self.shows(dm, "Ann Ashdown calls a reaction", ".react-call")
@@ -588,7 +589,7 @@ class ThePhone(Table):
     def test_nothing_new_runs_off_a_small_phone(self):
         dm = self.desk()
         self.fight(dm, ("Goblin Warrior", 1))
-        kim, ann = self.open("sheet", token=self.kim), self.open("sheet", token=self.ann)
+        kim, ann = self.open("now", token=self.kim), self.open("now", token=self.ann)
         for page in (kim, ann):
             page.set_viewport_size({"width": 360, "height": 740})
         self.press(dm, "Call for a save")

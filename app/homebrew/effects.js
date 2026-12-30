@@ -15,7 +15,9 @@
  * concession of the whole ingest design.
  */
 
+import { FORMULA_WORDS, oddWord } from '../core/formula.js';
 import { classFormula } from '../core/rules2024.js';
+import { helpPlays } from '../sim/executable.js';
 
 export { isActive, resolveFormula } from '../core/formula.js';
 
@@ -66,7 +68,7 @@ export const EFFECT_TYPES = {
   resource: {
     label: 'Something to spend',
     hint: 'A pool of points or uses that comes back on a rest',
-    fields: { name: 'string', max: 'formula', recharge: 'recharge' },
+    fields: { name: 'string', max: 'formula', recharge: 'recharge', replaces: 'boolean' },
     example: { name: 'Sorcery Points', max: 'level', recharge: 'long' },
   },
   action_option: {
@@ -164,6 +166,16 @@ export const EFFECT_TYPES = {
     measured: { trigger: 'reactionTrigger', response: 'response' },
     example: { name: 'Duck!', trigger: 'missed_by_attack', response: { kind: 'other' } },
   },
+  // What only the test fights play (app/sim/friends.js). The sheet of the hero
+  // has nowhere to write what a friend gets, so live.js never counts it.
+  friend_help: {
+    label: 'Help for friends',
+    hint: 'What the hero gives the others: an attack, a bonus, Hit Points. Only "Measure balance" and "Balance all" count it. The sheet shows the words',
+    always: true,
+    fields: { gives: 'helpGives', amount: 'grows', types: 'damageTypes', to: 'helpTo', feet: 'number?', when: 'helpWhen', lasts: 'helpLasts',
+              cost: 'cost', react: 'boolean', once: 'boolean', self: 'boolean', conc: 'boolean' },
+    example: { gives: 'temp', amount: '1d6', to: 1, when: 'bonus' },
+  },
   narrative_only: {
     label: 'Text only',
     hint: 'The default. Renders on the sheet; the engine ignores it.',
@@ -186,21 +198,46 @@ export const SUBSTITUTION_SCOPES = {
   save: 'Saving throws',
 };
 
+/** What a friend gets, by the word of the rule. `amount`: must it say how much. */
+export const HELP_GIVES = {
+  strike: 'An attack at once', temp: 'Temporary Hit Points', heal: 'Hit Points back',
+  hit: 'A bonus to attack rolls', edge: 'Advantage on attack rolls', damage: 'Extra damage on a hit',
+  ac: 'A bonus to Armor Class', save: 'A bonus to saving throws', sure: 'Advantage on saving throws',
+  roll: 'A bonus to a roll that failed', again: 'A failed saving throw rolled again',
+  foil: "A lower roll for a foe's hit", less: 'Less damage from a blow', half: 'Resistance to damage',
+  ward: 'Disadvantage for whoever attacks them', move: 'A move',
+};
+export const HELP_NEEDS = new Set(['temp', 'heal', 'hit', 'damage', 'ac', 'save', 'roll', 'foil']);
+/** When it happens. The first five take a part of the hero's turn. */
+export const HELP_WHEN = {
+  bonus: 'As a Bonus Action', action: 'As an action', magic: 'As a Magic action', forgo: "In place of one of the hero's attacks",
+  always: 'Always, while the hero is up', hit: 'When the hero hits', turn: "At the start of the hero's turn", initiative: 'When a fight begins',
+  rest: 'After a rest', slot: 'When the hero spends a spell slot', healing: 'When the hero heals somebody', cantrip: 'When the hero casts a cantrip',
+  hurt: 'When a friend is hurt', struck: 'When an attack hits a friend', miss: 'When a friend misses', theirhit: 'When a friend hits', failed: 'When a friend fails a saving throw',
+};
+export const HELP_LASTS = { next: 'For one roll', round: "Until the hero's next turn", fight: 'For the whole fight' };
+
 /* ------------------------------------------------------------------ */
 /* helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-/** What a formula may name besides numbers, as formulaProblem() checks it. */
-const FORMULA_WORDS = new Set(['level', 'classlevel', 'pb', 'prof', 'proficiencybonus', 'str', 'dex',
-  'con', 'int', 'wis', 'cha', 'strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma']);
+/** Is this a word the formulas have already? Then no column of a class may be called that. */
+export const isFormulaWord = (word) => FORMULA_WORDS.has(word) || classFormula(word, 1) !== null;
 
-/** What is wrong with a formula somebody typed, in words, or null. */
-export function formulaProblem(formula) {
+/**
+ * What is wrong with a formula somebody typed, in words, or null. `columns` is
+ * the columns of the class, whose numbers are words here too.
+ */
+export function formulaProblem(formula, columns = []) {
   const src = String(formula ?? '').trim();
   if (Array.isArray(formula) || classFormula(src, 1) !== null) return null;   // the bundled rules' own forms
-  const odd = (src.match(/[a-z_]+/gi) || []).find((w) => !FORMULA_WORDS.has(w.toLowerCase()));
-  if (odd) return `"${odd}" is not a word it knows. Use level, pb, or str, dex, con, int, wis, cha`;
-  const sum = src.replace(/[a-z]+/gi, '(3)');
+  const own = (kind) => (columns || []).filter((c) => c.kind === kind).map((c) => c.key);
+  const said = src.match(/[a-z_]+/gi) || [];
+  const die = said.find((w) => own('die').includes(w));
+  if (die) return `"${die}" is a die, and this is a number`;
+  const odd = oddWord(src, columns || []);
+  if (odd) return `"${odd}" is not a word it knows. Use level, pb, ${[...own('number'), 'or str'].join(', ')}, dex, con, int, wis, cha`;
+  const sum = src.replace(/[a-z_]+/gi, '(3)');
   // Two values side by side would be read as one number, or not at all.
   if (!/^[\d+\-*/(). ]+$/.test(sum) || /[\d)]\s+[\d(]|\)\(|\d\(|\)\d|\/\/|\*\*/.test(sum)) return 'This does not add up. Try "pb + cha" or "level / 2"';
   try {
@@ -231,7 +268,7 @@ export function describeEffect(effect) {
         + `${(effect.replace || '').toUpperCase()} for `
         + (effect.scope || []).map((s) => SUBSTITUTION_SCOPES[s] || s).join(', ');
     case 'resource':
-      return `Resource: ${effect.name} (max ${effect.max}, ${effect.recharge || 'long'} rest)`;
+      return `Resource: ${effect.name} (max ${Array.isArray(effect.max) ? effect.max.map(([l, n]) => `${n} from level ${l}`).join(', ') : effect.max}, ${effect.recharge || 'long'} rest)`;
     case 'action_option':
       return `${ACTION_TYPES[effect.action] || effect.action}: ${effect.name}`
         + (effect.cost ? ` - ${effect.cost.amount} ${effect.cost.resource}` : '');
@@ -262,20 +299,39 @@ export function describeEffect(effect) {
       return `On a natural ${(effect.natRange || [1]).join(' or ')}: roll on ${effect.rollTable
         ? `"${effect.rollTable}"` : 'the table of this subclass'}`;
     case 'reaction_option': return `Reaction: ${effect.name}`;
+    case 'friend_help': {
+      const much = Array.isArray(effect.amount) ? effect.amount.map(([l, n], i) => (i ? `${n} from level ${l}` : n)).join(', ') : effect.amount;
+      const who = effect.to === 'all' ? 'every friend near' : Number(effect.to) === 1 || !effect.to ? 'one friend' : `up to ${effect.to} friends`;
+      return `Help for ${who}${effect.self ? ' and the hero' : ''}: ${HELP_GIVES[effect.gives] || effect.gives}${much ? ` (${much}${effect.min ? `, at least ${effect.min}` : ''})` : ''}${effect.types?.length ? ` (${effect.types.join(', ')})` : ''}. ${HELP_WHEN[effect.when] || effect.when}`
+        + (effect.react ? ', with a Reaction' : '') + (effect.cost ? ` - ${effect.cost.amount} ${effect.cost.resource}` : '');
+    }
     case 'narrative_only':  return 'Text only';
     default: return t.label;
   }
 }
 
+/** What is wrong with "1d6 + cha", or with a number that grows by the level, or null. */
+function amountProblem(said, columns, slot) {
+  if (Array.isArray(said)) {
+    if (!said.length || !said.every((s, i) => Array.isArray(s) && isWhole(s[0], 1, 20) && (!i || s[0] > said[i - 1][0]))) return 'Levels from 1 to 20, the lowest first, such as "1d8, 10: 1d10"';
+    return said.map(([, v]) => amountProblem(String(v), columns, slot)).find(Boolean) || null;
+  }
+  const bare = String(said).replace(/\b\d{0,2}d(?:4|6|8|10|12|20)\b/g, '3').replace(/[a-z_]+/gi, (w) => (isDieColumn(w, columns) || (slot && w === 'slot') ? '3' : w));
+  return formulaProblem(bare, columns) && (/\d*d\d/.test(bare) ? 'Dice such as 1d6, 2d8 or 1d8 + cha' : formulaProblem(bare, columns));
+}
+
 const ABILITY = /^(str|dex|con|int|wis|cha)$/;
 const DIE = /^[1-9]\d?d[1-9]\d{0,2}$/;
+/** "spark_die", or "2 spark_die". */
+const isDieColumn = (said, columns) => (columns || []).some((c) => c.kind === 'die' && c.key === /^(?:[1-9]\d? )?([a-z_]+)$/.exec(said)?.[1]);
 const isWhole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 
 /**
  * What an effect lacks or has wrong: [{ field, say }], with `say` for a person.
- * `code` is the short form validateEffect() has always answered with.
+ * `code` is the short form validateEffect() has always answered with, and
+ * `columns` those of a class of the table's own, whose dice a rule may take.
  */
-export function effectProblems(effect) {
+export function effectProblems(effect, columns = []) {
   const out = [];
   const e = effect;
   const bad = (field, say, code = `${e.type}: ${say}`) => out.push({ field, say, code });
@@ -298,7 +354,7 @@ export function effectProblems(effect) {
       if (need('value', 'Say the score') && !isWhole(e.value, 1, 30)) bad('value', 'A whole number from 1 to 30');
       break;
     case 'unarmed_strike':
-      if (need('die', 'Say the die, such as 1d8') && e.die !== '1' && !DIE.test(e.die) && classFormula(e.die) === null) {
+      if (need('die', 'Say the die, such as 1d8') && e.die !== '1' && !DIE.test(e.die) && classFormula(e.die) === null && !isDieColumn(e.die, columns)) {
         bad('die', 'One kind of die, such as 1d8 or 2d6. Write 1 to leave the die alone');
       }
       break;
@@ -309,7 +365,7 @@ export function effectProblems(effect) {
       break;
     case 'resource':
       need('name', 'Give it a name');
-      if (need('max', 'Say how many there are') && formulaProblem(e.max)) bad('max', formulaProblem(e.max));
+      if (need('max', 'Say how many there are') && formulaProblem(e.max, columns)) bad('max', formulaProblem(e.max, columns));
       break;
     case 'action_option':
       need('name', 'Give it a name');
@@ -318,7 +374,7 @@ export function effectProblems(effect) {
       break;
     case 'damage_rider':
       if (need('dice', 'Say the dice, such as 1d6') && !/^[1-9]\d?d[1-9]\d{0,2}(\s*[+-]\s*(\d+|[1-9]\d?d[1-9]\d{0,2}))*$/i.test(e.dice)
-        && classFormula(e.dice) === null) bad('dice', 'Dice such as 1d6, 2d8 or 1d8+2');
+        && classFormula(e.dice) === null && !isDieColumn(e.dice, columns)) bad('dice', 'Dice such as 1d6, 2d8 or 1d8+2');
       need('trigger', 'Choose when it counts');
       break;
     case 'crit_range':
@@ -356,13 +412,27 @@ export function effectProblems(effect) {
       if (e.natRange && !(e.natRange.length && e.natRange.every((n) => isWhole(n, 1, 20)))) bad('natRange', 'Numbers from 1 to 20, such as 1, 2');
       break;
     case 'reaction_option': need('name', 'Give it a name'); break;
+    case 'friend_help': {
+      if (need('gives', 'Choose what they get') && !Object.hasOwn(HELP_GIVES, e.gives)) bad('gives', 'Choose what they get');
+      if (need('when', 'Choose when it happens') && !Object.hasOwn(HELP_WHEN, e.when)) bad('when', 'Choose when it happens');
+      // A move is known and named, though nothing plays it.
+      if (Object.hasOwn(HELP_GIVES, e.gives) && Object.hasOwn(HELP_WHEN, e.when) && e.gives !== 'move' && !helpPlays(e)) bad('when', 'No fight plays this gift at that moment. Choose another moment');
+      const much = e.amount !== undefined && e.amount !== null && String(e.amount).trim() !== '';
+      if (HELP_NEEDS.has(e.gives) && !much) bad('amount', 'Say how much, such as 1d6 or pb');
+      else if (much && amountProblem(e.amount, columns, e.when === 'slot')) bad('amount', amountProblem(e.amount, columns, e.when === 'slot'));
+      if (e.to !== undefined && e.to !== 'all' && (Array.isArray(e.to) || String(e.to).trim() === '' || formulaProblem(e.to, columns))) bad('to', 'A number, "all", or a sum such as pb');
+      if (e.feet !== undefined && !(Number(e.feet) > 0) && !Array.isArray(e.feet)) bad('feet', 'A number of feet, such as 30');
+      if (e.lasts && !Object.hasOwn(HELP_LASTS, e.lasts)) bad('lasts', 'Choose how long it lasts');
+      if (e.cost && !(e.cost.amount >= 1 && e.cost.resource)) bad('cost', 'Say how many it costs, 1 or more');
+      break;
+    }
     default: break;
   }
   return out;
 }
 
 /** Structural validation. Returns [] when the effect is well-formed. */
-export function validateEffect(effect) {
+export function validateEffect(effect, columns = []) {
   if (!EFFECT_TYPES[effect?.type]) return [`unknown effect type "${effect?.type}"`];
-  return effectProblems(effect).map((p) => p.code);
+  return effectProblems(effect, columns).map((p) => p.code);
 }

@@ -5,7 +5,15 @@
  * so that a first screen does not wait for them.
  */
 
-import { abilityMod } from './rules2024.js';
+import { abilityMod, atSteps, classFormula } from './rules2024.js';
+
+/** What a formula may name besides numbers and the columns of its class. */
+export const FORMULA_WORDS = new Set(['level', 'classlevel', 'pb', 'prof', 'proficiencybonus', 'str', 'dex',
+  'con', 'int', 'wis', 'cha', 'strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma']);
+
+/** The first word of a formula that is none of those and no number of `columns`, or null. */
+export const oddWord = (formula, columns = []) => (typeof formula !== 'string' || classFormula(formula, 1) !== null ? null
+  : (formula.match(/[a-z_]+/gi) || []).find((w) => !FORMULA_WORDS.has(w.toLowerCase()) && !columns.some((c) => c.kind === 'number' && c.key === w)) || null);
 
 /** Resolve a resource max written as a formula: 'level', 'pb', '3', 'level/2'. */
 export function resolveFormula(formula, ctx) {
@@ -25,6 +33,7 @@ export function resolveFormula(formula, ctx) {
     prof: ctx.proficiencyBonus || 0,
     proficiencybonus: ctx.proficiencyBonus || 0,
     ...mods,
+    ...Object.fromEntries((ctx.columns || []).filter((c) => c.kind === 'number').map((c) => [c.key, atSteps(c.steps, ctx.level || 0)])),
     strength: mods.str ?? 0,
     dexterity: mods.dex ?? 0,
     constitution: mods.con ?? 0,

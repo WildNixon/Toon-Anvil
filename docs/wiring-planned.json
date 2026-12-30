@@ -1,0 +1,64 @@
+{
+  "_why": "What tools/wiring.py cannot read out of the code: connections that are coming, connections that were missing and are mended, and loose ends that wait for somebody. A planned row with a `file` is marked as arrived by itself once that file is here.",
+  "planned": [
+    {
+      "name": "One reader for checks",
+      "from": "Screen: Out of combat",
+      "to": "core/checks.js",
+      "file": "app/core/checks.js",
+      "how": "The Screen reads checks out of a page with checksIn() in core/screen.js. asksIn() in core/checks.js does the same beside every other check. Both already speak of a check as { skill, tool, ability, save }, so one can take the place of the other.",
+      "ready": "Same shape. Swap the reader, and keep what a failure costs, which only the Screen reads."
+    },
+    {
+      "name": "The Mechanics page and its rules",
+      "from": "Screen: every tab",
+      "to": "core/tablerules.js",
+      "file": "app/modes/dm/mechanics.js",
+      "how": "The rules the app counts by are on the page Mechanics. The Screen's chances, the fight's forecast, the hero's hit points, death saves and rests go by them. The Screen lists what is played in another way than the book, with the way to each rule.",
+      "ready": "The house rules on Campaign stay lines of text for the DM. They have an id each, so a line can still be made to point at a rule."
+    },
+    {
+      "name": "Ready fights",
+      "from": "Screen: Combat, foes of this scene",
+      "to": "the test campaign and the balance pages",
+      "file": null,
+      "how": "A fight list there is { foes: [{ id or name, count }], level }. The Screen holds the foes of a scene as { id, count }.",
+      "ready": "Same shape. A scene can be tried out in the test campaign."
+    },
+    {
+      "name": "Ask a model",
+      "from": "Screen: every draft",
+      "to": "POST /api/ask/...",
+      "file": null,
+      "how": "One door for all that a model writes. The Screen asks through /api/llm with the jobs dm_screen_draft and dm_scene_idea.",
+      "ready": "All of it goes through modes/dm/screen-model.js, so one file changes. The rule stays: the pages of a book go to a model on this computer only."
+    },
+    {
+      "name": "A better reader of books",
+      "from": "Deck: bring in an adventure",
+      "to": "tools/pdf_*.py",
+      "file": null,
+      "how": "It gives cleaner words and no new fields. The Screen reads its scenes out of those words.",
+      "ready": "Nothing to do. Better words fill more of the Screen by themselves."
+    }
+  ],
+  "mended": [
+    ["Monsters named in a scene stood in the fight", "A page that says somebody fled last week put them among the foes. Now they start at none and say \"Only named here\"."],
+    ["Monsters out of older books had no attacks", "Their attacks are written in plain words, and the fight read only the marked style. They hit for nothing and the odds were wrong. Both styles are read now, and \"one with its bite and two with its claws\" too."],
+    ["A day passed only on the Deck", "Turning a day, with the clocks and what comes due, could be done on one screen. The steps are shared now, and a day on the road is one save."],
+    ["No way from a scene to a talk", "The people of a scene can be made ready for a talk with one press."],
+    ["Checks, traps and what failing costs", "They were words on a page and joined to nothing. The Screen reads them and shows the party's chances."],
+    ["A key had nowhere to go in an adventure", "Monsters, magic items, maps and sounds each have a place in a scene, and each place asks the service chosen for it in Settings. Retro Diffusion is a new one."],
+    ["A model's failure was told on one tab only", "It is said wherever the button was pressed."],
+    ["This map was made by hand", "It said that nothing was loose in a version long gone. It is read out of the code now, and a test keeps it true."],
+    ["Calling for a check", "It went to the Stage, wherever it was pressed. Every check of a scene has a button now, and the Screen stays open."],
+    ["Crafts that are finished", "They landed only when the day was turned on the Deck. They land wherever it is turned."],
+    ["The chances on the Screen", "They were always the book's. A natural 20 or 1 that decides, and what a critical hit does, count in them as this table plays."],
+    ["Rules of the table in Find", "A search knew the rules of the book and not the table's own. The DM finds every rule and opens it, a player finds those they were shown."],
+    ["A great blow away from Combat", "The save it asks for stood on Combat only. It waits beside every tab of the Screen."]
+  ],
+  "waiting": {
+    "app/homebrew/live.js": "It counts how much of a feature's words is carried out by rules. Its tests use it and no screen shows it yet: it waits for a place on the homebrew bench.",
+    "app/homebrew/scraper.js: scrapeFile": "Four lines nobody uses. It can go."
+  }
+}

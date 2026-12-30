@@ -341,10 +341,127 @@ class AtAnOpenTable(Screens):
         self.assertTrue(-15 <= said["payload"]["attitude"] <= 10)
 
 
+class OnlyTheDmMakes(Screens):
+    """A player's screens have no generator, and nothing made comes from there."""
+    ASK = """async () => { const p = await import('/core/providers.js'); const { drawFor } = await import('/core/portraits.js');
+      const got = await Promise.all([p.generateText({ prompt: 'x' }), p.generateImage({ prompt: 'x' }), p.generateSound({ prompt: 'x' }),
+        p.searchSounds({ query: 'x' })]);
+      return got.map((r) => [r.ok, r.reason]); }"""
+
+    def test_a_player_has_no_generator_and_reaches_the_dms_when_alone(self):
+        page = self.open("shop")
+        self.assertNotRegex(page.inner_text("main"), "Stock a shop|Generate|Settlement|Keep this shop")
+        self.assertEqual(page.locator("main button:has-text('Close this shop')").count(), 0)
+        (self.sandbox.data / "shops" / "s1.json").unlink()
+        page = self.open("shop")
+        self.shows(page, "No shop is open", "main")
+        self.press(page, "Open a shop as the DM")
+        page.wait_for_selector("main button:text-is('Stock a shop')")
+        self.assertEqual(page.evaluate("location.hash"), "#dm-world")
+        self.assertEqual(page.crashed, [])
+
+    def test_at_a_table_the_player_waits_for_the_dm(self):
+        (self.sandbox.data / "shops" / "s1.json").unlink()
+        self.host()
+        page = self.page(token=self.seat("Kim", claim="kim"), last="kim")
+        page.goto(f"{self.base}/#shop")
+        self.shows(page, "The DM opens the shops", "main")
+        self.assertEqual(page.locator("main button:has-text('as the DM')").count(), 0)
+
+    def test_words_pictures_and_sounds_are_made_for_the_dm_only(self):
+        self.keep("npcs", {"id": "npc-x", "name": "Ilse", "disposition": 0, "notes": []})
+        page = self.open("rp")
+        asked = []
+        page.on("request", lambda r: asked.append(r.url) if r.method == "POST" and "/api/" in r.url else None)
+        self.assertEqual(page.evaluate(self.ASK), [[False, "Only the DM can have things made."]] * 4)
+        self.assertEqual([u for u in asked if "llm" in u or "image" in u or "sfx" in u], [])
+        self.shows(page, "Ilse", "main")
+        self.assertEqual(page.locator("main button:has-text('portrait')").count(), 0)
+
+
+LOOK = {"id": "look", "name": "Old sword", "kind": "weapon", "qty": 1, "equipped": False, "base": "Longsword", "costCp": 1500,
+        "text": "Notched.", "veil": "u-0123456789abcdef"}
+FLAME = {"id": "look", "name": "Flame Tongue", "kind": "magic", "rarity": "Rare", "magical": True, "qty": 1, "equipped": False, "costCp": 400000}
+UNSAID = "Nobody has said what this is."
+
+
+class ALookIsSold(Screens):
+    """A thing nobody has named goes for what it looks to be, and only after a question."""
+
+    def pack(self, *things):
+        self.keep("characters", {**self.disk("characters", "kim"), "inventory": list(things)})
+
+    def row(self, page, words=LOOK["name"]):
+        return page.locator(".pack-lines li", has_text=words)
+
+    def has(self):
+        return [i["name"] for i in self.disk("characters", "kim")["inventory"]]
+
+    def test_a_look_is_sold_as_it_looks(self):
+        self.pack(LOOK)
+        page = self.counter()
+        self.assertIn(UNSAID, self.row(page).inner_text())
+        press = self.row(page).locator("button")
+        self.assertEqual(press.all_inner_texts(), ["Sell as it looks for 7 GP, 5 SP"])
+        press.click()
+        self.shows(page, UNSAID, ".action-sheet")
+        self.assertEqual((self.has(), self.story("sale")), (["Old sword"], []), "one press sells nothing")
+        self.press(page, "Keep it", ".action-sheet")
+        page.wait_for_timeout(300)
+        self.assertEqual((self.has(), self.story("sale")), (["Old sword"], []))
+        press.click()
+        for width in (390, 360):
+            page.set_viewport_size({"width": width, "height": 844})
+            self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), width)
+        self.press(page, "Sell it", ".action-sheet")
+        self.came(lambda: len(self.story("sale")), 1)
+        now = self.disk("characters", "kim")
+        worth = {"pp": 1000, "gp": 100, "sp": 10, "cp": 1}
+        self.assertEqual((now["inventory"], sum(worth.get(c, 0) * n for c, n in now["currency"].items())), ([], 5750))
+        said = self.story("sale")[0]["payload"]
+        self.assertEqual({k: said.get(k) for k in ("item", "priceCp", "qty", "veil", "vendor", "shopId", "day")},
+                         {"item": "Old sword", "priceCp": 750, "qty": 1, "veil": LOOK["veil"], "vendor": "Wick's", "shopId": "s1", "day": 12})
+        self.assertEqual(page.crashed, [])
+
+    def test_named_while_the_sheet_was_open_it_is_not_sold(self):
+        """The same id in the same place, and another thing. The news of it has not reached this phone."""
+        for now in (FLAME, {**LOOK, "costCp": 9000}, {**LOOK, "veil": "u-fedcba9876543210"}):
+            with self.subTest(now["name"], cost=now["costCp"]):
+                self.pack(LOOK)
+                page = self.counter()
+                self.row(page).locator("button").click()
+                page.wait_for_selector(".action-sheet")
+                for way in ("**/api/changes**", "**/api/stream**"):
+                    page.route(way, lambda r: r.abort())
+                self.pack(now)
+                self.press(page, "Sell it", ".action-sheet")
+                self.shows(page, "It is not as it was. Look again.")
+                self.assertEqual(self.disk("characters", "kim")["inventory"], [now])
+                self.assertEqual((self.disk("characters", "kim")["currency"], self.story("sale")), ({"gp": 50}, []))
+                self.shows(page, now["name"], ".pack-lines")
+                self.assertEqual(page.crashed, [])
+
+    def test_a_look_worth_nothing_has_no_button(self):
+        self.pack({**LOOK, "name": "Grey ring", "kind": "gear", "costCp": 0}, {**LOOK, "id": "l2", "name": "Bent pin", "costCp": 1},
+                  {"id": "key", "name": "A silver key", "kind": "gear", "qty": 1})
+        page = self.counter()
+        for name in ("Grey ring", "Bent pin"):
+            self.assertEqual(self.row(page, name).locator("button").count(), 0)
+            self.assertIn(f"{UNSAID} It does not look worth anything to a shop.", self.row(page, name).inner_text())
+        self.assertEqual(self.row(page, "A silver key").locator("button").count(), 1, "a named thing is as it was")
+
+    def test_what_has_a_name_is_sold_at_one_press_and_names_the_shop(self):
+        page = self.counter()
+        page.click("button[aria-label='Sell one Javelin for 2 SP, 5 CP']")
+        self.came(lambda: len(self.story("sale")), 1)
+        said = self.story("sale")[0]["payload"]
+        self.assertEqual(("veil" in said, said["vendor"], page.locator(".action-sheet").count()), (False, "Wick's", 0))
+
+
 class InThePack(Screens):
     def test_a_thing_in_the_pack_says_what_it_is_and_keeps_a_note(self):
         page = self.open("sheet")
-        self.press(page, "Inventory")
+        page.click("#modes [data-place='pack']")
         page.click(".item:has-text('Javelin') summary")
         self.shows(page, "1d6 Piercing", "main")
         page.click(".item:has-text('Cloak of Protection') summary")
@@ -454,7 +571,10 @@ class ADraftShelf(Screens):
     def opened(self):
         """The one shop on disk that this test opened."""
         new = [p for p in (self.sandbox.data / "shops").glob("*.json") if p.stem != "s1"]
-        return json.loads(new[0].read_text(encoding="utf-8")) if len(new) == 1 else None
+        try:
+            return json.loads(new[0].read_text(encoding="utf-8")) if len(new) == 1 else None
+        except FileNotFoundError:                               # closed between the look and the reading
+            return None
 
     def test_the_dearest_are_held_back_until_the_dm_unticks_it(self):
         page = self.stocked()
@@ -551,7 +671,8 @@ class ADraftShelf(Screens):
         fold = f"details[data-shop='{shop['id']}']"
         page.click("summary:text-is('The Changed Shelf')")
         self.shows(page, "Cloak of Protection", fold)
-        self.assertEqual(page.locator(f"{fold} .shop-shelf input, {fold} .shop-shelf button").count(), 0)
+        # "Call it" under a thing's words fills the fold "A check" and changes no shelf.
+        self.assertEqual(page.locator(f"{fold} .shop-shelf input, {fold} .shop-shelf button:not([data-callit])").count(), 0)
         self.assertEqual(page.locator(".shelf-draft").count(), 0)
         self.assertEqual(page.crashed, [])
 

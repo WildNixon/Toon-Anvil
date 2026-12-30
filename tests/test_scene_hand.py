@@ -51,6 +51,20 @@ class OwnRoll(unittest.TestCase):
     def test_exhaustion_is_in_the_number(self):
         self.assertEqual(self.rolls(exhaustion=2)["mod"], self.rolls()["mod"] - 4)
 
+    def test_a_help_for_the_next_check_stays_out_of_a_talk(self):
+        got = self.node("""const { ownRoll } = await import(`${at}/app/core/scenes.js`);
+          const next = [{ id: 'h', name: 'Help: Persuasion' }];
+          const skill = (up) => ({ skills: { persuasion: { mod: 4, tilt: { up, down: [] }, dice: [], next } } });
+          return [ownRoll(skill(['Help: Persuasion']), 'persuasion').up, ownRoll(skill(['Help: Persuasion', 'Enhance Ability']), 'persuasion').up];""")
+        self.assertEqual(got, [[], ["Enhance Ability"]])
+
+    def test_reliable_talent_counts_in_a_talk(self):
+        got = self.node("""const { lift, ownRoll } = await import(`${at}/app/core/scenes.js`);
+          const d = derive(hero('rogue', 7, [], { skills: ['persuasion'] }), sources);
+          return [lift([4, 15], ownRoll(d, 'persuasion')), lift([4, 15], ownRoll(d, 'arcana')), ownRoll(d, 'persuasion').floor];""")
+        self.assertEqual(got[:2], [[10, 15], [4, 15]])
+        self.assertIn("Reliable Talent", got[2]["from"])
+
 
 class TheHand(Node):
     def test_all_of_it_in_its_order(self):

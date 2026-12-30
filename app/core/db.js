@@ -23,7 +23,8 @@
  */
 export const KINDS = ['characters', 'campaigns', 'homebrew', 'npcs', 'pages', 'preps', 'shops', 'maps',
   'encounters',
-  'custom-monsters', 'custom-items', 'custom-spells', 'trades', 'chests', 'drawer', 'scenes', 'profiles'];
+  'custom-monsters', 'custom-items', 'custom-spells', 'trades', 'chests', 'drawer', 'scenes',
+  'rules-dm', 'rule-counts', 'profiles'];
 
 /** Which compendium each custom store extends. */
 export const CUSTOM_KINDS = {
@@ -33,7 +34,7 @@ export const CUSTOM_KINDS = {
 };
 
 const DB_NAME = 'toon-anvil';
-const DB_VERSION = 6;         // 2: pages, 3: prep sheets, 4: trades, 5: the drawer, 6: talks
+const DB_VERSION = 7;         // 2: pages, 3: prep sheets, 4: trades, 5: the drawer, 6: talks, 7: the rules of a table
 const EVENT_STORE = 'events';
 
 /* ------------------------------------------------------------------ */
@@ -132,9 +133,11 @@ export function pickEvents(all, { characterId, campaignId, type, since, limit = 
  */
 export const HAS_READERS = ['secret_learned', 'secret_used', 'journal'];
 export const READERS_CHANGED = 'readers_changed';
-// What a player suggests to the DM, and what became of it, and a move in a talk.
+// What a player suggests to the DM, and what became of it, a move in a talk, and
+// the lines of a check the DM asks for (core/checks.js).
 // In no list that did not ask for them by type: they are in nobody's story and no total.
-export const SUGGESTED = ['suggestion', 'suggestion_answered', 'social_move'];
+export const SUGGESTED = ['suggestion', 'suggestion_answered', 'social_move',
+  'check_called', 'check_answered', 'check_closed'];
 const lineKey = (ev, line) => JSON.stringify([ev.characterId, line.id, line.ts]);
 
 /**
@@ -384,6 +387,9 @@ const SOUND = {
   hp: PLAINS, currency: PLAINS, abilities: PLAINS, abilityBonuses: PLAINS, deathSaves: PLAINS,
   spells: { prepared: ['any'], known: ['any'] },
   slotState: {}, resourceState: {}, toggles: {}, choices: {},
+  // What the hero is making with a tool (core/crafting.js), or nothing.
+  making: { id: 'word', tool: 'word', name: 'word', campaignId: 'word', days: 'plain', workers: 'plain', done: 'plain',
+    since: 'plain', paidCp: 'plain', item: { name: 'word', qty: 'plain' } },
 };
 const NOT_NAMES = ['toString', 'valueOf', 'toJSON', '__proto__', 'constructor', 'hasOwnProperty'];
 const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -526,10 +532,11 @@ class ServerAdapter {
    *
    * With `check` too, the server says 409 instead of writing over a field
    * somebody else changed since `base`. changeRecord() below is the caller.
+   * `sure`: fields it asks about even when they are not changed here, or not there.
    * `restore`: it comes out of a backup, so what lay on a fight comes along.
    */
-  async put(kind, record, base = null, { check = false, wait = 0, restore = false } = {}) {
-    const keys = base ? changedKeys(base, record) : [];
+  async put(kind, record, base = null, { check = false, wait = 0, restore = false, sure = [] } = {}) {
+    const keys = base ? [...new Set([...changedKeys(base, record), ...sure])] : [];
     if (check && !keys.length) return base;
     // Out of a backup it is put back as it was: nothing ends or begins by it.
     const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : restore ? '?restore=1' : '';
@@ -887,15 +894,17 @@ export const db = new Proxy({}, {
  * the first one left. One that is refused leaves nothing and stops nobody.
  * `read` fetches the record when the turn comes, for a caller with no copy.
  * `wait` is how many ms to stand still for an answer. Left out, there is no end.
+ * `sure` names fields the server is asked about even when `fn` leaves them as
+ * they were: a heal does nothing to a hero at full, and this copy may be old.
  */
-export function changeRecord(kind, base, fn, { read = null, wait = 0 } = {}) {
+export function changeRecord(kind, base, fn, { read = null, wait = 0, sure = [] } = {}) {
   const key = `${kind}/${base.id}`;
   const line = lines.get(key) || { waiting: 0, left: null, last: Promise.resolve() };
   lines.set(key, line);
   line.waiting += 1;
   const turn = line.last.then(async () => {
     try {
-      line.left = await changeNow(kind, read ? await read() : line.left || base, fn, wait);
+      line.left = await changeNow(kind, read ? await read() : line.left || base, fn, wait, sure);
       return line.left;
     } catch (err) {
       if (err.stored) line.left = err.stored;
@@ -917,13 +926,13 @@ const moves = (kind, was, now) => (kind === 'characters'
     || JSON.stringify(was.toGive || null) !== JSON.stringify(now.toGive || null)
   : kind === 'campaigns' && was.day !== now.day);
 
-async function changeNow(kind, base, fn, wait) {
+async function changeNow(kind, base, fn, wait, sure) {
   let from = base;
   for (let tries = 1; ; tries += 1) {
     const next = fn(structuredClone(from));
     try {
       // eslint-disable-next-line no-await-in-loop
-      const out = await db.put(kind, next, from, { check: true, wait });
+      const out = await db.put(kind, next, from, { check: true, wait, sure });
       // With a server it settles this by itself.
       if (db.mode !== 'server' && moves(kind, from, out)) import('./hand.js').then((m) => m.settleHere(kind, out)).catch(() => {});
       // Refused, and then nothing was left to change: `out` is the record that
@@ -940,7 +949,10 @@ async function changeNow(kind, base, fn, wait) {
       err.stored = err.stored || await db.get(kind, base.id, { wait }).catch(() => null);
       if (!err.stored) throw err;
       if (err.status === 409 && tries < 10) { from = err.stored; continue; }
-      if (changedKeys(from, next).every(
+      const mine = changedKeys(from, next);
+      // Nothing to do here, but this copy was old: it is worked out on what is there.
+      if (!mine.length && tries < 10 && sure.some((k) => JSON.stringify(err.stored[k]) !== JSON.stringify(from[k]))) { from = err.stored; continue; }
+      if (mine.every(
         (k) => JSON.stringify(err.stored[k]) === JSON.stringify(next[k]))) return err.stored;
       throw err;
     }
@@ -989,7 +1001,8 @@ export async function compendiumWithCustom(name) {
 
   let custom = [];
   try {
-    custom = await again(() => db.list(store), [300, 900]);
+    // Another name for a spell (core/spellshelf.js) is not a spell.
+    custom = (await again(() => db.list(store), [300, 900])).filter((r) => !r.sameAs);
   } catch {
     // Marked, so that "could not be read" is not taken for "was removed".
     return Object.assign([...base], { partial: true });

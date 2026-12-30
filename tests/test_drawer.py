@@ -312,6 +312,13 @@ class OnlyItsLook(Seated):
         self.assertEqual(self.put("/api/characters/ann", hero("ann", STUFFED)).status, 200)
         self.assertEqual(self.disk("characters", "ann")["inventory"], [PLAIN], "and with no table open")
 
+    def test_a_look_keeps_no_price_field_but_its_own(self):
+        """A price of the true thing on its look would say what it is. Its own, `costCp`, is what the players are told."""
+        look = {**LOOK, "costCp": 1500}
+        res = self.put("/api/characters/ann", hero("ann", {**look, "valueGp": 3417, "listCp": 341700, "rarity": "rare"}), token=self.ann)
+        self.assertEqual(res.status, 200, res.raw)
+        self.assertEqual(self.disk("characters", "ann")["inventory"], [look])
+
     def test_a_change_of_something_else_leaves_the_pack(self):
         self.sandbox.write_record("characters", "ann", hero("ann", PLAIN))
         self.assertEqual(self.put("/api/characters/ann?changed=hp", {"id": "ann", "hp": {"max": 10, "current": 3, "temp": 0}}, token=self.ann).status, 200)
@@ -460,7 +467,32 @@ class TheLook(unittest.TestCase):
             p({ name: 'Flame tongue' }, { ...ring, name: 'Longsword +1', magic: 'Flame Tongue' }), p({ name: 'A cord' }, { name: 'Rope', kind: 'gear' }),
             p(null), p({ name: 'Rope' }, { name: 'Rope', kind: 'gear' }), Object.keys(veil.COVER_WORDS)]);""")
         self.assertEqual(got, [[], [], ["name"], ["name"], [], ["name"], [], ["text"], ["text"], ["tells"], ["tells"], [], ["tells"], ["plain"],
-                               ["name"], ["plain", "tells"], ["plain", "name", "text", "tells"]])
+                               ["name"], ["plain", "tells"], ["plain", "name", "text", "tells", "worth"]])
+
+    def test_a_look_is_worth_what_the_dm_says(self):
+        got = self.rules("""
+          const of = (cover, more = {}) => veil.veiledEntry({ ...ring, ...more }, { name: 'A grey ring', ...cover }, equipment, 'u-1').costCp;
+          const sword = { base: 'Longsword' };
+          say([of({ worthCp: 5000 }), of({}), of({ worthCp: 5000 }, sword), of({}, sword), of({ worthCp: 0 }, sword), of({ worthCp: 1.5 }, sword),
+            veil.tidyCover({ name: ' a ', worthCp: 250 }), veil.tidyCover({ name: 'a', worthCp: -1 }), veil.tidyCover({ name: 'a' })]);""")
+        base = next(r for r in data("compendium/equipment.json")["weapons"] if r["name"] == "Longsword")["costCp"]
+        self.assertEqual(got[:6], [5000, 0, 5000, base, 0, base])
+        self.assertEqual(got[6:], [{"name": "a", "text": "", "worthCp": 250}, {"name": "a", "text": ""}, {"name": "a", "text": ""}])
+
+    def test_a_worth_that_will_not_do(self):
+        got = self.rules("""
+          say([-1, 1.5, 'ten', '250', NaN, 100000001, 250, 0, 100000000, undefined, null].map((worthCp) => veil.coverProblems(ring, { name: 'A grey ring', worthCp })));""")
+        self.assertEqual(got, [["worth"]] * 6 + [[]] * 5)
+
+    def test_sold_as_reads_the_newest_sale_of_that_token(self):
+        got = self.rules("""
+          const { soldAs } = await import(app + 'modes/dm/drawer.js');
+          const sale = (veil, price, more = {}) => ({ type: 'sale', payload: { item: 'A grey ring', price, veil, ...more } });
+          const rec = { veil: 'u-1' };
+          say([soldAs(rec, []), soldAs(rec, null), soldAs(rec, [sale('u-2', '9 GP'), { type: 'sale' }, { type: 'purchase', payload: { veil: 'u-1' } }]),
+            soldAs(rec, [sale('u-1', '9 GP', { day: 3 }), sale('u-1', '7 GP', { day: 5, vendor: "Wick's" }), sale('u-2', '1 GP')]), soldAs(rec, [sale('u-1', '9 GP')]),
+            soldAs({ veil: null }, [{ type: 'sale', payload: { item: 'Rope', veil: null } }])]);""")
+        self.assertEqual(got, [None, None, None, {"price": "7 GP", "day": 5, "vendor": "Wick's"}, {"price": "9 GP", "day": None, "vendor": None}, None])
 
     def test_said_in_its_place(self):
         got = self.rules("""
@@ -538,7 +570,7 @@ class TheLook(unittest.TestCase):
           globalThis.localStorage = globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
           const t = await import(app + 'core/transfer.js');
           const out = [];
-          for (const version of [1, 2, 3, 4, 6]) {
+          for (const version of [1, 2, 3, 4, 7]) {
             const file = t.readFile(JSON.stringify({ format: 'toon-anvil-backup', version, records: { characters: [{ id: 'ann', name: 'Ann', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, classes: [{ class: 'fighter', level: 1 }], inventory: [{ id: 'r', name: 'Rope' }] }],
               ...(version > 2 ? { chests: [{ id: 'c', inventory: [] }] } : {}) }, events: [] }));
             out.push(file.error ? file.error : Object.entries(file.records).filter(([, r]) => r.length).map(([k, r]) => [k, r.length]));
@@ -600,14 +632,16 @@ class AnOlderStore(Screens):
           const names = {}; for (const k of KINDS) names[k] = (await db.list(k)).map((r) => r.name);
           await db.put('drawer', { id: 'mk-1', thing: { name: 'A' } });
           return [db.mode, names, (await db.queryEvents({})).map((e) => e.id), (await db.list('drawer')).map((r) => r.id)]; }""")
-        kinds = serve.KINDS - {"drawer", "scenes"}
-        self.assertEqual(got, ["local", {**{k: [f"One of {k}"] for k in kinds}, "drawer": [], "scenes": []}, ["e1"], ["mk-1"]])
+        new = ("drawer", "scenes", "rules-dm", "rule-counts")
+        kinds = serve.KINDS - set(new)
+        self.assertEqual(got, ["local", {**{k: [f"One of {k}"] for k in kinds}, **{k: [] for k in new}}, ["e1"], ["mk-1"]])
 
     def test_and_one_from_before_there_were_talks(self):
-        """3.11 made the store at 5. It opens at 6 with a place for talks, and all that was in it."""
+        """3.11 made the store at 5. It opens at 7 with a place for talks, and all that was in it."""
         page = self.page(role="dm")
         page.goto(f"{self.base}/manifest.webmanifest")
-        old = sorted(serve.KINDS - {"scenes"})
+        new = ("scenes", "rules-dm", "rule-counts")
+        old = sorted(serve.KINDS - set(new))
         page.evaluate("""(kinds) => new Promise((done, bad) => {
           localStorage.setItem('toonanvil.dataSource', 'local');
           const req = indexedDB.open('toon-anvil', 5);
@@ -627,7 +661,7 @@ class AnOlderStore(Screens):
           const { newScene } = await import('/core/scenes.js'); const scene = newScene({ title: 'At the mill' });
           const made = [await db.add('scenes', scene), await db.add('scenes', { ...scene, title: 'Twice' })];
           return [db.mode, names, (await db.queryEvents({})).map((e) => e.id), made.map((m) => [m.made, m.record.title])]; }""")
-        self.assertEqual(got, ["local", {**{k: [f"One of {k}"] for k in old}, "scenes": []}, ["e1"], [[True, "At the mill"], [False, "At the mill"]]])
+        self.assertEqual(got, ["local", {**{k: [f"One of {k}"] for k in old}, **{k: [] for k in new}}, ["e1"], [[True, "At the mill"], [False, "At the mill"]]])
 
 
 if __name__ == "__main__":

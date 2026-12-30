@@ -3,6 +3,9 @@
  *
  * Every transaction is an event, so the Chronicle can tell your DM that you
  * spent 340 GP on rope and antitoxin and none on armour.
+ *
+ * A player buys here and makes nothing here: every shop is one the DM opened,
+ * in World (dm/shops.js), also when one person plays both.
  */
 
 import { getState, el, inTurn, keeping, sign, toast } from '../../core/store.js';
@@ -12,14 +15,16 @@ import { fmt } from '../../core/dice.js';
 import { tiltWords } from '../../core/tilts.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { offerDice } from '../sheet/extras.js';
-import { fromCopper, toCopper, COIN_CP } from '../../core/rules2024.js';
+import { COIN_CP, fromCopper, subtractCoins, toCopper } from '../../core/rules2024.js';
 import { saveCharacter, go } from '../../app.js';
+import { isVeiled, UNSAID } from '../../core/veil.js';
+import { askSheet } from '../../ui/kit.js';
 import { asPrice, haggleRules, offerFor, repute } from './pricing.js';
 import {
   WAYS, addedAfter, askingPrice, boughtUp, comesBack, haggleDoor, haggleEvent, hereOf, nextCart, purchaseEvent, regardNow, tradeOf, tryHaggle,
 } from './market.js';
 import {
-  SHOP_TYPES, SETTLEMENT, carry, editShelf, loadCatalog, makeShop, onShelf, shopsOf, standing, standingOf,
+  SETTLEMENT, carry, onShelf, shopsOf, standing, standingOf,
 } from './stock.js';
 import { aboutItem } from './describe.js';
 import { askMade, smithy } from './magic.js';
@@ -31,6 +36,7 @@ import {
 import { weatherFor } from '../../core/weather.js';
 import { dataFile } from '../../core/db.js';
 import * as live from '../../core/live.js';
+import { ART, coinArt, itemArt, landScene, scene } from '../../ui/art.js';
 
 export const title = 'Market';
 
@@ -38,7 +44,6 @@ let container = null;
 let shop = null;
 let kept = [];
 let events = [];
-let catalog = null;
 let campaign = null;
 let dmTables = null;
 let books = null;
@@ -46,7 +51,6 @@ let unsubscribe = null;
 
 export async function render(root) {
   container = root;
-  catalog = await loadCatalog();
   campaign = await activeCampaign();
   await readShops();
   if (!dmTables) dmTables = await dataFile('dm-tables.json', null);
@@ -55,14 +59,12 @@ export async function render(root) {
 
   // The DM's Deck turns a region's price dial or moves the party, or the DM
   // accepts a new magic item; an open Market must feel it without a reload.
-  // The shop already on screen keeps its stock: new goods come with a new one.
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe(['campaigns', 'custom-items', 'shops', 'events'], async ({ changes, gap }) => {
     if (container.dataset.rendered !== 'shop') {
       unsubscribe?.(); unsubscribe = null; return;
     }
     if (gap || changes.some((c) => c.kind === 'custom-items')) {
-      catalog = await loadCatalog();
       books = await smithy().catch(() => books);
     }
     if (!gap && !changes.some((c) => ['campaigns', 'shops', 'events'].includes(c.kind))) return;
@@ -102,11 +104,14 @@ const onShow = () => JSON.stringify([kept.map((s) => [s.id, s.name]),
 function draw() {
   container.innerHTML = '';
   container.append(purseBar());
+  // One wide picture at a time: with a stall open, the stall is where you are.
+  const land = campaign && !(shop && ART.shops[2].includes(shop.type)) && landScene(currentRegion(campaign)?.terrain);
+  if (land) container.append(land);
   container.append(whereabouts());
   const open = keptPanel();
   if (open) container.append(open);
   if (shop) container.append(stockPanel());
-  container.append(generatorPanel());
+  if (!kept.length) container.append(noShop());
   const { derived } = getState();
   if (derived) container.append(sellPanel(derived), adjustPanel());
 }
@@ -122,7 +127,7 @@ function coins(currency, copper) {
   const list = held.length && toCopper(currency) === copper ? held
     : fromCopper(copper).split(', ').map((t) => { const [n, c] = t.split(' '); return [c.toLowerCase(), Number(n)]; });
   return el('span', { class: 'coins' }, list.map(([c, n], i) => [
-    i ? ' ' : null, el('span', { class: 'coin', 'data-coin': c }, `${n.toLocaleString()} ${c.toUpperCase()}`)]).flat());
+    i ? ' ' : null, el('span', { class: 'coin', 'data-coin': c }, coinArt(c), `${n.toLocaleString()} ${c.toUpperCase()}`)]).flat());
 }
 
 /** Always in sight: it stays under the bars at the top while you browse. */
@@ -172,40 +177,24 @@ const TRADE = { general: 'Rope, rations and lamp oil', smith: 'Blades, mail and 
   alchemist: 'Potions, acids and oils', arcane: 'Wonders, at a price' };
 const keeps = (s) => [s.vendor && `${s.vendor} at the counter`, SETTLEMENT[s.size]?.label].filter(Boolean).join(', ');
 
-function generatorPanel() {
-  const type = el('select', { 'data-keep': 'market:type' });
-  for (const [k, v] of Object.entries(SHOP_TYPES)) {
-    type.append(el('option', { value: k }, v.label));
-  }
-  const size = el('select', { 'data-keep': 'market:size' });
-  for (const [k, v] of Object.entries(SETTLEMENT)) {
-    size.append(el('option', { value: k, selected: k === 'town' }, v.label));
-  }
-  const body = [el('div', { class: 'find-shop' }, wrap('Shop type', type), wrap('Settlement', size),
-    el('button', { class: `act${shop ? ' ghost' : ''}`, onClick: () => { generate(type.value, size.value); } },
-      'Generate stock'))];
-  if (shop || kept.length) {
-    return el('details', { class: 'more find-fold', 'data-keep': 'market:find', 'data-opened': 'false' },
-      el('summary', {}, 'Look for another shop'), el('div', { class: 'panel rivets' }, body));
-  }
+/** No shop is open. A table waits for its DM; one who plays alone opens it from the DM's seat. */
+function noShop() {
+  const alone = !session.isOpen();
   return el('div', { class: 'panel rivets accent' }, el('span', { class: 'lvl accent' }, 'Market'),
-    el('h3', {}, 'Which shop do you walk into?'), body);
+    scene('empty', 'no-shop'), el('h3', {}, 'No shop is open'),
+    el('p', { class: 'muted' }, alone ? 'Shops are made at the DM\'s desk. You play alone, so that is you as well.'
+      : 'The DM opens the shops. The next one shows here by itself.'),
+    alone ? el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: toTheDesk }, 'Open a shop as the DM')) : null);
 }
 
-function wrap(label, control) {
-  return el('label', { class: 'field' }, label, control);
+/** To the DM's seat, at the shops of the World. */
+async function toTheDesk() {
+  const { openAt } = await import('../dm/shared.js');
+  await session.setLocalRole('dm');
+  openAt('dm-world', { tab: 'shops' });
 }
 
-function generate(typeKey, sizeKey) {
-  shop = makeShop(catalog, typeKey, sizeKey, { campaignId: campaign?.id || null });
-  // A shop on a player's own screen has no DM to say how it regards anybody,
-  // so it keeps nothing back: what nobody could ever be shown is not stock.
-  if (session.isOpen() && !session.isDm()) shop = editShelf(shop, { op: 'holdBack', on: false });
-  toast(`${shop.name} - ${onShelf(shop).length} items in stock`);
-  draw();
-}
-
-/** The shops that are written down: the DM's at a table, your own alone. */
+/** The shops the DM has opened. */
 function keptPanel() {
   if (!kept.length) return null;
   return el('nav', { class: 'open-shops', 'aria-label': 'Open shops' },
@@ -216,25 +205,6 @@ function keptPanel() {
         onClick: () => { shop = s; draw(); },
       }, s.name),
       el('small', {}, TRADE[s.type] || 'Goods of all sorts'))));
-}
-
-async function keepShop() {
-  // Whether the dearest were held back was a choice about the draft, and is not kept with the shop.
-  const { holdBack, ...asStocked } = shop;
-  try { await db.put('shops', asStocked); } catch (err) {
-    toast(String(err.message || err), 'bad'); return;
-  }
-  await readShops();
-  toast(`${shop.name} will be here next time`, 'ok');
-  draw();
-}
-
-async function closeShop() {
-  await db.del('shops', shop.id);
-  toast(`${shop.name} has closed`, 'ok');
-  shop = null;
-  await readShops();
-  draw();
 }
 
 /* ------------------------------------------------------------------ */
@@ -250,18 +220,14 @@ function stockPanel() {
   const { day } = hereOf(campaign);
   const cart = nextCart(shop, day);
   const next = cart === null ? '' : `in ${cart - day} ${cart - day === 1 ? 'day' : 'days'}`;
-  const mine = !session.isOpen() || session.isDm();
-  const isKept = kept.some((s) => s.id === shop.id);
 
   const panel = el('div', { class: 'panel rivets accent stall' });
   panel.append(el('div', { class: 'awning', 'aria-hidden': 'true' }));
+  const front = scene('shops', shop.type);
+  if (front) panel.append(front);
   panel.append(el('div', { class: 'stall-sign' },
     el('h3', {}, shop.name), el('p', {}, keeps(shop) || TRADE[shop.type] || ''),
     next ? el('p', { class: 'stall-cart' }, `Goods come in every ${tradeOf(shop).every} days, next ${next}.`) : null));
-  if (!mine && !isKept) {
-    panel.append(el('p', { class: 'muted' },
-      'This shop is on your screen only. The DM can open one for everybody.'));
-  }
   const step = regard();
   const { raised } = regardNow(shop, events);
   if (step.id !== 'neutral' || raised) {
@@ -291,7 +257,7 @@ function stockPanel() {
     if (withinPurse && within && !(can && n > 0)) continue;
     const short = derived && !can && n > 0 ? shortBy(price - derived.copper) : '';
     body.append(el('tr', { class: n <= 0 ? 'is-gone' : can ? '' : 'is-dear' },
-      el('td', {}, item.name, item.reserve ? el('small', {}, 'From under the counter') : null,
+      el('td', {}, itemArt(item), item.name, item.reserve ? el('small', {}, 'From under the counter') : null,
         n <= 0 && next ? el('small', { 'data-back': comesBack(item) }, whenBack(item, next)) : null,
         n > 0 && boughtUp(demand) ? el('small', { class: 'dearer' }, boughtUp(demand)) : null),
       el('td', {}, [KINDS[item.kind] || item.kind, item.rarity].filter(Boolean).join(', ')),
@@ -299,7 +265,7 @@ function stockPanel() {
       el('td', {}, String(n)),
       el('td', {}, el('button', {
         class: `act small ${can ? '' : 'ghost'}`,
-        disabled: !derived || n <= 0 || !step.sells,
+        disabled: !can || n <= 0 || !step.sells,
         title: !step.sells ? 'You are not served here' : n <= 0 ? 'Sold out' : can ? '' : 'Not enough coin',
         'aria-label': `Buy ${item.name} for ${asPrice(price)}`,
         onClick: () => buy(item, price),
@@ -311,12 +277,6 @@ function stockPanel() {
   }
   table.append(body);
   panel.append(el('div', { class: 'scroll-x' }, table));
-  if (mine) {
-    panel.append(el('div', { class: 'btnrow stall-foot' }, el('button', {
-      class: 'act ghost small', onClick: isKept ? closeShop : keepShop,
-    }, isKept ? 'Close this shop' : 'Keep this shop'),
-    el('span', { class: 'muted' }, isKept ? 'It is kept: its goods and what is sold stay.' : 'Kept, it is still here next time.')));
-  }
   return panel;
 }
 
@@ -374,7 +334,12 @@ async function haggleBy(way) {
   const at = shop.id;
   await readShops();
   if (shop?.id !== at) { draw(); return toast('That shop has closed', 'warn'); }
-  const own = derived.skills[way];
+  let own = derived.skills[way];
+  if (own.next && door().ways[way].open) {
+    // Somebody helps with this one, and it is used up before the dice fall.
+    own = await import('../../ui/components/effects.js').then((m) => m.withHelp(characterId, own)).catch((err) => { toast(String(err.message || err), 'bad'); });
+    if (!own) return null;
+  }
   const { attitude: from, advantage: friend } = door();
   const said = tryHaggle(shop, events, characterId, hereOf(campaign).day, way, own);
   if (!said.ok) {
@@ -382,7 +347,7 @@ async function haggleBy(way) {
     return toast(said.why === 'failed' ? `${WAYS[way]} has failed here today` : 'There is no more haggling here today', 'warn');
   }
   lastCard?.querySelector('.rc-offers')?.remove();
-  const { faces, nat, roll, dc, success, added } = said;
+  const { faces, nat, roll, dc, success, added, lifted } = said;
   const theirs = shop;
   const say = async (done) => {
     const ev = haggleEvent(theirs, characterId, done, campaign);
@@ -392,14 +357,14 @@ async function haggleBy(way) {
   };
   await say(said);
   const up = friend || own.advantage;
-  const r = { faces, nat, mod: own.mod, total: roll, added, advantage: up && !own.disadvantage, disadvantage: !up && own.disadvantage };
+  const r = { faces, nat, mod: own.mod, total: roll, added, lifted, advantage: up && !own.disadvantage, disadvantage: !up && own.disadvantage };
   toast(`${WAYS[way]} ${fmt(r)} vs DC ${dc} - ${
     success ? 'they soften' : way === 'deception' ? 'they see through it' : 'they bristle'}`, success ? 'ok' : 'bad');
   draw();
   const because = tiltWords({ ...own.tilt, up: [...(friend ? ['a friend'] : []), ...(own.tilt?.up || [])] });
-  if (derived.offers.length || because.length || added?.length) {
+  if (derived.offers.length || because.length || added?.length || lifted) {
     const label = `Haggling (${WAYS[way]})`;
-    lastCard = pushRollCard(cardModel({ label, roll: r, extra: `DC ${dc}`, why: because.join(', ') }));
+    lastCard = pushRollCard(cardModel({ label, roll: r, kind: 'skill', floor: own.floor, extra: `DC ${dc}`, why: because.join(', ') }));
     // A die added afterwards writes the same try again with what it came to.
     offerDice(lastCard, { kind: 'skill', label, total: roll, settle: success ? null : async (total) => {
       toast(await say(addedAfter(theirs, said, total, from)) ? 'They soften after all' : 'They still bristle', 'info');
@@ -453,11 +418,16 @@ async function pay(item, priceCp) {
   }
 
   const from = shop;
+  let short = false;
   await saveCharacter((c) => {
+    // As the purse is now: a trade may have emptied it since it was looked at.
+    short = toCopper(c.currency || {}) < priceCp;
+    if (short) return c;
     c.currency = subtractCoins(c.currency || {}, priceCp);
     c.inventory = [...(c.inventory || []), bought];
     return c;
   });
+  if (short) { draw(); toast('Not enough coin', 'bad'); return null; }
   toast(`Bought ${bought.name} for ${asPrice(priceCp)}`, 'ok');
   // Stamped with the campaign's day so the Deck's spending chart has a
   // real x-axis - unstamped, every purchase piled up at day zero.
@@ -466,18 +436,6 @@ async function pay(item, priceCp) {
   await readShops();
   draw();
   return null;
-}
-
-/** Spend copper, making change from larger coins as needed. */
-function subtractCoins(purse, cp) {
-  let remaining = toCopper(purse) - cp;
-  const out = { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 };
-  for (const coin of ['pp', 'gp', 'sp', 'cp']) {
-    const mult = COIN_CP[coin];
-    out[coin] = Math.floor(remaining / mult);
-    remaining -= out[coin] * mult;
-  }
-  return out;
 }
 
 /* ------------------------------------------------------------------ */
@@ -495,14 +453,19 @@ function sellPanel(derived) {
   const row = (item) => {
     const back = offerFor(item, priceModFor(campaign));
     const n = countOf(item);
-    const press = (many, words) => el('button', { class: 'act ghost small',
-      'aria-label': words.replace(' for ', ` ${item.name} for `),
-      onClick: () => sell(item, many, back) }, words);
+    const veiled = isVeiled(item);
+    const press = (many, which) => {
+      const price = asPrice(back * many);
+      return el('button', { class: 'act ghost small', 'aria-label': `Sell ${which}${item.name}${veiled ? ' as it looks' : ''} for ${price}`,
+        onClick: async () => { if (!veiled || await sureOf(item, many, price)) await sell(item, many, back); } },
+      `Sell ${which}${veiled ? 'as it looks ' : ''}for ${price}`);
+    };
+    const says = [veiled ? `${UNSAID}.` : '', veiled && !(back > 0) ? 'It does not look worth anything to a shop.' : ''].filter(Boolean).join(' ');
     return el('li', {},
       el('span', {}, item.name, n > 1 ? el('b', { class: 'pack-count' }, ` ×${n}`) : null,
-        item.equipped ? el('small', {}, 'in use') : null),
-      n > 1 ? el('span', { class: 'pack-sell' }, press(1, `Sell one for ${asPrice(back)}`),
-        press(n, `Sell all for ${asPrice(back * n)}`)) : press(1, `Sell for ${asPrice(back)}`));
+        item.equipped ? el('small', {}, 'in use') : null, says ? el('small', { class: 'pack-unsaid' }, says) : null),
+      veiled && !(back > 0) ? null
+        : n > 1 ? el('span', { class: 'pack-sell' }, press(1, 'one '), press(n, 'all ')) : press(1, ''));
   };
   const list = derived.inventory;
   panel.append(el('ul', { class: 'pack-lines' }, list.slice(0, 8).map(row)));
@@ -513,7 +476,16 @@ function sellPanel(derived) {
   return panel;
 }
 
-/** Coin that came or went with no shop in it: a reward, a bribe, a bet. */
+/** Asked before a thing nobody has named is sold: it goes for its look, and a shop does not give it back. */
+const sureOf = (item, many, price) => askSheet(`Sell ${many > 1 ? `${many} × ` : ''}${item.name}?`, (done) => [
+  el('p', {}, `${UNSAID}. You get ${price}, for what it looks to be. It may be worth more.`),
+  el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(true) }, 'Sell it')], 'Keep it');
+
+/**
+ * Coin that came or went with no shop in it: a reward, a bribe, a bet. At a
+ * table what comes is the DM's to give (Treasure, or a trade), and nobody can
+ * lose more than they have.
+ */
 function adjustPanel() {
   const key = `purse:${getState().characterId}`;         // an amount is meant for one hero
   const amt = el('input', { type: 'number', value: '10', min: '0', 'aria-label': 'How much coin', 'data-keep': key });
@@ -522,19 +494,22 @@ function adjustPanel() {
     coin.append(el('option', { value: c, selected: c === 'gp' }, c.toUpperCase()));
   }
   const by = (way) => () => adjustPurse(way * Math.round(+amt.value * COIN_CP[coin.value]));
-  return el('div', { class: 'purse-adjust' }, el('span', {}, 'Coin from elsewhere'), amt, coin,
-    el('button', { class: 'act ghost small', onClick: by(1) }, 'Gain'),
+  const seated = session.isOpen() && !session.isDm();
+  return el('div', { class: 'purse-adjust' }, el('span', {}, seated ? 'Coin spent elsewhere. What you gain comes from the DM.' : 'Coin from elsewhere'), amt, coin,
+    seated ? null : el('button', { class: 'act ghost small', onClick: by(1) }, 'Gain'),
     el('button', { class: 'act ghost small', onClick: by(-1) }, 'Lose'));
 }
 
 async function adjustPurse(cp) {
   if (!cp) return;
-  const { derived } = getState();
-  const next = Math.max(0, derived.copper + cp);
+  let next = null;
   await saveCharacter((c) => {
-    c.currency = subtractCoins(c.currency || {}, derived.copper - next);
+    const had = toCopper(c.currency || {});
+    next = had + cp;
+    if (next >= 0) c.currency = subtractCoins(c.currency || {}, -cp);
     return c;
   });
+  if (next < 0) { toast('You do not have that much', 'bad'); return; }
   await logAfter('gold_change', stampDay({ delta: cp, total: fromCopper(next) },
     campaign), { campaignId: campaign?.id });
   draw();
@@ -542,16 +517,21 @@ async function adjustPurse(cp) {
 
 let selling = false;
 
-/** Sell `many` of a stack, each for `eachCp`. */
+/**
+ * Sell `many` of a stack, each for `eachCp`. Only what was on the row is sold:
+ * the DM may have said meanwhile what the thing is, and it keeps its id then.
+ */
 async function sell(item, many, eachCp) {
   if (selling) return;
   selling = true;
   let sold = 0;
+  let other = false;
   try {
     await saveCharacter((c) => {
       // As the pack is now: a drop on another screen may have left fewer.
       const mine = (c.inventory || []).find((i) => i.id === item.id);
-      sold = mine ? Math.min(many, countOf(mine)) : 0;
+      other = Boolean(mine) && ((mine.veil ?? null) !== (item.veil ?? null) || offerFor(mine, priceModFor(campaign)) !== eachCp);
+      sold = mine && !other ? Math.min(many, countOf(mine)) : 0;
       if (!sold) return c;
       if (sold < countOf(mine)) mine.qty = countOf(mine) - sold;
       else c.inventory = c.inventory.filter((i) => i !== mine);
@@ -563,9 +543,12 @@ async function sell(item, many, eachCp) {
       const price = asPrice(priceCp);
       const what = `Sold ${sold > 1 ? `${sold} × ` : ''}${item.name} for ${price}`;
       toast(what, 'ok');
-      await logAfter('sale', stampDay({ item: item.name, price, priceCp, qty: sold }, campaign),
+      await logAfter('sale', stampDay({ item: item.name, price, priceCp, qty: sold,
+        // The token says to the DM which thing it was, and nothing to anybody else.
+        ...(isVeiled(item) ? { veil: item.veil } : {}), ...(shop ? { vendor: shop.name, shopId: shop.id } : {}) }, campaign),
         { campaignId: campaign?.id, summary: what });
-    } else toast(`${item.name} is not in your pack any more`, 'warn');
+    } else if (other) toast('It is not as it was. Look again.', 'warn');
+    else toast(`${item.name} is not in your pack any more`, 'warn');
   } finally { selling = false; }
   draw();
 }

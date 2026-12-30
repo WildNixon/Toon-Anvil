@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests.test_words as words
-from tests._harness import QuietHandler, serve
+from tests._harness import QuietHandler, serve, hp_box, hurt
 from tests.test_link import APP, Browser, hero
 
 setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
@@ -67,7 +67,15 @@ class Worker(Browser):
         self.write("data/compendium/feats.json", "[", "[ ")
         self.sent.clear()
         page.evaluate("async () => { await (await navigator.serviceWorker.getRegistration()).update(); }")
-        self.until(page, "async () => (await caches.keys()).join() === 'toon-anvil-v99.0.0'", timeout=60)
+        try:
+            self.until(page, "async () => (await caches.keys()).join() === 'toon-anvil-v99.0.0'", timeout=60)
+        except AssertionError:
+            # Seen once in some thirty full runs, never on its own: say where it stands.
+            self.fail("the update never took over: " + page.evaluate("""async () => { const n = {};
+              for (const v of await caches.keys()) n[v] = (await (await caches.open(v)).keys()).length;
+              const r = await navigator.serviceWorker.getRegistration();
+              return JSON.stringify([n, r.installing?.state, r.waiting?.state, r.active?.state]); }""")
+                + f", {len(self.sent)} answers, the last {self.sent[-3:]}")
         for path in ("core/rng.js", "modes/dm/loot.js", "data/compendium/feats.json"):
             self.assertEqual(self.kept(page, "toon-anvil-v99.0.0", f"/{path}"),
                              (self.app / path).read_text(encoding="utf-8"), path)
@@ -155,7 +163,7 @@ class Asking(words.Screens):
                 self.assertTrue(seen)
 
     def test_nothing_is_asked_twice_or_for_nothing_at_the_start(self):
-        for role, mode in (("player", "sheet"), ("dm", "dm-stage")):
+        for role, mode in (("player", "now"), ("dm", "dm-screen")):
             with self.subTest(mode):
                 asked = self.asked(mode, role=role).asked
                 files = [u for u in asked if not u.startswith("/api/")]
@@ -184,12 +192,13 @@ class Late(words.Screens):
         page.goto(f"{self.base}/#dm-stage")
         page.wait_for_selector("main [data-rendered='dm-stage'] button:visible")
         page.click("#seat")
-        page.wait_for_function("() => document.querySelector('#modehead').innerText.includes('Play')")
+        page.wait_for_function("() => document.querySelector('#modehead').innerText.includes('Now')")
         page.wait_for_timeout(300)
-        self.assertEqual(page.locator("#hp-amount").count(), 0, "the sheet came without its spells")
+        self.assertEqual(page.locator("main .act-bar").count(), 0, "the sheet came without its spells")
         for route in waiting:
             route.fallback()
-        page.wait_for_selector("#hp-amount")
+        page.wait_for_selector("main .act-bar")
+        page.click("#modes [data-place='hero']")
         self.press(page, "Spells", "main")
         self.shows(page, "Magic Missile", "main")
 
@@ -198,8 +207,7 @@ class Late(words.Screens):
         waiting = []
         page.route("**/modes/dm/runner.js", lambda r: waiting.append(r))
         page.goto(f"{self.base}/#sheet")
-        page.fill("#hp-amount", "9")
-        self.press(page, "Damage", "main")
+        hurt(page, 9)
         page.wait_for_timeout(300)
         self.assertEqual(self.hp(), 28)
         page.unroute("**/modes/dm/runner.js")
@@ -212,20 +220,18 @@ class Late(words.Screens):
         lost = self.drop(page, "/modes/dm/runner.js")
         with page.expect_response("**/modes/dm/runner.js"):
             page.goto(f"{self.base}/#sheet")
-            page.wait_for_selector("#hp-amount")
+            page.wait_for_selector(".hero-vitals")
         self.assertTrue(lost)
         page.wait_for_timeout(200)
         page.route("**/modes/dm/runner.js", lambda r: r.abort())
-        page.fill("#hp-amount", "9")
-        self.press(page, "Damage", "main")
+        hurt(page, 9)
         self.came(self.hp, 19)
 
     def test_a_blow_that_could_not_be_worked_out_says_so(self):
         page = self.page(last="kim")
         page.route("**/modes/dm/runner.js", lambda r: r.abort())
         page.goto(f"{self.base}/#sheet")
-        page.fill("#hp-amount", "9")
-        self.press(page, "Damage", "main")
+        hurt(page, 9)
         self.shows(page, "part of the app did not arrive", "#toast")
         self.assertEqual(self.hp(), 28)
 

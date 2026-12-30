@@ -60,7 +60,7 @@ class SpeciesSkills(Screens):
         self.assertEqual(page.locator("#level-guide button:text-is('Skill from Human')").count(), 0)
         self.assertEqual(self.kim()["skills"], ["perception", "insight"])
         self.shoot(page, "class-skills", ".skill-pick:has-text('Survival')")
-        page.click("nav button:text-is('Play')")
+        page.click("#modes [data-place='hero']")
         page.wait_for_selector("button.skill.is-prof:has-text('Survival'):has-text('from Human')")
         self.shoot(page, "sheet", "button.skill:has-text('Survival')")
         self.assertEqual(page.crashed, [])
@@ -72,7 +72,7 @@ class SpeciesSkills(Screens):
         page.wait_for_selector(ELF)
         self.assertEqual(self.offered(page, ELF), ["insight", "perception", "survival"])
         self.came(lambda: self.ticked(page, ELF), ["Insight (already ticked)", "Perception (already ticked)"])
-        self.assertEqual(self.row(page, "Survival"), (False, False, False))
+        self.assertEqual(self.row(page, "Survival"), (False, True, False))     # both class skills are chosen
         self.came(lambda: self.kim().get("choices"), {})
         page.select_option("[data-choice=species] select", "orc")
         self.until(page, "(s) => !document.querySelector(s)", ELF)
@@ -127,7 +127,7 @@ class SpeciesSkills(Screens):
         self.until(page, "() => !/skill/i.test(document.querySelector('#level-guide')?.innerText || '')")
         box = page.locator(".skill-pick", has_text="Arcana")
         self.assertTrue("from Learned" in box.inner_text() and box.locator("input").is_disabled())
-        page.click("nav button:text-is('Play')")
+        page.click("#modes [data-place='hero']")
         page.wait_for_selector("button.skill.is-prof:has-text('Arcana'):has-text('from Learned')")
         self.assertEqual(page.crashed, [])
 
@@ -139,7 +139,7 @@ class SpeciesSkills(Screens):
         self.assertEqual(self.offered(page, ELF), [])
         self.assertIn("Skill from Elf", self.guide(page))
         self.shoot(page, "nothing-left", ELF)
-        page.click("nav button:text-is('Play')")
+        page.click("#modes [data-place='hero']")
         page.wait_for_selector(".choice:has-text('Skill from Elf')", state="attached")
         self.assertIn("The rules give no other skill",
                       page.locator(".choice", has_text="Skill from Elf").first.text_content())
@@ -160,7 +160,7 @@ class SpeciesSkills(Screens):
     def test_a_skill_from_skilled_says_so(self):
         page = self.build(choices={"feat:species": "skilled", "feat:species:pick-1": "Stealth"})
         page.wait_for_selector(".skill-pick:has-text('Stealth'):has-text('from Skilled')")
-        page.click("nav button:text-is('Play')")
+        page.click("#modes [data-place='hero']")
         page.wait_for_selector("button.skill.is-prof:has-text('Stealth'):has-text('from Skilled')")
 
     def test_answered_at_the_table_with_the_forge_closed(self):
@@ -212,7 +212,7 @@ class SpeciesSkills(Screens):
         page.wait_for_selector("#level-guide button:text-is('Religion is taken twice (Skilled: skill or tool 1)')")
         page.wait_for_selector("[data-choice='feat:species:pick-1']:has-text('Religion is taken twice. It counts once.')")
         self.shoot(page, "twice", "#level-guide")
-        page.click("nav button:text-is('Play')")
+        page.click("#modes [data-place='hero']")
         self.assertEqual(self.lines(page), ["Religion is taken twice (Skilled: skill or tool 1)"])
         self.shoot(page, "twice-play", "#still-to-choose .owed")
 
@@ -232,6 +232,6 @@ class SpeciesSkills(Screens):
         page.locator(".choice", has=pick).locator("button:text-is('Choose')").click()
         page.wait_for_selector("#still-to-choose .owed:text-is('1 more skill')")
         self.assertIn("Build does this when the DM opens it.", page.locator("#still-to-choose").inner_text())
-        self.assertEqual(page.locator("nav button:text-is('Build')").count(), 0)
+        self.assertEqual(page.locator("#rb-menu button:text-is('Build')").count(), 0)
         self.shoot(page, "play-owed", "#still-to-choose .owed")
         self.assertEqual(page.crashed, [])

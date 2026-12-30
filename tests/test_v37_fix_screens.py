@@ -52,7 +52,7 @@ class Table(effects.Effects):
         return {k: v for k, v in (self.disk("characters", hid).get("slotState") or {}).items() if v}
 
     def overview(self, page):
-        page.click("main .tabs button:text-is('Overview')")
+        page.click("#modes [data-place='now']")
 
 
 class SoloFight(Table):
@@ -219,6 +219,7 @@ class Giving(Table):
         ann.click(".action-sheet button:text-is('Cast it for nobody here')")
         self.came(self.spent, {"3": 1})
         self.overview(ann)
+        ann.click("#modes [data-place='now']")
         self.shows(ann, "Nobody has your Bless yet.", PANEL)
         self.press(ann, "Give it", PANEL)
         self.shows(ann, "Up to 5", ".give-who")
@@ -502,6 +503,7 @@ class Phones(trades.Trading):
         yes = bob.locator(".trade-one button:text-is('Yes, trade')")
         yes.wait_for()
         self.assertTrue(yes.is_enabled())
+        self.shows(dm, "Ann Vell gives: 1 GP", ".dm-trades")
         self.ask(self.seats["ann"], "change", trade=tid, rev=1, sides={"ann": {"items": [], "coins": {"cp": 1}}})
         self.shows(bob, "This trade was changed a moment ago. Look at both sides again.", ".trade-one")
         self.assertTrue(yes.is_disabled())
@@ -545,7 +547,7 @@ class Phones(trades.Trading):
         self.keep("characters", {**self.disk("characters", "bob"), "effects": [DIE]})
         bob = self.phone("bob")
         bob.set_viewport_size({"width": 320, "height": 700})
-        bob.get_by_role("tab", name="Overview").click()
+        bob.click("#modes [data-place='hero']")
         bob.click("main .is-init")
         bob.wait_for_selector("#rollcards button")
         self.ask(self.seats["ann"], "offer", **{"from": "ann", "to": "bob", "give": {"coins": {"gp": 1}}})
@@ -554,7 +556,9 @@ class Phones(trades.Trading):
         self.assertTrue(bob.evaluate("""() => { const b = document.querySelector('#rollcards button'); const r = b.getBoundingClientRect();
           return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }"""))
         self.press(bob, "Later")
-        self.until(bob, "() => getComputedStyle(document.querySelector('#rollcards')).bottom === '72px'")
+        # Put off is not gone: a small number stays, and the rolls stand above it too.
+        self.shows(bob, "1 waiting", ".card-up")
+        self.assertLessEqual(bob.evaluate("() => document.querySelector('#rollcards').getBoundingClientRect().bottom - document.querySelector('.card-up').getBoundingClientRect().top"), 0)
 
 
 class Desk(Screens):
@@ -588,7 +592,7 @@ class OwnDevice(Screens):
         page.evaluate("""async (rows) => { const { db } = await import('/core/db.js'); for (const [k, r] of rows) await db.put(k, r); }""",
                       [["campaigns", CAMPAIGN], ["characters", trades.ANN], ["characters", trades.BOB], ["trades", t]])
         page.reload()
-        page.get_by_role("tab", name="Inventory").click()
+        page.click("#modes [data-place='pack']")
         page.wait_for_selector(".trades .trade-card")
         self.assertEqual(page.locator(".trade-card button").all_inner_texts(), ["Call it off"])
         page.click(".trade-card button")

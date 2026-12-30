@@ -14,7 +14,7 @@
  * this screen simply does not offer it.
  */
 
-import { getState, sources, el, keeping, toast } from '../../core/store.js';
+import { classNamed, getState, sources, el, keeping, toast } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { wholeLog } from '../../core/events.js';
@@ -33,6 +33,7 @@ import { mapView, mapIdle, mapTrail, openPin } from '../../ui/map.js';
 import { boardPanel, claimedIds } from './board.js';
 import { standsOn } from '../dm/runner.js';
 import { knownPanel, readKnown } from './known.js';
+import { wordsPanel } from '../../ui/words.js';
 import { notesPanel, questsPanel, readNotes, shownEvents, wantedOnTable } from './notes.js';
 // The fight and the dice live in one place, because the sheet carries them
 // too - see components/liveside.js.
@@ -40,6 +41,7 @@ import {
   LIVE_KINDS, refreshLive, liveMap, liveRecord, liveCampaign, turnBanner,
   fightPanel, dicePanel, refreshFeeds, fightIsOn, lookAt, liveMaps, tableMapId, fightAsks, talkPanel,
 } from '../../ui/components/liveside.js';
+import { conditionArt, landScene, scene } from '../../ui/art.js';
 
 export const title = 'Table';
 
@@ -175,6 +177,7 @@ function paint() {
   if (known) cols.append(known);
   const notes = notesPanel(liveCampaign(), draw);
   if (notes) cols.append(notes);
+  if (session.isOpen() && !session.isDm()) cols.append(el('div', { class: 'panel rivets' }, el('h3', {}, 'Words'), wordsPanel()));
   container.append(cols);
 }
 
@@ -192,7 +195,7 @@ function worldPanel() {
   const region = currentRegion(campaign);
   const sky = region && weatherFor(skies, { seed: campaign.seed, day: campaign.day, region });
   const [date, known] = todayWords(campaign);
-  const box = el('div', { class: 'world' });
+  const box = el('div', { class: 'world' }, landScene(region?.terrain));
   box.append(el('div', { class: 'world-where' },
     el('strong', { class: 'world-place' }, region?.name || campaign.name),
     el('span', {}, `${date}${sky ? `. ${sky.summary}` : ''}`), known ? el('span', { class: 'world-known' }, known) : null,
@@ -247,7 +250,7 @@ function heroesPanel() {
 
   const box = el('section', { class: 'party-heroes', 'aria-label': 'The party' });
   if (!party.length) {
-    box.append(el('div', { class: 'panel rivets' }, el('h3', {}, 'No heroes yet'),
+    box.append(el('div', { class: 'panel rivets' }, scene('empty', 'no-party'), el('h3', {}, 'No heroes yet'),
       el('p', { class: 'muted' }, 'Each one appears here as its player picks it.')));
     return box;
   }
@@ -265,7 +268,7 @@ function heroesPanel() {
   return box;
 }
 
-const lineOf = (c) => (c.classes || []).map((k) => `${String(k.class || '').replace(/^./, (x) => x.toUpperCase())} ${k.level}`).join(' / ');
+const lineOf = (c) => (c.classes || []).map((k) => `${classNamed(k.class)} ${k.level}`).join(' / ');
 
 function heroCard(character, { own, up }) {
   const d = sheet(character);
@@ -288,7 +291,7 @@ function heroCard(character, { own, up }) {
   el('footer', {},
     el('span', { class: 'hero-ac' }, 'AC ', el('strong', {}, String(d.ac))),
     player ? el('span', { class: 'hero-player' }, own ? 'You' : player.name) : null),
-  state.length ? el('ul', { class: 'hero-state' }, state.map((s) => el('li', {}, s))) : null);
+  state.length ? el('ul', { class: 'hero-state' }, state.map((s) => el('li', {}, conditionArt(s), s))) : null);
   if (player?.colour) card.querySelector('.hero-player').style.setProperty('--seat', player.colour);
   return card;
 }

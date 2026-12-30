@@ -196,11 +196,17 @@ export function parseStatblock(text, meta = {}) {
 
   const crText = labelled(src, 'challenge', 'cr');
   const cr = parseCr(crText);
-  const xp = crText ? firstInt(/XP\s*([\d,]+)/i.exec(crText)?.[1]) : null;
+  const xp = crText ? firstInt(/([\d,]+)\s*XP\b/i.exec(crText)?.[1]?.replace(/,/g, '')
+    ?? /XP\s*([\d,]+)/i.exec(crText)?.[1]?.replace(/,/g, '')) : null;
   const pbMatch = crText ? /PB\s*\+?(\d+)/i.exec(crText) : null;
 
   const typeLine = src.split('\n')[1] || '';
   const typeMatch = /(tiny|small|medium|large|huge|gargantuan)\s+([a-z]+)/i.exec(typeLine);
+
+  // "Saving Throws Dex +5, Wis +3" is a line of its own in the older form.
+  for (const [, k, n] of (labelled(src, 'saving throws', 'saves') || '').matchAll(/\b(str|dex|con|int|wis|cha)\w*\s*([+-]\s*\d+)/gi)) {
+    if (abilities[k.toLowerCase()]) abilities[k.toLowerCase()].save = Number(n.replace(/\s+/g, ''));
+  }
 
   const record = {
     id: slug(name),
@@ -239,6 +245,11 @@ export function parseStatblock(text, meta = {}) {
     const start = s.at + (s.re.exec(src)?.[0].length || 0);
     const end = i + 1 < found.length ? found[i + 1].at : src.length;
     record[s.key] = parseEntries(src.slice(start, end));
+  }
+  if (!found.some((s) => s.key === 'traits')) {
+    // The older form has no word over them: they stand between the challenge and the actions.
+    const top = /^[ \t]*(?:challenge(?: rating)?|cr)\b[^\n]*\n/im.exec(src);
+    if (top) record.traits = parseEntries(src.slice(top.index + top[0].length, found.find((s) => s.at > top.index)?.at ?? src.length));
   }
 
   // Coverage: the fields that make a statblock usable, not every field.
@@ -385,8 +396,9 @@ export function parseSpell(text, meta = {}) {
 }
 
 function labelledSpell(src, label) {
-  const re = new RegExp(`${label}\\s*:?\\s*([^\\n]+)`, 'i');
-  const m = re.exec(src);
+  // At the head of a line first: "Range" is also the beginning of "Ranger".
+  const m = new RegExp(`^[ \\t*_-]*${label}\\b[ \\t]*:?\\s*([^\\n]+)`, 'im').exec(src)
+    || new RegExp(`\\b${label}\\b\\s*:?\\s*([^\\n]+)`, 'i').exec(src);
   return m ? clean(m[1]) : null;
 }
 
@@ -447,6 +459,35 @@ export function containerCheck(kind, text, name) {
     }
   }
   return null;
+}
+
+/**
+ * What the reader of PDFs made of an entry, when it did.
+ *
+ * It has the page before it: which words are bold, and where a column ends. Its
+ * text, read once more here, loses what only the looks said. A creature is of use
+ * with its armour and hit points; all that the page did not give is named.
+ */
+function fromReader(kind, block, meta) {
+  const r = block?.record;
+  if (!r || !clean(r.name)) return null;
+  const has = {
+    monster: r.ac !== null && r.ac !== undefined && r.hp !== null && r.hp !== undefined && Array.isArray(r.actions),
+    'magic-item': Boolean(clean(r.text)) && Boolean(r.rarity || r.kind),
+    spell: typeof r.level === 'number' && Boolean(r.castingTime || r.range),
+  }[kind];
+  if (!has) return null;
+  const missing = block.missing || [];
+  return {
+    ok: true, kind, record: { ...r, source: meta.source || r.source || null, custom: true },
+    coverage: missing.length ? Math.max(0, 1 - missing.length / 6) : 1, missing, warnings: [],
+  };
+}
+
+/** One entry of a book that was read: {title, text, page, record?, missing?}. */
+export function parseBlock(kind, block, meta = {}) {
+  const norm = String(kind || '').replace(/_/g, '-');
+  return fromReader(norm, block, meta) || parseContent(kind, block.text, { name: block.title, ...meta });
 }
 
 /** Route a block to the right parser. */

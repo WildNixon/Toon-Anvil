@@ -28,6 +28,7 @@ import { weatherFor } from '../../core/weather.js';
 import { standingTone, standingWords } from '../../core/regard.js';
 import { again, db, dataFile, listTogether } from '../../core/db.js';
 import * as fightside from './fightside.js';
+import * as checkside from './checkside.js';
 
 // One copy of the world, shared by every screen showing it. Two modules
 // each holding their own would drift the moment one refreshed and the
@@ -94,17 +95,20 @@ export async function refreshLive(news = null) {
   // and the shell goes on asking.
   const heroes = listTogether('characters')
     .then((list) => setState({ characters: list }), () => {});
+  // A check the DM asks for, before anything below ends this early. It says
+  // itself which news is worth a read, and never throws.
+  const checks = checkside.readChecks(news);
   // A hero alone changes nothing below. A table can: it decides who may see.
   if (news && !news.gap && news.changes?.length && !staleSince
-    && news.changes.every((c) => ['characters', 'events'].includes(c.kind))) { await heroes; return; }
+    && news.changes.every((c) => ['characters', 'events'].includes(c.kind))) { await Promise.all([heroes, checks]); return; }
   // A turn of the talk is no news of the fight, the world or the map.
   if (news && !news.gap && news.changes?.length && !staleSince
-    && news.changes.every((c) => ['characters', 'events', 'scenes'].includes(c.kind))) { await Promise.all([heroes, readTalk()]); return; }
+    && news.changes.every((c) => ['characters', 'events', 'scenes'].includes(c.kind))) { await Promise.all([heroes, checks, readTalk()]); return; }
   // Lost is not gone: the last world stays, and is asked for again.
   const lost = (err) => { if (!err?.refused) askAgain(); };
   // Together, because none of them needs the answer of another.
   const talks = !news || news.gap || !news.changes?.length || news.changes.some((c) => TALK_NEWS.includes(c.kind));
-  await Promise.all([heroes, readFight(), talks ? readTalk() : null,
+  await Promise.all([heroes, checks, readFight(), talks ? readTalk() : null,
     activeCampaign().then((c) => { campaign = c; }, lost),
     dmTables ? null : dataFile('dm-tables.json', null).then((t) => { dmTables = t; }, () => {})]);
   // The DM put another map on the table: everybody goes there.
@@ -204,6 +208,12 @@ export const liveCampaign = () => campaign;
 export const liveMap = () => mapRecord;
 /** The redacted encounter itself, for screens that need its combatants. */
 export const liveRecord = () => record;
+/**
+ * The same with each hero as they are saved. A hit on a hero is saved in the
+ * hero and does not send the fight again, so the fight itself is behind.
+ */
+export const fightAsItIs = () => (runner && record ? { ...record, combatants: (record.combatants || [])
+  .map((c) => ({ ...c, ...runner.savedNumbers(c, getState().characters, sources()) })) } : record);
 /** Is there a fight worth showing at all? */
 export const fightIsOn = () => !!(record?.started
   || (record?.combatants || []).length);
@@ -239,18 +249,21 @@ export function turnBanner() {
 }
 
 /**
- * Does the fight want this player's hands now: their turn, or a save the DM
- * asked of them? A narrow screen puts the fight above the hero for both.
+ * Does the table want this player's hands now: their turn, a save the DM
+ * asked of them in the fight, or a check the DM asked for, fight or none? A
+ * narrow screen puts that above the hero.
  */
-export const fightWantsYou = () => isMyTurn() || fightside.isAsked(record);
+export const fightWantsYou = () => isMyTurn() || fightside.isAsked(record) || checkside.wantsCheck();
 
 /**
- * What the fight says to this seat, for a screen with no rail: a save that
- * is asked, and that they are next. Empty when it says nothing.
+ * What the DM asks of this seat, for a screen with no rail: a check, fight or
+ * none, and in a fight a save that is asked and that they are next. Empty
+ * when nothing is asked.
  */
 export function fightAsks(redraw) {
-  if (!session.isOpen() || session.isDm() || !fightIsOn()) return [];
-  return [...fightside.savePanels(record, redraw), fightside.onDeck(record)].filter(Boolean);
+  if (!session.isOpen() || session.isDm()) return [];
+  return [...checkside.checkPanels(redraw),
+    ...(fightIsOn() ? [...fightside.savePanels(record, redraw), fightside.onDeck(record)] : [])].filter(Boolean);
 }
 
 export function fightPanel(redraw) {
@@ -346,14 +359,10 @@ export function clockStrip() {
 /**
  * The rail: the whole live table, folded, for the side of a sheet.
  *
- * Returns elements in DOM order. The CALLER must append them AFTER its own
- * content - the gym reads the first `main input[type=number]` as the damage
- * field and uses "Adjust HP" to know the sheet is loaded, so nothing may
- * come before the character. On a phone the fight belongs at the top when
- * it is your turn, and that reordering is done in CSS with `order`, never
- * by moving these ahead in the document.
+ * Returns elements in the order of the document. `now`: for the Now screen,
+ * where the place they are in stands open while nobody fights.
  */
-export function railPanels(redraw, { act = null } = {}) {
+export function railPanels(redraw, { act = null, now = false } = {}) {
   const out = [];
   // The table panels exist only when there is a table. Solo play still gets
   // the rail for its own roll history: that panel needs no server, and the
@@ -364,9 +373,9 @@ export function railPanels(redraw, { act = null } = {}) {
   if (atTable) {
     const banner = turnBanner();
     if (banner) out.push(banner);
-    // A save the DM asked for comes before everything: the whole table is
-    // waiting on it. Then, a turn early, that you are next.
-    if (fightIsOn()) out.push(...fightAsks(redraw));
+    // What the DM asks for comes before everything: the whole table is
+    // waiting on it. A check, fight or none; a save; then, a turn early, that you are next.
+    out.push(...fightAsks(redraw));
     // The act bar goes directly under the banner and ABOVE the initiative
     // order: the banner says it is your turn, so the next thing on the
     // screen should be how to take it. Not folded - a turn you have to open
@@ -382,7 +391,7 @@ export function railPanels(redraw, { act = null } = {}) {
     const said = talkPanel(redraw);
     if (said) out.push(said);
     const world = worldStrip();
-    if (world) out.push(fold('The world', world, false));
+    if (world) out.push(fold('The world', world, now && !fightIsOn()));
     if (fightIsOn()) {
       out.push(fold('The fight', fightPanel(redraw), true));
       out.push(fold('Dice', dicePanel(), true));

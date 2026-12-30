@@ -11,9 +11,10 @@ import { el, cap, inWords } from '../core/store.js';
 import { derive } from '../core/derive.js';
 import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, slug, spellName } from '../core/rules2024.js';
 import {
-  ACTION_TYPES, EFFECT_TYPES, SUBSTITUTION_SCOPES, describeEffect, effectProblems,
+  ACTION_TYPES, EFFECT_TYPES, HELP_GIVES, HELP_LASTS, HELP_WHEN, SUBSTITUTION_SCOPES, describeEffect, effectProblems,
 } from './effects.js';
 import { settleNumbers } from './rules.js';
+import { helpPlays } from '../sim/executable.js';
 
 const DAMAGE = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing',
   'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
@@ -39,7 +40,9 @@ const LABELS = {
   expectedDamage: 'Damage on average', dice: 'Dice', damageType: 'Type of damage', oncePerTurn: 'Only once a turn',
   trigger: 'It counts on', range: 'Critical from', mode: 'Way of moving', value: 'Feet', kind: 'In', values: 'Which ones',
   on: 'On', natRange: 'When the d20 shows', byLevel: 'Spells by level', entries: 'Results', options: 'Ways it can stand',
-  rollTable: 'Table', response: 'What it does',
+  rollTable: 'Table', response: 'What it does', replaces: 'In place of the pool of that name that the class has',
+  gives: 'What the friends get', amount: 'How much', to: 'How many friends', feet: 'Within this many feet', when: 'When it happens', lasts: 'How long it lasts',
+  react: "It takes the hero's Reaction", once: 'Only on the first hit of each turn', self: 'The hero gets it too', conc: 'Only while the hero concentrates on it',
 };
 const labelOf = (field, kind, type) => (kind === 'rollMode' ? 'The hero rolls with'
   : field === 'value' && type === 'ability_set' ? 'The score'
@@ -51,8 +54,16 @@ const HELP = {
   options: 'One on each line. A hero starts with the first',
   byLevel: 'One level on each line, such as 3: Magic Missile, Shield',
   natRange: 'One number, or some with a comma between them', on: 'Such as Stealth checks',
+  amount: 'Such as 1d6 + cha. For a number that grows: 1d8, 10: 1d10, 18: 1d12', to: 'A number, a sum such as pb, or the word all',
   range: '19 means on 19 and 20', cost: 'Using it takes this from the pool',
 };
+/** [[3, '1d8'], [10, '1d10']] as it is typed, "1d8, 10: 1d10", and back. */
+export const growsWords = (v) => (Array.isArray(v) ? v.map(([l, n], i) => (i ? `${l}: ${n}` : n)).join(', ') : v ?? '');
+export function readGrows(text, first = 1) {
+  const parts = String(text).split(',').map((s) => s.trim()).filter(Boolean);
+  if (parts.length < 2) return parts[0];
+  return parts.map((p, i) => { const m = /^(?:level )?(\d{1,2})\s*:\s*(.+)$/i.exec(p); return m ? [Number(m[1]), m[2]] : [i ? NaN : first, p]; });
+}
 const WIDE = new Set(['damageTypes', 'conditions', 'conditionsLower', 'scopeList', 'profValues', 'text', 'spellTable',
   'tableEntries', 'toggleOptions']);
 
@@ -69,6 +80,8 @@ export function whatItHas(brew, sources) {
   const base = at20([], null);
   const own20 = base.features.flatMap((f) => f.effects || []);
   return {
+    // What a class of the table's own has by level.
+    columns: (sources.classes || []).find((c) => c.id === brew.class)?.columns || [],
     classPools: base.resources.map((r) => r.name),
     pools: [...new Set([...base.resources, ...of('resource')].map((r) => r.name))],
     toggles: [...base.toggles, ...of('toggle')],
@@ -100,7 +113,7 @@ export function ruleLine(effect, have) {
 /** What the sheet does not do with this rule, in words, or null. */
 export function idleWords(e, have) {
   if (!EFFECT_TYPES[e.type]) return 'This kind of rule cannot be changed here';
-  if (e.requiresToggle && !stanceWords(e.requiresToggle, have)) return 'It waits for a stance that this subclass does not have, so it does nothing';
+  if (e.requiresToggle && !stanceWords(e.requiresToggle, have)) return `It waits for a stance that this ${have.called || 'subclass'} does not have, so it does nothing`;
   switch (e.type) {
     case 'proficiency': {
       if (e.kind === 'tool' && have.tools) return null;
@@ -115,8 +128,9 @@ export function idleWords(e, have) {
     }
     case 'action_option': return e.cost?.resource && !have.pools.includes(e.cost.resource)
       ? `There is no pool called ${e.cost.resource}, so using it costs nothing` : null;
-    case 'resource': return have.classPools.includes(e.name)
-      ? `This class has ${e.name} already, so the sheet would show it twice` : null;
+    case 'resource': return have.classPools.includes(e.name) && !e.replaces
+      ? `This class has ${e.name} already, so the sheet would show it twice` : e.replaces && !have.classPools.includes(e.name)
+      ? `This class has no pool called ${e.name}, so it is a new one` : null;
     case 'trigger':
       if (e.on !== 'nat_roll') return 'The sheet only acts on the d20 of an attack, so this does nothing';
       return have.tables.length ? null : 'This subclass has no table to roll on yet. Add one';
@@ -124,6 +138,11 @@ export function idleWords(e, have) {
       const odd = Object.values(e.byLevel || {}).flat().filter((n) => !have.spells.has(spellName(n)));
       return odd.length && have.spells.size
         ? `Not in the book that comes with the app: ${inWords(odd.slice(0, 5))}. The sheet shows only the name` : null;
+    }
+    case 'friend_help': {
+      const only = 'The sheet does nothing with it. It counts in the test fights of "Measure balance" and "Balance all"';
+      if (e.gives === 'move') return 'The test fights have no map, so a move counts for nothing there, and the sheet does nothing with it';
+      return e.cost?.resource && !have.pools.includes(e.cost.resource) ? `There is no pool called ${e.cost.resource}, so in the test fights it never happens` : only;
     }
     default: return null;
   }
@@ -204,9 +223,14 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
   const said = el('p', { class: 'rule-live', role: 'status' });
   const idle = el('p', { class: 'is-idle fine' });
 
+  /** The columns of the class that this field may name. */
+  const columnHelp = (field) => {
+    const some = (have.columns || []).filter((c) => (field === 'max' ? c.kind === 'number' : /^dic?e$/.test(field) && c.kind === 'die')).map((c) => c.key);
+    return some.length ? `Of this class: ${some.join(', ')}` : '';
+  };
   const wrongs = () => {
     const out = new Map(Object.entries(typed.wrong || {}));
-    for (const p of effectProblems(e)) if (!out.has(p.field)) out.set(p.field, p.say);
+    for (const p of effectProblems(e, have.columns)) if (!out.has(p.field)) out.set(p.field, p.say);
     if (e.type === 'toggle' && !String(e.name || '').trim()) out.set('name', 'Give it a name');
     if (e.type === 'roll_table' && !String(e.name || '').trim()) out.set('name', 'Give it a name');
     if (e.type === 'toggle' && e.options.length === 1) out.set('options', 'Write at least two ways it can stand');
@@ -216,10 +240,16 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
     const bad = wrongs();
     for (const [field, { control, note }] of slots) {
       const say = bad.get(field);
-      note.textContent = say || HELP[field] || '';
+      note.textContent = say || [HELP[field], columnHelp(field)].filter(Boolean).join('. ') || '';
       note.className = say ? 'is-wrong' : 'muted';
       if (say) control.setAttribute('aria-invalid', 'true'); else control.removeAttribute('aria-invalid');
     }
+    // Types of damage are asked where Resistance is given, and nowhere else.
+    if (e.type === 'friend_help') { const types = slots.get('types')?.control.parentElement; if (types) types.hidden = e.gives !== 'half' && e.when !== 'hurt';
+      const once = said.closest('.rule-form')?.querySelector(`[data-keep="rule:${id}:once"]`)?.closest('label');
+      if (once) once.hidden = e.when !== 'hit' && e.gives !== 'damage';
+      // What no fight plays at that moment cannot be chosen, but for what stands there already.
+      for (const o of slots.get('when')?.control.querySelectorAll('option') || []) o.disabled = e.gives !== 'move' && !helpPlays({ ...e, when: o.value }) && o.value !== e.when; }
     said.textContent = bad.size ? 'Not finished yet. See the notes beside the fields.' : ruleLine(e, have);
     idle.textContent = bad.size ? '' : idleWords(e, have) || '';
     idle.hidden = !idle.textContent;
@@ -233,7 +263,7 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
   const select = (options, value, onPick, attrs = {}) => {
     const known = options.some(([k]) => k === (value ?? ''));
     return el('select', { ...attrs, onChange: (ev) => onPick(ev.target.value) },
-      (known ? options : [...options, [value, `${value} (not in this subclass)`]])
+      (known ? options : [...options, [value, `${value} (not in this ${have.called || 'subclass'})`]])
         .map(([k, label]) => el('option', { value: k, selected: k === (value ?? '') }, label)));
   };
   const input = (attrs, onType) => el('input', { type: 'text', autocomplete: 'off', ...attrs,
@@ -275,6 +305,11 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
       case 'ability?': return opt(ABILITY, field === 'ability' ? 'The best the hero has' : 'None');
       case 'damageType?': return opt(pairs(DAMAGE), 'The same as the weapon');
       case 'recharge': return opt([['short', 'A short or long rest'], ['long', 'A long rest']]);
+      case 'helpGives': return opt(Object.entries(HELP_GIVES));
+      case 'helpWhen': return opt(Object.entries(HELP_WHEN));
+      case 'helpLasts': return select([['', 'As usual for it'], ...Object.entries(HELP_LASTS)], e.lasts, (v) => set('lasts', v || undefined));
+      case 'helpTo': return input({ value: e.to ?? '', autocapitalize: 'off' }, (v) => set('to', /^\d+$/.test(v.trim()) ? Number(v) : /^all$/i.test(v.trim()) ? 'all' : v.trim() || undefined));
+      case 'grows': return input({ value: growsWords(e[field]), autocapitalize: 'off', spellcheck: 'false' }, (v) => set(field, readGrows(v, Array.isArray(form.before?.[field]) ? form.before[field][0][0] : 1)));
       case 'actionType': return opt(Object.entries(ACTION_TYPES));
       case 'trigger': return opt(Object.entries(TRIGGERS));
       case 'reactionTrigger': return opt(Object.entries(REACTS), e[field] ? null : 'Choose one');

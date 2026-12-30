@@ -204,7 +204,7 @@ class Materials(unittest.TestCase):
     def test_which_one_goes(self):
         got = rules("""
           const part = (id) => mat.materialsFor(spell(id))[0];
-          const find = (id, ...pack) => { const f = mat.findMaterial(pack.map(([name, kind, qty, more]) => ({ name, kind, qty, ...more })), part(id)); return f && [f.index, f.units, f.worth]; };
+          const find = (id, ...pack) => { const f = mat.findMaterial(pack.map(([name, kind, qty, more]) => ({ name, kind, qty, ...more })), part(id)); return f && [f.index, f.units, f.worth, ...f.more.map((m) => [m.index, m.units])]; };
           const gp = (valueGp) => ({ valueGp });
           say([
             find('revivify', ['Diamond', 'gem', 1, gp(5000)], ['Diamond', 'gem', 1], ['Diamonds', 'gem', 1, gp(300)]),
@@ -220,7 +220,106 @@ class Materials(unittest.TestCase):
             find('identify', ['Pearl', 'gem', 0, gp(100)]),
             find('identify', ['Mother-of-pearl comb', 'gear', 1, { costCp: 10000 }]),
           ]);""")
-        self.assertEqual(got, [[2, 1, 30000], [0, 1, None], None, None, [0, 4, 3000], None, None, [0, 1, 5000000], [0, 1, 100000], [1, 1, 50000], None, [0, 1, 10000]])
+        self.assertEqual(got, [[2, 1, 30000], [0, 1, None], None, None, [0, 4, 3000], [0, 3, 3000, [1, 1]], None, [0, 1, 5000000], [0, 1, 100000], [1, 1, 50000], None, [0, 1, 10000]])
+
+    PILES = """
+      const dust = (id, qty, valueGp, more) => ({ id, name: 'Diamond Dust', kind: 'gem', qty, ...(valueGp ? { valueGp } : {}), ...more });
+      const find = (id, pack) => { const f = mat.findMaterial(pack, mat.materialsFor(spell(id))[0]); return f && [f, ...f.more].map((h) => [h.entry.id, h.units, h.worth]); };
+    """
+
+    def test_small_heaps_are_added_together(self):
+        """Stoneskin: "diamond dust worth 100+ GP". The price is asked of the stuff, not of one pouch of it."""
+        got = rules(self.PILES + """
+          say([
+            [dust('a', 1, 60), dust('b', 1, 50)],
+            [dust('a', 1, 40), dust('b', 1, 40), dust('c', 1, 30)],
+            [dust('a', 5, 30.5, { qty: 2 }), dust('b', 9, 10)],
+            [dust('a', 1, 40), dust('b', 1, 40), dust('c', 1, 90)],
+            [dust('dear', 1, 95), dust('small', 3, 10)],
+            [dust('a', 1, 40), dust('b', 1, 40)],
+            [dust('a', 1, 60), dust('b', 9)],
+            [dust('a', 1, 60), dust('b', 0, 60)],
+            [dust('a', 1, 60), dust('b', 1, 60), dust('c', 1, 100)],
+          ].map((pack) => find('stoneskin', pack)));""")
+        self.assertEqual(got[:4], [
+            [["a", 1, 6000], ["b", 1, 5000]],
+            [["a", 1, 4000], ["b", 1, 4000], ["c", 1, 3000]],
+            [["a", 1, 3050], ["b", 7, 1000]],
+            [["b", 1, 4000], ["c", 1, 9000]]], "the cheapest first, and nothing goes that could have stayed")
+        self.assertEqual(got[4], [["dear", 1, 9500], ["small", 1, 1000]])
+        self.assertEqual(got[5], None, "together they are short")
+        self.assertEqual(got[6], [["b", 1, None]], "one nobody knows the worth of goes alone, as before, and never in a sum")
+        self.assertEqual(got[7], None)
+        self.assertEqual(got[8], [["c", 1, 10000]], "one that is enough goes before any sum")
+
+    def test_things_asked_for_by_the_number_in_two_entries(self):
+        got = rules("""
+          const thing = (id, name, qty, valueGp) => ({ id, name, kind: 'gear', qty, valueGp });
+          const lore = mat.materialsFor(spell('legend-lore')).find((p) => p.n === 4);
+          const ring = mat.materialsFor(spell('warding-bond'))[0];
+          const find = (part, ...pack) => { const f = mat.findMaterial(pack, part); return f && [f, ...f.more].map((h) => [h.entry.id, h.units]); };
+          say([find(lore, thing('a', 'Ivory Strips', 3, 50), thing('b', 'Ivory Strip', 2, 60)), find(lore, thing('a', 'Ivory Strips', 3, 50), thing('b', 'Ivory Strip', 5, 49)),
+            find(ring, thing('a', 'Platinum Ring', 1, 50), thing('b', 'Platinum Ring', 1, 80)), find(ring, thing('a', 'Platinum Ring', 1, 50))]);""")
+        self.assertEqual(got, [[["a", 3], ["b", 1]], None, [["a", 1], ["b", 1]], None])
+
+    def test_one_thing_is_still_one_thing(self):
+        """Revivify: "a diamond worth 300+ GP". Two of 150 GP are not one."""
+        got = rules(self.PILES + """
+          const gem = (id) => ({ id, name: 'Diamond', kind: 'gem', qty: 1, valueGp: 150 });
+          say([find('revivify', [gem('a'), gem('b')]), find('revivify', [{ ...gem('a'), qty: 2 }])]);""")
+        self.assertEqual(got, [None, None])
+
+    def test_a_look_is_never_part_of_a_sum(self):
+        got = rules(self.PILES + """
+          const look = { veil: 'u-0123456789abcdef' };
+          say([find('stoneskin', [dust('a', 1, 60), dust('b', 1, 60, look)]), find('stoneskin', [dust('a', 1, 60), dust('b', 1, 60)])]);""")
+        self.assertEqual(got, [None, [["a", 1, 6000], ["b", 1, 6000]]])
+
+    def test_both_heaps_go_and_both_come_back(self):
+        got = rules(self.PILES + """
+          const owed = await import(app + 'core/owed.js');
+          const h = hero('wizard', 9, { inventory: [dust('a', 1, 30), { id: 'r', name: 'Rope', qty: 1 }, dust('b', 4, 24, { name: 'Powdered Diamond' })] });
+          const was = JSON.stringify(h);
+          const first = cast(h, 'stoneskin');
+          const yes = agree(h, 'stoneskin');
+          const took = casting.tookBy(h, yes, {}, sheet(h));
+          const ev = casting.castEvent(yes.hero, spell('stoneskin'), yes);
+          say([keys(first), casting.questionWords(first.questions[0], spell('stoneskin')), yes.used, yes.hero.inventory.map((e) => [e.id, e.qty]),
+            took.things.map((e) => [e.id, e.qty]), JSON.stringify(h) === was, events.describe(ev.type, ev.payload)]);""")
+        self.assertEqual(got, [["material:uses:a*1+b*3"], "This uses up: Diamond Dust (30 GP) and 3 x Powdered Diamond (24 GP each).",
+                               [{"name": "Diamond Dust", "qty": 1}, {"name": "Powdered Diamond", "qty": 3}], [["r", 1], ["b", 1]],
+                               [["a", 1], ["b", 3]], True, "Cast Stoneskin at level 4, using up Diamond Dust and 3 x Powdered Diamond"])
+
+    def test_a_yes_covers_how_much_of_each_heap(self):
+        """One unit of a heap went on another device: the same heaps now pay otherwise, and that is asked."""
+        got = rules(self.PILES + """
+          const h = hero('wizard', 9, { inventory: [dust('a', 2, 20), dust('b', 3, 30)] });
+          const agreed = keys(cast(h, 'stoneskin'));
+          const at = (...inventory) => { const g = cast({ ...h, inventory }, 'stoneskin', {}, { agreed });
+            return [g.ok, g.questions.map((q) => casting.questionWords(q, spell('stoneskin'))), g.used.map((u) => u.qty)]; };
+          say([at(...h.inventory), at(dust('a', 1, 20), dust('b', 3, 30))]);""")
+        self.assertEqual(got, [[True, [], [2, 2]],
+                               [False, ["This uses up: Diamond Dust (20 GP) and 3 x Diamond Dust (30 GP each)."], []]])
+
+    def test_a_heap_without_an_id_comes_back_too(self):
+        """An old pack may have entries without one. What is not used up is left as it was."""
+        got = rules(self.PILES + """
+          const owed = await import(app + 'core/owed.js');
+          const run = (...inventory) => {
+            const h = hero('wizard', 9, { inventory });
+            const was = JSON.stringify(h);
+            const yes = agree(h, 'stoneskin');
+            const paid = owed.owe(yes.hero, { act: 'x', name: 'Stoneskin', took: casting.tookBy(h, yes, {}, sheet(h)) });
+            const back = owed.giveBack(JSON.parse(JSON.stringify(paid)), 'x').hero.inventory;
+            const list = (pack) => pack.map((e) => [e.name, e.valueGp ?? null, e.qty]).sort();
+            return [list(yes.hero.inventory), list(back), back.filter((e) => e.name === 'Rope').map((e) => 'id' in e), JSON.stringify(h) === was];
+          };
+          const rope = { name: 'Rope', qty: 1 };
+          say([run(dust(undefined, 1, 30), dust(undefined, 4, 24)), run(rope, dust(undefined, 3, 100)), run(dust(undefined, 1, 100), rope)]);""")
+        d, r = "Diamond Dust", ["Rope", None, 1]
+        self.assertEqual(got, [[[[d, 24, 1]], [[d, 24, 4], [d, 30, 1]], [], True],
+                               [[[d, 100, 2], r], [[d, 100, 3], r], [False], True],
+                               [[r], [[d, 100, 1], r], [False], True]])
 
     def test_a_thing_nobody_has_named_yet_is_not_used_up(self):
         """A look called "Pearl" may be shown. Used up, it would be gone and the DM's record would say that somebody has it."""

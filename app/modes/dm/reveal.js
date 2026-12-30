@@ -209,7 +209,7 @@ export function revealRow(page, item, { campaign, act, redraw, label, ready = ()
   }
   if (!quick && now !== 'party' && item.id !== 'page' && item.id !== 'picture') {
     bar.append(el('button', { type: 'button', class: 'act ghost small', 'aria-pressed': String(item.tonight === true), 'data-keep': keep('pin'),
-      'aria-label': `Ready for tonight: ${label}`, title: 'Puts it on the "Ready to reveal" list on the Stage and the Deck',
+      'aria-label': `Ready for tonight: ${label}`, title: 'Puts it on the "Ready to reveal" list on Main and the Deck',
       onClick: () => act(() => changePart(page, item.id, { tonight: item.tonight !== true }), `${key}:pin`) }, 'Ready for tonight'));
   }
   if (now.length && !undo && !(item.id === 'page' && !quick)) {
@@ -326,7 +326,7 @@ async function act(save, what) {
   if (!turn.waiting()) repaint();
 }
 
-const HOW = 'In the World book, press "Ready for tonight" on a part of a page or on a handout. Then it is one tap away here and on the Stage.';
+const HOW = 'In the World book, press "Ready for tonight" on a part of a page or on a handout. Then it is one tap away here and on Main.';
 
 function paint(host) {
   const mine = ready.filter((p) => !p._error && (!camp || !p.campaignId || p.campaignId === camp.id));

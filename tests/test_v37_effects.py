@@ -69,6 +69,7 @@ class Effects(Screens):
         return dm
 
     def cast(self, page, spell="Bless"):
+        page.click("#modes [data-place='hero']")
         page.click("main .tabs button:text-is('Spells')")
         page.locator("main .spell-row, main li, main .panel div", has_text=spell).locator("button:text-is('Cast')").last.click()
 
@@ -104,7 +105,7 @@ class AtTheTable(Effects):
         for words_ in ("Bless", "from Ann", "10 rounds left", "Add 1d4 to attack rolls and saving throws."):
             self.shows(bob, words_, PANEL)
         self.shoot(bob, "bob-has-it", PANEL)
-        ann.click("main .tabs button:text-is('Overview')")
+        ann.click("#modes [data-place='now']")
         self.shows(ann, "Your Bless is on Bob and Kim.", PANEL)
         self.seen(dm, "Bob", "Bless, 10 rounds left")
         self.shoot(dm, "dm-rows", ".combatant")
@@ -146,7 +147,7 @@ class AtTheTable(Effects):
         ann.click(".action-sheet button:has-text('Level 1')")
         self.pick(ann, "Bob")
         self.shows(bob, "Bless", PANEL)
-        ann.click("main .tabs button:text-is('Overview')")
+        ann.click("#modes [data-place='now']")
         self.press(ann, "Let it go")
         self.told(bob, "Bless has ended: Ann stopped concentrating")
         self.assertEqual(self.has("bob"), [])
@@ -180,7 +181,7 @@ class AtTheTable(Effects):
         self.told(ann, "Aid given")
         self.assertEqual(len({b for b in lost}), 1, "the same act each time")
         self.came(lambda: self.disk("characters", "bob")["hp"], {"current": 33, "max": 33, "temp": 0})
-        self.shows(bob, "33", "main .hero-hp")
+        self.shows(bob, "33/33", ".rb-num")
         self.press(bob, "Take it off", PANEL)
         self.came(lambda: self.disk("characters", "bob")["hp"], {"current": 28, "max": 28, "temp": 0})
         self.came(lambda: len(self.story("effect_gained")), 1)
@@ -262,7 +263,7 @@ class AtTheTable(Effects):
         ann.click(".action-sheet button:has-text('Level 3')")
         ann.wait_for_selector(".action-sheet .give-one")
         ann.click(".action-sheet button:text-is('Cast it for nobody here')")
-        ann.click("main .tabs button:text-is('Overview')")
+        ann.click("#modes [data-place='now']")
         ann.click(f"{PANEL} button:text-is('Give it')")
         self.pick(ann, "Bob")
         self.came(lambda: [(e["name"], e["level"]) for e in self.disk("characters", "bob").get("effects") or []], [("Bless", 3)])

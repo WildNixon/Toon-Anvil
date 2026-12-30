@@ -462,5 +462,45 @@ class Band(unittest.TestCase):
                 self.assertLessEqual(run["rolls"] / 10000, BARS["rollsAtMost"], f"{party} {policy}")
 
 
+class AnotherWay(unittest.TestCase):
+    """The ask for other words, what is kept of them, and what is wrong with them."""
+
+    def test_the_ask_names_no_number_and_no_unsaid_objection(self):
+        got = node("""
+          const x = scene({ interest: 4, patience: 2, objections: [says('o1'), { ...says('o2'), text: 'KEPTBACK', shown: false }] },
+            { name: 'Old Tom', int: 17, trust: 2, fear: -3, suspicion: 4, motivations: [{ ...thing('m1', 'appeal'), text: 'KEPTMOVES' }],
+              pitfalls: [{ ...thing('p1', 'threaten'), text: 'KEPTPUTS' }], gates: [{ id: 'g', axis: 'trust', at: 3, text: 'KEPTGATE' }] });
+          const ask = T.cueAsk(x, 'a', 'Looks away. Says no.', R);
+          const odd = T.cueAsk(scene({}, { archetype: 'nobody' }), 'a', 'Nods.', R);
+          say({ ask, odd: odd.prompt, mood: T.inWords(x.people.a), gone: T.cueAsk(x, 'b', 'Nods.', R).prompt });""")
+        ask = got["ask"]
+        self.assertEqual(set(ask), {"system", "prompt", "maxTokens"})
+        self.assertEqual(ask["maxTokens"], 120)
+        self.assertEqual(ask["system"], "You write short stage directions for a tabletop game master. No rules, no dice, no numbers.")
+        for part in ("Old Tom, a careful keeper in a talk", got["mood"]["mood"], got["mood"]["text"], "What they do now: Looks away. Says no."):
+            self.assertIn(part, ask["prompt"])
+        self.assertNotRegex(ask["prompt"], r"\d|KEPT|\bDC\b|[Ii]nterest|[Pp]atience")
+        self.assertIn("Tamsin, a stranger in a talk", got["odd"])
+        self.assertIn("Somebody, a stranger in a talk", got["gone"])
+
+    def test_what_is_kept_is_one_line_that_fits(self):
+        got = node("""say([null, '', ' \\n ', ' Nods.\\n\\n Then  waits. ', 'x'.repeat(400), 'x'.repeat(299) + '\\u{1F600}'].map((t) => T.cueKept(t)));""")
+        self.assertEqual(got, ["", "", "", "Nods. Then waits.", "x" * 300, "x" * 299])
+
+    def test_faults_are_told_apart(self):
+        cases = {
+            "Looks away and says nothing.": [], "Surely not, their face says.": [], "Here and there a nod.": [],
+            "": ["empty"], "  \n": ["empty"], "Waits 3 breaths.": ["number"], "x" * 301: ["long"], "x" * 300: [],
+            "<think>They are afraid": ["thinking"], "Looks up. </think> Nods.": ["thinking"],
+            "Sure! They nod.": ["preface"], "Sure, they nod.": ["preface"], "Okay. They nod.": ["preface"], "Here is a line. They nod.": ["preface"],
+            "Here's one: they nod.": ["preface"], "Two short lines: they nod.": ["preface"], "They nod and say: no.": ["preface"],
+            "- They nod.": ["list"], "* They nod.": ["list"], "1. They nod.": ["number", "list"],
+            "**Quietly.** They nod.": [], "<think>4": ["number", "thinking"],
+        }
+        got = node(f"say({json.dumps(list(cases))}.map((t) => T.cueFaults(t)));")
+        for (text, want), have in zip(cases.items(), got):
+            self.assertEqual(have, want, text[:40])
+
+
 if __name__ == "__main__":
     unittest.main()

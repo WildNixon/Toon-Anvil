@@ -40,7 +40,7 @@ class OwnSpells(Caster):
         self.shows(page, "Prepared 2 of")
         self.assertEqual(page.locator("text=off-list").count(), 0)
         page.evaluate("() => { location.hash = 'sheet'; }")
-        page.wait_for_selector("#hp-amount")
+        page.wait_for_selector(".hero-vitals")
         page.click("button:text-is('Spells')")
         row = page.locator(".spell", has_text="Zap Bolt")
         row.locator("summary").click()
@@ -75,7 +75,7 @@ class OwnSpells(Caster):
             return route.continue_()
         page.route("**/api/custom-spells*", drop)
         go = lambda where, wait: (page.evaluate("(h) => { location.hash = h; }", where), page.wait_for_selector(wait))  # noqa: E731
-        go("sheet", "#hp-amount")
+        go("sheet", ".hero-vitals")
         page.click("button:text-is('Spells')")
         page.wait_for_selector(".spell:has-text('Zap Bolt')")
         lose[0] = 99                                        # and here it stays lost
@@ -115,7 +115,15 @@ class OwnLists(Caster):
             asked[:] = page.evaluate("() => window.asked")
             return asked[-1]
         self.assertIn("Kim Ironhand (hero)", remove("3 custom spells", "Zap Bolt", False))
+        self.assertNotIn("they can read it there", asked[-1])
         self.assertTrue(self.disk("custom-spells", "zap-bolt"))
+        # One that is kept from the players is a secret only as long as it is here.
+        self.keep("custom-spells", {**self.disk("custom-spells", "zap-bolt"), "dmOnly": True})
+        self.shows(page, "3 custom spells")
+        page.reload()
+        page.evaluate("() => { window.asked = []; window.confirm = (t) => { window.asked.push(t); return window.yes; }; }")
+        asked.clear()
+        self.assertIn("they can read it there", remove("3 custom spells", "Zap Bolt", False))
         remove("3 custom spells", "Zap Bolt", True)
         self.shows(page, "2 custom spells")
         self.assertNotIn("Still in use", remove("2 custom spells", "Zap Cantrip", True))
@@ -278,7 +286,7 @@ class Measure(Screens):
         head = "export function runCampaign(cfg) {"
         self.assertIn(head, source)
         page.route("**/sim/campaign.js", lambda r: r.fulfill(content_type="text/javascript", body=source.replace(
-            head, head + " (globalThis.ran ||= []).push(JSON.stringify([cfg.subclassId, cfg.seed, cfg.ablate || null]));")))
+            head, head + " (globalThis.ran ||= []).push(JSON.stringify([cfg.campaign?.id || 1, cfg.subclassId, cfg.seed, cfg.ablate || null, (cfg.sources?.homebrew || []).filter((b) => b.id === cfg.subclassId)]));")))
         page.goto(f"{self.base}/#dm-setup")
         page.wait_for_selector("main button:visible")
         out = page.evaluate("async (raw) => {" + self.BREW + """
@@ -286,13 +294,14 @@ class Measure(Screens):
           const a = await analyse(brew, { seeds });
           const ran = [...globalThis.ran];
           // The long way: everything measured anew, as it was done before.
-          const { runCampaign } = await import('/sim/campaign.js'); const { buildGuide } = await import('/sim/playguide.js');
+          const { playFitted } = await import('/sim/fitted.js'); const { buildGuide } = await import('/sim/playguide.js');
           const { tune } = await import('/sim/tune.js'); const { loadVectors } = await import('/sim/vectors.js');
           const { compendia, dataFile } = await import('/core/db.js'); const { getState } = await import('/core/store.js');
           const c = await compendia('monsters', 'spells'); const { mechanics } = await dataFile('spell-mechanics.json');
           const sources = { ...getState().compendium, homebrew: [a.brew] };
-          const base = { sources, ...c, mechanics };
-          const run = (seed, ablate) => runCampaign({ classId: a.brew.class, subclassId: a.brew.id, seed, maxLevel: 20, ...base,
+          const campaign = await dataFile('test-campaign.json');
+          const base = { sources, ...c, mechanics, campaign };
+          const run = (seed, ablate) => playFitted({ classId: a.brew.class, subclassId: a.brew.id, seed, maxLevel: 20, ...base,
             ...(ablate ? { ablate } : {}) }).metrics.dpr;
           const effects = a.ablations.map((x) => { const on = { brewId: a.brew.id, featureId: x.featureId, effectType: x.effectType };
             return (run(0) - run(0, on) + run(1) - run(1, on)) / 2; });
@@ -300,13 +309,16 @@ class Measure(Screens):
           delete guide.generated; delete a.guide.generated;
           const sibling = a.analysis.sibling.metrics;
           const small = { brew: a.brew, ...base, seeds: 2, maxRounds: 1 };
-          const mine = Object.fromEntries(['stDpr', 'dpr', 'wipeRate', 'cpa', 'downRate'].map((k) => [k, a.guide.metrics[k]]));
+          const mine = Object.fromEntries(['stDpr', 'dpr', 'fallRate', 'wipeRate', 'cpa', 'downRate', 'hits', 'hurt', 'helps'].map((k) => [k, a.guide.metrics[k]]));
           const same = Object.fromEntries(Object.keys(mine).map((k) => [k, sibling[k]]));
           return { ran, effects: [a.ablations.map((x) => x.dDpr), effects], guide: [JSON.stringify(a.guide), JSON.stringify(guide)],
             tuned: [JSON.stringify(await tune({ ...small, measured: { mine, sibling: same } })), JSON.stringify(await tune(small))] }; }""", self.RAW)
         self.assertGreater(len(out["effects"][0]), 2)
         self.assertEqual(len(out["ran"]), len(set(out["ran"])), "a campaign ran twice")
-        for what in ("effects", "guide", "tuned"):
+        self.assertEqual({json.loads(x)[0] for x in out["ran"]}, {"written-1"}, "the bench measures in the standard campaign, and the guide is of it too")
+        # The same sum taken in another order: its last digits are not the answer.
+        self.assertEqual(*[[round(x, 9) for x in side] for side in out["effects"]], "effects")
+        for what in ("guide", "tuned"):
             self.assertEqual(*out[what], what)
 
     def test_it_measures_with_no_network(self):
@@ -357,5 +369,7 @@ class Setup(Screens):
 
     def test_settings_names_every_dm_screen(self):
         page = self.open("settings", role="dm")
-        names = page.evaluate("async () => (await import('/app.js')).MODES.filter((m) => m.shell === 'dm').map((m) => m.label).join(', ')")
-        self.shows(page, names, "main")
+        names = page.evaluate("async () => (await import('/app.js')).MODES.filter((m) => m.shell === 'dm').map((m) => m.label)")
+        page.click("#moved > summary")
+        said = page.inner_text("#moved")
+        self.assertEqual([n for n in names if n not in said], ["Screen"], "the one they stand on now")

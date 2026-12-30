@@ -25,26 +25,30 @@
  * AT A TABLE, the same state is published to the server after every change so
  * the players see the initiative order and their own turn. It is still the
  * DM's: only they can write it, the server enforces that, and closing the
- * table clears it. Monster hit points are withheld from players by default -
+ * table clears it. Until initiative is rolled a player is sent the heroes and
+ * nobody else. Monster hit points are withheld from players by default -
  * and withheld by the SERVER, not by this renderer, because a number hidden in
  * the UI is still a number sitting in the payload.
  */
 
-import { el, getState, inWords, setState, toast } from '../../core/store.js';
-import { bringing } from '../../core/given.js';
+import { el, getState, inWords, setState, sign, toast } from '../../core/store.js';
+import { bringing, rulesNow } from '../../core/given.js';
 import { derive } from '../../core/derive.js';
 import {
   applyDamage, DAMAGE_TYPES, settleDeathSaves, gainTemp, setExhaustion,
-  conditionEnds, dropStances, endConcentration, oweSave, savesDue, startConcentration,
+  conditionEnds, dropStances, endConcentration, keeps, oweSave, savesDue, startConcentration,
 } from '../../core/engine.js';
-import { sheetPrompt } from '../../ui/kit.js';
-import { rollOwn } from '../../core/dice.js';
+import { activeCampaign, rulesWait } from '../../core/campaign.js';
+import { actionSheet, sheetPrompt } from '../../ui/kit.js';
+import { addedWords, rollOwn } from '../../core/dice.js';
 import { counted, laidOn } from '../../core/laid.js';
 import { againstWords } from '../../core/conditions.js';
 import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
 import { cryptoRng } from '../../core/rng.js';
-import { log, logAfter, query, setContext } from '../../core/events.js';
-import { CONDITIONS, CR_XP, encounterBudget, fightDifficulty } from '../../core/rules2024.js';
+import { log, logAfter, query, RULE_STAMPED, setContext, subscribe } from '../../core/events.js';
+import { byFace, isOn, settingsOf } from '../../core/tablerules.js';
+import { CONDITIONS, CR_XP, SKILLS, encounterBudget, fightDifficulty } from '../../core/rules2024.js';
+import { title } from '../../core/feats.js';
 import * as rules3 from '../../core/fight.js';
 import { changeRecord, db, CLIENT_ID } from '../../core/db.js';
 import * as session from '../../core/session.js';
@@ -80,6 +84,10 @@ export const state = {
   notes: null,
   // The casts whose save the DM has seen to, by the id of their line.
   asked: [],
+  // And those made just before it began, which wait in it like any other.
+  early: [],
+  // How the saves of those in `asked` ended: owedCasts() in core/fight.js. No phone is sent it.
+  casts: {},
   // Hits of the players that the DM has put on somebody, or put away.
   struck: [],
   // Calls for a reaction the DM has answered: no other window asks again.
@@ -95,6 +103,7 @@ let seq = 0;
 const nextId = () => `c${(seq += 1)}`;
 
 export function reset() {
+  seenTo(state.asked);
   state.combatants = [];
   state.round = 0;
   state.turn = 0;
@@ -105,6 +114,9 @@ export function reset() {
   state.call = null;
   state.notes = null;
   state.asked = [];
+  state.early = [];
+  state.casts = {};
+  begun = null;
   state.heard = [];
   state.struck = [];
   steps = [];
@@ -112,6 +124,7 @@ export function reset() {
   state.effects = null;
   lastBands.clear();
   openRows.clear();
+  foeChecks.clear();
   typingHp = null;
   namedFor = null;
   lastActiveId = null;
@@ -132,6 +145,11 @@ let lastRound = 0;
 const lastBands = new Map();
 const lastHp = new Map();     // what each bar showed, so a change can rise off it
 let sweepId = null;
+
+/** Who no player may know of yet: unmet() in tools/table.py, which has the last word. */
+const unmet = () => (state.started ? [] : state.combatants.filter((c) => c.kind !== 'pc' || c.side === 'enemy')
+  .map((c) => ({ name: c.name, kind: c.kind, characterId: c.characterId || null })));
+setContext({ unmet });
 
 /**
  * The fight's mood, as one attribute on the root. Transient by
@@ -159,7 +177,7 @@ function noteTurn() {
   lastActiveId = id;
   if (state.started && state.round > lastRound && (lastRound > 0 || state.round === 1)) {
     showMoment(roundMoment(state.round));
-    sfx.play('round');
+    sfx.play(state.round === 1 ? 'fight-starts' : 'round');
   }
   lastRound = state.started ? state.round : 0;
 }
@@ -188,6 +206,8 @@ export function snapshot() {
     call: state.call,
     notes: state.notes,
     asked: state.asked,
+    ...(state.early.length ? { early: state.early } : {}),
+    ...(Object.keys(state.casts).length ? { casts: state.casts } : {}),
     heard: state.heard,
     struck: state.struck,
     ...(state.effects ? { effects: state.effects } : {}),
@@ -198,6 +218,7 @@ export function snapshot() {
 /** Replace local state with what the server has. */
 export function adopt(record) {
   if (!record) return false;
+  if (record.fightId !== state.fightId) seenTo(state.asked);
   state.combatants = Array.isArray(record.combatants) ? record.combatants : [];
   state.round = record.round || 0;
   state.turn = record.turn || 0;
@@ -210,6 +231,8 @@ export function adopt(record) {
     ? { ...record.call, answers: record.call.answers || {} } : null;
   state.notes = record.notes || null;
   state.asked = Array.isArray(record.asked) ? record.asked : [];
+  state.early = Array.isArray(record.early) ? record.early : [];
+  state.casts = record.casts && typeof record.casts === 'object' ? record.casts : {};
   state.heard = Array.isArray(record.heard) ? record.heard : [];
   state.struck = Array.isArray(record.struck) ? record.struck : [];
   state.effects = record.effects || null;
@@ -443,6 +466,7 @@ async function send() {
       const sent = structuredClone(snapshot());
       // eslint-disable-next-line no-await-in-loop
       base = await put(sent);
+      if (begun && !begun.saved && base?.fightId === begun.fight) begun.saved = Date.now();
       state.effects = base?.effects || null;
       settled = sent;
     } while (sendAgain && unsent());
@@ -628,6 +652,10 @@ function admit(combatant) {
   return combatant;
 }
 
+/** How this table rolls initiative and who wins a tie. */
+const order = () => settingsOf(getState().tableRules, 'initiative');
+const bySides = () => order()?.rolls === 'sides';
+
 /** Initiative for one of them, with the advantage or disadvantage they have. */
 const rollFor = (c, rng) => rollOwn(c.characterId ? { mod: c.initMod, advantage: c.initAdvantage,
   disadvantage: c.initDisadvantage, dice: c.initDice }
@@ -638,6 +666,7 @@ const rollFor = (c, rng) => rollOwn(c.characterId ? { mod: c.initMod, advantage:
  * them, as the rulebook advises and as every DM with six goblins does.
  */
 function initFor(c, rng) {
+  if (bySides()) return rules3.sideNumber(state.combatants, c) ?? rng.die(20);
   const first = c.group && state.combatants.find((x) => x !== c && x.group === c.group && x.init !== null);
   return first ? first.init : rollFor(c, rng);
 }
@@ -668,7 +697,7 @@ export function rollsFor(events, now = Date.now()) {
 /** Put them in the rows. A number the DM typed stays. True when one changed. */
 export function takeRolls(rolls = rolled) {
   rolled = rolls;
-  if (state.started) return false;
+  if (state.started || bySides()) return false;       // one roll for the side, and it is the DM's
   let changed = false;
   for (const c of state.combatants) {
     const total = c.kind === 'pc' ? rolled.get(c.characterId) : undefined;
@@ -756,10 +785,13 @@ let rules = null;          // the sources derive() needs, from the last draw
 export function followHeroes(characters, sources) {
   saved = new Set((characters || []).map((ch) => ch.id));
   rules = sources;
-  for (const c of state.combatants) {
-    const ch = c.kind === 'pc' && (characters || []).find((x) => x.id === c.characterId);
-    if (ch) Object.assign(c, heroNumbers(ch, derive(ch, sources)));
-  }
+  for (const c of state.combatants) Object.assign(c, savedNumbers(c, characters, sources));
+}
+
+/** What a hero's record says of their row, or nothing for anybody else. */
+export function savedNumbers(c, characters, sources) {
+  const ch = c.kind === 'pc' && (characters || []).find((x) => x.id === c.characterId);
+  return ch ? heroNumbers(ch, derive(ch, sources)) : {};
 }
 
 export const isLinked = (c) => c.kind === 'pc' && saved.has(c.characterId);
@@ -769,9 +801,13 @@ export const isLinked = (c) => c.kind === 'pc' && saved.has(c.characterId);
  * sheet, the ribbon and the DM's Hit all come through here, so resistance is
  * applied once whoever pressed the button. One blow of several kinds (`parts`)
  * lands as one sum, so whoever concentrates owes one save. Returns { hero, res }.
+ *
+ * What the table's rules do to who is struck down is here too, so `sources` are
+ * sources() of the store. `res.killed` says in a sentence that they died at once.
  */
 export function strikeHero(hero, sources, delta, damageType = null, parts = null) {
   const d = derive(hero, sources);
+  const rule = settingsOf(sources.tableRules, 'dying');
   const res = applyDamage(
     { hp: d.hp, hpMax: d.hp.max, temp: d.hp.temp, concentrating: d.concentration },
     delta,
@@ -790,8 +826,33 @@ export function strikeHero(hero, sources, delta, damageType = null, parts = null
   if (res.failedSave) {
     // Hurt while down is a failed death save, and a stable hero is dying again.
     const ds = hero.deathSaves || {};
-    next.deathSaves = ds.successes >= 3 ? { successes: 0, failures: 1 }
-      : { successes: ds.successes || 0, failures: Math.min(3, (ds.failures || 0) + 1) };
+    const keep = keeps(rule) ? { keep: rule.keep } : {};
+    next.deathSaves = ds.successes >= 3 ? { successes: 0, failures: keep.keep && ds.keep ? Math.min(3, (ds.failures || 0) + 1) : 1, ...keep }
+      : { ...keep, successes: ds.successes || 0, failures: Math.min(3, (ds.failures || 0) + 1) };
+  }
+  // Failures kept from the last time count only while the table still keeps them.
+  if (!keeps(rule) && next.deathSaves?.keep) {
+    const { keep, ...ds } = next.deathSaves;
+    next.deathSaves = d.hp.current > 0 ? { successes: 0, failures: 0 } : ds;
+  }
+  if (took && res.hp === 0) {
+    const real = took.amount - took.absorbed;
+    const { max } = d.hp;
+    // The SRD: what is left over at 0, or a blow to who is at 0 already, as great as their most hit points.
+    if (isOn(sources.tableRules, 'instant-death') && max > 0 && real - Math.max(0, d.hp.current) >= max) {
+      next.deathSaves = { successes: 0, failures: 3 };
+      res.killed = `${d.name || 'A hero'} dies at once: ${real - Math.max(0, d.hp.current)} damage ${res.downed ? 'was left over' : 'while down'}, and ${max} is their most hit points`;
+      res.toll = [{ type: 'journal', payload: { text: res.killed } }];
+    } else if (res.downed && rule?.exhaustion) {
+      next = setExhaustion(next, (d.exhaustion || 0) + rule.exhaustion);
+      res.toll = [{ type: 'condition_gained', payload: { condition: 'Exhaustion', level: next.exhaustion } }];
+      if (next.exhaustion >= 6) {
+        next.deathSaves = { successes: 0, failures: 3 };
+        res.killed = `${d.name || 'A hero'} dies: dropping to 0 brought the sixth level of exhaustion`;
+        res.toll.push({ type: 'journal', payload: { text: res.killed } });
+      }
+    }
+    res.events.push(...(res.toll || []));
   }
   return { hero: settleDeathSaves(next), res };
 }
@@ -912,6 +973,7 @@ export function remove(id) {
  */
 export function rollInitiative() {
   const rng = cryptoRng('init');
+  if (bySides()) rules3.rollSides(state.combatants, order().ties, rng);
   for (const c of state.combatants) {
     if (c.init === null) c.init = initFor(c, rng);
   }
@@ -926,8 +988,64 @@ export function rollInitiative() {
   state.gone = [];
   state.notes = null;
   state.asked = [];
+  state.early = rules3.earlyOf(heardAt, Date.now());
+  state.casts = {};
+  begun = { fight: state.fightId, saved: isShared() ? 0 : Date.now() };
   steps = [];
   syncFightMood();
+}
+
+/**
+ * The button: a change of the rules that waited for the last fight comes
+ * first, so that this one is rolled by it. The Story hears of the fight.
+ */
+let beginning = false;
+export async function startFight() {
+  if (beginning || state.started) return;
+  beginning = true;
+  try {
+    // Where nothing waits the fight begins with the press, as it always has.
+    if (rulesWait()) await waitedFor();
+    rollInitiative();
+    const { xp, unrated, difficulty } = fightReport();
+    log('encounter_start', { combatants: state.combatants.length, xp, unrated, difficulty }, { characterId: null });
+  } finally { beginning = false; }
+}
+
+/** Rules the DM changed "when this fight ends", read fresh: another window may have said so, and this one not heard it. */
+async function waitedFor() {
+  if (!session.isDm()) return;
+  try {
+    const { rulesAfterFight } = await import('../../core/ruledesk.js');
+    await rulesAfterFight(await activeCampaign(), null);
+  } catch (err) {
+    toast(`A rule that waited for the end of the fight is not changed yet: ${err.message}`, 'bad');
+  }
+}
+
+/**
+ * Whose phone rolled by rules older than the table's, since the last change:
+ * their hero's ids. The order of the Story decides, every phone has its own clock.
+ * A rule that is hidden or shown changes the stamp and has no line there: then
+ * what was rolled until this screen noticed says nothing of anybody's phone.
+ */
+let behind = [];
+let stamped = { now: undefined, last: null, from: null };
+export const phonesBehind = () => behind;
+export async function hearPhones() {
+  if (!isShared() || !session.isDm() || !getState().tableRules) { behind = []; return false; }
+  const [events, desk] = await Promise.all([query({ type: [...RULE_STAMPED, 'rule_changed'], limit: 120 }), import('../../core/ruledesk.js')]).catch(() => []);
+  if (!events) return false;
+  const at = (id) => events.findLastIndex((e) => e.id === id);
+  const told = events.findLastIndex((e) => e.type === 'rule_changed');
+  const stamp = session.current()?.rules ?? null;
+  const quiet = stamped.now !== undefined && stamped.now !== stamp && told <= at(stamped.last);
+  const last = events.at(-1)?.id ?? null;
+  stamped = { now: stamp, last, from: quiet ? last : stamped.from };
+  const now = desk.whoseIsBehind(events.slice(Math.max(told, stamped.from ? at(stamped.from) : -1) + 1), stamp);
+  const changed = now.join() !== behind.join();
+  behind = now;
+  return changed;
 }
 
 /**
@@ -962,7 +1080,9 @@ export function fightReport() {
 /** Over: write down how it went, then clear it here and on every phone. */
 export function endFight() {
   if (state.started) {
-    log('encounter_end', fightReport(), { characterId: null }).catch(() => {
+    const report = fightReport();
+    if (report.outcome === 'won') sfx.play('fight-won');
+    log('encounter_end', report, { characterId: null }).catch(() => {
       toast('How the fight ended could not be saved to the Story', 'bad');
     });
     // Rounds pass after a fight too, and nobody counts them any more.
@@ -970,10 +1090,10 @@ export function endFight() {
     if (over.length) toast(`Over with the fight: ${over.map(([t, c]) => `${t.name} on ${c.name}`).join(', ')}`, 'ok');
     tellSheets(over, false);
   }
-  return clearShared();
+  return Promise.resolve(clearShared()).then(async (out) => { await waitedFor(); return out; });
 }
 
-export function sort() { rules3.sortOrder(state.combatants); }
+export function sort() { rules3.sortOrder(state.combatants, order()?.ties); }
 
 /** One place earlier (-1) or later (+1) in the order. The marker stays on whoever is up. */
 export function moveInOrder(id, by) {
@@ -1107,6 +1227,16 @@ export function applyTo(id, delta, damageType = null, parts = null) {
 }
 
 /** What the screen and the Story need to know about one press of Hit or Heal. */
+/* System shock: a blow of half a hero's hit points offers the DM a save. It is this screen's alone. */
+let shocks = [];
+export const shocksWaiting = () => shocks.filter((x) => x.fight === state.fightId && find(x.on)?.hp > 0);
+export function dropShock(id) { shocks = shocks.filter((x) => x.id !== id); }
+function shockFrom(c, amount) {
+  const rule = settingsOf(getState().tableRules, 'system-shock');
+  if (!rule?.on || !(amount > 0) || amount * 2 < c.hpMax) return;
+  shocks = [...shocks, { id: nextId(), on: c.id, name: c.name, amount, dc: rule.dc, fight: state.fightId }];
+}
+
 function outcome(res, delta) {
   const landed = res.events.find((e) => e.type === 'damage_taken');
   return {
@@ -1114,6 +1244,9 @@ function outcome(res, delta) {
     mitigation: landed?.payload.mitigation || null,
     downed: res.downed,
     failedSave: Boolean(res.failedSave),
+    killed: res.killed || null,
+    toll: res.toll || [],
+    shocks: !res.killed && res.hp > 0 && landed ? landed.payload.amount : 0,
     ended: res.events.find((e) => e.type === 'concentration_broken') || null,
     concentrationDc: res.downed ? null : (res.concentrationDc || null),
   };
@@ -1141,8 +1274,9 @@ export async function blow(id, delta, type = null, { quiet = false, parts = null
       toast(`${c.name} must make a DC ${res.concentrationDc} Constitution `
         + `save or lose ${c.concentrating}`, 'warn');
     }
-    if (res?.downed) toast(`${c.name} is down`, 'bad');
-    if (res?.failedSave) toast(`${c.name} was already down: one failed death save`, 'bad');
+    if (res?.killed) toast(res.killed, 'bad');
+    else if (res?.downed) toast(`${c.name} is down`, 'bad');
+    else if (res?.failedSave) toast(`${c.name} was already down: one failed death save`, 'bad');
     sfx.play(delta < 0 ? 'hit' : 'heal');
   }
   // Whose it was. A blow to the party is damage TAKEN, by that hero. One to
@@ -1157,6 +1291,8 @@ export async function blow(id, delta, type = null, { quiet = false, parts = null
   log(delta > 0 ? 'healed' : ours ? 'damage_taken' : 'damage_dealt',
     { target: c.name, amount: res?.landed ?? Math.abs(delta), via: linked ? 'dm' : 'stage' }, who);
   if (res?.ended) tellEnds(c, [res.ended]);
+  if (res?.toll?.length) tellEnds(c, res.toll);
+  if (linked && res) shockFrom(c, res.shocks);
   if (res?.downed) log(ours ? 'downed' : 'kill', { name: c.name, target: c.name }, who);
   return res;
 }
@@ -1336,7 +1472,7 @@ export const ownRoll = (c, mod, ...keys) => laidOn(mod, { effects: lain(c), cond
  * and `edgeOf(row)` what bends their roll: foeEdge() in core/fight.js.
  */
 export function openCall(spec, modOf, edgeOf = null) {
-  state.call = rules3.newCall(spec);
+  state.call = rules3.newCall({ ...spec, naturals: byFace(getState().tableRules, 'save') });
   const { call } = state;
   rules3.rollCall(call, state.combatants, modOf, cryptoRng('save'), edgeOf && ((c) => edgeOf(c, call)), lain);
   return call;
@@ -1356,6 +1492,8 @@ const paid = new Map();
 // The saves being applied, by id: the call while it is on its way to the
 // table, and null once the table has it and the sheets are being written.
 const applying = new Map();
+// The casts whose save is landing: who has the spell is known when it has.
+const landing = new Set();
 
 /** The save on the DM's desk: the open one, or the one on its way to the table. */
 export const callShown = () => [...applying.values()].find(Boolean) || state.call;
@@ -1387,10 +1525,20 @@ export async function applyCall(statOf = (c) => c.stat || null, atTable = () => 
   const call = callShown();
   if (!call) return [];
   if (applying.has(call.id)) return null;
+  const { event } = call.from || {};
   const settled = rules3.settleCall(call, state.combatants, { statOf, rng: cryptoRng('save'), lain });
   if (!settled.length) return [];
   applying.set(call.id, call);
-  try { return await landAll(call, settled, atTable, statOf); } finally { applying.delete(call.id); }
+  landing.add(event);
+  try { return await landAll(call, settled, atTable, statOf); } finally { applying.delete(call.id); landing.delete(event); }
+}
+
+/** Which conditions this one never has, by their stat block or their sheet and by what lies on them. Lower case. */
+export function cannotHave(c, stat) {
+  const hero = isLinked(c) && (getState().characters || []).find((x) => x.id === c.characterId);
+  const never = hero ? derive(hero, rules || {}).conditionImmunities || []
+    : [...rules3.neverHas(stat), ...rulesNow(lain(c)).filter((r) => r.type === 'condition_immunity').flatMap((r) => r.conditions || [])];
+  return never.map((x) => String(x).toLowerCase());
 }
 
 /** The conditions of a failed save, on one of them: { got, never }, by name. */
@@ -1398,8 +1546,7 @@ async function putOn(c, { names, ends }, statOf) {
   const out = { got: [], never: [] };
   // A foe who fell by it needs none.
   if (!c || (c.kind !== 'pc' && Number(c.hp) <= 0)) return out;
-  const hero = isLinked(c) && (getState().characters || []).find((x) => x.id === c.characterId);
-  const never = (hero ? derive(hero, rules || {}).conditionImmunities || [] : rules3.neverHas(statOf(c))).map((x) => String(x).toLowerCase());
+  const never = cannotHave(c, statOf(c));
   for (const name of names) {
     if (never.includes(name.toLowerCase())) { out.never.push(name); continue; }
     try {
@@ -1418,6 +1565,7 @@ async function landAll(call, settled, atTable, statOf) {
   for (const now of did.fight.combatants) Object.assign(find(now.id), now);
   state.call = did.fight.call;
   state.asked = did.fight.asked;
+  state.casts = did.fight.casts || {};
   if ((await publish({ quiet: true })).moved) {
     throw new Error('The fight was changed in another window and is shown as it is now. Nothing was applied from here.');
   }
@@ -1449,6 +1597,7 @@ async function landAll(call, settled, atTable, statOf) {
   }
   for (const tell of tells) await tell(); // eslint-disable-line no-await-in-loop
   if (call.puts) for (const d of done) if (!d.pass) d.puts = await putOn(find(d.id), call.puts, statOf); // eslint-disable-line no-await-in-loop
+  if (call.puts && call.from?.event) { state.casts = rules3.putBy(state.casts, call.from.event, call.puts.names, done); publish({ quiet: true }); }
   return done;
 }
 
@@ -1480,11 +1629,14 @@ async function landOnHero(c, call) {
   paid.set(call.id, [...(paid.get(call.id) || []), c.id]);
   if (state.call?.id === call.id) outOfCall([c.id]);
   if (!res) return { amount: 0, downed: false };
-  const { landed, downed, ended } = outcome(res, 0);
+  const { landed, downed, ended, killed, toll, shocks: shook } = outcome(res, 0);
+  if (killed) toast(killed, 'bad');
+  shockFrom(c, shook);
   const who = { characterId: c.characterId || null };
   return { amount: landed, downed, tell: async () => {
     await logAfter('damage_taken', { target: c.name, amount: landed, via: 'dm' }, who);
     if (ended) await tellEnds(c, [ended]);
+    if (toll.length) await tellEnds(c, toll);
     if (downed) await logAfter('downed', { name: c.name, target: c.name }, who);
   } };
 }
@@ -1511,8 +1663,39 @@ let castLines = null;
 const seenRituals = new Set();
 const openedAt = Date.now();
 
-/** The casts that wait for the DM: [{ id, characterId, spell, ask }]. */
+// When this page heard of each cast that asks for a save and belongs to no fight, by its own clock.
+// 0 is one that was there already, and nobody here can say since when: a fight
+// takes only those of the last minutes with it.
+const heardAt = new Map();
+let listening = false;
+/** True when it is one of those, and new to this page. */
+const hearCast = (ev, at) => {
+  if (ev.type !== 'spell_cast' || !ev.payload?.ask || ev.fightId || !ev.id || heardAt.has(ev.id)) return false;
+  heardAt.set(ev.id, at);
+  return true;
+};
+// The fight this page began: { fight, saved }, `saved` being when the table had it. What the
+// server heard before that, this page may hear a moment after: hearsLate() in core/fight.js.
+let begun = null;
+// What this page wrote itself is not told to it by the server.
+subscribe((ev) => hearCast(ev, Date.now()));
+/** The DM has seen to these: no later fight takes them along. */
+function seenTo(ids) { for (const id of ids) heardAt.set(id, 0); }
+/** The same, of the fight another window has, while this one is on another of the DM's screens. */
+export async function hearSeenTo() {
+  if (isShared() && session.isDm()) seenTo((await pull().catch(() => null))?.asked || []);
+}
+/** [[id, when]], oldest first. */
+export const heardCasts = () => [...heardAt];
+
+/** The casts that wait for the DM: [{ id, characterId, spell, ask, early }]. */
 export const castsWaiting = () => rules3.openAsks(castLines || [], state);
+
+/** Those seen to that stand open on their caster's sheet: [{ id, characterId, spell, ended }]. */
+export const castsOwed = () => rules3.owedCasts(castLines || [], state, getState().characters).filter((x) => !landing.has(x.id));
+
+/** The DM has read what became of that one. */
+export function putCastAway(id) { state.casts = { ...state.casts, [id]: { ...state.casts[id], away: true } }; }
 
 /** What the players rolled that nobody has taken yet: openHits() in core/fight.js. */
 export const hitsWaiting = () => rules3.openHits(castLines || [], state);
@@ -1564,20 +1747,46 @@ export function takeCasts(events) {
   return key() !== was;
 }
 
+/**
+ * Reads of the same thing overlap: each wake begins its own, and none waits for
+ * the last. Called when one begins, it gives what says, at the end,
+ * whether to take the answer in: not when a later one was taken in already.
+ */
+function turns() {
+  let begun = 0;
+  let taken = 0;
+  return () => {
+    begun += 1;
+    const mine = begun;
+    return () => { if (mine < taken) return false; taken = mine; return true; };
+  };
+}
+const castTurn = turns();
+const wordTurn = turns();
+
 /** Read them, for the DM or with no table, fight or no fight. */
 export async function hearCasts() {
   if (isShared() && !session.isDm()) return false;
+  const newest = castTurn();
   const [cast, swung] = await Promise.all([query({ type: 'spell_cast', limit: rules3.ASKED_KEPT }).catch(() => null),
     state.started ? query({ type: 'attack', limit: 60 }).catch(() => null) : []]);
   if (!cast || !swung) return false;
   const casts = [...cast, ...swung];
+  const fresh = cast.filter((ev) => hearCast(ev, listening ? Date.now() : 0));
+  if (listening && fresh.length && begun?.fight === state.fightId && state.started && rules3.hearsLate(begun.saved, Date.now())) {
+    state.early = rules3.withLate(state.early, fresh.map((ev) => ev.id));
+    if (isShared()) publish({ quiet: true });
+  }
+  listening = true;
   // Was one of those that wait taken back? The journal is read from the oldest
   // of them on, and whole: a limit would lose the line, or crowd out the casts.
-  const waits = new Set([...rules3.openAsks(casts, { ...state, call: null }).map((x) => x.id),
+  // With no fight yet, of those that would wait if it began now.
+  const about = state.started ? { ...state, call: null } : { started: true, fightId: 'next', early: rules3.earlyOf(heardAt, Date.now()) };
+  const waits = new Set([...rules3.openAsks(casts, about).map((x) => x.id),
     ...rules3.openHits(cast, state).map((x) => x.id.split(':')[0])]);
   const [since] = casts.filter((ev) => waits.has(ev.id)).map((ev) => ev.ts).sort();
   const back = since ? await query({ type: 'journal', since }).catch(() => null) : [];
-  return Boolean(back) && takeCasts([...casts, ...back]);
+  return Boolean(back) && newest() && takeCasts([...casts, ...back]);
 }
 
 /* ---------- what the players say into the fight ---------- */
@@ -1619,6 +1828,7 @@ export function takeWords(events, now = Date.now()) {
     }
   }
   if (calls.map((c) => c.key).join() !== reactions.map((c) => c.key).join()) changed = true;
+  if (calls.some((c) => !reactions.some((r) => r.key === c.key))) sfx.play('reaction');
   reactions = calls;
   return changed;
 }
@@ -1626,14 +1836,15 @@ export function takeWords(events, now = Date.now()) {
 /** Read them, while there is a fight to say them into. */
 export async function hearWords() {
   if (!isShared() || !session.isDm() || !state.started) return false;
+  const newest = wordTurn();
   const events = await query({ type: ['save_rolled', 'reaction_called'], limit: 60 }).catch(() => null);
-  return Boolean(events) && takeWords(events);
+  return Boolean(events) && newest() && takeWords(events);
 }
 
 /** Everything the DM's fight hears from the phones. True when a row changed. */
 export async function hearTable() {
-  const [rolls, words, casts] = await Promise.all([hearRolls(), hearWords(), hearCasts()]);
-  return rolls || words || casts;
+  const all = await Promise.all([hearRolls(), hearWords(), hearCasts(), hearPhones()]);
+  return all.some(Boolean);
 }
 
 /** The Story is about the heroes: what a foe lost is only on the screen. */
@@ -1847,8 +2058,12 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
     }
     panel.append(el('h3', {}, state.started
       ? `Round ${state.round}${current ? ` - ${current.name}'s turn` : ''}`
-      : `${state.combatants.length} in the fight - initiative not rolled`));
-    if (!state.showMonsterHp) {
+      : 'The DM has not rolled initiative yet'));
+    if (!state.started) {
+      // The server sends the heroes and nobody else before the start: _lined_up in tools/table.py.
+      panel.append(el('p', { class: 'muted fine' },
+        `The heroes who are lined up stand here. ${!bySides() && state.combatants.some((c) => mine?.has(c.characterId)) ? 'You can roll your own initiative now. ' : ''}When the DM starts the fight, you see everybody who is in it.`));
+    } else if (!state.showMonsterHp) {
       panel.append(el('p', { class: 'muted fine' },
         'The DM is keeping enemy hit points hidden. You see how hurt they '
         + 'look, which is what you would see from where you are standing.'));
@@ -1872,18 +2087,16 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   } else {
     say.append(el('h3', {}, `${state.combatants.length} in the fight`));
     say.append(el('p', { class: 'muted fine' }, 'Roll initiative when everyone is in.'));
+    if (isShared()) say.append(el('p', { class: 'fine', 'data-unmet': '' }, 'Players do not see the foes yet. They see them when you roll initiative.'));
   }
 
-  const controls = el('div', { class: 'btnrow' });
+  const controls = el('div', { class: 'btnrow', 'data-press': `turn|${state.fightId}|${state.round}|${upId()}|${state.combatants.length}` });
   if (!state.started && !empty) {
     controls.append(el('button', {
       class: 'act',
       onClick: () => {
-        rollInitiative();
-        const { xp, unrated, difficulty } = fightReport();
-        log('encounter_start', { combatants: state.combatants.length, xp, unrated, difficulty },
-          { characterId: null });
-        redraw();
+        const begun = startFight();
+        if (state.started) redraw(); else begun.then(redraw);
       },
     }, 'Roll initiative & start'));
   } else if (state.started) {
@@ -2150,6 +2363,37 @@ function effectsLine(c) {
     mine.map((t) => `${t.name} ${rules3.timerWords(t, (id) => (id === c.id ? null : nameOf(id)), upId())}`).join(' · '));
 }
 
+// What a foe rolled for a skill, by row. Like its attacks it is on this screen
+// only: snapshot() sends the rows, and this is in none of them, nor in the Story.
+const foeChecks = new Map();
+
+/** What a foe with a stat block notices, and the skills the DM can roll for it. */
+function foeSkills(c, stat, redraw) {
+  const able = Object.keys(SKILLS).filter((s) => rules3.skillMod(stat, s) !== null);
+  if (!able.length) return null;
+  const go = (skill) => {
+    const own = ownRoll(c, rules3.skillMod(stat, skill), 'check', `check:${SKILLS[skill]}`, `check:${skill}`);
+    foeChecks.set(c.id, { skill, r: rollOwn(own, {}, cryptoRng('monster')) });
+    redraw();
+  };
+  const listed = able.filter((s) => String(stat.skills || '').toLowerCase().includes(s));
+  const row = el('div', { class: 'btnrow c-skills', role: 'group', 'aria-label': `Skills of ${c.name}` },
+    el('span', {}, `Passive Perception ${rules3.passiveOf(stat, 'perception')}`),
+    listed.map((s) => el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Roll ${title(s)} for ${c.name}`,
+      onClick: () => go(s) }, `${title(s)} ${sign(rules3.skillMod(stat, s))}`)),
+    el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Roll another skill for ${c.name}`, onClick: async () => {
+      const skill = await actionSheet({ title: `Which skill does ${c.name} use?`,
+        actions: able.filter((s) => !listed.includes(s)).map((s) => ({ id: s, label: `${title(s)} ${sign(rules3.skillMod(stat, s))}` })) });
+      if (skill) go(skill);
+    } }, listed.length ? 'Another skill' : 'Roll a skill'));
+  const last = foeChecks.get(c.id);
+  if (!last) return row;
+  const { skill, r } = last;
+  const how = r.advantage ? ' with advantage' : r.disadvantage ? ' with disadvantage' : '';
+  return el('div', {}, row, el('ul', { class: 'behind-list', 'aria-live': 'polite' }, el('li', {}, el('strong', { class: 'mono' }, String(r.total)),
+    ` ${title(skill)}: d20 ${r.faces.length > 1 ? `${r.faces.join(' and ')}, took ${r.nat}` : r.nat}${how}${r.mod ? ` ${sign(r.mod)}` : ''}${addedWords(r.added)}. Only you see it.`)));
+}
+
 function combatantRow(c, index, redraw, { readOnly = false, mine = null, characters = [], desk = null,
   sources = null, monsters = [] } = {}) {
   const active = state.started && index === state.turn;
@@ -2209,10 +2453,13 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   }
   // On the DM's screen, show what the players are seeing instead - so
   // "hidden" is a visible state rather than something you have to remember.
-  if (!readOnly && isShared() && !state.showMonsterHp && c.kind !== 'pc') {
+  if (!readOnly && isShared() && state.started && !state.showMonsterHp && c.kind !== 'pc') {
     who.append(el('span', { class: 'muted fine',
       title: 'What players see while enemy hit points are hidden' },
     `players see: ${BAND_LABEL[b] || b}`));
+  }
+  if (!readOnly && isShared() && !state.started && c.kind !== 'pc') {
+    who.append(el('span', { class: 'muted fine' }, 'players do not see this one yet'));
   }
   // A hero's numbers have it in them already. A row without a sheet is counted here.
   const hero = heroOf(c, characters);
@@ -2303,7 +2550,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
       toggle.setAttribute('aria-expanded', String(now));
     },
   }, 'More');
-  row.append(el('div', { class: 'c-act' }, amount, dmgType,
+  row.append(el('div', { class: 'c-act', 'data-press': `blow|${state.fightId}|${c.id}` }, amount, dmgType,
     el('button', { class: 'act small', 'data-keep': `hit:${c.id}`, onClick: () => apply(-1) }, 'Hit'),
     el('button', { class: 'act ghost small', 'data-keep': `heal:${c.id}`, onClick: () => apply(+1) }, 'Heal'),
     toggle));
@@ -2375,6 +2622,9 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
     },
   }, '×'));
   more.append(conds);
+  const stat = c.kind === 'pc' ? null : desk?.statOf(c, monsters);
+  const skills = stat && foeSkills(c, stat, redraw);
+  if (skills) more.append(skills);
   if (extra.more) more.append(...extra.more);
   if (note && !asks) more.append(note);
   if (fx && laid.length) more.append(fx.rowPanel(c, snapshot(), { rows: ownRows(), act: true, redraw: () => (isShared() ? hearFight().then(redraw) : redraw()) }) || '');

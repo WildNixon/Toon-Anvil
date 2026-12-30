@@ -158,7 +158,7 @@ def build(sheet: dict, out_path: Path) -> Path:
     flow.append(Paragraph(told(sheet.get("name", "Character")), st["title"]))
     src = sheet.get("source") or {}
     flow.append(Paragraph(
-        f"{told(sheet.get('class', ''))} &middot; level {told(sheet.get('level'))} &middot; "
+        f"{told(sheet.get('className') or sheet.get('class', ''))} &middot; level {told(sheet.get('level'))} &middot; "
         f"D&amp;D {told(sheet.get('ruleset', '2024'))}"
         + (f" &middot; {told(src.get('document'))}" if src.get("document") else ""),
         st["sub"]))
@@ -246,9 +246,10 @@ def build(sheet: dict, out_path: Path) -> Path:
         for i, n in enumerate(sc["slots"], start=1):
             rows.append([f"Level {i}", " ".join("[ ]" for _ in range(int(n)))])
         flow.append(grid(rows, [26 * mm, 150 * mm], st, align_mono=(0, 1)))
-        if sc.get("alwaysPrepared"):
-            flow.append(Paragraph("Always prepared", st["h2"]))
-            flow.append(Paragraph(told(" · ".join(str(x) for x in sc["alwaysPrepared"])), st["body"]))
+    # Also for a class that pays with points: it has no slots, and these are its spells.
+    if sc and sc.get("alwaysPrepared"):
+        flow.append(Paragraph("Always prepared", st["h2"]))
+        flow.append(Paragraph(told(" · ".join(str(x) for x in sc["alwaysPrepared"])), st["body"]))
 
     # --- actions and stances
     actions = sheet.get("actions") or []

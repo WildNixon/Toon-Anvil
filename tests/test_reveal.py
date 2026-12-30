@@ -215,6 +215,8 @@ class SeeItAs(Table):
                              "objections": [{"id": "o1", "text": SECRET, "tags": [], "shown": False}], "people": {"n1": {"name": SECRET, "reply": SECRET}},
                              "tokens": [{"id": "t1", "heroId": h, "kind": "prep", "text": f"{h.upper()}ONLY"} for h in ("ann", "bo")]},
                   {"id": "scn-2", "campaignId": "camp-x", "title": SECRET, "state": "ready", "cast": ["n1"]})
+        self.fill("rules-dm", {"id": "camp-x", "hidden": {"set": {}, "own": [{"id": "own-aaaa", "name": SECRET}]}, "counts": {"own-aaaa": {"table": 2}}})
+        self.fill("rule-counts", {"id": "camp-x", "counts": {"own-aaaa": {"table": 2}}})
         for kind in ("shops", "homebrew", "custom-monsters", "custom-items", "custom-spells", "profiles"):
             self.fill(kind, {"id": f"{kind}-1", "name": f"A {kind}"})
         self.ids["characters"] = ["ann", "bo", "cy"]
@@ -429,7 +431,7 @@ class OnTheScreens(Screens):
         self.shot(desk, "book-choose")
         t = time.monotonic()
         self.press(desk, "Reveal to Ann Ashdown")
-        self.told(ann, "The DM has something for you. It is on Party, in Notes from the DM.")
+        self.shows(ann, "It is on Party, in Notes from the DM.", ".card-up")
         self.assertLess(time.monotonic() - t, 2.0, "within two seconds, on another screen than Party")
         if os.environ.get("REVEAL_SHOTS"):
             ann.screenshot(path=os.environ["REVEAL_SHOTS"] + "/phone-notice-390-light.png")
@@ -570,6 +572,7 @@ class OnTheScreens(Screens):
         seen.get_by_text(SECRET).first.wait_for()
         self.assertNotIn("ONLYTHEDM", seen.locator("body").inner_text())
         self.shot(desk, "look-as")
+        seen.locator("#who").click()
         seen.locator("button:text-is('Try a sandbox')").click()
         seen.get_by_text("You are only looking.").first.wait_for()
         frame = [f for f in desk.frames if f != desk.main_frame][0]

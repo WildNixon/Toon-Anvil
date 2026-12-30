@@ -40,7 +40,7 @@
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; gap: 2px 14px; margin: 0; padding: 14px;
   text-align: left; cursor: pointer; font: inherit; border-left-width: 1px; border-top: 5px solid var(--accent);
 }
-:where([data-seat='player']) .gallery-card .crest { grid-row: 1 / 3; }
+:where([data-seat='player']) .gallery-card :is(.crest, .pixel-art) { grid-row: 1 / 3; }
 :where([data-seat='player']) .gallery-name {
   align-self: end; font: var(--heading-weight) calc(25px * var(--heading-scale))/1.05 var(--heading-face); color: var(--accent-text);
 }
@@ -99,6 +99,8 @@
 }
 :where([data-seat='player']) .skill-pick .pick-what { font-weight: 400; }
 :where([data-seat='player']) .skill-pick.is-on .pick-what { font-weight: 700; }
+:where([data-seat='player']) .skill-pick.is-shut { cursor: not-allowed; }
+:where([data-seat='player']) .skill-pick.is-shut .pick-what { color: var(--muted); }
 :where([data-seat='player']) .skill-has { font-size: 14px; font-weight: 600; color: var(--ok); }
 :where([data-seat='player']) .skill-pick input { flex: none; width: 20px; height: 20px; margin: 0; }
 :where([data-seat='player']) .skill-pick .act { min-width: 44px; padding-inline: 6px; }
@@ -112,3 +114,4 @@
   :where([data-seat='player']) .joined.gap-below { display: flex; }
   :where([data-seat='player']) .joined.gap-below button { padding-inline: 6px; font-size: 14px; }
 }
+.who-art { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }

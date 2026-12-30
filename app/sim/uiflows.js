@@ -33,6 +33,44 @@ async function shelfHash(bytes) {
 }
 
 /**
+ * A shop, the only way there is one: the DM opens it in World. Ends in the
+ * player's Market, at that shop's counter. True when there is something to buy.
+ */
+async function openAShop(doc, name) {
+  await ensureSeat(doc, 'dm');
+  await goToMode(doc, 'World');
+  button(doc, 'Shops')?.click();
+  (await waitFor(() => button(doc, 'Stock a shop')))?.click();
+  const box = await waitFor(() => doc.querySelector('main input[aria-label="Shop name"]'));
+  if (!box) return false;
+  setField(box, name);
+  button(doc, 'Open this shop')?.click();
+  await waitFor(() => [...doc.querySelectorAll('main summary')].some((s) => s.textContent === name));
+  button(doc, 'Bestiary')?.click();
+  await ensureSeat(doc, 'player');
+  await goToMode(doc, 'Market');
+  (await waitFor(() => button(doc, name)))?.click();
+  return Boolean(await waitFor(() => button(doc, 'Buy')));
+}
+
+/** The DM closes it again, and the player has the seat back. */
+async function closeTheShop(doc, name) {
+  await ensureSeat(doc, 'dm');
+  await goToMode(doc, 'World');
+  button(doc, 'Shops')?.click();
+  const fold = await waitFor(() => [...doc.querySelectorAll('main details')]
+    .find((d) => d.querySelector('summary')?.textContent === name));
+  const press = (word) => [...(fold?.isConnected ? fold : doc).querySelectorAll('button')].find((b) => b.textContent.trim() === word)?.click();
+  press('Close this shop');
+  await waitUntilSettled(doc);
+  button(doc, 'Close it for good?')?.click();
+  const gone = await waitFor(() => !doc.querySelector('main').textContent.includes(name));
+  button(doc, 'Bestiary')?.click();
+  await ensureSeat(doc, 'player');
+  return Boolean(gone);
+}
+
+/**
  * One flow's result, in one place.
  *
  * This literal used to be written out nine times, which is nine chances for
@@ -232,6 +270,51 @@ export async function waitUntilSettled(doc, { timeout = 8000, quiet = 220 } = {}
   }
 }
 
+/** Where each screen is, by the word the journeys use for it. */
+const SCREEN = {
+  Now: 'now', Play: 'sheet', Hero: 'sheet', Pack: 'pack', Market: 'shop', Chronicle: 'chronicle', Roleplay: 'rp', Party: 'table',
+  Combat: 'combat', Build: 'build', Lobby: 'lobby', Settings: 'settings', Screen: 'dm-screen/main', Stage: 'dm-stage', Deck: 'dm-deck',
+  Prep: 'dm-prep', World: 'dm-world', 'World book': 'dm-book', Story: 'dm-story', Setup: 'dm-setup',
+};
+
+/** The button that leads to a screen: in the menu, among a place's parts, or behind the hero's name. */
+export const doorTo = (doc, label) => {
+  const at = SCREEN[label] || label;
+  return ['#modes', '#parts', '#rb-menu'].map((box) => doc.querySelector(`${box} [data-mode="${at}"]`)).find(Boolean)
+    || doc.querySelector(`#modes [data-modes~="${at}"]`);
+};
+
+function openPlace(doc, label) {
+  const at = SCREEN[label] || label;
+  // The Stage has an address and no button.
+  if (at === 'dm-stage') {
+    if (doc.documentElement.dataset.seat !== 'dm') return false;
+    doc.defaultView.location.hash = '#dm-stage';
+    return true;
+  }
+  const door = doorTo(doc, label);
+  if (!door) return false;
+  door.click();
+  // The door of a place opens its first part. The others stand beside it.
+  if (door.dataset.mode !== at) doc.querySelector(`#parts [data-mode="${at}"]`)?.click();
+  return true;
+}
+
+/** Every door this seat has, by its word: the menu, the fold in it, and what is behind the hero's name. */
+export const menu = (doc) => [...doc.querySelectorAll('#modes button, #rb-menu [data-mode]')]
+  .filter((b) => !b.closest('[hidden]:not(.workshop, #rb-menu)')).map((b) => b.querySelector('span')?.textContent.trim() || b.textContent.trim());
+
+/** A part of the hero: Numbers, Spells or Features. */
+export async function heroPart(doc, name) {
+  if (!await goToMode(doc, 'Hero')) return false;
+  button(doc, name, { within: doc.querySelector('main') })?.click();
+  await waitUntilSettled(doc);
+  return true;
+}
+
+/** The hero's hit points are changed at the top, from every screen. */
+export const hpBox = (doc) => doc.querySelector('#rb-hp input[type=number]');
+
 /**
  * Switch mode and wait for that mode's content to be fully painted.
  *
@@ -239,9 +322,10 @@ export async function waitUntilSettled(doc, { timeout = 8000, quiet = 220 } = {}
  * content, so we wait for the RIGHT screen rather than for any screen.
  */
 export async function goToMode(doc, label, expect = null) {
-  const nav = button(doc, label);
-  if (!nav) return false;
-  nav.click();
+  if (!openPlace(doc, label)) return false;
+  // The last screen stands until the new one is here, and it is quiet too.
+  const id = (SCREEN[label] || label).split('/')[0];
+  await waitFor(() => (doc.querySelector(`main > [data-rendered="${id}"]`)?.childElementCount ? true : null), { timeout: 8000 });
   await waitUntilSettled(doc);
   if (expect) {
     const test = typeof expect === 'function'
@@ -355,8 +439,9 @@ export const FLOWS = [
       const rollNow = await waitFor(() => button(doc, 'Roll 4d6 drop lowest'));
       c.ok(!!rollNow, 'choosing to roll reveals the roll control');
 
-      const scores = () => [...doc.querySelectorAll('main input[type=number]')]
-        .slice(1, 7).map((i) => i.value).join(',');
+      // Typed boxes before the roll, the six rolled numbers to choose from after it.
+      const scores = () => [...doc.querySelectorAll('main [aria-label$=" score"], main [aria-label$=" assigned value"]')]
+        .map((i) => i.value).join(',');
       const before = scores();
       rollNow?.click();
       const after = await waitForChange(scores, before, { timeout: 6000 });
@@ -504,11 +589,11 @@ export const FLOWS = [
     title: 'At zero HP the sheet becomes the death-save moment',
     async run(c, { doc }) {
       c.feature('ui', 'sheet', 'death');
-      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'the sheet opens');
+      c.ok(await goToMode(doc, 'Play', 'Proficiency'), 'the sheet opens');
 
       // Drive the built character to the floor through the sheet's own
       // controls, exactly as a table would.
-      const amount = doc.querySelector('main input[type=number]');
+      const amount = hpBox(doc);
       c.ok(!!amount, 'the damage field exists');
       setField(amount, '999');
       button(doc, 'Damage')?.click();
@@ -533,7 +618,7 @@ export const FLOWS = [
         'and the roll went through the card path');
 
       // Put the hero back on their feet for the flows that follow.
-      const heal = doc.querySelector('main input[type=number]');
+      const heal = hpBox(doc);
       setField(heal, '999');
       button(doc, 'Heal')?.click();
       const up = await waitFor(() => (!/Death saves/.test(mainText(doc))
@@ -541,14 +626,14 @@ export const FLOWS = [
       c.ok(!!up, 'healing above zero puts the pips away');
 
       // Down again: a new fight owes nothing to the last one (FIGHT-4).
-      setField(doc.querySelector('main input[type=number]'), '999');
+      setField(hpBox(doc), '999');
       button(doc, 'Damage')?.click();
       const again = await waitFor(() => (/Death saves/.test(mainText(doc))
         ? true : null), { timeout: 8000 });
       c.ok(!!again && doc.querySelectorAll('main .pip.filled').length === 0,
         'and going down again starts from empty pips',
         `filled=${doc.querySelectorAll('main .pip.filled').length}`);
-      setField(doc.querySelector('main input[type=number]'), '999');
+      setField(hpBox(doc), '999');
       button(doc, 'Heal')?.click();
       await waitFor(() => (!/Death saves/.test(mainText(doc)) ? true : null),
         { timeout: 8000 });
@@ -582,12 +667,12 @@ export const FLOWS = [
         ? 16 : null), { timeout: 6000 });
       c.eq(ac, 16, 'chain mail arrived equipped - AC 16 on the resolved panel');
 
-      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'Play opens');
-      button(doc, 'Inventory')?.click();
+      c.ok(await goToMode(doc, 'Play', 'Proficiency'), 'Play opens');
+      await goToMode(doc, 'Pack');
       await waitUntilSettled(doc);
       c.ok(/Chain Mail/.test(mainText(doc)), 'the armour is in the inventory');
       c.ok(/4 GP/.test(mainText(doc)), "and the purse is option A's own 4 GP");
-      button(doc, 'Overview')?.click();
+      await heroPart(doc, 'Numbers');
       await waitUntilSettled(doc);
 
       // Hand the bench back to Gym Recruit for every flow that follows.
@@ -610,7 +695,7 @@ export const FLOWS = [
       c.feature('ui', 'play', 'damage', 'rests');
       // Wait for the SHEET, not merely for the mode to change - Play renders
       // in stages and reading too early gave null and a phantom failure.
-      c.ok(await goToMode(doc, 'Play', (d = doc) => /Adjust HP/.test(mainText(d))),
+      c.ok(await goToMode(doc, 'Play', (d = doc) => /Proficiency/.test(mainText(d))),
         'Play mode opens with a character sheet');
 
       const hp = () => readNumberAfter(doc, 'HP');
@@ -620,7 +705,7 @@ export const FLOWS = [
         `read ${start}`);
       if (!Number.isFinite(start)) return;
 
-      const amount = doc.querySelector('main input[type=number]');
+      const amount = hpBox(doc);
       c.ok(!!amount, 'there is a field for the amount');
       setField(amount, '7');
       const dmg = button(doc, 'Damage');
@@ -661,13 +746,13 @@ export const FLOWS = [
     why: 'The rules knew all three and no screen could reach them.',
     async run(c, { doc }) {
       c.feature('ui', 'play', 'rests', 'exhaustion', 'temporary-hp');
-      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'Play opens');
+      c.ok(await goToMode(doc, 'Play', 'Proficiency'), 'Play opens');
       const main = () => mainText(doc).replace(/\s+/g, ' ');
       const hp = () => readNumberAfter(doc, 'HP');
       const dice = () => Number(/(\d+) of \d+ left, d\d+/.exec(main())?.[1]);
       const becomes = (read, want) => waitFor(() => (read() === want ? true : null));
       const press = (n, word) => {
-        setField(doc.querySelector('main input[type=number]'), String(n));
+        setField(hpBox(doc), String(n));
         button(doc, word)?.click();
       };
       const max = await waitFor(() => (Number.isFinite(hp()) ? hp() : null));
@@ -693,7 +778,7 @@ export const FLOWS = [
       c.eq(dice(), had, 'and brings the die back');
 
       press(8, 'Temp');
-      c.ok(await waitFor(() => (/8 temporary, lost first/.test(main()) ? true : null)), 'temporary ones can be given');
+      c.ok(await waitFor(() => (/8 temporary, lost first/.test(doc.querySelector('#rb-hp').textContent) ? true : null)), 'temporary ones can be given');
       press(10, 'Damage');
       c.ok(await becomes(hp, max - 2), '10 damage on 8 temporary costs 2', String(hp()));
 
@@ -731,7 +816,7 @@ export const FLOWS = [
     title: 'A table that rolls hit points can say so on the sheet',
     async run(c, { doc }) {
       c.feature('ui', 'play', 'hp-override');
-      c.ok(await goToMode(doc, 'Play', (d = doc) => /Adjust HP/.test(mainText(d))),
+      c.ok(await goToMode(doc, 'Play', (d = doc) => /Proficiency/.test(mainText(d))),
         'Play opens');
       const maxOf = () => {
         const m = /HP\s*\d+(?:\+\d+)?\s*of\s*(\d+)/
@@ -783,7 +868,7 @@ export const FLOWS = [
       setField(lvl, '5');
       await waitUntilSettled(doc);
 
-      c.ok(await goToMode(doc, 'Play', (d = doc) => /Adjust HP/.test(mainText(d))),
+      c.ok(await goToMode(doc, 'Play', (d = doc) => /Proficiency/.test(mainText(d))),
         'Play opens on the levelled character');
       const t = await waitFor(() => {
         const m = /HP\s*(\d+)\s*of\s*(\d+)/.exec(mainText(doc).replace(/\s+/g, ' '));
@@ -823,22 +908,21 @@ export const FLOWS = [
     title: 'The plaque flips the whole app, and says so',
     async run(c, { doc, win }) {
       c.feature('ui', 'seat', 'shell');
-      const labels = () => [...doc.querySelectorAll('#modes button')]
-        .map((b) => b.textContent.trim());
+      const labels = () => menu(doc);
       const plaque = () => doc.querySelector('#seat');
 
       c.ok(!!plaque(), 'the seat plaque is always in the top bar');
       c.eq(plaque().dataset.seat, 'player', 'a sandbox opens in the Hero seat');
       c.eq(plaque().textContent, 'Hero', 'and the plaque names it');
-      c.ok(labels().includes('Play') && !labels().includes('Stage'),
+      c.ok(labels().includes('Hero') && !labels().includes('Main'),
         "the Hero shell is the player's app", labels().join(', '));
 
       c.ok(await ensureSeat(doc, 'dm'), 'one click takes the DM seat');
       c.eq(win.document.documentElement.dataset.seat, 'dm',
         'the whole chrome tints off the seat attribute');
       c.eq(plaque().textContent, 'Dungeon Master', 'the plaque changed');
-      c.ok(labels().includes('Stage') && labels().includes('Deck')
-        && !labels().includes('Play'),
+      c.ok(labels().includes('Main') && labels().includes('Workshop')
+        && !labels().includes('Hero'),
       "the DM shell is the captain's app - not one player screen in it",
       labels().join(', '));
       c.ok(doc.querySelector('#ribbon')?.hidden === true,
@@ -847,46 +931,34 @@ export const FLOWS = [
       c.ok(await ensureSeat(doc, 'player'), 'and one click back');
       c.eq(win.document.documentElement.dataset.seat, 'player',
         'the attribute follows');
-      c.ok(labels().includes('Play'), 'the player app returns');
+      c.ok(labels().includes('Hero'), 'the player app returns');
     },
   },
 
   {
     id: 'sheet_tabs',
-    title: 'The sheet is four short pages instead of one long one',
+    title: 'The hero is three short parts, and the pack is a place of its own',
     async run(c, { doc }) {
       c.feature('ui', 'play', 'tabs');
-      c.ok(await goToMode(doc, 'Play', 'Adjust HP'),
-        'Play opens on Overview, where the fight lives');
-      const tabbar = doc.querySelector('main .tabs');
-      c.ok(!!tabbar, 'a tab bar is present');
+      c.ok(await heroPart(doc, 'Numbers'), 'Hero opens on Numbers');
+      c.eq([...doc.querySelectorAll('main .tabs button')].map((b) => b.textContent), ['Numbers', 'Spells', 'Features'], 'with its three parts');
+      c.eq(doc.querySelectorAll('main .hero-adjust').length, 0, 'hit points are changed in one place, and that is the top');
 
-      button(doc, 'Inventory')?.click();
-      const inv = await waitFor(() => (!/Adjust HP/.test(mainText(doc))
-        ? mainText(doc) : null), { timeout: 5000 });
-      c.ok(inv !== null, 'Inventory replaces the vitals rather than stacking below');
-      c.ok(/Carrying|Equipped|inventory/i.test(inv || ''),
-        'and shows inventory content', (inv || '').slice(0, 120));
+      c.ok(await goToMode(doc, 'Pack', 'Carrying'), 'the pack has its own place');
+      c.eq(doc.querySelector('#parts [aria-current="true"]')?.textContent, 'Carried', 'and the Market stands beside it');
 
-      // The place you were reading survives a trip to another mode.
-      c.ok(await goToMode(doc, 'Combat', 'encounter'), 'switch away to Combat');
-      c.ok(await goToMode(doc, 'Play', (d = doc) => !!d.querySelector('main .tabs')),
-        'and back to Play');
-      c.ok(!/Adjust HP/.test(mainText(doc)),
-        'the sheet remembers it was on Inventory');
+      // The part you were reading survives a trip to another screen.
+      await heroPart(doc, 'Spells');
+      c.ok(/spell|slots|No spells/i.test(mainText(doc)), 'Spells shows spells or says there are none', mainText(doc).slice(0, 100));
+      c.ok(await goToMode(doc, 'Combat', 'encounter'), 'away to Combat');
+      c.ok(await goToMode(doc, 'Hero', (d = doc) => !!d.querySelector('main .tabs')), 'and back');
+      c.eq(doc.querySelector('main .tabs [aria-selected="true"]')?.textContent, 'Spells', 'it is still on Spells');
 
-      button(doc, 'Spells')?.click();
-      await waitUntilSettled(doc);
-      const spells = mainText(doc);
-      c.ok(/spell|slots|No spells/i.test(spells),
-        'Spells shows spell content or says there is none', spells.slice(0, 100));
+      c.ok(await goToMode(doc, 'Now', 'What you can do'), 'Now says what the hero can do');
+      c.ok(!!button(doc, 'Long rest') && /What you can spend/.test(mainText(doc)), 'and what they can spend, and how to rest');
 
-      // Leave the sheet on Overview: every later flow (and a fresh player)
-      // expects the default page.
-      button(doc, 'Overview')?.click();
-      const back = await waitFor(() => (/Adjust HP/.test(mainText(doc)) ? true : null),
-        { timeout: 5000 });
-      c.ok(!!back, 'Overview brings the vitals back');
+      // Every later journey, and a fresh player, expects the first part.
+      c.ok(await heroPart(doc, 'Numbers') && /Proficiency/.test(mainText(doc)), 'and the numbers come back');
     },
   },
 
@@ -904,7 +976,7 @@ export const FLOWS = [
 
       // The ribbon is the point of not being on the sheet: check it in the
       // Market and in Combat, the screens a player actually switches between.
-      c.ok(await goToMode(doc, 'Market', 'Generate stock'), 'the Market opens');
+      c.ok(await goToMode(doc, 'Market', 'Purse'), 'the Market opens');
       c.ok(ribbon() && !ribbon().hidden, 'the ribbon is present in the Market');
       const whoText = doc.querySelector('#who')?.textContent || '';
       c.ok(whoText.length > 0, 'and names the active character', whoText.slice(0, 60));
@@ -920,7 +992,7 @@ export const FLOWS = [
       const amount = ribbon().querySelector('input[type=number]');
       c.ok(!!amount, 'there is an amount field');
       setField(amount, '3');
-      ribbon().querySelector('button[aria-label="Damage"]')?.click();
+      ribbon().querySelector('.rb-adjust button.act')?.click();
       const hurt = await waitFor(() => (current() === start - 3 ? true : null),
         { timeout: 6000 });
       c.ok(!!hurt, 'three damage moves the ribbon by exactly three',
@@ -928,7 +1000,7 @@ export const FLOWS = [
 
       // The claim that matters: the ribbon and the sheet share one HP rule,
       // so the sheet must agree without ever having been touched.
-      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'the sheet opens');
+      c.ok(await goToMode(doc, 'Play', 'Proficiency'), 'the sheet opens');
       const sheetHp = await waitFor(() => {
         const n = readNumberAfter(doc, 'HP');
         return Number.isFinite(n) ? n : null;
@@ -937,7 +1009,7 @@ export const FLOWS = [
 
       // Heal it back from the ribbon while ON the sheet - the vitals repaint.
       setField(ribbon().querySelector('input[type=number]'), '3');
-      ribbon().querySelector('button[aria-label="Heal"]')?.click();
+      ribbon().querySelector('.rb-adjust button.act.ghost')?.click();
       const healed = await waitFor(() => (readNumberAfter(doc, 'HP') === start
         ? true : null), { timeout: 6000 });
       c.ok(!!healed, 'healing from the ribbon repaints the open sheet',
@@ -955,11 +1027,11 @@ export const FLOWS = [
        + 'class or a number, so reduced motion loses nothing.',
     async run(c, { doc }) {
       c.feature('ui', 'ribbon', 'moments');
-      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'the sheet opens');
+      c.ok(await goToMode(doc, 'Play', 'Proficiency'), 'the sheet opens');
       const ribbon = doc.querySelector('#ribbon');
       const amount = doc.querySelector('#ribbon .rb-adjust input');
-      const dmg = doc.querySelector('#ribbon .rb-adjust button[aria-label="Damage"]');
-      const heal = doc.querySelector('#ribbon .rb-adjust button[aria-label="Heal"]');
+      const dmg = doc.querySelector('#ribbon .rb-adjust button.act');
+      const heal = button(doc, 'Heal', { within: doc.querySelector('#rb-hp') });
       c.ok(!!ribbon && !!amount && !!dmg && !!heal, 'the ribbon and its controls exist');
       if (!ribbon || !amount || !dmg || !heal) return;
       const num = () => {
@@ -973,9 +1045,13 @@ export const FLOWS = [
       c.ok(!!before && before.max > 0, 'the character has hit points', JSON.stringify(before));
       if (!before) return;
 
+      // The wash stands for less than a second. A busy machine looks too seldom, so it is caught as it comes.
+      let washed = false;
+      const eye = new MutationObserver(() => { washed ||= ribbon.classList.contains('rb-hit'); });
+      eye.observe(ribbon, { attributes: true, attributeFilter: ['class'] });
       setField(amount, '1'); dmg.click();
-      const hit = await waitFor(() => (ribbon.classList.contains('rb-hit') ? true : null),
-        { timeout: 3000 });
+      const hit = await waitFor(() => washed || null, { timeout: 3000 });
+      eye.disconnect();
       c.ok(!!hit, 'a hit washes the ribbon');
       const cleared = await waitFor(() => (!ribbon.classList.contains('rb-hit') ? true : null),
         { timeout: 4000 });
@@ -1059,7 +1135,7 @@ export const FLOWS = [
       c.ok(!!prepped, 'Magic Missile is prepared and counted');
 
       // Play: the chosen spells are castable, and casting spends the slot.
-      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'Play opens');
+      c.ok(await goToMode(doc, 'Play', 'Proficiency'), 'Play opens');
       button(doc, 'Spells')?.click();
       await waitUntilSettled(doc);
       const flat = () => mainText(doc).replace(/\s+/g, ' ');
@@ -1164,9 +1240,9 @@ export const FLOWS = [
       // Leave Play on Overview for every flow after us.
       c.ok(await goToMode(doc, 'Play', (d = doc) => /Fire Bolt|Spells/
         .test(mainText(d))), 'back to Play');
-      button(doc, 'Overview')?.click();
+      await heroPart(doc, 'Numbers');
       await waitUntilSettled(doc);
-      c.ok(/Adjust HP/.test(mainText(doc)), 'resting on Overview');
+      c.ok(/Proficiency/.test(mainText(doc)), 'resting on Overview');
     },
   },
 
@@ -1238,8 +1314,7 @@ export const FLOWS = [
 
         await become({ classes: [{ class: 'rogue', level: 5, subclass: null }],
           inventory: [hold('Rapier', '1d8 Piercing', 'Finesse', 'Martial Melee')] });
-        await tab('Overview');
-        c.eq(doc.querySelector('main input[type=number]')?.id, 'hp-amount', 'the damage field is still the first');
+        await tab('Numbers');
         tick('Sneak Attack')?.click();
         await waitUntilSettled(doc);
         c.ok(/1d8\+3\s*piercing\s*\+ 3d6/.test(mainText(doc)), 'ticked, the dice stand beside the weapon');
@@ -1276,7 +1351,7 @@ export const FLOWS = [
         c.eq(getState().character.resourceState.Rage, 2, 'which gives none back');
       } finally {
         await app.saveCharacter(() => win.JSON.parse(JSON.stringify(was)));
-        await tab('Overview');
+        await tab('Numbers');
       }
     },
   },
@@ -1334,7 +1409,7 @@ export const FLOWS = [
         c.eq({ ...now().slotState }, { 3: 1 }, 'and took no slot');
 
         await become({ classes: [{ class: 'sorcerer', level: 5, subclass: null }] });
-        await tab('Overview');
+        await tab('Numbers');
         const third = () => getState().derived.spellcasting.slots[2];
         const had = third();
         button(doc, 'Font of Magic')?.click();
@@ -1348,7 +1423,7 @@ export const FLOWS = [
         c.ok(await waitFor(() => (now().resourceState?.['Sorcery Points'] === 1 ? true : null)), 'and a slot is points again');
       } finally {
         await app.saveCharacter(() => win.JSON.parse(JSON.stringify(was)));
-        await tab('Overview');
+        await tab('Numbers');
       }
     },
   },
@@ -1358,10 +1433,10 @@ export const FLOWS = [
     title: 'Generate a shop and buy something',
     async run(c, { doc }) {
       c.feature('ui', 'shop', 'inventory');
-      c.ok(await goToMode(doc, 'Market', 'Generate stock'), 'Shop mode opens');
-      const gen = button(doc, 'Generate stock');
-      c.ok(!!gen, 'there is a way to generate stock');
-      gen?.click();
+      c.ok(await goToMode(doc, 'Market', 'No shop is open'), 'the Market opens with no shop in it');
+      c.ok(!/Stock a shop|Generate|Settlement/.test(mainText(doc)), 'and nothing there makes one');
+      c.ok(!!button(doc, 'Open a shop as the DM'), 'it says who opens them');
+      c.ok(await openAShop(doc, "Gym's store"), 'the DM opens one, and it is on the counter');
 
       const stocked = await waitFor(() => {
         const t = mainText(doc);
@@ -1418,20 +1493,15 @@ export const FLOWS = [
       const left = () => [...doc.querySelectorAll('main .scroll-x td:nth-child(4)')]
         .reduce((n, td) => n + Number(td.textContent), 0);
       const count = left();
-      const name = [...doc.querySelectorAll('main h3')].map((h) => h.textContent)
-        .find((t) => /'s General store/.test(t));
-      button(doc, 'Keep this shop')?.click();
-      c.ok(!!await waitFor(() => button(doc, 'Close this shop')), 'a shop can be kept');
+      const name = "Gym's store";
       await goToMode(doc, 'Chronicle');
-      await goToMode(doc, 'Market', 'Generate stock');
-      button(doc, 'Generate stock')?.click();
-      await waitUntilSettled(doc);
+      await goToMode(doc, 'Market', 'Purse');
       const back = await waitFor(() => button(doc, name));
       c.ok(!!back, 'it is still listed after leaving', name);
       back?.click();
       c.ok(!!await waitFor(() => left() === count), 'with the same number of things left', `${left()} of ${count}`);
-      button(doc, 'Close this shop')?.click();
-      c.ok(!!await waitFor(() => !button(doc, name)), 'and it can be closed');
+      c.ok(!button(doc, 'Close this shop'), 'a player cannot close it');
+      c.ok(await closeTheShop(doc, name), 'the DM can');
     },
   },
 
@@ -1482,8 +1552,8 @@ export const FLOWS = [
       const start = await waitFor(() => (Number.isFinite(inRow()) ? inRow() : null));
       c.ok(start > 4, 'the hero is in the fight', String(start));
 
-      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'Play opens');
-      setField(doc.querySelector('main input[type=number]'), '3');
+      c.ok(await goToMode(doc, 'Play', 'Proficiency'), 'Play opens');
+      setField(hpBox(doc), '3');
       button(doc, 'Damage')?.click();
       const hp = () => readNumberAfter(doc, 'HP');
       c.ok(await waitFor(() => (hp() === start - 3 ? true : null)), '3 damage on Play');
@@ -1502,9 +1572,9 @@ export const FLOWS = [
       c.ok(await waitFor(() => (/1 failed/.test(row().textContent) ? true : null)),
         'a hit while down is a failed death save');
 
-      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'Play again');
+      c.ok(await goToMode(doc, 'Play', 'Proficiency'), 'Play again');
       c.eq([hp(), doc.querySelectorAll('main .pip.bad.filled').length], [0, 1], 'and it is the same hero');
-      setField(doc.querySelector('main input[type=number]'), '999');
+      setField(hpBox(doc), '999');
       button(doc, 'Heal')?.click();
       c.ok(await waitFor(() => (hp() > 0 ? true : null)), 'healed');
     },
@@ -1752,9 +1822,9 @@ export const FLOWS = [
 
   {
     id: 'deeds_on_the_chronicle',
-    title: 'The Chronicle lists deeds the record earned, in words',
-    why: 'By now this frame has rested, rolled and levelled, so the deeds '
-       + 'panel has something to say - and every word of it must be a word: '
+    title: 'The Chronicle lists the deeds the DM gave, in words',
+    why: 'A deed is there when the DM has sent it and not before, '
+       + 'and every word of the panel must be a word: '
        + 'the phone gym counts digits, and a panel of dates would spend the '
        + 'budget for nothing.',
     async run(c, { doc }) {
@@ -1762,9 +1832,11 @@ export const FLOWS = [
       c.ok(await ensureSeat(doc, 'player'), 'the player shell is on');
       // The Chronicle is scoped to the ACTIVE character, and earlier flows
       // swap who that is - so this character takes its own long rest first.
-      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'the sheet opens');
+      c.ok(await goToMode(doc, 'Play', 'Proficiency'), 'the sheet opens');
       button(doc, 'Long rest')?.click();
       await waitUntilSettled(doc);
+      const events = await doc.defaultView.eval("import('/core/events.js')");
+      await events.log('deed_awarded', { deed: 'well_rested', title: 'Well rested', tier: 'easy' });
       c.ok(await goToMode(doc, 'Chronicle', 'recorded events'), 'the Chronicle opens');
       const panel = [...doc.querySelectorAll('main .panel')]
         .find((p) => p.querySelector('.lvl')?.textContent.trim() === 'Deeds');
@@ -1773,11 +1845,11 @@ export const FLOWS = [
       const text = panel.textContent.replace(/\s+/g, ' ');
       c.ok(!/[0-9]/.test(text), 'and not one digit in it', text.slice(0, 120));
       c.ok(/earned/.test(text), 'it says how many were earned, in words');
-      // A long rest was taken earlier in this frame (play_damage_and_rest).
-      c.ok(/Well rested/.test(text), 'the long rest just taken earned Well rested');
+      c.ok(/Well rested/.test(text), 'the one the DM sent is there');
+      c.ok(/Easy/.test(text), 'with how hard it is');
       c.ok(/earned the /.test(text), 'each deed is dated, in words');
-      c.ok(/First blood is yours when the DM credits/.test(text),
-        'and the fine print says how a table earns First blood');
+      c.ok(/A foe is yours when the DM credits/.test(text),
+        'and the fine print says whose a foe is');
     },
   },
 
@@ -1787,7 +1859,7 @@ export const FLOWS = [
     async run(c, { doc }) {
       c.feature('ui', 'chronicle', 'charts');
       c.ok(await ensureSeat(doc, 'player'), 'the player shell is on');
-      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'the sheet opens');
+      c.ok(await goToMode(doc, 'Play', 'Proficiency'), 'the sheet opens');
       button(doc, 'Long rest')?.click();
       await waitUntilSettled(doc);
       c.ok(await goToMode(doc, 'Chronicle', 'recorded events'), 'the Chronicle opens');
@@ -2627,8 +2699,7 @@ export const FLOWS = [
       c.ok(!!applied, 'and the Deck says who pays it');
 
       // Cross the counter: the player's Market must charge it.
-      c.ok(await ensureSeat(doc, 'player'), 'one plaque click to the player app');
-      c.ok(await goToMode(doc, 'Market', 'Generate stock'), 'the Market opens');
+      c.ok(await openAShop(doc, 'The Dear Gym'), 'the DM opens a shop there, and the player walks in');
       const strip = await waitFor(() => (/Prices in The Vale/
         .test(mainText(doc)) ? mainText(doc) : null), { timeout: 6000 });
       c.ok(!!strip, 'the counter names the region');
@@ -2638,8 +2709,6 @@ export const FLOWS = [
         'with the campaign day - the world reaches the shop');
 
       // And the coin that leaves the purse is the coin on the label.
-      button(doc, 'Generate stock')?.click();
-      await waitUntilSettled(doc);
       // Compare the WHOLE purse line: a copper-priced purchase leaves the
       // leading GP figure untouched, and reading only that number once made
       // this check blind to a real, correct debit.
@@ -2658,6 +2727,7 @@ export const FLOWS = [
       } else {
         c.ok(true, 'nothing affordable at x2 - which is also the dial working');
       }
+      await closeTheShop(doc, 'The Dear Gym');
     },
   },
 
@@ -2679,7 +2749,7 @@ export const FLOWS = [
         .some((s) => s.textContent === 'The Gilded Gym')), 'opened, it is on the list');
 
       c.ok(await ensureSeat(doc, 'player'), 'over to the player');
-      c.ok(await goToMode(doc, 'Market', 'Generate stock'), 'the Market opens');
+      c.ok(await goToMode(doc, 'Market', 'Purse'), 'the Market opens');
       const there = await waitFor(() => button(doc, 'The Gilded Gym'));
       c.ok(!!there, "the DM's shop is there");
       there?.click();
@@ -2702,7 +2772,7 @@ export const FLOWS = [
     async run(c, { doc }) {
       c.feature('ui', 'inventory', 'chronicle');
       c.ok(await ensureSeat(doc, 'player'), 'the player app is on');
-      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'Play opens');
+      c.ok(await goToMode(doc, 'Play', 'Proficiency'), 'Play opens');
       if (button(doc, 'Use it')) { button(doc, 'Use it').click(); await waitFor(() => button(doc, 'Gain it')); }
       button(doc, 'Gain it')?.click();
       const use = await waitFor(() => button(doc, 'Use it'));
@@ -2710,7 +2780,7 @@ export const FLOWS = [
       use?.click();
       c.ok(!!await waitFor(() => button(doc, 'Gain it')), 'and used, it is gone');
 
-      button(doc, 'Inventory')?.click();
+      await goToMode(doc, 'Pack');
       const found = await waitFor(() => doc.querySelector('main input[aria-label="Something you found"]'));
       c.ok(!!found, 'the pack takes something no shop sold');
       if (!found) return;
@@ -2736,16 +2806,16 @@ export const FLOWS = [
       c.ok(!!on, 'a +1 longsword is known for one');
       on?.click();
       await waitFor(() => doc.querySelector('main input[aria-label="Longsword, +1 equipped"]')?.checked);
-      button(doc, 'Overview')?.click();
+      await heroPart(doc, 'Numbers');
       c.ok(!!await waitFor(() => doc.querySelector('main [aria-label="Roll Longsword, +1"]')), 'and equipped it is an attack');
-      button(doc, 'Inventory')?.click();
+      await goToMode(doc, 'Pack');
       c.ok(await drops('Longsword, +1'), 'dropped again');
       await find('Vorpal Sword');
       const ask = await waitFor(() => doc.querySelector('.action-sheet'), { timeout: 6000 });
       c.ok(/which weapon/.test(ask?.textContent || ''), 'one that may be several asks which');
       button(ask, 'Scimitar')?.click();
       c.ok(await drops('Vorpal Sword (Scimitar)'), 'and is that');
-      button(doc, 'Overview')?.click();
+      await heroPart(doc, 'Numbers');
 
       c.ok(await goToMode(doc, 'Chronicle', () => button(doc, 'Mark session end')), 'the Chronicle opens');
       button(doc, 'Mark session end')?.click();
@@ -2770,12 +2840,12 @@ export const FLOWS = [
         button(doc, label)?.click();
       };
       const card = () => [...doc.querySelectorAll('main .drawer-thing')].find((li) => li.textContent.includes(TRUE));
-      c.ok(await ensureSeat(doc, 'player') && await goToMode(doc, 'Play', 'Adjust HP'), 'a hero is at hand');
+      c.ok(await ensureSeat(doc, 'player') && await goToMode(doc, 'Play', 'Proficiency'), 'a hero is at hand');
       const ac = async () => {
-        button(doc, 'Overview')?.click();
+        await heroPart(doc, 'Numbers');
         const text = await waitFor(() => doc.querySelector('main .is-ac')?.textContent);
         const n = Number(/\d+/.exec(text || '')?.[0]);
-        button(doc, 'Inventory')?.click();
+        await goToMode(doc, 'Pack');
         await waitFor(() => doc.querySelector('main input[aria-label="Something you found"]'));
         return n;
       };
@@ -2827,8 +2897,8 @@ export const FLOWS = [
       await waitFor(() => (doc.querySelector('#toast')?.hidden === false ? null : true), { timeout: 9000 });
       const openPack = async () => {
         await ensureSeat(doc, 'player');
-        await goToMode(doc, 'Play', 'Adjust HP');
-        button(doc, 'Inventory')?.click();
+        await goToMode(doc, 'Play', 'Proficiency');
+        await goToMode(doc, 'Pack');
       };
       await openPack();
       const look = await waitFor(() => doc.querySelector('main input[aria-label="Scratched grey band equipped"]'));
@@ -2854,7 +2924,7 @@ export const FLOWS = [
       c.eq(await ac(), was + 1, 'attuned to, the sheet counts it');
       doc.querySelector(`main button[aria-label="Drop ${TRUE}"]`)?.click();
       await waitFor(() => !doc.querySelector(`main button[aria-label="Drop ${TRUE}"]`));
-      button(doc, 'Overview')?.click();
+      await heroPart(doc, 'Numbers');
       await worldTab('Bestiary');
       await ensureSeat(doc, 'player');
     },
@@ -3770,26 +3840,23 @@ export const FLOWS = [
       c.feature('ui', 'shell', 'nav');
       const probe = async (seat) => {
         c.ok(await ensureSeat(doc, seat), `the ${seat} shell is on`);
-        for (const b of [...doc.querySelectorAll('#modes button')]) {
-          const label = b.textContent.trim();
-          b.click();
-          const ok = await waitFor(() => (
-            doc.querySelector('#modehead h2')?.textContent.trim() === label
-              ? true : null), { timeout: 4000 });
-          c.ok(!!ok, `${seat}/${label}: the nameplate matches the nav`,
-            doc.querySelector('#modehead h2')?.textContent || '(none)');
-          const sub = doc.querySelector('#modehead .lens-sub')
-            ?.textContent.trim() || '';
-          c.ok(sub.length > 20, `${seat}/${label}: and says what it is for`);
-          // Dumb text, enforced. A button here would shadow document-wide
-          // button() lookups; an input would trip the phone font floor; a
-          // digit would pollute the numbers metric if this ever moved.
-          c.eq(doc.querySelectorAll('#modehead button, #modehead input, '
-            + '#modehead select, #modehead textarea, #modehead summary, '
-            + '#modehead [role="tab"], #modehead [tabindex]').length, 0,
-          `${seat}/${label}: the nameplate is dumb text`);
-          c.ok(!/\d/.test(doc.querySelector('#modehead')?.textContent || ''),
-            `${seat}/${label}: and carries no digits`);
+        const doors = [...new Set([...doc.querySelectorAll('#modes [data-mode], #rb-menu [data-mode], #parts [data-mode]')]
+          .flatMap((b) => (b.dataset.modes || b.dataset.mode).split(' ')))];
+        c.ok(doors.length >= (seat === 'dm' ? 12 : 9), `${seat}: the menu has its doors`, doors.join(' '));
+        for (const at of doors) {
+          openPlace(doc, at);
+          const head = () => doc.querySelector('#modehead');
+          const ok = await waitFor(() => (head()?.dataset.for === at.split('/')[0]
+            && doc.querySelector('main [data-rendered], main')?.textContent.trim() ? true : null), { timeout: 4000 });
+          c.ok(!!ok, `${seat}/${at}: it opens`, head()?.dataset.for || '(none)');
+          c.ok(head()?.querySelector('h2')?.textContent.trim().length > 1, `${seat}/${at}: the page has its name`);
+          c.ok((head()?.querySelector('.lens-sub')?.textContent.trim() || '').length > 20, `${seat}/${at}: and says what it is for`);
+          const lit = [...doc.querySelectorAll('#modes .place[aria-current="true"]')];
+          c.ok(lit.length === 1 || (seat === 'player' && ['build', 'lobby'].includes(at)), `${seat}/${at}: one place is marked`, String(lit.length));
+          // Dumb text, enforced: a button here would shadow a lookup by label.
+          c.eq(head().querySelectorAll('button, input, select, textarea, summary, [role="tab"], [tabindex]').length, 0,
+            `${seat}/${at}: the nameplate is dumb text`);
+          c.ok(!/\d/.test(head().textContent), `${seat}/${at}: and carries no digits`);
         }
       };
       await probe('player');
@@ -3961,7 +4028,7 @@ async function openProbe(doc, name) {
   await waitUntilSettled(doc);
 
   const opened = await goToMode(doc, 'Play',
-    (d = doc) => /Adjust HP/.test(mainText(d)));
+    (d = doc) => /Proficiency/.test(mainText(d)));
   if (!opened) return { ok: false, reason: 'Play never rendered a sheet', hp };
   const onProbe = await waitFor(() => (
     (doc.querySelector('#who')?.textContent || '').includes(name) ? true : null),
@@ -4019,25 +4086,24 @@ export async function runRoleGate(CheckClass) {
       { timeout: 5000 });
     check.ok(!!gone, 'answering dismisses the welcome');
 
-    const labels = () => [...doc.querySelectorAll('#modes button')]
-      .map((b) => b.textContent.trim());
-    check.ok(!labels().includes('DM') && !labels().includes('Stage')
-      && !labels().includes('Deck'),
+    const labels = () => menu(doc);
+    check.ok(!labels().includes('Workshop') && !labels().includes('Main')
+      && !labels().includes('Talk'),
     "a player's menu carries none of the captain's screens", labels().join(', '));
-    check.ok(labels().includes('Play') && labels().includes('Build'),
+    check.ok(labels().includes('Hero') && labels().includes('Build'),
       'and still owns their character fully');
     check.eq(doc.querySelector('#seat')?.textContent, 'Hero',
       'the plaque says which app this is');
 
     check.ok(await goToMode(doc, 'Settings', 'Seat'), 'Settings shows the Seat panel');
     button(doc, "Take the DM's seat")?.click();
-    const dmNav = await waitFor(() => (labels().includes('Stage') ? true : null),
+    const dmNav = await waitFor(() => (labels().includes('Main') ? true : null),
       { timeout: 5000 });
     check.ok(!!dmNav, "taking the DM's seat swaps in the whole DM shell");
-    check.ok(['Deck', 'World', 'World book', 'Story', 'Setup']
+    check.ok(['Combat', 'Out of combat', 'Talk', 'Campaign', 'World', 'World book', 'Story', 'Setup']
       .every((l) => labels().includes(l)),
-    'all six captain screens are there', labels().join(', '));
-    check.ok(!labels().includes('Play') && !labels().includes('Build'),
+    'all the captain screens are there', labels().join(', '));
+    check.ok(!labels().includes('Hero') && !labels().includes('Build'),
       "and the player's screens are gone - it is a different app");
     check.eq(doc.querySelector('#seat')?.textContent, 'Dungeon Master',
       'the plaque changed with it');
@@ -4067,7 +4133,7 @@ export async function runRoleGate(CheckClass) {
 
     // The plaque itself is the way back - one click, no Settings trip.
     doc.querySelector('#seat')?.click();
-    const back = await waitFor(() => (labels().includes('Play') ? true : null),
+    const back = await waitFor(() => (labels().includes('Hero') ? true : null),
       { timeout: 5000 });
     check.ok(!!back, 'clicking the plaque hands the seat back');
 
@@ -4173,9 +4239,8 @@ export async function runJoinGate(CheckClass) {
     check.ok(!!seated, 'claiming seats them: the gate closes and the ribbon '
       + 'carries the character');
 
-    const labels = [...doc.querySelectorAll('#modes button')]
-      .map((b) => b.textContent.trim());
-    check.ok(labels.includes('Party') && !labels.includes('DM'),
+    const labels = menu(doc);
+    check.ok(labels.includes('Party') && !labels.includes('Workshop'),
       "and the menu is a player's menu", labels.join(', '));
 
     // The seat's colour rides their rolls: tap an ability, the card wears it.
@@ -4371,15 +4436,16 @@ export async function runLevelUpFlow(CheckClass) {
     frame.contentWindow.location.reload();
     await new Promise((r) => { frame.onload = r; setTimeout(r, 15000); });
     const doc = frame.contentDocument;
-    await waitFor(() => (doc.querySelector('main') && button(doc, 'Play')
-      ? true : null), { timeout: 15000 });
+    // With what is behind the hero's name, where Build would be: that is drawn last.
+    await waitFor(() => (doc.querySelector('main') && doorTo(doc, 'Hero')
+      && doc.querySelector('#rb-menu [data-mode]') ? true : null), { timeout: 15000 });
 
-    const labels = () => [...doc.querySelectorAll('#modes button')]
-      .map((b) => b.textContent.trim());
+    const labels = () => menu(doc);
+    check.ok(doc.querySelector('#rb-menu [data-mode]'), "the menu behind the hero's name is there");
     check.ok(!labels().includes('Build'),
       'a sealed sheet means no Build in the nav', labels().join(', '));
 
-    check.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'their sheet opens');
+    check.ok(await goToMode(doc, 'Play', 'Proficiency'), 'their sheet opens');
     check.ok(!/granted a level-up/i.test(mainText(doc)),
       'and carries no banner before the grant');
 
@@ -4398,13 +4464,19 @@ export async function runLevelUpFlow(CheckClass) {
     check.ok(!!buildBack, 'and Build walks back into the nav');
 
     button(doc, 'To the forge')?.click();
+    await waitFor(() => doc.querySelector('main > [data-rendered="build"]'));
     await waitUntilSettled(doc);
     const lvl = await waitFor(() => [...doc.querySelectorAll('main input[type=number]')]
       .find((i) => i.value === '2') || null, { timeout: 8000 });
     check.ok(!!lvl, 'Build opens on their character with the level field');
     setField(lvl, '3');
-    const saved = await waitFor(() => (/Level 3/.test(mainText(doc)) ? true : null),
-      { timeout: 8000 });
+    // Asked of the server: arriving uses up the grant, and Build can leave the
+    // screen a tenth of a second after it first says "Level 3".
+    const saved = await waitFor(async () => {
+      const kept = await fetch('/api/characters/gym-lvl-probe', {
+        headers: { 'X-Toon-Token': pt } }).then((r) => r.json());
+      return kept.classes?.[0]?.level === 3 || null;
+    }, { timeout: 8000 });
     check.ok(!!saved, 'level 3 saves - the grant covers it');
 
     // The moment: an overlay names the level, blocks nothing (its backdrop
@@ -4506,7 +4578,7 @@ export async function runTwoClient(CheckClass) {
     if (!Number.isFinite(startB)) throw new Error('client B never showed HP');
 
     // A applies damage through the UI, exactly as a DM would.
-    const amount = a.doc.querySelector('main input[type=number]');
+    const amount = hpBox(a.doc);
     check.ok(!!amount, 'client A has a damage field');
     setField(amount, '7');
     button(a.doc, 'Damage')?.click();
@@ -4668,25 +4740,25 @@ export async function runPlayerView(CheckClass) {
 
     const doc = frame.contentDocument;
     const ready = await waitFor(() => (doc.querySelector('main')
-      && button(doc, 'Play') ? true : null), { timeout: 15000 });
+      && doorTo(doc, 'Hero') ? true : null), { timeout: 15000 });
     check.ok(!!ready, 'the app booted as a player');
     if (!ready) throw new Error('the player client never became interactive');
 
     // --- the nav is a player's nav ---------------------------------------
-    const navLabels = () => [...doc.querySelectorAll('#modes button')]
-      .map((b) => b.textContent.trim());
+    const navLabels = () => menu(doc);
     check.ok(navLabels().includes('Party'),
       'the shared party screen is in the nav', navLabels().join(', '));
-    check.ok(!navLabels().includes('DM'),
+    check.ok(!navLabels().includes('Workshop'),
       'the DM screen is not', navLabels().join(', '));
     check.ok(!navLabels().includes('Homebrew'),
       'and neither is the homebrew analyser');
     check.ok(!navLabels().includes('Combat'),
       'nor the solo tracker - the DM\'s runner is the fight');
-    check.ok(navLabels().includes('Play'),
+    check.ok(navLabels().includes('Hero'),
       'their own sheet is - a player owns their character fully');
-    check.ok(navLabels().includes('Build'),
-      'and Build is offered because the forge is open on a fresh table');
+    // It is behind the hero's name, and that part of the top bar is drawn last.
+    const buildThere = await waitFor(() => (navLabels().includes('Build') ? true : null), { timeout: 8000 });
+    check.ok(!!buildThere, 'and Build is offered because the forge is open on a fresh table', navLabels().join(', '));
 
     // The forge closing must take Build away while they watch.
     await fetch('/api/table/forge', {
@@ -4893,8 +4965,7 @@ export async function runPlayerView(CheckClass) {
     { timeout: 10000 });
     check.ok(!!told, 'a seat parked on its sheet is told the table closed');
     const partyGone = await waitFor(() => (
-      ![...doc.querySelectorAll('#modes button')]
-        .some((b) => b.textContent.trim() === 'Party') ? true : null),
+      !menu(doc).includes('Party') ? true : null),
     { timeout: 8000 });
     check.ok(!!partyGone, 'and the table-only Party tab left the nav');
   } catch (err) {
@@ -4984,7 +5055,7 @@ export async function runChartBoard(CheckClass) {
     frame.contentWindow.location.reload();
     await loaded();
     const doc = frame.contentDocument;
-    await waitFor(() => button(doc, 'Deck'), { timeout: 15000 });
+    await waitFor(() => doorTo(doc, 'Deck'), { timeout: 15000 });
     check.ok(await goToMode(doc, 'Stage', 'Charts for the players'), 'the Stage has a way to the board');
     allButtons(doc).find((b) => b.textContent.startsWith('Charts for the players'))?.click();
     const board = await waitFor(() => doc.querySelector('#chart-board'), { timeout: 8000 });
@@ -5370,7 +5441,7 @@ export async function runQuickParty(CheckClass) {
 
     // --- somebody else's die must not touch the DM's hands ----------------
     // IDEA-5: every roll rebuilt the Stage, emptying whatever was typed.
-    button(dmDoc, 'Stage')?.click();
+    await goToMode(dmDoc, 'Stage');
     const searchBox = () => dmDoc
       .querySelector('main input[placeholder^="Add a monster"]');
     const partyFold = () => dmDoc.querySelector('main [data-keep="fold:The party"]');
@@ -5527,10 +5598,10 @@ export async function runQuickParty(CheckClass) {
     await new Promise((r) => { dmView.onload = r; setTimeout(r, 15000); });
     const dmDoc2 = dmView.contentDocument;
     await waitFor(() => (dmDoc2.querySelector('main')
-      && button(dmDoc2, 'Stage') ? true : null), { timeout: 15000 });
+      && doorTo(dmDoc2, 'Setup') ? true : null), { timeout: 15000 });
     let onStage = false;
     for (let i = 0; i < 4 && !onStage; i += 1) {
-      button(dmDoc2, 'Stage')?.click();
+      await goToMode(dmDoc2, 'Stage');
       onStage = !!(await waitFor(() => (
         /Pass\. Perc/.test(mainText(dmDoc2)) ? true : null),
       { timeout: 3000 }));
@@ -5943,20 +6014,21 @@ export async function runPhoneLayout(CheckClass) {
     await waitUntilSettled(doc);
     noSideScroll('the sheet');
 
-    // The nameplate is allowed one short row: every pixel of its height
-    // pushes the first tap target down, and the reach tier pays for that.
-    const nameplate = doc.querySelector('#modehead');
-    check.ok(!!nameplate && nameplate.offsetHeight > 0
-      && nameplate.offsetHeight < 96,
-    'the nameplate stays under a hundred pixels at phone width',
-    `${nameplate?.offsetHeight ?? 'missing'}px`);
+    // Five places in sight, and one short row over the page.
+    const places = [...doc.querySelectorAll('#modes .place:not(.is-quiet)')].map((b) => b.getBoundingClientRect());
+    check.ok(places.length === 5 && places.every((r) => r.left >= 0 && r.right <= 390 && r.bottom <= 844 && r.height >= 44 && r.width >= 44),
+      'the five places are in sight, each big enough for a thumb', places.map((r) => `${Math.round(r.left)}-${Math.round(r.right)}`).join(', '));
+    const top = doc.querySelector('#view').getBoundingClientRect().top + win.scrollY;
+    check.ok(top <= 60, 'and the page starts within 60 pixels', `${Math.round(top)}px`);
+    check.ok(!!doc.querySelector('#modehead h2')?.textContent, 'a reader still hears which screen it is');
+    doc.querySelector('.rb-hp')?.click();
 
     const anyInput = doc.querySelector('main input[type=number], main input[type=text]');
     check.eq(anyInput ? win.getComputedStyle(anyInput).fontSize : 'none',
       '16px', 'inputs are 16px - under that iOS zooms the page on focus');
 
-    const adjust = [...doc.querySelectorAll('.rb-adjust button, .rb-sound')];
-    check.ok(adjust.length >= 3, 'the ribbon adjust buttons and the speaker exist');
+    const adjust = [...doc.querySelectorAll('.rb-adjust button')];
+    check.ok(adjust.length >= 3, 'a tap on the hit points opens the way to change them');
     check.ok(adjust.every((b) => {
       const r = b.getBoundingClientRect();
       return r.width >= 44 && r.height >= 44;
@@ -6059,7 +6131,7 @@ export async function runTalkAcrossSeats(CheckClass) {
     const dm = await seat(dmToken, 1280, '#dm-stage');
     const shown = await waitFor(() => dm.doc.querySelector('.talk-panel.is-on'), { timeout: 15000 });
     check.ok(!!shown, 'the DM\'s Stage has the talk open', mainText(dm.doc).slice(0, 120));
-    const phone = await seat(token, 360, '#sheet', { 'toonanvil.lastCharacter': 'gym-talk-pc' });
+    const phone = await seat(token, 360, '#now', { 'toonanvil.lastCharacter': 'gym-talk-pc' });
     const { doc, win } = phone;
     // Everything the phone is sent from here on, as it came.
     const sent = [];

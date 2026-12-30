@@ -293,7 +293,7 @@ class MayWrite(WithTable):
 
 
 class Redactors(WithTable):
-    ENCOUNTER = {"id": "e", "combatants": [
+    ENCOUNTER = {"id": "e", "started": True, "combatants": [
         {"id": "c1", "kind": "pc", "name": "Kim", "hp": 4, "hpMax": 20},
         {"id": "c2", "kind": "monster", "name": "Ogre", "hp": 29, "hpMax": 59, "temp": 5},
     ]}
@@ -304,7 +304,8 @@ class Redactors(WithTable):
                 "encounterTemplates": [{"id": "t1", "name": "SECRET"}],
                 "clocks": [{"id": "k1", "label": "Harvest", "public": True},
                            {"id": "k2", "label": "The ritual completes", "public": False}],
-                "timbres": {"monster:orc": {"pitch": -2}}}
+                "timbres": {"monster:orc": {"pitch": -2}},
+                "screen": {"root": "SECRET", "road": {"to": "SECRET"}}}
     MAP = {"id": "m", "image": "x.png",
            "pins": [{"id": "p1", "label": "Inn", "revealed": True, "note": "SECRET"},
                     {"id": "p2", "label": "Ambush", "revealed": False}]}
@@ -333,7 +334,7 @@ class Redactors(WithTable):
     def test_what_a_foe_shrugs_off_is_for_the_players_to_find_out(self):
         defences = {"resistances": ["cold"], "immunities": ["poison"], "vulnerabilities": ["fire"]}
         for show in (False, True):
-            fight = {"showMonsterHp": show, "combatants": [
+            fight = {"started": True, "showMonsterHp": show, "combatants": [
                 dict(c, **defences) for c in self.ENCOUNTER["combatants"]]}
             hero, foe = table.redact_encounter(fight, KIM)["combatants"]
             self.assertEqual([k for k in defences if k in foe], [])
@@ -346,6 +347,7 @@ class Redactors(WithTable):
         self.assertNotIn("SECRET", text)
         self.assertNotIn("ritual", text)
         self.assertNotIn("timbres", out)
+        self.assertNotIn("screen", out)
         self.assertNotIn("encounterTemplates", out)
         self.assertEqual([f["name"] for f in out["factions"]], ["Wardens"])
         self.assertEqual([c["id"] for c in out["clocks"]], ["k1"])
@@ -428,7 +430,9 @@ class RedactEvents(WithTable):
             "day_advanced", "clock_advanced", "faction_standing", "region_moved",
             "campaign_founded", "section_filed", "price_changed", "quest_state",
             "clock_effect", "note_shown", "traded", "item_known",
-            "social_turn", "social_end", "rumour_heard"})
+            "social_turn", "social_end", "rumour_heard",
+            "rule_changed", "rule_step", "rule_roll",
+            "play_marked", "deed_passed", "deed_awarded"})
 
 
 if __name__ == "__main__":

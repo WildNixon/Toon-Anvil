@@ -14,6 +14,8 @@
  * A balanced number sits where the sheet reads it, and the number it was sits
  * beside it in `ownNumbers`: { 'cost.amount': 2 }. So it moves with the rule,
  * goes when the rule goes, and can go back in any store and with no network.
+ * `balancedBy` on the record says which campaign and which measure moved them
+ * (sim/measured.js). Without it, it was a measure before that was written down.
  *
  * The words are a person's too: a name, a level, a text, the class, features
  * added, joined and removed. What was put right is named in `byHand` (true for
@@ -26,6 +28,7 @@
  */
 
 import { acceptSuggestions, isOn, suggestAll } from './mapping.js';
+import { CAMPAIGN, isWritten, MEASURED_BY, rulesFor } from '../sim/measured.js';
 
 /** JSON with its keys in order, so that two rules that say the same are the same. */
 const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x)
@@ -63,7 +66,7 @@ function withSaved(f, effects) {
 }
 
 const WORDS = ['name', 'level', 'text'];
-const HEAD = ['name', 'class', 'ruleset'];
+const HEAD = ['name', 'class', 'ruleset', 'casting'];
 const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k] ?? null]));
 
 const marked = (brew) => {
@@ -286,7 +289,7 @@ function ontoNewest(now, brew, { done, keys, theirs, joined }) {
   });
   // One that is there already was saved by a press whose answer was lost.
   const added = done.filter((f, i) => keys[i] === null && !now.features.some((n) => WORDS.every((k) => same(n[k], f[k]))));
-  const next = write({ ...now, features: added.length || features.some((f, i) => f.level !== now.features[i]?.level) ? inOrder([...features, ...added]) : features },
+  const next = write({ ...now, ...(brew._balancedNow ? { balancedBy: brew.balancedBy } : {}), features: added.length || features.some((f, i) => f.level !== now.features[i]?.level) ? inOrder([...features, ...added]) : features },
     brew, headChanged(brew), `the ${headChanged(brew)[0]} of the subclass`);
   if (over.length && !brew._insist) {
     throw Object.assign(new Error(`Not saved yet: another screen changed ${[...new Set(over)].map((n) => (n.startsWith('the ') ? n : `"${n}"`)).join(' and ')} too. `
@@ -323,8 +326,9 @@ export function hasMore(record, brew) {
 /* balanced numbers                                                    */
 /* ------------------------------------------------------------------ */
 
-const read = (e, path) => path.split('.').reduce((o, k) => o?.[k], e);
-function write(e, path, value) {
+/** A number of a rule by its place, 'cost.amount'. */
+export const readAt = (e, path) => path.split('.').reduce((o, k) => o?.[k], e);
+export function writeAt(e, path, value) {
   const keys = path.split('.');
   const last = keys.pop();
   const at = keys.reduce((o, k) => o?.[k], e);
@@ -339,7 +343,7 @@ function withOwn(e, own) {
 export function ownBack(effect) {
   if (!effect?.ownNumbers) return effect;
   const back = structuredClone(effect);
-  for (const [path, value] of Object.entries(back.ownNumbers)) write(back, path, value);
+  for (const [path, value] of Object.entries(back.ownNumbers)) writeAt(back, path, value);
   return withOwn(back, {});
 }
 
@@ -347,8 +351,8 @@ export function ownBack(effect) {
 function moved(effect, path, to) {
   const next = structuredClone(effect);
   const own = { ...(next.ownNumbers || {}) };
-  if (!(path in own)) own[path] = read(next, path);
-  write(next, path, to);
+  if (!(path in own)) own[path] = readAt(next, path);
+  writeAt(next, path, to);
   if (same(own[path], to)) delete own[path];
   return withOwn(next, own);
 }
@@ -357,39 +361,63 @@ function moved(effect, path, to) {
 export function settleNumbers(before, after) {
   if (!after.ownNumbers) return after;
   return withOwn(after, Object.fromEntries(Object.entries(after.ownNumbers)
-    .filter(([path]) => same(read(before, path), read(after, path)))));
+    .filter(([path]) => same(readAt(before, path), readAt(after, path)))));
 }
 
 /**
  * The bench with the numbers auto-balance found. `applied` and `variant` are
- * tune()'s, made from this same bench. The bench itself is left as it was: a
+ * tune()'s, made from this same bench, and so is `by`: only its campaign's id and
+ * its measure are kept, and never a name, for they go along when it is shared. The bench itself is left as it was: a
  * save that fails must not balance it twice.
  */
-export function withBalance(brew, { applied, variant }) {
+export function withBalance(brew, { applied, variant, by = MEASURED_BY }) {
   const features = brew.features.map((f) => ({ ...f, suggestions: (f.suggestions || []).map((s) => ({ ...s })) }));
   for (const { at } of applied) {
     const rule = features[at.featureIndex].suggestions.filter((s) => isOn(s))[at.effectIndex];
     rule.effect = moved(rule.effect, at.path,
-      read(variant.features[at.featureIndex].effects[at.effectIndex], at.path));
+      readAt(variant.features[at.featureIndex].effects[at.effectIndex], at.path));
   }
-  return { ...brew, features };
+  return { ...brew, features, balancedBy: { campaign: by.campaign, measure: by.measure }, _balancedNow: true };
 }
 
 /** Back to the author's numbers, in a saved record or on the bench. */
-export const withOwnNumbers = (brew) => ({ ...brew, features: (brew.features || []).map((f) => ({ ...f,
+export const withOwnNumbers = ({ balancedBy, ...brew }) => ({ ...brew, features: (brew.features || []).map((f) => ({ ...f,
   ...(f.effects ? { effects: f.effects.map(ownBack) } : {}),
   ...(f.suggestions ? { suggestions: f.suggestions.map((s) => ({ ...s, effect: ownBack(s.effect),
     ...(s.opened ? { opened: ownBack(s.opened) } : {}),
     ...(s.was ? { was: { ...s.was, effect: ownBack(s.was.effect) } } : {}) })) } : {}) })) });
 
+/**
+ * A saved one on the bench with the author's numbers, to be balanced from there
+ * and not from where an older measure left it. What was opened stays known, so
+ * that a save finds the rules it belongs to.
+ */
+export const fromOwnNumbers = (brew) => ({ ...brew, features: brew.features.map((f) => ({ ...f,
+  suggestions: (f.suggestions || []).map((s) => ({ ...s, effect: ownBack(s.effect) })) })) });
+
 const NUMBER_NAMES = { base: 'the armour class starts at', die: 'the unarmed strike is', dice: 'the extra damage is',
   'cost.amount': 'it costs', natRange: 'it happens on' };
+/** 'base' -> "the armour class starts at" */
+export const numberName = (path) => NUMBER_NAMES[path] || path;
 
 /** What differs from the author's numbers: [{ feature, what, now, own }]. */
 export function balancedNumbers(brew) {
   return (brew.features || []).flatMap((f) => (f.effects || []).flatMap((e) => Object.entries(e.ownNumbers || {})
     .map(([path, own]) => ({ feature: f.name, what: NUMBER_NAMES[path] || path,
-      now: String(read(e, path)), own: String(own) }))));
+      now: String(readAt(e, path)), own: String(own) }))));
+}
+
+/**
+ * Were its numbers moved by a measure that is not used any more? They stay as
+ * they are until somebody says so. Each campaign has a measure number of its
+ * own, so it is asked by campaign, and one nobody knows here is not used any
+ * more. `standard` is the one the app measures in:
+ * when that is the written one, what the first balanced is old.
+ */
+export function isOldBalance(brew, standard = CAMPAIGN) {
+  if (!balancedNumbers(brew).length) return false;
+  const { campaign = CAMPAIGN, measure = 0 } = brew.balancedBy || {};
+  return measure < (rulesFor(campaign)?.measure ?? Infinity) || (isWritten(standard) && !isWritten(campaign));
 }
 
 /**
@@ -409,14 +437,14 @@ export function goneBack(now, shown, answers = new Map()) {
     const old = shown.features[i].effects || [];
     becameOf(old, there).forEach((e, n) => {
       for (const [path, own] of Object.entries((e && old[n].ownNumbers) || {})) {
-        const value = read(e, path);
+        const value = readAt(e, path);
         if (path in (e.ownNumbers || {}) || value === undefined || same(value, own)) continue;
         const ask = stable([key, n, path, value]);
         if (!answers.has(ask)) {
           asks.push({ key: ask, feature: now.features[at].name, what: NUMBER_NAMES[path] || path, now: String(value), own: String(own) });
         } else if (answers.get(ask)) {
           const back = structuredClone(next.features[at].effects[there.indexOf(e)]);
-          write(back, path, own);
+          writeAt(back, path, own);
           next.features[at].effects[there.indexOf(e)] = back;
         }
       }

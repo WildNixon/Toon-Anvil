@@ -1,7 +1,7 @@
 /**
  * Shared spine of the DM shell.
  *
- * The seven DM modes (Stage, Deck, Prep, World, World book, Story, Setup) are top-level modes
+ * The nine DM modes (Stage, Screen, Deck, Prep, World, World book, Story, Mechanics, Setup) are top-level modes
  * now - the DM's whole app, not tabs inside one. What they still share lives
  * here: the compendium data loaded once, the sources() bundle for derive(),
  * and the ctx factory the old lens system passed around - kept with the same
@@ -13,8 +13,10 @@ import { derive } from '../../core/derive.js';
 import { colourOf } from '../../core/session.js';
 import { LINK, el, getState, sources, toast } from '../../core/store.js';
 import { compendium, compendiumWithCustom, dataFile } from '../../core/db.js';
+import { isWide, putBeside } from '../../ui/beside.js';
 import { showSheet } from '../../ui/kit.js';
 import { go, goTo } from '../../app.js';
+export { goTo };
 
 let monsters = [];
 let glossary = [];
@@ -60,7 +62,7 @@ export function makeCtx({ redraw }) {
     monsters, glossary, magicItems, tables,
     sources,
     redraw,
-    goToLens: (id) => go(`dm-${id}`),
+    goToLens: (id) => go(id === 'stage' ? 'dm-screen/combat' : `dm-${id}`),
   };
 }
 
@@ -88,8 +90,9 @@ export const openRecap = () => openAt('dm-prep', { recap: true });
 export const openInBook = (kind, id) => openAt('dm-book', { kind, id });
 export const wantedInBook = () => takeWanted('dm-book');
 
-/** Open World at one monster ('bestiary'), one rule ('reference'), or a reward in words ('loot'). */
-export const openInWorld = (tab, { id, name, from }) => openAt('dm-world', { tab, id, name, from });
+/** Open World at one monster ('bestiary'), one rule ('reference'), a reward in words ('loot'), or a spell ('spells': `from` says what for, and
+ *  'record' brings the `record` a reader of PDFs made, with what it is `missing`). */
+export const openInWorld = (tab, { id, name, from, record, missing }) => openAt('dm-world', { tab, id, name, from, record, missing });
 export const wantedInWorld = () => takeWanted('dm-world');
 
 /** Open the Deck at one map, and at a pin on it. */
@@ -101,7 +104,7 @@ export const openAdventure = (book, name) => openAt('dm-deck', { adventure: { bo
 /** Open what a link names, or an entry of Find. A pin is "<map>/<pin>". */
 export function openEntry(kind, id) {
   if (kind === 'maps') openOnDeck(...id.split('/'));
-  else if (kind === 'heroes') go('dm-stage');
+  else if (kind === 'heroes') go('dm-screen/combat');
   else if (kind === 'monsters') openMonster(id);
   else openInBook(kind, id);
 }
@@ -113,7 +116,8 @@ export async function openMonster(id) {
     // One of the DM's own whose id a book took is told by `shadowed`.
     const m = all.find((x) => x.id === id) || all.find((x) => x.shadowed === id);
     if (!m) { toast('That stat block is gone', 'warn'); return; }
-    await showSheet(m.name, () => statBlock(m));
+    // Beside the fight where there is room for it, over the screen where there is not.
+    if (isWide()) putBeside(m.name, statBlock(m)); else await showSheet(m.name, () => statBlock(m));
   } catch (err) { toast(err.message || String(err), 'bad'); }
 }
 

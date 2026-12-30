@@ -27,11 +27,11 @@ import { standingWords } from '../../core/regard.js';
 import { tiesOf } from '../../core/ties.js';
 import { capabilities, dealFor, generateText, onTerms } from '../../core/providers.js';
 import {
-  attitudeOf, byHand, catchClaim, cueFor, endOf, hidden, inWords, isOver, openScene, playTurn, preview, rankReplies,
+  attitudeOf, byHand, catchClaim, cueAsk, cueFor, cueKept, cueTooLong, endOf, hidden, inWords, isOver, openScene, playTurn, preview, rankReplies,
   readShort, standing, tagsOf, takeBack, bandOf,
 } from '../../core/social.js';
 import {
-  changeScene, finish, goLive, handOf, mayPrepare, moveFor, newScene, ownRoll, passMove, soundScene, useMove, waiting,
+  changeScene, finish, goLive, handOf, lift, mayPrepare, moveFor, newScene, ownRoll, passMove, soundScene, useMove, waiting,
 } from '../../core/scenes.js';
 import { oneAtATime, secondTap } from '../../ui/taps.js';
 import { homeOf } from './trades.js';
@@ -348,8 +348,11 @@ const strength = (n) => (Math.abs(n) <= 2 ? 'a little' : Math.abs(n) >= 5 ? 'dee
 
 const view = { open: false, opening: null, form: null, ending: null, goOn: null, gates: new Set(), drafts: new Map(), edits: new Map(), tokens: new Map(), said: null, short: '' };
 
-/** The whole of it, for stage.js. It draws itself again. */
-export function socialPanel({ campaign } = {}) {
+let alone = false;        // on a tab of its own it stands open until the DM folds it
+
+/** The whole of it, for stage.js and the Screen. It draws itself again. */
+export function socialPanel({ campaign, open = false } = {}) {
+  alone = open;
   home = homeOf(campaign);
   // The Stage's own copy may be from before the last end.
   if (campaign?.id === home && !(camp?.id === home && String(camp.updatedAt || '') > String(campaign.updatedAt || ''))) camp = campaign;
@@ -368,9 +371,9 @@ function paint() {
   ];
   if (live.length) return [el('section', { class: 'panel talk-panel is-on', 'aria-label': 'A talk' }, ...top.filter(Boolean), ...troubles(live[0].id), ...onNow(live[0]), ...broken.map(damaged))];
   const ready = ours().filter((s) => s.state === 'ready');
-  const open = Boolean(late.length || view.form || view.opening || view.open);
+  const open = Boolean(late.length || view.form || view.opening || view.open || (alone && !view.shut));
   return [el('details', { class: 'panel desk-fold talk-panel', open, 'data-keep': 'fold:talk', 'data-opened': String(open),
-    onToggle: (e) => { view.open = e.target.open; } },
+    onToggle: (e) => { view.open = e.target.open; view.shut = !e.target.open; } },
     el('summary', {}, `A talk${ready.length ? ` (${ready.length} ready)` : ''}`),
     ...top.filter(Boolean),
     ...ready.map(readyRow), ...broken.map(damaged),
@@ -427,6 +430,15 @@ const blankForm = () => ({ made: newScene({ campaignId: home, title: '', cast: [
 const formOf = (s) => ({ made: s, isNew: false, title: s.title || '', cast: [...s.cast], after: s.after || '',
   objections: s.objections.length ? s.objections.map((o) => ({ ...o, picked: true })) : [blankObjection()],
   interest: s.interest ?? 2, patience: s.patience ?? 3, flat: s.flat === true, simple: s.simple === true, showInterest: s.showInterest === true, name: '', want: '' });
+
+/** For the DM's one screen: a new talk with these people, its form open. False while a talk is on. */
+export function readyTalkWith(cast) {
+  if (liveOnes().length) return false;
+  view.form = { ...blankForm(), cast: cast.slice(0, 3) };
+  paintTalks();
+  document.querySelector('.talk-form h4')?.focus();
+  return true;
+}
 
 function form(f) {
   const set = (patch) => { Object.assign(f, patch); paintTalks(); };
@@ -651,33 +663,34 @@ function whatNow(scene) {
     el('p', { class: 'talk-feel' }, `${feel.mood}. ${feel.text ?? ''}`),
     el('div', { class: 'btnrow talk-might' }, el('span', { class: 'eyebrow' }, 'They might'),
       might.map((m) => btn(rules.moves[m].name, () => play(m), { pressed: m === mine?.move }))),
-    mine && local ? anotherWay(scene, t, id, mine, feel) : null);
+    mine && local ? anotherWay(scene, t, id, mine) : null);
 }
 
 const keepReply = (scene, n, npc, reply) => lay(scene.id, `reply:${n}:${npc}:${reply.cue}`, (now) => ({ ...now, turns: now.turns.map((t) => (t.n === n && t.replies
   ? { ...t, replies: { ...t.replies, [npc]: reply } } : t)) }), { tap: `talk:${scene.id}:hand` });
 
-function anotherWay(scene, t, npc, mine, feel) {
+function anotherWay(scene, t, npc, mine) {
   const key = `${scene.id}:${t?.n || 0}:${npc}`;
   const other = view.other?.key === key ? view.other : null;
   return el('div', { class: 'talk-other' },
     other?.text != null ? [line(`other:${key}`, 'Another way to say it', other.text, (v) => { other.text = v; }, { long: 300 }),
       btn('Keep', () => {
-        const cue = clean(other.text).slice(0, 300).replace(/[\uD800-\uDBFF]$/, '');
+        const cue = cueKept(other.text);
         view.other = null;
         if (!cue) { paintTalks(); return; }
         if (t) keepReply(scene, t.n, npc, { move: mine.move, cue }); else { view.said = { key, move: mine.move, cue }; paintTalks(); }
-      }, { name: 'Keep these words' })] : null,
+      }, { name: 'Keep these words' }),
+      other.cut ? fine('It stopped in the middle. Change it, or ask again.') : null] : null,
     btn(other?.busy ? 'Writing' : 'Say it another way', async () => {
       view.other = { key, busy: true };
       paintTalks();
-      const prompt = `${nameOf(scene, npc)}, a ${rules.archetypes[scene.people[npc].archetype]?.name.toLowerCase() || 'stranger'} in a talk. They are: ${feel.mood}. ${feel.text} `
-        + `What they do now: ${mine.cue} Write that as one or two short lines for the game master to play them by.`;
-      const r = await onTerms('social_cue', (agreed) => generateText({ agreed, capability: 'social_cue', maxTokens: 120,
-        system: 'You write short stage directions for a tabletop game master. No rules, no dice, no numbers.', prompt })).catch(() => ({ ok: false }));
+      const { maxTokens, system, prompt } = cueAsk(scene, npc, mine.cue, rules);
+      const r = await onTerms('social_cue', (agreed) => generateText({ agreed, capability: 'social_cue', maxTokens, system, prompt }))
+        .catch(() => ({ ok: false }));
       if (view.other?.key !== key) return;
-      view.other = r.ok ? { key, text: clean(r.text).replace(/\s+/g, ' ') } : null;
-      if (!r.ok) toast(r.reason || 'It wrote nothing. Try again.', 'warn');
+      const text = r.ok ? cueKept(r.text) : '';
+      view.other = text ? { key, text, cut: r.cut === true || cueTooLong(r.text) } : null;
+      if (!text) toast(r.reason || 'It wrote nothing. Try again.', 'warn');
       paintTalks();
     }, { off: other?.busy }));
 }
@@ -966,7 +979,7 @@ async function tableTurn(scene, dice, patch = {}) {
   const move = moveOf(scene, d, own);
   const what = `turn:${JSON.stringify([d.hero, d.approach, d.stance, d.find, d.skill, d.help, d.claim, d.token?.id, d.fits, dice])}`;
   const rng = cryptoRng('talk');
-  const fell = marks.get(`${scene.id}|${what}`)?.fell || dice || { dice: [rng.die(20), rng.die(20)], skill: own?.mod || 0,
+  const fell = marks.get(`${scene.id}|${what}`)?.fell || dice || { dice: lift([rng.die(20), rng.die(20)], own), skill: own?.mod || 0,
     added: (own?.dice || []).reduce((sum, x) => sum + (x.less ? -1 : 1) * roll(x.dice, { rng }).total, 0) };
   const good = await press(scene.id, what, turnOn(scene.id, move, fell, d.hero ? heroName(d.hero) : 'That'), { tap, first: { fell } });
   if (!good) return;
