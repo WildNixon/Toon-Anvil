@@ -103,6 +103,21 @@ class OnEveryScreen(Counts):
         self.shows(kim, "Kim Ironhand 2 of 5", ".house")
         self.shows(kim, "From 2: Shaken", ".house")
 
+    def test_the_first_screen_of_a_phone_has_it_whole(self):
+        kim = self.phone()
+        kim.set_viewport_size({"width": 360, "height": 640})
+        kim.wait_for_selector(".h-choices")
+        self.make("Dread", (2, "Shaken: your hands are not still", None, None), top="5")
+        self.make("The long patience of the river folk", top="20")
+        self.shows(kim, "Dread 0 of 5", ".h-counts")
+        cut = kim.evaluate("""() => ['.h-counts', '.h-choices'].filter((w) => { const e = document.querySelector(w); const r = e.getBoundingClientRect();
+          const at = [[r.left + 3, r.top + 3], [r.right - 3, r.bottom - 3]].map(([x, y]) => document.elementFromPoint(x, y));
+          return r.height < 44 || r.right > innerWidth || !at.every((x) => e.contains(x)); })""")
+        shoot(kim, "count-hero-360")
+        self.assertEqual(cut, [])
+        self.look(kim)
+        self.assertIn("The long patience of the river folk", kim.inner_text(".action-sheet"))
+
     def test_the_screen_moves_it_and_the_party_shows_it(self):
         self.make("Dread", (1, "Shaken: your hands are not still", None, None), top="5")
         dm = self.screen()
