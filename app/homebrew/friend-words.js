@@ -21,13 +21,13 @@ const NUM = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, s
 const COUNT = '(?:one|two|three|four|five|six|seven|eight|nine|ten|\\d+)';
 const MOD = 'your (?:strength|dexterity|constitution|intelligence|wisdom|charisma) modifier';
 const TERM = `(?:\\+?\\d*d\\d+|\\+?\\d+(?! ?(?:feet|foot|ft))|(?:half (?:of )?|twice |(?:two|three|four|five) times )?(?:${MOD}|your proficiency bonus|your (?:[a-z-]+ )?level|your levels? in this class|the (?:level of the (?:spell )?slot|slot's level|spell's level)))`;
-const AMOUNT = `(${TERM}(?: ?(?:\\+|plus) ?(?:a |an )?${TERM}){0,3})`;
+export const AMOUNT = `(${TERM}(?: ?(?:\\+|plus) ?(?:a |an )?${TERM}){0,3})`;
 const DAMAGE = 'acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder';
 const TYPES = `(?:${DAMAGE})(?:(?:,? (?:and|or) |, )(?:${DAMAGE}))*`;
 const typesIn = (words) => words.toLowerCase().match(new RegExp(DAMAGE, 'g')) || [];
 
 /** "1d8 plus your Charisma modifier" as "1d8 + cha". */
-function amountIn(words) {
+export function amountIn(words) {
   return words.toLowerCase().split(/\s*(?:\+|\bplus\b)\s*/).map((t) => t.trim().replace(/^an? /, '')).filter(Boolean).map((t) => {
     if (/^\d*d?\d+$/.test(t)) return /^d/.test(t) ? `1${t}` : t;
     const what = /proficiency/.test(t) ? 'pb' : /slot|spell's/.test(t) ? 'slot' : /level/.test(t) ? 'level' : ABIL[/strength|dexterity|constitution|intelligence|wisdom|charisma/.exec(t)?.[0]];
@@ -71,6 +71,7 @@ const lasting = (text) => (/\bnext (?:(?:weapon|melee|ranged) )*(?:attack|saving
   : /\buntil the (?:start|end) of (?:your|its|their) (?:next )?turn\b|\bthis turn\b|\bfor 1 round\b|\bfirst round\b/i.test(text) ? 'round' : /\bfor (?:up to )?(?:1|one|10|ten) (?:minutes?|hours?)\b|\bfor the duration\b/i.test(text) ? 'fight' : null);
 
 /* ---- what ---- */
+const ABILITIES = Object.keys(ABIL).join('|');
 const REACT = "(?:(?:can |may )?(?:immediately )?(?:use|take|spend|expend)s? (?:its|their|his or her|a) reaction to (?:immediately )?|(?:can |may )(?:immediately )?(?:use a reaction to )?)";
 const THEIR = '(?:(?:its|their|the|that|this|any|all|each|next|first|one|melee|ranged|weapon|spell|d20) )*';
 const PLUS = `(?:bonus (?:of |equal to )?${AMOUNT} to|adds? ${AMOUNT} to|adding ${AMOUNT} to|(?:add|adds|subtracts?) (?:the number rolled|it) to|${AMOUNT} bonus to|bonus equal to ${AMOUNT} to)`;
@@ -86,7 +87,7 @@ const KINDS = [
   ['hit', [...plus('attack rolls?\\b'), rx(`\\battack roll\\b[^.;]*?, (?:it|they|that creature|the creature) (?:can )?(?:adds?|rolls?) (?:an? )?${AMOUNT}(?: and adds? it)? to (?:the|that|its|their) roll`), rx(`next attack roll [^.]*?gains an? ${AMOUNT} bonus`), rx(`\\battacks?\\b[^.;,]*? gains? a bonus (?:of|equal to) ${AMOUNT}`)]],
   ['damage', [rx(`(?:deals?|dealing) (?:an )?(?:extra|additional) ${AMOUNT}(?: (?:${DAMAGE}))? damage`), ...plus('(?:attack and )?damage(?: rolls?)?\\b')]],
   ['ac', plus('(?:ac|armou?r class)\\b'), true],
-  ['sure', [rx(`(?<!dis)advantage on ${THEIR}(?:attack rolls?,? and )?(?:saving throws?|saves?)\\b(?! (?:against|to avoid|to resist|made to))`)], true],
+  ['sure', [rx(`(?<!dis)advantage on ${THEIR}((?:(?:${ABILITIES})(?:,? (?:and|or) |, )?)+ )?(?:attack rolls?,? and )?(?:saving throws?|saves?)\\b(?! (?:against|to avoid|to resist|made to))`)], true],
   ['save', [...plus('(?:saving throws?|saves?)\\b(?! (?:against|to avoid|to resist|made to))'), rx(`\\bsaving throw\\b[^.;]*?, (?:it|they|that creature|the creature) (?:can )?(?:adds?|rolls?) (?:an? )?${AMOUNT}(?: and adds? it)? to (?:the|that|its|their) roll`)], true],
   ['half', [rx(`(?:has|have|gains?|grants?[^.]{0,30}?) resistance to ((?:(?:all|${DAMAGE})(?:,? and |, )?)+) damage`)], true],
   ['ward', [rx("attack rolls? (?:made )?against (?:it|them|him or her|that (?:creature|ally|target)|those (?:creatures|allies)|the (?:creature|target|ally|chosen \\w+)|your allies|an? ally) (?:have|has|are made with|is made with|are made at) disadvantage")], true],
@@ -265,7 +266,7 @@ const MOMENTS = {
 /** What a trigger is made of. Taken out of the words that say it, and nowhere else. */
 const FELL = ['when(?:ever)?|if|each time', "(?:takes?|would take|suffers?|is dealt|deals?|dealt)", `${TYPES} damage|damage`, 'with an? (?:weapon )?(?:attack roll|attack|weapon)', '(?:is )?hits?(?: by)?(?: (?:with )?an? (?:attack roll|attack))?', 'misses|miss', 'fails?', 'saving throw|save', 'attack rolls?', 'an attacker|attacker', 'to'];
 /** What a gift is made of. Taken out of the words of the gift, and nowhere else. */
-const GIFT = [AMOUNT, 'temporary hit points', 'hit points', '(?:attack|damage|saving) (?:rolls?|throws?)', "attack's|attacks?", 'saves?', 'ac|armou?r class', 'damage', `(?:${DAMAGE})`, 'advantage|disadvantage|resistance', 'bonus', 'weapons?', 'extra|additional|free|single|first|next|once|equals?|number', 'reduc\\w+|subtract\\w*|halv\\w+|half|as much|instance|amount|harm|reroll|again|against',
+const GIFT = [AMOUNT, 'temporary hit points', 'hit points', '(?:attack|damage|saving) (?:rolls?|throws?)', "attack's|attacks?", 'saves?', ABILITIES, 'ac|armou?r class', 'damage', `(?:${DAMAGE})`, 'advantage|disadvantage|resistance', 'bonus', 'weapons?', 'extra|additional|free|single|first|next|once|equals?|number', 'reduc\\w+|subtract\\w*|halv\\w+|half|as much|instance|amount|harm|reroll|again|against',
   '(?:re)?gains?|restores?|heals?|deals?|dealing|takes?|adds?|adding|rolls?|grants?|gives?|has|have|makes?|made|use|its|reaction|\\+'];
 const MOVED = ['moves? (?:up to )?(?:half )?(?:its |their )?(?:speed|\\d+ feet)', "without provoking opportunity attacks|doesn't provoke opportunity attacks"];
 /** What a limit is made of, where a limit was read. */
@@ -276,7 +277,7 @@ const GROWS = [`${AT} ${LEVEL}`, `(?:becomes?|(?:increases?|rises?|grows?|improv
 const SMALL = new Set(("a an the of to and or you your yourself it its they them their each every all any one another other both this these those that such up on at in by from for with can may also then immediately is are be " +
   'ally allies friend friends friendly creature creatures companion companions comrade comrades target targets person people someone somebody anyone standing magically willing party member members choice chosen choose name grant grants give gives let lets gain gains has have add adds make makes start roll rolls of into').split(' '));
 /** Words that make a limit, a price or a harm of what stands beside them: no colour, whatever else is said. */
-const RULEY = /\d|\b(?:hit points?|damage|penalt\w+|bonus|(?:dis)?advantage|attacks?|sav(?:e|es|ing)|actions?|reactions?|ac|armou?r|speed|feet|levels?|rests?|slots?|if|only|unless|except|but|until|while|when|whenever|once|twice|during|after|against|cannot|can't|must|not|no|never|loses?|less|fewer|more|half|instead|provided|except|per|first|next|again|exhaust\w*|blinded|charmed|deafened|frightened|grappled|incapacitated|invisible|paraly[sz]ed|petrified|poisoned|prone|restrained|stunned|unconscious|dies?|dead)\b/i;
+export const RULEY = /\d|\b(?:hit points?|damage|penalt\w+|bonus|(?:dis)?advantage|attacks?|sav(?:e|es|ing)|actions?|reactions?|ac|armou?r|speed|feet|levels?|rests?|slots?|if|only|unless|except|but|until|while|when|whenever|once|twice|during|after|against|cannot|can't|must|not|no|never|loses?|less|fewer|more|half|instead|provided|except|per|first|next|again|exhaust\w*|blinded|charmed|deafened|frightened|grappled|incapacitated|invisible|paraly[sz]ed|petrified|poisoned|prone|restrained|stunned|unconscious|dies?|dead)\b/i;
 const HARMS = /\b(?:burn|cut|hurt|harm|drain|steal|wound|bleed|bite|blind|curse|kill|break|weaken|sicken|strike|stab|who|whose|that|which|before|without|by)\b/i;
 const strip = (t, list) => list.reduce((s, re) => s.replace(rx(`(?<![\\w'-])(?:${re})(?![\\w'-])`, 'gi'), ' ¦ '), t);
 /** What is left of some words when those are gone that say nothing. */
@@ -380,8 +381,9 @@ export function friendWords(text, { level = 1, limited = false, several = false 
       const had = helps.find((h) => h.gives === 'strike');
       // What is said of the attack that was just given belongs to it.
       if (had && gives === 'damage' && !lasting(t)) { had.amount = amountIn(amount); from.push(t); gifts.push(m[0]); continue; }
+      const abilities = gives === 'sure' && amount ? amount.toLowerCase().match(new RegExp(ABILITIES, 'g')).map((a) => ABIL[a]) : null;
       const types = gives === 'half' && !/\ball\b/i.test(amount) ? [...amount.matchAll(new RegExp(DAMAGE, 'gi'))].map((x) => x[0].toLowerCase()) : null;
-      helps.push({ gives, ...(amount && gives !== 'half' ? { amount: amountIn(amount) } : {}), ...(types ? { types } : {}), ...who, ...(lasts ? { lasts } : {}),
+      helps.push({ gives, ...(amount && gives !== 'half' && !abilities ? { amount: amountIn(amount) } : {}), ...(types ? { types } : {}), ...(abilities ? { abilities } : {}), ...who, ...(lasts ? { lasts } : {}),
         ...(gives === 'strike' && !/reaction/i.test(t) ? { free: true } : {}), ...(ONCE_A_TURN.test(t) && gives === 'damage' ? { once: true } : {}),
         ...(LEAST.test(t) && amount ? { min: 1 } : {}), at: i });
       from.push(t);

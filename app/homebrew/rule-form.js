@@ -11,7 +11,7 @@ import { el, cap, inWords } from '../core/store.js';
 import { derive } from '../core/derive.js';
 import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, slug, spellName } from '../core/rules2024.js';
 import {
-  ACTION_TYPES, EFFECT_TYPES, HELP_GIVES, HELP_LASTS, HELP_WHEN, SUBSTITUTION_SCOPES, UNLESS_WORN, WEAPONS_FOR, describeEffect, effectProblems,
+  ACTION_TYPES, EFFECT_TYPES, HELP_GIVES, HELP_LASTS, HELP_WHEN, SELF_GIVES, SELF_WHEN, SUBSTITUTION_SCOPES, UNLESS_WORN, WEAPONS_FOR, describeEffect, effectProblems,
 } from './effects.js';
 import { settleNumbers } from './rules.js';
 import { helpPlays } from '../sim/executable.js';
@@ -47,6 +47,7 @@ const LABELS = {
   abilities: 'Only these saves. None ticked means all', weapons: 'For', unless: 'Only when', count: 'How many skills',
 };
 const labelOf = (field, kind, type) => (kind === 'rollMode' ? 'The hero rolls with'
+  : type === 'self_help' && field === 'gives' ? 'What the hero gets' : type === 'self_help' && field === 'once' ? 'At most once a turn'
   : field === 'value' && type === 'ability_set' ? 'The score'
     : field === 'value' && type === 'extra_attacks' ? 'Attacks'
       : field === 'value' && /_bonus$|^spell_dc$/.test(type) ? (type === 'speed_bonus' ? 'Feet' : 'How much') : LABELS[field]);
@@ -136,6 +137,9 @@ export function idleWords(e, have) {
       ? `There is no pool called ${e.cost.resource}, so using it costs nothing` : null;
     case 'damage_rider': return e.cost?.slot && !have.slots ? 'This class has no spell slots of its own, so only a hero with another class can pay for it' : e.cost?.resource && !have.pools.includes(e.cost.resource)
       ? `There is no pool called ${e.cost.resource}, so on the sheet it costs nothing, and in the test fights it never happens` : null;
+    case 'hit_effect': case 'self_help': return e.cost?.resource && !have.pools.includes(e.cost.resource)
+      ? `There is no pool called ${e.cost.resource}, so on the sheet it costs nothing, and in the test fights it never happens`
+      : e.type === 'hit_effect' && !have.saveDc && (e.save?.dc ?? 'spell') === 'spell' ? 'This class has no save DC of its own, so the sheet leaves the DC to the DM' : null;
     case 'spell_dc': return have.saveDc ? null : 'This class has no save DC of its own, so it counts only where the hero gets spells of this class';
     case 'toggle': return e.cost?.resource && !have.pools.includes(e.cost.resource) ? `There is no pool called ${e.cost.resource}, so on the sheet it costs nothing, and in the test fights nobody enters it`
       : (e.cost || e.action) && !e.endsOnRest ? 'In the test fights nobody enters a stance that no rest ends. The sheet has it all the same' : null;
@@ -260,10 +264,13 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
     }
     // Types of damage are asked where Resistance is given, and nowhere else.
     if (e.type === 'friend_help') { const types = slots.get('types')?.control.parentElement; if (types) types.hidden = e.gives !== 'half' && e.when !== 'hurt';
+      const only = slots.get('abilities')?.control.parentElement; if (only) only.hidden = e.gives !== 'sure';
       const once = said.closest('.rule-form')?.querySelector(`[data-keep="rule:${id}:once"]`)?.closest('label');
       if (once) once.hidden = e.when !== 'hit' && e.gives !== 'damage';
       // What no fight plays at that moment cannot be chosen, but for what stands there already.
       for (const o of slots.get('when')?.control.querySelectorAll('option') || []) o.disabled = e.gives !== 'move' && !helpPlays({ ...e, when: o.value }) && o.value !== e.when; }
+    // Only what comes of a blow can come twice in one turn.
+    if (e.type === 'self_help') { const once = said.closest('.rule-form')?.querySelector(`[data-keep="rule:${id}:once"]`)?.closest('label'); if (once) once.hidden = !/^(?:hit|kill)$/.test(e.when); }
     said.textContent = bad.size ? 'Not finished yet. See the notes beside the fields.' : ruleLine(e, have);
     idle.textContent = bad.size ? '' : idleWords(e, have) || '';
     idle.hidden = !idle.textContent;
@@ -321,6 +328,8 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
       case 'damageType?': return opt(pairs(DAMAGE), 'The same as the weapon');
       case 'recharge': return opt([['short', 'A short or long rest'], ['long', 'A long rest']]);
       case 'helpGives': return opt(Object.entries(HELP_GIVES));
+      case 'selfGives': return opt(Object.entries(SELF_GIVES));
+      case 'selfWhen': return opt(Object.entries(SELF_WHEN));
       case 'helpWhen': return opt(Object.entries(HELP_WHEN));
       case 'helpLasts': return select([['', 'As usual for it'], ...Object.entries(HELP_LASTS)], e.lasts, (v) => set('lasts', v || undefined));
       case 'helpTo': return input({ value: e.to ?? '', autocapitalize: 'off' }, (v) => set('to', /^\d+$/.test(v.trim()) ? Number(v) : /^all$/i.test(v.trim()) ? 'all' : v.trim() || undefined));

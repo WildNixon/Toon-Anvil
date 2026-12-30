@@ -237,7 +237,7 @@ function preparedList(ctx) {
 function bestFeatureAction(ctx, serious, economy) {
   const { derived } = ctx;
   for (const action of derived.actions || []) {
-    if ((action.action || 'action') !== economy) continue;
+    if ((action.action || 'action') !== economy || action.mends) continue;      // what a hero gives themselves is not played here
     if (action.cost && !serious) continue;
     if (!canAfford(derived, action.cost)) continue;
     // Feature actions have no directly comparable damage number, so score them

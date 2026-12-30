@@ -188,7 +188,7 @@ function idle(e, have, level) {
   switch (e.type) {
     case 'always_prepared_spells':
       return Object.values(e.byLevel).flat().every((n) => isHere(n, have)) ? null : 'spell';
-    case 'action_option': case 'damage_rider': case 'toggle': return e.cost?.resource && !have.pools.has(e.cost.resource) ? 'price' : null;
+    case 'action_option': case 'damage_rider': case 'hit_effect': case 'self_help': case 'toggle': return e.cost?.resource && !have.pools.has(e.cost.resource) ? 'price' : null;
     // A second pool of the class's own name would stand on the sheet twice.
     case 'resource': return have.classPools.has(e.name) ? 'uses' : null;
     case 'proficiency': return (e.kind === 'skill' && (e.values || []).some((v) => !SKILLS[String(v).toLowerCase()]))
@@ -202,7 +202,7 @@ function idle(e, have, level) {
 
 /** Does it work by itself, or does somebody press? A button with no price is only its words. */
 const stateOf = (e) => (e.type === 'reaction_option' || (e.type === 'action_option' && !e.cost) ? 'table'
-  : ['action_option', 'resource', 'roll_table', 'toggle', 'damage_rider'].includes(e.type) ? 'press' : 'self');
+  : ['action_option', 'resource', 'roll_table', 'toggle', 'damage_rider', 'hit_effect', 'self_help'].includes(e.type) ? 'press' : 'self');
 
 const called = (e) => e.key || e.name || null;
 /** The rule an answer points at: that kind and name, else the only one of its kind. */
@@ -314,7 +314,7 @@ function rulesIn(f, guesses, have) {
   const clauses = clausesOf(text).map((c) => ({ ...c, key: clauseKey(c.text) }));
   const judged = clauses.map(judge);
   // Uses beside a rule that is always on, and no button that spends them: the rule has them all day.
-  const spends = rules.some((e) => ['action_option', 'reaction_option', 'damage_rider', 'toggle'].includes(e.type));
+  const spends = rules.some((e) => ['action_option', 'reaction_option', 'damage_rider', 'toggle', 'hit_effect', 'self_help'].includes(e.type));
   const always = judged.some((r) => r.state === 'self');
   const out = clauses.map((c, i) => {
     const got = always && !spends && judged[i].by === 'resource' && !said[c.key] ? { state: 'missing', why: 'uses' } : judged[i];

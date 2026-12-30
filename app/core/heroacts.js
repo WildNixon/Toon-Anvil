@@ -9,8 +9,9 @@
 
 import { namesFor, readRolls } from './tilts.js';
 import {
-  resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave, keeps, pickSlot, upAgain, useSlot,
+  resolveAttack, fireTriggers, gainTemp, rollOnTable, spendResource, deathSave, keeps, pickSlot, upAgain, useSlot,
 } from './engine.js';
+import { roll } from './dice.js';
 
 /**
  * What one attack roll is made of: [the attack, how it is rolled], as resolveAttack
@@ -173,19 +174,44 @@ export function rollTable(table, rng) {
  * price cannot be paid. A price in something this hero has no pool of is not
  * charged: homebrew may name one the app never learned to count.
  */
-export function useAction(a, hero, d) {
+export function useAction(a, hero, d, rng) {
   let paid = { events: [] };
   if (a.cost?.resource && d.resources.some((r) => r.name === a.cost.resource)) {
     paid = spendResource(hero, d, a.cost.resource, a.cost.amount);
     if (paid.error) return { error: `Not enough ${a.cost.resource}` };
   }
+  if (a.mends) return mend(a, hero, d, paid, rng);
   const save = a.save
-    ? `: ${String(a.save.ability || 'a').toUpperCase()} save, DC ${a.saveDc ?? 'from the DM'}` : '';
+    ? `: ${String(a.save.ability || 'a').toUpperCase()} save, DC ${a.saveDc ?? 'from the DM'}${a.hits ? `, or ${(a.conditions || []).join(' and ')}` : ''}` : '';
   return {
     patch: paid.resourceState ? { resourceState: paid.resourceState } : {},
     events: [...paid.events, { type: 'homebrew_trigger', payload: { feature: a.name, result: 'used' } }],
     told: [{ text: `${a.name} used${save}`, tone: 'info' }],
   };
+}
+
+/** What the hero gives themselves: rolled, written down and said. Temporary Hit Points do not add up. */
+function mend(a, hero, d, paid, rng) {
+  const got = roll(a.mends, { rng }).total;
+  const [now, had] = [Number(hero.hp?.current) || 0, Number(hero.hp?.temp) || 0];
+  if (a.gives !== 'temp' && now >= d.hp.max) return { error: 'You are at full Hit Points, so nothing was used' };
+  const back = Math.min(got, d.hp.max - now);
+  const hp = a.gives === 'temp' ? gainTemp(hero, got).hp : { ...hero.hp, current: now + back };
+  return {
+    patch: { hp, ...(paid.resourceState ? { resourceState: paid.resourceState } : {}), ...(a.gives !== 'temp' && !now ? { deathSaves: { successes: 0, failures: 0 } } : {}) },
+    events: [...paid.events, { type: 'homebrew_trigger', payload: { feature: a.name, result: 'used' } },
+      ...(a.gives === 'temp' ? [] : [{ type: 'healed', payload: { target: d.name, amount: back } }])],
+    told: [{ tone: 'ok', text: a.gives === 'temp' ? (had >= got ? `${a.name}: ${got}, and you keep the ${had} you have. Temporary Hit Points do not add up` : `${a.name}: ${got} temporary Hit Points`)
+      : `${a.name}: ${back} Hit ${back === 1 ? 'Point' : 'Points'} back` }],
+  };
+}
+
+const WHEN = { hit: 'After a hit', kill: 'When you bring a foe to 0 Hit Points', turn: 'At the start of your turn', initiative: 'When you roll Initiative',
+  bonus: 'As a Bonus Action', action: 'As an action', magic: 'As a Magic action' };
+/** What a button of these two kinds does and when, for beside it, or null for any other: its feature has the words. */
+export function actionSays(a) {
+  if (a.hits) return `After a hit${a.once === false ? '' : ', once a turn'}: ${String(a.save?.ability || '').toUpperCase()} save, DC ${a.saveDc ?? 'from the DM'}, or ${(a.conditions || []).join(' and ')}${(a.conditions || []).every((c) => /^prone$/i.test(c)) ? '' : ' until the end of your next turn'}`;
+  return a.mends ? `${WHEN[a.when] || ''}${a.once ? ', once a turn' : ''}: ${a.mends} ${a.gives === 'temp' ? 'temporary Hit Points' : 'Hit Points back'}` : null;
 }
 
 /** Who says so: {up, down}, the names for the card. */

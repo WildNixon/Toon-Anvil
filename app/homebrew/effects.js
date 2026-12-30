@@ -26,9 +26,7 @@ export { isActive, resolveFormula } from '../core/formula.js';
 // `fields` says what the editor asks for, by kind of field (rule-form.js). Only
 // what the sheet or the play screens act on is here; what counts in the balance
 // measure alone is under `measured`. Every rule may also hang on a stance
-// (requiresToggle), except the ones marked `always`. A price on extra damage or
-// on a stance (`cost`), what a stance takes of the turn (`action`) and that it
-// ends on a rest (`endsOnRest`) are checked below and are in no form yet.
+// (requiresToggle), except the ones marked `always`.
 // `thing` is what the form asks for on an item, where that is less.
 export const EFFECT_TYPES = {
   ac_formula: {
@@ -152,6 +150,20 @@ export const EFFECT_TYPES = {
     measured: { trigger: 'trigger' },
     example: { trigger: 'on_hit', dice: '1d6', damageType: 'force' },
   },
+  // A button too, for nobody but the table knows that a blow has landed. Once a turn unless it says otherwise.
+  hit_effect: {
+    label: 'A saving throw on a hit',
+    hint: 'After a hit the foe makes a saving throw or has a condition until the end of the next turn. A button on the sheet, with a price if you like',
+    fields: { save: 'save', conditions: 'conditionsLower', once: 'boolean', cost: 'cost' },
+    example: { save: { ability: 'con', dc: 'spell' }, conditions: ['poisoned'], once: true },
+  },
+  // What the hero gets, and nobody else: friend_help is for the others.
+  self_help: {
+    label: 'Hit Points for the hero',
+    hint: 'Temporary Hit Points or healing for the hero alone. A button on the sheet that rolls it, writes it down and takes its price',
+    fields: { gives: 'selfGives', amount: 'grows', when: 'selfWhen', once: 'boolean', cost: 'cost' },
+    example: { gives: 'temp', amount: 'pb', when: 'kill' },
+  },
   crit_range: {
     label: 'Critical hits on a lower roll',
     hint: 'Such as on 19 and 20',
@@ -232,7 +244,7 @@ export const EFFECT_TYPES = {
     label: 'Help for friends',
     hint: 'What the hero gives the others: an attack, a bonus, Hit Points. Only "Measure balance" and "Balance all" count it. The sheet shows the words',
     always: true,
-    fields: { gives: 'helpGives', amount: 'grows', types: 'damageTypes', to: 'helpTo', feet: 'number?', when: 'helpWhen', lasts: 'helpLasts',
+    fields: { gives: 'helpGives', amount: 'grows', types: 'damageTypes', abilities: 'abilities', to: 'helpTo', feet: 'number?', when: 'helpWhen', lasts: 'helpLasts',
               cost: 'cost', react: 'boolean', once: 'boolean', self: 'boolean', conc: 'boolean' },
     example: { gives: 'temp', amount: '1d6', to: 1, when: 'bonus' },
   },
@@ -277,6 +289,13 @@ export const HELP_WHEN = {
 };
 export const HELP_LASTS = { next: 'For one roll', round: "Until the hero's next turn", fight: 'For the whole fight' };
 
+/** What a hero gives themselves, and when. The first three take a part of the turn. */
+export const SELF_GIVES = { temp: 'Temporary Hit Points', heal: 'Hit Points back' };
+export const SELF_WHEN = {
+  bonus: 'As a Bonus Action', action: 'As an action', magic: 'As a Magic action',
+  hit: 'When the hero hits', kill: 'When the hero brings a foe to 0 Hit Points', turn: "At the start of the hero's turn", initiative: 'When a fight begins',
+};
+
 /* ------------------------------------------------------------------ */
 /* helpers                                                             */
 /* ------------------------------------------------------------------ */
@@ -314,6 +333,11 @@ export const UNLESS_WORN = { heavy: 'not in heavy armour', armor: 'not in armour
 /** "+2", "+wis (at least 1)", or "+10 from level 2, 20 from level 6". */
 const plus = ({ value, min }) => (Array.isArray(value) ? `+${value.map((s) => [].concat(s)).map(([l, n]) => `${n} from level ${l}`).join(', ')}` : `${/^-/.test(value) ? '' : '+'}${value}`)
   + (min !== undefined ? ` (at least ${min})` : '');
+
+/** "1d8, 1d10 from level 10". */
+const grown = (amount) => (Array.isArray(amount) ? amount.map(([l, n], i) => (i ? `${n} from level ${l}` : n)).join(', ') : amount);
+const priceTag = (cost) => (cost ? ` - ${cost.amount} ${cost.resource}` : '');
+const DC_WORDS = (dc) => (typeof dc === 'number' ? ` DC ${dc}` : ABILITY.test(dc) ? ` DC 8 + pb + ${dc}` : '');
 
 /** A one-line human description of an effect, for the mapping editor. */
 export function describeEffect(effect) {
@@ -353,6 +377,10 @@ export function describeEffect(effect) {
     case 'damage_rider':
       return `+${effect.dice} ${effect.damageType || 'weapon'} damage ${effect.trigger === 'unarmed_hit' ? 'on an unarmed hit'
         : 'on a hit'}${effect.oncePerTurn ? ', once a turn' : ''}${effect.cost ? ` - ${effect.cost.slot ? `a spell slot of level ${effect.cost.slot} or higher` : `${effect.cost.amount} ${effect.cost.resource}`}` : ''}`;
+    case 'hit_effect':
+      return `On a hit${effect.once === false ? '' : ', once a turn'}: ${(effect.save?.ability || '').toUpperCase()} save${DC_WORDS(effect.save?.dc)} or ${(effect.conditions || []).join(' and ')}${priceTag(effect.cost)}`;
+    case 'self_help':
+      return `${SELF_GIVES[effect.gives] || effect.gives} for the hero: ${grown(effect.amount)}${effect.min ? `, at least ${effect.min}` : ''}. ${SELF_WHEN[effect.when] || effect.when}${effect.once ? ', once a turn' : ''}${priceTag(effect.cost)}`;
     case 'crit_range':
       return `Critical hit on ${effect.range}-20`;
     case 'resistance':  return `Resistance to ${(effect.types || []).join(', ')}`;
@@ -378,9 +406,9 @@ export function describeEffect(effect) {
         ? `"${effect.rollTable}"` : 'the table of this subclass'}`;
     case 'reaction_option': return `Reaction: ${effect.name}`;
     case 'friend_help': {
-      const much = Array.isArray(effect.amount) ? effect.amount.map(([l, n], i) => (i ? `${n} from level ${l}` : n)).join(', ') : effect.amount;
+      const much = grown(effect.amount);
       const who = effect.to === 'all' ? 'every friend near' : Number(effect.to) === 1 || !effect.to ? 'one friend' : `up to ${effect.to} friends`;
-      return `Help for ${who}${effect.self ? ' and the hero' : ''}: ${HELP_GIVES[effect.gives] || effect.gives}${much ? ` (${much}${effect.min ? `, at least ${effect.min}` : ''})` : ''}${effect.types?.length ? ` (${effect.types.join(', ')})` : ''}. ${HELP_WHEN[effect.when] || effect.when}`
+      return `Help for ${who}${effect.self ? ' and the hero' : ''}: ${HELP_GIVES[effect.gives] || effect.gives}${much ? ` (${much}${effect.min ? `, at least ${effect.min}` : ''})` : ''}${effect.types?.length ? ` (${effect.types.join(', ')})` : ''}${effect.abilities?.length ? ` (${effect.abilities.map((a) => a.toUpperCase()).join(', ')})` : ''}. ${HELP_WHEN[effect.when] || effect.when}`
         + (effect.react ? ', with a Reaction' : '') + (effect.cost ? ` - ${effect.cost.amount} ${effect.cost.resource}` : '');
     }
     case 'narrative_only':  return 'Text only';
@@ -490,6 +518,21 @@ export function effectProblems(effect, columns = []) {
       if (e.cost?.slot === undefined) priced();
       else if (e.cost.resource || !isWhole(e.cost.slot, 1, 9)) bad('cost', 'Say the level of the slot, from 1 to 9');
       break;
+    case 'hit_effect':
+      if (!ABILITY.test(e.save?.ability || '')) bad('save', 'Choose what the foe saves with');
+      else if (e.save.dc !== undefined && e.save.dc !== 'spell' && !ABILITY.test(e.save.dc) && !isWhole(e.save.dc, 1, 30)) bad('save', 'The DC is that of the spells, an ability or a number');
+      some('conditions', 'Choose at least one condition');
+      if (e.once !== undefined && typeof e.once !== 'boolean') bad('once', 'Yes or no');
+      priced();
+      break;
+    case 'self_help':
+      if (need('gives', 'Choose what it gives') && !Object.hasOwn(SELF_GIVES, e.gives)) bad('gives', 'Choose what it gives');
+      if (need('when', 'Choose when it happens') && !Object.hasOwn(SELF_WHEN, e.when)) bad('when', 'Choose when it happens');
+      if (need('amount', 'Say how much, such as 1d6 or pb') && amountProblem(e.amount, columns)) bad('amount', amountProblem(e.amount, columns));
+      if (e.min !== undefined && !isWhole(e.min, 0, 20)) bad('amount', 'The least it gives is a whole number');
+      if (e.once !== undefined && typeof e.once !== 'boolean') bad('once', 'Yes or no');
+      priced();
+      break;
     case 'crit_range':
       if (need('range', 'Say the lowest roll that is critical') && !isWhole(Number(e.range), 2, 19)) bad('range', 'A whole number from 2 to 19');
       break;
@@ -538,6 +581,7 @@ export function effectProblems(effect, columns = []) {
       else if (much && amountProblem(e.amount, columns, e.when === 'slot')) bad('amount', amountProblem(e.amount, columns, e.when === 'slot'));
       if (e.to !== undefined && e.to !== 'all' && (Array.isArray(e.to) || String(e.to).trim() === '' || formulaProblem(e.to, columns))) bad('to', 'A number, "all", or a sum such as pb');
       if (e.feet !== undefined && !(Number(e.feet) > 0) && !Array.isArray(e.feet)) bad('feet', 'A number of feet, such as 30');
+      if (e.abilities !== undefined && !(Array.isArray(e.abilities) && e.abilities.every((a) => ABILITY.test(a)))) bad('abilities', 'Choose at least one ability');
       if (e.lasts && !Object.hasOwn(HELP_LASTS, e.lasts)) bad('lasts', 'Choose how long it lasts');
       if (e.cost && !(e.cost.amount >= 1 && e.cost.resource)) bad('cost', 'Say how many it costs, 1 or more');
       break;

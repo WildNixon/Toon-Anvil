@@ -678,6 +678,23 @@ export function derive(character, sources = {}) {
     const own = saveDcs.find((x) => x.name === e._from?.className) || casting || saveDcs[0];
     return { ...e, from: e._from?.name, ...(e.save ? { saveDc: own?.saveDc ?? null } : {}) };
   });
+  // What follows a blow, and what the hero gives themselves, are buttons too: nobody but the table knows when.
+  // `hits` and `mends` say which; a DC of an ability is 8, the proficiency bonus and that ability.
+  for (const e of byType('hit_effect')) {
+    const own = saveDcs.find((x) => x.name === e._from?.className) || casting || saveDcs[0];
+    const dc = e.save?.dc;
+    actions.push({ ...e, hits: true, name: e.name || e._from?.name, from: e._from?.name, action: 'free',
+      saveDc: typeof dc === 'number' ? dc : mods[dc] !== undefined ? 8 + pb + mods[dc] : own?.saveDc ?? null });
+  }
+  for (const e of byType('self_help')) {
+    const level = e._from?.classLevel ?? totalLevel;
+    const said = String((Array.isArray(e.amount) ? atSteps(e.amount, level) : e.amount) || 0)
+      .replace(/[a-z_]+/gi, (w) => (/^d$/i.test(w) ? w : classFormula(w, level, e._from?.columns) ?? w));
+    const dice = said.match(/\d*d\d+/gi) || [];
+    const flat = Math.max(0, Math.floor(amount({ _from: e._from }, said.replace(/\d*d\d+/gi, '0'))));
+    const mends = dice.length ? [...dice, ...(flat ? [flat] : [])].join(' + ') : String(Math.max(e.min ?? 0, flat));
+    if (mends !== '0') actions.push({ ...e, mends, name: e.name || e._from?.name, from: e._from?.name, action: /^(?:bonus|action|magic)$/.test(e.when) ? e.when : 'free' });
+  }
   // "1d10 + dex" off the damage, as a number the fight can throw. Plain dice stay as they are.
   const lessOf = (e) => { const said = e.response?.dice;
     if (typeof said !== 'string' || !/[a-z]{2,}/i.test(said)) return e;

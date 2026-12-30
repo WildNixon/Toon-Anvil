@@ -2870,7 +2870,7 @@ export const SUITES = [
           const plain = sheet({});
           const reads = { ac_bonus: (d) => d.ac, save_bonus: (d) => d.saves.wis.mod, ability_set: (d) => d.abilities.str,
             ac_formula: (d) => d.ac, unarmed_strike: (d) => [d.attacks[0].damage, d.attacks[0].damageBonus],
-            ability_substitution: (d) => d.initiative, resource: (d) => d.resources.map((r) => [r.name, r.max]), action_option: (d) => d.actions,
+            ability_substitution: (d) => d.initiative, resource: (d) => d.resources.map((r) => [r.name, r.max]), action_option: (d) => d.actions, hit_effect: (d) => d.actions, self_help: (d) => d.actions,
             damage_rider: (d) => d.damageRiders, crit_range: (d) => d.critRange, resistance: (d) => d.resistances,
             immunity: (d) => d.immunities, condition_immunity: (d) => d.conditionImmunities, speed_grant: (d) => d.speeds.walk,
             proficiency: (d) => d.skills.acrobatics.mod, advantage_rule: (d) => d.advantages,
@@ -2888,7 +2888,7 @@ export const SUITES = [
           const kinds = Object.keys(effects.EFFECT_TYPES).filter((t) => t !== 'narrative_only' && t !== 'friend_help');
           c.eq(kinds.filter((t) => !reads[t]), [], 'each other kind has a place on the sheet to look at');
           for (const type of kinds) {
-            const have = whatItHas({ ...brew({ type: 'roll_table', name: 'T', die: 'd1', entries: [{ n: 1, text: 'x' }] }), class: type === 'spell_dc' ? 'wizard' : 'fighter' }, sources);
+            const have = whatItHas({ ...brew({ type: 'roll_table', name: 'T', die: 'd1', entries: [{ n: 1, text: 'x' }] }), class: /^(?:spell_dc|hit_effect)$/.test(type) ? 'wizard' : 'fighter' }, sources);
             const { effect } = begin(type, feature, have);
             if (type === 'roll_table') Object.assign(effect, { die: 'd1', entries: [{ n: 1, text: 'x' }] });
             if (type === 'extra_attacks') effect.value = 3;           // a fighter of level 5 has two
@@ -2897,8 +2897,8 @@ export const SUITES = [
             c.eq(effects.effectProblems(effect), [], `${type} begins as a finished rule`);
             c.eq(idleWords(effect, have), null, `${type}: and nothing says it is idle`);
             // A save DC of spells is seen on somebody who casts.
-            const on = type === 'spell_dc' ? { cls: 'wizard' } : {};
-            c.ok(JSON.stringify(reads[type](sheet(on, effect))) !== JSON.stringify(reads[type](type === 'spell_dc' ? sheet(on) : plain)), `${type} changes the sheet`);
+            const on = /^(?:spell_dc|hit_effect)$/.test(type) ? { cls: 'wizard' } : {};
+            c.ok(JSON.stringify(reads[type](sheet(on, effect))) !== JSON.stringify(reads[type](on.cls ? sheet(on) : plain)), `${type} changes the sheet`);
           }
           for (const e of [{ type: 'proficiency', kind: 'language', values: ['Elvish'] },
             { type: 'trigger', on: 'nat_save', natRange: [1] }, { type: 'resistance', types: ['cold'], requiresToggle: 'gone:on' }]) {

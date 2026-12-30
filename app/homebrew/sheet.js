@@ -8,6 +8,7 @@
  */
 
 import { derive, otherSpeeds } from '../core/derive.js';
+import { actionSays } from '../core/heroacts.js';
 import {
   ABILITIES, ABILITY_NAMES, abilityMod, scoreOrder,
 } from '../core/rules2024.js';
@@ -199,7 +200,7 @@ ${resources}${slots}${prepared}${toggles}
 
 ${d.actions.length ? `<h2>Actions</h2><table>
   <tr><th>Name</th><th>Action</th><th>Cost</th></tr>
-  ${d.actions.map((a) => `<tr><td>${esc(a.name)}</td><td class="mono">${esc(a.action)}</td>
+  ${d.actions.map((a) => `<tr><td>${esc(a.name)}</td><td class="mono">${esc(whenOf(a))}</td>
     <td class="mono">${a.cost ? `${a.cost.amount} ${esc(a.cost.resource)}` : '—'}</td></tr>`).join('')}
 </table>` : ''}
 
@@ -217,6 +218,9 @@ ${brew.source?.licenseUrl ? `Source licence: ${esc(brew.source.licenseUrl)}` : '
 }
 
 /** The numbers of a derived sheet, as the PDF writer takes them. */
+/** "free" says nothing on paper: what comes after a blow says so. */
+const whenOf = (a) => (a.hits || a.mends ? actionSays(a) : a.action);
+
 function numbersJson(d) {
   return {
     ac: d.ac, acSource: d.acSource, hp: d.hp.max, hitDie: d.hitDice.die,
@@ -241,7 +245,7 @@ function numbersJson(d) {
       alwaysPrepared: d.spellcasting.alwaysPrepared.map((s) => s.name),
     } : null,
     actions: d.actions.map((a) => ({
-      name: a.name, action: a.action,
+      name: a.name, action: a.action, ...(a.hits || a.mends ? { does: actionSays(a) } : {}),
       cost: a.cost ? `${a.cost.amount} ${a.cost.resource}` : null,
     })),
     toggles: d.toggles.map((t) => ({

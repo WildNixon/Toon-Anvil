@@ -170,6 +170,7 @@ function fight(F) {
   const hurt = (foe, amount, type, mine) => {
     const real = Math.min(foe.hp, Math.floor(amount * through(foe.kit, type)));
     foe.hp -= real;
+    if (mine && real && foe.hp <= 0) mends('kill');
     if (real && foe.bad?.frail) foe.bad = null;
     if (mine) tally.dealt += real;
     return real;
@@ -334,7 +335,7 @@ function fight(F) {
       if (h.gives === 'roll') return (1 - (1 - m / 20) ** table.swings) * table.damage;
       if (h.gives === 'ac') return (m / 20) * coming() * rounds;
       if (h.gives === 'save') return (m / 20) * coming() * 0.25 * rounds;
-      if (h.gives === 'sure') return 0.2 * coming() * 0.25 * rounds;
+      if (h.gives === 'sure') return 0.2 * coming() * 0.25 * rounds * (h.abilities?.length ? h.abilities.length / 6 : 1);
       if (h.gives === 'half') return 0.5 * coming() * rounds;
       if (h.gives === 'ward') return 0.3 * coming() * rounds;
       return 0;
@@ -393,6 +394,31 @@ function fight(F) {
     }
   };
 
+  /* ---- what the hero gets of their own ---- */
+  /** What it does for the hero now: what is missing, or temporary Hit Points that the rest of the fight would take. They do not add up. */
+  const mendWorth = (a) => {
+    const { mean } = diceOf(a.mends);
+    return pc.hp <= 0 ? 0 : a.gives === 'temp' ? Math.min(Math.max(0, mean - (pc.temp || 0)), turnsLeft() * coming()) : Math.min(mean, pc.max - pc.hp);
+  };
+  const mendNow = (a) => {
+    if (a.cost && !spend(a.cost.resource, a.cost.amount || 1)) return;
+    const n = throwDice(diceOf(a.mends), lendRng());
+    if (a.gives === 'temp') pc.temp = Math.max(pc.temp || 0, n); else heal(pc, n);
+    bump(cov.effectTypes, 'self_help');
+    bump(cov.features, a.name);
+  };
+  let mended = new Set();       // what may come once a turn, and came
+  /** What comes of itself. What costs something waits until most of it is of use, and goes once a turn as every price does. */
+  const mends = (when) => {
+    for (const [i, a] of (sheet.actions || []).entries()) {
+      if (!a.mends || a.action || a.when !== when || ((a.once || a.cost) && mended.has(i)) || !payable(a.cost)) continue;
+      const worth = mendWorth(a);
+      if (worth <= 0 || (a.cost && worth < diceOf(a.mends).mean / 2)) continue;
+      mended.add(i);
+      mendNow(a);
+    }
+  };
+
   /* ---- what an act is worth, in hit points of a foe ---- */
   const sway = (state, foe, turns) => (!state || foe.bad?.lost || shrugs(foe) ? 0 : (state.lost ? 1 : state.weak ? 0.4 : 0) * foe.kit.blow * turns);
   const bite = (s, foe, rolled) => {
@@ -425,6 +451,8 @@ function fight(F) {
     const gives = Math.min(foe.hp, harm) - slot * 1.5 - (slot - r.cost.slot) * 4.5;
     return gives > Math.max(0, spell) ? gives : 0;
   };
+  /** The saves a blow of the hero asks for: only of a foe that nothing is laid on yet, and what its condition does there. */
+  const onHit = (foe) => (foe.bad || shrugs(foe) ? [] : (sheet.actions || []).filter((a) => a.hits && payable(a.cost)).map((a) => ({ a, state: stateOf(a.conditions, foe.kit.immune) })).filter((x) => x.state));
   const worthOf = (atk, foe) => {
     const p = chance(foe.ac - atk.attackBonus);
     const type = atk.damageTypes?.[0] || 'bludgeoning';
@@ -436,6 +464,8 @@ function fight(F) {
       const v = average(String(r.dice)) * through(foe.kit, String(r.damageType || type).toLowerCase());
       if (r.cost?.slot) once += slotGives(r, v, foe); else if (r.oncePerTurn || r.cost) once += v; else each += v;
     }
+    // Two saves of one blow do not add up: the best of them counts.
+    if (foe.hp > 0) once += Math.max(0, ...onHit(foe).map(({ a, state }) => fails(foe, a.save.ability, dcOf(a)) * sway(state, foe, 0.8)));
     const n = atk.perAction || 1;
     return n * p * each + (1 - (1 - p) ** n) * once;
   };
@@ -444,6 +474,7 @@ function fight(F) {
   // What needs concentration is not begun while the hero holds something else.
   const actWorth = (a, foe) => (conc && a.lends?.some((h) => h.conc) ? 0 : harmWorth(a, foe) + lendWorth(a.lends, foe));
   const harmWorth = (a, foe) => {
+    if (a.mends) return mendWorth(a);
     if (a.lends?.length && !a.expectedDamage && !a.conditions) return 0;
     const list = a.aoe ? awake().slice(0, 3) : [foe];
     return list.reduce((n, f) => {
@@ -600,7 +631,15 @@ function fight(F) {
       bump(cov.features, x.source);
     }
     if (conc?.mark) got += hurt(foe, throwDice(diceOf(conc.mark.dice), rng, r.isCrit), conc.mark.damageType || type, true);
+    for (const { a, state } of foe.hp > 0 ? onHit(foe) : []) {
+      if (foe.bad || ((a.once !== false || a.cost) && turn.riders.has(a)) || (a.cost && !spend(a.cost.resource, a.cost.amount || 1))) continue;
+      turn.riders.add(a);
+      bump(cov.effectTypes, 'hit_effect');
+      bump(cov.features, a.name);
+      if (!foeSaves(foe, a.save.ability, dcOf(a), lendRng(), false, true)) lay(foe, state, { mine: true });
+    }
     turn.hit = foe;
+    mends('hit');
     happens('hit', turn);
     bump(cov.features, atk.source);
     return got;
@@ -656,6 +695,7 @@ function fight(F) {
   };
   let surge = false;
   const act = (a, foe, rng) => {
+    if (a.mends) { did.push({ act: a.name, surge }); mendNow(a); for (const h of a.lends || []) lend(h, foe); return; }
     if (a.cost && !spend(a.cost.resource, a.cost.amount || 0)) return;
     did.push({ act: a.name, surge });
     bump(cov.features, a.name);
@@ -744,6 +784,8 @@ function fight(F) {
       }
     }
     const turn = { riders: new Set(), hit: null };
+    mended = new Set();
+    mends('turn');
     happens('turn');
     const helped = bonusLeft ? help(true, rng) : false;
     if (helped) bonusLeft = false;
@@ -938,7 +980,7 @@ function fight(F) {
     if (total >= dc) return true;
     if (who === pc || !(who.boons.length || rules.some((h) => h.when === 'failed'))) return false;
     const own = lendRng();
-    const now = (boonsOf(who, 'sure').length ? Math.max(total, rollSave(who, ab, own)) : total) + sumOf(who, 'save', own);
+    const now = (boonsOf(who, 'sure').some((b) => !b.abilities?.length || b.abilities.includes(ab)) ? Math.max(total, rollSave(who, ab, own)) : total) + sumOf(who, 'save', own);
     spendBoons(who, 'next', ['save', 'sure']);
     who.turned = now >= dc || turnsIt(who, dc - now, own, 'failed');
     const h = !who.turned && answers('failed', 'again');
@@ -1044,6 +1086,7 @@ function fight(F) {
   for (const h of rules) if (h.when === 'always' && h.gives !== 'foil' && payable(h.cost) && (!h.cost || spend(h.cost.resource, h.cost.amount || 1))) for (const { a } of receivers({ ...h, lasts: 'fight' }, null)) a.boons.push({ ...h, lasts: 'fight', aura: true });
   if (F.rested) happens('rest');
   happens('initiative');
+  mends('initiative');
   while (round < MAX_ROUNDS) {
     round += 1;
     if (wave && (round >= wave.round || !alive(foes).length)) { foes.push(...wave.foes); wave = null; }

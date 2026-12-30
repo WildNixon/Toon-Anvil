@@ -8,7 +8,7 @@
  *   gives   strike   a friend strikes now, with a Reaction (`amount`: damage on top)
  *           hit      added to attack rolls         edge   Advantage on them
  *           damage   added to a hit                ac     added to armour class
- *           save     added to saves                sure   Advantage on them
+ *           save     added to saves                sure   Advantage on them, or on those of the `abilities` alone
  *           roll     a die for one roll that failed
  *           again    a save that failed is rolled once more
  *           temp     temporary Hit Points          heal   Hit Points back

@@ -135,7 +135,7 @@ export function inFight(e, spent, book, campaign = null) {
   if (isWritten(campaign)) {
     if (e.type === 'advantage_rule') return leansInWritten(e);
     if (e.type === 'condition_immunity') return stopsState(e);
-    if (e.type === 'friend_help') return inert(e, null, campaign) !== 'all';
+    if (e.type === 'friend_help' || e.type === 'hit_effect' || e.type === 'self_help') return inert(e, null, campaign) !== 'all';
     if (e.type === 'spell_damage') return Boolean(e.spell || e.cantripsOf);
   }
   if (e.type === 'always_prepared_spells') return Object.values(e.byLevel || {}).flat().some((name) => playable(name, book, campaign));

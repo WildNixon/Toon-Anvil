@@ -23,7 +23,7 @@ import { average } from '../core/dice.js';
 import { CONDITIONS, SKILLS, slug, spellName } from '../core/rules2024.js';
 import { readRolls } from '../core/tilts.js';
 import { listsHere } from '../core/store.js';
-import { friendWords, listed } from './friend-words.js';
+import { AMOUNT, RULEY, amountIn, friendWords, listed } from './friend-words.js';
 import { STANCE_FELT } from '../sim/executable.js';
 
 const ABIL = {
@@ -129,6 +129,8 @@ function windowsAround(text, index) {
 // take no damage after succeeding..." never reads as takes_damage.
 const TRIGGER_BUCKETS = [
   ['other', /take[s]? no damage/i],
+  // A friend's spell, or the hero's own, is none that is cast at them.
+  ['other', /\b(?:(?:willing|friendly|allied) (?:creature|target)|ally|allies|you)\b(?:(?!\btargets?\b)[^.,;]){0,60}?\bcasts? an? (?:[\w-]+ )?spell/i],
   ['missed_by_attack', /misses you/i],
   ['hit_by_attack',
     /hits you\b|you are hit by|you're hit by|attack hits you|critical hit on you/i],
@@ -212,6 +214,7 @@ const DELAYED = /\bat the (?:start|end) of\b|\bthe next time\b|\b(?:starts?|ends
 const NOT_LAID = new Set(['invisible', 'exhaustion']);
 const LAYS = `\\b(?:is|are|be|becomes?|falls?|knocked|knock(?:s|ing)? (?:it|them|him|her|(?:the|that|a|each) \\w+)|(?:has|have|suffers?|gains?) the) (?:also |instead |then |magically |immediately |automatically )?((?:${CONDITIONS.join('|')})(?:(?:,| and|, and| or|, or) (?:the |knocked )?(?:${CONDITIONS.join('|')}))*)\\b(?! conditions? (?:removed|ended|ends))`;
 const NOT_SO = /\b(?:if|while|until|unless|when(?:ever)?|once|as long as|against|end(?:s|ing)?|immun\w*|remov\w*|cur(?:e|es|ing)|already|would|not|never|cannot|no longer|\w+n't)\b/i;
+const NO_HARM_MEANT = /\b(?:isn't|is not|not) hostile\b|\bnon-?hostile\b/i;
 /** The clause before a place, without the words that tell of a failed save or whose DC it is. */
 const clauseTo = (t) => t.replace(/\bagainst [^,;]*?\bDC\b/gi, ' ').split(/[,;:(]/).pop().replace(/\b(?:if|when(?:ever)?)\b(?=.*\bfail)/gi, ' ');
 /**
@@ -233,7 +236,8 @@ function toldOfFoes(text) {
       if (/\b(?:can|may|could|would|not|never|\w+n't) *$/i.test(clause) || (/\b(?:if|when(?:ever)?|each time|after|before|while)\b/i.test(clause) && !/\b(?:must|ha(?:s|ve) to|forc\w+)\b/i.test(clause))) continue;
       if (isFoe(lead, earlier)) { out.saves.push(ab(m[1])); out.at.push(s.from + m.index); }
     }
-    if (DELAYED.test(s.text)) continue;
+    // What only befalls somebody who is no foe is laid on none.
+    if (DELAYED.test(s.text) || NO_HARM_MEANT.test(s.text)) continue;
     for (const m of s.text.matchAll(lays)) {
       const lead = s.text.slice(0, m.index);
       if (NOT_SO.test(clauseTo(lead)) || /\b(?:that|who|which) *$/i.test(lead) || !isFoe(/^knock\w* (?!prone)\w/i.test(m[0]) ? lead + m[0] : lead, earlier)) continue;
@@ -270,7 +274,8 @@ function actionPayload(text, told) {
     if (/extra|additional/i.test(before)) continue;
     // What comes at the end of a turn, or the next time, is not dealt by the press.
     if (hurtsNoFoe(t, m) || DELAYED.test(sentences.find((s) => m.index >= s.from && m.index < s.to)?.text || '')) { dice.lastIndex = m.index + m[1].length; continue; }     // the next dice may
-    out.expectedDamage = average(m[1]) + (Number(m[2]) || 0);
+    // One number is the damage at one level. Where the words let it grow it would be too low at every other.
+    if (!GROWS_ON.test(t)) out.expectedDamage = average(m[1]) + (Number(m[2]) || 0);
     at.push(m.index);
     break;
   }
@@ -418,6 +423,8 @@ const rx = (src, flags = 'i') => {
   if (!made.has(key)) made.set(key, new RegExp(src.replace(/ ([?*]?)/g, (_, few) => (few ? '\\s*' : '\\s+')), flags));
   return made.get(key);
 };
+/** Words that let the damage of a power grow with the level. */
+const GROWS_ON = rx('\\bdamage (?:\\w+ ){0,3}?(?:increases?|becomes?|rises?|grows?)\\b[^.]*?(?:\\d+d\\d+[^.]*\\blevel|\\blevel[^.]*\\d+d\\d+)');
 
 // "While you aren't wearing armor" is a rule the sheet knows, and "when you
 // reach level 6" is only how the feature arrives.
@@ -1199,6 +1206,97 @@ function dearHit(text, sentences, { own, uses, prices, marked, there }) {
   return { ...one, text: head + one.s.text.slice(one.to + glue[0].length) };
 }
 
+/* ---- a save on a hit, and what the hero gives themselves ---- */
+const ON_HIT = `(?:(once (?:per turn|a turn|each turn|every turn|on each of your turns|during each of your turns),? )(?:when|whenever|if) |(?:when|whenever|each time) )you hit (?:${FOE}|with) ?(?:with )?(?:an? ((?:melee|ranged) )?${WEAPON})?`;
+const THE_FOE = '(?:it|(?:the|that) (?:target|creature|enemy|foe))';
+const NAMED_STATE = `(?:${CONDITION_RE})`;
+const LAID = `(?:is |be |becomes? |falls? |be knocked |is knocked |has |have |gains? |suffers? )(?:the )?(${NAMED_STATE}(?:(?:, and |, | and )(?:the )?${NAMED_STATE})*)(?: conditions?)?`;
+const TILL = "(?: until the (?:start|end) of (?:your|its|their|(?:the|that) (?:target|creature)'s) next turn)";
+const DC_SUM = `8 ?(?:\\+|plus) ?your (?:(${ABIL_RE}) modifier ?(?:\\+|plus|and) ?your proficiency bonus|proficiency bonus ?(?:\\+|plus|and) ?your (${ABIL_RE}) modifier)`;
+const SAVE_OF = `(${ABIL_RE}) (?:saving throw|save)(?: against (your (?:[a-z'-]+ ){0,3}save DC)| \\(?(?:against (?:a )?)?(?:save )?DC (?:equal to |equals |of |= ?)?${DC_SUM}\\)?)?`;
+const DC_LINE = `^(?:the )?(?:save )?DC (?:(?:for|of) (?:this|the) (?:save|saving throw) )?(?:equals|is(?: equal to)?) ${DC_SUM}[.]?$`;
+const DOWN = `you (?:reduce (?:an? |the )?(?:hostile |enemy )?(?:creature|enemy|target|foe|monster) to 0 hit points|kill an? (?:hostile )?(?:creature|enemy|foe|monster))( with [^.,;]+)?`;
+const MAY = '(?:can |may |also |immediately |instantly |then |magically |choose to )*';
+const GAINED = `(?:(?:gain|receive|give yourself) (?:(?:a number of )?temporary hit points equal to ${AMOUNT}|${AMOUNT} temporary hit points)|((?:regain|recover|restore|heal)) (?:(?:a number of )?hit points equal to ${AMOUNT}|${AMOUNT} hit points))`;
+const GAINED_TAIL = `(,? \\(?(?:with )?(?:a )?minimum (?:of )?\\+?(?:1|one)(?: (?:temporary )?hit points?)?\\)?)?(,? \\(?rounded (?:up|down)\\)?)?(?:,? (?:(?:which|that) )?(?:lasts? )?(?:for )?(?:up to )?(?:1|one|10|ten) (?:minutes?|hours?))?`;
+/** Said beside such a rule, it is about whom it works on. */
+const ABOUT_FOES = /\b(?:immun\w*|unaffected|affect\w*|effects?|sizes?|larger?|smaller?|targets?|creatures?|foes?|enem(?:y|ies)|undead|constructs?)\b/i;
+/** Classes with a save DC of their own: where the words name none it is that one. */
+const HAS_DC = new Set(CLASS_NAMES.split('|').filter((c) => !/barbarian|fighter|rogue/.test(c)));
+/**
+ * "When you hit a creature with a weapon attack, it must succeed on a Wisdom saving throw or be frightened until the
+ * end of your next turn", and "When you reduce a creature to 0 Hit Points, you gain temporary Hit Points equal to
+ * your level", with the price or the uses that go with them: { effect, from, to, spans, doubt } or null. The words are
+ * read whole. Where more is said, `doubt` says why it is only offered.
+ */
+function ownGift(text, sentences, { own, uses, prices, name, cls, told }) {
+  for (const [i, s] of sentences.entries()) {
+    const next = sentences[i + 1];
+    let said = withoutOpeners(s.text).replace(/^[\s,]+/, '');
+    let cost = own ? { resource: own.name, amount: 1 } : null;
+    let paidFor = [];
+    const price = prices.find((p) => p.from >= s.from && p.to <= s.to);
+    if (price && !own) {
+      const [a, b] = [price.from - s.from, price.to - s.from];
+      const glue = /^ (?:to|and) /i.exec(s.text.slice(b));
+      if (glue && /^you (?:can|may) /i.test(s.text.slice(a, b))) {
+        said = `${withoutOpeners(s.text.slice(0, a))}you can ${s.text.slice(b + glue[0].length)}`.replace(/^[\s,]+/, '');
+        cost = { resource: price.pool.name, amount: price.amount };
+        paidFor = [[price.from, price.to]];
+      }
+    }
+    const pair = next ? `${said} ${next.text}` : said;
+    let got = null;
+    let used = [s];
+    let doubt = null;
+
+    const one = rx(`^${ON_HIT},? (?:you can force )?${THE_FOE} (?:must|to) (?:succeed on|make) an? ${SAVE_OF} or ${LAID}(${TILL})?[.]?$`).exec(said);
+    const two = one ? null : rx(`^${ON_HIT},? (?:you can force ${THE_FOE} to|${THE_FOE} must) (?:make|attempt) an? ${SAVE_OF}[.] (?:on a (?:failed save|failure)|if it fails),? ${THE_FOE} ${LAID}(${TILL})?[.]?$`).exec(pair);
+    const m = one || two;
+    if (m) {
+      const [, once, reach, fist, ability, dc, a, b, states, till] = m;
+      if (two) used = [s, next];
+      const conditions = [...states.matchAll(new RegExp(NAMED_STATE, 'gi'))].map((x) => x[0].toLowerCase());
+      const line = sentences.map((x) => rx(DC_LINE).exec(x.text) && [x, rx(DC_LINE).exec(x.text)]).find(Boolean);
+      if (line) used = [...used, line[0]];
+      const sum = ab(a || b || line?.[1][1] || line?.[1][2]);
+      got = { type: 'hit_effect', save: { ability: ab(ability), dc: sum || 'spell' }, conditions, once: Boolean(once) };
+      doubt = reach || fist ? 'only with some attacks' : !till && conditions.some((c) => c !== 'prone') ? 'it does not say that it ends with a turn'
+        : !sum && !HAS_DC.has(cls) && !/spell save/i.test(dc || '') ? 'the words name no DC, and this class is not known to have one' : null;
+    } else if (rx(`^${ON_HIT}`).test(said) && told.saves.length === 1 && told.conditions.length) {
+      got = { type: 'hit_effect', save: { ability: told.saves[0], dc: 'spell' }, conditions: [...told.conditions], once: /^once\b/i.test(said) };
+      doubt = 'more is said than this rule holds';
+    } else {
+      const WAYS = [['hit', `${ON_HIT},? you ${MAY}`], ['kill', `(?:(once (?:per turn|a turn|each turn|on each of your turns),? )(?:when|whenever|if) |(?:when|whenever|each time|if) )${DOWN},? you ${MAY}`],
+        ['turn', `at the start of (?:each of )?your turns?,? you ${MAY}`], ['initiative', `(?:when|whenever) you roll (?:for )?initiative,? you ${MAY}`],
+        ['press', `as an? (bonus action|magic action|action),? you ${MAY}`], ['press', '(?:you )?(?:can |may )(?:use|take) (?:an?|your) (bonus action|magic action|action) to ']];
+      for (const [when, way] of WAYS) {
+        const lead = rx(`^${way}`).exec(said);
+        const whole = lead && rx(`^${GAINED}${GAINED_TAIL}${when === 'turn' ? '(?:,? if you have at least 1 hit point)?' : ''}[.]?$`).exec(said.slice(lead[0].length));
+        const part = whole || (lead && rx(`^${GAINED}`).exec(said.slice(lead[0].length))) || (when === 'press' ? null : rx(`^${way.replace(/,\? you .*$/, '')}\\b[^.;]*?\\byou ${MAY}${GAINED}`).exec(said));
+        if (!part) continue;
+        const [p, q, heals, x, y] = (part === whole || lead) ? part.slice(1) : part.slice(-5);
+        const amount = amountIn(p || q || x || y);
+        got = { type: 'self_help', gives: heals ? 'heal' : 'temp', amount, when: when === 'press' ? (lead[1] || '').toLowerCase().replace(/ action$/, '') : when,
+          ...(whole?.[6] ? { min: 1 } : {}), ...((when === 'hit' || when === 'kill') && /^once\b/i.test(said) ? { once: true } : {}) };
+        doubt = !whole || /\bslot\b/.test(amount) ? 'more is said than this rule holds' : /up/i.test(whole[7] || '') ? 'it is rounded up'
+          : (when === 'hit' && (lead[2] || lead[3])) || (when === 'kill' && lead[2]) ? 'only with some attacks' : null;
+        break;
+      }
+    }
+    if (!got) continue;
+    const spans = used.map((x) => [x.from, x.to]);
+    // What is left of the feature may tell a story and declare the uses, and no more.
+    const blank = [...spans, ...(uses?.spans || [])].reduce((t, [a, b]) => t.slice(0, a) + ' '.repeat(b - a) + t.slice(b), text);
+    const unpaid = paidFor.reduce((t, [a, b]) => t.slice(0, a) + ' '.repeat(b - a) + t.slice(b), text);
+    if (!doubt && sentences.some((x) => { const w = withoutOpeners(blank.slice(x.from, x.to)); return RULEY.test(w) || ABOUT_FOES.test(w); })) doubt = 'more is said than this rule holds';
+    if (!doubt && PAYS.test((uses?.spans || []).reduce((t, [a, b]) => t.slice(0, a) + ' '.repeat(b - a) + t.slice(b), unpaid))) doubt = 'its words name a price nobody could read';
+    if (cost && got.type === 'hit_effect') got.once = true;
+    return { effect: { ...got, name, ...(cost ? { cost } : {}) }, from: s.from, to: used.at(-1) === s ? s.to : Math.max(...used.map((x) => x.to)), spans, doubt, s };
+  }
+  return null;
+}
+
 function readFeature(feature, brew, spells) {
   const known = namesOf(spells);
   const text = plainly(feature.text);
@@ -1501,7 +1599,11 @@ function readFeature(feature, brew, spells) {
     add({ type: 'damage_rider', dice: paidHit[3], ...(paidHit[4] ? { damageType: paidHit[4].toLowerCase() } : {}), trigger: paidHit[2] ? 'unarmed_hit' : 'on_hit',
       ...(paidHit[1] ? { oncePerTurn: true } : {}), cost: dear.cost }, 0.75, text.slice(said, dear.s.to), [[said, dear.s.to]]);
   }
-  if (actionM) {
+  const gift = /^reaction$/i.test(actionM?.[1] || '') ? null : ownGift(text, sentences, { own, uses, prices, name: feature.name, cls, told });
+  const giftHeld = gift && (gift.doubt || whyIn(sentences.map((x) => (gift.spans.some(([a]) => a === x.from) ? { ...x, text: ' '.repeat(x.text.length) } : x)))[sentences.indexOf(gift.s)]);
+  if (gift) add(gift.effect, giftHeld ? 0.5 : 0.75, `${text.slice(...gift.spans[0])}${giftHeld ? ` (${giftHeld})` : ''}`, gift.spans);
+  // It is a button of its own, with the price on it: no empty one stands beside it.
+  if (gift && !giftHeld) { /* read whole */ } else if (actionM) {
     const kind = actionM[1].toLowerCase();
     const type = kind.includes('reaction') ? 'reaction_option' : 'action_option';
     const rangeM = /within\s+(\d+)\s*feet/i.exec(mine);
@@ -1509,10 +1611,14 @@ function readFeature(feature, brew, spells) {
     // What the action DOES (conditions, forced movement, aoe, dice) - and,
     // for reactions, WHEN it fires and HOW it answers. The schema reserved
     // the trigger field from day one; this finally populates it.
-    const { payload, at } = actionPayload(mine, told);
+    let { payload, at } = actionPayload(mine, told);
+    const mixed = mixes(feature.text, at, actionM.index, told.saves);
+    // The reminder is right. What another power of the feature does is no part of it.
+    let saves = told.saves;
+    if (mixed && type === 'reaction_option') { payload = {}; saves = []; }
     // A fight would land it on two foes of three with no die against it.
-    const doubt = type !== 'action_option' ? null : mixes(feature.text, at, actionM.index, told.saves) ? 'it holds more than one power'
-      : payload.conditions && !told.saves.length && !ROLLS_TO_HIT.test(text) ? 'no saving throw and no attack roll is told for the condition' : null;
+    const doubt = type !== 'action_option' ? null : mixed ? 'it holds more than one power'
+      : payload.conditions && !told.saves.length && !ROLLS_TO_HIT.test(text.replace(/\b(?:dis)?advantage on [^.,;]*?attack rolls?/gi, ' ')) ? 'no saving throw and no attack roll is told for the condition' : null;
     let reactionBits = {};
     if (type === 'reaction_option') {
       const win = windowsAround(text, actionM.index);
@@ -1537,7 +1643,7 @@ function readFeature(feature, brew, spells) {
         : kind.includes('reaction') ? 'reaction' : 'action',
       cost,
       range: rangeM ? `${rangeM[1]} feet` : null,
-      save: told.saves.length ? { ability: told.saves[0], dc: 'spell' } : null,
+      save: saves.length ? { ability: saves[0], dc: 'spell' } : null,
       ...payload,
       ...reactionBits,
       text: feature.text?.slice(0, 400) || '',
@@ -1555,6 +1661,9 @@ function readFeature(feature, brew, spells) {
   const lentCost = lent.helps.length ? (own || price || marked ? priceFor() : lent.uses ? { resource: feature.name, amount: 1 } : lent.price && { ...lent.price, resource: poolNamed(lent.price.resource, brew) }) : null;
   for (const h of lent.helps) add({ type: 'friend_help', ...h, ...(lentCost ? { cost: lentCost } : {}) }, 0.75, lent.from[0]);
   if (lent.helps.length) {
+    // "You and your allies": read whole for them, so it holds for the hero as well.
+    const mine = lent.helps.find((h) => h.gives === 'sure' && h.self && h.when === 'always') && !lentCost && out.find((s) => s.effect.type === 'advantage_rule' && s.effect.mode === 'advantage' && !s.held && !s.effect.when && rx(`^(?:all |any |your |the )*(?:(?:${ABIL_RE})(?:,? and |,? or |, | ))*(?:saving throws?|saves)$`).test(s.effect.on));
+    if (mine) mine.confidence = 0.75;
     if (lent.uses) add({ type: 'resource', name: feature.name, max: lent.uses.max, recharge: lent.uses.recharge }, 0.75, lent.from[0]);
     for (const { effect: e } of out) {
       if (e.type === 'action_option' && lent.uses && !e.cost) e.cost = { resource: feature.name, amount: 1 };

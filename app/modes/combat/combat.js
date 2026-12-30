@@ -667,15 +667,15 @@ function quickPanel(d) {
   if (d.actions.length) {
     panel.append(el('div', { class: 'eyebrow act-head' },
       'Feature actions'));
-    const acts = el('div', { class: 'btnrow' });
+    const row = el('div', { class: 'btnrow' });
     for (const a of d.actions) {
       const label = `${a.name}${a.cost ? ` (${a.cost.amount} ${a.cost.resource})` : ''}`;
-      acts.append(el('button', {
-        class: 'act ghost small', title: a.text || '',
+      row.append(el('button', {
+        class: 'act ghost small', title: acts.actionSays(a) || a.text || '',
         onClick: () => useAction(a),
       }, label));
     }
-    panel.append(acts);
+    panel.append(row);
   }
 
   if (d.toggles.length) {
@@ -735,7 +735,7 @@ async function useAction(a) {
     res = acts.useAction(a, c, d);
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
-  });
+  }, a.mends ? { sure: ['hp'] } : undefined);
   if (!saved) return;
   await tell(res);
   draw();
