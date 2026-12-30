@@ -71,7 +71,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.19.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.20.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 3.19 makes a fight quicker to run, sells the last one of a thing once, and counts what your
 table counts. 3.18 takes the DM's screen from the first book to the last session and gives it a
@@ -128,26 +128,29 @@ reports each one where it matters.
    inside it, and every refusal is kept in `unclassified.json`, never
    discarded. A bestiary row that reads "3 monsters" on the Deck is telling
    you the extraction struggled.
-5. **PDF grouping is still a guess where the document gives no signal.**
+5. **A part of a book can end up in the wrong list, or in none.** The app marks the ones that
+   read like something else, and is right about most it speaks of, but it stays silent on many:
+   it says something only when it is sure, and it moves nothing by itself.
+6. **PDF grouping is still a guess where the document gives no signal.**
    Inferred groups carry that provenance, the library's combine tool is the
    correction — a guess you can correct beats a guess you can't — and
    saving the source page as HTML still beats a PDF.
-6. **The battle board is tokens on a picture, not a VTT.** No grid, no fog,
+7. **The battle board is tokens on a picture, not a VTT.** No grid, no fog,
    no measurement, and no line of sight: the DM drags circles onto the
    campaign map and the players watch them move. That is the couch sweet
    spot, and going further is not planned.
-7. **Concentration is asked for, not adjudicated.** The fight names the DC
+8. **Concentration is asked for, not adjudicated.** The fight names the DC
    the moment damage lands, on the holder's sheet and on the DM's screen. Either
    of them rolls it or says how it went, and a failed save can be taken back.
    The app ends a spell by itself only where the rules leave no choice: at
    0 hit points, when the holder cannot act, or when they take up another.
-8. **Most rules of the table cannot be switched yet.** The page Mechanics lists
+9. **Most rules of the table cannot be switched yet.** The page Mechanics lists
    215. Nine can be changed today; 180 say "Not built yet".
-9. **Magic items out of the rulebook mostly do nothing by themselves.** You read
+10. **Magic items out of the rulebook mostly do nothing by themselves.** You read
    them and do what they say. Things made in the drawer do work.
-10. **An attack with a save inside it asks for no save,** and a save repeated each
+11. **An attack with a save inside it asks for no save,** and a save repeated each
     turn is the DM's to call.
-11. **A class of your own has no slot table and no Pact Magic.**
+12. **A class of your own has no slot table and no Pact Magic.**
 
 **Not planned:** anything that reads D&D Beyond, and any bulk crawl of a
 homebrew site.

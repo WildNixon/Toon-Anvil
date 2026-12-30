@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.19.0';
+const VERSION = 'toon-anvil-v3.20.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -206,6 +206,7 @@ const SHELL = [
   './homebrew/read-file.js',
   './homebrew/read-json.js',
   './homebrew/reader.js',
+  './homebrew/leftovers.js',
   './homebrew/levels.js',
   './homebrew/blocks.js',
   './homebrew/rules.js',

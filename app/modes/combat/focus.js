@@ -89,7 +89,8 @@ async function once(key, fn) {
     lastTap.set(key, performance.now());
     // The button that was pressed is gone. By keyboard, go on from its place.
     if (document.activeElement === document.body) {
-      document.querySelector(`[data-focus-note="${CSS.escape(key)}"] button`)?.focus({ preventScroll: true });
+      // The last one: a sheet lies over the page that has the same note, and the keys belong to the sheet.
+      [...document.querySelectorAll(`[data-focus-note="${CSS.escape(key)}"]`)].at(-1)?.querySelector('button')?.focus({ preventScroll: true });
     }
   }
 }
