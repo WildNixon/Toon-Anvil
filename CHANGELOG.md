@@ -53,6 +53,7 @@ Rules in your own words, the rules your books bring, and a spell that lands with
 - "Call it" and the Screen now find the same checks in a text. The buttons missed "a Dexterity check using
   thieves' tools", and neither found both of "Arcana or Religion".
 - A player's phone is not told any more where two folders are on the DM's computer.
+- In Settings, a fold you had just opened could shut again when the page got its answers from the server.
 - The pretend game night waits longer for a page to come up, for a small machine that plays eight at once.
 - **The spell lands with the blow.** After a failed save the damage was saved first and the spell itself
   (Hold Person) right after it, so a DM's page that was lost in between left somebody hurt and free. Now both
