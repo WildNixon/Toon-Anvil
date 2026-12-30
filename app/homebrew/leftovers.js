@@ -32,8 +32,16 @@ function sayNo(key) {
   try { localStorage.setItem(KEY, JSON.stringify([...no].slice(-3000))); } catch { /* it holds until the page is closed */ }
 }
 
-/** What this part looks like, unless the DM said no. */
-const looksOf = (book, r, kind) => (LOOKS[r.looks] && !read().has(keyOf(book, r, kind)) ? r.looks : null);
+/** The things that stand in one part, as parts of their own. */
+const inside = (r) => (r.things || []).filter((t) => LOOKS[t.looks]).map((t) => ({ title: t.title, page: r.page, chars: `${r.chars}:${t.at}`, looks: t.looks, from: t.at, to: t.to }));
+/** What this part looks like, unless the DM said no. Of one with several things: what the first that is left looks like. */
+const looksOf = (book, r, kind) => (r.things ? inside(r).map((t) => looksOf(book, t, kind)).find(Boolean) || null
+  : LOOKS[r.looks] && !read().has(keyOf(book, r, kind)) ? r.looks : null);
+/** One thing out of the words of the whole part, without its name. */
+export function cutOut(part, t) {
+  const text = String(part.text || '').split('\n\n').slice(t.from, t.to).join('\n\n');
+  return { ...part, title: t.title, text: text.startsWith(t.title) ? text.slice(t.title.length).replace(/^[.:]?\s+/, '') : text };
+}
 
 /** [place in the book's list, part], those that look like something first. */
 export function guessedFirst(book, rows, kind) {
@@ -72,9 +80,19 @@ export function asKind(kind, { record: _, missing: __, ...block }, source) {
  * What stands in the row of one part: what it looks like, and what can be made of it.
  * `fetchPart` gives the part with its words; `openFeat` opens it in the review of a feat.
  */
-export function leftoverRow(book, r, row, { kind, draw, stageAll, saved, fetchPart, openFeat, toSpell }) {
+export function leftoverRow(book, r, row, tools) {
+  const { kind, draw, stageAll, saved, fetchPart, openFeat, toSpell } = tools;
   const looks = looksOf(book, r, kind);
   if (!looks) return [row];
+  if (r.things) {
+    const left = inside(r).filter((t) => looksOf(book, t, kind));
+    row.querySelector('.chip').textContent = left.length === 1 ? 'something stands in it' : `${left.length} things stand in it`;
+    row.dataset.things = left.length;
+    row.style.flexWrap = 'wrap';
+    if (r.more) row.append(el('span', { class: 'muted', style: 'flex-basis:100%;font-size:12px' }, `${r.more === 1 ? 'One more name stands' : `${r.more} more names stand`} in it, and what ${r.more === 1 ? 'it is' : 'they are'} is not clear. Read it.`));
+    return [row, ...left.flatMap((t) => leftoverRow(book, t, el('div', { class: 'btnrow', style: 'align-items:center;margin:0 0 6px 18px' }, el('span', { class: 'chip' }), el('span', { style: 'flex:1;font-size:13px' }, t.title)), {
+      ...tools, fetchPart: async () => cutOut(await fetchPart(), t), openFeat: async () => openFeat(cutOut(await fetchPart(), t), t.from) }))];
+  }
   const key = keyOf(book, r, kind);
   const filed = FILED[kind];
   const called = r.title === NO_NAME ? `the part on page ${r.page ?? '?'}` : r.title;
@@ -97,7 +115,7 @@ export function leftoverRow(book, r, row, { kind, draw, stageAll, saved, fetchPa
       if (!open.has(key)) open.set(key, { kind: 'monster', record, open: true });
       draw();
     })],
-    feature: () => [press('Open as a feat', `Open ${called} as a feat`, openFeat), press('Open as a class feature', `Open ${called} as a feature of a subclass`, async () => {
+    feature: () => [press('Open as a feat', `Open ${called} as a feat`, () => openFeat()), press('Open as a class feature', `Open ${called} as a feature of a subclass`, async () => {
       const part = await fetchPart();
       const brew = { ...blankBrew(), _blank: false, id: `part-${book}-${r.page}-${r.chars}`.toLowerCase().replace(/[^a-z0-9]+/g, '-'), sourceFile: `${book}.pdf` };
       brew.features = [newFeature({ features: [] }, { name: part.title || '', text: bookWords(part.text).trim(), _guess: true })];
@@ -106,6 +124,7 @@ export function leftoverRow(book, r, row, { kind, draw, stageAll, saved, fetchPa
   }[looks]?.() || [];
   row.style.flexWrap = 'wrap';
   row.append(...make, press(filed ? `It is ${filed}` : looks === 'creature' ? 'Not a creature' : `Not ${LOOKS[looks]}`, filed ? `${called} is ${filed}, as it is filed` : `${called} is not ${LOOKS[looks]}`, () => { sayNo(key); open.delete(key); draw(); }, true));
+  if (r.several) row.append(el('span', { class: 'muted', style: 'flex-basis:100%;font-size:12px' }, 'It may hold several things. Read it first.'));
   row.querySelector('.chip').textContent = filed ? `filed as ${filed}, reads like ${LOOKS[looks]}` : `looks like ${LOOKS[looks]}`;
   row.dataset.looks = looks;
   const form = open.get(key);

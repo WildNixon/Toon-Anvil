@@ -4654,7 +4654,7 @@ class Handler(SimpleHTTPRequestHandler):
                                  "chars": len(r.get("text") or ""),
                                  "confidence": r.get("confidence"),
                                  "page": r.get("page"),
-                                 **({"looks": like} if like else {})}
+                                 **(like if isinstance(like, dict) else {"looks": like} if like else {})}
                                 for r, like in zip(rows, looks)
                             ]
 

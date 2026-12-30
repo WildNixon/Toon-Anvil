@@ -627,7 +627,8 @@ function leftoverTools(book, kind, i, r, nth) {
       if (!res.ok) throw new Error('the book did not answer');
       return theOne(await res.json(), i, r.title);
     },
-    openFeat: () => openRow('feat', url, i, book, r.title, `p${r.page} ${nth}`),
+    openFeat: (part, at) => (part ? stageOrigin(`${url} ${part.title} p${r.page} ${nth}:${at}`, () => readOrigin({ kind: 'feat', name: part.title, _row: part, _meta: { filename: `${book}.pdf` } }))
+      : openRow('feat', url, i, book, r.title, `p${r.page} ${nth}`)),
     toSpell: async (record, missing) => (await import('../modes/dm/shared.js')).openInWorld('spells', { name: record.name, from: 'record', record, missing }) };
 }
 
