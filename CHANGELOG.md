@@ -16,6 +16,16 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **A failed save puts the spell on them.** Ask for the save against a player's Hold Person, press
+  Apply, and whoever failed has it, from that player, for as long as they concentrate. The player's
+  phone offers "Leave it to the save", and stops asking when it is done. The form has a tick for it, and
+  a condition you pick yourself goes first. The same for a spell of a foe. A spell only for a Humanoid
+  or a Beast says so on the foe it does nothing to, and is not put there.
+- **An attack with a save inside asks for it.** A Ghoul's claw that hits has a button "Save: DC 10 Con",
+  with the target, and what a failure does, filled in.
+- **The save at the end of a turn is asked for.** Who saves again (Hold Person, a Quasit's Scare,
+  a Gorgon's breath) stands above the fight as their turn ends: one press asks, a success ends it, and a second
+  failure does what the stat block says. It waits over a reload, Back takes it away, and only you see its DC.
 - **A foe's uses are counted.** What a stat block has "3/Day" stands on the foe's line as dots, like
   its legendary actions, with "Spend one" and "Give one back", and one more in its lair where the
   block says so. A reload keeps them, and no player is sent them. A foe that fails a save has the

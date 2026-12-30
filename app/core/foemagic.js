@@ -10,7 +10,7 @@
 import { ABILITY_NAMES, CONDITIONS, slug } from './rules2024.js';
 import { roll } from './dice.js';
 import { cryptoRng } from './rng.js';
-import { readActions } from './fight.js';
+import { EACH_TURN, readActions } from './fight.js';
 import { askOf } from './casting.js';
 import { planSpell, rollSpell } from './spellcast.js';
 import { howItWorks } from './spellwork.js';
@@ -151,7 +151,7 @@ const AND_WITH = { 'hypnotic-pattern': 'Incapacitated', 'modify-memory': 'Incapa
 
 /**
  * What its words put on whoever fails its save, as failureDoes() has it for a
- * monster: { names, ends }, or null. Of a choice it is the first.
+ * monster: { names, ends, again }, or null. Of a choice it is the first.
  */
 export function spellPuts(spell) {
   if (!spell || NOT_BY_WORDS.has(spell.id)) return null;
@@ -167,6 +167,9 @@ export function spellPuts(spell) {
   const turn = /^,? until the (start|end) of (your|its) next turn/.exec(m[4]);
   const minute = /^ for 1 minute\b/.test(m[4])
     || (/\b1 minute\b/i.test(spell.duration || '') && /\bfor the duration\b|\buntil the spell ends\b/.test(m[4]));
-  return { names: [m[1], ...(m[2] === 'and' ? [m[3]] : []), ...(AND_WITH[spell.id] ? [AND_WITH[spell.id]] : [])], ends: turn ? { at: turn[1], whose: turn[2] === 'its' ? 'self' : 'source', turns: 1 }
+  // Three of them count together in Contagion and Flesh to Stone: the DM's to keep.
+  const again = spell.id === 'sleep' ? { next: { names: ['Unconscious'], ends: { at: 'end', whose: 'self', turns: 10 } } }
+    : EACH_TURN.test(text) && !/\bthree\b/.test(text) ? { next: null } : null;
+  return { ...(again ? { again } : {}), names: [m[1], ...(m[2] === 'and' ? [m[3]] : []), ...(AND_WITH[spell.id] ? [AND_WITH[spell.id]] : [])], ends: turn ? { at: turn[1], whose: turn[2] === 'its' ? 'self' : 'source', turns: 1 }
     : minute ? { at: 'end', whose: 'self', turns: 10 } : null };
 }

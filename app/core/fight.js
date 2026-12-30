@@ -235,7 +235,8 @@ function readPlain(act) {
   const atk = PLAIN_ATTACK.exec(act.text);
   const save = PLAIN_SAVE.exec(act.text);
   if (atk) {
-    Object.assign(act, { kind: 'attack', bonus: Number(atk[1].replace(/\s+/g, '')), parts: damageParts(after(act.text, /\bHit:/i)) });
+    const then = saveInside(act.text);
+    Object.assign(act, { kind: 'attack', bonus: Number(atk[1].replace(/\s+/g, '')), parts: damageParts(after(act.text, /\bHit:/i)), ...(then ? { then } : {}) });
   } else if (save) {
     const at = act.text.search(FIRST_HARM);
     Object.assign(act, { kind: 'save', ability: ABILITY[save[2].toLowerCase()], dc: Number(save[1]),
@@ -243,10 +244,35 @@ function readPlain(act) {
   }
 }
 
+/** The save a text asks for, once it is found: { ability, dc, parts, half, puts }. */
+const theSave = (text, m) => ({ ability: ABILITY[m[1].toLowerCase()], dc: Number(m[2]), parts: damageParts(after(text, /_(?:First )?Failure:_/i)),
+  half: /_Success:_\s*Half damage/i.test(text), puts: failureDoes(text) });
+
+/**
+ * The save that whoever is hit by this attack has to make, or null. An older
+ * book has it as "the target must succeed on a DC 13 Constitution saving throw
+ * or be ...". One that comes only later ("Whenever it finishes a Long Rest") is not asked for at the hit.
+ */
+export function saveInside(text) {
+  const hit = after(String(text || ''), /(?<![a-z])Hit:_?/i);
+  const m = /_(\w+)\s+Saving Throw:_\s*DC\s*(\d+)/i.exec(hit);
+  if (m && ABILITY[m[1].toLowerCase()]) return /\bfinishes a (?:Long|Short) Rest, it is subjected\b/i.test(hit) ? null : theSave(hit.slice(m.index), m);
+  const old = PLAIN_SAVE.exec(hit);
+  if (!old) return null;
+  const rest = hit.slice(old.index);
+  const at = rest.search(FIRST_HARM);
+  const name = /\bor (?:be|become|fall|have the|be knocked) ([a-z]+)/i.exec(rest)?.[1];
+  const cond = name && CONDITIONS.find((c) => c.toLowerCase() === name.toLowerCase());
+  return { ability: ABILITY[old[2].toLowerCase()], dc: Number(old[1]), parts: at < 0 ? [] : damageParts(rest.slice(at)),
+    half: at >= 0 && /\bhalf (?:as much|the|that|damage)\b/i.test(rest),
+    puts: cond ? { names: [cond], ends: /^[^.]*\bfor 1 minute\b/.test(rest) ? { at: 'end', whose: 'self', turns: 10 } : null,
+      ...(EACH_TURN.test(rest) ? { again: { next: null } } : {}) } : null };
+}
+
 /**
  * Everything a monster can do, as far as its prose can be read:
  *   { key, name, from, kind, text, recharge, note, ... }
- * kind 'attack' has { bonus, parts }, 'save' has { ability, dc, parts, half, puts },
+ * kind 'attack' has { bonus, parts } and `then`, the save of whoever is hit, 'save' has { ability, dc, parts, half, puts },
  * 'multi' and 'other' have the words only. Nothing is left out: what cannot
  * be read can still be read by the DM.
  */
@@ -266,13 +292,10 @@ export function readActions(monster) {
         act.kind = 'attack';
         act.bonus = Number(atk[1].replace(/\s+/g, ''));
         act.parts = damageParts(after(text, /_Hit:_/i));
+        const then = saveInside(text);
+        if (then) act.then = then;
       } else if (save && ABILITY[save[1].toLowerCase()]) {
-        act.kind = 'save';
-        act.ability = ABILITY[save[1].toLowerCase()];
-        act.dc = Number(save[2]);
-        act.parts = damageParts(after(text, /_(?:First )?Failure:_/i));
-        act.half = /_Success:_\s*Half damage/i.test(text);
-        act.puts = failureDoes(text);
+        Object.assign(act, { kind: 'save' }, theSave(text, save));
       } else readPlain(act);
       out.push(act);
     }
@@ -284,10 +307,27 @@ export function readActions(monster) {
  * What a failed save puts on somebody, out of the monster's own text, or null:
  * { names: ['Poisoned'], ends }. `ends` is { at, whose, turns }, where `whose`
  * is 'self' for whoever failed and 'source' for the monster, or null for no
- * end that can be read. What hangs on something ("If the target is Large or
+ * end that can be read. With `again` it saves again at the end of its turns:
+ * `next` is what a second failure puts on it, or null when a failure changes
+ * nothing. What hangs on something ("If the target is Large or
  * smaller ...") is left for the DM.
  */
 export function failureDoes(text) {
+  const own = failurePuts(text);
+  if (!own) return null;
+  const whole = String(text || '');
+  const first = after(whole, /_(?:First )?Failure:_/i).split(/_[^_]+:_/)[0];
+  const minute = /\bAfter 1 minute, it succeeds automatically\b/.test(first) ? { at: 'end', whose: 'self', turns: 10 } : null;
+  if (EACH_TURN.test(first)) return { ...own, ends: own.ends || minute, again: { next: null } };
+  // Once more, at the end of its next turn: then it is over, or the second failure's.
+  const second = /_Second Failure:_/i.test(whole) && AT_NEXT.test(first)
+    && failureDoes(whole.slice(whole.search(/_Second Failure:_/i)).replace(/_Second Failure:_/i, '_Failure:_'));
+  return second ? { ...own, ends: { at: 'end', whose: 'self', turns: 1 }, again: { next: second } } : own;
+}
+export const EACH_TURN = /\brepeats? the (?:save|saving throw) at the end of each of (?:its|their) turns\b|\bat the end of each of (?:its|their) turns, (?:the target|it|the creature|a creature) (?:can )?repeats? the (?:save|saving throw)\b/i;
+const AT_NEXT = /\bat the end of its next turn\b|\buntil the end of its next turn\b/;
+
+function failurePuts(text) {
   const all = after(String(text || ''), /_(?:First )?Failure:_/i).split(/_[^_]+:_/)[0];
   const said = all.split(/\b(?:If|While|Until|When)\b/)[0];
   const names = [];
@@ -511,14 +551,34 @@ const newId = () => Math.random().toString(36).slice(2, 10);
  * An effect with an end: { id, on, name, at, whose, turns, cond }. It ends
  * at the start or the end ('at') of the turn of `whose`, the `turns`-th time
  * that comes. With 'never' for `at` it is a name that stays until removed. `cond` says the name is a condition on the one it is `on`, to
- * be taken off them when it ends.
+ * be taken off them when it ends. `again` is the save that ends it before
+ * that, asked at the end of their turns: { id, label, ability, dc, next }. No
+ * player is sent it: redact_encounter in tools/table.py.
  */
-export function addTimer(fight, { on, name, at = 'end', whose = on, turns = 1, cond = false }) {
+export function addTimer(fight, { on, name, at = 'end', whose = on, turns = 1, cond = false, again = null }) {
   const timer = { id: `t${newId()}`, on, name: String(name).trim(), at: ['start', 'end', 'never'].includes(at) ? at : 'end',
-    whose, turns: Math.max(1, Math.floor(Number(turns) || 1)), cond: Boolean(cond) };
+    whose, turns: Math.max(1, Math.floor(Number(turns) || 1)), cond: Boolean(cond), ...(again ? { again } : {}) };
   // The same thing on the same one again starts over: it does not stack.
   fight.timers = [...(fight.timers || []).filter((t) => !(t.on === on && t.name === timer.name)), timer];
   return timer;
+}
+
+/**
+ * The saves that are due now that the turn of `id` ends: [{ id, on, label,
+ * ability, dc, timers, next }]. `ended` are the timers that ended with it: one
+ * with a second failure (`next`) asks as it ends, any other while it lasts.
+ */
+export function savesDueAgain(fight, id, ended = []) {
+  const out = [];
+  const due = [...ended.filter((t) => t.again?.next), ...(fight.timers || []).filter((t) => t.again && !t.again.next)];
+  for (const t of due) {
+    if (t.on !== id) continue;
+    const key = `${t.again.id}|${t.on}`;
+    const one = out.find((x) => x.id === key);
+    if (one) { one.timers.push(t.id); continue; }
+    out.push({ id: key, on: t.on, label: t.again.label || t.name, ability: t.again.ability, dc: t.again.dc, timers: [t.id], next: t.again.next || null });
+  }
+  return out;
 }
 
 /** Take timers away without their ending: the condition was lifted by hand. */
@@ -915,14 +975,15 @@ const spellOf = (ev) => ({ id: ev.id, characterId: ev.characterId || null, spell
 
 /**
  * The casts of this fight that ask for a save and that the DM has not seen
- * to: [{ id, characterId, spell, ask }], oldest first, with `early` on one made
+ * to: [{ id, characterId, spell, ask, act, level }], oldest first, with `early` on one made
  * just before it. One that is being asked now is not among them, nor one whose
  * caster took it back since: nobody got that spell, and it cost nothing.
  */
 export function openAsks(events, fight) {
   const done = new Set(fight?.asked || []);
   return castsOf(events, fight).filter((ev) => !done.has(ev.id))
-    .map((ev) => ({ ...spellOf(ev), ask: ev.payload.ask, ...(ev.fightId ? {} : { early: true }) }));
+    .map((ev) => ({ ...spellOf(ev), ask: ev.payload.ask, ...(typeof ev.payload.act === 'string' && ev.payload.act ? { act: ev.payload.act } : {}),
+      ...(isWhole(ev.payload.level, 1, 9) ? { level: ev.payload.level } : {}), ...(ev.fightId ? {} : { early: true }) }));
 }
 
 /**
@@ -1022,10 +1083,12 @@ export function openHits(events, fight, now = Date.now()) {
  * Given, it also keeps `parts` ([{ amount, type }], and `damage` is their
  * sum), `inAura`, and `from`, the cast that asks: { event, spellId,
  * characterId }, and `puts`, the conditions on whoever fails: { names, ends }.
- * None of the four is ever sent to a player.
+ * `lays` is the effect whoever fails gets: { key, name, conds, act, by, level,
+ * gave }, and `again` the one of savesDueAgain() this save is for.
+ * None of these is ever sent to a player.
  */
 export function newCall({ ability, dc, targets, label = '', showDc = false, damage = null, type = null, half = true,
-  parts = null, inAura = null, from = null, puts = null, naturals = false }) {
+  parts = null, inAura = null, from = null, puts = null, lays = null, again = null, naturals = false }) {
   const kinds = parts && parts.map((p) => ({ amount: Math.floor(Number(p?.amount)) || 0, type: p?.type || null }))
     .filter((p) => p.amount > 0);
   const n = kinds ? kinds.reduce((sum, p) => sum + p.amount, 0) : Math.floor(Number(damage));
@@ -1035,7 +1098,8 @@ export function newCall({ ability, dc, targets, label = '', showDc = false, dama
     type: (kinds ? kinds.length === 1 && kinds[0].type : type) || null, half: Boolean(half),
     targets: [...new Set(targets)], answers: {}, ...(naturals ? { naturals: true } : {}),
     ...(kinds ? { parts: kinds } : {}), ...(inAura ? { inAura: [...new Set(inAura)] } : {}), ...(from ? { from: { ...from } } : {}),
-    ...(puts?.names?.length ? { puts: { names: [...new Set(puts.names)], ends: puts.ends || null } } : {}) };
+    ...(puts?.names?.length ? { puts: { names: [...new Set(puts.names)], ends: puts.ends || null, ...(puts.again ? { again: puts.again } : {}) } } : {}),
+    ...(lays ? { lays } : {}), ...(again ? { again } : {}) };
 }
 
 /** A total came in. The first one stands: a second is not a second try. */

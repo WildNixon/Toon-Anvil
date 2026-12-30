@@ -417,6 +417,9 @@ export function byLevel(spec, giver) {
   return level >= 1 ? valueOf(spec.byLevel.steps, level) : null;
 }
 
+/** Does whoever fails the save of the casting get it? Marked by hand from each spell's words; a made spell says it lays it on a foe. */
+export const byTheSave = (key, spec) => Boolean(spec?.harm && spec.spell && !spec.choices && !spec.amount && (spec.onFail || String(key).startsWith('spell:')));
+
 /** Does it last only while the caster concentrates? Bestow Curse from a level 5 slot does not. */
 export const isHeld = (spec, level) => Boolean(spec.concentration) && !(spec.freeFrom && whole(level) >= spec.freeFrom);
 

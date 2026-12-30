@@ -1213,12 +1213,45 @@ const upId = () => (state.started ? state.combatants[state.turn]?.id ?? null : n
 /** What the top of the fight says about the turn that just began. */
 function noteStep(did) {
   const { [did?.to.id]: waited, ...next } = state.notes?.next || {};
-  noted(did ? rules3.stepLines(did, nameOf, stillFrom) : [], did ? waited : state.notes?.id === upId() ? state.notes?.kept : '', next);
+  noted(did ? rules3.stepLines(did, nameOf, stillFrom) : [], did ? waited : state.notes?.id === upId() ? state.notes?.kept : '', next,
+    [...(state.notes?.again || []), ...(did?.from ? dueNow(did.from, did.ended) : [])]);
 }
-/** `kept` is the DM's line for the turn it is, and `next` those that wait: who -> line. Kept apart, so that Back finds it. */
-function noted(lines, kept, next = {}) {
-  state.notes = lines.length || kept || Object.keys(next).length
-    ? { round: state.round, id: upId(), lines: [...lines, ...(kept ? [kept] : [])], next, ...(kept ? { kept } : {}) } : null;
+/** What says on an effect that its bearer saves again as their turn ends. Three saves in a row are the DM's to count. */
+const SAVES_AGAIN = /\bsave again at the end of each of your turns\b|\bwhen you fail the save at the end of your turn\b/i;
+const effectsOn = (c) => (isLinked(c) ? (getState().characters || []).find((x) => x.id === c.characterId)?.effects : lain(c)) || [];
+/** The saves due as the turn of `c` ends: those of the timers, and those of what was laid on them. */
+const dueNow = (c, ended) => [...rules3.savesDueAgain(state, c.id, ended),
+  ...effectsOn(c).filter((e) => !e.over && e.key !== 'contagion' && SAVES_AGAIN.test(e.says || ''))
+    .map((e) => ({ id: `fx|${e.id}|${c.id}`, on: c.id, label: e.name, effect: e.id }))];
+/** The saves that are due again and not asked yet: [{ id, on, label, ability, dc, timers, next } or { id, on, label, effect, of }], `of` being the effect. */
+export function savesAgain() {
+  return (state.notes?.again || []).flatMap((x) => {
+    const c = find(x.on);
+    if (!c || (c.kind !== 'pc' && Number(c.hp) <= 0) || state.call?.again?.id === x.id) return [];
+    if (x.effect) { const of = effectsOn(c).find((e) => e.id === x.effect && !e.over); return of ? [{ ...x, of }] : []; }
+    return x.next || state.timers.some((t) => x.timers.includes(t.id) && !isLeftover(t)) ? [x] : [];
+  });
+}
+/** That one is asked and answered, or the DM lets it be. */
+export function dropAgain(id) {
+  const { again = [], lines = [], kept, next } = state.notes || {};
+  if (again.some((x) => x.id === id)) noted(lines.filter((x) => x !== kept), kept, next, again.filter((x) => x.id !== id));
+}
+/** They made it: what they saved against is over. Answers its name. */
+async function endAgain(x) {
+  for (const id of x.timers || []) await endEffect(id); // eslint-disable-line no-await-in-loop
+  if (!x.effect) return;
+  const c = find(x.on);
+  const { hand } = await import('../../core/hand.js');
+  if (isShared()) await publish({ quiet: true });
+  await hand({ do: 'end', on: isLinked(c) ? { hero: c.characterId } : { row: c.id }, effect: x.effect }, ownRows());
+  if (isShared()) await hearFight();
+}
+/** `kept` is the DM's line for the turn it is, and `next` those that wait: who -> line. Kept apart, so that Back finds it.
+ *  `again` are the saves due as somebody's turn ended: savesAgain(). */
+function noted(lines, kept, next = {}, again = state.notes?.again || []) {
+  state.notes = lines.length || kept || Object.keys(next).length || again.length
+    ? { round: state.round, id: upId(), lines: [...lines, ...(kept ? [kept] : [])], next, ...(kept ? { kept } : {}), ...(again.length ? { again } : {}) } : null;
 }
 
 /**
@@ -1282,11 +1315,11 @@ export function nextTurn() {
   // A condition a player took off on their own sheet is over. Left here, its end
   // would take off the next one like it.
   if (!tellings) rules3.dropTimers(state, isLeftover);
-  const kept = state.notes?.kept;
+  const { kept, again = [] } = state.notes || {};
   const did = rules3.step(state, { rng: cryptoRng('turn') });
   if (!did) return null;
   noteStep(did);
-  steps = [...steps, { at: placeKey(), undo: did.undo, kept }].slice(-STEPS_KEPT);
+  steps = [...steps, { at: placeKey(), undo: did.undo, kept, again }].slice(-STEPS_KEPT);
   return did;
 }
 
@@ -1309,7 +1342,7 @@ export function prevTurn() {
   const last = steps.pop();
   if (last?.at === placeKey()) {
     const back = rules3.stepBack(state, last.undo);
-    noted([], last.kept, waits);
+    noted([], last.kept, waits, last.again);
     return { back };
   }
   steps = [];
@@ -1528,8 +1561,9 @@ const find = (id) => state.combatants.find((x) => x.id === id) || null;
  * An effect with an end, on one of them. A condition is put on them as well,
  * on the sheet when they have one; anything else ("Bless", "Dodging") is a
  * name with a timer. `ends` is { at, whose, turns }; none is until removed.
+ * `again` is the save that ends it before that: addTimer() in core/fight.js.
  */
-export async function addEffect(id, name, ends = null) {
+export async function addEffect(id, name, ends = null, again = null) {
   const c = find(id);
   const said = String(name || '').trim();
   if (!c || !said) return;
@@ -1545,10 +1579,10 @@ export async function addEffect(id, name, ends = null) {
     // "The end of their next turn", said while they are up, is not the end
     // of this one: that end is counted and passed.
     const up = state.started && state.combatants[state.turn]?.id === ends.whose;
-    rules3.addTimer(state, { on: id, name: what, cond, ...ends,
+    rules3.addTimer(state, { on: id, name: what, cond, again, ...ends,
       turns: (Number(ends.turns) || 1) + (up && ends.at === 'end' ? 1 : 0) });
   }
-  else if (!cond) rules3.addTimer(state, { on: id, name: what, at: 'never' });
+  else if (!cond || again) rules3.addTimer(state, { on: id, name: what, cond, again, at: 'never' });
 }
 
 /** Take an effect away now. A condition goes with it. */
@@ -1698,7 +1732,19 @@ export async function applyCall(statOf = (c) => c.stat || null, atTable = () => 
   if (!settled.length) return [];
   applying.set(call.id, call);
   landing.add(event);
-  try { return await landAll(call, settled, atTable, statOf); } finally { applying.delete(call.id); landing.delete(event); }
+  try {
+    const done = await landAll(call, settled, atTable, statOf);
+    if (call.lays) await layFailed(call, done, statOf);
+    if (call.again && done.length) {
+      dropAgain(call.again.id);
+      for (const d of done) if (d.pass) { await endAgain(call.again); d.ends = call.again.label; } // eslint-disable-line no-await-in-loop
+    }
+    return done;
+  } catch (err) {
+    if (applying.get(call.id)) throw err;
+    toast(String(err.message || err), 'bad');            // the save has landed: only what comes after it did not
+    return [];
+  } finally { applying.delete(call.id); landing.delete(event); }
 }
 
 /** Which conditions this one never has, by their stat block or their sheet and by what lies on them. Lower case. */
@@ -1710,7 +1756,7 @@ export function cannotHave(c, stat) {
 }
 
 /** The conditions of a failed save, on one of them: { got, never }, by name. */
-async function putOn(c, { names, ends }, statOf) {
+async function putOn(c, { names, ends, again }, statOf) {
   const out = { got: [], never: [] };
   // A foe who fell by it needs none.
   if (!c || (c.kind !== 'pc' && Number(c.hp) <= 0)) return out;
@@ -1719,11 +1765,50 @@ async function putOn(c, { names, ends }, statOf) {
     if (never.includes(name.toLowerCase())) { out.never.push(name); continue; }
     try {
       // eslint-disable-next-line no-await-in-loop
-      await addEffect(c.id, name, ends && { ...ends, whose: ends.whose === 'self' ? c.id : ends.whose });
+      await addEffect(c.id, name, ends && { ...ends, whose: ends.whose === 'self' ? c.id : ends.whose }, again);
       out.got.push(name);
     } catch (err) { toast(`${name} could not be put on ${c.name}: ${err.message || err}`, 'bad'); }
   }
   return out;
+}
+
+/** Hold Person is for a Humanoid. True when a foe's stat block says that it is something else. */
+export const notForIt = (lays, c, stat) => Boolean(lays?.only && c.kind !== 'pc' && stat?.type) && !new RegExp(`\\b${lays.only}`, 'i').test(stat.type);
+
+/**
+ * The spell a save was asked for is put on whoever failed: an effect from its
+ * caster, held by their Concentration, as "Give it" on their sheet does it, and
+ * then their sheet does not ask any more. What cannot be is said, and then the
+ * cast stays open there. `d.laid` is its name for each who has it.
+ */
+async function layFailed(call, done, statOf) {
+  const { lays } = call;
+  const got = done.filter((d) => {
+    const c = find(d.id);
+    if (d.pass || !c || (c.kind !== 'pc' && Number(c.hp) <= 0) || notForIt(lays, c, statOf(c))) return false;
+    const never = cannotHave(c, statOf(c));
+    d.puts = { got: [], never: lays.conds.filter((x) => never.includes(x.toLowerCase())) };
+    return !lays.conds.length || d.puts.never.length < lays.conds.length;
+  });
+  // The caster gave it from their sheet while the save was being asked: then it is there, and once is enough.
+  const theirs = (d) => Boolean(lays.act) && effectsOn(find(d.id)).some((e) => String(e.id).startsWith(`${lays.act}-`));
+  if (got.some(theirs)) { for (const d of got) if (theirs(d)) d.laid = lays.name; return; }
+  if (!got.length) return;
+  const names = got.map((d) => d.name).join(' and ');
+  const not = (why) => toast(`${lays.name} was not put on ${names}: ${why}`, 'bad');
+  try {
+    const { hand, newAct } = await import('../../core/hand.js');
+    const row = find(lays.by);
+    const holder = row && !isLinked(row) ? row.concentrating
+      : (await db.get('characters', row?.characterId || lays.by).catch(() => null))?.concentration;
+    if (lays.held && holder !== lays.name) { not(`${row?.name || 'the caster'} is not concentrating on it`); return; }
+    if (isShared()) await publish({ quiet: true });        // the door looks at the fight as it was sent
+    await hand({ act: lays.gave ? newAct() : lays.act || newAct(), do: 'give', key: lays.key, by: row && !isLinked(row) ? row.id : row?.characterId || lays.by,
+      ...(lays.level ? { level: lays.level } : {}), to: got.map((d) => ({ row: d.id })) }, ownRows());
+    for (const d of got) d.laid = lays.name;
+    if (isShared()) await hearFight();
+    if (state.call?.id === call.id && state.call.lays) state.call.lays = { ...state.call.lays, gave: true };
+  } catch (err) { not(String(err.message || err)); }
 }
 
 async function landAll(call, settled, atTable, statOf) {
@@ -1764,7 +1849,12 @@ async function landAll(call, settled, atTable, statOf) {
     await logAfter(ev.type, ev.payload, { characterId: ev.characterId });
   }
   for (const tell of tells) await tell(); // eslint-disable-line no-await-in-loop
-  if (call.puts) for (const d of done) if (!d.pass) d.puts = await putOn(find(d.id), call.puts, statOf); // eslint-disable-line no-await-in-loop
+  if (call.puts) {
+    const { again } = call.puts;
+    // The save is the same one again, with the DC it had. The next one may have one of its own.
+    const puts = { ...call.puts, again: again && { ...again, id: call.id, label: call.label, ability: call.ability, dc: call.dc } };
+    for (const d of done) if (!d.pass) d.puts = await putOn(find(d.id), puts, statOf); // eslint-disable-line no-await-in-loop
+  }
   if (call.puts && call.from?.event) { state.casts = rules3.putBy(state.casts, call.from.event, call.puts.names, done); publish({ quiet: true }); }
   return done;
 }

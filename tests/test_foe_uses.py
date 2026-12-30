@@ -179,7 +179,7 @@ class TheDesk(Table):
         self.sees(spells.locator("button[aria-label^='Chain Lightning']"), "none left today")
         # What a failure does is filled in, and the spell is what it concentrates on.
         spells.locator("button[aria-label='Frightening Gaze: Fear: ask for the save']").click()
-        self.assertEqual((dm.input_value("[data-keep^='call:cond']"), dm.input_value("[data-keep^='call:ends']")), ("Frightened", "end|self|10"))
+        self.assertTrue(dm.locator(".call-form label:has-text('Whoever fails has Fear from Lich: Frightened') input").is_checked())
         dm.click(".call-who button:text-is('Kim Ironhand')")
         dm.click(".call-form button:text-is('Ask 1')")
         self.came(lambda: self.of("Lich")["concentrating"], "Fear")

@@ -217,8 +217,23 @@ after that, the player is told what to tell the DM.
 **A condition on a failed save.** `failureDoes()` reads it out of a monster's own
 text, with its end. What hangs on something ("If the target is Large or smaller")
 is left empty for the DM. It lands with Apply, on whoever failed, and ends by itself
-like any other timer. Who cannot have it is said on their line before they roll. For a spell whose caster says on the phone who has it, the
-form says so and fills nothing in, so nobody gets it twice.
+like any other timer. Who cannot have it is said on their line before they roll.
+
+**A spell that is all in its save.** Marked `onFail` in `effects.json` by hand from each spell's words:
+a failed save is the effect, and nothing is left to pick. A made spell that is laid on a foe counts as well.
+The cast's line has its `act`, and the save keeps it (`call.lays`). After the landing `layFailed()` gives the effect
+through the same door as the caster's phone, with that same `act`, so it is given once whoever is first, and it hangs
+on the caster's Concentration. What cannot be given is said, and then the cast stays open on their sheet. `only` names
+the kind of creature a spell is for. For every other spell the caster says on the phone who has it: the form says so
+and fills nothing in.
+
+**The save made again.** A timer can carry `again`: { id, label, ability, dc, next }. As the turn of the one it is on
+ends, `savesDueAgain()` puts it with the DM's notes (`notes.again`), where it waits until it is asked or let be. `next` is
+what a second failure puts on them. `redact_encounter` takes `again` off every timer it sends. An effect that says "Save
+again at the end of each of your turns" is due the same way, with the DC of its caster's sheet or stat block; where the
+app cannot tell the DC the form opens instead. Contagion and Flesh to Stone count three saves and are the DM's.
+
+**A save inside an attack.** `saveInside()` reads it after the "Hit:" of an attack, and the line of the roll has the button.
 
 **So often a day, and a foe's spells.** `core/foemagic.js` reads both out of the stat
 block. What was used is a count on the foe's row (`used`), so it is saved with the fight

@@ -103,7 +103,7 @@ These come before more rules.
 | No. | Was | What | Size | State |
 |---|---|---|---|---|
 | PU-26 | SAVE-1 | Apply hurts everybody or nobody, also when the page is reloaded just after | M | **open** |
-| PU-27 | FIGHT-A1 | A player's own spell sets its condition on a failed save; an attack with a save inside asks for it; the repeated save. A save the DM calls does set it | M | **open** |
+| PU-27 | FIGHT-A1 | A player's own spell sets its condition on a failed save; an attack with a save inside asks for it; the repeated save. A save the DM calls does set it | M | **done**, not released. For the 37 spells whose failed save is the effect; the rest is said on the caster's phone as before |
 | PU-28 | FIGHT-C2 | Heroism gives its temporary hit points each turn | M | **open** |
 | PU-29 | FIGHT-C1 | Magic Weapon on one weapon, not on all | M | **open** |
 | PU-30 | TALK-B | The app's own words for each kind of person stay with the DM. Every phone gets the file today | M | **open** |
