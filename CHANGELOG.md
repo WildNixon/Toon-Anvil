@@ -23,6 +23,26 @@ and are left as they are.
   `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
   `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 
+### Changed
+- **Homebrew: a button knows its price and its limit in more words.** "Once you use this, you can't again
+  until a rest", a number of uses told in words, "expend one ember die" and "spend 2 tide points" become the
+  pool or the price. A limit or price nobody could read puts the button among the offers, with the reason.
+- **Homebrew: more plain rules are read**: "can't be knocked prone or moved", tools named beside skills, a
+  doubled proficiency bonus for one skill, two attacks in other words, a score that becomes a number at a
+  level, healing with a use, and the one free cast of a spell.
+
+### Fixed
+- **Homebrew: whose words they are.** What ends an effect ("until you are incapacitated") is no longer laid
+  on the foe, and a deed, a range, dice or a limit of a companion, an ally, another part of the feature or of
+  ending the effect no longer stands on the hero's button.
+- **Homebrew: one of several is not all of them.** "Choose one of the following" and lists of upgrades or
+  forms are offered, never switched on together.
+- **Homebrew: a save DC told in words** (8 + proficiency bonus + an ability, or a number) is the DC on the
+  sheet, not that of the spells.
+- **Homebrew: a reaction to ranged or melee attacks only** no longer answers every attack.
+- **Homebrew: spell lists.** Names that ran together are parted, stray marks dropped, spell levels are no
+  spells, and the lists of several origins are not mixed.
+
 ## [3.21.0] - 2026-12-30
 
 ### Added
