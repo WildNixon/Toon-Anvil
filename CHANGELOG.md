@@ -72,6 +72,17 @@ and are left as they are.
   the letters, the sounds, the pictures and the code.
 
 ### Fixed
+- **The row at the top of the Stage goes along with a fight you start there.** It kept saying "Close the
+  table" through the whole fight, and Space, which should be the next turn, asked to close it.
+- **Another choice for "The odds players see" is on the phones at once.** They often had no chance to
+  read at all until your next step in the fight.
+- **A thing bought twice in a hurry on a phone.** Press Buy, close the sheet, open it and press Buy again:
+  the button said "Buying" for good. Now it says that the first is still being bought.
+- **The counts of your table are whole on a phone's Hero.** They stand in the band above the doors, beside
+  the choices to make, which used to cut them in half.
+- **Buying makes no hero longer than a save may.** A made-up request could put 50 MB into a pack through the shop.
+- **What stands in brackets after a monster's Armor Class** stays with you too, as the number does.
+  "Enemy AC" says, when you point at it, that odds in numbers let players work it out.
 - The page Mechanics hears what another screen changes while it is being opened, as the other pages do.
 - **The last one of a thing is sold once.** Two phones could both buy it. Now the coin goes, the
   thing comes and the shop writes it down in one go, or none of it happens: who is too late keeps
