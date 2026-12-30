@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import unittest
 
+import serve
 from tests.test_items import NODE, ask
 from tests.test_link import hero
 from tests.test_mechanics_played import Played
@@ -70,6 +71,29 @@ class EveryReadyOne(unittest.TestCase):
             // A 1 that fails by itself is no near miss, and a 20 that passed under the DC is no great one.
             of(r, 16, 15, false, 1, true), of(r, 14, 15, false, 1, true), of(r, 12, 15, true, 20, true), of(r, 14, null, false)])""")
         self.assertEqual(got, [[None, "price", "price", None, None, "well"], None, None, None, None, None, None, None, None])
+
+    def test_what_a_title_most_likely_means(self):
+        got = ask(DESK + """const B = await import(app + 'core/bookrules.js');
+          say(['Flanking', 'Variant: Flanking', 'Optional Rule: Flanking Attacks', 'Encumbrance', 'Sudden Madness', 'New Condition: Frostbound', 'Crafting Magic Bells',
+            'General Rules', 'The Toll of the Reed Ferry', '', null].map((t) => B.looksLike(t, desk.rules.list)?.id ?? null))""")
+        self.assertEqual(got, ["flanking", "flanking", "flanking", "carrying-by-steps", "madness", None, None, None, None, None, None])
+
+    def test_the_name_of_a_rule_and_the_words_for_the_form(self):
+        got = ask(DESK + """const B = await import(app + 'core/bookrules.js');
+          const rows = [{ title: 'Tolls', page: 3 }, { title: 'Tolls', page: 3 }, { title: 'TOLLS!', page: 4 }];
+          say([B.keysOf('reed', rows), B.wordsFor('**One.** Two is here.  Three goes on and on', 24), B.wordsFor('a'.repeat(50), 24).length,
+            B.booksWithRules({ categories: { a: [{ document: 'reed', name: 'Reed.pdf', written: { rule: 2 } }, { document: 'x', name: 'X', written: { spell: 2 } }], b: [{ document: null, written: { rule: 1 } }] } }), B.booksWithRules(null)])""")
+        self.assertEqual(got, [["reed|3|tolls", "reed|3|tolls|2", "reed|4|tolls"], "One. Two is here.", 24, [{"book": "reed", "name": "Reed", "n": 2}], []])
+
+    def test_what_is_said_of_one_switches_nothing(self):
+        got = ask(DESK + """const before = JSON.stringify([desk.campaign.tableRules, desk.rules.list.map((r) => r.state)]);
+          desk = await D.sayOfBook(desk, 'reed|3|tolls', { did: 'app', rule: 'flanking', book: 'reed', title: 'Tolls' });
+          const said = D.saidOfBook(desk, 'reed|3|tolls'); const same = before === JSON.stringify([desk.campaign.tableRules, desk.rules.list.map((r) => r.state)]);
+          desk = await D.saveOwn(desk, { id: 'own-aaaa', name: 'Tolls', kind: 'words', says: 'x' }); desk = await D.sayOfBook(desk, 'k', { did: 'own', rule: 'own-aaaa' });
+          const made = D.saidOfBook(desk, 'k'); desk = await D.removeOwn(desk, 'own-aaaa'); const gone = D.saidOfBook(desk, 'k');
+          desk = await D.sayOfBook(desk, 'reed|3|tolls', null);
+          say([said.rule, same, made.did, gone, D.saidOfBook(desk, 'reed|3|tolls'), (await lines()).length, D.saidOfBook(desk, 'toString')])""")
+        self.assertEqual(got[:5] + got[6:], ["flanking", True, "own", None, None, None])
 
     def test_how_far_a_leap_goes(self):
         got = ask("""const R = await import(app + 'core/rules2024.js'); const d = (str, walk = 30) => ({ speeds: { walk }, abilities: { str }, mods: { str: R.abilityMod(str) } });
@@ -156,6 +180,107 @@ class AtTheTable(Played):
         page.click(".mech-top button:text-is('Write a rule')")
         self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
         shoot(page, "words-form-360")
+
+
+RULES = [{"title": "Variant: Flanking", "page": 12, "text": "**Two sides.** Friends on two sides of a reed giant have the better of it.", "record": {"sort": "variant"}},
+         {"title": "The Toll of the Ferry", "page": 14, "text": "The ferryman asks a bell for each head. " + "He counts them twice. " * 200, "record": {"sort": "new"}},
+         {"title": "Mudluck", "page": 15, "text": "Mudluck goes from 0 to 6. It rises when somebody falls in.", "record": {"sort": "score"}}]
+
+
+class FromYourBooks(Played):
+    """A book on the shelf with three rules in it, all invented."""
+
+    def setUp(self):
+        super().setUp()
+        top = self.sandbox.dir / "library"
+        book = top / "extracted" / "Reed Almanac"
+        book.mkdir(parents=True)
+        (book / "rule.json").write_text(json.dumps(RULES), encoding="utf-8")
+        (book / "_report.json").write_text(json.dumps({"written": {"rule": 3}}), encoding="utf-8")
+        for name, at in (("EXTRACTED", top / "extracted"), ("MANIFEST", top / "_manifest.json")):
+            setattr(serve, name, at)                  # the sandbox puts back what was there first
+        serve.MANIFEST.write_text(json.dumps({"processed": {"h1": {"file": "Reed Almanac.pdf", "category": "options", "outputDir": str(book)}}}), encoding="utf-8")
+
+    def own(self):
+        return (self.disk("campaigns", "c").get("tableRules") or {}).get("own") or []
+
+    def said(self):
+        return {k: (x["did"], x.get("rule")) for k, x in (self.disk("rules-dm", "c") or {}).get("books", {}).items()} if self.sandbox.data.joinpath("rules-dm", "c.json").exists() else {}
+
+    def book(self, title=None):
+        page = self.mech()
+        page.click(".mech-tabs button:text-is('From your books')")
+        page.wait_for_selector(".mech-book .mech-row")
+        if title:
+            self.tap(page, f".mech-book .mech-row:has(.mech-title:text-is('{title}'))")
+        return page
+
+    def test_it_is_the_apps_own_and_nothing_is_switched(self):
+        page = self.book()
+        self.shows(page, "3 to look at", ".mech-book")
+        self.shows(page, "This book brings 3 rules of its own. A book switches nothing on.", ".mech-book")
+        shoot(page, "books-list")
+        self.book("Variant: Flanking")
+        self.shows(page, "Friends on two sides of a reed giant", SIDE)
+        self.assertNotIn("**", page.inner_text(SIDE))
+        shoot(page, "books-rule")
+        self.foot(page, "It is the app's Flanking")
+        self.came(self.said, {"Reed Almanac|12|variant flanking": ("app", "flanking")})
+        self.assertEqual((self.laid("flanking"), self.own()), ({}, []))
+        self.shows(page, "2 to look at", ".mech-book")
+        self.foot(page, "Open Flanking")
+        self.shows(page, "Your book may say something else", SIDE)
+        page.click(f"{SIDE} button:has-text('Read \"Variant: Flanking\" in')")
+        self.shows(page, "You said that this is Flanking", SIDE)
+        self.foot(page, "Decide again")
+        self.came(self.said, {})
+        self.assertEqual(page.crashed, [])
+
+    def test_it_is_kept_as_a_rule_of_its_own_and_a_player_reads_no_book_in_it(self):
+        page, kim = self.book("The Toll of the Ferry"), self.phone()
+        self.shows(page, "No rule of the app has this name.", SIDE)
+        self.foot(page, "Keep as its own rule")
+        self.assertEqual(page.input_value("[data-keep='form:name']"), "The Toll of the Ferry")
+        text = page.input_value("[data-keep='form:says']")
+        self.assertTrue(2900 < len(text) <= 3000 and text.endswith("twice."), len(text))
+        self.foot(page, "Never mind")                       # back to the book's page, with nothing made
+        self.shows(page, "What the book says", SIDE)
+        self.foot(page, "Keep as its own rule")
+        self.foot(page, "Make it, leave it off")
+        self.came(lambda: [(r["name"], r["source"]) for r in self.own()], [("The Toll of the Ferry", {"from": "book"})])
+        rid = self.own()[0]["id"]
+        self.came(self.said, {"Reed Almanac|14|the toll of the ferry": ("own", rid)})
+        self.assertIs(self.laid(rid)["on"], False)
+        for path in ("/api/campaigns", "/api/rules-dm", "/api/events"):
+            self.assertNotIn(b"Reed Almanac", self.get(path, token=self.kim).raw, path)
+        # A second time there is nothing to make: the first is opened.
+        self.book("The Toll of the Ferry")
+        self.assertEqual(page.locator(f"{SIDE} button:text-is('Keep as its own rule')").count(), 0)
+        self.foot(page, "Open The Toll of the Ferry")
+        self.assertEqual(page.locator(f"{SIDE} h3").inner_text(), "The Toll of the Ferry")
+        self.assertEqual(page.crashed + kim.crashed, [])
+
+    def test_a_score_can_be_a_count_and_one_is_no_rule(self):
+        page = self.book("Mudluck")
+        self.foot(page, "Make it a count")
+        self.assertEqual(page.input_value("[aria-label='It goes from 0 to']"), "10")
+        self.foot(page, "Make it and turn it on")
+        self.came(lambda: [r["kind"] for r in self.own()], ["tracker"])
+        self.book("Variant: Flanking")
+        self.foot(page, "Not a rule")
+        self.came(lambda: sorted(did for did, _ in self.said().values()), ["not", "own"])
+        page.reload()
+        self.book()
+        self.shows(page, "1 to look at", ".mech-book")
+
+    def test_a_player_reads_nothing_of_a_book(self):
+        self.assertIn(self.get("/library/extracted/Reed%20Almanac/rule.json", token=self.kim).status, (401, 403))
+
+    def test_on_a_phone(self):
+        self.mech().set_viewport_size({"width": 360, "height": 740})
+        page = self.book("The Toll of the Ferry")
+        self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+        shoot(page, "books-rule-360")
 
 
 if __name__ == "__main__":

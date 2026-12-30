@@ -146,7 +146,7 @@ not built.
 |---|---|---|---|---|
 | PU-54 | P3 | Rules in the sheet's own sums: carrying by steps, the attunement limit | M | **done** in 3.19.0 (`mechanics-next`, with 3.16.0 in it; reviewed and mended). Open: a limit by proficiency bonus, and the server does not check the chest's limit |
 | PU-55 | P4 | Trackers: counts, things that grow, wear, points to spend | L | **done** in 3.19.0 (`mechanics-next`, with 3.16.0 in it; reviewed and mended). Open, and in the plan: counts on a foe, clocks, skill challenges, firearms, gifts that come back by a deed, mutations, lists with a count |
-| PU-56 | P5 | Rules as words out of your books | L | **open** |
+| PU-56 | P5 | Rules as words out of your books | L | in 3.21.0 |
 | PU-57 | P6 | Lists that are closed today | M | **open**, after PU-54 |
 | PU-58 | P7 | The DM's presses: cover, falling, traps. Its half with dice waits for PU-68 | M | **open** |
 | PU-59 | P8 | Tables that do something | M | **open**, after PU-55 and PU-68 |

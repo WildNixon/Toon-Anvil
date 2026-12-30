@@ -23,6 +23,20 @@ and are left as they are.
   `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
   `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 
+### Added
+- **Rules in your own words.** Mechanics has "Write a rule": a name, what your table does, and who sees it.
+  Players read it under "House rules at this table", or only you do. It can be for some heroes only. A text
+  may be 3000 letters long.
+- **43 rules that waited there can be used now.** Most open a form that is filled in already, in the app's own
+  words: magic that goes wild, items with a will, falling out of the sky, a debt that is not paid in coin, and
+  more. Change what you like and make it. Five of them are counts, such as what you did for a patron.
+- **Better and worse passes.** With this rule on, a check with a DC that was told says "failed by a little: it can
+  pass at a price", or "made it well". You set by how much. A save never says it.
+- **How far a hero jumps** stands with their Speed, long and high.
+- **From your books.** Mechanics lists the rules the reader found in your PDFs, by book. You read one and say
+  what it is: a rule the app has, one to keep as your own, a count, or no rule. The app guesses only when the names
+  are the same. A book never switches anything on, and no player is sent its name or page.
+
 ### Fixed
 - **The spell lands with the blow.** After a failed save the damage was saved first and the spell itself
   (Hold Person) right after it, so a DM's page that was lost in between left somebody hurt and free. Now both

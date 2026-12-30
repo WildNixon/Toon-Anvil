@@ -27,7 +27,7 @@ import {
 import {
   applyWaiting, changeRule, countsAt, dropSet, dropWaiting, filePlan, heroesHere, hideRule, history, isCounted, lastChange, mayWait, moveLine, moveSays, newOwnId, nextHeight,
   noticeOutside, overAttuned, overTop, raiseThing, readDesk, recordOf, removeOwn, rulesFile, saveOwn, saveSet, setPlan, setsOf, showRule, standsInTheWay,
-  stateAfter, takePlan, thingsOf, toBook, trial, trialOwn, undo, whatMoves, whoItIsAbout, whoseIsBehind,
+  sayOfBook, stateAfter, takePlan, thingsOf, toBook, trial, trialOwn, undo, whatMoves, whoItIsAbout, whoseIsBehind,
 } from '../../core/ruledesk.js';
 import { calledAt, countsHere, doesAt, fallsSays, heightAt, heights, isCount, isGrowth, isPool, topOf } from '../../core/trackers.js';
 import { loadSheet, tabs } from '../../ui/kit.js';
@@ -35,6 +35,7 @@ import { secondTap } from '../../ui/taps.js';
 import { go } from '../../app.js';
 import { countRows, press as pressCount } from './counting.js';
 import { draftOf as formOf, formPart, hasThing, recordFrom, wrongWith } from './rule-form.js';
+import { alsoIn, anyBooks, booksPart, foundAt, foundPart, readBooks } from './rules-found.js';
 import { openAt, takeWanted } from './shared.js';
 
 export const title = 'Mechanics';
@@ -104,7 +105,7 @@ export async function render(container) {
   const feed = live.fromHere();
   const wanted = takeWanted(HERE);
   if (wanted && !/^(make|change)\b/.test(wanted)) view.at = wanted;
-  await Promise.all([loadSheet('./modes/dm/mechanics.css'), read()]);
+  await Promise.all([loadSheet('./modes/dm/mechanics.css'), read(), readBooks()]);
   if (container !== root) return;
   if (desk && /^(make|change)\b/.test(wanted || '')) startForm(wanted.split(':')[1] || null, wanted.startsWith('change'));
   draw();
@@ -167,12 +168,13 @@ function place() {
 /* ---------- a count of one's own ---------- */
 
 /** Open the form: at a rule of one's own that is changed, at one that another is made like, or with a name and nothing else. */
-function startForm(id = null, change = false, name = '', words = false) {
-  const from = JSON.stringify([desk.campaign.id, id, change, name, words]);
+function startForm(id = null, change = false, name = '', words = false, found = null) {
+  const from = JSON.stringify([desk.campaign.id, id, change, name, words, found && [found.at.key, found.record.kind]]);
   const rule = id && desk.rules.get(id);
-  const record = rule?.makes ? { ...rule.makes, like: rule.id } : (rule?.own && structuredClone(recordOf(desk, id))) || { name, ...(words ? { kind: 'words' } : {}) };
+  const record = rule?.makes ? { ...rule.makes, like: rule.id } : (rule?.own && structuredClone(recordOf(desk, id))) || found?.record || { name, ...(words ? { kind: 'words' } : {}) };
   if (rule?.own && !change) { delete record.id; record.name = ''; }
   const fresh = formOf(record, { id: change ? id : null });
+  if (found) fresh.found = found.at;
   const left = halfDone.get(from);
   // One that nobody has typed in is made anew: the rule it was made from may be another by now.
   form = left && JSON.stringify(left.form) !== left.fresh ? left.form : fresh;
@@ -238,6 +240,10 @@ const says = (words, look = '') => (words ? el('p', { class: look || null }, wor
 const part = (name, ...inside) => el('section', { class: 'mech-part' }, el('h4', {}, name), ...inside);
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
+/** What the part "From your books" is lent of this page. */
+const page = { desk: () => desk, at: () => view.at, open: (at) => open(at), act: (...how) => act(...how), redraw: () => draw(), toast, button, small, chip, part, many,
+  head: (name) => headPart(name), fold: (...how) => fold(...how), write: (record, at) => make(null, false, '', false, { record, at }) };
+
 /* ------------------------------------------------------------------ */
 /* the page                                                            */
 /* ------------------------------------------------------------------ */
@@ -269,7 +275,7 @@ function paint() {
   const { rules } = desk;
   if (view.at === 'form' && form) formInLine();
   if (view.at === 'form' && !form) view.at = null;
-  if (!['sets', 'history', 'form', null].includes(view.at) && !rules.get(view.at)) view.at = null;
+  if (!['sets', 'history', 'form', null].includes(view.at) && !rules.get(view.at) && !foundAt(view.at)) view.at = null;
   view.tab ||= inUse(rules).length ? 'use' : 'all';
   const side = el('div', { class: 'mech-side panel', 'data-at': view.at || '' }, ...sidePart());
   side.addEventListener('keydown', (e) => { if (e.key === 'Escape' && view.at) { e.preventDefault(); open(null); } });
@@ -325,10 +331,11 @@ function listPart(rules) {
   paintList = () => {
     const looking = Boolean(view.text.trim());
     const [use, books] = [inUse(rules), fromBooks(rules)];
-    if (view.tab === 'books' && !books.length) view.tab = 'all';
+    const shelf = anyBooks();
+    if (view.tab === 'books' && !books.length && !shelf) view.tab = 'all';
     bar.replaceChildren(tabs({ active: looking ? 'all' : view.tab,
       items: [{ id: 'use', label: `In use at this table (${use.length})` }, { id: 'all', label: 'All rules' },
-        ...(books.length ? [{ id: 'books', label: 'From your books' }] : [])],
+        ...(books.length || shelf ? [{ id: 'books', label: 'From your books' }] : [])],
       onSelect: (id) => { view.tab = id; view.text = ''; search.value = ''; paintList(); } }));
     const all = looking || view.tab === 'all';
     filters.hidden = !all;
@@ -338,7 +345,8 @@ function listPart(rules) {
     host.replaceChildren(...[
       narrow ? el('p', { class: 'mech-found', role: 'status' }, list.length
         ? `${many(list.length, 'rule')} in ${many(groups.length, 'family', 'families')}.` : nothingFound()) : null,
-      !narrow && !list.length ? nothingInUse() : null,
+      !narrow && !list.length && view.tab !== 'books' ? nothingInUse() : null,
+      ...(!all && view.tab === 'books' ? [...booksPart(page), books.length && shelf ? el('h4', { class: 'mech-made' }, 'What you made of them') : null] : []),
       ...groups.map((g) => familyPart(g, { narrow, all })),
     ].filter(Boolean));
   };
@@ -417,6 +425,8 @@ function sidePart() {
   if (view.at === null) return restPart();
   if (view.at === 'form') return formSide();
   if (view.at === 'history') return [...headPart('What changed'), ...historyPart()];
+  const found = foundAt(view.at);
+  if (found) return foundPart(page, found).filter(Boolean);
   return rulePart(desk.rules.get(view.at));
 }
 
@@ -492,6 +502,7 @@ function rulePart(r) {
     canPress(r) && r.state.on && !(isCount(r) || isGrowth(r)) ? nowPart(r) : null,
     canPress(r) ? knowsPart(r) : null,
     r.own ? ownPart(r) : null,
+    r.own ? null : alsoIn(page, r.id),
     r.see?.length ? part('See also', el('div', { class: 'btnrow' }, r.see.filter((id) => desk.rules.get(id)).map((id) => small(nameOf(id), () => open(id))))) : null,
     history(desk, r.id).length ? part('History', ...historyPart(r.id)) : null,
     canPress(r) ? foot : null,
@@ -600,11 +611,14 @@ function formFoot(d) {
     const record = { ...recordFrom(d), id: d.id || newOwnId() };
     const next = await saveOwn(here, record, { fight, secret: d.secret, ...how });
     if (d.thing && !d.id && record.on === 'item') await raiseThing(next.campaign, next.rules.get(record.id), d.thing.hero, d.thing.item, 0);
+    // What the DM said of the book's rule comes second: a rule that was made stays made when this fails.
+    const { key, ...at } = d.found || {};
+    const told = key && !d.id ? await sayOfBook(next, key, { ...at, did: 'own', rule: record.id }).catch(() => next) : next;
     dropForm();
     view.at = record.id;
-    return next;
+    return told;
   }, words);
-  const leave = button(d.id ? 'Leave it as it was' : 'Never mind', () => { dropForm(); open(d.id || null); });
+  const leave = button(d.id ? 'Leave it as it was' : 'Never mind', () => { dropForm(); open(d.id || (d.found ? `book:${d.found.key}` : null)); });
   if (d.id) {
     const over = overNow(d);
     return [over.length ? button(`Save, and put ${inWords(over.map((h) => h.name))} on ${d.top}`, () => save({ lower: true }, `${d.name} is changed.`), '', shut) : null,

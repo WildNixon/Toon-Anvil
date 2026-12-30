@@ -20,6 +20,8 @@
  *              `bare`: nothing was laid down of this rule before, and Undo leaves nothing.
  *              A rule the DM made, changed or removed has no moves, and
  *              `own`: { id, secret, was, now }, each { record, state, count } or null
+ *   books    { key: { did, rule, book, title, page } }   what the DM said of a
+ *            rule that a book of theirs brings: core/bookrules.js
  *   left     what the campaign's `set` was after the last change made here. When
  *            it is something else, a copy was put back: noticeOutside()
  *
@@ -598,6 +600,21 @@ export function recordOf(desk, id) {
   const from = isOwn(id) ? [...list(desk.dm?.hidden?.own), ...list(desk.campaign.tableRules?.own)] : list(desk.book.rules);
   return from.find((r) => r?.id === id) || null;
 }
+
+/* ---------- the rules of the DM's books ---------- */
+
+/** What the DM said of one, or null. Of a rule that is gone nothing is said: then it is to be looked at again. */
+export function saidOfBook(desk, key) {
+  const x = dict(desk.dm?.books)[key];
+  return isObject(x) && (x.did === 'not' || (['app', 'own'].includes(x.did) && desk.rules.get(x.rule))) ? x : null;
+}
+
+/** Say it, or with null take it back. No rule is switched and none is changed by it. */
+export const sayOfBook = (desk, key, said) => changeDm(desk, (d) => {
+  d.books = dict(d.books);
+  if (said) d.books[key] = said; else delete d.books[key];
+  return d;
+});
 
 /* ------------------------------------------------------------------ */
 /* counting                                                            */
