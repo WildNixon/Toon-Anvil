@@ -48,7 +48,7 @@ const giftsOf = (clause) => clause.split(CUT);
 const LIMITS = /^(?:when(?:ever)?|if|while|once|as long as|so long as|until|unless|during|after|before|within|in|on|at|near|under\w*|inside|outside|beside|against|between|every|each|fighting|standing)\b/;
 const NO_PLACE = /^(?:on a (?:critical )?hit|on (?:each of )?your turns?|at all times|at will|in (?:return|exchange|general|time|turn|this way|the same way|your \w+)|under (?:the|its|your) \w+|at (?:this|that) (?:point|moment)|each time you (?:hit|make|roll))\b/;
 /** How the hero came by a gift. Whatever else stands before its comma ("bearing the lamp", "in a forest") is when it holds. */
-const BY_WAY_OF = /^(?:as (?!long)|thanks|because|since|through|by|with|from|like|also|and|but|so|then|now|moreover|finally|further(?:more)?|however|similarly|likewise|additionally|in addition|even|starting|beginning|though|although|having|once per turn|only once per turn|over (?:the|your) (?:years|time)|(?:instead|normally|naturally|therefore|thus)\b)/;
+const BY_WAY_OF = /^(?:as (?!long)|thanks|because|since|through|by|with|from|like|also|and|but|so|then|now|moreover|finally|further(?:more)?|however|similarly|likewise|additionally|in addition|even|starting|beginning|though|although|having|once per turn|only once per turn|over (?:the|your) (?:years|time)|instead|normally|naturally|therefore|thus)\b/;
 /** What stands before the first clause and holds for it, and for those after it when it is a limit. */
 const leadOf = (clause) => {
   const left = withoutOpeners(clause).replace(/^[\s,]+/, '');

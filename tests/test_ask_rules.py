@@ -135,6 +135,7 @@ class WhatIsBelieved(unittest.TestCase):
         part = ["resistance", {"types": "fire"}, "you have resistance to fire damage"]
         self.refused(*((text, one, "limit") for text, one in (
             ("Among other lamplighters, you have resistance to fire damage.", fire),
+            ("Within 30 feet of an open flame, you have resistance to fire damage.", part),
             ("Aboard a ship, you have resistance to fire damage.", part),
             ("Bearing the lamp, you have resistance to fire damage.", part),
             ("Provided the lamp burns, you have resistance to fire damage.", part),
