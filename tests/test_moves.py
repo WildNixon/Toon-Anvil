@@ -535,6 +535,18 @@ class AtTheTable(Screens):
         self.assertEqual(self.ill(), [("bo", "SECRETPOX", 1)])
         self.assertEqual(desk.crashed, [])
 
+    def test_what_is_chosen_while_a_gift_is_being_saved_is_kept(self):
+        desk = self.with_diseases()
+        desk.evaluate("""() => { const f = window.fetch; window.fetch = async (u, o) => { const r = await f(u, o);
+          if (o?.method && o.method !== 'GET') await new Promise((ok) => setTimeout(ok, 500)); return r; }; }""")
+        desk.locator("[data-keep='news:give:mv-1']").click()
+        desk.select_option("[data-keep='news:sick:mv-1']", label="SECRETPOX")
+        desk.select_option("[data-keep='news:sick:mv-1']", value="")
+        self.came(lambda: sorted(self.ill()), [("bo", "Grey fever", 1), ("kim", "Grey fever", 1)])
+        self.came(lambda: self.disk("campaigns", "c")["moves"]["news"][0].get("sick"), "")
+        self.shows(desk, "The well sickness", ".desk-side .news-line")
+        self.assertEqual(desk.crashed, [])
+
     def test_the_disease_it_is_at_first_is_in_the_app(self):
         things = json.loads((ROOT / "app" / "data" / "afflictions.json").read_text(encoding="utf-8"))["things"]
         words_ = (ROOT / "app" / "core" / "moves-words.js").read_text(encoding="utf-8")
