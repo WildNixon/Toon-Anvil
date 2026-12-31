@@ -1981,6 +1981,8 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
         out["time"] = minute
     # Up to which day the DM has read the reminders: it says there are some.
     out.pop("heard", None)
+    # What the factions do off the screen: their strength, plans and offers.
+    out.pop("moves", None)
     # Saved voices are DM prep - which monster sounds like what - and live
     # here for the same reason prepared encounters do: the campaign is
     # read-open to seated players, so a field that stays must be stripped.

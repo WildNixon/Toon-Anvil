@@ -66,6 +66,7 @@ import { fillClock, isFull, turnDay as passDay } from '../../core/strikes.js';
 import { aThing, daysOf, isAside, isDone } from '../../core/crafting.js';
 import { tiesOf } from '../../core/ties.js';
 import { calendarPanel } from './calendar.js';
+import { movesPanel } from './moves.js';
 import { deckDay, once, readEvents, repaintDays } from './days.js';
 import { dayNow, heldTo, landMade, makers } from './landing.js';
 import { clockSet, dayTurned, finishThem, strikePart } from './strikes.js';
@@ -296,6 +297,7 @@ function world(S) {
   // The parts that are prepared between two nights, each behind its own button.
   const rooms = [
     ['quests', 'Quests', () => [questBoard({ campaign, events: () => events, onCampaign: adopt })]],
+    ['moves', 'The world moves', () => [movesPanel(desk)]],
     ['calendar', 'Calendar', () => [calendarPanel(desk)]],
     ['maps', 'Maps', () => [mapPanel()]],
     ['charts', 'Charts', () => [el('div', { 'data-board': '' }, theBoard()), pair(coinPanel(), standingsPanel())]],
