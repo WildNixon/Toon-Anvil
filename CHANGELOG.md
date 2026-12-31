@@ -15,6 +15,17 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Fixed
+- **A rest on a phone that is behind asks again.** A phone that had not heard of a hit took a short rest
+  without asking about Hit Dice, and no hit points came back. A long rest left conditions it had not heard of.
+  Now it says that something happened, shows the hero as they are, and asks.
+- **A potion stops at the most hit points a hero has now**, also when the phone had not heard that they were lowered.
+- **Deeds are no longer lost while the DM's page loads anew.** What the players did in those seconds counts.
+  Closing the page still stops the game.
+- **The chances on the DM's screen count advantage, disadvantage, added dice and saves that fail by the rules**,
+  as the players' phones do. They say so beside the bonus. So does the forecast of a fight, for the heroes' saves.
+- **A talk that was put off with "Later" stays put off.** The card came back, with its sound, at each turn of the talk.
+
 ### Changed
 - **The README opens with what the app is for, and with pictures of it.** Five pictures and nine plain
   screenshots are in `docs/screenshots`. The app's own short description says the same as the README.
