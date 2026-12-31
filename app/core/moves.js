@@ -9,7 +9,11 @@
  *     last,      the last day that was worked out
  *     n,         how many turns were worked out; `again`, how often this one was
  *     powers: { [factionId]: { aim, strength, plan, folk, acted } }
- *     party:  { [factionId]: 'helped' | 'crossed' }   since the last turn
+ *             A faction out of a book has a `power` of its own, which stands until
+ *             there is one here (core/book-world.js)
+ *     party:  { [factionId]: 'helped' | 'crossed' }   since the last turn, as the
+ *             DM says it. Without a word of theirs the quests say it
+ *     counted: { [questId]: state }   the ends of quests a turn has reckoned with
  *     open:   [offer]                                 the last turn's
  *   }
  *   offer = { id, factionId, kind, day, line, why, roll?, rumour: { text, true },
@@ -27,6 +31,12 @@
  * a difficulty, or against the other side's d20. The party having helped them
  * is advantage and having crossed them is disadvantage.
  *
+ * A QUEST names whom it helps and whom it crosses (`helpsId`, `crossesId`).
+ * Done, it did both. Failed, the ones it was for are let down, and the ones it
+ * was against have nothing to complain of. It counts once, in the next turn,
+ * whichever screen or clock ended it: the turn reads the quests, and nobody has
+ * to tell it. Opened again before that, it never counted.
+ *
  * THE SAME CAMPAIGN GIVES THE SAME TURN: chance comes from `seed`, the turn and
  * the faction, never from the clock. Everything that changes a campaign here
  * works on the one it is given and may run twice, as changeCampaign() asks.
@@ -40,7 +50,7 @@ import { changeCampaign, currentRegion } from './campaign.js';
 import { CR_XP, encounterBudget, fightDifficulty } from './rules2024.js';
 import { db } from './db.js';
 import { isShownPage, longHash, newPage, newPart, partsOf, removePage } from './pages.js';
-import { questStart } from './quests.js';
+import { questIsOver, questStart, stateOf } from './quests.js';
 import { tiesOf } from './ties.js';
 import * as W from './moves-words.js';
 
@@ -70,7 +80,8 @@ export const offersOf = (c) => list(c?.moves?.open).filter((o) => o && typeof o 
 
 /** What a faction is to the engine, whether or not the DM has said. */
 export function powerOf(c, id) {
-  const p = (has(c.moves?.powers || {}, id) && c.moves.powers[id]) || {};
+  // What a book said of it stands until the DM or a turn says otherwise.
+  const p = (has(c.moves?.powers || {}, id) && c.moves.powers[id]) || list(c.factions).find((f) => f?.id === id)?.power || {};
   return { aim: has(W.AIMS, p.aim) ? p.aim : 'power', strength: int(p.strength, 0, 5, 2),
     plan: int(p.plan, 0, sizeOf(c) - 1, 0), folk: FOLK.includes(p.folk) ? p.folk : 'humanoid', acted: int(p.acted, 0, 1e6, 0) };
 }
@@ -100,6 +111,37 @@ export function feelingsOf(c, id) {
     }
   }
   return out;
+}
+
+/**
+ * What the party did to the factions since the last turn: Map(id -> { what:
+ * 'helped' | 'crossed' | null, quests: [{ id, name, did }], said }). `said` is
+ * the DM's own word, which goes before the quests. One that was helped and
+ * crossed by as many is as it was, like a roll with both.
+ */
+export function deedsOf(c, quests = []) {
+  const out = new Map();
+  const at = (id) => { if (!out.has(id)) out.set(id, { what: null, quests: [], said: false }); return out.get(id); };
+  for (const q of quests) {
+    const state = stateOf(q);
+    if (!questIsOver(q) || q._error || c.moves?.counted?.[q.id] === state) continue;
+    const name = String(q.name || 'a quest');
+    for (const [id, did] of [[q.helpsId, state === 'done' ? 'helped' : 'crossed'], [q.crossesId, state === 'done' ? 'crossed' : null]]) {
+      if (did && list(c.factions).some((f) => f?.id === id)) at(id).quests.push({ id: q.id, name, did, failed: state === 'failed' });
+    }
+  }
+  for (const d of out.values()) {
+    const sum = d.quests.reduce((n, q) => n + (q.did === 'helped' ? 1 : -1), 0);
+    d.what = sum > 0 ? 'helped' : sum < 0 ? 'crossed' : null;
+  }
+  for (const [id, what] of Object.entries(c.moves?.party || {})) if (what) Object.assign(at(id), { what, said: true });
+  return out;
+}
+
+/** These ends have counted. One that was opened again may count again. */
+function count(c, quests) {
+  const now = new Map(quests.filter((q) => questIsOver(q) && (q.helpsId || q.crossesId)).map((q) => [q.id, stateOf(q)]));
+  c.moves.counted = Object.fromEntries(now);
 }
 
 /* ------------------------------------------------------------------ */
@@ -143,7 +185,7 @@ function weighted(rng, rows) {
 }
 
 /** One faction's move. It reads the campaign as it stands and changes nothing. */
-function moveOf(c, f, rng) {
+function moveOf(c, f, rng, deeds) {
   const me = powerOf(c, f.id);
   const size = sizeOf(c);
   const others = list(c.factions).filter((x) => x?.id && x.id !== f.id);
@@ -151,7 +193,7 @@ function moveOf(c, f, rng) {
   const enemies = others.filter((x) => feels.get(x.id) < 0 && powerOf(c, x.id).strength > 0);
   const strangers = others.filter((x) => !feels.get(x.id));
   const standing = Number(f.standing) || 0;
-  const lean = { helped: 1, crossed: -1 }[c.moves.party?.[f.id]] || 0;
+  const lean = { helped: 1, crossed: -1 }[deeds.get(f.id)?.what] || 0;
   // Whoever wants a rival broken and has none picks the strongest there is.
   if (!enemies.length && me.aim === 'war' && others.length) {
     enemies.push([...others].sort((a, b) => powerOf(c, b.id).strength - powerOf(c, a.id).strength || a.id.localeCompare(b.id))[0]);
@@ -197,7 +239,7 @@ function moveOf(c, f, rng) {
   if (kind === 'strike') {
     const o = rng.pick(enemies);
     const foe = powerOf(c, o.id);
-    const theirs = d20(rng, -({ helped: -1, crossed: 1 }[c.moves.party?.[o.id]] || 0));
+    const theirs = d20(rng, { helped: 1, crossed: -1 }[deeds.get(o.id)?.what] || 0);
     const roll = { ...d20(rng, lean), bonus: me.strength, against: theirs.nat + foe.strength };
     roll.total = roll.nat + roll.bonus;
     roll.dc = roll.against;
@@ -256,15 +298,30 @@ function landOf(c, rng) {
     fight: row.folk ? { folk: row.folk, difficulty: 'moderate' } : null };
 }
 
+/** How the factions a quest helped or crossed see the party now. */
+function thanksOf(c, deeds, rng) {
+  const region = currentRegion(c);
+  return [...deeds].flatMap(([id, d]) => {
+    const f = list(c.factions).find((x) => x?.id === id);
+    const sum = d.quests.reduce((n, q) => n + (q.did === 'helped' ? 1 : -1), 0);
+    if (!f || !sum) return [];
+    const way = sum > 0 ? 'up' : 'down';
+    const names = { f, region };
+    return [{ factionId: id, kind: 'deed', regionId: region?.id || null, why: d.quests.map((q) => `"${q.name}" was ${q.failed ? 'not done' : 'done'}`), names,
+      line: say(rng.pick(W.DEED[way]), names), rumour: rumourOf(rng, W.DEED_RUMOUR, names), hook: W.DEED_HOOK[way],
+      effects: [{ k: 'standing', id, by: Math.max(-3, Math.min(3, sum)) }] }];
+  });
+}
+
 /** The offers of turn `n`, from the campaign as it stands. Pure. `only`: the factions that may move. */
-export function offersFor(c, { n, again = 0, from, to, only = null }) {
+export function offersFor(c, { n, again = 0, from, to, only = null, deeds = deedsOf(c) }) {
   const chance = seededRng(int(c.moves?.seed, 0, 2 ** 32 - 1, 1)).stream(`turn:${n}:${again}`);
   const order = chance.stream('order');
   const able = list(c.factions).filter((f) => f?.id && powerOf(c, f.id).aim !== 'none' && (!only || only.has(f.id)))
     .map((f) => ({ f, acted: powerOf(c, f.id).acted, luck: order.float() }))
     // Whoever has waited longest goes first.
     .sort((a, b) => a.acted - b.acted || a.luck - b.luck).slice(0, MOST_AT_ONCE);
-  return [...able.map(({ f }) => moveOf(c, f, chance.stream(`f:${f.id}`))), landOf(c, chance.stream('land'))].filter(Boolean)
+  return [...able.map(({ f }) => moveOf(c, f, chance.stream(`f:${f.id}`), deeds)), ...thanksOf(c, deeds, chance.stream('deeds')), landOf(c, chance.stream('land'))].filter(Boolean)
     .map(({ names, ...o }, i) => ({ ...o, id: `mv-${n}-${again}-${i}`, state: 'open',
       day: from + chance.stream(`day:${i}`).int(to - from + 1) }))
     .sort((a, b) => a.day - b.day || a.id.localeCompare(b.id));
@@ -275,9 +332,10 @@ export function offersFor(c, { n, again = 0, from, to, only = null }) {
 /* ------------------------------------------------------------------ */
 
 /** Begin, with the first turn about the days that come now. */
-export function begin(c, seed) {
+export function begin(c, seed, quests = []) {
   if (isOn(c)) return;
   c.moves = { seed: seed >>> 0, every: 7, size: 6, last: todayOf(c) - 1, n: 0, again: 0, powers: {}, party: {}, open: [] };
+  count(c, quests);        // what was over before this is no news
 }
 
 export function setPower(c, id, patch) {
@@ -296,26 +354,32 @@ export function setParty(c, id, what) {
  * that ask at once make one turn and not two. Answers false when it was not
  * made. What was still open is left.
  */
-export function workOut(c, n) {
+export function workOut(c, n, quests = []) {
   if (!isOn(c) || (c.moves.n || 0) !== n) return false;
   const { from, to, early } = nextTurn(c);
   if (early) return false;
   const turn = n + 1;
-  c.moves.open = offersFor(c, { n: turn, from, to });
-  Object.assign(c.moves, { n: turn, again: 0, last: to, span: { from, to }, was: c.moves.party || {} });
-  for (const o of c.moves.open) if (o.factionId) setPower(c, o.factionId, { acted: turn });
+  const deeds = deedsOf(c, quests);
+  c.moves.open = offersFor(c, { n: turn, from, to, deeds });
+  Object.assign(c.moves, { n: turn, again: 0, last: to, span: { from, to }, deeds: [...deeds] });
+  for (const o of c.moves.open) if (o.factionId && o.kind !== 'deed') setPower(c, o.factionId, { acted: turn });
   c.moves.party = {};
+  count(c, quests);
   return true;
 }
 
 /** The same days once more, with other dice. Only while nothing of it was kept. */
-export function rollAgain(c, n) {
+export function rollAgain(c, n, quests = []) {
   if (!isOn(c) || c.moves.n !== n || !c.moves.span || offersOf(c).some((o) => o.state === 'kept')) return false;
   const again = (c.moves.again || 0) + 1;
   // The same ones move, or one of them would have lost its turn.
-  const only = new Set(offersOf(c).map((o) => o.factionId));
-  const asWas = { ...c, moves: { ...c.moves, party: { ...c.moves.was, ...c.moves.party } } };
-  c.moves.open = offersFor(asWas, { n, again, only, ...c.moves.span });
+  const only = new Set(offersOf(c).filter((o) => o.kind !== 'deed').map((o) => o.factionId));
+  // What was said or done since counts in this one, and so not in the next.
+  const deeds = new Map([...list(c.moves.deeds), ...deedsOf(c, quests)]);
+  c.moves.open = offersFor(c, { n, again, only, deeds, ...c.moves.span });
+  c.moves.deeds = [...deeds];
+  c.moves.party = {};
+  count(c, quests);
   c.moves.again = again;
   return true;
 }
@@ -373,6 +437,8 @@ export function undoIn(c, id) {
     if (e.k !== 'tie') return doOne(c, { k: e.k, id: e.id, by: -e.by });
     const f = byId(c.factions, e.id);
     if (f) f.ties = list(f.ties).filter((t) => t?.id !== e.tieId);
+    // One that had none is as it was.
+    if (f && !f.ties.length) delete f.ties;
     return null;
   }).filter(Boolean);
   o.state = 'open';
@@ -424,10 +490,17 @@ export async function undoMove(campaign, offer) {
   return { saved, back, stays: !asWas, page: asWas ? null : page };
 }
 
+/** Whom the quest of an offer is for or against, where the hook leaves no doubt. */
+function sidesOf(c, o) {
+  if (['plan', 'squeeze'].includes(o.kind)) return { crossesId: o.factionId };
+  const standing = Number(byId(c.factions, o.factionId)?.standing) || 0;
+  return o.kind === 'party' && standing >= 3 ? { helpsId: o.factionId } : {};
+}
+
 /** Write its hook down as a quest: a rumour, hidden, all of it for the DM. Once. */
 export async function questFrom(campaign, offer, name) {
   const { record } = await db.add('pages', { ...newPage({ campaignId: campaign.id, kind: 'quest', name, ...questStart(), state: 'rumour',
-    ...(offer.regionId ? { regionId: offer.regionId } : {}) }), id: pageId(campaign, offer, 'quest'),
+    ...(offer.regionId ? { regionId: offer.regionId } : {}), ...sidesOf(campaign, offer) }), id: pageId(campaign, offer, 'quest'),
   parts: [newPart(`${offer.line}\n\n${offer.hook}`), newPart(`What people say (${offer.rumour.true ? 'true' : 'not true'}): ${offer.rumour.text}`)] });
   const saved = await changeCampaign(campaign, (c) => { const o = byId(offersOf(c), offer.id); if (o) o.questId = record.id; });
   return { saved, page: record };

@@ -125,6 +125,16 @@ export const PARTY_HOOK = {
   other: 'Somebody wants to meet, in a place with two ways out.',
 };
 
+/** What a finished quest did to how a faction sees the party. */
+export const DEED = {
+  up: ['{f} hears who did it{in}, and will not forget it.', 'A friend of {f} drinks to the party{in}.'],
+  down: ['{f} hears who did it{in}, and writes the names down.', '{f} counts what it lost{in}, and knows whom to thank.'],
+};
+export const DEED_RUMOUR = {
+  true: ['Everybody{in} knows who did it, and who is not pleased.'], false: ['It was all done by one man{in}, with a spoon.'],
+};
+export const DEED_HOOK = { up: 'Somebody comes to say thank you, and has a question.', down: 'Somebody comes to ask politely what it would cost to put it right.' };
+
 /** What a region does by itself. `folk` are who could be fought. `price` moves the region's. */
 export const LAND = [
   { line: 'Travellers go missing on the road{in}.', rumour: ['It is wolves.', false], hook: 'The last wagon stands empty, and the horses were cut loose with a knife.', folk: 'humanoid', price: 0.05 },

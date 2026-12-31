@@ -724,7 +724,8 @@ def what_decides(path: Path) -> dict | None:
                              state=rec.get("state"), ended=rec.get("ended"))
             for key in _LINK_LISTS.values():
                 rows = rec.get(key)
-                brief[key] = [{k: x.get(k) for k in ("id", "name", "public")}
+                brief[key] = [{**{k: x.get(k) for k in ("id", "name", "public")},
+                               "hidden": key == "regions" and region_hidden(x, rec)}
                               for x in (rows if isinstance(rows, list) else []) if isinstance(x, dict)]
             had = _briefs[path] = (sig, brief)
         return had[1]
@@ -745,7 +746,7 @@ def _link_name(kind: str, rid: str, profile: dict) -> str:
     else:
         found = [x for path in (ROOT / "data" / "campaigns").glob("*.json")
                  for x in (what_decides(path) or {}).get(_LINK_LISTS[kind]) or [] if x["id"] == rid]
-        if found and (kind == "places" or all(x["public"] for x in found)):
+        if found and (not any(x["hidden"] for x in found) if kind == "places" else all(x["public"] for x in found)):
             name = found[0]["name"]
     # A name is not looked through for links again, so one cannot name another.
     name = " ".join(re.sub(r"[\[\]]", " ", name).split()) if isinstance(name, str) else ""
@@ -1062,6 +1063,14 @@ _BOARD_RANGE = re.compile(r"(tonight|last|last3|all|night:[1-9][0-9]{0,3})\Z")
 _BOARD_MOST = 24
 
 
+def region_hidden(region: dict, record: dict) -> bool:
+    """A region out of a book: its name tells the story, so players hear of it
+    when the party is there. `shown` is False only on those (core/adventure.js).
+    With no place set, the first one is where the app counts the party to be;
+    nobody said so to the players, so it stays hidden."""
+    return isinstance(region, dict) and region.get("shown") is False and region.get("id") != record.get("currentRegionId")
+
+
 def _board_secrets(record: dict) -> list:
     """Names and ids on the campaign that no player may read.
 
@@ -1072,6 +1081,9 @@ def _board_secrets(record: dict) -> list:
         for item in record.get(kind) or []:
             if isinstance(item, dict) and not item.get("public"):
                 out += [str(item.get(k) or "").strip().casefold() for k in (key, "id")]
+    for item in record.get("regions") or []:
+        if region_hidden(item, record):
+            out += [str(item.get(k) or "").strip().casefold() for k in ("name", "id")]
     return [x for x in out if x]
 
 
@@ -1104,7 +1116,7 @@ def player_board(record: dict) -> list:
             if kind:
                 # Fails closed: a clock that is not there any more is not public.
                 readable = {x.get("id") for x in record.get(kind) or []
-                            if isinstance(x, dict) and (kind == "regions" or x.get("public"))}
+                            if isinstance(x, dict) and (not region_hidden(x, record) if kind == "regions" else x.get("public"))}
                 if not set(who) <= readable:
                     continue
         # A title is free words; an id is a key, and "first-damage" is not the
@@ -1194,6 +1206,11 @@ def _ties_for(record: dict, profile: dict) -> dict:
     return {"ties": out} if out else {}
 
 
+# What an adventure writes on the factions and regions it brings. A faction's
+# `power` is what it wants (core/moves.js).
+_OF_A_BOOK = ("power", "adventure", "book", "made", "shown")
+
+
 @reads_links
 def redact_campaign(record: dict, profile: dict | None) -> dict:
     """Strip the campaign's secrets for players.
@@ -1212,14 +1229,14 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
         return record
     out = dict(record)
     out["factions"] = [
-        {**{k: v for k, v in f.items() if k not in ("agenda", "ties")}, **_ties_for(f, profile)}
+        {**{k: v for k, v in f.items() if k not in ("agenda", "ties", *_OF_A_BOOK)}, **_ties_for(f, profile)}
         for f in (record.get("factions") or [])
         if isinstance(f, dict) and f.get("public")
     ]
     out.pop("lore", None)
     # A region filed out of a book carries the first page of its chapter.
-    out["regions"] = [{k: v for k, v in r.items() if k != "note"} if isinstance(r, dict) else r
-                      for r in (record.get("regions") or [])]
+    out["regions"] = [{k: v for k, v in r.items() if k not in ("note", *_OF_A_BOOK)} if isinstance(r, dict) else r
+                      for r in (record.get("regions") or []) if not region_hidden(r, record)]
     # Prepared encounters are the DM's ambush drawer. They live on the
     # campaign record precisely BECAUSE kinds are read-open to seated
     # players - a new "templates" kind would have leaked by default.
@@ -1503,9 +1520,9 @@ def _opens_for_players(pin: dict, profile: dict, cache: dict) -> bool:
                 cache["campaigns"].append(read_record(path))
             except (OSError, Damaged):
                 continue
-    found = [x for c in cache["campaigns"] if isinstance(c, dict)
+    found = [(x, c) for c in cache["campaigns"] if isinstance(c, dict)
              for x in c.get(f"{kind}s") or [] if isinstance(x, dict) and x.get("id") == rid]
-    return bool(found) and (kind == "region" or all(x.get("public") for x in found))
+    return bool(found) and all(not region_hidden(x, c) if kind == "region" else x.get("public") for x, c in found)
 
 
 # --------------------------------------------------------------------------
@@ -1773,7 +1790,7 @@ def hidden_map(rid, profile: dict | None) -> bool:
 # people whose story it is.
 # Why a standing moved is the DM's to tell: the clock may be a secret one.
 _WORLD_ONLY = {"section_filed", "clock_effect"}
-_WORLD_GATED = {"clock_advanced": "clocks", "faction_standing": "factions"}
+_WORLD_GATED = {"clock_advanced": "clocks", "faction_standing": "factions", "price_changed": "regions"}
 
 # What the DM alone may author. Named HERE rather than read from the event's
 # own `cat` field, because that field arrives in the request body and is
@@ -1824,6 +1841,10 @@ def _campaign_subject_is_public(campaign_id, kind, payload, cache) -> bool:
     # get judged at all, and it never puts the label back on the wire.
     want_id = payload.get("clockId") if kind == "clocks" else payload.get("factionId")
     want_name = payload.get("clock") if kind == "clocks" else payload.get("name")
+    if kind == "regions":
+        # Prices of a region were everybody's to hear of before any was hidden.
+        return not any(region_hidden(r, record) for r in record.get("regions") or []
+                       if isinstance(r, dict) and r.get("id") == payload.get("regionId"))
     for item in (record.get(kind) or []):
         if not isinstance(item, dict):
             continue

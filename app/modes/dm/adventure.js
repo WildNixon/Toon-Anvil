@@ -10,7 +10,8 @@
 
 import { el, inWords, toast } from '../../core/store.js';
 import { getAdventure } from '../../core/shelf.js';
-import { bringIn, canStand, heldOf, joined, mapPages, moved, reviewOf, span, takeBack } from '../../core/adventure.js';
+import { AIMS, FOLK } from '../../core/moves.js';
+import { bringIn, canStand, hasOf, heldOf, joined, mapPages, moved, reviewOf, span, takeBack } from '../../core/adventure.js';
 import { sheetPrompt, showSheet } from '../../ui/kit.js';
 import { prose } from '../../ui/prose.js';
 import { cleanTitle, foundCampaign } from './founding.js';
@@ -125,6 +126,50 @@ function frontLine(rows) {
     onClick: () => { for (const r of front) r.on = !on; draws(); } }, on ? 'Leave them out' : 'Bring them in too'));
 }
 
+/* ---- the factions, the regions and the quests ---- */
+
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+
+/** One row of these: a tick, its name, what is said of it, and what can be chosen. */
+function worldRow(kind, x, i, about, ...more) {
+  const key = `adv-${kind}-${i}`;
+  const had = kind !== 'quests' && open.into === 'here' && hasOf(open.campaign, kind, x.name);
+  return el('li', { class: `adv-row${x.on ? '' : ' is-out'}`, 'data-world': x.key }, el('div', { class: 'adv-head' },
+    el('label', { class: 'adv-tick' }, el('input', { type: 'checkbox', checked: x.on, disabled: Boolean(open.busy), 'data-keep': `${key}-on`,
+      onChange: (e) => { x.on = e.target.checked; draws(); } }), el('span', {}, x.name)),
+    el('span', { class: 'muted fine' }, [had && 'You have one of this name, and it stays as it is', about, x.page && `page ${x.page}`].filter(Boolean).join(', ')),
+    el('button', { type: 'button', class: 'act ghost small', disabled: Boolean(open.busy), 'aria-label': `Rename ${x.name}`, onClick: async () => {
+      const name = await sheetPrompt({ title: 'Rename', label: 'New name', value: x.name });
+      if (!name?.trim()) return;
+      x.name = name.trim().slice(0, 120);
+      draws();
+    } }, 'Rename')), x.on ? more : null);
+}
+
+function choose(key, label, options, x, field) {
+  return el('label', { class: 'moves-field' }, el('span', { class: 'fine' }, label), el('select', { 'aria-label': `${label}: ${x.name}`, 'data-keep': key, disabled: Boolean(open.busy),
+    onChange: (e) => { x[field] = e.target.value || null; draws(); } }, options.map(([v, words]) => el('option', { value: v, selected: v === (x[field] || '') }, words))));
+}
+
+function worldBlock({ factions, regions, quests }, any) {
+  if (!factions.length && !regions.length && !quests.length) {
+    return any ? [el('p', { class: 'fine' }, 'No factions, regions or quests were found by their headings or names. You can add them in the World book.')] : [];
+  }
+  const nameOf = (key) => factions.find((f) => f.key === key)?.name || key;
+  const sides = [['', 'No faction'], ...factions.filter((f) => f.on).map((f) => [f.key, f.name])];
+  const out = [el('h4', {}, 'The world'), el('p', { class: 'muted fine' }, 'Found by headings and names, so look it over. What a faction wants and who fights for it is where "The world moves" on the Deck begins. '
+    + 'Players see none of it: a region is hidden until the party is there.')];
+  const rows = (title, kind, all, row) => { if (all.length) out.push(el('h5', { class: 'eyebrow' }, title), el('ul', { class: 'adv-rows' }, all.map(row))); return kind; };
+  rows('Factions', 'factions', factions, (f, i) => worldRow('factions', f, i, f.ties.map((t) => `${t.words} ${nameOf(t.to)}`).join(', '),
+    f.agenda ? el('p', { class: 'fine' }, f.agenda) : null,
+    el('div', { class: 'moves-fields' }, choose(`adv-aim-${i}`, 'What it wants', Object.entries(AIMS), f, 'aim'), choose(`adv-folk-${i}`, 'Who fights for it', FOLK.map((k) => [k, cap(k)]), f, 'folk'))));
+  rows('Regions', 'regions', regions, (r, i) => worldRow('regions', r, i, r.terrain));
+  rows('Quests', 'quests', quests, (q, i) => worldRow('quests', q, i, [q.region && `in ${regions.find((r) => r.key === q.region)?.name || q.region}`, q.reward && 'with a reward'].filter(Boolean).join(', '),
+    q.text ? el('p', { class: 'fine' }, q.text.length > 240 ? `${q.text.slice(0, 240)}\u2026` : q.text) : null,
+    factions.length ? el('div', { class: 'moves-fields' }, choose(`adv-helps-${i}`, 'Doing it helps', sides, q, 'helps'), choose(`adv-crosses-${i}`, 'Doing it crosses', sides, q, 'crosses')) : null));
+  return out;
+}
+
 /* ------------------------------------------------------------------ */
 
 async function bring(campaign, after) {
@@ -158,7 +203,7 @@ async function bring(campaign, after) {
 const rowsOf = (title, names) => (names.length ? [el('h4', {}, title), el('ul', {}, names.map((name) => el('li', {}, name)))] : []);
 
 async function back(root, campaign) {
-  if (!window.confirm(`Take ${root.name} out of ${campaign.name} again? Its pages, monsters, items and people go, also from the players' notes. Whatever you changed or added to stays.`)) return null;
+  if (!window.confirm(`Take ${root.name} out of ${campaign.name} again? Its pages, quests, monsters, items, people, factions and regions go, also from the players' notes. Whatever you changed or added to stays.`)) return null;
   const { gone, kept, needed } = await takeBack(root);
   const few = kept.length + needed.length < 3;
   toast(`${n(gone, 'entry is', 'entries are')} gone again.${kept.length ? ` ${kept.length} you changed stayed.${few ? ` Still here: ${inWords(kept)}.` : ''}` : ''}${
@@ -172,6 +217,7 @@ export { back as takeItBack };
 /** The whole review, or null when none is open. `after(campaign)` once something was saved. */
 export function reviewPanel({ campaign, after }) {
   if (!open) return null;
+  open.campaign = campaign;
   const panel = el('div', { class: 'panel rivets accent adv' }, el('span', { class: 'lvl accent' }, 'An adventure'),
     el('h3', {}, open.review?.title || open.name));
   const leave = (words = 'Leave it') => el('button', { type: 'button', class: 'act ghost', disabled: Boolean(open.busy), onClick: shut }, words);
@@ -184,10 +230,11 @@ export function reviewPanel({ campaign, after }) {
 
   const { review, done } = open;
   if (done) {
-    const got = [[done.pages, 'page'], [done.monsters, 'monster'], [done.items, 'item'], [done.people, 'person', 'people']]
+    const got = [[done.pages, 'page'], [done.monsters, 'monster'], [done.items, 'item'], [done.people, 'person', 'people'],
+      [done.factions, 'faction'], [done.regions, 'region'], [done.quests, 'quest']]
       .filter(([c]) => c).map((x) => n(...x)).join(', ');
     panel.append(el('p', { role: 'status' }, got ? `In ${done.campaign.name} now: ${got}.` : `All of it was in ${done.campaign.name} already.`,
-      ' Only you can see any of it until you show it.'),
+      ' Only you can see any of it until you show it.', done.factions ? ' What the factions do next is worked out on the Deck, under "The world moves".' : ''),
     el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act', onClick: () => { open = null; openInBook('pages', done.root.id); } }, 'Open it in the World book'),
       el('button', { type: 'button', class: 'act ghost', onClick: async () => {
         try { if (await back(done.root, done.campaign) !== null) { open = null; await after(done.campaign); draws(); } } catch (err) { toast(err.message || String(err), 'bad'); }
@@ -198,7 +245,8 @@ export function reviewPanel({ campaign, after }) {
   const { rows } = review;
   const count = (all) => all.filter((x) => x.on).length;
   const people = review.monsters.filter((m) => m.on && m.person && m.asPerson).length;
-  const what = [[count(rows), 'part'], [count(review.monsters), 'monster'], [count(review.items), 'item'], [people, 'person', 'people']]
+  const what = [[count(rows), 'part'], [count(review.monsters), 'monster'], [count(review.items), 'item'], [people, 'person', 'people'],
+    [count(review.world.factions), 'faction'], [count(review.world.regions), 'region'], [count(review.world.quests), 'quest']]
     .filter(([c]) => c).map((x) => n(...x)).join(', ');
   const already = rows.filter((r) => inNow(r)).length;
   const go = () => el('button', { type: 'button', class: 'act', disabled: Boolean(open.busy) || !what, onClick: () => bring(campaign, after) }, what ? `Bring in ${what}` : 'Nothing is ticked');
@@ -217,6 +265,7 @@ export function reviewPanel({ campaign, after }) {
   if (open.failed) panel.append(el('p', { role: 'alert', class: 'adv-lacks' }, `Not all of it was saved. ${open.failed} Press again and it goes on where it stopped.`));
   panel.append(el('div', { class: 'btnrow' }, go(), leave()), el('p', { class: 'fine adv-busy', role: 'status' }, open.busy || ''));
 
+  panel.append(...worldBlock(review.world, rows.length > 0));
   if (rows.length) panel.append(el('h4', {}, 'The parts'), ...[frontLine(rows)].filter(Boolean), el('ul', { class: 'adv-rows' }, rows.map(rowOf)));
   if (review.maps.length) {
     panel.append(el('p', { class: 'fine' }, `Maps are on ${mapPages(review.maps)} of the book. Add them as pictures under "The map" on the Deck.`));

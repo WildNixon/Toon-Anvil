@@ -49,6 +49,8 @@ import { state as fight, pull, tokensStayOn } from './runner.js';
 import { fillClock, turnDay as passDay } from '../../core/strikes.js';
 import { calendarPanel } from './calendar.js';
 import { movesPanel } from './moves.js';
+import { guessTerrain, looksLike, powerIn, sidesIn } from '../../core/book-world.js';
+import { questStart } from '../../core/quests.js';
 import { deckDay, dueStrip, readEvents, repaintDays } from './days.js';
 import { finishThem, strikePart, strikesSaved } from './strikes.js';
 import { lookAtReady, readyList } from './reveal.js';
@@ -170,7 +172,7 @@ const deckDraw = () => { if (container?.dataset.rendered === 'dm-deck') draw(); 
 function paint() {
   container.innerHTML = '';
   if (reviewing()) {
-    container.append(reviewPanel({ campaign, after: async () => { shelfListing = null; await refresh(); } }));
+    container.append(reviewPanel({ campaign, after: async () => { shelfListing = null; await Promise.all([refresh(), readQuests(true)]); } }));
     return;
   }
   const fresh = freshAdventure();
@@ -339,6 +341,8 @@ async function moveParty(regionId) {
   if (!await amendAndDraw((c) => {
     region = c.regions.find((r) => r.id === regionId);
     c.currentRegionId = regionId;
+    // The players are there: from now on they know of it.
+    if (region?.shown === false) delete region.shown;
   })) return;
   toast(`The party crossed into ${region?.name || 'a new region'}`, 'ok');
   await logAfter('region_moved', { regionId, regionName: region?.name, day: campaign.day },
@@ -1064,9 +1068,9 @@ function ingestPanel() {
       'Drop a setting document (.md, .txt - or a whole .pdf book) or paste '
       + 'its text. A PDF is filed on the shelf and split server-side; text '
       + 'splits into sections by heading. Either way you file each section - '
-      + 'as a region, a faction, an NPC, or campaign lore - with one click. '
-      + 'Nothing is guessed on your behalf; you know your setting, the '
-      + 'parser does not.'));
+      + 'as a region, a faction, an NPC, a quest, or campaign lore - with one '
+      + 'click. What its heading looks like is marked, and you decide. What a '
+      + 'faction wants is read out of its text for "The world moves".'));
 
     const file = el('input', {
       type: 'file', accept: '.md,.markdown,.txt,.pdf',
@@ -1119,12 +1123,14 @@ function ingestPanel() {
       head.append(el('span', { class: 'chip ok' }, `filed as ${s.filedAs}`));
       if (s.ref) head.append(bookLink(...s.ref, 'Open in the World book'));
     } else {
+      if (s.looks === undefined) s.looks = looksLike(s.title, s.body);
       for (const [kind, act] of [
         ['region', fileAsRegion], ['faction', fileAsFaction],
-        ['npc', fileAsNpc], ['lore', fileAsLore],
+        ['npc', fileAsNpc], ['quest', fileAsQuest], ['lore', fileAsLore],
       ]) {
         head.append(el('button', {
-          class: 'act ghost small',
+          class: `act small${s.looks === kind ? '' : ' ghost'}`,
+          'aria-label': `${kind}: ${s.title}${s.looks === kind ? ' (looks like one)' : ''}`,
           onClick: () => fileIt(s, kind, act),
         }, kind));
       }
@@ -1345,7 +1351,7 @@ async function fileAsFaction(s, text) {
   const { id } = newFaction(s.title);
   await amend((c) => {
     // The ingested text becomes the SECRET agenda, private by default.
-    c.factions.push({ ...newFaction(s.title, c.factions.length), id, agenda: text });
+    c.factions.push({ ...newFaction(s.title, c.factions.length), id, agenda: text, power: powerIn(s.title, s.body) });
   });
   await logFiled(s, 'faction');
   toast(`${s.title} is a faction (agenda private)`, 'ok');
@@ -1360,6 +1366,19 @@ async function fileAsNpc(s, text) {
   return ['people', person.id];
 }
 
+/** A rumour, hidden, with whom it helps and crosses out of the factions there are. */
+async function fileAsQuest(s, text) {
+  const factions = campaign.factions || [];
+  const side = sidesIn(s.title, s.body, factions.map((f) => f.name || ''));
+  const id = (name) => factions.find((f) => f.name === name)?.id;
+  const page = await addPage({ campaignId: campaign.id, kind: 'quest', name: s.title, text, source: 'ingest', ...questStart(), state: 'rumour',
+    ...(side.helps ? { helpsId: id(side.helps) } : {}), ...(side.crosses ? { crossesId: id(side.crosses) } : {}) });
+  await readQuests(true);
+  await logFiled(s, 'quest');
+  toast(`${s.title} is a quest, hidden from players`, 'ok');
+  return ['pages', page.id];
+}
+
 async function fileAsLore(s) {
   const page = await addPage({ campaignId: campaign.id, name: s.title, text: s.body, source: 'ingest' });
   await logFiled(s, 'lore');
@@ -1371,23 +1390,6 @@ async function fileAsLore(s) {
 function logFiled(s, as) {
   return logAfter('section_filed', { title: s.title, as, source: ingest?.source },
     { campaignId: campaign.id });
-}
-
-/** A light keyword nudge for the terrain select - a default, not a verdict. */
-function guessTerrain(text) {
-  const t = text.toLowerCase();
-  const hints = [
-    ['mountain', /mountain|peak|ridge|cliff|highland/],
-    ['coast', /coast|harbou?r|port|shore|bay|island/],
-    ['swamp', /swamp|marsh|bog|mire|fen/],
-    ['desert', /desert|dune|sand|waste/],
-    ['arctic', /ice|frozen|tundra|glacier|snow/],
-    ['urban', /city|town|street|market|district/],
-    ['underdark', /cave|cavern|underground|deep|tunnel/],
-    ['grave', /grave|tomb|crypt|barrow|dead/],
-  ];
-  for (const [terrain, re] of hints) if (re.test(t)) return terrain;
-  return 'forest';
 }
 
 /* ------------------------------------------------------------------ */

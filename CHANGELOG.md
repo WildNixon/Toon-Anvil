@@ -30,6 +30,21 @@ and are left as they are.
 - **A hook becomes a quest and a fight is prepared** in one press. The fight is
   of the faction's own kind of creature, inside the 2024 XP budget for your
   party's levels. Players are sent nothing of any of this.
+- **Quests and factions.** In the World book, choose on a quest whom doing it
+  helps and whom it crosses. Done, it counts for both in the next turn of the
+  world; failed, whoever it was for is let down. It counts once, whichever
+  screen or clock ended it, and what you choose by hand on the Deck goes first.
+  How they see the party now comes as a line to keep. Players are not told.
+- **A book sets the world up.** Opening an adventure's PDF also finds its
+  factions, regions and quests, with what each faction wants, who fights for it,
+  its friends and enemies, and whom each quest helps and crosses. You look it
+  all over before any of it is saved, and "Take it all back" takes it out. The
+  world moves begins from there. They are found by headings and names, on your
+  computer, so a faction that is never called one is not found.
+- **A setting, section by section,** marks what each heading looks like, and has
+  a button for quests.
+- **A region can be hidden from players.** One out of a book is, until the party
+  goes there. Those you have stay as they are.
 - **A history for the world.** On the DM's Story page, under the timeline: eight
   made-up realms worked year by year, with their harvests, sickness, towns,
   houses and wars. You say how many years, which year it ends in, and your own

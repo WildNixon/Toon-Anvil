@@ -12,12 +12,12 @@ import { derive } from '../../core/derive.js';
 import { logAfter } from '../../core/events.js';
 import { longHash } from '../../core/pages.js';
 import {
-  AIMS, EVERY, FOLK, SIZES, STRENGTHS, begin, everyOf, fromToday, isOn, keepMove, leaveIn, muster, nextTurn, offersOf,
+  AIMS, EVERY, FOLK, SIZES, STRENGTHS, begin, deedsOf, everyOf, fromToday, isOn, keepMove, leaveIn, muster, nextTurn, offersOf,
   powerOf, prepareFight, questFrom, rollAgain, setParty, setPower, sizeOf, undoMove, workOut,
 } from '../../core/moves.js';
 import { linkedIn } from '../../ui/links.js';
 import { dayPanel, once, readEvents, todayOf } from './days.js';
-import { readQuests, repaintQuests } from './quests.js';
+import { questsOf, readQuests, repaintQuests } from './quests.js';
 import { bookLink } from './shared.js';
 
 const signed = (n) => `${n > 0 ? '+' : ''}${n}`;
@@ -32,7 +32,7 @@ export function movesPanel(desk) {
     if (!campaign) return [];
     const head = el('span', { class: 'lvl' }, 'The world moves');
     return isOn(campaign) ? [head, ...running(campaign, desk)] : [head, ...asleep(campaign, desk)];
-  }, { class: 'panel rivets moves-panel' });
+  }, { class: 'panel rivets moves-panel', 'data-moves': '' });
 }
 
 const press = (label, attrs) => el('button', { class: 'act ghost small', type: 'button', ...attrs }, label);
@@ -49,7 +49,7 @@ function asleep(campaign, desk) {
   some ? el('button', { class: 'act', type: 'button', 'data-keep': 'moves:begin',
     onClick: () => {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-      change(desk, 'begin', (c) => begin(c, seed));
+      change(desk, 'begin', (c) => begin(c, seed, questsOf(c)));
     } }, 'Let them move')
     : el('p', { class: 'fine' }, 'Add a faction or a region first.')];
 }
@@ -63,7 +63,7 @@ function select(key, label, options, value, onChange) {
     options.map(([v, words]) => el('option', { value: String(v), selected: String(v) === String(value) }, words)));
 }
 
-function factionLine(campaign, f, desk) {
+function factionLine(campaign, f, desk, deed) {
   const p = powerOf(campaign, f.id);
   const size = sizeOf(campaign);
   const set = (patch) => change(desk, `set:${f.id}:${Object.keys(patch)[0]}:${Object.values(patch)[0]}`, (c) => setPower(c, f.id, patch));
@@ -72,8 +72,10 @@ function factionLine(campaign, f, desk) {
     el('div', { class: 'grow' }, el('strong', {}, bookLink('factions', f.id, f.name)),
       el('span', { class: 'fine muted' }, p.aim === 'none' ? ' stays out of it' : ` ${AIMS[p.aim].toLowerCase()} · ${STRENGTHS[p.strength].toLowerCase()} · plan ${p.plan} of ${size}`)),
     p.aim === 'none' ? null : select(`party:${f.id}`, `What the party did to ${f.name} since the last turn`,
-      [['', 'The party left them alone'], ['helped', 'The party helped them'], ['crossed', 'The party crossed them']], campaign.moves.party?.[f.id] || '',
+      [['', deed?.quests.length ? 'As the quests say' : 'The party left them alone'], ['helped', 'The party helped them'], ['crossed', 'The party crossed them']], campaign.moves.party?.[f.id] || '',
       (v) => change(desk, `party:${f.id}:${v}`, (c) => setParty(c, f.id, v))),
+    deed?.quests.length ? el('p', { class: 'fine is-wide' }, `Counts in the next turn: ${deed.quests.map((q) => `"${q.name}" was ${q.failed ? 'not done, which lets them down' : `done, which ${q.did} them`}`).join('; ')}.${
+      deed.said ? ' What you chose here goes before it.' : ''}`) : null,
     el('details', { class: 'desk-fold is-wide', 'data-keep': `moves-fold:${f.id}`, 'data-opened': 'false' },
       el('summary', { 'aria-label': `Change what ${f.name} wants` }, 'Change'),
       el('div', { class: 'moves-fields' },
@@ -96,11 +98,12 @@ function running(campaign, desk) {
   const offers = offersOf(campaign);
   const open = offers.filter((o) => o.state === 'open').length;
   const factions = campaign.factions || [];
+  const deeds = deedsOf(campaign, questsOf(campaign));
   const days = `${day(from)} to ${day(to)}`;
   const go = el('button', { class: `act${come || !offers.length ? '' : ' ghost'}`, type: 'button', disabled: early, 'data-keep': 'moves:work',
     onClick: () => once('moves:work', async () => {
       let did = false;
-      const saved = await changeCampaign(desk().campaign, (c) => { did = workOut(c, n) !== false; });
+      const saved = await changeCampaign(desk().campaign, (c) => { did = workOut(c, n, questsOf(c)) !== false; });
       desk().keep(saved);
       if (!did) toast('Another screen has worked it out already', 'warn');
     }) }, `Work out ${days}`);
@@ -108,16 +111,17 @@ function running(campaign, desk) {
     : [come ? 'These days are over.' : 'These days are still to come: a line you keep reminds you on its day, and its numbers change at once.',
       open ? `${open} ${open === 1 ? 'line' : 'lines'} below you have not answered will be let go.` : ''].filter(Boolean).join(' ');
   return [
-    factions.length ? el('div', { class: 'desk-list' }, factions.map((f) => factionLine(campaign, f, desk)))
+    factions.length ? el('div', { class: 'desk-list' }, factions.map((f) => factionLine(campaign, f, desk, deeds.get(f.id))))
       : el('p', { class: 'muted fine' }, 'No factions yet, so only the regions have news.'),
     el('div', { class: 'btnrow moves-go' }, go,
       offers.length && !offers.some((o) => o.state === 'kept') ? press('Roll these days again', { 'data-keep': 'moves:again',
-        onClick: () => change(desk, 'again', (c) => rollAgain(c, n)) }) : null),
+        onClick: () => change(desk, 'again', (c) => rollAgain(c, n, questsOf(c))) }) : null),
     el('p', { class: 'muted fine', role: 'status' }, note),
     offers.length ? el('h3', {}, `What came of ${day(span.from)} to ${day(span.to)}`) : null,
     offers.length ? el('ol', { class: 'moves-offers' }, offers.map((o) => offerRow(campaign, o, desk))) : null,
     el('details', { class: 'desk-fold', 'data-keep': 'moves-rules', 'data-opened': 'false' }, el('summary', {}, 'How it works'),
       el('p', { class: 'muted fine' }, 'Each faction rolls a d20 and adds its strength. Having helped them gives advantage, having crossed them disadvantage. '
+        + 'A quest says it for you: choose on the quest whom it helps and whom it crosses. '
         + 'Who is whose enemy comes from the ties in the World book. At most five factions move in one turn; the others go first in the next.'),
       el('div', { class: 'moves-fields' },
         el('label', { class: 'moves-field' }, el('span', { class: 'fine' }, 'Days in a turn'),
