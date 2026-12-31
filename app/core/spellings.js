@@ -49,7 +49,7 @@ const RULES = new Set(`armor class hit points speed challenge actions action bon
   npc npcs pcs september october november december this that these those there their they then than when where what which while with from have here your each some
   north south east west northern southern eastern western treasure development encounter encounters features hook hooks quest quests`.split(/\s+/));
 
-/** "Thornwick" and "Thornwicks", "Barov" and "Barovian": one is made of the other, and neither is wrong. */
+/** "Thornwick" and "Thornwicks", "Kestr" and "Kestrian": one is made of the other, and neither is wrong. */
 /* The small words: two of them are joined at a line end, and no name is made of one. */
 export const SMALL = new Set(`a an the of in on at to by for from with and or but is are was were be been it its he she they them their this that these those there then than
   when where which who while what if as not no all any each has have had will can into his her you your one some`.split(/\s+/));

@@ -757,6 +757,8 @@
 :where([data-seat='dm']) .names-any .field { flex: 1 1 180px; margin: 0; }
 :where([data-seat='dm']) .adv-box > .eyebrow { display: block; }
 :where([data-seat='dm']) .adv-way { align-items: center; }
+/* A link led here: the way back stays in sight, however far down the page it led. */
+:where([data-seat='dm']) .adv-way.is-led { position: sticky; top: var(--bars, 56px); z-index: 4; margin: 0 -6px 8px; padding: 8px 6px; background: var(--panel); }
 :where([data-seat='dm']) .book-row.is-under { padding-left: calc(8px + var(--in, 1) * 14px); }
 @media (max-width: 720px) {
   :where([data-seat='dm']) .adv-tick, :where([data-seat='dm']) .adv-contents .book-link, :where([data-seat='dm']) .adv-fight .book-link { min-height: 44px; }
@@ -966,3 +968,8 @@ button.act.life-go { flex: none; min-height: 32px; padding: 4px 12px; margin: 0;
 .news-line p { margin: 0 0 4px; }
 .news-line .btnrow { align-items: center; }
 .news-line .act { white-space: normal; text-align: left; }
+
+/* A part of the book that a link led to: core/crossrefs.js */
+.ref-spot { outline: 2px solid var(--accent-2); outline-offset: 4px; border-radius: 4px; }
+.ref-read h4 { margin: 0 0 6px; }
+.ref-read .ref-part + .ref-part, .ref-read .scr-aloud + .ref-part { margin-top: 10px; }

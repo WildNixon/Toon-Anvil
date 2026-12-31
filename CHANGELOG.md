@@ -30,6 +30,11 @@ and are left as they are.
   people and places. It asks about the others, and the last correction can be undone.
 - "Change any name everywhere", for a name you want otherwise in the whole campaign.
 - Renaming a monster, a faction, a region or a quest in the review asks whether the rest of the book should follow.
+- **What a campaign book says of another part of itself can be pressed.** "See area 14", "chapter 3", "the Trinkets
+  table" or the name of a place that has its own part goes to that part, or straight to that table. In the World book
+  a button leads back to where you were. On the DM's Screen the scene stays, and the part is read beside it. It works
+  for every campaign brought in before, and follows when you rename a part. Where two parts could be meant, or the
+  words speak of another book, there is no link.
 
 ### Planned
 - **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real

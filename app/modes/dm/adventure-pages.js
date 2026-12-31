@@ -11,24 +11,26 @@ import { changeCampaign } from '../../core/campaign.js';
 import { boxShown, canMove, correctCampaign, foesOn, joinPages, joinSays, movePage, noteNames, showBox, textsOfCampaign } from '../../core/adventure.js';
 import { hideAgain } from '../../core/reveal.js';
 import { isShownPage } from '../../core/pages.js';
-import { prose } from '../../ui/prose.js';
 import { takeItBack } from './adventure.js';
 import { checked, namesBlock, rightWords } from './names-check.js';
+import { bookProse, turnTo, wayBack } from './crossrefs.js';
 import { openMonster } from './shared.js';
 import { go } from '../../app.js';
 
-export const partsDrawn = prose;
+/** The words of a page of the book, where what they say of other parts can be pressed. */
+export const partsDrawn = (page, host) => (text) => bookProse(text, page, host.pages(), turnTo(page, host.open, host.pane));
 const isBox = (p) => Boolean(p.boxOf);
 const button = (words, onClick, more = {}) => el('button', { type: 'button', class: 'act ghost small', onClick, ...more }, words);
 
 /** Where this part stands, and the way to its neighbours. */
 export function adventureTop(page, all, host) {
   if (!all.length) return el('p', { class: 'muted fine' }, 'The adventure this came with was taken out. This page stayed.');
-  if (page.id === all[0].id) return el('p', { class: 'muted fine' }, 'An adventure from a book. Its parts stand below, and only you can see them until you show them.');
+  if (page.id === all[0].id) return el('div', {}, wayBack(page, host.open), el('p', { class: 'muted fine' }, 'An adventure from a book. Its parts stand below, and only you can see them until you show them.'));
   const rows = all.filter((p) => !isBox(p));
   const at = rows.findIndex((p) => p.id === page.id);
   const to = (p, words) => (p ? button(words, () => host.open(p.id), { 'aria-label': `${words}: ${p.name}` }) : null);
-  return el('nav', { class: 'btnrow adv-way', 'aria-label': 'The adventure' }, button(all[0].name, () => host.open(all[0].id)),
+  const back = wayBack(page, host.open);
+  return el('nav', { class: `btnrow adv-way${back ? ' is-led' : ''}`, 'aria-label': 'The adventure' }, back, button(all[0].name, () => host.open(all[0].id)),
     at > 1 ? to(rows[at - 1], 'Before') : null, at >= 0 ? to(rows[at + 1], 'Next') : null,
     page.bookPage ? el('span', { class: 'muted fine' }, `Page ${page.bookPage} of the book`) : null);
 }
