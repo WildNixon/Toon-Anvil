@@ -34,14 +34,15 @@
  * cut off half way finds what is there and writes nothing over it.
  */
 
-import { compendium, db } from './db.js';
-import { castOf, changeCampaign, newFaction, newRegion } from './campaign.js';
+import { changeRecord, compendium, db } from './db.js';
+import { castOf, changeCampaign, changeMap, listMaps, newFaction, newRegion } from './campaign.js';
 import { worldOf } from './book-world.js';
 import { questStart, questWords } from './quests.js';
 import { slug } from './rules2024.js';
 import { inWords, linkTo } from './store.js';
 import { changePage, hasPicture, isShownPage, longHash, newPage, partsOf } from './pages.js';
 import { openTo, tell } from './reveal.js';
+import { respell, speller, tidyFixes } from './spellings.js';
 import { parseMagicItem, parseStatblock } from '../homebrew/parse-content.js';
 
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -268,7 +269,9 @@ const words = (page) => longHash(JSON.stringify([page.name, partsOf(page).map((p
 const CAME = new Set(['id', 'campaignId', 'kind', 'name', 'parts', 'source', 'within', 'adventure', 'book', 'holds', 'made', 'foes', 'boxOf', 'bookPage',
   'createdAt', 'updatedAt', 'shown', 'names', 'given', 'tonight', 'pictureWho', 'order', 'depth',
   // What a model wrote and nobody kept (core/screen.js) is no work of the DM's.
-  'drafts', 'draftOpens', 'ideas', 'noticed']);
+  'drafts', 'draftOpens', 'ideas', 'noticed',
+  // Which names were put right, and which are two (core/spellings.js).
+  'spellings', 'twoNames']);
 const holdsSomething = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== '' && v !== false);
 /**
  * Has the DM done anything to it since it came? On a page that is its name and
@@ -400,8 +403,10 @@ export async function bringIn(review, campaign, step = () => {}) {
   const page = (fields) => { const p = newPage({ campaignId: campaign.id, source: review.title, ...mark, ...fields }); return { ...p, made: words(p) }; };
   const about = [review.levels && `${review.levels}.`, review.maps.length && `Maps are on ${mapPages(review.maps)} of the book.`].filter(Boolean).join('\n\n');
   // The page of the adventure first: from then on there is one press that takes it all back.
+  const names = { spellings: tidyFixes(review.spellings), twoNames: list(review.twoNames) };
   const first = await db.add('pages', page({ id, name: review.title, order: 0, depth: 0, holds: [],
-    parts: [{ id: `pt-${longHash(id)}`, text: about, who: 'dm' }] }));
+    parts: [{ id: `pt-${longHash(id)}`, text: about, who: 'dm' }], ...names }));
+  if (!first.made) await noteNames(first.record, names);
   got.root = first.record;
   tick(first.made, 'pages');
 
@@ -441,6 +446,108 @@ export async function bringIn(review, campaign, step = () => {}) {
     if ((await db.add('npcs', { ...rec, made: stamp(rec) })).made) got.people += 1;
   });
   return got;
+}
+
+/* ---- names that were written in more than one way, in what came in already ---- */
+
+/** Write on the adventure's page what was put right, and what is two names, beside what stands there. */
+export const noteNames = (root, { spellings = [], twoNames = [], drop = [] }) => {
+  const key = (f) => `${f.from}\n${f.to}`;
+  const without = new Set(drop.map(key));
+  if (!spellings.length && !twoNames.length && !drop.length) return Promise.resolve(root);
+  return changePage(root, (p) => {
+    const had = tidyFixes(p.spellings).filter((f) => !without.has(key(f)));
+    return { ...p, spellings: [...had, ...tidyFixes(spellings).filter((f) => !had.some((h) => key(h) === key(f)))], twoNames: [...new Set([...list(p.twoNames), ...twoNames])] };
+  });
+};
+
+/** What a campaign has with names in it. The stat blocks and items are those of the books its pages came from. */
+async function namedIn(campaign) {
+  const [pages, people, monsters, items, maps] = await Promise.all([db.list('pages'), db.list('npcs'), db.list('custom-monsters'), db.list('custom-items'), listMaps(campaign)]);
+  const mine = castOf(pages, campaign).filter((p) => !p._error);
+  const books = new Set(mine.map((p) => p.book).filter(Boolean));
+  const ofBook = (rows) => rows.filter((r) => r.book && books.has(r.book));
+  return { pages: mine, npcs: castOf(people, campaign).filter((p) => !p._error), 'custom-monsters': ofBook(monsters), 'custom-items': ofBook(items), maps };
+}
+
+/** Everything of a campaign for alike() in core/spellings.js. */
+export async function textsOfCampaign(campaign) {
+  const all = await namedIn(campaign);
+  const out = [];
+  const title = (text, page = null) => { if (str(text)) out.push({ text, page, title: true }); };
+  for (const p of all.pages) {
+    title(p.name, p.bookPage || null);
+    for (const part of partsOf(p)) out.push({ text: part.text, page: p.bookPage || null });
+  }
+  for (const k of ['npcs', 'custom-monsters', 'custom-items', 'maps']) for (const r of all[k]) title(r.name, r.source?.page || null);
+  for (const m of all.maps) for (const p of list(m.pins)) title(p?.label);
+  for (const f of list(campaign.factions)) { title(f.name); out.push({ text: str(f.agenda) }); }
+  for (const r of list(campaign.regions)) title(r.name);
+  return out;
+}
+
+/** What came and was not changed since stays so when only a name in it was put right: "Take it all back" still takes it. */
+const stamped = (kind, was, now) => {
+  if (now === was) return was;
+  const mark = kind === 'pages' ? pageStamp : stamp;
+  return was.made && was.made === mark(was) ? { ...now, made: mark(now) } : now;
+};
+const spelled = (kind, rec, put) => {
+  const now = respell(kind, rec, put);
+  if (kind !== 'campaigns' || now === rec) return stamped(kind, rec, now);
+  const out = { ...now };
+  for (const k of ['factions', 'regions']) if (Array.isArray(now[k])) out[k] = now[k].map((x, i) => stamped(k, rec[k][i], x));
+  return out;
+};
+
+/**
+ * Put corrections, [{ from, to }], into all a campaign has. Resolves
+ * { changed, campaign, undo }: how many records, the campaign as it is now, and
+ * a function that writes the old words back wherever nobody has written since.
+ * What was said and done at the table (the Story's own record) stays as it was.
+ * Throws when something was not saved; pressed again, it goes on.
+ */
+export async function correctCampaign(campaign, root, fixes) {
+  const put = speller(fixes);
+  const did = [];                // [kind, as it was, as it was saved]
+  const now = await through(campaign, () => put, did);
+  if (root) await noteNames(root, { spellings: fixes });
+  const undo = async () => {
+    const held = new Map(did.map(([kind, was, after]) => [`${kind}/${was.id}`, wordsBack(kind, was, after)]));
+    const back = [];
+    const to = await through(now, (kind, rec) => held.get(`${kind}/${rec.id}`)?.(rec) || ((text) => text), back);
+    if (root) await noteNames(root, { drop: fixes });
+    return { changed: back.length, campaign: to };
+  };
+  return { changed: did.length, campaign: now, undo };
+}
+
+/** Every record of a campaign through `putFor(kind, record)`, which gives what is done with each of its texts. Resolves the campaign as it is then. */
+async function through(campaign, putFor, did) {
+  const all = await namedIn(campaign);
+  const one = async (kind, rec, change) => {
+    if (spelled(kind, rec, putFor(kind, rec)) === rec) return null;
+    const saved = await change((now) => spelled(kind, now, putFor(kind, now)));
+    did.push([kind, rec, saved]);
+    return saved;
+  };
+  await each(Object.entries(all).flatMap(([kind, rows]) => rows.map((r) => [kind, r])),
+    ([kind, r]) => one(kind, r, (fn) => (kind === 'maps' ? changeMap(r.id, fn) : changeRecord(kind, r, fn))));
+  return await one('campaigns', campaign, (fn) => changeCampaign(campaign, fn)) || campaign;
+}
+
+/** The way back for one record: by the place of each text while they are the same ones, else by its words where those say it alone. */
+function wordsBack(kind, was, after) {
+  const texts = (rec) => { const out = []; respell(kind, rec, (t) => { out.push(t); return t; }); return out; };
+  const [old, then] = [texts(was), texts(after)];
+  const by = new Map();
+  then.forEach((t, i) => by.set(t, by.has(t) && by.get(t) !== old[i] ? t : old[i]));
+  return (rec) => {
+    const here = texts(rec);
+    if (here.length !== old.length || here.some((t, i) => t !== then[i])) return (t) => (by.has(t) ? by.get(t) : t);
+    let i = 0;
+    return () => { i += 1; return old[i - 1]; };
+  };
 }
 
 /** Has the world that moves, or the DM on its screen, made something else of a faction? */

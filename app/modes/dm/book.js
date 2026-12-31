@@ -892,7 +892,9 @@ function pagePane(p, text, say) {
   };
   const book_ = p.adventure ? pagesIn(pagesOf(pages.all(), campaign), p.within || p.id) : [];
   const host = { ...revealHost(), press, open: (id) => openEntry({ kind: 'pages', id }), pages: () => pagesOf(pages.all(), campaign),
-    put: (page) => { pages.put(page); tellLinks('pages'); }, drop: (id) => { pages.drop(id); tellLinks('pages'); }, again: async () => { view.open = null; await refresh(); draw(); step(); } };
+    put: (page) => { pages.put(page); tellLinks('pages'); }, drop: (id) => { pages.drop(id); tellLinks('pages'); }, again: async () => { view.open = null; await refresh(); draw(); step(); },
+    // Names were put right in all of it: what is on the screen is read anew.
+    fresh: async (c) => { keepCampaign(c); await refresh(); draw(); } };
   return [
     book_.length > 1 || p.adventure ? adventureTop(p, book_, host) : null,
     // For some heroes only: neither of the two is so, and both can be chosen.

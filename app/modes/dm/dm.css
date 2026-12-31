@@ -749,6 +749,12 @@
 :where([data-seat='dm']) .adv-fight { margin-top: 20px; }
 :where([data-seat='dm']) :is(.adv-fight, .adv-more) .btnrow { margin: 10px 0; }
 :where([data-seat='dm']) .adv-contents { margin-top: 20px; }
+:where([data-seat='dm']) .names-forms { list-style: none; margin: 0; padding: 0; }
+:where([data-seat='dm']) .names-check q { display: block; font-family: var(--serif); overflow-wrap: anywhere; }
+:where([data-seat='dm']) .names-row .btnrow { margin: 6px 0; }
+:where([data-seat='dm']) .names-row .adv-head > .act { flex: none; }
+:where([data-seat='dm']) .names-any { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 8px 0; }
+:where([data-seat='dm']) .names-any .field { flex: 1 1 180px; margin: 0; }
 :where([data-seat='dm']) .adv-box > .eyebrow { display: block; }
 :where([data-seat='dm']) .adv-way { align-items: center; }
 :where([data-seat='dm']) .book-row.is-under { padding-left: calc(8px + var(--in, 1) * 14px); }

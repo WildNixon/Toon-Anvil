@@ -6,13 +6,14 @@
  */
 
 import { el, toast } from '../../core/store.js';
-import { compendiumWithCustom } from '../../core/db.js';
+import { compendiumWithCustom, db } from '../../core/db.js';
 import { changeCampaign } from '../../core/campaign.js';
-import { boxShown, canMove, foesOn, joinPages, joinSays, movePage, showBox } from '../../core/adventure.js';
+import { boxShown, canMove, correctCampaign, foesOn, joinPages, joinSays, movePage, noteNames, showBox, textsOfCampaign } from '../../core/adventure.js';
 import { hideAgain } from '../../core/reveal.js';
 import { isShownPage } from '../../core/pages.js';
 import { prose } from '../../ui/prose.js';
 import { takeItBack } from './adventure.js';
+import { checked, namesBlock, rightWords } from './names-check.js';
 import { openMonster } from './shared.js';
 import { go } from '../../app.js';
 
@@ -45,7 +46,45 @@ function contents(root, all, host) {
       isShownPage(p) ? el('span', { class: 'muted fine' }, ' Players can see this page') : null))) : el('p', { class: 'muted fine' }, 'None are left.'),
     el('div', { class: 'btnrow' }, button('Take it all back', () => host.press(async () => {
       if (await takeItBack(root, host.campaign) !== null) await host.again();
-    }, 'take-back'))));
+    }, 'take-back'))), namesIn(root, host));
+}
+
+/** Names in more than one way and words that look wrong, in all of the campaign: looked for when the fold is opened. */
+let looked = null;               // { root, at, names, undo, said }
+function namesIn(root, host) {
+  const mine = () => (looked?.root === root.id ? looked : null);
+  const box = el('div', { 'data-names': root.id });
+  const draw = () => {
+    const now = mine();
+    box.replaceChildren(!now ? el('p', { class: 'muted fine', role: 'status' }, 'Looking through the campaign...')
+      : now.failed ? el('p', { role: 'alert' }, now.failed)
+        : namesBlock({ ...now.names, said: now.said, id: `names-${root.id}`, undo: now.undo ? () => work(now.undo, 'The old spelling is back') : null,
+          onFix: (fixes) => work(() => correctCampaign(host.campaign, root, fixes), 'Put right'),
+          onApart: leave, onRight: leave }));
+  };
+  const leave = (keys) => host.press(async () => { host.put(await noteNames(root, { twoNames: keys })); await look(); }, 'names-apart');
+  const look = async (more = {}) => {
+    try {
+      const [texts, right, fresh] = await Promise.all([textsOfCampaign(host.campaign), rightWords(), db.get('pages', root.id)]);
+      looked = { root: root.id, at: Date.now(), names: checked(texts, right, fresh?.twoNames), ...more };
+    } catch (err) { looked = { root: root.id, failed: err.message || String(err) }; }
+    draw();
+  };
+  const work = (fn, words) => host.press(async () => {
+    const did = await fn();
+    host.campaign = did.campaign; // eslint-disable-line no-param-reassign
+    const said = `${words} in ${did.changed} ${did.changed === 1 ? 'place' : 'places'}.`;
+    await look({ undo: did.undo || null, said });
+    toast(said, 'ok');
+    await host.fresh(did.campaign);
+  }, 'names-fix');
+  if (mine()) draw();
+  const fold = el('details', { class: 'desk-fold', 'data-keep': `adv-names:${root.id}`, 'data-opened': 'false' }, el('summary', {}, 'Check the spelling'), box);
+  fold.addEventListener('toggle', () => {
+    // Opened again after a while, there may be other words in it.
+    if (fold.open && !(mine() && Date.now() - mine().at < 60000)) { if (!mine()) draw(); look(); }
+  });
+  return fold;
 }
 
 /** The stat blocks of a scene: read one, or send them all into the fight. */

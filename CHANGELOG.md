@@ -24,6 +24,12 @@ and are left as they are.
 - The library has a list, "These need a next step", with every PDF that gave nothing and what to do about it.
 - A character sheet that was scanned or photographed is read as soon as it is handed in. If no words can be made out,
   the player sees three ways on, and one of them is to fill in the same questions by hand.
+- **Check the spelling** of a campaign book, before it is brought in and at any time after, on the adventure's page in
+  the World book. It finds names that are written in more than one way and words a reading program got wrong, like
+  "tbe" for "the", and shows where each stands. One press corrects all that are sure, in titles, texts, monsters,
+  people and places. It asks about the others, and the last correction can be undone.
+- "Change any name everywhere", for a name you want otherwise in the whole campaign.
+- Renaming a monster, a faction, a region or a quest in the review asks whether the rest of the book should follow.
 
 ### Planned
 - **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
