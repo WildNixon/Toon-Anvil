@@ -15,6 +15,16 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Added
+- A PDF that is only pictures of pages is no dead end any more. Where it was refused there is now a card, "What to do
+  next": the first step is a button that lets your computer read the pages, with the page it is at and a way to stop it.
+  It uses Tesseract, a free program, if you have it, or else the text recognition that is in Windows and macOS. Nothing
+  leaves your computer. Your PDF stays as it is, and a copy with the words goes on the shelf and through the reader.
+- With none of these on the computer, the card says how to get one, and looks again when you press the button.
+- The library has a list, "These need a next step", with every PDF that gave nothing and what to do about it.
+- A character sheet that was scanned or photographed is read as soon as it is handed in. If no words can be made out,
+  the player sees three ways on, and one of them is to fill in the same questions by hand.
+
 ### Planned
 - **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
   feet underneath, people moved by the attacks they make, and a talk drawn around the one person

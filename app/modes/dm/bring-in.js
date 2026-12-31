@@ -16,10 +16,11 @@ import * as session from '../../core/session.js';
 import { changeCampaign } from '../../core/campaign.js';
 import { bookNext } from '../../core/life.js';
 import { bookNow, getAdventure, getSections, listShelf, readingWords, stopReading, uploadPdf, verdictLine } from '../../core/shelf.js';
-import { booksRead, forgetBook, howToLook } from '../../core/books-read.js';
+import { bookCame, bookSent, booksRead, forgetBook, howToLook } from '../../core/books-read.js';
 import { adventuresIn, chapterOf, openGaps, scenesIn } from '../../core/screen.js';
 import { sheetPrompt, statTile } from '../../ui/kit.js';
 import * as life from '../../ui/life-row.js';
+import { scanSteps } from '../../ui/scan-steps.js';
 import { booksToBegin, campaignStartBlock, cleanTitle, foundCampaign } from './founding.js';
 import { box, btn, fine, fold } from './screen-parts.js';
 
@@ -146,7 +147,8 @@ async function sendBook(S, mine) {
   known.delete(res.document || res.slug);      // it may be read in another way now
   const bad = res.status !== 200 || Boolean(res.error);
   const as = !bad && howToLook(res);
-  if (!as) answer = { words: `${file.name}: ${verdictLine(res)}`, bad, workshop: !bad };
+  const scan = res.status === 200 && res.hash && (res.why === 'scan' || res.scanned) ? { hash: res.hash, scanned: res.scanned, whole: res.why === 'scan' } : null;
+  if (!as) answer = { words: res.why === 'scan' && scan ? `${file.name} is on your shelf, and nothing could be read from it yet. See what to do next.` : `${file.name}: ${verdictLine(res)}`, bad, workshop: !bad && res.why !== 'scan', scan, name: file.name };
   toast(as ? `${cleanTitle(res.name || file.name)} is read. Look it through.` : answer.words, bad ? 'bad' : 'ok');
   await life.lookAgain();
   S.redraw();
@@ -234,7 +236,7 @@ async function count(S, book) {
       ...Object.entries(KINDS).filter(([k]) => written[k]).map(([k, [name, under]]) => [name, written[k], under])];
   }
   if (Number.isInteger(said.scanned) && said.status === 200) tiles.push(['Could not read', said.scanned, said.scanned ? 'pages that are only pictures' : 'pages']);
-  return { tiles, say: said.say || row.say || '', pages: said.pages || row.pages || null };
+  return { tiles, scan: hash && said.scanned ? { hash, scanned: said.scanned, whole: false } : null, say: said.say || row.say || '', pages: said.pages || row.pages || null };
 }
 
 function foundOf(S, book) {
@@ -283,6 +285,7 @@ function isRead(S, book) {
         S.redraw();
       }, { name: `Go on without ${name}`, keep: 'scr:book:later' })),
     fine('Nothing is saved before you say so. The book stays on the shelf.')),
+  got?.scan ? pictureSteps(S, got.scan, book.name) : null,
   got ? (got.tiles.length ? el('div', { class: 'scr-tiles found', role: 'group', 'aria-label': 'What was found' }, got.tiles.map((t) => statTile(...t))) : null)
     : el('p', { class: 'muted', role: 'status' }, 'Counting what was found...')];
 }
@@ -324,6 +327,21 @@ function shelfBox(S, waiting) {
 const NEXT = [['Look through what was found.', ' Tick what comes in. Nothing is saved before you say so.'], ['See what the book leaves open.', ' The app lists it, chapter by chapter.'],
   ['Fill it, let the app fill it, or leave it out.', ' Only the chapter you play next has to be ready.']];
 
+/** Its pages are pictures: what to do. Once they are read, the copy waits here to be looked through, like any other book. */
+function pictureSteps(S, scan, name) {
+  return scanSteps({ ...scan, found: (copy) => {
+    listing = null;
+    const as = howToLook(copy);
+    if (as) {
+      const id = `words-${copy.hash}`;
+      bookSent(id, copy.name || name);
+      bookCame(id, { status: 200, ...copy, error: null });
+      answer = null;
+    } else answer = { words: `${copy.name}: ${verdictLine({ ...copy, status: 200, alreadyKnown: false })}`, bad: false, workshop: true };
+    S.redraw();
+  } });
+}
+
 export function bringInBoard(S) {
   // The Deck may have one open: it is the same one.
   if (!bench) load().then(S.redraw, (err) => toast(err.message || String(err), 'bad'));
@@ -337,9 +355,10 @@ export function bringInBoard(S) {
   const waiting = bookWaiting(S);
   const busy = now ? reading(now) : mine ? onItsWay(mine) : null;
   return el('div', { class: 'board board-in' },
-    busy, ...(waiting ? isRead(S, waiting) : []),
+    busy, ...(waiting ? isRead(S, waiting).filter(Boolean) : []),
     answer ? el('div', { class: `strip${answer.bad ? ' is-trouble' : ''}`, role: 'status' }, el('span', { class: 'grow' }, answer.words),
       answer.workshop ? btn('Open the Workshop', () => S.ctx.goToLens('setup')) : null, btn('Put away', () => { answer = null; S.redraw(); })) : null,
+    answer?.scan ? pictureSteps(S, answer.scan, answer.name) : null,
     el('div', { class: 'board-pair' }, el('div', {},
       box(busy || waiting ? 'Another book' : 'Bring in a book', busy || waiting ? null : el('p', {}, 'Drop a PDF anywhere on this page. It is read on this computer and goes nowhere else.'),
         el('div', { class: 'btnrow' }, chooser(S, busy || waiting ? 'Choose another' : 'Choose a book', busy || waiting ? 'ghost small' : '')),

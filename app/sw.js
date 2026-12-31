@@ -128,6 +128,7 @@ const SHELL = [
   './data/social-dm.json',
   './core/veil.js',
   './ui/handin.js',
+  './ui/scan-steps.js',
   './ui/trade.js',
   './modes/dm/trades.js',
   './core/giving.js',
