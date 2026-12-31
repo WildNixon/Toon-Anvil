@@ -150,7 +150,7 @@ not built.
 | PU-57 | P6 | Lists that are closed today | M | **open**, after PU-54 |
 | PU-58 | P7 | The DM's presses: cover, falling, traps. Its half with dice waits for PU-68 | M | **open** |
 | PU-59 | P8 | Tables that do something | M | in 3.23.0 |
-| PU-60 | P9 | Poisons, diseases, afflictions. "Most hit points lowered by" is made early, in 3.19.0 | M | **open**, after PU-55, PU-59 and PU-20 |
+| PU-60 | P9 | Poisons, diseases, afflictions. "Most hit points lowered by" was made early, in 3.19.0 | M | in 3.25.0. The curses of items stay with PU-20 |
 | PU-61 | P10, E10 | Companions, mounts and vehicles, and beasts for Wild Shape and familiars | L | **open** |
 | PU-62 | P11 | Moments of a turn and of a hit | M | **open**, after PU-27, PU-28 and PU-68 |
 | PU-63 | P12 | Days that cost and days that pay | L | **open**, after PU-55 |

@@ -71,8 +71,9 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.24.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.26.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
+3.25 keeps track of sickness, poison, curses and other things that cling to a hero.
 3.24 builds a hero step by step, takes a character out of a PDF, and reads homebrew powers into rules the
 test fights can play; and your factions act between sessions. 3.23 gives rules tables to roll on, and lets you write your own. 3.22 lets you write rules in your own words and lists the ones your books bring. 3.19 makes a fight quicker to run, sells the last one of a thing once, and counts what your
 table counts. 3.18 takes the DM's screen from the first book to the last session and gives it a

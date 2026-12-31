@@ -251,6 +251,28 @@ class Typed(Screens):
                 note = self.disk("maps", "map-c")["pins"][0]["note"]
                 self.assertTrue(f"Laptop {heard}" in note and f"Tablet {heard}" in note, note)
 
+    def test_the_field_says_both_when_the_map_is_read_again_meanwhile(self):
+        """On a slow line the newer map came while the words were being saved. Both were kept, and nobody was told."""
+        for wait in (300, 330, 360, 390):
+            with self.subTest(wait=wait):
+                self.keep("maps", {**self.disk("maps", "map-c"), "pins": [{**self.disk("maps", "map-c")["pins"][0], "note": "OLDNOTE"}]})
+                page = self.desk("dm-deck")
+                page.evaluate("""(ms) => { const f = window.fetch; window.fetch = async (u, o) => { const r = await f(u, o);
+                  if ((!o?.method || o.method === 'GET') && String(u.url || u).includes('api/maps')) await new Promise((ok) => setTimeout(ok, ms)); return r; }; }""", wait)
+                self.pin(page).fill("Laptop words")
+                self.tablet(page, lambda m: m["pins"][0].update(note="Tablet words"), "maps", "map-c")
+                page.keyboard.press("Tab")
+                self.told(page, BOTH)
+                note = self.disk("maps", "map-c")["pins"][0]["note"]
+                self.assertTrue("Laptop words" in note and "Tablet words" in note, note)
+                self.until(page, "(w) => [...document.querySelectorAll('textarea')].some((n) => n.value === w)", note)
+                # And it is one text from now on.
+                self.field(page, "Your note").fill("One wording")
+                page.keyboard.press("Tab")
+                self.came(lambda: self.disk("maps", "map-c")["pins"][0]["note"], "One wording")
+                self.assertEqual(page.crashed, [])
+                page.close()
+
     # ---- 4: removed elsewhere ----
 
     def test_an_entry_removed_elsewhere_leaves_the_words(self):

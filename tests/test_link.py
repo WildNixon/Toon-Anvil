@@ -411,6 +411,8 @@ class ServerAway(Browser):
         self.press(page, "Copy to the server")
         self.shows(page, "Made Away is on the server now")
         self.assertEqual(self.get("/api/characters/new-one").body["name"], "Made Away")
+        # They are said to be there a moment before they are the hero in hand, and the page is read anew below.
+        self.until(page, "() => localStorage.getItem('toonanvil.lastCharacter') === 'new-one'")
         self.assertEqual(self.get("/api/characters/kim").body["name"], "Kim Ironhand")
         page.reload()
         self.shows(page, "Made Away")

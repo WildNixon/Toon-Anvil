@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import time
 import unittest
 
 import tests.test_link as link
@@ -64,6 +65,8 @@ class Screens(Browser):
         page = self.page(role=role, last="kim", token=token)
         page.crashed = []
         page.on("pageerror", lambda e: page.crashed.append(str(e)))
+        page.asked_for_a_fight = []
+        page.on("requestfinished", lambda r: page.asked_for_a_fight.append(r.url) if "/api/encounters/current" in r.url else None)
         page.goto(f"{self.base}/#{mode}")
         page.wait_for_selector(f"main [data-rendered='{mode}'] button:visible")
         # Every toast there ever was: they are gone in a moment.
@@ -71,6 +74,14 @@ class Screens(Browser):
           const t = document.querySelector('#toast'); if (t && !t.hidden) window.said.push(t.innerText.trim());
         }).observe(document.querySelector('#toast'), { childList: true, subtree: true, attributes: true, characterData: true }); }""")
         return page
+
+    def knows_of_no_fight(self, page):
+        """It has asked for the fight and heard that there is none. One that is on when it asks is no news, and takes it nowhere."""
+        end = time.monotonic() + 15
+        while not page.asked_for_a_fight:
+            self.assertLess(time.monotonic(), end, "the phone never asked whether there is a fight")
+            page.wait_for_timeout(50)
+        page.wait_for_timeout(150)
 
     def cut(self, page):
         """Reading works, nothing is saved."""
