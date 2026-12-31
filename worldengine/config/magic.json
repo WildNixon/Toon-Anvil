@@ -1,0 +1,21 @@
+{
+ "note": "PROVISIONAL. The schools of war magic a battle may call on, and what a working costs the caster by its Heat (1 to 9). Stand-ins, not a setting: rename the schools and the prices to suit your own. A school with a `from` year does not exist before it.",
+ "disciplines": [
+  {"id": "earth", "name": "Earth"},
+  {"id": "fire", "name": "Fire"},
+  {"id": "sleep", "name": "Sleep"},
+  {"id": "healing", "name": "Healing"},
+  {"id": "veil", "name": "Veil"},
+  {"id": "fortune", "name": "Fortune"},
+  {"id": "bane", "name": "Bane", "from": -20},
+  {"id": "ward", "name": "Ward", "from": 31}
+ ],
+ "tolls": [
+  {"id": "nothing", "heats": [0, 0]},
+  {"id": "breath", "heats": [1, 2]},
+  {"id": "blood", "heats": [3, 5]},
+  {"id": "memory", "heats": [6, 7]},
+  {"id": "years", "heats": [8, 8]},
+  {"id": "self", "heats": [9, 9]}
+ ]
+}

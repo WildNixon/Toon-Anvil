@@ -1,0 +1,11 @@
+{
+ "note": "PROVISIONAL, every number: a first guess, not a measure. The first five are the living map's own numbers, which its rule is handed (config/world_living.json says more of each). sheet_rate: of the people free to go, how many thousandths may leave a hex in one move when every neighbour is far better (300). sheet_top: the fullness, in thousandths of what a hex feeds, past which a hex counts as no worse (2000, twice as many as it feeds). sheet_press: how much another realm's people on a hex and round it put a realm off (0: peoples mingle at a border; above 0 each year takes longer to work). sheet_margin: by how many thousandths a rival must outnumber the holder of a hex to count as leading there (200). sheet_stand: for how many moves running a rival must lead on a hex (3). A file whose rate, top and press would never settle is refused. sheet_every: people move once in this many years (5); at 1 they move every year and the step takes nearly twice as long. sheet_most: how many thousandths of a province's people must be of one other realm before a change of holder is thought of (500: more than half). sheet_years: for how many years running that must hold before it is offered to the DM (60, about two generations). It is offered once, and again only if the cause has cleared and come back; the province changes hands only if the DM rules so.",
+ "sheet_rate": 300,
+ "sheet_top": 2000,
+ "sheet_press": 0,
+ "sheet_margin": 200,
+ "sheet_stand": 3,
+ "sheet_every": 5,
+ "sheet_most": 500,
+ "sheet_years": 60
+}

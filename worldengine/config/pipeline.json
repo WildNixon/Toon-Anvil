@@ -1,0 +1,18 @@
+{
+ "note": "The parts of a history, each with its switch. world_turn is the master: with it or world_age off no part is worked. A part that is off is left out of the year, as if it had never been written. true or false.",
+ "world_living": true,
+ "world_turn": true,
+ "world_age": true,
+ "world_houses": true,
+ "world_relations": true,
+ "world_granary": true,
+ "world_grievance": true,
+ "world_trade": true,
+ "world_sickness": true,
+ "world_choices": true,
+ "world_war": true,
+ "world_weather": true,
+ "world_towns": true,
+ "world_sheet": true,
+ "world_kin": true
+}

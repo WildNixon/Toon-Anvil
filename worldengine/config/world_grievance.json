@@ -1,0 +1,14 @@
+{
+ "note": "PROVISIONAL, every number: a first guess, not a measure. Grievance is reported only: nothing in the world moves by it. A grievance runs from 0 to 1000. FIVE WEIGHTS say where it comes to rest when that cause alone is at its fullest; together they may not pass 1000. grievance_fall: living worse than people are used to. grievance_want: living under plain subsistence. grievance_stranger: held by a realm that is not the province's first. grievance_arms: soldiers called up by the holder. grievance_siege: a siege in the province. grievance_arms_full: how many of a realm's people under arms, in the thousand, count as that cause at its fullest (50: one in twenty). grievance_siege_full (1 to 1000): how many days of siege count as that cause at its fullest. grievance_leak: how much of the way to its resting value a grievance goes each year, in the thousand, up or down (100: a tenth); at least one point, so it always arrives. grievance_drift: the same for what people are used to, which follows how they fare (50: a twentieth, so a fall is felt for a generation). grievance_start: the grievance every province has in the first year. grievance_used_start: how people were used to fare before it (500: just enough). Refused when read, by name: a key this file does not have, a key written twice, a number outside its range, and weights that together pass 1000 (a grievance would sit at its top).",
+ "grievance_leak": 100,
+ "grievance_fall": 300,
+ "grievance_want": 350,
+ "grievance_stranger": 100,
+ "grievance_arms": 100,
+ "grievance_siege": 150,
+ "grievance_arms_full": 50,
+ "grievance_siege_full": 180,
+ "grievance_drift": 50,
+ "grievance_start": 0,
+ "grievance_used_start": 500
+}
