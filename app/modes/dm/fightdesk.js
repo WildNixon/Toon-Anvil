@@ -87,7 +87,7 @@ function strike(hit, c, who, redraw) {
     toast([`${c.name} takes ${res.landed} from ${who}${how}`, res.downed ? `${c.name} is down` : '',
       res.concentrationDc ? `DC ${res.concentrationDc} Constitution save or ${c.concentrating || 'their spell'} ends` : '']
       .filter(Boolean).join('. '), res.downed ? 'bad' : 'ok');
-    sfx.play('hit');
+    sfx.play(sfx.hitOf(hit.parts));
     redraw();
   }, (err) => { toast(`Nothing landed on ${c.name}: ${err.message || err}`, 'bad'); redraw(); });
   redraw();
@@ -565,7 +565,7 @@ function callPanel({ characters, sources, monsters, redraw }) {
           ...done.filter((d) => d.amount > 0 && d.hp === 0 && !d.downed && find(d.id)?.kind !== 'pc')
             .map((d) => `${d.name} is at 0, and what becomes of it is yours to say`)];
         toast(said.filter(Boolean).join('. '), fell.length ? 'bad' : 'ok');
-        if (call.damage) sfx.play('hit');
+        if (call.damage) sfx.play(sfx.hitOf(call.damage));
         redraw();
       }, (err) => { toast(String(err.message || err), 'bad'); redraw(); });
       redraw();
@@ -764,7 +764,7 @@ function swingLine(s, redraw, notSaved) {
           const res = await runner.blow(target.id, -total, null, { quiet: true, parts: s.parts });
           s.done = `${res?.landed || 0} landed on ${target.name}`;
           if (s.roll?.isCrit && !s.spared) runner.critLanded(target);
-          sfx.play('hit');
+          sfx.play(sfx.hitOf(s.parts));
           redraw();
         } catch (err) { s.done = null; notSaved(err); }
       } }, `Apply ${total} to ${target.name}`));

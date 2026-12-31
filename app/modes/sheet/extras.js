@@ -12,6 +12,7 @@ import { logAfter } from '../../core/events.js';
 import * as acts from '../../core/heroacts.js';
 import { SMITE, smites } from '../../core/spellcast.js';
 import { castEvent } from '../../core/casting.js';
+import * as sfx from '../../core/sfx.js';
 import { fmt, makesIt, roll } from '../../core/dice.js';
 import { spendResource } from '../../core/engine.js';
 import { chanceWords, flankGives, spread } from '../../core/fight.js';
@@ -490,6 +491,7 @@ async function swingNow(atk, d, what) {
     if (!paid) return null;
     paidLast = performance.now();
     paidFor = what;
+    sfx.spellIs(spell);
     const line = castEvent(paid.hero, spell, paid, { res: null, ask: null });
     await logAfter(line.type, line.payload, { characterId: line.characterId });
   }

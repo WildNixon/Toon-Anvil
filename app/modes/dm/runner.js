@@ -1505,7 +1505,7 @@ export async function blow(id, delta, type = null, { quiet = false, parts = null
     if (res?.killed) toast(res.killed, 'bad');
     else if (res?.downed) toast(`${c.name} is down`, 'bad');
     else if (res?.failedSave) toast(`${c.name} was already down: one failed death save`, 'bad');
-    sfx.play(delta < 0 ? 'hit' : 'heal');
+    sfx.play(delta < 0 ? sfx.hitOf(parts || type) : 'heal');
   }
   // Whose it was. A blow to the party is damage TAKEN, by that hero. One to
   // a foe is dealt by the hero whose turn it is, or by whoever the DM named;

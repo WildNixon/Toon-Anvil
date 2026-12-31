@@ -11,7 +11,8 @@ import { rounded } from '../../core/ownbeds.js';
 import { authHeaders, serverBase } from '../../core/db.js';
 import { BEDS, OWN_BEDS, dealFor, dealName, generateSound, inCents, onTerms } from '../../core/providers.js';
 
-const SETS = [['A', 'In place of a free one'], ['B', 'New: silent until you have one'], ['C', 'Loops for the Ambience']];
+const SETS = [['A', 'In place of a free one'], ['B', 'New: silent until you have one'], ['D', 'By damage, by school, and more of the same'],
+  ['F', 'New: for the world, the table rules and the evening'], ['C', 'Loops for the Ambience']];
 const LOUD = 0.16;          // what the free ones come to
 
 const label = (id) => (BEDS[id] || OWN_BEDS[id] || sfx.STINGS[id] || sfx.OWN[id])?.label || id;

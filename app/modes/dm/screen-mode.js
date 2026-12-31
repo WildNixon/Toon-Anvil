@@ -76,7 +76,9 @@ let campaign = null;
 let everybody = [];
 // Nothing is saved in a campaign that is put away, so which of its scenes is read is known here alone: { id, screen }.
 let looked = null;
-const standsIn = () => (isAway(campaign) && looked?.id === campaign.id ? looked.screen : screenOf(campaign));
+// A scene that was picked is open at once, while it is being saved: what is made next belongs to it, not to the one before.
+let picked = null;
+const standsIn = () => (isAway(campaign) && looked?.id === campaign.id ? looked.screen : { ...screenOf(campaign), ...(picked && picked.id === campaign?.id ? picked.change : null) });
 let campaigns = [];
 const kept = keepPages();
 const turn = inTurn();
@@ -220,7 +222,13 @@ async function act(work, key = null) {
 
 /** Which scene, or which adventure, is open. */
 async function openAs(change) {
-  if (!isAway(campaign)) return save((c) => { c.screen = { ...(c.screen || {}), ...change }; });
+  if (!isAway(campaign)) {
+    const to = picked = campaign ? { id: campaign.id, change: { ...(picked?.id === campaign.id ? picked.change : {}), ...change } } : null;
+    if (to) draw();
+    try { return await save((c) => { c.screen = { ...(c.screen || {}), ...change }; }); } finally {
+      if (picked === to) { picked = null; if (to && !left()) draw(); }        // not saved: it goes back
+    }
+  }
   looked = { id: campaign.id, screen: { ...standsIn(), ...change } };
   draw();
   return true;
@@ -295,13 +303,15 @@ async function pickScene(id) {
   // A page that is not of the open adventure: the one it is of opens with it, or else it would be no scene at all.
   const { scenes } = scenesIn(pagesOf(kept.all(), campaign), standsIn().root);
   const root = scenes.some((p) => p.id === id) ? {} : { root: page.within || 'own' };
-  if (!await openAs({ ...root, scene: id })) return;
+  // It opens now, and so does what goes along with it. The save comes later, when the DM may be somewhere else.
+  const saved = openAs({ ...root, scene: id });
   // Campaign was at the place of the last one, so it goes along.
   // So it does when Campaign was opened before the very first choice was saved: it began at the world.
   const deep = getState().deep;
   if (mine.tab === 'campaign' && ((was !== id && deep === heightPath({ h: 'place', id: was })) || (!onStage && deep === 'world'))) goHeight('place', id);
   // While it runs, a scene opens on the tab it is played on. A fight that is on stays in sight.
   if (getState().run && !fight.started) go(opensOn(page));
+  await saved;
 }
 
 watch('run', () => {

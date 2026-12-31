@@ -60,6 +60,19 @@ const rowOf = (value) => { const [kind, ...id] = String(value || '').split(':');
   return runner.state.started ? (runner.state.combatants || []).find((c) => (kind === 'hero' ? c.characterId === at : c.id === at)) || null : null; };
 const toOf = (value) => { const [kind, ...id] = value.split(':'); return { [kind]: id.join(':') }; };
 
+const CHASE = 20 * 60000;       // the rolls of one chase
+let chased = 0;
+/** What a roll sounds like. A rule that only the DM knows of is dice like any other: the whole room hears this computer. */
+function rollSting(rule, drawn) {
+  if (rule.secret) return 'dice';
+  if (rule.id === 'chases') {
+    const begins = Date.now() - chased > CHASE;
+    chased = Date.now();
+    return begins ? 'chase' : 'dice';
+  }
+  return rule.id === 'wild-magic' ? 'wild-magic' : drawn ? 'card-drawn' : 'dice';
+}
+
 async function rollFor(campaign, rule, table, { who = '', fight = false } = {}) {
   if (busy) return false;
   busy = true;
@@ -75,7 +88,7 @@ async function rollFor(campaign, rule, table, { who = '', fight = false } = {}) 
     const one = people().find((p) => p.value === who) || null;
     rolled = [{ id: newAct(), campaign: campaign.id, rule: rule.id, name: table.own ? table.name : rule.name, secret: rule.secret, says, total: got.total, dice: got.dice,
       lay: lay || null, hurt: hurt || null, to: one ? who : '', who: one?.name || '', fight, done: {} }, ...rolled].slice(0, KEPT);
-    sfx.play('dice');
+    sfx.play(rollSting(rule, Boolean(table.pile)));
     if (!rule.secret) {
       // Players are sent the numbers of a rule they were shown, and never the words: _rule_heard() in tools/table.py.
       await logAfter('rule_roll', { rule: rule.id, dice: got.dice, total: got.total, says: says.slice(0, 300), ...(one?.hero ? { hero: one.hero } : {}), day: campaign.day,
@@ -98,6 +111,7 @@ async function doIt(r, what, redraw) {
       r.ask ||= { act: newAct(), own: { name: r.lay.name, says: r.lay.says || '', rules: r.lay.rules || [], ...(r.lay.harm ? { harm: true } : {}) }, time: r.lay.time };
       await runner.layOwn(toOf(r.to), r.ask);
       r.done.lay = `${r.who} has it: ${r.lay.name}`;
+      if (r.rule === 'lingering-injuries' && !r.secret) sfx.play('injury');
     } else {
       const c = rowOf(r.to);
       if (!c) throw new Error(`${r.who} is not in the fight.`);

@@ -81,10 +81,12 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.26.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.27.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
-The newest version keeps track of sickness, poison, curses and other things that
-cling to a hero. The one before it builds a hero one step at a time, takes a
+The newest version has 47 more places for a sound of your own: each kind of hit,
+each school of magic, and more. The ones before it give the DM spoken lines for talks
+and shops, and keep track of sickness, poison, curses and other things that cling to a
+hero. Before those came the version that builds a hero one step at a time, takes a
 character out of a PDF sheet, reads more homebrew powers into rules the test fights
 can play, and lets your factions act between sessions.
 
