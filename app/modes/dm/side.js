@@ -27,6 +27,7 @@ import { wordsPanel } from '../../ui/words.js';
 import { startSession } from '../lobby/begin.js';
 import { askAndClose } from '../lobby/close.js';
 import { rolledHere, tablesFold } from './ruletables.js';
+import { clingFold, dueLines } from './afflictions.js';
 import { helperCard } from './helper.js';
 import { spokenNote } from './spoken-note.js';
 import { nameOf } from './pointing.js';
@@ -46,6 +47,8 @@ function waiting(S, tab) {
   }
   // Nobody waits for it, and it is told once: above the order on Combat, or in what top() says.
   else if (tab !== 'combat') list.append(...desk.phoneLines({ characters: getState().characters || [] }));
+  const due = dueLines(S.redraw);
+  list.append(...due);
   const said = suggestedPanel({ campaign: S.campaign, redraw: S.redraw });
   if (said) list.append(said);
   const offers = el('div', { class: 'desk-trades' });
@@ -53,7 +56,7 @@ function waiting(S, tab) {
   shows(offers, () => {
     const open = session.isOpen() ? trades().filter((t) => t.state === 'waiting') : [];
     offers.replaceChildren(...open.map((t) => card(t)));
-    const n = open.length + (tab === 'combat' ? 0 : asked) + (said ? 1 : 0);
+    const n = open.length + (tab === 'combat' ? 0 : asked) + due.length + (said ? 1 : 0);
     many.textContent = String(n);
     many.hidden = !n;
     // Whoever waits comes before the helper, and with nobody the helper is first (screen.css).
@@ -106,6 +109,7 @@ export function deskSide(S, tab, tools) {
     session.isOpen() ? fold('dice', 'Dice', diceRail(heroes), true) : null,
     session.isOpen() ? fold('words', 'Words', wordsPanel(), true) : null,
     tablesFold(S.campaign, S.redraw),
+    clingFold(S.campaign, S.redraw),
     tools.table,
     // The world has it in the middle.
     S.campaign && S.height?.h !== 'world' ? readyList(S.campaign) : null,

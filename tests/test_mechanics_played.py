@@ -474,6 +474,43 @@ class OnATable(Played):
         self.assertEqual(self.page_.crashed, [])
 
 
+class WhileItIsSaved(Played):
+    def test_what_is_chosen_before_the_answer_is_kept(self):
+        page = self.mech()
+        self.change("natural-rolls", "Fighting", "Turn it on")
+        box = lambda s: f".mech-setting:has(legend:has-text({json.dumps(next(x['says'] for x in RULES['natural-rolls']['settings'] if x['key'] == s))})) [role=switch]"
+        held = []
+        page.route("**/api/campaigns/c*", lambda r: held.append(r) if r.request.method != "GET" and not held else r.continue_())
+        page.click(box("checks"))
+        self.foot(page, "Change")
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        self.assertEqual(len(held), 1, "the first change is on its way")
+        page.click(box("saves"))
+        held[0].continue_()
+        self.came(lambda: self.laid("natural-rolls")["settings"].get("checks"), False)
+        self.until(page, "() => [...document.querySelectorAll('.mech-foot button')].some((b) => b.innerText.trim() === 'Change' && !b.disabled)")
+        self.foot(page, "Change")
+        self.came(lambda: self.laid("natural-rolls")["settings"], {"checks": False, "saves": False})
+        self.until(page, "() => ![...document.querySelectorAll('.mech-foot button')].some((b) => b.innerText.trim() === 'Change')")
+        self.assertEqual(page.crashed, [])
+
+
+class Clinging(Played):
+    def test_each_rule_of_what_clings_to_a_hero_is_turned_on(self):
+        """What its presses do is in tests/test_afflictions.py."""
+        families = {f["id"]: f["name"] for f in data("table-rules.json")["families"]}
+        moved = {"too-much-remedy": {"doses": 2, "dc": 15}, "slots-drained": {"which": "low", "die": False}}
+        mine = [r for r in RULES.values() if "dm:cling" in r.get("hooks", []) and not r.get("waits")]
+        self.assertEqual(len(mine), 10)
+        for r in mine:
+            with self.subTest(r["id"]):
+                self.change(r["id"], families[r["family"]], "Turn it on", **moved.get(r["id"], {}))
+        self.assertEqual(self.page_.crashed, [])
+
+
 class ZNothingLeftOut(unittest.TestCase):
     """Last in the file, so that every test before it has run."""
 

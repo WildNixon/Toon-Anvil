@@ -23,6 +23,38 @@ and are left as they are.
   `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
   `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 
+## [3.25.0] - 2026-12-31
+
+Reload any page that is still open: ten more rules of the table can be played now.
+What clings to a hero, and what it takes to be rid of it.
+
+### Added
+- **Ten rules for what clings to a hero.** On Mechanics you can now turn on diseases with stages, slow poisons
+  and craving, curses, bites that change a hero, scars and lost limbs, drink, too much of a remedy, harm that
+  drains, harm that takes spell slots, and poison or oil on a weapon. They come with 29 things to give, in the
+  app's own words. A new campaign starts with curses on, as the 2024 rules have them. The rest is off.
+  A campaign you already have keeps curses off, and Mechanics offers them to you.
+- **The box "Afflictions"** stands beside every tab of the Screen once one of them is on. Pick the hero, pick what
+  they have, and give it.
+- **The app remembers when a save is due.** After a new day or a long rest it stands under "Waiting for you", with
+  the save and its DC. You press "Made it" or "Failed it", and it gets better or worse by a step.
+- **The hero's sheet has the step as it is now**, with what it costs, and the one before is gone. A first step can be
+  known to you alone. If a player takes it off their sheet, you are told and can put it right.
+- **Write one of your own.** Under a rule on Mechanics: its name, its save, and up to six steps with what each does.
+  "Make one like it" begins with one of the app's. No player is sent the list, the later steps or what ends it.
+
+### Fixed
+- On Mechanics, a setting you changed while the one before was still being saved was thrown away. It stays, with
+  its "Change" button.
+
+### Not yet
+- Only a hero can have one. A foe is given an effect, as before.
+- The app does not see a potion that is drunk on a sheet. You press once for each dose.
+- "Too many doses", drink and the bites begin when you say so, and you press how a save went.
+- A weakened score keeps its number. What is done with it has Disadvantage.
+- More damage from a coated weapon counts for every weapon that hero uses while it lasts.
+- The curse of an item is still in the words of the item.
+
 ## [3.23.0] - 2026-12-30
 
 Reload any page that is still open: thirteen more rules of the table can be played now.

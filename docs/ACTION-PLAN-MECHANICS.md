@@ -927,7 +927,10 @@ A table rolled at a moment (a critical hit, a natural 1, dropping to 0, a cast).
 A lasting thing with stages and a save at each rest or day: lasting poisons, diseases, a weapon's coating, a bite that changes the hero.
 - **Files:** `app/core/trackers.js`, `strikes.js`, `tools/giving.py`.
 - **Test:** a stage that lowers the most hit points is an effect that is laid, and the server books it.
-- **Built early, of E27:** "Give an effect" can lower the most hit points. Bites of one name add up, a long rest gives the maximum back unless the DM says that it lasts, and it stays at 1 or more. What it could not take for that does not come back either. **Open of E27:** a score that is drained, years, and reading the amount out of a stat block.
+- **Built early, of E27:** "Give an effect" can lower the most hit points. Bites of one name add up, a long rest gives the maximum back unless the DM says that it lasts, and it stays at 1 or more. What it could not take for that does not come back either. **Open of E27:** reading the amount out of a stat block.
+- **Built:** ten rules, with 29 things in the app's own words and a form for the DM's own (`app/data/afflictions.json`, `app/core/afflictions.js`, `app/modes/dm/afflictions.js`). A thing has steps from mild to bad. When a new day or a long rest asks for a save, it stands under "Waiting for you"; the DM presses how it went, and the step is an effect on the hero's sheet that the server books. A step can be known to the DM alone.
+- **Other than planned:** neither `trackers.js` nor `tools/giving.py` was changed: a step is one of the DM's own effects. It did not wait for LOOT-b: a curse here is on a hero, and that of an item stays in its words. A weakened score is Disadvantage on what is done with it, for no rule of a table reaches a score. Years are words.
+- **Open:** a foe cannot have one. The app does not hear a potion drunk on a sheet, nor a natural bite: the DM gives it. The answer to a save that was called is read by the DM and pressed. More damage from a coated weapon counts for every weapon of that hero while it lasts. Tried in one browser only.
 
 ### P10. Creatures and vehicles tied to a hero · large · rows: 12 · waits for own classes
 
