@@ -71,6 +71,7 @@ PDF that is only pictures says what to do next.
 
 ### Fixed
 - A file of the app that came with its end missing, as on a slow line, stopped what needed it. It is asked for again.
+- A person's note in the World book that was changed and removed right after stayed there. It is removed now.
 
 ## [3.26.0] - 2026-12-31
 

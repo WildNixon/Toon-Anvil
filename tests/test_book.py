@@ -184,6 +184,18 @@ class Book(Screens):
         page.locator("button[aria-label^='Remove the note']").first.click()
         self.came(lambda: self.disk("npcs", "npc-vex")["notes"], ["Second note"])
 
+    def test_a_note_is_removed_while_its_change_is_on_its_way(self):
+        page = self.desk()
+        self.read(page, "Baron Vex")
+        # The server has it, and this screen has not heard so yet.
+        page.evaluate("""() => { const plain = window.fetch; window.fetch = async (...a) => {
+          const got = await plain(...a); if (a[1]?.method === 'PUT') await new Promise((ok) => setTimeout(ok, 700)); return got; }; }""")
+        page.get_by_label("Note", exact=True).first.fill("Changed just now")
+        page.locator("button[aria-label^='Remove the note']").first.click()
+        self.came(lambda: self.disk("npcs", "npc-vex")["notes"], ["Second note"])
+        self.until(page, "() => document.querySelectorAll(\"button[aria-label^='Remove the note']\").length === 1")
+        self.assertEqual(page.crashed, [])
+
     # ---- adding, hiding, removing ----
 
     def test_each_kind_is_added_and_removed(self):
